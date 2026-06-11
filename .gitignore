@@ -39,3 +39,5 @@ frontend/coverage/
 *.sw?
 
 /generated/prisma
+
+.vercel
