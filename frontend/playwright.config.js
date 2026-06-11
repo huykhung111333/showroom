@@ -1,11 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 import { env } from "node:process";
 
+const frontendPort = env.E2E_FRONTEND_PORT ?? "4173";
+const backendPort = env.E2E_BACKEND_PORT ?? "4100";
+const frontendUrl = `http://localhost:${frontendPort}`;
+const backendUrl = `http://localhost:${backendPort}`;
+
 export default defineConfig({
   testDir: "./tests",
   timeout: 45_000,
   use: {
-    baseURL: "http://localhost:4173",
+    baseURL: frontendUrl,
     trace: "on-first-retry",
   },
   projects: [
@@ -25,21 +30,22 @@ export default defineConfig({
       cwd: "../backend",
       env: {
         ...env,
-        CORS_ORIGIN: "http://localhost:4173",
-        PORT: "4100",
+        ADMIN_API_KEY: "test-admin-key",
+        CORS_ORIGIN: frontendUrl,
+        PORT: backendPort,
       },
-      url: "http://localhost:4100/api/health",
+      url: `${backendUrl}/api/health`,
       reuseExistingServer: false,
       timeout: 30_000,
     },
     {
-      command: "npm run dev -- --host localhost --port 4173",
+      command: `npm run dev -- --host localhost --port ${frontendPort}`,
       cwd: ".",
       env: {
         ...env,
-        VITE_API_BASE_URL: "http://localhost:4100",
+        VITE_API_BASE_URL: backendUrl,
       },
-      url: "http://localhost:4173",
+      url: frontendUrl,
       reuseExistingServer: false,
       timeout: 30_000,
     },

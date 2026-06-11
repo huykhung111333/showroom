@@ -19,6 +19,7 @@ router.get(
     res.json(
       environments.map((environment) => ({
         ...environment,
+        // Environment records also store asset keys, not backend-specific URLs.
         hdrUrl: toStorageUrl(req, environment.hdrUrl),
       })),
     );

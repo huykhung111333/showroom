@@ -6,11 +6,19 @@ datasource db {
   provider = "postgresql"
 }
 
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 model Product {
   id                String            @id
   name              String
   description       String?
   modelUrl          String
+  status            ProductStatus     @default(DRAFT)
+  publishedAt       DateTime?
   defaultColorId    String?
   defaultMaterialId String?
   hotspots          Hotspot[]
@@ -19,6 +27,8 @@ model Product {
   materials         ProductMaterial[]
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
+
+  @@index([status])
 }
 
 model Environment {

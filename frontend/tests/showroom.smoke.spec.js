@@ -1,4 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { env } from "node:process";
+
+const API_BASE_URL =
+  env.VITE_API_BASE_URL ?? `http://localhost:${env.E2E_BACKEND_PORT ?? "4100"}`;
 
 test("loads products, selected config, environments and runtime UI", async ({
   page,
@@ -113,7 +117,7 @@ test("falls back safely when URL product is invalid", async ({ page }) => {
 test("renders fallback and error state when backend is unavailable", async ({
   page,
 }) => {
-  await page.route("http://localhost:4100/api/**", (route) => route.abort());
+  await page.route(`${API_BASE_URL}/api/**`, (route) => route.abort());
 
   await page.goto("/");
 
@@ -134,7 +138,7 @@ test("renders fallback and error state when backend is unavailable", async ({
 test("falls back safely when product config response is malformed", async ({
   page,
 }) => {
-  await page.route("http://localhost:4100/api/products/chair/config", async (route) => {
+  await page.route(`${API_BASE_URL}/api/products/chair/config`, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
 
@@ -164,7 +168,7 @@ test("falls back safely when product config response is malformed", async ({
 test("falls back safely when environment response contains an invalid vector", async ({
   page,
 }) => {
-  await page.route("http://localhost:4100/api/environments", async (route) => {
+  await page.route(`${API_BASE_URL}/api/environments`, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
 
@@ -187,3 +191,108 @@ test("falls back safely when environment response contains an invalid vector", a
   );
   await expect(page.locator("canvas")).toBeVisible();
 });
+
+test("admin can load and save an existing product without changing config JSON", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("showroom_admin_api_key", "test-admin-key");
+  });
+
+  await page.goto("/admin/products/chair/edit");
+
+  await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
+  await expect(page.getByLabel("Colors JSON")).toContainText('"id": "black"');
+  await expect(page.getByLabel("Colors JSON")).not.toContainText('"productId"');
+  await expect(page.getByLabel("Materials JSON")).not.toContainText('"createdAt"');
+
+  const saveResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().endsWith("/api/products/chair/config"),
+  );
+  await page.getByRole("button", { name: "Save Changes" }).click();
+
+  expect((await saveResponse).ok()).toBe(true);
+  await expect(page.getByText("Saved successfully.")).toBeVisible();
+});
+
+test("admin displays status and runs publish lifecycle actions", async ({ page }) => {
+  const productId = `playwright-lifecycle-${Date.now()}`;
+  const adminHeaders = { "x-admin-api-key": "test-admin-key" };
+
+  const createResponse = await page.request.post(
+    `${API_BASE_URL}/api/products/with-config`,
+    {
+      headers: adminHeaders,
+      data: createLifecycleConfig(productId),
+    },
+  );
+  expect(createResponse.ok()).toBe(true);
+
+  try {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("showroom_admin_api_key", "test-admin-key");
+    });
+    await page.goto("/admin/products");
+
+    const row = page.locator("tr", { hasText: productId });
+    await expect(row).toContainText("DRAFT");
+
+    await row.getByRole("button", { name: "Publish" }).click();
+    await expect(row).toContainText("PUBLISHED");
+    await expect(row.getByRole("button", { name: "Unpublish" })).toBeVisible();
+
+    await row.getByRole("button", { name: "Unpublish" }).click();
+    await expect(row).toContainText("DRAFT");
+
+    await row.getByRole("button", { name: "Archive" }).click();
+    await expect(row).toContainText("ARCHIVED");
+    await expect(row.getByRole("button", { name: "Publish" })).toBeVisible();
+  } finally {
+    await page.request.delete(`${API_BASE_URL}/api/products/${productId}`, {
+      headers: adminHeaders,
+    });
+  }
+});
+
+function createLifecycleConfig(productId) {
+  const colorId = `${productId}-color`;
+  const materialId = `${productId}-material`;
+  const hotspotId = `${productId}-hotspot`;
+
+  return {
+    id: productId,
+    name: "Playwright Lifecycle Product",
+    description: "Admin lifecycle smoke test",
+    modelUrl: "models/product.glb",
+    defaultColorId: colorId,
+    defaultMaterialId: materialId,
+    colors: [{ id: colorId, label: "Color", value: "#123456" }],
+    materials: [
+      { id: materialId, label: "Material", roughness: 0.5, metalness: 0.1 },
+    ],
+    hotspots: [
+      {
+        id: hotspotId,
+        title: "Hotspot",
+        description: "Lifecycle hotspot",
+        markerPosition: [0, 1, 0],
+        cameraPosition: [0, 1, 2],
+        target: [0, 1, 0],
+      },
+    ],
+    tourSteps: [
+      {
+        id: `${productId}-step`,
+        order: 0,
+        hotspotId,
+        title: "Tour Step",
+        description: "Lifecycle tour step",
+        cameraPosition: [0, 1, 2],
+        target: [0, 1, 0],
+        duration: 1,
+      },
+    ],
+  };
+}

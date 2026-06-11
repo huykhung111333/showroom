@@ -16,7 +16,7 @@ const description = z
   .nullable()
   .optional();
 const vector = z.array(z.number().finite()).length(3);
-const safeStorageKey = z
+export const safeStorageKeySchema = z
   .string()
   .trim()
   .min(1)
@@ -25,6 +25,7 @@ const safeStorageKey = z
     (value) => SAFE_STORAGE_KEY_PATTERN.test(value) && !value.includes("\\"),
     "Storage path must be a safe relative path without traversal",
   );
+const safeStorageKey = safeStorageKeySchema;
 const hexColor = z
   .string()
   .trim()
@@ -95,3 +96,37 @@ export const materialCreateSchema = z
 export const materialUpdateSchema = materialCreateSchema
   .omit({ id: true })
   .partial();
+
+const configColorsSchema = z.array(colorCreateSchema);
+const configMaterialsSchema = z.array(materialCreateSchema);
+const configHotspotsSchema = z.array(hotspotCreateSchema);
+const configTourStepsSchema = z.array(tourStepCreateSchema);
+
+export const productConfigCreateSchema = z
+  .object({
+    id,
+    name: nonEmptyName,
+    description,
+    modelUrl: safeStorageKey,
+    defaultColorId: id.nullable().optional(),
+    defaultMaterialId: id.nullable().optional(),
+    colors: configColorsSchema,
+    materials: configMaterialsSchema,
+    hotspots: configHotspotsSchema,
+    tourSteps: configTourStepsSchema,
+  })
+  .strict();
+
+export const productConfigReplaceSchema = z
+  .object({
+    name: nonEmptyName.optional(),
+    description,
+    modelUrl: safeStorageKey.optional(),
+    defaultColorId: id.nullable().optional(),
+    defaultMaterialId: id.nullable().optional(),
+    colors: configColorsSchema.optional(),
+    materials: configMaterialsSchema.optional(),
+    hotspots: configHotspotsSchema.optional(),
+    tourSteps: configTourStepsSchema.optional(),
+  })
+  .strict();

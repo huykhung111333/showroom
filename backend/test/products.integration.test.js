@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
+process.env.PUBLIC_STORAGE_BASE_URL ??= "http://cdn.example/storage";
 
 const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all([
   import("../src/lib/prisma.js"),
@@ -11,11 +12,13 @@ const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all
 
 let server;
 let baseUrl;
+let apiBaseUrl;
 
 before(async () => {
   server = startServer(0);
   await new Promise((resolve) => server.once("listening", resolve));
-  baseUrl = `http://localhost:${server.address().port}/api/products`;
+  apiBaseUrl = `http://localhost:${server.address().port}/api`;
+  baseUrl = `${apiBaseUrl}/products`;
 });
 
 after(async () => {
@@ -24,6 +27,19 @@ after(async () => {
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+  const body = response.status === 204 ? null : await response.json();
+
+  return { response, body };
+}
+
+async function adminRequest(path, options = {}) {
+  const response = await fetch(`${apiBaseUrl}/admin/products${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -47,7 +63,7 @@ test("returns the seeded product config", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(body.id, "chair");
-  assert.match(body.modelUrl, /\/storage\/models\/product\.glb$/);
+  assert.equal(body.modelUrl, "http://cdn.example/storage/models/product.glb");
   assert.equal(body.hotspots.length, 3);
   assert.equal(body.tourSteps.length, 3);
   assert.equal(body.colors.length, 3);
@@ -65,13 +81,25 @@ test("returns multiple seeded products with distinct configs", async () => {
       (product) =>
         product.id === "table" &&
         product.name === "Display Table" &&
-        product.description,
+        product.description &&
+        product.modelUrl === "http://cdn.example/storage/models/table.glb",
     ),
   );
   assert.equal(tableResult.response.status, 200);
-  assert.match(tableResult.body.modelUrl, /\/storage\/models\/table\.glb$/);
+  assert.equal(tableResult.body.modelUrl, "http://cdn.example/storage/models/table.glb");
   assert.equal(tableResult.body.defaultColorId, "table-natural");
   assert.equal(tableResult.body.hotspots[0].id, "table-overview");
+});
+
+test("preserves existing seeded products as published after lifecycle migration", async () => {
+  const result = await adminRequest("", { headers: adminHeaders() });
+
+  assert.equal(result.response.status, 200);
+  for (const productId of ["chair", "table"]) {
+    const product = result.body.find((item) => item.id === productId);
+    assert.equal(product.status, "PUBLISHED");
+    assert.ok(product.publishedAt);
+  }
 });
 
 test("applies public list pagination and clamps limit", async () => {
@@ -84,6 +112,8 @@ test("applies public list pagination and clamps limit", async () => {
         id,
         name: `Pagination Product ${id}`,
         modelUrl: "models/product.glb",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
       })),
     });
 
@@ -106,6 +136,27 @@ test("applies public list pagination and clamps limit", async () => {
   }
 });
 
+test("requires an admin API key for admin read endpoints", async () => {
+  let result = await adminRequest("");
+  assert.equal(result.response.status, 401);
+  assert.equal(result.body.message, "Unauthorized");
+  assert.ok(result.body.requestId);
+  assert.equal(result.response.headers.get("x-request-id"), result.body.requestId);
+
+  result = await adminRequest("/chair/config");
+  assert.equal(result.response.status, 401);
+
+  result = await adminRequest("/chair/config", {
+    headers: { "x-admin-api-key": "wrong-key" },
+  });
+  assert.equal(result.response.status, 401);
+
+  result = await adminRequest("/chair/config", { headers: adminHeaders() });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.id, "chair");
+  assert.equal(result.body.status, "PUBLISHED");
+});
+
 test("rejects mutation requests without a valid admin API key", async () => {
   const result = await request("", {
     method: "POST",
@@ -117,7 +168,8 @@ test("rejects mutation requests without a valid admin API key", async () => {
   });
 
   assert.equal(result.response.status, 401);
-  assert.deepEqual(result.body, { message: "Unauthorized" });
+  assert.equal(result.body.message, "Unauthorized");
+  assert.ok(result.body.requestId);
 });
 
 test("rejects malformed mutation payloads before they reach the database", async () => {
@@ -273,3 +325,311 @@ test("applies pagination to nested public config lists", async () => {
   assert.equal(result.body.length, 1);
   assert.equal(result.body[0].id, "finish");
 });
+
+test("supports admin create and replace-config flows", async () => {
+  const productId = `admin-${randomUUID()}`;
+
+  try {
+    let result = await request("/with-config", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id: productId,
+        name: "Admin Product",
+        description: "Created from admin flow",
+        modelUrl: "models/table.glb",
+        defaultColorId: "admin-color",
+        defaultMaterialId: "admin-material",
+        colors: [
+          {
+            id: "admin-color",
+            label: "Admin Color",
+            value: "#123456",
+          },
+        ],
+        materials: [
+          {
+            id: "admin-material",
+            label: "Admin Material",
+            roughness: 0.4,
+            metalness: 0.2,
+          },
+        ],
+        hotspots: [
+          {
+            id: "admin-hotspot",
+            title: "Admin Hotspot",
+            description: "Created in one request",
+            markerPosition: [0, 1, 0],
+            cameraPosition: [0, 1, 2],
+            target: [0, 1, 0],
+          },
+        ],
+        tourSteps: [
+          {
+            id: "admin-step",
+            order: 0,
+            hotspotId: "admin-hotspot",
+            title: "Admin Step",
+            description: "Created in one request",
+            cameraPosition: [0, 1, 2],
+            target: [0, 1, 0],
+            duration: 1.2,
+          },
+        ],
+      }),
+    });
+
+    assert.equal(result.response.status, 201);
+    assert.equal(result.body.id, productId);
+    assert.equal(result.body.colors[0].id, "admin-color");
+
+    result = await request(`/${productId}/config`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        name: "Updated Admin Product",
+        modelUrl: "models/product.glb",
+        colors: [
+          {
+            id: "admin-color-2",
+            label: "Updated Color",
+            value: "#abcdef",
+          },
+        ],
+        materials: [
+          {
+            id: "admin-material-2",
+            label: "Updated Material",
+            roughness: 0.6,
+            metalness: 0.1,
+          },
+        ],
+        hotspots: [
+          {
+            id: "admin-hotspot-2",
+            title: "Updated Hotspot",
+            description: "Replaced",
+            markerPosition: [0, 1.1, 0],
+            cameraPosition: [0, 1.1, 2],
+            target: [0, 1.1, 0],
+          },
+        ],
+        tourSteps: [
+          {
+            id: "admin-step-2",
+            order: 0,
+            hotspotId: "admin-hotspot-2",
+            title: "Updated Step",
+            description: "Replaced",
+            cameraPosition: [0, 1.1, 2],
+            target: [0, 1.1, 0],
+            duration: 1.3,
+          },
+        ],
+        defaultColorId: "admin-color-2",
+        defaultMaterialId: "admin-material-2",
+      }),
+    });
+
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.name, "Updated Admin Product");
+    assert.equal(result.body.defaultColorId, "admin-color-2");
+    assert.equal(result.body.hotspots[0].id, "admin-hotspot-2");
+    assert.equal(result.body.tourSteps[0].hotspotId, "admin-hotspot-2");
+  } finally {
+    await request(`/${productId}`, {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+  }
+});
+
+test("publishes valid drafts and hides unpublished or archived products from public APIs", async () => {
+  const productId = `lifecycle-${randomUUID()}`;
+
+  try {
+    let result = await request("/with-config", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify(createValidProductConfig(productId)),
+    });
+    assert.equal(result.response.status, 201);
+    assert.equal(result.body.status, "DRAFT");
+    assert.equal(result.body.publishedAt, null);
+
+    result = await request(`/${productId}/config`);
+    assert.equal(result.response.status, 404);
+    assert.equal((await request(`/${productId}/hotspots`)).response.status, 404);
+
+    result = await adminRequest(`/${productId}/publish`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.status, "PUBLISHED");
+    assert.ok(result.body.publishedAt);
+
+    result = await request(`/${productId}/config`);
+    assert.equal(result.response.status, 200);
+
+    result = await adminRequest(`/${productId}/unpublish`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.status, "DRAFT");
+    assert.equal(result.body.publishedAt, null);
+    assert.equal((await request(`/${productId}/config`)).response.status, 404);
+
+    result = await adminRequest(`/${productId}/archive`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.status, "ARCHIVED");
+    assert.equal(result.body.publishedAt, null);
+    assert.equal((await request(`/${productId}`)).response.status, 404);
+
+    const publicList = await request("");
+    assert.equal(publicList.body.some((product) => product.id === productId), false);
+  } finally {
+    await request(`/${productId}`, {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+  }
+});
+
+test("rejects publishing incomplete configs and cross-product hotspot references", async () => {
+  const incompleteId = `incomplete-${randomUUID()}`;
+  const invalidReferenceId = `invalid-reference-${randomUUID()}`;
+  const invalidAssetId = `invalid-asset-${randomUUID()}`;
+
+  try {
+    await prisma.product.create({
+      data: {
+        id: incompleteId,
+        name: "Incomplete Draft",
+        modelUrl: "models/product.glb",
+      },
+    });
+
+    let result = await adminRequest(`/${incompleteId}/publish`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 400);
+    assert.match(result.body.message, /at least one color/);
+    assert.ok(result.body.details.validationErrors.length >= 4);
+
+    const config = createValidProductConfig(invalidReferenceId);
+    await prisma.product.create({
+      data: {
+        id: config.id,
+        name: config.name,
+        modelUrl: config.modelUrl,
+        defaultColorId: config.defaultColorId,
+        defaultMaterialId: config.defaultMaterialId,
+      },
+    });
+    await prisma.productColor.create({
+      data: { ...config.colors[0], productId: invalidReferenceId },
+    });
+    await prisma.productMaterial.create({
+      data: { ...config.materials[0], productId: invalidReferenceId },
+    });
+    await prisma.hotspot.create({
+      data: { ...config.hotspots[0], productId: invalidReferenceId },
+    });
+    await prisma.tourStep.create({
+      data: {
+        ...config.tourSteps[0],
+        hotspotId: "overview",
+        productId: invalidReferenceId,
+      },
+    });
+
+    result = await adminRequest(`/${invalidReferenceId}/publish`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 400);
+    assert.match(result.body.message, /outside this product/);
+
+    const invalidAssetConfig = createValidProductConfig(invalidAssetId);
+    await prisma.product.create({
+      data: {
+        id: invalidAssetConfig.id,
+        name: invalidAssetConfig.name,
+        modelUrl: "https://example.com/model.glb",
+        defaultColorId: invalidAssetConfig.defaultColorId,
+        defaultMaterialId: invalidAssetConfig.defaultMaterialId,
+        colors: {
+          create: invalidAssetConfig.colors,
+        },
+        materials: {
+          create: invalidAssetConfig.materials,
+        },
+        hotspots: {
+          create: invalidAssetConfig.hotspots,
+        },
+        tourSteps: {
+          create: invalidAssetConfig.tourSteps,
+        },
+      },
+    });
+
+    result = await adminRequest(`/${invalidAssetId}/publish`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+    });
+    assert.equal(result.response.status, 400);
+    assert.match(result.body.message, /valid relative asset key/);
+  } finally {
+    await prisma.product.deleteMany({
+      where: { id: { in: [incompleteId, invalidReferenceId, invalidAssetId] } },
+    });
+  }
+});
+
+function createValidProductConfig(productId) {
+  const colorId = `${productId}-color`;
+  const materialId = `${productId}-material`;
+  const hotspotId = `${productId}-hotspot`;
+
+  return {
+    id: productId,
+    name: "Lifecycle Product",
+    description: "Valid lifecycle test product",
+    modelUrl: "models/product.glb",
+    defaultColorId: colorId,
+    defaultMaterialId: materialId,
+    colors: [{ id: colorId, label: "Color", value: "#123456" }],
+    materials: [
+      { id: materialId, label: "Material", roughness: 0.5, metalness: 0.1 },
+    ],
+    hotspots: [
+      {
+        id: hotspotId,
+        title: "Hotspot",
+        description: "Lifecycle hotspot",
+        markerPosition: [0, 1, 0],
+        cameraPosition: [0, 1, 2],
+        target: [0, 1, 0],
+      },
+    ],
+    tourSteps: [
+      {
+        id: `${productId}-step`,
+        order: 0,
+        hotspotId,
+        title: "Tour step",
+        description: "Lifecycle tour step",
+        cameraPosition: [0, 1, 2],
+        target: [0, 1, 0],
+        duration: 1,
+      },
+    ],
+  };
+}

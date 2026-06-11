@@ -1,6 +1,7 @@
 import { Environment } from "@react-three/drei";
 import { Component } from "react";
 import { getEnvironmentById } from "../../config/environmentConfig";
+import { captureAssetLoadError } from "../../monitoring";
 import { useShowroomStore } from "../../stores/showroomStore";
 import { MainLights } from "../lighting/MainLights";
 
@@ -23,6 +24,7 @@ export function EnvironmentManager() {
   return (
     <EnvironmentErrorBoundary
       key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
+      environmentId={environment.id}
       fallback={<MainLights environment={NEUTRAL_LIGHTING} />}
     >
       <>
@@ -49,6 +51,9 @@ class EnvironmentErrorBoundary extends Component {
 
   componentDidCatch(error) {
     console.error("HDR environment failed to load. Falling back to neutral lights.", error);
+    captureAssetLoadError(error, "hdr", {
+      environment_id: this.props.environmentId,
+    });
   }
 
   render() {

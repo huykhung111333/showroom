@@ -1,16 +1,137 @@
-# React + Vite
+# Showroom 3D Production Summary
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This repository contains a production-ready 3D showroom split into two apps:
 
-Currently, two official plugins are available:
+- `frontend/`: React + Vite + React Three Fiber
+- `backend/`: Express + Prisma 7 + PostgreSQL
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Current deployment model:
 
-## React Compiler
+- frontend hosted on Vercel
+- backend and PostgreSQL hosted on Render
+- product models and HDR assets served from local backend storage in `backend/storage`
+- backend records store relative asset keys, while API responses expose public asset URLs
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## What the App Does
 
-## Expanding the ESLint configuration
+- Loads product list and runtime showroom config from the backend
+- Supports multi-product switching without hardcoded product data as the primary source
+- Restores showroom state from URL query params:
+  - `product`
+  - `color`
+  - `material`
+  - `environment`
+- Renders interactive hotspots and guided tours
+- Supports orbit, walk, and focus camera flows
+- Falls back safely when API data is unavailable or malformed
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Runtime API
+
+Public read endpoints:
+
+- `GET /api/products`
+- `GET /api/products/:id`
+- `GET /api/products/:id/config`
+- `GET /api/products/:id/hotspots`
+- `GET /api/products/:id/tour-steps`
+- `GET /api/products/:id/colors`
+- `GET /api/products/:id/materials`
+- `GET /api/environments`
+- `GET /api/health`
+
+Mutation endpoints are protected with:
+
+- header: `x-admin-api-key`
+
+## Production Safeguards Already Implemented
+
+- admin API key protection for `POST`, `PATCH`, and `DELETE`
+- request timeout and cancellation on frontend API calls
+- runtime validation of API response shapes before data reaches Three.js
+- fallback config bundles for product and environment failures
+- HDR environment error boundary fallback
+- Prisma error mapping for common DB failures
+- health check covering API process, PostgreSQL, and storage readiness
+- graceful shutdown for backend process
+- pagination and safe list limits on public list endpoints
+- conservative cleanup of cloned model materials on product switch
+
+## Key Environment Variables
+
+### Backend
+
+- `DATABASE_URL`
+- `PORT`
+- `CORS_ORIGIN`
+- `ADMIN_API_KEY`
+- `PUBLIC_STORAGE_BASE_URL`
+- `TRUST_PROXY`
+
+### Frontend
+
+- `VITE_API_BASE_URL`
+
+Examples live in:
+
+- [backend/.env.example](/C:/Study/showroom/backend/.env.example)
+- [frontend/.env.example](/C:/Study/showroom/frontend/.env.example)
+
+## Local Commands
+
+Backend:
+
+```powershell
+cd C:\Study\showroom\backend
+npm install
+npm run prisma:generate
+npm run prisma:migrate:deploy
+npm run seed
+npm start
+```
+
+Frontend:
+
+```powershell
+cd C:\Study\showroom\frontend
+npm install
+npm run build
+npm run preview
+```
+
+Test commands:
+
+```powershell
+cd C:\Study\showroom\backend
+npm test
+```
+
+```powershell
+cd C:\Study\showroom\frontend
+npm run lint
+npm run test:e2e
+```
+
+## Documentation
+
+- Staging/deployment guide: [docs/deploy-staging.md](/C:/Study/showroom/docs/deploy-staging.md)
+- Asset notes: [docs/asset-optimization.md](/C:/Study/showroom/docs/asset-optimization.md)
+- Admin dashboard: [docs/admin-dashboard.md](/C:/Study/showroom/docs/admin-dashboard.md)
+
+## Asset URL Strategy
+
+- The database stores relative asset keys such as `models/product.glb` and `hdr/dawn.hdr`.
+- The backend builds full public URLs from `PUBLIC_STORAGE_BASE_URL`.
+- The frontend only consumes asset URLs returned by the API.
+- Moving to R2/S3 later should only require:
+  1. uploading the assets
+  2. updating `PUBLIC_STORAGE_BASE_URL`
+  3. updating stored asset keys if object paths change
+
+## Known Limitations
+
+- storage is still local filesystem storage, not shared object storage
+- backend storage is not ideal for multi-instance horizontal scaling
+- GLTF source assets remain cached conservatively for runtime safety
+- admin dashboard is intentionally metadata-only in this phase
+- there is no upload pipeline yet
+- frontend production bundle is still relatively large

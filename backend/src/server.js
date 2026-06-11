@@ -3,22 +3,31 @@ import cors from "cors";
 import dotenv from "dotenv";
 import { pathToFileURL } from "node:url";
 import prisma from "./lib/prisma.js";
+import {
+  flushBackendMonitoring,
+  initBackendMonitoring,
+} from "./lib/monitoring.js";
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
 import productRoutes from "./routes/productRoutes.js";
+import adminProductRoutes from "./routes/adminProductRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
+import { requestIdMiddleware } from "./middleware/requestId.js";
 
 dotenv.config();
+initBackendMonitoring();
 
 export const app = express();
 const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
 let shutdownState = null;
 
 app.set("trust proxy", trustProxySetting);
+app.use(requestIdMiddleware);
 
 app.use(
   cors({
     origin: process.env.CORS_ORIGIN || "http://localhost:5173",
+    exposedHeaders: ["x-request-id"],
   }),
 );
 
@@ -29,6 +38,7 @@ app.get("/", (req, res) => {
   res.send("Showroom Backend Running");
 });
 app.use("/api/products", productRoutes);
+app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
   const checks = await Promise.allSettled([
@@ -88,6 +98,7 @@ export async function shutdownServer(server) {
       server.close((error) => (error ? reject(error) : resolve()));
     });
     await prisma.$disconnect();
+    await flushBackendMonitoring();
   })().finally(() => {
     shutdownState = null;
   });

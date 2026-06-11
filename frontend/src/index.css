@@ -867,3 +867,251 @@ code {
   color: #fde68a;
   font: 500 0.8rem/1.4 system-ui, sans-serif;
 }
+
+.admin-key-screen,
+.admin-shell {
+  min-height: 100svh;
+  background: #0b1120;
+  color: #e2e8f0;
+}
+
+.admin-key-screen {
+  display: grid;
+  padding: 2rem;
+  place-items: center;
+}
+
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  padding: 1.5rem 2rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.96);
+}
+
+.admin-header h1,
+.admin-card h1,
+.admin-card h2 {
+  color: #f8fafc;
+}
+
+.admin-kicker {
+  color: #a78bfa;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-header-actions,
+.admin-form-actions,
+.admin-row-actions,
+.admin-card-header {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.admin-main {
+  display: grid;
+  gap: 1.5rem;
+  padding: 2rem;
+}
+
+.admin-card {
+  display: grid;
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 1rem;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: rgba(2, 6, 23, 0.45) 0 18px 40px;
+}
+
+.admin-key-card {
+  width: min(32rem, 100%);
+}
+
+.admin-card-header {
+  justify-content: space-between;
+}
+
+.admin-form,
+.admin-fieldset {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-fieldset {
+  padding: 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 0.75rem;
+}
+
+.admin-fieldset legend {
+  padding: 0 0.5rem;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+}
+
+.admin-card label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.admin-card label span {
+  color: #cbd5e1;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.admin-card input,
+.admin-card textarea,
+.admin-card button,
+.admin-card a {
+  font: inherit;
+}
+
+.admin-card input,
+.admin-card textarea {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  box-sizing: border-box;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 0.65rem;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.admin-card textarea {
+  resize: vertical;
+  min-height: 7rem;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+}
+
+.admin-card button,
+.admin-card a {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 0.65rem;
+  color: #f8fafc;
+  background: rgba(167, 139, 250, 0.14);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.admin-card button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.admin-danger-button {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.admin-muted,
+.admin-hint {
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+.admin-error,
+.admin-success {
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.92rem;
+}
+
+.admin-error {
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.3);
+}
+
+.admin-success {
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #bbf7d0;
+  background: rgba(20, 83, 45, 0.35);
+}
+
+.admin-table-wrapper {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 0.85rem 0.75rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-table th {
+  color: #cbd5e1;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.admin-table-asset {
+  min-width: 16rem;
+  color: #93c5fd;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+
+.admin-status {
+  display: inline-flex;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.admin-status-published {
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+
+.admin-status-draft {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+}
+
+.admin-status-archived {
+  border-color: rgba(148, 163, 184, 0.4);
+  color: #94a3b8;
+}
+
+@media (max-width: 900px) {
+  .admin-header,
+  .admin-card-header,
+  .admin-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-main {
+    padding: 1rem;
+  }
+
+  .admin-header {
+    padding: 1rem;
+  }
+}

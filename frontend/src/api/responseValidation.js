@@ -1,8 +1,8 @@
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export function validateProductsResponse(products) {
-  if (!Array.isArray(products) || products.length === 0) {
-    throw createMalformedApiError("Products API returned no products");
+  if (!Array.isArray(products)) {
+    throw createMalformedApiError("Products API must return an array");
   }
 
   return products.map((product, index) => {
@@ -15,6 +15,10 @@ export function validateProductsResponse(products) {
         product.description,
         `products[${index}].description`,
       ),
+      modelKey: normalizeOptionalString(
+        product.modelKey,
+        `products[${index}].modelKey`,
+      ),
       thumbnailUrl: normalizeOptionalString(
         product.thumbnailUrl,
         `products[${index}].thumbnailUrl`,
@@ -23,8 +27,25 @@ export function validateProductsResponse(products) {
         product.modelUrl,
         `products[${index}].modelUrl`,
       ),
+      status: normalizeProductStatus(product.status, `products[${index}].status`),
+      publishedAt: normalizeOptionalString(
+        product.publishedAt,
+        `products[${index}].publishedAt`,
+      ),
     };
   });
+}
+
+function normalizeProductStatus(value, path) {
+  if (value == null) {
+    return null;
+  }
+
+  if (!["DRAFT", "PUBLISHED", "ARCHIVED"].includes(value)) {
+    throw createMalformedApiError(`${path} must be a valid product status`);
+  }
+
+  return value;
 }
 
 export function validateProductConfigResponse(product) {

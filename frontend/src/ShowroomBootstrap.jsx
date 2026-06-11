@@ -93,6 +93,14 @@ export function ShowroomBootstrap() {
     !selectedProductId ||
     (!configState.config && !hasInitializedShowroom);
 
+  if (!productsState.loading && productsState.products.length === 0) {
+    return (
+      <div className="config-loading" role="status">
+        No published products are currently available.
+      </div>
+    );
+  }
+
   if (isInitialLoading) {
     return (
       <div className="config-loading" role="status">

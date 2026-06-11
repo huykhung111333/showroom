@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorHandler } from "../src/middleware/errors.js";
+import { errorHandler, notFoundHandler } from "../src/middleware/errors.js";
 
 test("maps Prisma foreign key errors to 409 without logging a stack trace", async () => {
   const originalConsoleWarn = console.warn;
@@ -25,19 +25,43 @@ test("maps Prisma foreign key errors to 409 without logging a stack trace", asyn
         },
       };
 
-      errorHandler({ code: "P2003" }, {}, res, () => {});
+      errorHandler({ code: "P2003" }, { requestId: "request-123" }, res, () => {});
     });
 
     assert.equal(responsePayload.statusCode, 409);
     assert.deepEqual(responsePayload.payload, {
       message: "Operation violates a related record constraint",
+      requestId: "request-123",
     });
     assert.deepEqual(warnings, [
-      "Operation violates a related record constraint",
+      "[request-123] Operation violates a related record constraint",
     ]);
     assert.equal(errors.length, 0);
   } finally {
     console.warn = originalConsoleWarn;
     console.error = originalConsoleError;
   }
+});
+
+test("returns request ID from the not found handler", async () => {
+  const result = await new Promise((resolve) => {
+    const res = {
+      statusCode: 200,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        resolve({ statusCode: this.statusCode, payload });
+      },
+    };
+
+    notFoundHandler({ requestId: "request-404" }, res);
+  });
+
+  assert.equal(result.statusCode, 404);
+  assert.deepEqual(result.payload, {
+    message: "Route not found",
+    requestId: "request-404",
+  });
 });

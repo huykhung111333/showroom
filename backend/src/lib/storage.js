@@ -11,25 +11,56 @@ export async function ensureStorageReady() {
 }
 
 export function toStorageUrl(req, value) {
-  if (/^https?:\/\//i.test(value)) {
-    return value;
+  return buildPublicAssetUrl(req, value);
+}
+
+export function buildPublicAssetUrl(req, assetKey) {
+  const normalizedAssetKey = normalizeAssetKey(assetKey);
+  const publicStorageBaseUrl =
+    normalizeBaseUrl(process.env.PUBLIC_STORAGE_BASE_URL) ??
+    getLocalStorageBaseUrl(req);
+
+  return `${publicStorageBaseUrl}/${normalizedAssetKey}`;
+}
+
+export function normalizeAssetKey(value) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error("Asset key must be a non-empty string");
   }
 
-  const storagePath = value.startsWith("/storage/")
-    ? value
-    : `/storage/${value.replace(/^\/+/, "")}`;
-
-  const publicStorageBaseUrl = normalizeBaseUrl(
-    process.env.PUBLIC_STORAGE_BASE_URL,
-  );
-
-  if (publicStorageBaseUrl) {
-    return `${publicStorageBaseUrl}${storagePath}`;
+  if (/^https?:\/\//i.test(value) || value.startsWith("//")) {
+    throw new Error("Asset key must not be an absolute URL");
   }
 
-  return `${req.protocol}://${req.get("host")}${storagePath}`;
+  if (value.includes("\\")) {
+    throw new Error("Asset key must use forward slashes");
+  }
+
+  const trimmedValue = value.trim().replace(/^\/+/, "").replace(/^storage\/+/i, "");
+  const segments = trimmedValue.split("/").filter(Boolean);
+
+  if (segments.length === 0) {
+    throw new Error("Asset key must not be empty");
+  }
+
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error("Asset key must not contain path traversal segments");
+  }
+
+  return segments.join("/");
 }
 
 function normalizeBaseUrl(value) {
-  return (value ?? "").trim().replace(/\/+$/, "");
+  const normalizedValue = (value ?? "").trim().replace(/\/+$/, "");
+  return normalizedValue.length > 0 ? normalizedValue : null;
+}
+
+function getLocalStorageBaseUrl(req) {
+  if (!req) {
+    throw new Error(
+      "PUBLIC_STORAGE_BASE_URL is required when a request context is unavailable",
+    );
+  }
+
+  return `${req.protocol}://${req.get("host")}/storage`;
 }

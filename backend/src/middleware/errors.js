@@ -1,3 +1,5 @@
+import { captureBackendException } from "../lib/monitoring.js";
+
 export class ApiError extends Error {
   constructor(status, message, details) {
     super(message);
@@ -28,7 +30,7 @@ export function validateBody(schema) {
 }
 
 export function notFoundHandler(req, res) {
-  res.status(404).json({ message: "Route not found" });
+  res.status(404).json({ message: "Route not found", requestId: req.requestId });
 }
 
 export function errorHandler(error, req, res, next) {
@@ -47,19 +49,21 @@ export function errorHandler(error, req, res, next) {
     ? error.message
     : mappedError?.message ?? "Internal server error";
 
-  logError(error, status, message);
+  logError(error, status, message, req.requestId);
+  captureBackendException(error, req, status);
 
   return res.status(status).json({
     message,
+    requestId: req.requestId,
     ...(error.details ? { details: error.details } : {}),
   });
 }
 
-function logError(error, status, message) {
+function logError(error, status, message, requestId) {
   if ([400, 401, 404, 409].includes(status)) {
-    console.warn(message);
+    console.warn(`[${requestId ?? "no-request-id"}] ${message}`);
     return;
   }
 
-  console.error(error);
+  console.error(`[${requestId ?? "no-request-id"}] ${message}`);
 }

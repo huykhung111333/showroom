@@ -1,4 +1,5 @@
 import { applyEnvironments } from "../config/environmentConfig";
+import { captureApiError, captureFrontendException } from "../monitoring";
 import {
   validateEnvironmentsResponse,
   validateProductConfigResponse,
@@ -10,9 +11,11 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
 async function fetchJson(path, options = {}) {
   if (!API_BASE_URL) {
-    throw new Error(
+    const error = new Error(
       "VITE_API_BASE_URL is not configured. Create frontend/.env from .env.example.",
     );
+    captureApiError(error, { path });
+    throw error;
   }
 
   const { cleanup, signal, timedOut } = createRequestSignal(options);
@@ -28,19 +31,33 @@ async function fetchJson(path, options = {}) {
         `Request timed out after ${options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS}ms`,
       );
       timeoutError.name = "TimeoutError";
+      captureApiError(timeoutError, { path });
       throw timeoutError;
     }
 
+    captureApiError(error, { path });
     throw error;
   }
 
   cleanup();
 
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    const body = await readErrorBody(response);
+    const error = new Error(
+      body?.message ?? `Request failed with status ${response.status}`,
+    );
+    error.status = response.status;
+    error.requestId = body?.requestId ?? response.headers.get("x-request-id");
+    captureApiError(error, { path });
+    throw error;
   }
 
-  return response.json();
+  try {
+    return await response.json();
+  } catch (error) {
+    captureApiError(error, { path });
+    throw error;
+  }
 }
 
 export function fetchProductConfig(productId, options) {
@@ -49,6 +66,10 @@ export function fetchProductConfig(productId, options) {
       return validateProductConfigResponse(product);
     } catch (error) {
       console.warn("Malformed product config response:", error, product);
+      captureFrontendException(error, {
+        error_type: "api_validation",
+        api_path: "/products/:id/config",
+      });
       throw error;
     }
   });
@@ -60,6 +81,10 @@ export function fetchProducts(options) {
       return validateProductsResponse(products);
     } catch (error) {
       console.warn("Malformed products list response:", error, products);
+      captureFrontendException(error, {
+        error_type: "api_validation",
+        api_path: "/products",
+      });
       throw error;
     }
   });
@@ -73,6 +98,10 @@ export async function loadEnvironments(options) {
     environments = validateEnvironmentsResponse(rawEnvironments);
   } catch (error) {
     console.warn("Malformed environments response:", error, rawEnvironments);
+    captureFrontendException(error, {
+      error_type: "api_validation",
+      api_path: "/environments",
+    });
     throw error;
   }
 
@@ -85,6 +114,14 @@ export function isAbortError(error) {
 
 function normalizeBaseUrl(value) {
   return (value ?? "").replace(/\/+$/, "");
+}
+
+async function readErrorBody(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 }
 
 function createRequestSignal({ signal: externalSignal, timeoutMs } = {}) {

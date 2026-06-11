@@ -1,6 +1,7 @@
 import { Html, useGLTF } from "@react-three/drei";
 import { Component, useEffect, useMemo, useRef } from "react";
 import { Box3, Vector3 } from "three";
+import { captureAssetLoadError } from "../../monitoring";
 import { useShowroomStore } from "../../stores/showroomStore";
 
 const TARGET_PRODUCT_SIZE = 2;
@@ -45,20 +46,21 @@ function ProductModel({ url }) {
   }, [config, productMaterials, selectedColorId, selectedMaterialId]);
 
   useEffect(() => {
-    const pendingCleanupId = pendingCleanupRef.current.get(productScene);
+    const pendingCleanups = pendingCleanupRef.current;
+    const pendingCleanupId = pendingCleanups.get(productScene);
 
     if (pendingCleanupId) {
       window.clearTimeout(pendingCleanupId);
-      pendingCleanupRef.current.delete(productScene);
+      pendingCleanups.delete(productScene);
     }
 
     return () => {
       const cleanupId = window.setTimeout(() => {
-        pendingCleanupRef.current.delete(productScene);
+        pendingCleanups.delete(productScene);
         disposeOwnedProductResources(productScene);
       }, 0);
 
-      pendingCleanupRef.current.set(productScene, cleanupId);
+      pendingCleanups.set(productScene, cleanupId);
     };
   }, [productScene]);
 
@@ -179,6 +181,12 @@ class ProductErrorBoundary extends Component {
     return { hasError: true };
   }
 
+  componentDidCatch(error) {
+    captureAssetLoadError(error, "gltf", {
+      product_id: this.props.productId,
+    });
+  }
+
   handleRetry = () => {
     useGLTF.clear(this.props.url);
     this.setState((state) => ({
@@ -237,7 +245,7 @@ export function Product() {
   }
 
   return (
-    <ProductErrorBoundary key={`${productId}:${url}`} url={url}>
+    <ProductErrorBoundary key={`${productId}:${url}`} url={url} productId={productId}>
       {(retryToken) => <ProductModel key={retryToken} url={url} />}
     </ProductErrorBoundary>
   );

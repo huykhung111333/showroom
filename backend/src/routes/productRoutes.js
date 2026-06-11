@@ -1,7 +1,10 @@
 import express from "express";
 import { parsePagination } from "../lib/pagination.js";
 import prisma from "../lib/prisma.js";
-import { toStorageUrl } from "../lib/storage.js";
+import {
+  productConfigInclude,
+  serializeProduct,
+} from "../lib/productLifecycle.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
   ApiError,
@@ -15,6 +18,8 @@ import {
   hotspotUpdateSchema,
   materialCreateSchema,
   materialUpdateSchema,
+  productConfigCreateSchema,
+  productConfigReplaceSchema,
   productCreateSchema,
   productUpdateSchema,
   tourStepCreateSchema,
@@ -24,13 +29,20 @@ import {
 const router = express.Router();
 router.use(requireAdminApiKey);
 
-const serializeProduct = (req, product) => ({
-  ...product,
-  modelUrl: toStorageUrl(req, product.modelUrl),
-});
-
 const requireProduct = async (id) => {
   const product = await prisma.product.findUnique({ where: { id } });
+
+  if (!product) {
+    throw new ApiError(404, "Product not found");
+  }
+
+  return product;
+};
+
+const requirePublicProduct = async (id) => {
+  const product = await prisma.product.findFirst({
+    where: { id, status: "PUBLISHED" },
+  });
 
   if (!product) {
     throw new ApiError(404, "Product not found");
@@ -54,11 +66,131 @@ const requireHotspotForProduct = async (productId, hotspotId) => {
   }
 };
 
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+async function persistProductConfig(tx, productId, configUpdate) {
+  const existing = await tx.product.findUnique({
+    where: { id: productId },
+    include: {
+      colors: { orderBy: { createdAt: "asc" } },
+      materials: { orderBy: { createdAt: "asc" } },
+      hotspots: { orderBy: { createdAt: "asc" } },
+      tourSteps: { orderBy: { order: "asc" } },
+    },
+  });
+
+  if (!existing) {
+    throw new ApiError(404, "Product not found");
+  }
+
+  const colors = hasOwn(configUpdate, "colors") ? configUpdate.colors : existing.colors;
+  const materials = hasOwn(configUpdate, "materials")
+    ? configUpdate.materials
+    : existing.materials;
+  const hotspots = hasOwn(configUpdate, "hotspots")
+    ? configUpdate.hotspots
+    : existing.hotspots;
+  const tourSteps = hasOwn(configUpdate, "tourSteps")
+    ? configUpdate.tourSteps
+    : existing.tourSteps;
+
+  validateDefaultVariantId(configUpdate.defaultColorId, colors, "defaultColorId");
+  validateDefaultVariantId(
+    configUpdate.defaultMaterialId,
+    materials,
+    "defaultMaterialId",
+  );
+  validateTourStepHotspotReferences(tourSteps, hotspots);
+
+  const productData = {};
+
+  ["name", "description", "modelUrl", "defaultColorId", "defaultMaterialId"].forEach(
+    (field) => {
+      if (hasOwn(configUpdate, field)) {
+        productData[field] = configUpdate[field];
+      }
+    },
+  );
+
+  if (Object.keys(productData).length > 0) {
+    await tx.product.update({
+      where: { id: productId },
+      data: productData,
+    });
+  }
+
+  if (hasOwn(configUpdate, "tourSteps")) {
+    await tx.tourStep.deleteMany({ where: { productId } });
+  }
+
+  if (hasOwn(configUpdate, "hotspots")) {
+    if (!hasOwn(configUpdate, "tourSteps")) {
+      await tx.tourStep.deleteMany({ where: { productId } });
+    }
+    await tx.hotspot.deleteMany({ where: { productId } });
+    if (hotspots.length > 0) {
+      await tx.hotspot.createMany({
+        data: hotspots.map((hotspot) => ({ ...hotspot, productId })),
+      });
+    }
+  }
+
+  if (hasOwn(configUpdate, "colors")) {
+    await tx.productColor.deleteMany({ where: { productId } });
+    if (colors.length > 0) {
+      await tx.productColor.createMany({
+        data: colors.map((color) => ({ ...color, productId })),
+      });
+    }
+  }
+
+  if (hasOwn(configUpdate, "materials")) {
+    await tx.productMaterial.deleteMany({ where: { productId } });
+    if (materials.length > 0) {
+      await tx.productMaterial.createMany({
+        data: materials.map((material) => ({ ...material, productId })),
+      });
+    }
+  }
+
+  if (hasOwn(configUpdate, "tourSteps") || hasOwn(configUpdate, "hotspots")) {
+    if (tourSteps.length > 0) {
+      await tx.tourStep.createMany({
+        data: tourSteps.map((step) => ({ ...step, productId })),
+      });
+    }
+  }
+}
+
+function validateDefaultVariantId(defaultId, variants, fieldName) {
+  if (defaultId == null) {
+    return;
+  }
+
+  if (!variants.some((variant) => variant.id === defaultId)) {
+    throw new ApiError(400, `${fieldName} must reference an existing variant`);
+  }
+}
+
+function validateTourStepHotspotReferences(tourSteps, hotspots) {
+  const hotspotIds = new Set(hotspots.map((hotspot) => hotspot.id));
+
+  for (const step of tourSteps) {
+    if (step.hotspotId && !hotspotIds.has(step.hotspotId)) {
+      throw new ApiError(
+        400,
+        `Tour step hotspotId "${step.hotspotId}" must reference an existing hotspot`,
+      );
+    }
+  }
+}
+
 router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
     const products = await prisma.product.findMany({
+      where: { status: "PUBLISHED" },
       orderBy: { createdAt: "desc" },
       take: limit,
       skip: offset,
@@ -77,22 +209,63 @@ router.post(
   }),
 );
 
+router.post(
+  "/with-config",
+  validateBody(productConfigCreateSchema),
+  asyncHandler(async (req, res) => {
+    const { id, ...config } = req.validatedBody;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.product.create({
+        data: {
+          id,
+          name: config.name,
+          description: config.description,
+          modelUrl: config.modelUrl,
+          defaultColorId: config.defaultColorId,
+          defaultMaterialId: config.defaultMaterialId,
+        },
+      });
+      await persistProductConfig(tx, id, config);
+    });
+
+    const product = await prisma.product.findUnique({
+      where: { id },
+      include: productConfigInclude,
+    });
+
+    res.status(201).json(serializeProduct(req, product));
+  }),
+);
+
 router.get(
   "/:id/config",
   asyncHandler(async (req, res) => {
-    const product = await prisma.product.findUnique({
-      where: { id: req.params.id },
-      include: {
-        hotspots: { orderBy: { createdAt: "asc" } },
-        tourSteps: { orderBy: { order: "asc" } },
-        colors: { orderBy: { createdAt: "asc" } },
-        materials: { orderBy: { createdAt: "asc" } },
-      },
+    const product = await prisma.product.findFirst({
+      where: { id: req.params.id, status: "PUBLISHED" },
+      include: productConfigInclude,
     });
 
     if (!product) {
       throw new ApiError(404, "Product not found");
     }
+
+    res.json(serializeProduct(req, product));
+  }),
+);
+
+router.patch(
+  "/:id/config",
+  validateBody(productConfigReplaceSchema),
+  asyncHandler(async (req, res) => {
+    await prisma.$transaction(async (tx) => {
+      await persistProductConfig(tx, req.params.id, req.validatedBody);
+    });
+
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: productConfigInclude,
+    });
 
     res.json(serializeProduct(req, product));
   }),
@@ -136,7 +309,7 @@ resources.forEach(
       `/:id/${path}`,
       asyncHandler(async (req, res) => {
         const { limit, offset } = parsePagination(req.query);
-        await requireProduct(req.params.id);
+        await requirePublicProduct(req.params.id);
         const records = await delegate.findMany({
           where: { productId: req.params.id },
           orderBy,
@@ -203,7 +376,7 @@ resources.forEach(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    const product = await requireProduct(req.params.id);
+    const product = await requirePublicProduct(req.params.id);
     res.json(serializeProduct(req, product));
   }),
 );

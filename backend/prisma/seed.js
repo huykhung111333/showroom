@@ -158,6 +158,8 @@ async function seed() {
         name: "Modern Chair",
         description: "Demo showroom product",
         modelUrl: "models/product.glb",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
         defaultColorId: "default",
         defaultMaterialId: "default",
       },
@@ -166,6 +168,8 @@ async function seed() {
         name: "Modern Chair",
         description: "Demo showroom product",
         modelUrl: "models/product.glb",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
         defaultColorId: "default",
         defaultMaterialId: "default",
       },
@@ -193,8 +197,16 @@ async function seed() {
 
     await tx.product.upsert({
       where: { id: tableProductId },
-      update: tableConfig.product,
-      create: tableConfig.product,
+      update: {
+        ...tableConfig.product,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+      create: {
+        ...tableConfig.product,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
     });
     await tx.tourStep.deleteMany({ where: { productId: tableProductId } });
     await tx.hotspot.deleteMany({ where: { productId: tableProductId } });
