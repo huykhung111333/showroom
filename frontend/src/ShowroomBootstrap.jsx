@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import App from "./App";
+import { isAbortError, loadEnvironments } from "./api/showroomApi";
+import { useProducts } from "./hooks/useProducts";
+import { useShowroomConfig } from "./hooks/useShowroomConfig";
+import { initializeProductShareUrl } from "./hooks/useProductShareUrl";
+import { useShowroomStore } from "./stores/showroomStore";
+
+export function ShowroomBootstrap() {
+  const productsState = useProducts();
+  const selectedProductId = useShowroomStore(
+    (state) => state.selectedProductId,
+  );
+  const configState = useShowroomConfig(selectedProductId);
+  const hasInitializedShowroom = useShowroomStore(
+    (state) => state.hasInitializedShowroom,
+  );
+  const [environmentState, setEnvironmentState] = useState({
+    error: null,
+    loading: true,
+  });
+
+  useEffect(() => {
+    if (productsState.loading || productsState.products.length === 0) {
+      return;
+    }
+
+    const requestedProductId = new URLSearchParams(window.location.search).get(
+      "product",
+    );
+    const selectedProduct =
+      productsState.products.find(
+        (product) => product.id === requestedProductId,
+      ) ?? productsState.products[0];
+
+    useShowroomStore
+      .getState()
+      .initializeProducts(productsState.products, selectedProduct.id);
+  }, [productsState.loading, productsState.products]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    loadEnvironments({ signal: controller.signal })
+      .then(() => {
+        if (active) {
+          setEnvironmentState({ error: null, loading: false });
+        }
+      })
+      .catch((environmentError) => {
+        if (isAbortError(environmentError)) {
+          return;
+        }
+
+        console.warn("Falling back to local environments.", environmentError);
+
+        if (active) {
+          setEnvironmentState({ error: environmentError, loading: false });
+        }
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!configState.config || environmentState.loading) {
+      return;
+    }
+
+    if (useShowroomStore.getState().showroomConfig === configState.config) {
+      return;
+    }
+
+    if (!hasInitializedShowroom) {
+      const initialSearch = window.location.search;
+
+      useShowroomStore.getState().setShowroomConfig(configState.config, true);
+      initializeProductShareUrl(initialSearch);
+      useShowroomStore.getState().markShowroomInitialized();
+      return;
+    }
+
+    useShowroomStore.getState().setShowroomConfig(configState.config);
+  }, [configState.config, environmentState.loading, hasInitializedShowroom]);
+
+  const isInitialLoading =
+    productsState.loading ||
+    environmentState.loading ||
+    !selectedProductId ||
+    (!configState.config && !hasInitializedShowroom);
+
+  if (isInitialLoading) {
+    return (
+      <div className="config-loading" role="status">
+        Loading showroom configuration...
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <App />
+      {configState.loading && (
+        <div className="config-loading product-config-loading" role="status">
+          Loading selected product...
+        </div>
+      )}
+      {(productsState.error || configState.error || environmentState.error) && (
+        <div className="config-warning" role="alert">
+          {productsState.error &&
+            "Product list API unavailable. Using local fallback. "}
+          {configState.error &&
+            "Product config incomplete or unavailable. Using local fallback. "}
+          {environmentState.error &&
+            "Environment API unavailable. Using local fallback."}
+        </div>
+      )}
+    </>
+  );
+}

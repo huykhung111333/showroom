@@ -1,0 +1,269 @@
+import prisma from "../src/lib/prisma.js";
+
+const productId = "chair";
+
+const hotspots = [
+  {
+    id: "overview",
+    title: "Product Overview",
+    description: "Main product viewing point with the best showroom angle.",
+    markerPosition: [0, 1.35, 0.45],
+    cameraPosition: [0, 1.55, 2.8],
+    target: [0, 1.35, 0.45],
+  },
+  {
+    id: "finish",
+    title: "Material Finish",
+    description: "Premium surface treatment designed for close-up inspection.",
+    markerPosition: [-0.55, 1.05, 0.25],
+    cameraPosition: [-1.8, 1.35, 2],
+    target: [-0.55, 1.05, 0.25],
+  },
+  {
+    id: "detail",
+    title: "Design Detail",
+    description: "Key exterior detail that highlights the product form.",
+    markerPosition: [0.55, 1.1, 0.2],
+    cameraPosition: [1.8, 1.4, 2],
+    target: [0.55, 1.1, 0.2],
+  },
+];
+
+const tourSteps = [
+  {
+    id: "overview",
+    order: 0,
+    hotspotId: "overview",
+    title: "Product Overview",
+    description: "A complete view of the product and its main silhouette.",
+    cameraPosition: [0, 1.55, 3],
+    target: [0, 1.2, 0],
+    duration: 1.2,
+  },
+  {
+    id: "material",
+    order: 1,
+    hotspotId: "finish",
+    title: "Material Detail",
+    description: "A closer look at the product finish and surface treatment.",
+    cameraPosition: [-1.5, 1.35, 2],
+    target: [-0.35, 1.1, 0],
+    duration: 1.2,
+  },
+  {
+    id: "design",
+    order: 2,
+    hotspotId: "detail",
+    title: "Design Detail",
+    description: "Explore the form and smaller design details from the side.",
+    cameraPosition: [1.5, 1.4, 2],
+    target: [0.35, 1.1, 0],
+    duration: 1.2,
+  },
+];
+
+const colors = [
+  { id: "default", label: "Default", value: "#ffffff", preserveOriginal: true },
+  { id: "black", label: "Black", value: "#111111" },
+  { id: "rose", label: "Rose", value: "#d9a3a8" },
+];
+
+const materials = [
+  {
+    id: "default",
+    label: "Default",
+    roughness: 0.5,
+    metalness: 0,
+    preserveOriginal: true,
+  },
+  { id: "matte", label: "Matte", roughness: 0.9, metalness: 0 },
+  { id: "polished", label: "Polished", roughness: 0.2, metalness: 0.15 },
+  { id: "metal", label: "Metal", roughness: 0.3, metalness: 0.85 },
+];
+
+const tableConfig = {
+  product: {
+    id: "table",
+    name: "Display Table",
+    description: "Second product for multi-product showroom testing",
+    modelUrl: "models/table.glb",
+    defaultColorId: "table-natural",
+    defaultMaterialId: "table-oak",
+  },
+  hotspots: [
+    {
+      id: "table-overview",
+      title: "Table Overview",
+      description: "Full view of the display table.",
+      markerPosition: [0, 0.8, 0.35],
+      cameraPosition: [0, 1.4, 3],
+      target: [0, 0.75, 0],
+    },
+    {
+      id: "table-edge",
+      title: "Table Edge",
+      description: "Close-up view of the table edge detail.",
+      markerPosition: [0.7, 0.75, 0.25],
+      cameraPosition: [2, 1.2, 2],
+      target: [0.7, 0.75, 0.25],
+    },
+  ],
+  tourSteps: [
+    {
+      id: "table-tour-overview",
+      order: 0,
+      hotspotId: "table-overview",
+      title: "Table Overview",
+      description: "Explore the full table silhouette.",
+      cameraPosition: [0, 1.4, 3],
+      target: [0, 0.75, 0],
+      duration: 1.2,
+    },
+    {
+      id: "table-tour-edge",
+      order: 1,
+      hotspotId: "table-edge",
+      title: "Edge Detail",
+      description: "Inspect the edge construction.",
+      cameraPosition: [2, 1.2, 2],
+      target: [0.7, 0.75, 0.25],
+      duration: 1.2,
+    },
+  ],
+  colors: [
+    { id: "table-natural", label: "Natural", value: "#b8875b" },
+    { id: "table-walnut", label: "Walnut", value: "#5c3825" },
+  ],
+  materials: [
+    {
+      id: "table-oak",
+      label: "Oak",
+      roughness: 0.72,
+      metalness: 0,
+    },
+    {
+      id: "table-gloss",
+      label: "Gloss",
+      roughness: 0.25,
+      metalness: 0.05,
+    },
+  ],
+};
+
+async function seed() {
+  await prisma.$transaction(async (tx) => {
+    await tx.product.upsert({
+      where: { id: productId },
+      update: {
+        name: "Modern Chair",
+        description: "Demo showroom product",
+        modelUrl: "models/product.glb",
+        defaultColorId: "default",
+        defaultMaterialId: "default",
+      },
+      create: {
+        id: productId,
+        name: "Modern Chair",
+        description: "Demo showroom product",
+        modelUrl: "models/product.glb",
+        defaultColorId: "default",
+        defaultMaterialId: "default",
+      },
+    });
+
+    await tx.tourStep.deleteMany({ where: { productId } });
+    await tx.hotspot.deleteMany({ where: { productId } });
+    await tx.productColor.deleteMany({ where: { productId } });
+    await tx.productMaterial.deleteMany({ where: { productId } });
+
+    await tx.hotspot.createMany({
+      data: hotspots.map((hotspot) => ({ ...hotspot, productId })),
+    });
+    await tx.tourStep.createMany({
+      data: tourSteps.map((step) => ({ ...step, productId })),
+    });
+    await tx.productColor.createMany({
+      data: colors.map((color) => ({ ...color, productId })),
+    });
+    await tx.productMaterial.createMany({
+      data: materials.map((material) => ({ ...material, productId })),
+    });
+
+    const tableProductId = tableConfig.product.id;
+
+    await tx.product.upsert({
+      where: { id: tableProductId },
+      update: tableConfig.product,
+      create: tableConfig.product,
+    });
+    await tx.tourStep.deleteMany({ where: { productId: tableProductId } });
+    await tx.hotspot.deleteMany({ where: { productId: tableProductId } });
+    await tx.productColor.deleteMany({ where: { productId: tableProductId } });
+    await tx.productMaterial.deleteMany({
+      where: { productId: tableProductId },
+    });
+    await tx.hotspot.createMany({
+      data: tableConfig.hotspots.map((hotspot) => ({
+        ...hotspot,
+        productId: tableProductId,
+      })),
+    });
+    await tx.tourStep.createMany({
+      data: tableConfig.tourSteps.map((step) => ({
+        ...step,
+        productId: tableProductId,
+      })),
+    });
+    await tx.productColor.createMany({
+      data: tableConfig.colors.map((color) => ({
+        ...color,
+        productId: tableProductId,
+      })),
+    });
+    await tx.productMaterial.createMany({
+      data: tableConfig.materials.map((material) => ({
+        ...material,
+        productId: tableProductId,
+      })),
+    });
+
+    const environments = [
+      {
+        id: "dawn",
+        name: "Dawn",
+        hdrUrl: "hdr/dawn.hdr",
+        ambientIntensity: 0.8,
+        directionalIntensity: 1.4,
+        directionalPosition: [4, 6, 4],
+      },
+      {
+        id: "dusk",
+        name: "Dusk",
+        hdrUrl: "hdr/dusk.hdr",
+        ambientIntensity: 0.45,
+        directionalIntensity: 0.9,
+        directionalPosition: [-4, 4, 3],
+      },
+    ];
+
+    for (const environment of environments) {
+      await tx.environment.upsert({
+        where: { id: environment.id },
+        update: environment,
+        create: environment,
+      });
+    }
+  });
+}
+
+seed()
+  .then(() => {
+    console.log("Database seeded");
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

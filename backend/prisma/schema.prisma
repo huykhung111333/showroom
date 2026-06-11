@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Product {
+  id                String            @id
+  name              String
+  description       String?
+  modelUrl          String
+  defaultColorId    String?
+  defaultMaterialId String?
+  hotspots          Hotspot[]
+  tourSteps         TourStep[]
+  colors            ProductColor[]
+  materials         ProductMaterial[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+}
+
+model Environment {
+  id                   String @id
+  name                 String
+  hdrUrl               String
+  ambientIntensity     Float
+  directionalIntensity Float
+  directionalPosition  Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Hotspot {
+  id             String     @id @default(cuid())
+  productId      String
+  product        Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  title          String
+  description    String
+  markerPosition Json
+  cameraPosition Json
+  target         Json
+  tourSteps      TourStep[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([productId])
+}
+
+model TourStep {
+  id             String   @id @default(cuid())
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  order          Int
+  hotspotId      String?
+  hotspot        Hotspot? @relation(fields: [hotspotId], references: [id], onDelete: SetNull)
+  title          String
+  description    String
+  cameraPosition Json
+  target         Json
+  duration       Float
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([productId, order])
+  @@index([productId])
+  @@index([hotspotId])
+}
+
+model ProductColor {
+  id               String   @id @default(cuid())
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  label            String
+  value            String?
+  preserveOriginal Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([productId])
+}
+
+model ProductMaterial {
+  id               String   @id @default(cuid())
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  label            String
+  roughness        Float?
+  metalness        Float?
+  preserveOriginal Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([productId])
+}

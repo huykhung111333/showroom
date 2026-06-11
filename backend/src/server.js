@@ -1,0 +1,138 @@
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import { pathToFileURL } from "node:url";
+import prisma from "./lib/prisma.js";
+import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
+import productRoutes from "./routes/productRoutes.js";
+import environmentRoutes from "./routes/environmentRoutes.js";
+import { errorHandler, notFoundHandler } from "./middleware/errors.js";
+
+dotenv.config();
+
+export const app = express();
+const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
+let shutdownState = null;
+
+app.set("trust proxy", trustProxySetting);
+
+app.use(
+  cors({
+    origin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  }),
+);
+
+app.use(express.json());
+app.use("/storage", express.static(STORAGE_DIRECTORY));
+
+app.get("/", (req, res) => {
+  res.send("Showroom Backend Running");
+});
+app.use("/api/products", productRoutes);
+app.use("/api/environments", environmentRoutes);
+app.get("/api/health", async (req, res) => {
+  const checks = await Promise.allSettled([
+    prisma.$queryRaw`SELECT 1`,
+    ensureStorageReady(),
+  ]);
+  const dbReady = checks[0].status === "fulfilled";
+  const storageReady = checks[1].status === "fulfilled";
+  const isHealthy = dbReady && storageReady;
+
+  res.status(isHealthy ? 200 : 503).json({
+    success: isHealthy,
+    message: isHealthy ? "Backend ready" : "Backend dependency check failed",
+    checks: {
+      api: "ok",
+      database: dbReady ? "ok" : "error",
+      storage: storageReady ? "ok" : "error",
+    },
+  });
+});
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export function startServer(port = process.env.PORT || 4000) {
+  const server = app.listen(port, () => {
+    console.log(`Backend running at http://localhost:${server.address().port}`);
+  });
+
+  server.on("error", (error) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(
+        `Port ${port} is already in use. Stop the existing backend process and try again.`,
+      );
+      return;
+    }
+
+    console.error("Failed to start backend:", error);
+  });
+
+  registerShutdownHandlers(server);
+
+  return server;
+}
+
+export async function shutdownServer(server) {
+  if (!server) {
+    await prisma.$disconnect();
+    return;
+  }
+
+  if (shutdownState) {
+    return shutdownState;
+  }
+
+  shutdownState = (async () => {
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    await prisma.$disconnect();
+  })().finally(() => {
+    shutdownState = null;
+  });
+
+  return shutdownState;
+}
+
+function registerShutdownHandlers(server) {
+  const handleSignal = (signal) => {
+    void shutdownServer(server)
+      .then(() => {
+        process.exit(0);
+      })
+      .catch((error) => {
+        console.error(`Failed to shut down cleanly after ${signal}:`, error);
+        process.exit(1);
+      });
+  };
+
+  process.once("SIGINT", () => handleSignal("SIGINT"));
+  process.once("SIGTERM", () => handleSignal("SIGTERM"));
+}
+
+function parseTrustProxySetting(value) {
+  if (value == null || value === "") {
+    return 1;
+  }
+
+  if (value === "true") {
+    return true;
+  }
+
+  if (value === "false") {
+    return false;
+  }
+
+  const numericValue = Number(value);
+
+  if (Number.isInteger(numericValue) && numericValue >= 0) {
+    return numericValue;
+  }
+
+  return value;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startServer();
+}

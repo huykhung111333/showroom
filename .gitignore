@@ -12,6 +12,21 @@ dist
 dist-ssr
 *.local
 
+# Environment files
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Monorepo local state and tool caches
+.codegraph/
+backend/.codegraph/
+frontend/node_modules/.vite/
+frontend/test-results/
+frontend/playwright-report/
+frontend/coverage/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,3 +37,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+/generated/prisma
