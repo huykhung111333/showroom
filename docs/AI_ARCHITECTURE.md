@@ -50,7 +50,8 @@ Layers:
 - Lifecycle/services: publication rules, environment defaults, assets/uploads.
 - Prisma: PostgreSQL access.
 - Storage provider: local filesystem or R2 selected at process startup.
-- Middleware: request IDs, Admin API key, error mapping, optional Sentry.
+- Middleware: request IDs, Admin API key, allowlisted Admin mutation audit,
+  error mapping, optional Sentry.
 
 The backend runs directly from JavaScript source; there is no compile step.
 
@@ -110,10 +111,11 @@ Admin authentication is a single shared secret:
 2. Frontend stores it in browser localStorage.
 3. Every `/api/admin/*` request sends `x-admin-api-key`.
 4. Backend compares it with `ADMIN_API_KEY`.
+5. Important mutation results are recorded with actor label `admin-api-key`.
 
 All Admin reads and mutations require the key. This is suitable only for a small
 trusted staging group. There are no users, roles, sessions, logout revocation,
-rate limits, or audit records.
+or rate limits. Audit records cannot distinguish individual operators.
 
 ## Admin Flow
 

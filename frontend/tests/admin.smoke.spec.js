@@ -102,6 +102,38 @@ test("admin displays backend request IDs", async ({ page }) => {
   await expect(page.getByText(/Request ID:/).locator("..")).toContainText("request-e2e-123");
 });
 
+test("audit log is authenticated, read-only, and supports filters and pagination", async ({ page }) => {
+  await page.route("**/api/admin/audit-events**", (route) => {
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().headers()["x-admin-api-key"]).toBe("test-admin-key");
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset") ?? 0);
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+      items: [{
+        id: "audit-1",
+        action: "product.publish",
+        targetType: "Product",
+        targetId: "chair",
+        actor: "admin-api-key",
+        success: true,
+        requestId: "request-audit-1",
+        metadata: { resultStatus: "PUBLISHED" },
+        timestamp: "2026-06-13T12:00:00.000Z",
+      }],
+        pagination: { limit: 25, offset, total: 30, nextOffset: offset === 0 ? 25 : null },
+      }),
+    });
+  });
+  await openAdmin(page, "/admin/audit-events");
+  await expect(page.getByRole("heading", { name: "Audit Events" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /product.publish/ })).toContainText("request-audit-1");
+  await page.getByLabel("Result").selectOption("true");
+  await expect(page).toHaveURL(/success=true/);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page).toHaveURL(/offset=25/);
+});
+
 test("asset admin create, validate, edit, list, and delete flow", async ({ page }) => {
   const key = `models/e2e-missing-${Date.now()}.glb`;
   await openAdmin(page, "/admin/assets/new");

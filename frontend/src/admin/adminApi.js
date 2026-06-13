@@ -135,6 +135,17 @@ export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
   });
 }
 
+export function loadAuditEvents(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["action", "targetType", "targetId", "success", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") {
+      params.set(name, options[name]);
+    }
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/audit-events${query}`, { ...options, adminApiKey });
+}
+
 export function createEnvironment(payload, adminApiKey) {
   return fetchJson("/admin/environments", {
     method: "POST",

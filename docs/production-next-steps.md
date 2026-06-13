@@ -67,14 +67,14 @@ provider and define:
 - who can access Admin
 - whether roles such as editor and publisher are required
 - session lifetime and logout behavior
-- whether lifecycle changes and asset uploads need an audit trail
+- whether individual actor identity is required beyond shared-key audit events
 
 Recommended baseline:
 
 - server-managed secure HTTP-only session cookies
 - short-lived sessions with explicit logout
 - role checks for publish/archive and asset deletion
-- audit records for authentication and content lifecycle actions
+- individual actor attribution beyond the current shared-key audit records
 - rate limiting on authentication and Admin endpoints
 
 ## Production Operations

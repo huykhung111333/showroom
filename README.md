@@ -69,6 +69,10 @@ Admin upload endpoints:
 - `POST /api/admin/uploads/:assetId/complete`
 - `POST /api/admin/uploads/:assetId/cancel`
 
+Admin audit endpoint:
+
+- `GET /api/admin/audit-events`
+
 ## Production Safeguards Already Implemented
 
 - admin API key protection for `POST`, `PATCH`, and `DELETE`

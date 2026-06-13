@@ -134,6 +134,18 @@ Create upload body:
 }
 ```
 
+## Audit Events
+
+All require Admin auth and are read-only.
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/api/admin/audit-events` | Newest-first important Admin mutation history |
+
+Supported filters: `action`, `targetType`, `targetId`, `success=true|false`,
+`limit` (maximum 100), and `offset`. Responses contain sanitized `items` and
+pagination metadata. See `docs/AUDIT_LOG.md` for coverage and limitations.
+
 ## Cloudflare Asset Worker
 
 | Method | Route | Behavior |

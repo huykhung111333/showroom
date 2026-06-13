@@ -154,6 +154,18 @@ async function loadReadyAssets() {
   return items;
 }
 
+async function checkAuditEvents() {
+  console.log("\n[admin-audit-events]");
+  if (!ADMIN_API_KEY) { skip("audit API", "ADMIN_API_KEY not set"); return; }
+  const res = await get(`${BACKEND_URL}/api/admin/audit-events?limit=1`, {
+    "x-admin-api-key": ADMIN_API_KEY,
+  });
+  if (res.status !== 200) { fail("GET /api/admin/audit-events?limit=1 -> 200", `got ${res.status}`); return; }
+  Array.isArray(res.body?.items)
+    ? ok(`audit API readable (${res.body.items.length} item returned)`)
+    : fail("audit API response has items array");
+}
+
 // ── 5. Range reads via publicUrl ─────────────────────────────────────────────
 
 async function checkRangeReads(assets) {
@@ -237,6 +249,7 @@ async function main() {
   await checkEnvironments();
 
   const assets = await loadReadyAssets();
+  await checkAuditEvents();
   await checkRangeReads(assets);
 
   await checkWorkerHealth();

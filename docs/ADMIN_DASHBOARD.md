@@ -30,6 +30,7 @@ Key setup:
 | `/admin/assets/new` | Create asset record |
 | `/admin/assets/upload` | Direct R2 upload |
 | `/admin/assets/:id/edit` | Edit/validate asset |
+| `/admin/audit-events` | Read-only important Admin mutation history |
 
 ## Asset Keys
 
@@ -50,7 +51,7 @@ through backend memory or disk.
 | Environments | List, create, edit, delete non-default, select default |
 | Assets | List/filter, create, edit, inspect, validate one/all, delete unreferenced |
 | Uploads | R2 direct upload with progress, cancel, retry, completion validation |
-| Diagnostics | Backend request IDs and structured validation errors |
+| Diagnostics | Backend request IDs, structured validation errors, and audit log |
 
 CRUD status:
 
@@ -72,7 +73,7 @@ CRUD status:
 
 ## Missing Features
 
-- Real user authentication, roles, session expiry, revocation, and audit trail.
+- Real user authentication, roles, session expiry, and revocation.
 - Rate limiting and account-level authorization.
 - Visual hotspot placement and camera capture.
 - Drag-and-drop ordering.
@@ -92,7 +93,7 @@ CRUD status:
 ## Future Improvements
 
 1. Adopt secure HTTP-only sessions and role checks for publish/archive/delete.
-2. Add audit records for auth, content lifecycle, and asset actions.
+2. Replace the shared actor label with individual operator identities.
 3. Add rate limiting and security monitoring.
 4. Add visual editing and asset optimization/versioning tools.
 5. Add dashboard summaries for readiness, broken references, and storage.
