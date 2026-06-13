@@ -23,14 +23,14 @@ import { pathToFileURL } from "node:url";
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
+// Canonical key format: public/products/{productId}/model/original.glb
+// Files at legacy models/*.glb must be copied to canonical paths before running this script.
 const PRODUCTS = [
-  { id: "binh-hoa",     name: "Bình Hoa",      key: "binhhoa.glb"   },
-  { id: "bo-ban-ghe-2", name: "Bộ Bàn Ghế 2",  key: "bobanghe2.glb" },
-  { id: "bo-ban-ghe-4", name: "Bộ Bàn Ghế 4",  key: "bobanghe4.glb" },
-  { id: "bo-ban-ghe-5", name: "Bộ Bàn Ghế 5",  key: "bobanghe5.glb" },
-  { id: "chau-cay",     name: "Chậu Cây",       key: "chaucay.glb"   },
-  { id: "ghe-ne-1",     name: "Ghế Nệ 1",       key: "ghenhe1.glb"   },
-  { id: "studio-2",     name: "Studio 2",        key: "studio_2.glb"  },
+  { id: "binh-hoa",     name: "Bình Hoa",      key: "public/products/binh-hoa/model/original.glb"     },
+  { id: "bo-ban-ghe-5", name: "Bộ Bàn Ghế 5",  key: "public/products/bo-ban-ghe-5/model/original.glb" },
+  { id: "chau-cay",     name: "Chậu Cây",       key: "public/products/chau-cay/model/original.glb"     },
+  { id: "ghe-ne-1",     name: "Ghế Nệ 1",       key: "public/products/ghe-ne-1/model/original.glb"     },
+  { id: "studio-2",     name: "Studio 2",        key: "public/products/studio-2/model/original.glb"     },
 ];
 
 function stubConfig(pid) {
