@@ -64,10 +64,18 @@ export async function handleRequest(request, env) {
     return jsonResponse({ message: "Not found" }, 404);
   }
 
-  const object = await env.ASSET_BUCKET.get(key, {
-    onlyIf: request.headers,
-    range: request.headers,
-  });
+  // Only request a partial response from R2 when the client actually sent a Range header
+  // on a GET. HEAD requests ignore Range per HTTP semantics, and object.range must not
+  // be used to infer whether the original request was a range request.
+  const rangeHeader = request.headers.get("Range");
+  const isRangeRequest = request.method === "GET" && rangeHeader !== null;
+
+  const getOptions = { onlyIf: request.headers };
+  if (isRangeRequest) {
+    getOptions.range = request.headers;
+  }
+
+  const object = await env.ASSET_BUCKET.get(key, getOptions);
 
   if (!object) {
     return jsonResponse({ message: "Not found" }, 404);
@@ -76,15 +84,15 @@ export async function handleRequest(request, env) {
   if (!("body" in object)) {
     return new Response(null, {
       status: 304,
-      headers: createAssetHeaders(object, key),
+      headers: createAssetHeaders(object, key, false),
     });
   }
 
-  const headers = createAssetHeaders(object, key);
-  const isRangeResponse = Boolean(object.range);
+  const headers = createAssetHeaders(object, key, isRangeRequest);
+  const isPartialResponse = isRangeRequest && Boolean(object.range);
 
   return new Response(request.method === "HEAD" ? null : object.body, {
-    status: isRangeResponse ? 206 : 200,
+    status: isPartialResponse ? 206 : 200,
     headers,
   });
 }
@@ -110,7 +118,7 @@ export function parsePublicAssetKey(pathname) {
   return segments.join("/");
 }
 
-function createAssetHeaders(object, key) {
+function createAssetHeaders(object, key, isRangeRequest) {
   const headers = createCorsHeaders();
   object.writeHttpMetadata?.(headers);
   headers.set("Accept-Ranges", "bytes");
@@ -120,7 +128,7 @@ function createAssetHeaders(object, key) {
     headers.set("ETag", object.httpEtag);
   }
 
-  if (object.range) {
+  if (isRangeRequest && object.range) {
     const offset = object.range.offset ?? 0;
     const length = object.range.length ?? object.size;
     headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${object.size}`);
@@ -138,6 +146,7 @@ function createCorsHeaders() {
     "Access-Control-Allow-Methods": ALLOWED_METHODS,
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Expose-Headers": EXPOSED_HEADERS,
+    "Timing-Allow-Origin": "*",
   });
 }
 
