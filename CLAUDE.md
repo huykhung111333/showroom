@@ -8,7 +8,8 @@ Web-based 3D product showroom. Three deployable units:
 - `frontend/` — React 19, Vite 8, React Three Fiber, Zustand
 - `workers/asset-proxy/` — Cloudflare Worker, R2 read proxy
 
-See `docs/AI_PROJECT_CONTEXT.md` for full context before making changes.
+See `docs/AI_ENTRYPOINT.md` first — it defines the read order, project summary,
+current priorities, and constraints. For full context see the docs listed there.
 
 ## Key Rules
 

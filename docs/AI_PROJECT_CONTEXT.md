@@ -1,6 +1,14 @@
 # AI Project Context
 
-Last audited: 2026-06-13
+Last updated: 2026-06-13
+
+This document owns: business goals, product goals, user roles, features, tech
+stack, repository map, constraints, and roadmap.
+
+For current status and priorities → see [AI_TODO.md](./AI_TODO.md).
+For architecture details → see [AI_ARCHITECTURE.md](./AI_ARCHITECTURE.md).
+
+---
 
 ## Project Vision
 
@@ -12,9 +20,9 @@ Trusted operators manage products, environments, and assets through an Admin UI.
 ## Business Goals
 
 - Present products through an interactive web experience.
-- Let non-developer operators manage showroom content.
+- Let non-developer operators manage showroom content without code changes.
 - Keep product content, publication state, and storage assets validated.
-- Support a staged move from local filesystem assets to Cloudflare R2.
+- Support a staged migration from local filesystem assets to Cloudflare R2.
 
 ## MVP Goals
 
@@ -25,26 +33,34 @@ Trusted operators manage products, environments, and assets through an Admin UI.
 - Product publish lifecycle and validated asset requirements.
 - Deployable frontend, backend, PostgreSQL database, and R2 read proxy.
 
-## Current Status
+## User Roles
 
-The repository contains three deployable applications:
+| Role | Access | Notes |
+| --- | --- | --- |
+| Visitor | Public website and showroom | No authentication |
+| Operator | Admin dashboard | Shared API key; trusted staging team only |
 
-- `frontend/`: React/Vite public website, 3D showroom, and Admin dashboard.
-- `backend/`: Express API, Prisma/PostgreSQL persistence, storage abstraction.
-- `workers/asset-proxy/`: read-only Cloudflare Worker for validated R2 objects.
+## Features
 
-Verified on 2026-06-13:
+**Visitor-facing:**
+- Product listing and detail pages.
+- 3D showroom with orbit (Product View) and WASD walk modes.
+- Product color and material variants.
+- HDR environment switching (Dawn/Dusk).
+- Hotspots with product information overlay.
+- Guided tour with scripted camera steps.
+- Screenshot PNG download.
+- Share URL (preserves color, material, environment).
+- Fullscreen mode.
+- Loading overlay, error fallback, and responsive UI.
 
-- Backend tests: 44 passed.
-- Worker tests: 5 passed.
-- Frontend lint: passed.
-- Frontend production build: passed with a large-chunk warning.
-- Playwright public/Admin smoke tests: 13 passed.
-- Prisma schema validation: passed.
-
-The code is MVP-capable for a trusted staging team. It is not ready for broad
-production Admin access because authentication is a shared API key stored in
-browser localStorage.
+**Operator-facing (Admin):**
+- Product CRUD: base metadata, colors, materials, hotspots, tour steps.
+- Product lifecycle: draft → publish → unpublish → archive.
+- Environment CRUD with default selection.
+- Asset records: create, edit, validate, delete (unreferenced only).
+- R2 direct uploads with progress, cancel, and retry.
+- Audit log viewer (read-only Admin mutation history).
 
 ## Technology Stack
 
@@ -58,9 +74,9 @@ browser localStorage.
 | Monitoring | Optional Sentry frontend/backend |
 | Testing | Node test runner, Playwright, ESLint |
 | CI | GitHub Actions with PostgreSQL 17 |
-| Frontend hosting config | Vercel SPA rewrite |
+| Frontend hosting | Vercel SPA rewrite |
 
-Package manager: npm with separate lockfiles in each application.
+Package manager: npm with separate lockfiles per application.
 
 ## Repository Map
 
@@ -68,7 +84,7 @@ Package manager: npm with separate lockfiles in each application.
 .github/workflows/ci.yml       CI verification
 backend/
   prisma/                      schema, migrations, seed
-  scripts/                     pilot R2 asset import
+  scripts/                     pilot R2 asset import, smoke tests
   src/                         API, middleware, services, validation
   storage/                     local runtime assets
   test/                        backend integration/unit tests
@@ -82,51 +98,40 @@ workers/asset-proxy/           public R2 read proxy
 docs/                          project and AI continuity documentation
 ```
 
-No Dockerfile, Docker Compose file, or Render blueprint was found.
+No Dockerfile, Docker Compose, or Render blueprint exists in the repository.
 
 ## Constraints
 
-- Do not store secrets in Git. Use placeholders such as `<REDACTED>`.
+- Do not store secrets in Git. Use `<REDACTED>` placeholders.
 - Public Product and Environment responses must expose resolved asset URLs.
 - Database records store relative asset keys; storage providers resolve URLs.
-- Published Products require complete config and a READY MODEL Asset.
+- Published Products require a complete config and a READY MODEL Asset.
 - The default Environment requires a READY HDR Asset.
 - Local storage is single-instance and non-durable unless the host provides a
   persistent disk.
-- Existing legacy `modelUrl` and `hdrUrl` columns remain for rollback
-  compatibility during the Asset relation rollout.
-
-## Priorities
-
-1. Optimize and deduplicate very large GLB/HDR runtime assets.
-2. Choose production Admin authentication and authorization.
-3. Confirm production providers, domains, backups, monitoring, and rollback.
-4. Keep CI green and add visual/full-showroom regression coverage.
-5. Complete the R2 operational setup and validate a production pilot asset.
+- Legacy `modelUrl` and `hdrUrl` columns remain during the Asset rollout for
+  backward compatibility and rollback safety.
+- Admin auth is a shared API key — not suitable for broad production use.
 
 ## Future Roadmap
 
-- Replace shared Admin API key with sessions, roles, and audit logs.
-- Remove legacy asset-key columns only after production proves relations are
-  complete and rollback is no longer required.
+- Replace shared Admin API key with sessions, roles, audit trail, and rate limits.
+- Remove legacy asset-key columns only after production confirms full Asset
+  relation coverage and rollback is no longer required.
 - Add visual hotspot/camera placement and drag-and-drop ordering.
 - Add per-mesh/material variant mapping and richer room collision.
 - Add asset optimization/versioning workflow and production restore drills.
+- Add visual regression and full WebGL showroom CI coverage.
 
 ## Required User Input
 
-- Production/staging frontend, API, and asset domains:
-  **Unknown - requires user input**
-- Render service/database configuration and persistent disk policy:
-  **Unknown - requires user input**
-- Cloudflare account, R2 CORS/lifecycle/custom-domain state:
-  **Unknown - requires user input**
-- Vercel project/environment configuration:
-  **Unknown - requires user input**
-- PostgreSQL backup retention and restore owner:
-  **Unknown - requires user input**
-- Expected traffic, performance SLOs, and supported browser/device matrix:
-  **Unknown - requires user input**
-- Production identity provider and Admin roles:
-  **Unknown - requires user input**
+The following decisions are **unknown** and block production readiness:
 
+- Production/staging frontend, API, and asset domains.
+- Render service/database configuration and persistent disk policy.
+- Cloudflare account, R2 CORS/lifecycle/custom-domain state.
+- Vercel project and environment configuration.
+- PostgreSQL backup retention and restore owner.
+- Expected traffic, performance SLOs, and supported browser/device matrix.
+- Production identity provider and Admin roles.
+- Source asset backup and version retention location.
