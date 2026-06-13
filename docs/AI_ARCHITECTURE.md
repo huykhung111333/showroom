@@ -1,6 +1,16 @@
 # AI Architecture
 
-Last audited: 2026-06-13
+Last updated: 2026-06-13
+
+This document owns: technical architecture, component responsibilities, data
+flow, storage abstraction, authentication flow, and deployment topology.
+
+For business context → see [AI_PROJECT_CONTEXT.md](./AI_PROJECT_CONTEXT.md).
+For database schema details → see [DATABASE.md](./DATABASE.md).
+For asset pipeline details → see [ASSETS.md](./ASSETS.md).
+For deployment procedures → see [DEPLOYMENT.md](./DEPLOYMENT.md).
+
+---
 
 ## System Context
 
@@ -21,7 +31,7 @@ flowchart LR
 
 ## Frontend
 
-Entry: `frontend/src/main.jsx` -> `AppRoot`.
+Entry: `frontend/src/main.jsx` → `AppRoot`.
 
 `AppRoot` is a lightweight path router:
 
@@ -33,7 +43,8 @@ Entry: `frontend/src/main.jsx` -> `AppRoot`.
 The showroom fetches published products, product config, and environments. It
 validates API response shapes before applying data. Failures fall back to a
 complete local product/environment bundle rather than mixing partial API and
-fallback records.
+fallback records. This prevents broken cross-references among tour steps,
+hotspots, and variants.
 
 Zustand owns runtime showroom state. React Three Fiber renders the scene,
 product, room, environment, hotspots, and camera behavior. DOM controls update
@@ -43,29 +54,34 @@ Zustand and URL query state.
 
 Entry: `backend/src/server.js`.
 
-Layers:
+Layers (outermost → innermost):
 
-- Express routes: public Products/Environments and authenticated Admin routes.
-- Zod validation: strict request-body schemas.
-- Lifecycle/services: publication rules, environment defaults, assets/uploads.
-- Prisma: PostgreSQL access.
-- Storage provider: local filesystem or R2 selected at process startup.
-- Middleware: request IDs, Admin API key, error mapping, optional Sentry.
+| Layer | Responsibility |
+| --- | --- |
+| Express routes | Public Products/Environments + authenticated Admin routes |
+| Zod validation | Strict request-body schemas; rejects unknown fields |
+| Lifecycle/services | Publication rules, environment defaults, asset/upload state |
+| Prisma | PostgreSQL access with typed queries |
+| Storage provider | Local filesystem or R2 selected at process startup via `STORAGE_PROVIDER` |
+| Middleware | Request IDs, Admin API key auth, audit allowlist, error mapping, optional Sentry |
 
-The backend runs directly from JavaScript source; there is no compile step.
+The backend runs directly from JavaScript source — no compile step required.
 
 ## Database
 
-PostgreSQL is canonical for product/configuration metadata and Asset records.
-The current schema has Product, Environment, Asset, Hotspot, TourStep,
-ProductColor, and ProductMaterial models. See `DATABASE.md`.
+PostgreSQL stores all product/configuration metadata and Asset records. See
+[DATABASE.md](./DATABASE.md) for the full schema, migration history, constraints,
+and data flow.
+
+Models: `Product`, `Environment`, `Asset`, `Hotspot`, `TourStep`,
+`ProductColor`, `ProductMaterial`, `AuditEvent`.
 
 ## Storage And Asset Flow
 
-Database rows store relative keys such as `models/product.glb`. Public responses
-resolve these through the active storage provider.
+Database rows store relative keys such as `models/product.glb`. Public
+responses resolve these through the active storage provider.
 
-Local mode:
+**Local mode:**
 
 ```mermaid
 sequenceDiagram
@@ -80,7 +96,7 @@ sequenceDiagram
   B-->>F: Static file
 ```
 
-R2 direct upload:
+**R2 direct upload:**
 
 ```mermaid
 sequenceDiagram
@@ -99,44 +115,59 @@ sequenceDiagram
   B-->>A: Asset result
 ```
 
-The Worker permits only public GET/HEAD/OPTIONS, blocks `uploads/`, rejects
-unsafe paths, supports Range responses, and never lists the bucket.
+The Worker permits only public `GET`/`HEAD`/`OPTIONS`, blocks `uploads/`,
+rejects unsafe paths, supports Range responses, and never lists the bucket.
+
+See [ASSETS.md](./ASSETS.md) for validation rules, naming conventions, and
+optimization guidelines.
 
 ## Authentication Flow
 
-Admin authentication is a single shared secret:
+Admin authentication uses a single shared secret:
 
-1. Operator enters the key in the Admin UI.
-2. Frontend stores it in browser localStorage.
+1. Operator enters the key in the Admin UI login screen.
+2. Frontend stores it in browser `localStorage`.
 3. Every `/api/admin/*` request sends `x-admin-api-key`.
-4. Backend compares it with `ADMIN_API_KEY`.
+4. Backend compares it with `ADMIN_API_KEY` env var.
+5. Important mutation results are recorded with actor label `admin-api-key`.
 
-All Admin reads and mutations require the key. This is suitable only for a small
-trusted staging group. There are no users, roles, sessions, logout revocation,
-rate limits, or audit records.
+**Limitations:** No individual users, roles, sessions, logout/revocation, or
+rate limits. Audit records cannot distinguish individual operators. This is
+suitable only for a small trusted staging group.
+
+See [AI_DECISIONS.md](./AI_DECISIONS.md) for the decision rationale and the
+pending production auth decision.
 
 ## Admin Flow
 
 The Admin UI supports structured editors for products, variants, hotspots,
-tours, environments, assets, and R2 uploads. Backend validation remains
-authoritative. Publish/default actions additionally enforce READY assets.
+tours, environments, assets, and R2 uploads. Backend validation is authoritative.
+Publish and default-environment actions enforce READY asset requirements
+in addition to standard CRUD validation.
+
+See [ADMIN_DASHBOARD.md](./ADMIN_DASHBOARD.md) for routes, rules, and known gaps.
 
 ## Deployment Architecture
 
-- Frontend: Vercel-compatible static SPA (`frontend/vercel.json`).
-- Backend/PostgreSQL: repository docs describe Render, but no Render blueprint
-  exists. Actual service configuration is **Unknown - requires user input**.
-- Assets: local backend storage or Cloudflare R2.
-- R2 public reads: Cloudflare Worker in `workers/asset-proxy`.
-- CI: GitHub Actions verifies migrations, seed, tests, lint, build, and smoke
-  tests.
+| Unit | Hosting | Notes |
+| --- | --- | --- |
+| Frontend | Vercel (SPA rewrite via `frontend/vercel.json`) | Static build of `frontend/dist` |
+| Backend | Render (no blueprint in repo) | No compile step; `npm start` runs migrations then `node src/server.js` |
+| PostgreSQL | Render managed | Connection via `DATABASE_URL` |
+| Assets (local) | `backend/storage` on backend host | Not durable across instances |
+| Assets (R2) | Cloudflare R2 bucket | Backend via S3 SDK; public reads via Worker |
+| R2 public reads | Cloudflare Worker (`workers/asset-proxy`) | Read-only; blocks `uploads/` |
+| CI | GitHub Actions | Verifies migrations, seed, tests, lint, build, smoke tests |
+
+Actual Render/Vercel/R2 account configuration is **Unknown — requires user input**.
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full deployment and rollback procedure.
 
 ## Cross-Cutting Behavior
 
-- API request cancellation/timeouts and runtime response validation.
-- Request ID included in backend error headers and JSON.
-- Prisma/storage errors mapped to safe API responses.
-- Optional Sentry with sensitive-field redaction.
-- Graceful backend shutdown.
-- Public list pagination and bounded asset validation.
-
+- Every request gets a unique request ID (`x-request-id` header and JSON error body).
+- Prisma and storage errors are mapped to safe HTTP responses — stack traces never leak.
+- Optional Sentry integration with sensitive-field redaction (`sendDefaultPii: false`).
+- Graceful backend shutdown drains in-flight requests before exiting.
+- Public list endpoints support bounded `limit`/`offset` pagination.
+- API response shapes are validated at the frontend before use.
+- Request cancellation/timeouts prevent stale responses from applying.

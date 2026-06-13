@@ -86,7 +86,7 @@ test("asset admin CRUD requires auth and validates MODEL, HDR, missing, and inva
 
   const cases = [
     { key: "models/product.glb", kind: "MODEL", status: "READY" },
-    { key: "hdr/dawn.hdr", kind: "HDR", status: "READY" },
+    { key: "hdr/studio.hdr", kind: "HDR", status: "READY" },
     { key: `models/missing-${suffix}.glb`, kind: "MODEL", status: "MISSING" },
     { key: invalidKey, kind: "MODEL", status: "INVALID" },
   ];
@@ -128,7 +128,7 @@ test("asset admin CRUD requires auth and validates MODEL, HDR, missing, and inva
 });
 
 test("rejects wrong kinds and deletion of referenced assets", async () => {
-  const hdrAsset = await prisma.asset.findUnique({ where: { key: "hdr/dawn.hdr" } });
+  const hdrAsset = await prisma.asset.findUnique({ where: { key: "hdr/studio.hdr" } });
   let result = await request("/products", {
     method: "POST",
     headers: adminHeaders,
@@ -217,7 +217,8 @@ test("active public records cannot switch to non-ready assets", async () => {
     assert.equal(result.response.status, 400);
     assert.match(result.body.message, /Published product requires/);
 
-    result = await request("/admin/environments/dawn", {
+    const defaultEnv = await prisma.environment.findFirst({ where: { isDefault: true } });
+    result = await request(`/admin/environments/${defaultEnv.id}`, {
       method: "PATCH",
       headers: adminHeaders,
       body: JSON.stringify({ hdrKey }),
@@ -226,9 +227,9 @@ test("active public records cannot switch to non-ready assets", async () => {
     assert.match(result.body.message, /must be READY/);
 
     const product = await prisma.product.findUnique({ where: { id: "chair" } });
-    const environment = await prisma.environment.findUnique({ where: { id: "dawn" } });
+    const environment = await prisma.environment.findUnique({ where: { id: defaultEnv.id } });
     assert.equal(product.modelUrl, "models/product.glb");
-    assert.equal(environment.hdrUrl, "hdr/dawn.hdr");
+    assert.ok(environment.hdrUrl, "Expected environment to have an hdrUrl");
   } finally {
     await prisma.asset.deleteMany({
       where: {

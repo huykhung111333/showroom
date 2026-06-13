@@ -71,6 +71,63 @@ export function captureAssetLoadError(error, assetType, context = {}) {
   });
 }
 
+/**
+ * Observe GLB and HDR resource load times via PerformanceObserver.
+ * Emits console.debug lines in development; sends metrics to Sentry when enabled.
+ * Returns the observer instance so the caller can disconnect it if needed.
+ */
+export function initLoadTimingObserver() {
+  if (typeof window === "undefined" || !("PerformanceObserver" in window)) {
+    return null;
+  }
+
+  const observer = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      const pathname = new URL(entry.name, window.location.href).pathname;
+      const filename = pathname.split("/").pop();
+      const lowerFilename = filename.toLowerCase();
+      const isGlb = lowerFilename.endsWith(".glb");
+      const isHdr = lowerFilename.endsWith(".hdr");
+      if (!isGlb && !isHdr) continue;
+
+      const type = isGlb ? "GLB" : "HDR";
+      const durationMs = Math.round(entry.duration);
+      const transferKb =
+        entry.transferSize > 0 ? Math.round(entry.transferSize / 1024) : null;
+
+      if (import.meta.env.DEV) {
+        const sizeLabel = transferKb !== null ? `, ${transferKb} KB transferred` : "";
+        console.debug(`[perf] ${type} loaded: ${durationMs} ms${sizeLabel} — ${filename}`);
+      }
+
+      if (monitoringEnabled) {
+        const attributes = {
+          asset_type: type,
+          asset_filename: filename,
+        };
+        Sentry.metrics.distribution("showroom.asset_load.duration", durationMs, {
+          unit: "millisecond",
+          attributes,
+        });
+        if (entry.transferSize > 0) {
+          Sentry.metrics.distribution("showroom.asset_load.transfer_size", entry.transferSize, {
+            unit: "byte",
+            attributes,
+          });
+        }
+      }
+    }
+  });
+
+  try {
+    observer.observe({ entryTypes: ["resource"] });
+  } catch {
+    return null;
+  }
+
+  return observer;
+}
+
 export function sanitizeSentryEvent(event) {
   return redactSensitiveValues(event);
 }

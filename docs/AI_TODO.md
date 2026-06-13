@@ -40,8 +40,8 @@ Last audited: 2026-06-13
    `product.glb` (~34.7 MB); verify visual quality before replacement.
 2. Remove duplicated frontend/backend runtime assets only after the canonical
    production delivery path is verified.
-3. Replace shared Admin key with secure sessions, roles, rate limits, and audit
-   records before broad production access.
+3. Replace shared Admin key with secure sessions, roles, rate limits, and
+   individual actor attribution before broad production access.
 4. Resolve the backend Prisma dev-dependency advisory without a breaking
    downgrade; re-run `npm audit` after a compatible upstream release.
 5. Establish production backups, restore test, monitoring alerts, release

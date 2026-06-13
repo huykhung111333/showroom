@@ -75,6 +75,7 @@ All require Admin auth.
 | PATCH | `/api/admin/products/:id/publish` | Validate complete config/READY MODEL, publish |
 | PATCH | `/api/admin/products/:id/unpublish` | Return to DRAFT |
 | PATCH | `/api/admin/products/:id/archive` | Archive and hide publicly |
+| PATCH | `/api/admin/products/:id/model-asset` | Replace READY MODEL Asset reference |
 
 ## Environments
 
@@ -86,6 +87,7 @@ All require Admin auth.
 | POST | `/api/admin/environments` | Admin | Create environment |
 | PATCH | `/api/admin/environments/:id` | Admin | Partial update |
 | DELETE | `/api/admin/environments/:id` | Admin | Delete non-default environment |
+| PATCH | `/api/admin/environments/:id/hdr-asset` | Admin | Replace READY HDR Asset reference |
 
 Create fields: `id`, `name`, safe relative `hdrKey`, non-negative ambient and
 directional intensities, three-number `directionalPosition`, optional
@@ -131,6 +133,18 @@ Create upload body:
   "declaredContentType": "model/gltf-binary"
 }
 ```
+
+## Audit Events
+
+All require Admin auth and are read-only.
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/api/admin/audit-events` | Newest-first important Admin mutation history |
+
+Supported filters: `action`, `targetType`, `targetId`, `success=true|false`,
+`limit` (maximum 100), and `offset`. Responses contain sanitized `items` and
+pagination metadata. See `docs/AUDIT_LOG.md` for coverage and limitations.
 
 ## Cloudflare Asset Worker
 

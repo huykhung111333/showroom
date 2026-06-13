@@ -1,0 +1,10 @@
+{
+  "name": "showroom-release",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "release:verify": "node scripts/release-verify.js",
+    "staging:read": "node scripts/smoke-read.js",
+    "staging:write": "node scripts/smoke-write.js --allow-staging-write"
+  }
+}

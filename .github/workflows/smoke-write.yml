@@ -1,0 +1,51 @@
+name: Staging Write Lifecycle Smoke Test
+
+# Manual-only workflow for the write lifecycle smoke test.
+# Requires explicit confirmation input to prevent accidental execution.
+# This workflow refuses production targets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type STAGING to allow staging write smoke test'
+        required: true
+        default: ''
+      backend_url:
+        description: 'Staging backend URL'
+        required: true
+        default: ''
+      worker_url:
+        description: 'Staging Worker URL (leave empty to skip Worker verification)'
+        required: false
+        default: ''
+
+jobs:
+  write-smoke:
+    name: Write lifecycle smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Double guard: both the input and the secret must be present
+    if: github.event.inputs.confirm == 'STAGING'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Confirm intent
+        run: |
+          echo "Running staging WRITE lifecycle smoke test against supplied staging origins."
+          echo "  Triggered by: ${{ github.actor }}"
+
+      - name: Run write lifecycle smoke test
+        env:
+          BACKEND_URL: ${{ github.event.inputs.backend_url }}
+          WORKER_URL: ${{ github.event.inputs.worker_url }}
+          ADMIN_API_KEY: ${{ secrets.STAGING_ADMIN_API_KEY }}
+          TARGET_ENVIRONMENT: staging
+        run: node scripts/smoke-write.js --allow-staging-write

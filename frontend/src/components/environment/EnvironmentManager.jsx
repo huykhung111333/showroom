@@ -1,6 +1,9 @@
 import { Environment } from "@react-three/drei";
 import { Component } from "react";
-import { getEnvironmentById } from "../../config/environmentConfig";
+import {
+  FALLBACK_HDR_PATH,
+  getEnvironmentById,
+} from "../../config/environmentConfig";
 import { captureAssetLoadError } from "../../monitoring";
 import { useShowroomStore } from "../../stores/showroomStore";
 import { MainLights } from "../lighting/MainLights";
@@ -18,22 +21,32 @@ export function EnvironmentManager() {
   const environment = getEnvironmentById(selectedEnvironmentId);
 
   if (!environment) {
-    return <MainLights environment={NEUTRAL_LIGHTING} />;
+    return <DuskFallback />;
   }
 
   return (
     <EnvironmentErrorBoundary
       key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
       environmentId={environment.id}
+      fallback={<DuskFallback />}
+    >
+      <>
+        <Environment files={environment.hdrPath} background />
+        <MainLights environment={environment} />
+      </>
+    </EnvironmentErrorBoundary>
+  );
+}
+
+function DuskFallback() {
+  return (
+    <EnvironmentErrorBoundary
+      environmentId="dusk-fallback"
       fallback={<MainLights environment={NEUTRAL_LIGHTING} />}
     >
       <>
-        {/*
-          HDR loader failures should not take down the whole canvas.
-          We fall back to neutral lights instead of keeping a broken Environment mounted.
-        */}
-        <Environment files={environment.hdrPath} background />
-        <MainLights environment={environment} />
+        <Environment files={FALLBACK_HDR_PATH} background />
+        <MainLights environment={NEUTRAL_LIGHTING} />
       </>
     </EnvironmentErrorBoundary>
   );
@@ -50,7 +63,10 @@ class EnvironmentErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
-    console.error("HDR environment failed to load. Falling back to neutral lights.", error);
+    console.error(
+      `HDR load failed for environment "${this.props.environmentId}".`,
+      error,
+    );
     captureAssetLoadError(error, "hdr", {
       environment_id: this.props.environmentId,
     });

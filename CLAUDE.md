@@ -1,5 +1,13 @@
 # Showroom — Claude Code Instructions
 
+## Start Here
+
+Read `docs/AI_ENTRYPOINT.md` before making any change. It defines the read
+order, project summary, current priorities, and constraints.
+
+Full operating rules (repository, docs, context, code, security) are in
+`docs/AI_AGENT_RULES.md`.
+
 ## Project
 
 Web-based 3D product showroom. Three deployable units:
@@ -7,16 +15,6 @@ Web-based 3D product showroom. Three deployable units:
 - `backend/` — Node.js ESM, Express 4, Prisma 7, PostgreSQL
 - `frontend/` — React 19, Vite 8, React Three Fiber, Zustand
 - `workers/asset-proxy/` — Cloudflare Worker, R2 read proxy
-
-See `docs/AI_PROJECT_CONTEXT.md` for full context before making changes.
-
-## Key Rules
-
-- Never commit secrets. Use `<REDACTED>` placeholders.
-- Asset keys are relative paths (e.g. `models/product.glb`). Never store full URLs in the database.
-- Published Products require a READY MODEL Asset. Default Environments require a READY HDR Asset.
-- Keep legacy `modelUrl` / `hdrUrl` columns until production confirms full Asset-relation coverage.
-- Admin auth is a shared API key — suitable for trusted staging only, not broad production.
 
 ## Local Dev Commands
 
@@ -32,14 +30,15 @@ cd workers/asset-proxy && npm ci && npm test
 
 # E2E (smoke only, requires running backend+frontend)
 cd frontend && npm run test:e2e:ci
+
+# Full release gate
+npm run release:verify
 ```
 
 ## agent-skills
 
 This project uses [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills).
 Skills live in `.claude/skills/`, agents in `.claude/agents/`, references in `.claude/references/`.
-
-### Available Commands
 
 | Command | Purpose |
 | --- | --- |
@@ -52,14 +51,3 @@ Skills live in `.claude/skills/`, agents in `.claude/agents/`, references in `.c
 | `/code-simplify` | Reduce complexity while keeping tests green |
 | `/ship` | Pre-launch fan-out: code-reviewer + security-auditor + test-engineer → go/no-go |
 | `/webperf` | Web performance audit (Lighthouse / DevTools deep mode or quick static scan) |
-
-### Development Lifecycle
-
-```
-/spec   → define what to build
-/plan   → decompose into tasks
-/build  → implement task by task (TDD)
-/test   → verify behavior and regressions
-/review → quality gate
-/ship   → final pre-launch check
-```

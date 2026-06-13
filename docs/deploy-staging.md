@@ -139,6 +139,9 @@ The `20260613090000_add_asset_pipeline_foundation` migration:
 - leaves legacy key columns unchanged for rollback compatibility
 - marks backfilled assets PENDING until explicit inspection
 
+The `20260613160000_add_audit_events` migration creates an additive AuditEvent
+table and indexes. Application rollback leaves this table in place.
+
 See [asset-pipeline.md](./asset-pipeline.md) for rollout and rollback order.
 
 ## Seed Staging Data
@@ -205,6 +208,9 @@ objects intact for investigation.
 
 ## Manual Staging Checklist
 
+Automated read/write commands and blockers are documented in
+`docs/STAGING_VALIDATION.md`.
+
 - `GET /api/health` returns `200`
 - `GET /api/products` returns seeded or expected staging products
 - `GET /api/products/chair/config` returns model/config URLs using the public backend origin
@@ -226,6 +232,7 @@ objects intact for investigation.
 - Admin API keys and other sensitive fields are absent from logs and Sentry events
 - Presigned URLs are absent from logs, Sentry, database records, and localStorage
 - R2 CORS accepts signed `Content-Type` and `If-None-Match` headers
+- authenticated `GET /api/admin/audit-events?limit=1` returns sanitized items
 
 ## Pilot `binh-hoa` Checklist
 

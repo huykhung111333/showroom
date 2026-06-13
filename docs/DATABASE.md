@@ -8,7 +8,7 @@ Last audited: 2026-06-13
 - Prisma 7 with `@prisma/adapter-pg`
 - Schema: `backend/prisma/schema.prisma`
 - Config: `backend/prisma.config.ts`
-- Nine timestamped migrations currently exist.
+- Ten timestamped migrations currently exist.
 
 Prisma validation passed on 2026-06-13.
 
@@ -23,6 +23,7 @@ Prisma validation passed on 2026-06-13.
 | TourStep | Ordered guided-tour content | unique `(productId, order)`; indexes product/hotspot |
 | ProductColor | Product color variant | index `productId`; cascade with Product |
 | ProductMaterial | Product material variant | index `productId`; cascade with Product |
+| AuditEvent | Append-only important Admin mutation result | unique `requestId`; indexes timestamp/ID, action, target, success |
 
 Enums:
 
@@ -53,6 +54,7 @@ Product -> config children uses cascade delete. TourStep -> Hotspot uses
 - TourStep order is unique per Product.
 - At most one Environment may have `isDefault=true`.
 - Asset keys are unique.
+- Audit request IDs are unique.
 
 Cross-record publish/default validity is enforced in backend lifecycle services,
 not entirely in database constraints.
@@ -68,12 +70,14 @@ not entirely in database constraints.
 7. Add Product publish lifecycle; preserve existing Products as PUBLISHED.
 8. Add one default Environment, preferring `dawn`.
 9. Add Asset foundation, backfill Assets/relations, retain legacy keys.
+10. Add append-only AuditEvent records and query indexes.
 
 ## Data Flow
 
 - Admin writes are strictly validated before Prisma.
 - Product config replacement uses transactions for coordinated child updates.
 - Lifecycle services validate Product publication and default Environment rules.
+- Important authenticated Admin mutation results are recorded after responses.
 - Public serializers convert relative asset keys to provider public URLs.
 - Seed creates `chair`, `table`, `dawn`, and `dusk`, then validates all assets.
 

@@ -20,5 +20,6 @@ function verifyAdminApiKey(req, res, next) {
     return next(new ApiError(401, "Unauthorized"));
   }
 
+  req.adminActor = "admin-api-key";
   return next();
 }

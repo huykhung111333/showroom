@@ -135,6 +135,17 @@ export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
   });
 }
 
+export function loadAuditEvents(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["action", "targetType", "targetId", "success", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") {
+      params.set(name, options[name]);
+    }
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/audit-events${query}`, { ...options, adminApiKey });
+}
+
 export function createEnvironment(payload, adminApiKey) {
   return fetchJson("/admin/environments", {
     method: "POST",
@@ -170,6 +181,22 @@ export async function updateProductConfig(productId, payload, adminApiKey) {
   return fetchJson(`/products/${productId}/config`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function replaceProductModelAsset(productId, assetId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/model-asset`, {
+    method: "PATCH",
+    body: JSON.stringify({ assetId }),
+    adminApiKey,
+  });
+}
+
+export function replaceEnvironmentHdrAsset(environmentId, assetId, adminApiKey) {
+  return fetchJson(`/admin/environments/${encodeURIComponent(environmentId)}/hdr-asset`, {
+    method: "PATCH",
+    body: JSON.stringify({ assetId }),
     adminApiKey,
   });
 }

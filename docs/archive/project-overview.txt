@@ -1,0 +1,748 @@
+SHOWROOM 3D - TONG QUAN PROJECT
+Cap nhat: 2026-06-09
+
+======================================================================
+1. MUC DICH PROJECT
+======================================================================
+
+Project la mot showroom 3D chay tren web, cho phep nguoi dung:
+
+- Xem san pham 3D trong phong showroom.
+- Xoay camera quanh san pham o Product View.
+- Di chuyen trong phong bang WASD va nhin bang chuot.
+- Click hotspot de xem thong tin va focus camera.
+- Chay guided product tour theo cac buoc cau hinh san.
+- Thay doi mau sac va vat lieu cua san pham.
+- Thay doi moi truong anh sang Dawn/Dusk bang HDR local.
+- Chup anh PNG tu canvas hien tai.
+- Chia se URL giu lai mau, vat lieu va environment.
+- Chuyen fullscreen.
+- Reset camera view hoac reset product configuration.
+
+Project hien ho tro nhieu san pham, public product routes, Admin dashboard,
+product publish lifecycle, va asset pipeline local/R2.
+
+
+======================================================================
+2. TECH STACK
+======================================================================
+
+Runtime:
+
+- React 19.2
+- React DOM 19.2
+- Vite 8
+- Three.js 0.184
+- @react-three/fiber 9.6
+- @react-three/drei 10.7
+- Zustand 5
+
+Development:
+
+- ESLint 10
+- Vite React plugin
+
+Khong su dung:
+
+- Physics engine
+- GSAP
+- UI component library
+- State management library ngoai Zustand
+
+
+======================================================================
+3. LENH CHAY PROJECT
+======================================================================
+
+Cai dependencies:
+
+  npm install
+
+Chay development server:
+
+  npm run dev
+
+Lint:
+
+  npm run lint
+
+Production build:
+
+  npm run build
+
+Preview production build:
+
+  npm run preview
+
+
+======================================================================
+4. CAU TRUC SOURCE CHINH
+======================================================================
+
+src/
+|-- app/
+|   |-- Scene.jsx
+|   `-- Experience.jsx
+|
+|-- components/
+|   |-- camera/CameraController.jsx
+|   |-- environment/EnvironmentManager.jsx
+|   |-- hotspot/Hotspot.jsx
+|   |-- hotspot/HotspotManager.jsx
+|   |-- lighting/MainLights.jsx
+|   |-- loading/LoadingScreen.jsx
+|   |-- product/Product.jsx
+|   `-- room/Room.jsx
+|
+|-- config/
+|   |-- cameraPresets.js
+|   |-- environmentConfig.js
+|   |-- hotspots.js
+|   |-- productConfig.js
+|   `-- tourSteps.js
+|
+|-- hooks/
+|   |-- useKeyboardMovement.js
+|   `-- useProductShareUrl.js
+|
+|-- stores/
+|   `-- showroomStore.js
+|
+|-- ui/
+|   |-- EnvironmentSelector.jsx
+|   |-- FullscreenButton.jsx
+|   |-- GuidedTourControls.jsx
+|   |-- HotspotVisibilityToggle.jsx
+|   |-- NavigationModeToggle.jsx
+|   |-- ProductConfigurator.jsx
+|   |-- ProductInfo.jsx
+|   |-- ResetControls.jsx
+|   |-- ShareControls.jsx
+|   `-- ShowroomLoadingOverlay.jsx
+|
+|-- utils/
+|   `-- roomBounds.js
+|
+|-- App.jsx
+|-- index.css
+`-- main.jsx
+
+public/
+|-- hdr/
+|   |-- dawn.hdr
+|   `-- dusk.hdr
+|
+`-- models/
+    |-- chair_ii.glb
+    |-- product.glb
+    `-- table.glb
+
+
+======================================================================
+5. LUONG RENDER CHINH
+======================================================================
+
+main.jsx
+
+- Khoi tao product/share URL state truoc khi React render.
+- Render App trong React StrictMode.
+
+App.jsx
+
+- Render Scene va tat ca DOM UI overlay.
+- Giu reference toi WebGL canvas de ShareControls chup PNG.
+- Khoi tao subscription dong bo Zustand state vao URL.
+
+Scene.jsx
+
+- Tao R3F Canvas full viewport.
+- Bat shadows.
+- Bat antialias.
+- Bat preserveDrawingBuffer de canvas co the xuat PNG.
+- Khoi tao camera bang orbit camera preset.
+
+Experience.jsx
+
+- Dat toan bo scene asset trong mot Suspense boundary.
+- Render EnvironmentManager, Room, Product, HotspotManager va
+  CameraController.
+- Khi asset dang load, DOM loading overlay che scene de tranh scene hien
+  tung phan va giat trong lan tai dau.
+
+
+======================================================================
+6. CAMERA SYSTEM
+======================================================================
+
+Camera state chinh:
+
+- "orbit": Product View, su dung OrbitControls.
+- "walk": Di chuyen WASD, su dung PointerLockControls.
+- "focus": Camera transition toi hotspot hoac guided tour step.
+
+Camera presets nam tai:
+
+  src/config/cameraPresets.js
+
+Presets hien tai:
+
+- intro: camera bat dau xa san pham va chuyen dong vao showroom.
+- orbit: camera mac dinh cho Product View.
+- walk: camera mac dinh khi vao che do WASD.
+- focus: FOV mac dinh khi focus hotspot/tour.
+
+CameraController:
+
+- Chi render mot he controls/camera behavior tai mot thoi diem.
+- OrbitControls va PointerLockControls khong hoat dong dong thoi.
+- Dung useFrame va delta time cho walk/focus/tour/intro transitions.
+- Khong dung physics engine.
+- Khong dung setInterval de animate.
+
+Walk Mode:
+
+- W: tien.
+- S: lui.
+- A: sang trai.
+- D: sang phai.
+- Chuot: nhin xung quanh qua Pointer Lock.
+- Camera bi clamp trong room bounds.
+
+Room bounds:
+
+  minX: -4.5
+  maxX:  4.5
+  minZ: -4.5
+  maxZ:  4.5
+
+Intro camera:
+
+- Chay mot lan khi page load.
+- Khoa controls trong luc intro.
+- Ket thuc tai orbit preset.
+- Reset View khong chay lai intro.
+
+Reset View:
+
+- Thoat tour va focus.
+- Dua camera ve orbit mode/preset.
+- Khong thay doi color/material/environment.
+
+
+======================================================================
+7. ZUSTAND SHOWROOM STORE
+======================================================================
+
+File:
+
+  src/stores/showroomStore.js
+
+State chinh:
+
+- cameraMode
+- hotspotsVisible
+- selectedHotspot
+- focusedHotspot
+- selectedColorId
+- selectedMaterialId
+- selectedEnvironmentId
+- isAutoRotate
+- isFullscreen
+- isTourActive
+- currentTourStepIndex
+- autoRotateBeforeTour
+- isIntroActive
+- hasIntroPlayed
+
+Actions chinh:
+
+- setCameraMode(mode)
+- setSelectedHotspot(id)
+- setFocusedHotspot(id)
+- clearHotspot()
+- setAutoRotate(value)
+- setFullscreen(value)
+- setSelectedColor(id)
+- setSelectedMaterial(id)
+- setSelectedEnvironment(id)
+- finishIntro()
+- resetView()
+- resetConfig()
+- startTour()
+- nextTourStep()
+- previousTourStep()
+- setTourStep(index)
+- exitTour()
+- toggleHotspots()
+
+Quy tac state dang duoc bao ve:
+
+- Environment ID khong hop le fallback ve Dawn.
+- Tour luon tat auto rotate va khoi phuc lai khi thoat.
+- Walk mode khong chay focus camera.
+- Doi camera mode se clear hotspot/tour state lien quan.
+- Reset Config chi reset color va material, khong thay doi camera.
+
+
+======================================================================
+8. PRODUCT SYSTEM VA CONFIGURATOR
+======================================================================
+
+Product config:
+
+  src/config/productConfig.js
+
+San pham runtime:
+
+  /models/product.glb
+
+Product component:
+
+- Tai GLB bang useGLTF.
+- Clone scene va material mot lan.
+- Tu dong tinh bounding box.
+- Tu dong scale san pham ve target size 2.
+- Dat day san pham tren mat san va can giua.
+- Bat castShadow va receiveShadow cho mesh.
+- Luu gia tri material goc de phuc hoi Default variant.
+- Khong traverse scene moi frame.
+
+Color variants:
+
+- default: giu mau goc.
+- black: #111111.
+- rose: #d9a3a8.
+
+Material variants:
+
+- default: giu material goc.
+- matte: roughness 0.9, metalness 0.
+- polished: roughness 0.2, metalness 0.15.
+- metal: roughness 0.3, metalness 0.85.
+
+Reset Config:
+
+- Dua color va material ve defaults.
+- Khong thay doi camera.
+- URL duoc cap nhat theo state moi.
+
+Model error handling:
+
+- Product co React Error Boundary rieng.
+- Neu GLB load that bai, showroom khong bi white screen.
+- Hien fallback model va nut Retry.
+
+
+======================================================================
+9. HDR ENVIRONMENT VA LIGHTING
+======================================================================
+
+Environment config:
+
+  src/config/environmentConfig.js
+
+Environment hien tai:
+
+- Dawn
+  - HDR: /hdr/dawn.hdr
+  - Ambient intensity: 0.8
+  - Directional intensity: 1.4
+  - Directional position: [4, 6, 4]
+
+- Dusk
+  - HDR: /hdr/dusk.hdr
+  - Ambient intensity: 0.45
+  - Directional intensity: 0.9
+  - Directional position: [-4, 4, 3]
+
+Default environment:
+
+  dawn
+
+EnvironmentManager:
+
+- Doc selectedEnvironmentId tu Zustand.
+- Resolve config co fallback.
+- Render Drei Environment bang local HDR.
+- Render MainLights voi intensity va position tu environment config.
+- Khong dung Drei built-in presets.
+
+MainLights:
+
+- Ambient light theo environment.
+- Directional light theo environment.
+- Directional light cast shadow.
+- Shadow map size hien tai: 2048 x 2048.
+
+
+======================================================================
+10. LOADING SYSTEM
+======================================================================
+
+File chinh:
+
+  src/ui/ShowroomLoadingOverlay.jsx
+
+Behavior:
+
+- Che toan bo man hinh trong luc asset dang load.
+- Hien phan tram loading.
+- Hien progress bar.
+- Hien so asset da load/tong asset.
+- Hien ten asset dang load.
+- Chan nguoi dung thay scene render tung phan.
+- Tu hien lai khi chuyen sang HDR chua co trong cache.
+- Doi them 300 ms sau khi complete de transition on dinh hon.
+
+Toan bo scene asset duoc gom trong mot Suspense boundary tai Experience.
+
+URL state duoc doc truoc khi React render. Vi vay shared URL chon Dusk se
+tai Dusk ngay tu dau, khong tai Dawn roi moi chuyen sang Dusk.
+
+
+======================================================================
+11. HOTSPOT SYSTEM
+======================================================================
+
+Hotspot config:
+
+  src/config/hotspots.js
+
+Hotspots hien tai:
+
+- overview: Product Overview.
+- finish: Material Finish.
+- detail: Design Detail.
+
+Moi hotspot co:
+
+- id
+- title
+- description
+- marker position
+- focus camera position
+- camera target
+
+HotspotManager:
+
+- Chi map config va render Hotspot.
+- An hotspot trong Walk mode.
+- An hotspot trong intro.
+- Ho tro global toggle hien/an.
+
+Hotspot:
+
+- Co marker 3D va HTML button.
+- Co hover/selected effect.
+- Click se select hotspot va chuyen camera sang focus.
+- Khong cho click hotspot khi guided tour dang chay.
+
+ProductInfo:
+
+- Hien title va description cua selected hotspot.
+- Co fallback information neu chua select hotspot.
+- An trong walk, tour va intro.
+
+
+======================================================================
+12. GUIDED PRODUCT TOUR
+======================================================================
+
+Tour config:
+
+  src/config/tourSteps.js
+
+Tour hien tai co ba buoc:
+
+1. Product Overview
+2. Material Detail
+3. Design Detail
+
+Moi buoc co:
+
+- id
+- optional hotspotId
+- title
+- description
+- cameraPosition
+- target
+- duration
+
+Behavior:
+
+- Start Tour chuyen camera sang focus behavior.
+- Auto rotate bi tat trong tour.
+- Next/Previous animate camera bang useFrame.
+- Hotspot hop le se duoc select/focus.
+- Hotspot khong hop le duoc xu ly an toan.
+- Exit Tour dua camera ve orbit va khoi phuc auto rotate.
+
+
+======================================================================
+13. SCREENSHOT VA SHARE URL
+======================================================================
+
+Screenshot:
+
+- Nut "Screenshot PNG".
+- Lay canvas hien tai bang canvas.toBlob().
+- Tai file ten showroom-product.png.
+- Anh chup giu camera, color, material, hotspot va HDR hien tai.
+- Canvas dung preserveDrawingBuffer de screenshot hoat dong.
+
+Share URL:
+
+- Nut "Share URL" copy URL hien tai vao clipboard.
+- Co fallback cho browser khong ho tro Clipboard API.
+- URL state duoc dong bo bang history.replaceState, khong reload page.
+
+Format:
+
+  ?color=black&material=metal&environment=dusk
+
+Restore:
+
+- Query param hop le duoc restore truoc lan render dau.
+- Color khong hop le fallback ve product default.
+- Material khong hop le fallback ve product default.
+- Environment khong hop le fallback ve Dawn.
+
+
+======================================================================
+14. FULLSCREEN VA UI
+======================================================================
+
+Fullscreen:
+
+- Su dung browser Fullscreen API.
+- Zustand isFullscreen duoc dong bo voi fullscreenchange event.
+- Event listener co cleanup.
+
+UI hien co:
+
+- Product View / WASD Walk toggle.
+- Dawn / Dusk environment selector.
+- Fullscreen button.
+- Hide/Show Hotspots button.
+- Screenshot PNG button.
+- Share URL button.
+- Reset View button.
+- Reset Config button.
+- Start Tour va tour controls.
+- Color/material configurator.
+- Product information panel.
+- Fullscreen loading overlay.
+
+Responsive:
+
+- UI co mobile layout tai breakpoint 640 px.
+- Configurator chuyen xuong duoi tren mobile.
+- Guided tour controls co layout phu hop man hinh nho.
+- Product info panel co width responsive.
+
+
+======================================================================
+15. ASSET HIEN TAI VA DUNG LUONG
+======================================================================
+
+HDR:
+
+- public/hdr/dawn.hdr: khoang 97 MB.
+- public/hdr/dusk.hdr: khoang 91 MB.
+
+Models:
+
+- public/models/product.glb: khoang 34.7 MB.
+- public/models/chair_ii.glb: khoang 30.6 MB.
+- public/models/table.glb: khoang 8.2 MB.
+
+Luu y:
+
+- HDR va main product GLB hien tai van rat lon cho web runtime.
+- Loading overlay che viec render tung phan, nhung khong the lam giam thoi
+  gian download/decode thuc te.
+- Nen giu originals lam source assets va tao ban optimized cho production.
+- Tai lieu optimization hien co tai docs/asset-optimization.md.
+
+
+======================================================================
+16. PERFORMANCE DECISIONS HIEN TAI
+======================================================================
+
+- Camera animation dung useFrame va delta time.
+- Khong dung setInterval cho animation.
+- Vector3 dung trong camera transitions duoc memoize/tai su dung.
+- Product scene traversal chi chay khi clone/load model, khong chay moi frame.
+- Product materials duoc collect va tai su dung.
+- Zustand components subscribe theo tung state selector.
+- URL update dung replaceState, khong reload.
+- Scene assets dung Suspense.
+- Environment selector tai HDR theo nhu cau va loader cache asset da tai.
+- Vite dev watcher bo qua public/hdr de tranh Windows EBUSY voi HDR lon.
+
+Trade-off:
+
+- preserveDrawingBuffer can cho screenshot nhung co the ton GPU memory va
+  giam mot phan hieu nang render.
+- Shadow map 2048 cho chat luong tot nhung co chi phi GPU.
+- HDR 90+ MB la bottleneck lon nhat hien tai.
+
+
+======================================================================
+17. EVENT LISTENERS VA CLEANUP
+======================================================================
+
+Da co cleanup cho:
+
+- Keyboard keydown/keyup listeners.
+- Pointer lock khi roi Walk mode.
+- Fullscreen change listener.
+- Share status timeout.
+- Loading overlay timeout.
+- Zustand URL subscription.
+
+Can tiep tuc giu quy tac:
+
+- Moi addEventListener phai co removeEventListener.
+- Moi timeout/subscription phai cleanup khi component unmount.
+- Khong de OrbitControls va PointerLockControls active cung luc.
+
+
+======================================================================
+18. TAI LIEU HIEN CO
+======================================================================
+
+- docs/asset-optimization.md
+  Checklist toi uu GLB, textures, HDR va glTF Transform CLI.
+
+- docs/project-overview.txt
+  Tai lieu tong quan project nay.
+
+
+======================================================================
+19. CAC DIEM CAN LUU Y / TECHNICAL DEBT
+======================================================================
+
+- Da co backend integration tests va Playwright smoke tests.
+- CI chay backend tests, frontend lint/build, va Playwright smoke tests.
+- Chua co Playwright visual regression tests.
+- HDR Dawn/Dusk rat lon, gay download va decode cham.
+- Main product GLB rat lon so voi muc tieu web.
+- Production JavaScript bundle hien co warning chunk lon hon 500 KB.
+- Three.js dang co mot so warning deprecation tu dependency/runtime:
+  THREE.Clock va PCFSoftShadowMap.
+- LoadingScreen cu trong components/loading hien khong con la loading UI
+  chinh; ShowroomLoadingOverlay la loading UI dang su dung.
+- App.css va mot so starter assets co the la du thua, can xac minh truoc khi
+  xoa.
+- Product configurator hien ap dung color/material cho toan bo material cua
+  model; chua ho tro mapping variant theo tung mesh/material name.
+- Room collision chi la rectangle clamp, chua ho tro vat can ben trong phong.
+
+
+======================================================================
+20. CHECKLIST KIEM THU THU CONG
+======================================================================
+
+Initial load:
+
+- Overlay xuat hien ngay khi page load.
+- Progress tang va overlay dong sau khi asset load.
+- Intro camera chay mot lan va ket thuc tai Product View.
+
+Camera:
+
+- Product View xoay quanh san pham.
+- Auto rotate hoat dong o orbit.
+- WASD Walk di chuyen dung.
+- Camera walk khong di xuyen tuong.
+- Pointer lock thoat dung khi roi walk.
+- Reset View dua camera ve orbit preset.
+
+Hotspots:
+
+- Hotspot hien/an dung.
+- Click hotspot focus camera.
+- Product info dung hotspot.
+- Close product info clear focus an toan.
+
+Tour:
+
+- Start Tour, Next, Previous, Exit hoat dong.
+- Auto rotate tat trong tour va khoi phuc sau khi thoat.
+- Tour khong conflict voi hotspot va camera controls.
+
+Configurator:
+
+- Tat ca color variants hoat dong.
+- Tat ca material variants hoat dong.
+- Reset Config dua ve defaults va khong doi camera.
+
+Environment:
+
+- Dawn va Dusk tai thanh cong.
+- Lighting va shadow thay doi theo environment.
+- Loading overlay hien lai khi tai HDR chua cache.
+
+URL:
+
+- Color/material/environment cap nhat tren URL.
+- Reload giu dung config.
+- Invalid params fallback dung.
+- Page khong reload khi thay doi config.
+
+Export:
+
+- Screenshot PNG dung current camera/config/environment.
+- Share URL copy thanh cong.
+
+Other:
+
+- Fullscreen vao/thoat dung.
+- UI dung duoc tren mobile.
+- Model load failure hien fallback va Retry.
+
+
+======================================================================
+21. HUONG MO RONG DE XUAT
+======================================================================
+
+Uu tien cao:
+
+1. Optimize HDR ve ban web nho hon, muc tieu khoang 2-8 MB.
+2. Optimize product.glb va textures.
+3. Them Playwright smoke tests cho load, URL restore va controls.
+4. Them visual regression screenshot cho Dawn/Dusk.
+
+Mo rong san pham:
+
+- Them product list va selectedProductId.
+- Dua hotspot/tour/environment options vao tung product config.
+- Mapping color/material variants theo mesh/material name.
+- Preload product ke tiep khi browser idle.
+
+Mo rong showroom:
+
+- Collision bounds phuc tap hon.
+- Them room layouts theo config.
+- Them uploaded HDR hoac environment provider sau nay.
+- Them quality settings cho mobile/desktop.
+
+
+======================================================================
+22. TOM TAT TRANG THAI
+======================================================================
+
+Project hien da co day du mot showroom demo co the tuong tac:
+
+- Camera orbit, walk va focus.
+- Intro animation va guided tour.
+- Hotspot va product information.
+- Product color/material configurator.
+- Local HDR environment presets.
+- Loading overlay, error fallback va responsive UI.
+- Screenshot PNG, share URL va fullscreen.
+
+Kien truc da duoc tach theo config/component/store de tiep tuc mo rong. Viec
+can uu tien nhat truoc production la toi uu HDR/GLB va bo sung automated
+tests.

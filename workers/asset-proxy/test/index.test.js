@@ -20,16 +20,13 @@ test("serves a public asset with cache, CORS, and metadata headers", async () =>
   assert.equal(response.headers.get("content-type"), "model/gltf-binary");
   assert.equal(response.headers.get("etag"), '"asset-etag"');
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.match(response.headers.get("cache-control"), /max-age=3600/);
+  assert.match(response.headers.get("cache-control"), /max-age=86400/);
   assert.deepEqual(bucket.requests, [{ key: "models/product.glb", options: "GET" }]);
 });
 
-test("supports HEAD and Range responses", async () => {
+test("supports HEAD: returns 200 with full metadata, ignores Range header", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", {
-      range: { offset: 1, length: 2 },
-      size: 4,
-    }),
+    "models/product.glb": createObject("glTF", { size: 4 }),
   });
 
   const response = await handleRequest(
@@ -40,9 +37,9 @@ test("supports HEAD and Range responses", async () => {
     { ASSET_BUCKET: bucket },
   );
 
-  assert.equal(response.status, 206);
-  assert.equal(response.headers.get("content-range"), "bytes 1-2/4");
-  assert.equal(response.headers.get("content-length"), "2");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-range"), null);
+  assert.equal(response.headers.get("content-length"), "4");
   assert.equal(await response.text(), "");
 });
 
@@ -128,6 +125,58 @@ test("returns safe health, preflight, missing, and invalid-path responses", asyn
   assert.equal(invalid.status, 400);
 });
 
+test("applies immutable cache header for versioned asset keys", async () => {
+  const versionedPaths = [
+    "products/chair/model-v1.glb",
+    "environments/dawn/hdr-v2.hdr",
+    "public/products/p1/model/asset-v10.glb",
+  ];
+  const unversionedPaths = [
+    "public/products/p1/model/original.glb",
+    "environments/dawn/hdr/env-1k.hdr",
+    "models/product.glb",
+    "models/product-v1-final.glb",
+    "models/product-version1.glb",
+    "models/product-v1.glb.backup",
+  ];
+
+  for (const key of versionedPaths) {
+    const bucket = createBucket({ [key]: createObject("data") });
+    const response = await handleRequest(
+      new Request(`https://assets.example/${key}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /immutable/,
+      `expected immutable for versioned key: ${key}`,
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /max-age=31536000/,
+      `expected 1-year max-age for versioned key: ${key}`,
+    );
+  }
+
+  for (const key of unversionedPaths) {
+    const bucket = createBucket({ [key]: createObject("data") });
+    const response = await handleRequest(
+      new Request(`https://assets.example/${key}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /max-age=86400/,
+      `expected 24h max-age for unversioned key: ${key}`,
+    );
+    assert.doesNotMatch(
+      response.headers.get("cache-control"),
+      /immutable/,
+      `expected no immutable for unversioned key: ${key}`,
+    );
+  }
+});
+
 test("parses safe encoded keys and rejects unsafe segments", () => {
   assert.equal(parsePublicAssetKey("/products/chair/model-v1.glb"), "products/chair/model-v1.glb");
   assert.throws(() => parsePublicAssetKey("/products/%2E%2E/private.glb"));
@@ -135,11 +184,79 @@ test("parses safe encoded keys and rejects unsafe segments", () => {
   assert.throws(() => parsePublicAssetKey("/products/model%20one.glb"));
 });
 
+// Regression: R2 may set object.range even when the request had no Range header.
+// Status must be decided from request intent, not from object metadata.
+test("GET without Range header returns 200 even when R2 object has range property", async () => {
+  const bucket = createBucket({
+    "models/product.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
+  });
+
+  const response = await handleRequest(
+    new Request("https://assets.example/models/product.glb"),
+    { ASSET_BUCKET: bucket },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-range"), null);
+  assert.equal(await response.text(), "glTF");
+});
+
+test("HEAD without Range header returns 200 and no body even when R2 object has range property", async () => {
+  const bucket = createBucket({
+    "models/product.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
+  });
+
+  const response = await handleRequest(
+    new Request("https://assets.example/models/product.glb", { method: "HEAD" }),
+    { ASSET_BUCKET: bucket },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-range"), null);
+  assert.equal(await response.text(), "");
+});
+
+test("GET with valid Range header returns 206 Partial Content with Content-Range", async () => {
+  const bucket = createBucket({
+    "models/product.glb": createObject("glTF", { range: { offset: 1, length: 2 }, size: 4 }),
+  });
+
+  const response = await handleRequest(
+    new Request("https://assets.example/models/product.glb", {
+      headers: { Range: "bytes=1-2" },
+    }),
+    { ASSET_BUCKET: bucket },
+  );
+
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("content-range"), "bytes 1-2/4");
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+});
+
+test("HEAD with Range header is ignored: returns 200 with full metadata and no body", async () => {
+  const bucket = createBucket({
+    "models/product.glb": createObject("glTF", { size: 4 }),
+  });
+
+  const response = await handleRequest(
+    new Request("https://assets.example/models/product.glb", {
+      method: "HEAD",
+      headers: { Range: "bytes=1-2" },
+    }),
+    { ASSET_BUCKET: bucket },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-range"), null);
+  assert.equal(response.headers.get("content-length"), "4");
+  assert.equal(await response.text(), "");
+});
+
 function createBucket(objects) {
   return {
     requests: [],
     async get(key, options) {
-      this.requests.push({ key, options: options.range.get("Range") ? "RANGE" : "GET" });
+      this.requests.push({ key, options: options.range?.get?.("Range") ? "RANGE" : "GET" });
       return objects[key] ?? null;
     },
   };

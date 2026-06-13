@@ -225,6 +225,34 @@ test("deleting an unreferenced uploaded Asset removes its final object", async (
   assert.equal(objects.has(completed.body.key), false);
 });
 
+test("upload workflow and asset deletion create audit events", async () => {
+  const created = await create();
+  const createEvent = await waitForAudit(created.response.headers.get("x-request-id"));
+  assert.equal(createEvent.action, "upload.create");
+  assert.equal(createEvent.targetId, created.body.asset.id);
+  assert.equal(createEvent.success, true);
+
+  objects.set(uploadKey(created), validObject());
+  const completed = await request(`/admin/uploads/${created.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal((await waitForAudit(completed.response.headers.get("x-request-id"))).action, "upload.complete");
+
+  const removed = await request(`/admin/assets/${created.body.asset.id}`, {
+    method: "DELETE",
+    headers: adminHeaders,
+  });
+  assert.equal((await waitForAudit(removed.response.headers.get("x-request-id"))).action, "asset.delete");
+
+  const cancellable = await create();
+  const cancelled = await request(`/admin/uploads/${cancellable.body.asset.id}/cancel`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal((await waitForAudit(cancelled.response.headers.get("x-request-id"))).action, "upload.cancel");
+});
+
 function uniqueKey(extension = ".glb") {
   return `products/upload-test-${randomUUID()}/models/model-v1${extension}`;
 }
@@ -261,6 +289,15 @@ function create(overrides = {}) {
       ...overrides,
     }),
   });
+}
+
+async function waitForAudit(requestId) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const event = await prisma.auditEvent.findUnique({ where: { requestId } });
+    if (event) return event;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`Audit event not found for request ${requestId}`);
 }
 
 async function request(pathname, options = {}) {

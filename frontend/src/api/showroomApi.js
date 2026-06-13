@@ -105,7 +105,7 @@ export async function loadEnvironments(options) {
     throw error;
   }
 
-  applyEnvironments(environments);
+  return applyEnvironments(environments);
 }
 
 export function isAbortError(error) {

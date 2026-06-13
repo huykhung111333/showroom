@@ -33,6 +33,7 @@ export const localStorageProvider = {
   inspect,
   readHeader,
   ensureReady,
+  listObjects() { return []; },
 };
 
 export function validateKey(value) {

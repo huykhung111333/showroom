@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -133,6 +134,26 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         new DeleteObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
         { missingIsReady: true },
       );
+    },
+    async listObjects(prefix, { maxKeys = 1000 } = {}) {
+      const objects = [];
+      let continuationToken;
+      do {
+        const response = await send(
+          "list",
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: prefix,
+            MaxKeys: maxKeys,
+            ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+          }),
+        );
+        for (const item of response.Contents ?? []) {
+          objects.push({ key: item.Key, size: item.Size ?? 0, lastModified: item.LastModified });
+        }
+        continuationToken = response.NextContinuationToken;
+      } while (continuationToken);
+      return objects;
     },
   };
 

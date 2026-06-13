@@ -1,0 +1,50 @@
+name: Production Health Check
+
+# Scheduled daily ping + manual trigger.
+# Uses only public endpoints — no secrets required for basic health.
+# For a full read-only smoke test (asset Range reads, admin checks), use smoke-prod.yml.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'   # 06:00 UTC daily
+  workflow_dispatch:
+
+jobs:
+  health:
+    name: Health ping
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check backend health
+        run: |
+          RESPONSE=$(curl -sf --max-time 15 \
+            https://showroom-api-gzdy.onrender.com/api/health)
+          echo "$RESPONSE" | python3 -c "
+          import sys, json
+          data = json.load(sys.stdin)
+          if not data.get('success'):
+              print('Backend unhealthy:', json.dumps(data.get('checks', {}), indent=2))
+              sys.exit(1)
+          checks = data.get('checks', {})
+          print(f'  api:      {checks.get(\"api\", {}).get(\"status\", \"?\")}')
+          print(f'  database: {checks.get(\"database\", {}).get(\"status\", \"?\")}')
+          print(f'  storage:  {checks.get(\"storage\", {}).get(\"status\", \"?\")} ({checks.get(\"storage\", {}).get(\"provider\", \"?\")})')
+          print(f'  total_ms: {data.get(\"responseTimeMs\", \"?\")}')
+          print('Backend: OK')
+          "
+
+      - name: Check Worker health
+        run: |
+          STATUS=$(curl -sf --max-time 10 \
+            https://showroom-production-assets.huykhug98.workers.dev/healthz \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print('ok' if d.get('success') else 'fail')")
+          echo "Worker: $STATUS"
+          [ "$STATUS" = "ok" ] || exit 1
+
+      - name: Check frontend loads
+        run: |
+          STATUS=$(curl -o /dev/null -s -w "%{http_code}" --max-time 15 \
+            https://showroom-rho-inky.vercel.app/)
+          echo "Frontend: HTTP $STATUS"
+          [ "$STATUS" = "200" ] || exit 1

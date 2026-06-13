@@ -1,6 +1,15 @@
 # Assets
 
-Last audited: 2026-06-13
+Last updated: 2026-06-13
+
+This document owns: asset inventory, storage structure, data model, naming
+conventions, validation rules, pipeline architecture, optimization guidelines,
+and risks.
+
+For the direct-upload API → see [API_REFERENCE.md](./API_REFERENCE.md).
+For domain knowledge about assets → see [SHOWROOM_DOMAIN_KNOWLEDGE.md](./SHOWROOM_DOMAIN_KNOWLEDGE.md).
+
+---
 
 ## Current Runtime Assets
 
@@ -11,78 +20,195 @@ Last audited: 2026-06-13
 | `models/product.glb` | MODEL | 34.74 MB | backend storage + frontend public |
 | `models/table.glb` | MODEL | 8.22 MB | backend storage + frontend public |
 
-The frontend also contains starter/UI assets such as `favicon.svg`,
-`icons.svg`, `hero.png`, `react.svg`, and `vite.svg`. `react.svg` and
-`vite.svg` have no references in `frontend/src`; removal was not performed.
+The frontend also contains starter/UI assets (`favicon.svg`, `icons.svg`,
+`hero.png`, `react.svg`, `vite.svg`). `react.svg` and `vite.svg` have no
+references in `frontend/src` and are candidates for removal after explicit
+confirmation.
 
 ## Storage Structure
 
 ```text
 backend/storage/
-  hdr/
-  models/
+  hdr/        local-provider HDR files
+  models/     local-provider model files
 
 frontend/public/
-  hdr/       local fallback/static copies
-  models/    local fallback/static copies
+  hdr/        local fallback/static copies
+  models/     local fallback/static copies
 
 R2:
-  uploads/   private staged direct uploads
-  <final relative keys>  public only after validation/promotion
+  uploads/    private staged direct uploads (never public)
+  <final relative keys>   public after validation and promotion
 ```
 
 ## Database Asset Model
 
-Asset records contain key, kind, status, MIME type, size, checksum, metadata,
-validation errors, and validation timestamp. Product MODEL and Environment HDR
-relations point to Asset records. Public URLs are generated at response time.
+The `Asset` table tracks every storage object through its lifecycle.
 
-Statuses: `PENDING`, `READY`, `INVALID`, `MISSING`.
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | string | Unique relative path, e.g. `models/product.glb` |
+| `kind` | `AssetKind` | `MODEL`, `HDR`, `IMAGE`, `OTHER` |
+| `status` | `AssetStatus` | `PENDING`, `READY`, `INVALID`, `MISSING` |
+| `mimeType` | string? | Detected on validation |
+| `sizeBytes` | int? | Detected on validation |
+| `checksum` | string? | SHA-256 hex |
+| `metadata` | json? | glTF version, texture counts, HDR resolution, etc. |
+| `validationErrors` | string[]? | Failure details when INVALID |
+| `lastValidatedAt` | datetime? | Timestamp of last validation run |
+
+Product MODEL and Environment HDR relations point to Asset records. Public
+URLs are generated at API response time by the active storage provider.
 
 ## Naming Conventions
 
-- Use safe relative paths only; no full URLs, traversal, backslashes, or empty
-  path segments.
+- Use **safe relative paths only**: no full URLs, traversal (`..`), backslashes,
+  or empty path segments.
 - Existing simple keys: `models/product.glb`, `hdr/dawn.hdr`.
-- Pilot/versioned convention:
-  `products/<slug>/models/model-v<version>.glb`.
+- Versioned convention: `products/<slug>/models/model-v<version>.glb`.
 - Recommended extensions:
-  - MODEL: `.glb`, `.gltf`
-  - HDR: `.hdr`
-  - IMAGE: `.png`, `.jpg`, `.jpeg`, `.webp`
+  - `MODEL`: `.glb`, `.gltf`
+  - `HDR`: `.hdr`
+  - `IMAGE`: `.png`, `.jpg`, `.jpeg`, `.webp`
 
 ## Validation Rules
 
-- Every asset must exist and be non-empty.
-- GLB requires the `glTF` magic header.
-- HDR requires a Radiance/RGBE header.
-- Declared upload kind, extension, content type, and size are checked before
-  signing; actual metadata/header is checked on completion.
-- Invalid/oversized staged uploads never become READY and are deleted after the
-  INVALID result is persisted.
+Validation is an explicit Admin action. Public API requests never inspect
+storage. Validation updates `status`, `mimeType`, `sizeBytes`, `checksum`,
+`metadata`, `validationErrors`, and `lastValidatedAt`.
 
-## Asset Flow
+| Kind | Rules |
+| --- | --- |
+| `MODEL` | `.glb` or `.gltf`; non-empty; `.glb` requires `glTF` magic header (first 4 bytes) |
+| `HDR` | `.hdr`; non-empty; requires Radiance/RGBE header (`#?RADIANCE` or `#?RGBE`) |
+| `IMAGE` | `.png`, `.jpg`, `.jpeg`, or `.webp`; non-empty |
+| `OTHER` | Safe key; existing non-empty file |
 
-Admin creates/validates an Asset record or uploads directly to R2. Only READY
-MODEL/HDR assets can be used for Product publish or default Environment actions.
-Normal public API reads do not inspect storage.
+For R2 direct uploads, declared `kind`, extension, content type, and size are
+checked before signing. Actual metadata and header are checked on completion.
+Invalid or oversized staged objects are never promoted to READY and are deleted
+immediately after the INVALID result is persisted.
 
-## Optimization Rules
+## Asset Pipeline Architecture
 
-- Target primary GLB below 10 MB where visual quality permits.
-- Target HDR below 8 MB; existing optimization doc suggests 2 MB where possible.
-- Remove unused meshes/materials/textures/animations/cameras/lights.
-- Prefer 1K/2K textures and compressed formats where browser support permits.
-- Compare optimized assets visually and functionally before publishing.
-- Keep originals in an external source-asset archive:
-  **Unknown - requires user input**
+`Asset` is the database record for a storage object. Product and Environment
+relations point to Asset records; public URLs are resolved at response time by
+the active storage provider.
+
+**Storage provider contract:**
+
+```js
+validateKey(key)
+resolvePublicUrl(key, request)
+exists(key)
+inspect(key)
+readHeader(key, length)   // bounded validation reads
+```
+
+`STORAGE_PROVIDER=local` (default) uses `backend/storage`.
+`STORAGE_PROVIDER=r2` selects Cloudflare R2.
+
+**Upload capability extensions** (R2 only):
+
+```js
+capabilities.directUpload   // true for R2, false for local
+createPresignedUpload(...)
+deleteObject(...)
+```
+
+### Direct Upload State Flow
+
+1. `POST /api/admin/uploads` — reserves the final key by creating a unique
+   `PENDING` Asset. Upload marker stored in Asset metadata; no new status needed.
+2. Browser PUTs to `uploads/<unguessable-key>` with signed `Content-Type` and
+   `If-None-Match: *` (prevents overwriting).
+3. `POST /api/admin/uploads/:assetId/complete` — atomically claims the upload
+   as VALIDATING, inspects actual metadata and bounded headers from the staging
+   key, then promotes only a valid object to its final public key.
+4. Repeated complete/cancel calls return stable terminal results.
+5. Cancel claims only a PENDING upload, deletes its staged object, and marks
+   the record MISSING/CANCELLED. Referenced and READY assets cannot be cancelled.
+6. Retry requires the original upload-owned INVALID/MISSING Asset; reuses the
+   same record and key.
+
+Database uniqueness prevents concurrent reservations for one final key.
+
+### Backward-Compatible Rollout
+
+Migration `20260613090000_add_asset_pipeline_foundation`:
+
+1. Creates Asset table and enums.
+2. Adds nullable `Product.modelAssetId` and `Environment.hdrAssetId`.
+3. Creates one Asset per distinct legacy key.
+4. Backfills MODEL and HDR relations.
+5. Leaves `Product.modelUrl` and `Environment.hdrUrl` unchanged.
+
+Backfilled assets start as `PENDING`. New publish/default actions require READY
+assets. A future migration may remove legacy columns only after production confirms:
+- Every Product and Environment has a non-null Asset relation.
+- No fallback reads occur via legacy keys.
+- Rollback to pre-Asset application code is no longer required.
+
+### Safe Deployment Order
+
+1. Back up PostgreSQL.
+2. Deploy backend code that understands both relations and legacy keys.
+3. Run `prisma generate` and `prisma migrate deploy`.
+4. Verify public Product/Environment URLs.
+5. Run authenticated asset validation in bounded batches.
+6. Verify required assets are READY.
+7. Deploy frontend Admin UI.
+
+**Rollback** (before legacy-column removal): roll back frontend and backend to
+previous releases. Leave the Asset table and nullable relation columns in place.
+Old code ignores them and continues using unchanged legacy keys.
+
+## Optimization Guidelines
+
+**GLB and glTF:**
+- Target each primary GLB below **10 MB** where visual quality permits.
+- Remove unused meshes, materials, animations, cameras, and lights before export.
+- Reduce polygon count for details not visible at the intended camera distance.
+- Prefer a small number of reusable materials and textures.
+- Always compare the optimized asset visually in the showroom before replacing.
+
+**Textures:**
+- Prefer 1K or 2K textures for web delivery.
+- Avoid 4K textures unless close-up inspection clearly requires them.
+- Remove unused texture channels and alpha data.
+- Use compressed texture formats where browser and delivery pipeline support them.
+
+**HDR Environments:**
+- Target each HDR file below **8 MB**; ideally **2 MB** where acceptable quality remains.
+- Use the lowest resolution that still produces acceptable reflections and lighting.
+- Avoid shipping multiple large HDR files unless users actively switch environments.
+
+**glTF Transform CLI:**
+
+```bash
+# Install globally
+npm install --global @gltf-transform/cli
+
+# Inspect
+gltf-transform inspect input.glb
+
+# Optimize
+gltf-transform optimize input.glb output.glb
+```
+
+Always compare the optimized model against the original for material appearance,
+animation behavior, scale, and mesh quality before publishing.
 
 ## Risks
 
-- `dawn.hdr` and `product.glb` are major bandwidth/decode bottlenecks.
-- Static copies roughly double repository/runtime asset storage.
-- No thumbnail/version/provenance model exists.
-- Local storage has no built-in durability/versioning/CDN.
-- R2 lifecycle/custom domain/current production contents:
-  **Unknown - requires user input**
-
+- `dawn.hdr` (~97 MB) and `product.glb` (~35 MB) are major bandwidth and
+  decode bottlenecks. They are the top optimization priority.
+- Static copies in both `frontend/public` and `backend/storage` roughly double
+  repository and runtime asset storage. Remove only after the canonical
+  production delivery path (R2/CDN) is verified.
+- No thumbnail, version, or provenance model exists for assets.
+- Local storage has no built-in durability, versioning, or CDN layer.
+- R2 lifecycle, custom domain, and current production bucket contents:
+  **Unknown — requires user input**.
+- Original high-resolution source asset backup location:
+  **Unknown — requires user input**.

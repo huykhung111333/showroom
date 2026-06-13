@@ -1,0 +1,126 @@
+import { recordAuditEvent } from "../lib/audit.js";
+
+export function auditAdminMutation(req, res, next) {
+  const descriptor = describeAuditedMutation(req);
+  if (!descriptor) return next();
+
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    res.locals.auditResponse = body;
+    return originalJson(body);
+  };
+
+  res.once("finish", () => {
+    if (!req.adminActor) return;
+    const responseBody = res.locals.auditResponse;
+    const event = descriptor(responseBody);
+    void recordAuditEvent({
+      ...event,
+      actor: req.adminActor,
+      requestId: req.requestId,
+      success: res.statusCode >= 200 && res.statusCode < 400,
+      metadata: {
+        ...event.metadata,
+        statusCode: res.statusCode,
+      },
+    });
+  });
+
+  return next();
+}
+
+function describeAuditedMutation(req) {
+  const path = req.originalUrl.split("?")[0];
+  const match = (pattern) => path.match(pattern);
+  let result;
+
+  if (req.method === "POST" && path === "/api/admin/uploads") {
+    return (body) => ({
+      action: "upload.create",
+      targetType: "Asset",
+      targetId: body?.asset?.id ?? req.body?.assetId,
+      metadata: { kind: req.body?.kind, retry: Boolean(req.body?.assetId) },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/uploads\/([^/]+)\/complete$/))) {
+    return (body) => ({
+      action: "upload.complete",
+      targetType: "Asset",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/uploads\/([^/]+)\/cancel$/))) {
+    return (body) => ({
+      action: "upload.cancel",
+      targetType: "Asset",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "DELETE" && (result = match(/^\/api\/admin\/assets\/([^/]+)$/))) {
+    return () => ({
+      action: "asset.delete",
+      targetType: "Asset",
+      targetId: decode(result[1]),
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/products\/([^/]+)\/model-asset$/))) {
+    return (body) => ({
+      action: "asset.replace",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: {
+        assetId: req.body?.assetId,
+        previousAssetId: body?.previousAsset?.id,
+      },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/environments\/([^/]+)\/hdr-asset$/))) {
+    return (body) => ({
+      action: "asset.replace",
+      targetType: "Environment",
+      targetId: decode(result[1]),
+      metadata: {
+        assetId: req.body?.assetId,
+        previousAssetId: body?.previousAsset?.id,
+      },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/products\/([^/]+)\/(publish|unpublish|archive)$/))) {
+    return (body) => ({
+      action: `product.${result[2]}`,
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && path === "/api/admin/environments" && req.body?.isDefault === true) {
+    return (body) => ({
+      action: "environment.default-change",
+      targetType: "Environment",
+      targetId: body?.id ?? req.body?.id,
+    });
+  }
+  if (
+    req.method === "PATCH" &&
+    req.body?.isDefault === true &&
+    (result = match(/^\/api\/admin\/environments\/([^/]+)$/))
+  ) {
+    return () => ({
+      action: "environment.default-change",
+      targetType: "Environment",
+      targetId: decode(result[1]),
+    });
+  }
+
+  return null;
+}
+
+function decode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}

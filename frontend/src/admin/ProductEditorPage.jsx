@@ -5,6 +5,7 @@ import {
   deleteProduct,
   loadAdminAssets,
   loadAdminProductConfig,
+  replaceProductModelAsset,
   updateProductConfig,
   validateAsset,
 } from "./adminApi";
@@ -27,6 +28,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null, success: null });
   const [assets, setAssets] = useState([]);
   const [validatingAssetId, setValidatingAssetId] = useState(null);
+  const [replaceState, setReplaceState] = useState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
   const errors = useMemo(() => validateProductForm(form), [form]);
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
 
@@ -75,6 +77,32 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
     }
   }
 
+  async function replaceModelAsset() {
+    if (!replaceState.selectedAssetId) return;
+    setReplaceState((curr) => ({ ...curr, replacing: true, error: null }));
+    try {
+      const result = await replaceProductModelAsset(productId, replaceState.selectedAssetId, adminApiKey);
+      const refreshed = await loadAdminProductConfig(productId, adminApiKey);
+      setForm(mapProductConfigToForm(refreshed));
+      setReplaceState({ selectedAssetId: "", replacing: false, error: null, previousAsset: result.previousAsset });
+    } catch (error) {
+      setReplaceState((curr) => ({ ...curr, replacing: false, error }));
+    }
+  }
+
+  async function rollbackModelAsset() {
+    if (!replaceState.previousAsset) return;
+    setReplaceState((curr) => ({ ...curr, replacing: true, error: null }));
+    try {
+      await replaceProductModelAsset(productId, replaceState.previousAsset.id, adminApiKey);
+      const refreshed = await loadAdminProductConfig(productId, adminApiKey);
+      setForm(mapProductConfigToForm(refreshed));
+      setReplaceState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
+    } catch (error) {
+      setReplaceState((curr) => ({ ...curr, replacing: false, error }));
+    }
+  }
+
   async function remove() {
     if (!window.confirm(`Delete product "${productId}" and all nested metadata?`)) return;
     setState((current) => ({ ...current, deleting: true, error: null }));
@@ -95,6 +123,16 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
         <MaterialsEditor form={form} update={update} />
         <HotspotsEditor form={form} update={update} />
         <TourStepsEditor form={form} update={update} />
+        {mode === "edit" && (
+          <fieldset className="admin-fieldset">
+            <legend>Replace Model Asset</legend>
+            <p className="admin-hint">Atomically swap the model asset reference. The old asset is not deleted — it can be rolled back or cleaned up separately.</p>
+            {replaceState.previousAsset && <p className="admin-success">Replaced — previous asset: <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? "Rolling back..." : "Rollback"}</button></p>}
+            {replaceState.error && <AdminError error={replaceState.error} />}
+            <label><span>Replace with READY MODEL asset</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">Select a READY asset...</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
+            <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? "Replacing..." : "Replace Asset"}</button></div>
+          </fieldset>
+        )}
         <ValidationSummary errors={errors} />
         <div className="admin-form-actions"><button type="submit" disabled={state.saving || state.deleting || errors.length > 0}>{state.saving ? "Saving..." : mode === "create" ? "Create Product" : "Save Changes"}</button>{mode === "edit" && <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={remove}>{state.deleting ? "Deleting..." : "Delete Product"}</button>}</div>
       </form>}

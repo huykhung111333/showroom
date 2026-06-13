@@ -9,7 +9,7 @@ work that requires production accounts, credentials, or product decisions.
 2. Optimize and move runtime assets to R2/CDN.
 3. Replace the shared Admin API key before opening Admin access beyond a small
    trusted staging team.
-4. Add production monitoring, backups, and a release checklist.
+4. Complete operator-owned production monitoring, backups, and release approval.
 5. Add new product-facing features only after the first four items are stable.
 
 ## CI Release Gate
@@ -67,14 +67,14 @@ provider and define:
 - who can access Admin
 - whether roles such as editor and publisher are required
 - session lifetime and logout behavior
-- whether lifecycle changes and asset uploads need an audit trail
+- whether individual actor identity is required beyond shared-key audit events
 
 Recommended baseline:
 
 - server-managed secure HTTP-only session cookies
 - short-lived sessions with explicit logout
 - role checks for publish/archive and asset deletion
-- audit records for authentication and content lifecycle actions
+- individual actor attribution beyond the current shared-key audit records
 - rate limiting on authentication and Admin endpoints
 
 ## Production Operations

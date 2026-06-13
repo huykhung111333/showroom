@@ -77,7 +77,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
     if (validationError || !file) return;
     const abortController = new AbortController();
     setController(abortController);
-    setState((current) => ({ ...current, phase: "preparing", progress: 0, error: null }));
+    setState((current) => ({ ...current, phase: "creating", progress: 0, error: null }));
     try {
       let retry = retryAsset;
       if (retry?.status === "PENDING") {
@@ -116,7 +116,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
     if (!state.asset) return;
     try {
       const asset = await cancelUpload(state.asset.id, adminApiKey);
-      setState({ phase: "failed", progress: 0, asset, error: new Error("Upload cancelled") });
+      setState({ phase: "cancelled", progress: 0, asset, error: null });
     } catch (error) {
       setState((current) => ({ ...current, phase: "failed", error }));
     }
@@ -135,13 +135,15 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
         {recommendedKey && <p className="admin-muted">Recommended key: <code>{recommendedKey}</code></p>}
       </fieldset>
       {validationError && <p className="admin-error" role="alert">{validationError}</p>}
+      {state.phase === "creating" && <p className="admin-muted">Creating upload record...</p>}
       {["uploading", "validating"].includes(state.phase) && <div><progress max="100" value={state.progress} /> <span>{state.phase}: {state.progress}%</span></div>}
+      {state.phase === "cancelled" && <p className="admin-muted">Upload cancelled.</p>}
       {state.error && <AdminError error={state.error} />}
       {state.asset && ["ready", "invalid"].includes(state.phase) && <AssetDetails asset={state.asset} />}
       <div className="admin-form-actions">
-        <button type="submit" disabled={Boolean(validationError) || ["uploading", "validating"].includes(state.phase)}>Upload Asset</button>
+        <button type="submit" disabled={Boolean(validationError) || ["creating", "uploading", "validating"].includes(state.phase)}>Upload Asset</button>
         {["uploading", "validating"].includes(state.phase) && <button type="button" onClick={cancel}>Cancel</button>}
-        {state.asset && ["invalid", "failed"].includes(state.phase) && <button type="button" onClick={(event) => startUpload(event, state.asset)}>Retry</button>}
+        {state.asset && ["invalid", "failed", "cancelled"].includes(state.phase) && <button type="button" onClick={(event) => startUpload(event, state.asset)}>Retry</button>}
         {state.asset && <button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(state.asset.id)}/edit`)}>Open Asset</button>}
       </div>
     </form>}

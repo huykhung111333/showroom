@@ -1,12 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import App from "./App";
 import { isAbortError, loadEnvironments } from "./api/showroomApi";
 import { useProducts } from "./hooks/useProducts";
 import { useShowroomConfig } from "./hooks/useShowroomConfig";
 import { initializeProductShareUrl } from "./hooks/useProductShareUrl";
+import { initLoadTimingObserver } from "./monitoring";
 import { useShowroomStore } from "./stores/showroomStore";
 
+const ENVIRONMENT_TIMEOUT_MS = 4000;
+
 export function ShowroomBootstrap({ requestedProductId }) {
+  useEffect(() => {
+    const observer = initLoadTimingObserver();
+    return () => observer?.disconnect();
+  }, []);
+
   const productsState = useProducts(requestedProductId);
   const selectedProductId = useShowroomStore(
     (state) => state.selectedProductId,
@@ -19,6 +27,7 @@ export function ShowroomBootstrap({ requestedProductId }) {
     error: null,
     loading: true,
   });
+  const defaultEnvironmentIdRef = useRef(null);
 
   useEffect(() => {
     if (productsState.loading || productsState.products.length === 0) {
@@ -39,9 +48,13 @@ export function ShowroomBootstrap({ requestedProductId }) {
     const controller = new AbortController();
     let active = true;
 
-    loadEnvironments({ signal: controller.signal })
-      .then(() => {
+    loadEnvironments({
+      signal: controller.signal,
+      timeoutMs: ENVIRONMENT_TIMEOUT_MS,
+    })
+      .then((defaultEnvironmentId) => {
         if (active) {
+          defaultEnvironmentIdRef.current = defaultEnvironmentId;
           setEnvironmentState({ error: null, loading: false });
         }
       })
@@ -76,7 +89,7 @@ export function ShowroomBootstrap({ requestedProductId }) {
       const initialSearch = window.location.search;
 
       useShowroomStore.getState().setShowroomConfig(configState.config, true);
-      initializeProductShareUrl(initialSearch);
+      initializeProductShareUrl(initialSearch, defaultEnvironmentIdRef.current);
       useShowroomStore.getState().markShowroomInitialized();
       return;
     }

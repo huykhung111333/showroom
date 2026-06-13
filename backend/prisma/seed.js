@@ -254,38 +254,42 @@ async function seed() {
       })),
     });
 
-    const environments = [
-      {
-        id: "dawn",
-        name: "Dawn",
-        hdrUrl: "hdr/dawn.hdr",
-        ambientIntensity: 0.8,
-        directionalIntensity: 1.4,
-        directionalPosition: [4, 6, 4],
-        isDefault: true,
-      },
-      {
-        id: "dusk",
-        name: "Dusk",
-        hdrUrl: "hdr/dusk.hdr",
-        ambientIntensity: 0.45,
-        directionalIntensity: 0.9,
-        directionalPosition: [-4, 4, 3],
-        isDefault: false,
-      },
-    ];
+    // Demo environments are only seeded for local development.
+    // In production (STORAGE_PROVIDER=r2) environments are managed via hdr-sync.
+    if (process.env.STORAGE_PROVIDER !== "r2") {
+      const environments = [
+        {
+          id: "studio",
+          name: "Studio",
+          hdrUrl: "hdr/studio.hdr",
+          ambientIntensity: 0.8,
+          directionalIntensity: 1.4,
+          directionalPosition: [4, 6, 4],
+          isDefault: true,
+        },
+        {
+          id: "garden",
+          name: "Garden",
+          hdrUrl: "hdr/garden.hdr",
+          ambientIntensity: 0.45,
+          directionalIntensity: 0.9,
+          directionalPosition: [-4, 4, 3],
+          isDefault: false,
+        },
+      ];
 
-    for (const environment of environments) {
-      const hdrAsset = await tx.asset.upsert({
-        where: { key: environment.hdrUrl },
-        update: { kind: "HDR" },
-        create: { key: environment.hdrUrl, kind: "HDR" },
-      });
-      await tx.environment.upsert({
-        where: { id: environment.id },
-        update: { ...environment, hdrAssetId: hdrAsset.id },
-        create: { ...environment, hdrAssetId: hdrAsset.id },
-      });
+      for (const environment of environments) {
+        const hdrAsset = await tx.asset.upsert({
+          where: { key: environment.hdrUrl },
+          update: { kind: "HDR" },
+          create: { key: environment.hdrUrl, kind: "HDR" },
+        });
+        await tx.environment.upsert({
+          where: { id: environment.id },
+          update: { ...environment, hdrAssetId: hdrAsset.id },
+          create: { ...environment, hdrAssetId: hdrAsset.id },
+        });
+      }
     }
   });
 
