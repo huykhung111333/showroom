@@ -1,6 +1,6 @@
 import express from "express";
 import { serializeEnvironment, setDefaultEnvironment } from "../lib/environmentLifecycle.js";
-import { resolveAssetForKey } from "../lib/assetService.js";
+import { assertReadyAsset, resolveAssetForKey } from "../lib/assetService.js";
 import { parsePagination } from "../lib/pagination.js";
 import prisma from "../lib/prisma.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
@@ -92,6 +92,42 @@ router.patch(
       });
     });
     res.json(serializeEnvironment(req, environment, { admin: true }));
+  }),
+);
+
+router.patch(
+  "/:id/hdr-asset",
+  asyncHandler(async (req, res) => {
+    const { assetId } = req.body ?? {};
+    if (!assetId || typeof assetId !== "string") {
+      throw new ApiError(400, "assetId is required");
+    }
+
+    const existing = await requireEnvironment(req.params.id);
+
+    const newAsset = await prisma.asset.findUnique({ where: { id: assetId } });
+    const assetError = assertReadyAsset(newAsset, "HDR", "HDR asset");
+    if (assetError) throw new ApiError(400, assetError);
+
+    const previousAsset = existing.hdrAsset
+      ? { id: existing.hdrAsset.id, key: existing.hdrAsset.key }
+      : null;
+
+    const environment = await prisma.$transaction(async (tx) => {
+      await tx.environment.update({
+        where: { id: existing.id },
+        data: { hdrUrl: newAsset.key, hdrAssetId: newAsset.id },
+      });
+      return tx.environment.findUnique({
+        where: { id: existing.id },
+        include: { hdrAsset: true },
+      });
+    });
+
+    res.json({
+      environment: serializeEnvironment(req, environment, { admin: true }),
+      previousAsset,
+    });
   }),
 );
 

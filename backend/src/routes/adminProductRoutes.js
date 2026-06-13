@@ -6,6 +6,7 @@ import {
   productConfigInclude,
   serializeProduct,
 } from "../lib/productLifecycle.js";
+import { assertReadyAsset } from "../lib/assetService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -85,6 +86,34 @@ router.patch(
     });
 
     res.json(serializeProduct(req, updated));
+  }),
+);
+
+router.patch(
+  "/:id/model-asset",
+  asyncHandler(async (req, res) => {
+    const { assetId } = req.body ?? {};
+    if (!assetId || typeof assetId !== "string") {
+      throw new ApiError(400, "assetId is required");
+    }
+
+    const product = await findProductConfig(req.params.id);
+
+    const newAsset = await prisma.asset.findUnique({ where: { id: assetId } });
+    const assetError = assertReadyAsset(newAsset, "MODEL", "model asset");
+    if (assetError) throw new ApiError(400, assetError);
+
+    const previousAsset = product.modelAsset
+      ? { id: product.modelAsset.id, key: product.modelAsset.key }
+      : null;
+
+    const updated = await prisma.product.update({
+      where: { id: product.id },
+      data: { modelUrl: newAsset.key, modelAssetId: newAsset.id },
+      include: productConfigInclude,
+    });
+
+    res.json({ product: serializeProduct(req, updated), previousAsset });
   }),
 );
 

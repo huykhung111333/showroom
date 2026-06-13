@@ -174,6 +174,22 @@ export async function updateProductConfig(productId, payload, adminApiKey) {
   });
 }
 
+export function replaceProductModelAsset(productId, assetId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/model-asset`, {
+    method: "PATCH",
+    body: JSON.stringify({ assetId }),
+    adminApiKey,
+  });
+}
+
+export function replaceEnvironmentHdrAsset(environmentId, assetId, adminApiKey) {
+  return fetchJson(`/admin/environments/${encodeURIComponent(environmentId)}/hdr-asset`, {
+    method: "PATCH",
+    body: JSON.stringify({ assetId }),
+    adminApiKey,
+  });
+}
+
 export async function deleteProduct(productId, adminApiKey) {
   await fetchJson(`/products/${productId}`, {
     method: "DELETE",
