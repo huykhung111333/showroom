@@ -26,6 +26,7 @@ frontend/node_modules/.vite/
 frontend/test-results/
 frontend/playwright-report/
 frontend/coverage/
+workers/**/.wrangler/
 
 # Editor directories and files
 .vscode/*

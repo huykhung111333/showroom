@@ -1,9 +1,10 @@
 # Showroom 3D Production Summary
 
-This repository contains a production-ready 3D showroom split into two apps:
+This repository contains a production-oriented 3D showroom split into two apps:
 
 - `frontend/`: React + Vite + React Three Fiber
 - `backend/`: Express + Prisma 7 + PostgreSQL
+- `workers/asset-proxy/`: read-only Cloudflare Worker for validated R2 assets
 
 Current deployment model:
 
@@ -137,12 +138,22 @@ npm run lint
 npm run test:e2e
 ```
 
+## Continuous Integration
+
+GitHub Actions runs PostgreSQL migrations and seed data, backend tests, frontend
+lint/build, and Playwright smoke tests on pull requests and pushes to `main`.
+
+Workflow:
+
+- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)
+
 ## Documentation
 
 - Staging/deployment guide: [docs/deploy-staging.md](/C:/Study/showroom/docs/deploy-staging.md)
 - Asset notes: [docs/asset-optimization.md](/C:/Study/showroom/docs/asset-optimization.md)
 - Asset pipeline: [docs/asset-pipeline.md](/C:/Study/showroom/docs/asset-pipeline.md)
 - Admin dashboard: [docs/admin-dashboard.md](/C:/Study/showroom/docs/admin-dashboard.md)
+- Production next steps: [docs/production-next-steps.md](/C:/Study/showroom/docs/production-next-steps.md)
 
 ## Asset URL Strategy
 
@@ -161,3 +172,5 @@ npm run test:e2e
 - GLTF source assets remain cached conservatively for runtime safety
 - direct upload is available only when the R2 provider is selected
 - frontend production bundle is still relatively large
+- the shared Admin API key stored in browser localStorage is intended only for a
+  small trusted staging team
