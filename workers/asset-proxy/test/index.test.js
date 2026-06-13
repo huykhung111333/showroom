@@ -46,22 +46,62 @@ test("supports HEAD and Range responses", async () => {
   assert.equal(await response.text(), "");
 });
 
-test("blocks staged uploads and write methods without reading the bucket", async () => {
-  const bucket = createBucket({
-    "uploads/private.glb": createObject("private"),
-  });
+test("blocks private prefixes without reading the bucket", async () => {
+  const privatePaths = [
+    "/uploads/file.glb",
+    "/uploads",
+    "/private/file.glb",
+    "/private",
+    "/temp/file.glb",
+    "/temp",
+    "/backups/file.glb",
+    "/backups",
+    "/showroom-assets/private/file.glb",
+    "/showroom-assets/private",
+  ];
 
-  const blocked = await handleRequest(
-    new Request("https://assets.example/uploads/private.glb"),
-    { ASSET_BUCKET: bucket },
-  );
-  const write = await handleRequest(
-    new Request("https://assets.example/models/product.glb", { method: "PUT" }),
-    { ASSET_BUCKET: bucket },
-  );
+  for (const path of privatePaths) {
+    const bucket = createBucket({});
+    const response = await handleRequest(
+      new Request(`https://assets.example${path}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.equal(response.status, 404, `expected 404 for ${path}`);
+    assert.equal(bucket.requests.length, 0, `expected no bucket reads for ${path}`);
+  }
+});
 
-  assert.equal(blocked.status, 404);
-  assert.equal(write.status, 405);
+test("does not block look-alike public prefixes", async () => {
+  // Keys that merely start with a letter sequence matching a private prefix
+  // but are NOT the exact prefix or under it must still be served.
+  const allowedPaths = [
+    { path: "/uploadsresult/file.glb", key: "uploadsresult/file.glb" },
+    { path: "/privately/file.glb",     key: "privately/file.glb"     },
+    { path: "/temporary/file.glb",     key: "temporary/file.glb"     },
+    { path: "/backupstorage/file.glb", key: "backupstorage/file.glb" },
+    { path: "/showroom-assets/public/file.glb", key: "showroom-assets/public/file.glb" },
+  ];
+
+  for (const { path, key } of allowedPaths) {
+    const bucket = createBucket({ [key]: createObject("data") });
+    const response = await handleRequest(
+      new Request(`https://assets.example${path}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.equal(response.status, 200, `expected 200 for ${path}`);
+  }
+});
+
+test("blocks write methods (PUT/POST) without reading the bucket", async () => {
+  const bucket = createBucket({});
+
+  for (const method of ["PUT", "POST", "DELETE", "PATCH"]) {
+    const response = await handleRequest(
+      new Request("https://assets.example/models/product.glb", { method }),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.equal(response.status, 405, `expected 405 for ${method}`);
+  }
   assert.equal(bucket.requests.length, 0);
 });
 
