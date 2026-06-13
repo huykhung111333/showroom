@@ -9,6 +9,8 @@ const backendUrl = `http://localhost:${backendPort}`;
 export default defineConfig({
   testDir: "./tests",
   timeout: 45_000,
+  retries: env.CI ? 1 : 0,
+  workers: env.CI ? 1 : undefined,
   use: {
     baseURL: frontendUrl,
     trace: "on-first-retry",
