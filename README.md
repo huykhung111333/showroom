@@ -152,7 +152,7 @@ Workflow:
 - Staging/deployment guide: [docs/deploy-staging.md](/C:/Study/showroom/docs/deploy-staging.md)
 - Asset notes: [docs/asset-optimization.md](/C:/Study/showroom/docs/asset-optimization.md)
 - Asset pipeline: [docs/asset-pipeline.md](/C:/Study/showroom/docs/asset-pipeline.md)
-- Admin dashboard: [docs/admin-dashboard.md](/C:/Study/showroom/docs/admin-dashboard.md)
+- Admin dashboard: [docs/ADMIN_DASHBOARD.md](./docs/ADMIN_DASHBOARD.md)
 - Production next steps: [docs/production-next-steps.md](/C:/Study/showroom/docs/production-next-steps.md)
 
 ## Asset URL Strategy
