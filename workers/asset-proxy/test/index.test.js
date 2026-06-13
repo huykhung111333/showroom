@@ -20,7 +20,7 @@ test("serves a public asset with cache, CORS, and metadata headers", async () =>
   assert.equal(response.headers.get("content-type"), "model/gltf-binary");
   assert.equal(response.headers.get("etag"), '"asset-etag"');
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.match(response.headers.get("cache-control"), /max-age=3600/);
+  assert.match(response.headers.get("cache-control"), /max-age=86400/);
   assert.deepEqual(bucket.requests, [{ key: "models/product.glb", options: "GET" }]);
 });
 
@@ -126,6 +126,58 @@ test("returns safe health, preflight, missing, and invalid-path responses", asyn
   assert.equal(preflight.status, 204);
   assert.equal(missing.status, 404);
   assert.equal(invalid.status, 400);
+});
+
+test("applies immutable cache header for versioned asset keys", async () => {
+  const versionedPaths = [
+    "products/chair/model-v1.glb",
+    "environments/dawn/hdr-v2.hdr",
+    "public/products/p1/model/asset-v10.glb",
+  ];
+  const unversionedPaths = [
+    "public/products/p1/model/original.glb",
+    "environments/dawn/hdr/env-1k.hdr",
+    "models/product.glb",
+    "models/product-v1-final.glb",
+    "models/product-version1.glb",
+    "models/product-v1.glb.backup",
+  ];
+
+  for (const key of versionedPaths) {
+    const bucket = createBucket({ [key]: createObject("data") });
+    const response = await handleRequest(
+      new Request(`https://assets.example/${key}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /immutable/,
+      `expected immutable for versioned key: ${key}`,
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /max-age=31536000/,
+      `expected 1-year max-age for versioned key: ${key}`,
+    );
+  }
+
+  for (const key of unversionedPaths) {
+    const bucket = createBucket({ [key]: createObject("data") });
+    const response = await handleRequest(
+      new Request(`https://assets.example/${key}`),
+      { ASSET_BUCKET: bucket },
+    );
+    assert.match(
+      response.headers.get("cache-control"),
+      /max-age=86400/,
+      `expected 24h max-age for unversioned key: ${key}`,
+    );
+    assert.doesNotMatch(
+      response.headers.get("cache-control"),
+      /immutable/,
+      `expected no immutable for unversioned key: ${key}`,
+    );
+  }
 });
 
 test("parses safe encoded keys and rejects unsafe segments", () => {

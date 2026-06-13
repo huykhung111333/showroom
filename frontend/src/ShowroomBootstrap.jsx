@@ -4,9 +4,15 @@ import { isAbortError, loadEnvironments } from "./api/showroomApi";
 import { useProducts } from "./hooks/useProducts";
 import { useShowroomConfig } from "./hooks/useShowroomConfig";
 import { initializeProductShareUrl } from "./hooks/useProductShareUrl";
+import { initLoadTimingObserver } from "./monitoring";
 import { useShowroomStore } from "./stores/showroomStore";
 
 export function ShowroomBootstrap({ requestedProductId }) {
+  useEffect(() => {
+    const observer = initLoadTimingObserver();
+    return () => observer?.disconnect();
+  }, []);
+
   const productsState = useProducts(requestedProductId);
   const selectedProductId = useShowroomStore(
     (state) => state.selectedProductId,

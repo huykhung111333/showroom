@@ -1,4 +1,12 @@
-const PUBLIC_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
+// 24 h max-age with a 7-day stale-while-revalidate window for most assets.
+// Versioned keys (e.g. model-v1.glb, env-v2.hdr) get a 1-year immutable TTL
+// because content at a versioned path never changes.
+const PUBLIC_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=604800";
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+function isVersionedKey(key) {
+  return /-v\d+\.[a-z0-9]+$/i.test(key.split("/").pop());
+}
 const ALLOWED_METHODS = "GET, HEAD, OPTIONS";
 const ALLOWED_HEADERS = "Range, If-None-Match";
 const EXPOSED_HEADERS = "Accept-Ranges, Content-Length, Content-Range, ETag";
@@ -68,11 +76,11 @@ export async function handleRequest(request, env) {
   if (!("body" in object)) {
     return new Response(null, {
       status: 304,
-      headers: createAssetHeaders(object),
+      headers: createAssetHeaders(object, key),
     });
   }
 
-  const headers = createAssetHeaders(object);
+  const headers = createAssetHeaders(object, key);
   const isRangeResponse = Boolean(object.range);
 
   return new Response(request.method === "HEAD" ? null : object.body, {
@@ -102,11 +110,11 @@ export function parsePublicAssetKey(pathname) {
   return segments.join("/");
 }
 
-function createAssetHeaders(object) {
+function createAssetHeaders(object, key) {
   const headers = createCorsHeaders();
   object.writeHttpMetadata?.(headers);
   headers.set("Accept-Ranges", "bytes");
-  headers.set("Cache-Control", PUBLIC_CACHE_CONTROL);
+  headers.set("Cache-Control", isVersionedKey(key) ? IMMUTABLE_CACHE_CONTROL : PUBLIC_CACHE_CONTROL);
   headers.set("Cross-Origin-Resource-Policy", "cross-origin");
   if (object.httpEtag) {
     headers.set("ETag", object.httpEtag);
