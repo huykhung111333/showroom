@@ -4,10 +4,12 @@
   "type": "module",
   "scripts": {
     "asset:pilot": "node scripts/pilotAssetImport.js",
+    "asset:import-r2": "node scripts/importR2Products.js",
+    "asset:verify-r2": "node scripts/verifyR2Assets.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "start": "node src/server.js",
-    "start:staging": "npm run prisma:generate && npm start",
+    "start:staging": "npm run prisma:migrate:deploy && npm run prisma:generate && npm start",
     "dev": "nodemon src/server.js",
     "seed": "node prisma/seed.js",
     "test": "node --test"
