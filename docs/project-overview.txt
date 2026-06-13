@@ -19,8 +19,8 @@ Project la mot showroom 3D chay tren web, cho phep nguoi dung:
 - Chuyen fullscreen.
 - Reset camera view hoac reset product configuration.
 
-Project hien la mot demo showroom mot san pham, nhung cac config da duoc
-tach rieng de co the mo rong cho nhieu san pham va environment sau nay.
+Project hien ho tro nhieu san pham, public product routes, Admin dashboard,
+product publish lifecycle, va asset pipeline local/R2.
 
 
 ======================================================================
@@ -623,8 +623,9 @@ Can tiep tuc giu quy tac:
 19. CAC DIEM CAN LUU Y / TECHNICAL DEBT
 ======================================================================
 
-- Chua co automated test suite.
-- Chua co Playwright visual/regression tests.
+- Da co backend integration tests va Playwright smoke tests.
+- CI chay backend tests, frontend lint/build, va Playwright smoke tests.
+- Chua co Playwright visual regression tests.
 - HDR Dawn/Dusk rat lon, gay download va decode cham.
 - Main product GLB rat lon so voi muc tieu web.
 - Production JavaScript bundle hien co warning chunk lon hon 500 KB.

@@ -1,8 +1,9 @@
 import { ApiError } from "../middleware/errors.js";
-import { safeStorageKeySchema } from "../validation/productSchemas.js";
-import { toStorageUrl } from "./storage.js";
+import { assertReadyAsset } from "./assetService.js";
+import { storageProvider } from "./storageProvider.js";
 
 export const productConfigInclude = {
+  modelAsset: true,
   hotspots: { orderBy: { createdAt: "asc" } },
   tourSteps: { orderBy: { order: "asc" } },
   colors: { orderBy: { createdAt: "asc" } },
@@ -10,21 +11,30 @@ export const productConfigInclude = {
 };
 
 export function serializeProduct(req, product) {
+  const { modelAsset, ...productFields } = product;
+  const modelKey = modelAsset?.key ?? product.modelUrl;
   return {
-    ...product,
-    modelKey: product.modelUrl,
-    // Product records store relative asset keys in the database. API consumers
-    // receive fully qualified public URLs so the frontend stays storage-agnostic.
-    modelUrl: toStorageUrl(req, product.modelUrl),
+    ...productFields,
+    modelKey,
+    modelUrl: storageProvider.resolvePublicUrl(modelKey, req),
+    modelAsset: modelAsset
+      ? {
+          id: modelAsset.id,
+          key: modelAsset.key,
+          kind: modelAsset.kind,
+          status: modelAsset.status,
+          validationErrors: modelAsset.validationErrors,
+          lastValidatedAt: modelAsset.lastValidatedAt,
+        }
+      : null,
   };
 }
 
 export function assertProductCanBePublished(product) {
   const errors = [];
 
-  if (!safeStorageKeySchema.safeParse(product.modelUrl).success) {
-    errors.push("modelUrl must be a valid relative asset key");
-  }
+  const assetError = assertReadyAsset(product.modelAsset, "MODEL", "model");
+  if (assetError) errors.push(assetError);
 
   requireRecords(product.colors, "at least one color", errors);
   requireRecords(product.materials, "at least one material", errors);

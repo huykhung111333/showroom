@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchProducts, isAbortError } from "../api/showroomApi";
 import { FALLBACK_PRODUCT_CONFIG } from "../config/productConfig";
 
-export function useProducts() {
+export function useProducts(requestedProductId) {
   const [state, setState] = useState({
     products: [],
     error: null,
@@ -27,10 +27,6 @@ export function useProducts() {
         console.warn("Falling back to local product list.", error);
 
         if (active) {
-          const requestedProductId = new URLSearchParams(
-            window.location.search,
-          ).get("product");
-
           setState({
             products: [
               {
@@ -49,7 +45,7 @@ export function useProducts() {
       active = false;
       controller.abort();
     };
-  }, []);
+  }, [requestedProductId]);
 
   return state;
 }

@@ -20,6 +20,7 @@ router.get(
       orderBy: { createdAt: "desc" },
       take: limit,
       skip: offset,
+      include: { modelAsset: true },
     });
 
     res.json(products.map((product) => serializeProduct(req, product)));
@@ -46,6 +47,7 @@ router.patch(
         status: "PUBLISHED",
         publishedAt: new Date(),
       },
+      include: { modelAsset: true },
     });
 
     res.json(serializeProduct(req, updated));
@@ -62,6 +64,7 @@ router.patch(
         status: "DRAFT",
         publishedAt: null,
       },
+      include: { modelAsset: true },
     });
 
     res.json(serializeProduct(req, updated));
@@ -78,6 +81,7 @@ router.patch(
         status: "ARCHIVED",
         publishedAt: null,
       },
+      include: { modelAsset: true },
     });
 
     res.json(serializeProduct(req, updated));

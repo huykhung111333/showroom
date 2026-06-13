@@ -585,7 +585,7 @@ test("rejects publishing incomplete configs and cross-product hotspot references
       headers: adminHeaders(),
     });
     assert.equal(result.response.status, 400);
-    assert.match(result.body.message, /valid relative asset key/);
+    assert.match(result.body.message, /must reference an asset record/);
   } finally {
     await prisma.product.deleteMany({
       where: { id: { in: [incompleteId, invalidReferenceId, invalidAssetId] } },

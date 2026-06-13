@@ -19,7 +19,7 @@ export const FALLBACK_ENVIRONMENTS = [
   },
 ];
 
-export const DEFAULT_ENVIRONMENT_ID = "dawn";
+export let DEFAULT_ENVIRONMENT_ID = "dawn";
 export const ENVIRONMENTS = FALLBACK_ENVIRONMENTS.map((environment) => ({
   ...environment,
 }));
@@ -38,6 +38,9 @@ export function applyEnvironments(environments) {
       hdrPath: environment.hdrUrl ?? getFallbackEnvironment(environment.id)?.hdrPath,
     })),
   );
+  DEFAULT_ENVIRONMENT_ID =
+    environments.find((environment) => environment.isDefault)?.id ??
+    environments[0].id;
 }
 
 export function getEnvironmentById(environmentId) {

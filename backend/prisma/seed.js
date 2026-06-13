@@ -1,4 +1,5 @@
 import prisma from "../src/lib/prisma.js";
+import { validateAsset } from "../src/lib/assetService.js";
 
 const productId = "chair";
 
@@ -152,12 +153,18 @@ const tableConfig = {
 
 async function seed() {
   await prisma.$transaction(async (tx) => {
+    const chairModelAsset = await tx.asset.upsert({
+      where: { key: "models/product.glb" },
+      update: { kind: "MODEL" },
+      create: { key: "models/product.glb", kind: "MODEL" },
+    });
     await tx.product.upsert({
       where: { id: productId },
       update: {
         name: "Modern Chair",
         description: "Demo showroom product",
         modelUrl: "models/product.glb",
+        modelAssetId: chairModelAsset.id,
         status: "PUBLISHED",
         publishedAt: new Date(),
         defaultColorId: "default",
@@ -168,6 +175,7 @@ async function seed() {
         name: "Modern Chair",
         description: "Demo showroom product",
         modelUrl: "models/product.glb",
+        modelAssetId: chairModelAsset.id,
         status: "PUBLISHED",
         publishedAt: new Date(),
         defaultColorId: "default",
@@ -194,16 +202,23 @@ async function seed() {
     });
 
     const tableProductId = tableConfig.product.id;
+    const tableModelAsset = await tx.asset.upsert({
+      where: { key: tableConfig.product.modelUrl },
+      update: { kind: "MODEL" },
+      create: { key: tableConfig.product.modelUrl, kind: "MODEL" },
+    });
 
     await tx.product.upsert({
       where: { id: tableProductId },
       update: {
         ...tableConfig.product,
+        modelAssetId: tableModelAsset.id,
         status: "PUBLISHED",
         publishedAt: new Date(),
       },
       create: {
         ...tableConfig.product,
+        modelAssetId: tableModelAsset.id,
         status: "PUBLISHED",
         publishedAt: new Date(),
       },
@@ -247,6 +262,7 @@ async function seed() {
         ambientIntensity: 0.8,
         directionalIntensity: 1.4,
         directionalPosition: [4, 6, 4],
+        isDefault: true,
       },
       {
         id: "dusk",
@@ -255,17 +271,28 @@ async function seed() {
         ambientIntensity: 0.45,
         directionalIntensity: 0.9,
         directionalPosition: [-4, 4, 3],
+        isDefault: false,
       },
     ];
 
     for (const environment of environments) {
+      const hdrAsset = await tx.asset.upsert({
+        where: { key: environment.hdrUrl },
+        update: { kind: "HDR" },
+        create: { key: environment.hdrUrl, kind: "HDR" },
+      });
       await tx.environment.upsert({
         where: { id: environment.id },
-        update: environment,
-        create: environment,
+        update: { ...environment, hdrAssetId: hdrAsset.id },
+        create: { ...environment, hdrAssetId: hdrAsset.id },
       });
     }
   });
+
+  const assets = await prisma.asset.findMany({ select: { id: true } });
+  for (const asset of assets) {
+    await validateAsset(asset.id);
+  }
 }
 
 seed()

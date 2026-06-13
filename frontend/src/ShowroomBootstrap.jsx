@@ -6,8 +6,8 @@ import { useShowroomConfig } from "./hooks/useShowroomConfig";
 import { initializeProductShareUrl } from "./hooks/useProductShareUrl";
 import { useShowroomStore } from "./stores/showroomStore";
 
-export function ShowroomBootstrap() {
-  const productsState = useProducts();
+export function ShowroomBootstrap({ requestedProductId }) {
+  const productsState = useProducts(requestedProductId);
   const selectedProductId = useShowroomStore(
     (state) => state.selectedProductId,
   );
@@ -25,9 +25,6 @@ export function ShowroomBootstrap() {
       return;
     }
 
-    const requestedProductId = new URLSearchParams(window.location.search).get(
-      "product",
-    );
     const selectedProduct =
       productsState.products.find(
         (product) => product.id === requestedProductId,
@@ -36,7 +33,7 @@ export function ShowroomBootstrap() {
     useShowroomStore
       .getState()
       .initializeProducts(productsState.products, selectedProduct.id);
-  }, [productsState.loading, productsState.products]);
+  }, [productsState.loading, productsState.products, requestedProductId]);
 
   useEffect(() => {
     const controller = new AbortController();

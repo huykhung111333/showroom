@@ -2,7 +2,7 @@
 
 This project is split into two deployable apps:
 
-- `backend/`: Express + Prisma + PostgreSQL + local file storage in `backend/storage`
+- `backend/`: Express + Prisma + PostgreSQL + selectable local/R2 storage
 - `frontend/`: React + Vite + React Three Fiber
 
 The frontend talks to the backend through `VITE_API_BASE_URL`. The backend serves product model and HDR files from local disk through `/storage`.
@@ -26,6 +26,8 @@ Recommended for staging:
 - `SENTRY_DSN=<backend Sentry DSN>` (optional)
 - `SENTRY_ENVIRONMENT=staging`
 - `SENTRY_RELEASE=<release identifier>`
+- `STORAGE_PROVIDER=local` or `r2`
+- the `R2_*` and `ASSET_MAX_*_BYTES` values documented in `.env.example`
 
 Notes:
 
@@ -40,6 +42,21 @@ Notes:
 - Sentry is disabled safely when `SENTRY_DSN` is empty.
 - Admin API keys, authorization headers, cookies, passwords, tokens, and
   similarly named sensitive fields are filtered before Sentry events are sent.
+- `STORAGE_PROVIDER=r2` fails startup when required R2 configuration, TTL, or
+  size limits are missing or invalid.
+
+### Cloudflare R2 Setup
+
+1. Create a private bucket and enable the custom/public domain used by
+   `R2_PUBLIC_BASE_URL`.
+2. Create a scoped API token limited to object read/write/delete for that bucket.
+3. Configure bucket CORS for the exact Admin frontend origin, methods `PUT` and
+   `HEAD`, request headers `Content-Type` and `If-None-Match`, and expose `ETag`
+   only if the Admin client later needs it. Do not use wildcard Admin origins.
+4. Configure the public custom domain or Worker to deny the `uploads/` prefix.
+   Only validated objects promoted to final keys may be publicly readable.
+5. Add a lifecycle rule that expires stale objects under `uploads/`.
+6. Keep all `R2_*` variables backend-only. Never prefix them with `VITE_`.
 
 ### Frontend
 
@@ -108,6 +125,22 @@ cd C:\Study\showroom\backend
 npm run prisma:migrate:deploy
 ```
 
+The `20260612090000_add_default_environment` migration is production-safe:
+
+- adds `Environment.isDefault` with a non-null `false` default
+- selects existing `dawn` as default when present, otherwise the oldest environment
+- adds a partial unique index so at most one environment is default
+- does not delete or rewrite existing environment asset keys
+
+The `20260613090000_add_asset_pipeline_foundation` migration:
+
+- creates Asset records from existing Product and Environment keys
+- backfills nullable asset relations
+- leaves legacy key columns unchanged for rollback compatibility
+- marks backfilled assets PENDING until explicit inspection
+
+See [asset-pipeline.md](./asset-pipeline.md) for rollout and rollback order.
+
 ## Seed Staging Data
 
 Use this only when you intentionally want the staging seed dataset.
@@ -158,9 +191,17 @@ If you deploy the frontend with another static server, publish the built `fronte
 5. Run `npm run prisma:migrate:deploy`.
 6. Optionally run `npm run seed`.
 7. Start backend and verify `GET /api/health`.
-8. Build frontend with the staging API base URL.
-9. Serve `frontend/dist`.
-10. Open the staged frontend and verify API, storage, model loading, and environments.
+8. Verify authenticated `GET /api/admin/environments` returns one default.
+9. Run bounded asset validation and verify required assets are READY.
+10. Build frontend with the staging API base URL.
+11. Serve `frontend/dist`.
+12. Open the staged frontend and verify API, storage, model loading, and environments.
+
+For R2 rollout, deploy backend provider support before enabling Admin uploads,
+validate one pilot Asset to READY, then deploy the public frontend. Rollback by
+disabling Admin uploads, restoring `STORAGE_PROVIDER=local` and the previous
+public base URL, then rolling back application code. Leave Asset records and R2
+objects intact for investigation.
 
 ## Manual Staging Checklist
 
@@ -168,6 +209,8 @@ If you deploy the frontend with another static server, publish the built `fronte
 - `GET /api/products` returns seeded or expected staging products
 - `GET /api/products/chair/config` returns model/config URLs using the public backend origin
 - `GET /api/environments` returns HDR URLs using the public backend origin
+- exactly one environment is marked `isDefault`
+- the default environment cannot be deleted through the admin API
 - Browser can load:
   - product GLB from `/storage/models/...`
   - HDR files from `/storage/hdr/...`
@@ -181,6 +224,23 @@ If you deploy the frontend with another static server, publish the built `fronte
 - Error responses include matching `x-request-id` and JSON `requestId` values
 - Triggered API/GLB/HDR failures appear in Sentry when DSNs are configured
 - Admin API keys and other sensitive fields are absent from logs and Sentry events
+- Presigned URLs are absent from logs, Sentry, database records, and localStorage
+- R2 CORS accepts signed `Content-Type` and `If-None-Match` headers
+
+## Pilot `binh-hoa` Checklist
+
+1. Review dry-run and upload the model manually through Admin.
+2. Confirm Asset status is READY.
+3. Create a DRAFT Product in Admin.
+4. Select the MODEL Asset.
+5. Add metadata/config.
+6. Preview the showroom.
+7. Check desktop and mobile.
+8. Publish manually.
+
+Missing pilot decisions: display name, description, thumbnail,
+colors/material behavior, hotspots, tour steps, and whether the model is a
+product or decoration asset.
 
 ## Known Limitations of Local Storage
 

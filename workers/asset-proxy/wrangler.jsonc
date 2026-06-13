@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "showroom-production-assets",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-13",
+  "workers_dev": true,
+  "preview_urls": true,
+  "r2_buckets": [
+    {
+      "binding": "ASSET_BUCKET",
+      "bucket_name": "showroom-production-assets"
+    }
+  ]
+}

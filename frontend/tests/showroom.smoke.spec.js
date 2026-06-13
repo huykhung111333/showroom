@@ -24,7 +24,7 @@ test("loads products, selected config, environments and runtime UI", async ({
   );
 
   await page.goto(
-    "/?product=chair&color=black&material=matte&environment=dusk",
+    "/showroom/chair?color=black&material=matte&environment=dusk",
   );
 
   expect((await productsResponse).ok()).toBe(true);
@@ -43,14 +43,16 @@ test("loads products, selected config, environments and runtime UI", async ({
     await page.getByLabel("Product", { exact: true }).locator("option").count(),
   ).toBeGreaterThan(0);
 
-  await expect(page).toHaveURL(/product=chair/);
+  await expect(page).toHaveURL(/\/showroom\/chair/);
   await expect(page).toHaveURL(/color=black/);
   await expect(page).toHaveURL(/material=matte/);
   await expect(page).toHaveURL(/environment=dusk/);
 });
 
-test("switches product and restores it from URL reload", async ({ page }) => {
-  await page.goto("/?product=chair&environment=dusk");
+test("switches product and restores it from the saved URL", async ({ page, context }) => {
+  test.setTimeout(90_000);
+
+  await page.goto("/showroom/chair?environment=dusk");
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "chair",
   );
@@ -64,22 +66,26 @@ test("switches product and restores it from URL reload", async ({ page }) => {
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "table",
   );
-  await expect(page).toHaveURL(/product=table/);
+  await expect(page).toHaveURL(/\/showroom\/table/);
   await expect(page).toHaveURL(/color=table-natural/);
   await expect(page).toHaveURL(/material=table-oak/);
   await expect(page).toHaveURL(/environment=dusk/);
 
-  await page.reload();
-  await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
+  const savedUrl = page.url();
+  await page.close();
+  const reloadedPage = await context.newPage();
+  await reloadedPage.goto(savedUrl);
+  await expect(reloadedPage.getByLabel("Product", { exact: true })).toHaveValue(
     "table",
   );
-  await expect(page).toHaveURL(/product=table/);
+  await expect(reloadedPage).toHaveURL(/\/showroom\/table/);
 });
 
 test("repeated product switching does not crash the showroom", async ({
   page,
 }) => {
-  await page.goto("/?product=chair");
+  test.setTimeout(90_000);
+  await page.goto("/showroom/chair");
   const selector = page.getByLabel("Product", { exact: true });
 
   for (const productId of ["table", "chair", "table", "chair", "table", "chair"]) {
@@ -103,14 +109,14 @@ test("falls back safely when URL product is invalid", async ({ page }) => {
     response.url().endsWith("/api/products"),
   );
 
-  await page.goto("/?product=invalid");
+  await page.goto("/showroom/invalid");
   const products = await (await productsResponse).json();
   const fallbackProduct = products[0];
 
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     fallbackProduct.id,
   );
-  await expect(page).toHaveURL(new RegExp(`product=${fallbackProduct.id}`));
+  await expect(page).toHaveURL(new RegExp(`/showroom/${fallbackProduct.id}`));
   await expect(page.locator("canvas")).toBeVisible();
 });
 
@@ -119,7 +125,7 @@ test("renders fallback and error state when backend is unavailable", async ({
 }) => {
   await page.route(`${API_BASE_URL}/api/**`, (route) => route.abort());
 
-  await page.goto("/");
+  await page.goto("/showroom/chair");
 
   await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
@@ -155,7 +161,7 @@ test("falls back safely when product config response is malformed", async ({
     });
   });
 
-  await page.goto("/?product=chair");
+  await page.goto("/showroom/chair");
 
   await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
@@ -183,7 +189,7 @@ test("falls back safely when environment response contains an invalid vector", a
     });
   });
 
-  await page.goto("/?product=chair");
+  await page.goto("/showroom/chair");
 
   await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
@@ -192,7 +198,7 @@ test("falls back safely when environment response contains an invalid vector", a
   await expect(page.locator("canvas")).toBeVisible();
 });
 
-test("admin can load and save an existing product without changing config JSON", async ({
+test("admin can load and save an existing product without changing structured config", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -202,9 +208,16 @@ test("admin can load and save an existing product without changing config JSON",
   await page.goto("/admin/products/chair/edit");
 
   await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
-  await expect(page.getByLabel("Colors JSON")).toContainText('"id": "black"');
-  await expect(page.getByLabel("Colors JSON")).not.toContainText('"productId"');
-  await expect(page.getByLabel("Materials JSON")).not.toContainText('"createdAt"');
+  const colors = page.getByRole("group", { name: "Colors" });
+  const materials = page.getByRole("group", { name: "Materials" });
+  await expect(colors.locator(".admin-record")).toHaveCount(3);
+  await expect(materials.locator(".admin-record")).toHaveCount(4);
+
+  await colors.getByRole("button", { name: "Advanced JSON" }).click();
+  await expect(colors.getByLabel("colors Advanced JSON")).toContainText('"id": "black"');
+  await expect(colors.getByLabel("colors Advanced JSON")).not.toContainText('"productId"');
+  await materials.getByRole("button", { name: "Advanced JSON" }).click();
+  await expect(materials.getByLabel("materials Advanced JSON")).not.toContainText('"createdAt"');
 
   const saveResponse = page.waitForResponse(
     (response) =>

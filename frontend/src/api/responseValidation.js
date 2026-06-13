@@ -150,6 +150,7 @@ export function validateEnvironmentsResponse(environments) {
         environment.directionalPosition,
         `environments[${index}].directionalPosition`,
       ),
+      isDefault: Boolean(environment.isDefault),
     };
   });
 }

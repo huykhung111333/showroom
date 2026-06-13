@@ -1,6 +1,7 @@
 import express from "express";
 import { parsePagination } from "../lib/pagination.js";
 import prisma from "../lib/prisma.js";
+import { assertReadyAsset, resolveAssetForKey } from "../lib/assetService.js";
 import {
   productConfigInclude,
   serializeProduct,
@@ -76,6 +77,7 @@ async function persistProductConfig(tx, productId, configUpdate) {
       materials: { orderBy: { createdAt: "asc" } },
       hotspots: { orderBy: { createdAt: "asc" } },
       tourSteps: { orderBy: { order: "asc" } },
+      modelAsset: true,
     },
   });
 
@@ -111,6 +113,15 @@ async function persistProductConfig(tx, productId, configUpdate) {
       }
     },
   );
+  if (hasOwn(configUpdate, "modelUrl")) {
+    const asset = await resolveAssetForKey(configUpdate.modelUrl, "MODEL", tx);
+    const assetError = assertReadyAsset(asset, "MODEL", "model");
+    if (existing.status === "PUBLISHED" && assetError) {
+      throw new ApiError(400, `Published product requires a valid asset: ${assetError}`);
+    }
+    productData.modelUrl = asset.key;
+    productData.modelAssetId = asset.id;
+  }
 
   if (Object.keys(productData).length > 0) {
     await tx.product.update({
@@ -204,7 +215,15 @@ router.post(
   "/",
   validateBody(productCreateSchema),
   asyncHandler(async (req, res) => {
-    const product = await prisma.product.create({ data: req.validatedBody });
+    const asset = await resolveAssetForKey(req.validatedBody.modelUrl, "MODEL");
+    const product = await prisma.product.create({
+      data: {
+        ...req.validatedBody,
+        modelUrl: asset.key,
+        modelAssetId: asset.id,
+      },
+      include: { modelAsset: true },
+    });
     res.status(201).json(serializeProduct(req, product));
   }),
 );
@@ -216,12 +235,14 @@ router.post(
     const { id, ...config } = req.validatedBody;
 
     await prisma.$transaction(async (tx) => {
+      const asset = await resolveAssetForKey(config.modelUrl, "MODEL", tx);
       await tx.product.create({
         data: {
           id,
           name: config.name,
           description: config.description,
-          modelUrl: config.modelUrl,
+          modelUrl: asset.key,
+          modelAssetId: asset.id,
           defaultColorId: config.defaultColorId,
           defaultMaterialId: config.defaultMaterialId,
         },
@@ -385,10 +406,21 @@ router.patch(
   "/:id",
   validateBody(productUpdateSchema),
   asyncHandler(async (req, res) => {
-    await requireProduct(req.params.id);
+    const existing = await requireProduct(req.params.id);
+    const data = { ...req.validatedBody };
+    if (data.modelUrl !== undefined) {
+      const asset = await resolveAssetForKey(data.modelUrl, "MODEL");
+      const assetError = assertReadyAsset(asset, "MODEL", "model");
+      if (existing.status === "PUBLISHED" && assetError) {
+        throw new ApiError(400, `Published product requires a valid asset: ${assetError}`);
+      }
+      data.modelUrl = asset.key;
+      data.modelAssetId = asset.id;
+    }
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: req.validatedBody,
+      data,
+      include: { modelAsset: true },
     });
     res.json(serializeProduct(req, product));
   }),
