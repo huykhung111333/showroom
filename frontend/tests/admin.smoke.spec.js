@@ -69,7 +69,7 @@ test("environment admin create, edit, list, and delete flow", async ({ page }) =
 
   await page.getByLabel("ID").fill(id);
   await page.getByLabel("Name").fill("E2E Environment");
-  await page.getByLabel("HDR asset key").fill("hdr/dusk.hdr");
+  await page.getByLabel("HDR asset key").fill("hdr/studio.hdr");
   await page.getByLabel("Ambient intensity").fill("0.6");
   await page.getByLabel("Directional intensity").fill("1.1");
   await page.getByRole("button", { name: "Create Environment" }).click();
@@ -91,14 +91,14 @@ test("environment admin create, edit, list, and delete flow", async ({ page }) =
 });
 
 test("admin displays backend request IDs", async ({ page }) => {
-  await page.route("**/api/admin/environments/dusk", async (route) => {
+  await page.route("**/api/admin/environments/studio", async (route) => {
     await route.fulfill({
       status: 400,
       contentType: "application/json",
       body: JSON.stringify({ message: "Backend validation failed", requestId: "request-e2e-123" }),
     });
   });
-  await openAdmin(page, "/admin/environments/dusk/edit");
+  await openAdmin(page, "/admin/environments/studio/edit");
   await expect(page.getByText(/Request ID:/).locator("..")).toContainText("request-e2e-123");
 });
 
@@ -245,13 +245,13 @@ test("product and environment editors offer only correctly typed assets", async 
   const modelSelect = page.getByLabel("Select MODEL asset");
   await expect(modelSelect.locator("option").first()).toContainText("Enter a key manually");
   await expect(modelSelect.locator("option", { hasText: "models/product.glb" })).toHaveCount(1);
-  await expect(modelSelect.locator("option", { hasText: "hdr/dawn.hdr" })).toHaveCount(0);
+  await expect(modelSelect.locator("option", { hasText: "hdr/studio.hdr" })).toHaveCount(0);
   await expect(page.getByText("READY", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Environments" }).click();
-  await page.locator("tr", { hasText: "dawn" }).getByRole("button", { name: "Edit" }).click();
+  await page.locator("tr", { hasText: "studio" }).getByRole("button", { name: "Edit" }).click();
   const hdrSelect = page.getByLabel("Select HDR asset");
-  await expect(hdrSelect.locator("option", { hasText: "hdr/dawn.hdr" })).toHaveCount(1);
+  await expect(hdrSelect.locator("option", { hasText: "hdr/studio.hdr" })).toHaveCount(1);
   await expect(hdrSelect.locator("option", { hasText: "models/product.glb" })).toHaveCount(0);
 });
 

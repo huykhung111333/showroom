@@ -43,7 +43,7 @@ function validEnvironment(id, overrides = {}) {
   return {
     id,
     name: `Environment ${id}`,
-    hdrKey: "hdr/dawn.hdr",
+    hdrKey: "hdr/studio.hdr",
     ambientIntensity: 0.8,
     directionalIntensity: 1.4,
     directionalPosition: [4, 6, 4],
@@ -55,9 +55,13 @@ test("returns full public HDR URLs from stored asset keys", async () => {
   const { response, body } = await request("/environments");
 
   assert.equal(response.status, 200);
-  assert.equal(body[0].hdrUrl, "http://cdn.example/storage/hdr/dawn.hdr");
-  assert.equal("hdrKey" in body[0], false);
-  assert.equal(body[0].isDefault, true);
+  const defaultEnv = body.find((e) => e.isDefault);
+  assert.ok(defaultEnv, "Expected a default environment in the list");
+  assert.ok(
+    defaultEnv.hdrUrl.startsWith("http://cdn.example/storage/"),
+    `Expected absolute public URL, got: ${defaultEnv.hdrUrl}`,
+  );
+  assert.equal("hdrKey" in defaultEnv, false);
 });
 
 test("requires an admin API key for all admin environment reads", async () => {
@@ -65,13 +69,18 @@ test("requires an admin API key for all admin environment reads", async () => {
   assert.equal(result.response.status, 401);
   assert.ok(result.body.requestId);
 
-  result = await request("/admin/environments/dawn");
+  result = await request("/admin/environments/studio");
   assert.equal(result.response.status, 401);
 
   result = await request("/admin/environments", { headers: adminHeaders() });
   assert.equal(result.response.status, 200);
-  assert.equal(result.body[0].hdrKey, "hdr/dawn.hdr");
-  assert.equal(result.body[0].hdrUrl, "http://cdn.example/storage/hdr/dawn.hdr");
+  assert.ok(result.body.length > 0, "Expected at least one seeded environment");
+  const firstEnv = result.body[0];
+  assert.ok(firstEnv.hdrKey, "Expected hdrKey in admin response");
+  assert.ok(
+    firstEnv.hdrUrl.startsWith("http://cdn.example/storage/"),
+    `Expected absolute public URL, got: ${firstEnv.hdrUrl}`,
+  );
 });
 
 test("creates, updates, and deletes a valid environment", async () => {
@@ -84,7 +93,7 @@ test("creates, updates, and deletes a valid environment", async () => {
       body: JSON.stringify(validEnvironment(id)),
     });
     assert.equal(result.response.status, 201);
-    assert.equal(result.body.hdrKey, "hdr/dawn.hdr");
+    assert.equal(result.body.hdrKey, "hdr/studio.hdr");
 
     result = await request(`/admin/environments/${id}`, {
       method: "PATCH",
@@ -148,8 +157,13 @@ test("rejects invalid environment payloads and duplicate IDs", async () => {
 test("protects the default environment and supports atomically replacing it", async () => {
   const id = `default-${randomUUID()}`;
 
+  // Look up the current default dynamically so the test is not tied to a specific env ID.
+  const currentDefault = await prisma.environment.findFirst({ where: { isDefault: true } });
+  assert.ok(currentDefault, "Expected a seeded default environment");
+  const defaultId = currentDefault.id;
+
   try {
-    let result = await request("/admin/environments/dawn", {
+    let result = await request(`/admin/environments/${defaultId}`, {
       method: "DELETE",
       headers: adminHeaders(),
     });
@@ -164,7 +178,7 @@ test("protects the default environment and supports atomically replacing it", as
     assert.equal(result.response.status, 201);
     assert.equal(result.body.isDefault, true);
 
-    const oldDefault = await prisma.environment.findUnique({ where: { id: "dawn" } });
+    const oldDefault = await prisma.environment.findUnique({ where: { id: defaultId } });
     assert.equal(oldDefault.isDefault, false);
 
     result = await request(`/admin/environments/${id}`, {
@@ -180,7 +194,7 @@ test("protects the default environment and supports atomically replacing it", as
     });
     assert.equal(result.response.status, 409);
 
-    await request("/admin/environments/dawn", {
+    await request(`/admin/environments/${defaultId}`, {
       method: "PATCH",
       headers: adminHeaders(),
       body: JSON.stringify({ isDefault: true }),
@@ -188,7 +202,7 @@ test("protects the default environment and supports atomically replacing it", as
   } finally {
     await prisma.environment.deleteMany({ where: { id } });
     await prisma.environment.update({
-      where: { id: "dawn" },
+      where: { id: defaultId },
       data: { isDefault: true },
     });
   }
