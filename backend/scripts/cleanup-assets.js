@@ -8,7 +8,7 @@
  *   READY (orphaned)   — unreferenced READY assets; only with --include-ready
  *
  * Safety:
- *   - Defaults to dry-run (no writes). Pass --execute to actually delete.
+ *   - Defaults to dry-run. Deletion requires --execute --confirm-delete.
  *   - Never deletes assets that are referenced by a Product (modelAsset) or
  *     Environment (hdrAsset) — even in --execute mode.
  *   - Skips READY assets in canonical production key prefixes unless
@@ -16,8 +16,8 @@
  *
  * Usage:
  *   node scripts/cleanup-assets.js
- *   node scripts/cleanup-assets.js --execute
- *   node scripts/cleanup-assets.js --include-ready --execute
+ *   TARGET_ENVIRONMENT=local node scripts/cleanup-assets.js --execute --confirm-delete
+ *   TARGET_ENVIRONMENT=staging node scripts/cleanup-assets.js --include-ready --execute --confirm-delete
  *   node scripts/cleanup-assets.js --pending-ttl 48
  *
  * Environment:
@@ -27,6 +27,38 @@
 const EXECUTE        = process.argv.includes("--execute");
 const INCLUDE_READY  = process.argv.includes("--include-ready");
 const INCLUDE_CANON  = process.argv.includes("--include-canonical");
+const CONFIRM_DELETE = process.argv.includes("--confirm-delete");
+const ALLOW_PRODUCTION_DELETE = process.argv.includes("--allow-production-delete");
+const CONFIRM_PRODUCTION_DELETE = process.argv.includes("--confirm-production-delete");
+const TARGET_ENVIRONMENT = process.env.TARGET_ENVIRONMENT ?? "";
+const DATABASE_URL = process.env.DATABASE_URL ?? "";
+
+if (EXECUTE && !CONFIRM_DELETE) {
+  throw new Error("--execute requires --confirm-delete");
+}
+if (EXECUTE) {
+  if (!["local", "staging", "production"].includes(TARGET_ENVIRONMENT)) {
+    throw new Error("--execute requires explicit TARGET_ENVIRONMENT=local, staging, or production");
+  }
+  if (!DATABASE_URL) throw new Error("--execute requires DATABASE_URL");
+  const databaseUrl = new URL(DATABASE_URL);
+  const databaseHost = databaseUrl.hostname;
+  const productionLikeDatabase = /onrender\.com|(^|[.-])prod([.-]|$)|production/i.test(
+    `${databaseHost}${databaseUrl.pathname}`,
+  );
+  if (productionLikeDatabase && TARGET_ENVIRONMENT !== "production") {
+    throw new Error("DATABASE_URL appears production-like but TARGET_ENVIRONMENT is not production");
+  }
+  if (TARGET_ENVIRONMENT === "local" && !["localhost", "127.0.0.1", "::1"].includes(databaseHost)) {
+    throw new Error("Local cleanup refuses a non-local DATABASE_URL");
+  }
+  if (
+    TARGET_ENVIRONMENT === "production" &&
+    (!ALLOW_PRODUCTION_DELETE || !CONFIRM_PRODUCTION_DELETE)
+  ) {
+    throw new Error("Production cleanup requires --allow-production-delete --confirm-production-delete and explicit operator approval");
+  }
+}
 
 const ttlArgIdx = process.argv.indexOf("--pending-ttl");
 const PENDING_TTL_HOURS = ttlArgIdx >= 0
@@ -51,7 +83,7 @@ const [{ default: prisma }, { storageProvider }] = await Promise.all([
 ]);
 
 console.log(`cleanup-assets — ${new Date().toISOString()}`);
-console.log(`  Mode           : ${EXECUTE ? "EXECUTE (deleting)" : "DRY RUN (pass --execute to delete)"}`);
+console.log(`  Mode           : ${EXECUTE ? "EXECUTE (deleting)" : "DRY RUN (pass --execute --confirm-delete to delete)"}`);
 console.log(`  PENDING TTL    : ${PENDING_TTL_HOURS}h`);
 console.log(`  Include READY  : ${INCLUDE_READY}`);
 console.log(`  Include canonical: ${INCLUDE_CANON}`);
@@ -157,7 +189,7 @@ if (EXECUTE) {
 } else {
   console.log(`--- Would delete: ${totalWouldDelete}  |  Skipped (referenced): ${totalSkipped} ---`);
   if (totalWouldDelete > 0) {
-    console.log("    Run with --execute to apply.");
+    console.log("    Run with --execute --confirm-delete to apply.");
   }
 }
 

@@ -6,8 +6,9 @@
  *   create upload → presigned PUT → complete → verify Range read → delete → verify gone
  *
  * SAFETY REQUIREMENTS — read before running:
- *   - Requires the explicit flag:  --allow-write-smoke
- *   - Only writes to the key namespace:  public/tests/write-smoke/
+ *   - Requires TARGET_ENVIRONMENT=staging and flag: --allow-staging-write
+ *   - Refuses targets with known production indicators
+ *   - Only writes to the key namespace: public/tests/staging-smoke/
  *   - Self-cleans on any failure (attempts asset deletion in finally block)
  *   - Never logs the presigned URL or admin API key
  *   - CI pipelines must NOT run this script automatically on production
@@ -20,7 +21,7 @@
  *   WORKER_URL     — Worker origin for post-complete verification
  *
  * Usage:
- *   BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-write-smoke
+ *   TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-staging-write
  *
  * Exit code 0 = lifecycle completed and cleaned up successfully.
  * Exit code 1 = error or missing flag.
@@ -30,19 +31,21 @@ import { randomUUID } from "node:crypto";
 
 // ── Guard: explicit opt-in flag ───────────────────────────────────────────────
 
-if (!process.argv.includes("--allow-write-smoke")) {
-  console.error("ERROR: Write lifecycle smoke test requires the explicit flag: --allow-write-smoke");
+if (!process.argv.includes("--allow-staging-write")) {
+  console.error("ERROR: Staging write lifecycle requires: --allow-staging-write");
   console.error("       This prevents accidental execution in CI pipelines.");
   console.error("\nUsage:");
-  console.error("  BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-write-smoke");
+  console.error("  TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-staging-write");
   process.exit(1);
 }
 
 // ── Env validation ────────────────────────────────────────────────────────────
 
-const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
-const WORKER_URL  = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
+const BACKEND_URL = parseOrigin(process.env.BACKEND_URL ?? "", "BACKEND_URL");
+const WORKER_URL  = parseOrigin(process.env.WORKER_URL ?? "", "WORKER_URL", { optional: true });
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY ?? "";
+const TARGET_ENVIRONMENT = process.env.TARGET_ENVIRONMENT ?? "";
+const STAGING_TEST_PRODUCT_ID = process.env.STAGING_TEST_PRODUCT_ID ?? "";
 
 if (!BACKEND_URL) {
   console.error("ERROR: BACKEND_URL is required.");
@@ -52,8 +55,20 @@ if (!ADMIN_API_KEY) {
   console.error("ERROR: ADMIN_API_KEY is required. Refusing to run without auth.");
   process.exit(1);
 }
+if (TARGET_ENVIRONMENT !== "staging") {
+  console.error("ERROR: TARGET_ENVIRONMENT must be exactly staging.");
+  process.exit(1);
+}
+if (/production|(^|[.-])prod([.-]|$)|showroom-api-gzdy\.onrender\.com/i.test(new URL(BACKEND_URL).hostname)) {
+  console.error("ERROR: BACKEND_URL appears to be production. Refusing staging writes.");
+  process.exit(1);
+}
+if (STAGING_TEST_PRODUCT_ID && !STAGING_TEST_PRODUCT_ID.startsWith("staging-smoke-")) {
+  console.error("ERROR: STAGING_TEST_PRODUCT_ID must start with staging-smoke-.");
+  process.exit(1);
+}
 
-const TEST_KEY_PREFIX = "public/tests/write-smoke";
+const TEST_KEY_PREFIX = "public/tests/staging-smoke";
 
 // ── Minimal valid GLB (52 bytes) ──────────────────────────────────────────────
 // glTF 2.0 binary with a single JSON chunk containing {"asset":{"version":"2.0"}}
@@ -87,7 +102,7 @@ async function adminFetch(path, options = {}) {
     },
   });
   const body = res.status === 204 ? null : await res.json().catch(() => null);
-  return { status: res.status, ok: res.ok, body };
+  return { status: res.status, ok: res.ok, body, requestId: res.headers.get("x-request-id") };
 }
 
 let stepCount = 0;
@@ -113,6 +128,9 @@ async function main() {
   const assetKey = `${TEST_KEY_PREFIX}/smoke-${uuid}.glb`;
   const glbBuf   = buildMinimalGlb();
   let assetId    = null;
+  let previousAssetId = null;
+  let replacementActive = false;
+  const expectedAuditEvents = [];
   let exitCode   = 0;
 
   try {
@@ -130,6 +148,7 @@ async function main() {
     });
     if (!createRes.ok) throw new Error(`create upload failed: ${createRes.status} ${JSON.stringify(createRes.body)}`);
     assetId = createRes.body.asset.id;
+    expectedAuditEvents.push(expectedAudit(createRes, "upload.create", "Asset", assetId));
     const uploadDetails = createRes.body.upload;
     done(`assetId=${assetId}`);
 
@@ -155,6 +174,7 @@ async function main() {
     const completeRes = await adminFetch(`/api/admin/uploads/${assetId}/complete`, { method: "POST" });
     if (!completeRes.ok) throw new Error(`complete failed: ${completeRes.status} ${JSON.stringify(completeRes.body)}`);
     const completedAsset = completeRes.body;
+    expectedAuditEvents.push(expectedAudit(completeRes, "upload.complete", "Asset", assetId));
     if (completedAsset.status !== "READY") {
       throw new Error(`asset status after complete: ${completedAsset.status} — ${JSON.stringify(completedAsset.validationErrors)}`);
     }
@@ -179,11 +199,53 @@ async function main() {
       done(`HTTP ${rangeRes.status}`);
     }
 
+    if (STAGING_TEST_PRODUCT_ID) {
+      step("replace staging test Product asset");
+      const productRes = await adminFetch(`/api/admin/products/${encodeURIComponent(STAGING_TEST_PRODUCT_ID)}/config`);
+      previousAssetId = productRes.body?.modelAsset?.id;
+      if (!productRes.ok || !previousAssetId) throw new Error("staging test Product must have a previous model Asset");
+      const replaceRes = await adminFetch(`/api/admin/products/${encodeURIComponent(STAGING_TEST_PRODUCT_ID)}/model-asset`, {
+        method: "PATCH",
+        body: JSON.stringify({ assetId }),
+      });
+      if (!replaceRes.ok) throw new Error(`replace failed: HTTP ${replaceRes.status}`);
+      expectedAuditEvents.push(expectedAudit(
+        replaceRes,
+        "asset.replace",
+        "Product",
+        STAGING_TEST_PRODUCT_ID,
+        { assetId },
+      ));
+      replacementActive = true;
+      done("ok");
+
+      step("rollback staging test Product asset");
+      const rollbackRes = await adminFetch(`/api/admin/products/${encodeURIComponent(STAGING_TEST_PRODUCT_ID)}/model-asset`, {
+        method: "PATCH",
+        body: JSON.stringify({ assetId: previousAssetId }),
+      });
+      if (!rollbackRes.ok) throw new Error(`rollback failed: HTTP ${rollbackRes.status}`);
+      expectedAuditEvents.push(expectedAudit(
+        rollbackRes,
+        "asset.replace",
+        "Product",
+        STAGING_TEST_PRODUCT_ID,
+        { assetId: previousAssetId },
+      ));
+      replacementActive = false;
+      done("ok");
+
+      step("verify replacement and rollback audit events");
+      await waitForAuditEvents(expectedAuditEvents.filter((event) => event.targetType === "Product"));
+      done("current replacement and rollback events");
+    }
+
     // Step 6: Delete asset
     step("delete asset");
     const deletedAssetId = assetId;
     const deleteRes = await adminFetch(`/api/admin/assets/${assetId}`, { method: "DELETE" });
     if (deleteRes.status !== 204) throw new Error(`delete failed: ${deleteRes.status}`);
+    expectedAuditEvents.push(expectedAudit(deleteRes, "asset.delete", "Asset", deletedAssetId));
     assetId = null; // mark as deleted — cleanup block will skip
     done("HTTP 204");
 
@@ -205,6 +267,10 @@ async function main() {
       done("HTTP 404");
     }
 
+    step("verify audit events");
+    await waitForAuditEvents(expectedAuditEvents.filter((event) => event.targetType === "Asset"));
+    done("current create, complete, delete events");
+
     console.log(`\n--- smoke-write PASSED (${stepCount} steps) ---`);
 
   } catch (err) {
@@ -212,20 +278,104 @@ async function main() {
     exitCode = 1;
     console.error(`\nsmoke-write FAILED: ${err.message}`);
   } finally {
+    if (replacementActive && previousAssetId && STAGING_TEST_PRODUCT_ID) {
+      process.stdout.write("\n  [cleanup] rolling back staging test Product reference ... ");
+      try {
+        const rollback = await adminFetch(`/api/admin/products/${encodeURIComponent(STAGING_TEST_PRODUCT_ID)}/model-asset`, {
+          method: "PATCH",
+          body: JSON.stringify({ assetId: previousAssetId }),
+        });
+        if (rollback.ok) {
+          console.log("ok");
+        } else {
+          exitCode = 1;
+          console.log(`HTTP ${rollback.status} - manual rollback required`);
+          console.error(`  Restore Product ${STAGING_TEST_PRODUCT_ID} to Asset ${previousAssetId}.`);
+        }
+      } catch {
+        exitCode = 1;
+        console.log("failed - manual rollback required");
+        console.error(`  Restore Product ${STAGING_TEST_PRODUCT_ID} to Asset ${previousAssetId}.`);
+      }
+    }
     // Cleanup: attempt to delete the asset if it wasn't already deleted
     if (assetId !== null) {
       process.stdout.write(`\n  [cleanup] deleting asset ${assetId} ... `);
       try {
         const cleanupRes = await adminFetch(`/api/admin/assets/${assetId}`, { method: "DELETE" });
-        console.log(cleanupRes.status === 204 ? "ok" : `HTTP ${cleanupRes.status}`);
+        if (cleanupRes.status === 204) {
+          console.log("ok");
+        } else {
+          exitCode = 1;
+          console.log(`HTTP ${cleanupRes.status} - manual cleanup required`);
+          console.error(`  Delete Asset ${assetId} with key ${assetKey}.`);
+        }
       } catch (cleanupErr) {
+        exitCode = 1;
         console.log(`failed (${cleanupErr.message}) — manual cleanup may be required`);
-        console.error(`  Orphaned asset key: ${assetKey}`);
+        console.error(`  Delete Asset ${assetId} with key ${assetKey}.`);
       }
     }
   }
 
   process.exit(exitCode);
+}
+
+function parseOrigin(value, name, { optional = false } = {}) {
+  if (!value && optional) return "";
+  if (!value) return "";
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    console.error(`ERROR: ${name} must be a valid HTTP(S) origin.`);
+    process.exit(1);
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname && url.pathname !== "/")
+  ) {
+    console.error(`ERROR: ${name} must be an HTTP(S) origin without credentials, path, query, or fragment.`);
+    process.exit(1);
+  }
+  return url.origin;
+}
+
+function expectedAudit(response, action, targetType, targetId, metadata = {}) {
+  if (!response.requestId) throw new Error(`${action} response is missing x-request-id`);
+  return { requestId: response.requestId, action, targetType, targetId, metadata, success: true };
+}
+
+async function waitForAuditEvents(expectedEvents) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const found = [];
+    for (const expected of expectedEvents) {
+      const result = await adminFetch(
+        `/api/admin/audit-events?targetType=${encodeURIComponent(expected.targetType)}&targetId=${encodeURIComponent(expected.targetId)}&action=${encodeURIComponent(expected.action)}&limit=100`,
+      );
+      if (!result.ok) throw new Error(`audit query failed: HTTP ${result.status}`);
+      found.push((result.body?.items ?? []).some((event) => auditMatches(event, expected)));
+    }
+    if (found.every(Boolean)) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const missing = expectedEvents.map((event) => `${event.action}:${event.requestId}`).join(", ");
+  throw new Error(`missing current-run audit events: ${missing}`);
+}
+
+function auditMatches(event, expected) {
+  return event.requestId === expected.requestId &&
+    event.action === expected.action &&
+    event.targetType === expected.targetType &&
+    event.targetId === expected.targetId &&
+    event.success === expected.success &&
+    Object.entries(expected.metadata).every(([key, value]) => event.metadata?.[key] === value);
 }
 
 main().catch((err) => {
