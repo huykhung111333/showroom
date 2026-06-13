@@ -75,6 +75,8 @@ Recommended alert thresholds:
 | Backend response > 5s | 3 consecutive slow responses |
 | Worker 5xx | 1 failure |
 | Frontend load fails | 2 consecutive failures |
+| Failed migration/release gate | 1 failure; block release |
+| Failed scheduled smoke test | 1 failure; notify release owner |
 
 **Configure alerts to go to:** PagerDuty, Slack `#showroom-ops`, or email on-call.
 
@@ -212,3 +214,14 @@ jobs:
 | P4 | Cosmetic issue, non-blocking | Next sprint | Track in backlog |
 
 For P1/P2: update a status page or Slack `#showroom-ops` with status, impact, and ETA every 30 minutes until resolved.
+
+## Release Observation Checklist
+
+- Render logs: confirm migration/startup success, request IDs on errors, and no
+  credential values.
+- Sentry: confirm release/environment tags, alert routing, and sensitive-field
+  filtering.
+- Cloudflare Worker logs/analytics: confirm health, Range reads, error rate, and
+  blocked private prefixes.
+- GitHub Actions: alert on failed release gate, scheduled health check, or
+  staging smoke workflow.

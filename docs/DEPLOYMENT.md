@@ -69,6 +69,17 @@ The actual deployment environment values and secret-management mechanism are
 
 ## Local Verification Commands
 
+Preferred full release gate:
+
+```powershell
+cd C:\Study\showroom
+npm run release:verify
+```
+
+The gate refuses non-local `DATABASE_URL` values, creates and removes temporary
+local databases for clean/baseline migration verification, and does not deploy
+or call external environments.
+
 ```powershell
 cd backend
 npm ci

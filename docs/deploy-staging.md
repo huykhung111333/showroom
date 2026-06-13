@@ -208,6 +208,9 @@ objects intact for investigation.
 
 ## Manual Staging Checklist
 
+Automated read/write commands and blockers are documented in
+`docs/STAGING_VALIDATION.md`.
+
 - `GET /api/health` returns `200`
 - `GET /api/products` returns seeded or expected staging products
 - `GET /api/products/chair/config` returns model/config URLs using the public backend origin

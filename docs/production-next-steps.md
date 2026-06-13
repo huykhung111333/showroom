@@ -9,7 +9,7 @@ work that requires production accounts, credentials, or product decisions.
 2. Optimize and move runtime assets to R2/CDN.
 3. Replace the shared Admin API key before opening Admin access beyond a small
    trusted staging team.
-4. Add production monitoring, backups, and a release checklist.
+4. Complete operator-owned production monitoring, backups, and release approval.
 5. Add new product-facing features only after the first four items are stable.
 
 ## CI Release Gate

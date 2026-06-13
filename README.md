@@ -132,6 +132,11 @@ npm run preview
 Test commands:
 
 ```powershell
+cd C:\Study\showroom
+npm run release:verify
+```
+
+```powershell
 cd C:\Study\showroom\backend
 npm test
 ```

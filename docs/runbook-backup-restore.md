@@ -66,6 +66,7 @@ Use `backend/scripts/verify-restore.sh` to verify a dump restores cleanly into a
 bash backend/scripts/verify-restore.sh \
   --dump ./backups/showroom-20260613T120000Z.dump \
   --target-url "postgresql://postgres:postgres@localhost:5432/showroom_restore_test" \
+  --confirm-destroy-target showroom_restore_test \
   --checksum
 ```
 
@@ -73,8 +74,10 @@ The script:
 1. Verifies the SHA-256 checksum (if `--checksum` flag is used)
 2. Drops and recreates the target schema
 3. Restores with `pg_restore`
-4. Counts rows in core tables
-5. Prints a drill checklist
+4. Counts Products, Assets, and Environments
+5. Verifies Product/Environment Asset references are not broken
+6. If `AuditEvent` exists, verifies its count, required fields, and unique request IDs
+7. Prints a drill checklist
 
 ### Restore drill checklist
 
