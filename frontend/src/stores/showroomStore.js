@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import {
-  DEFAULT_ENVIRONMENT_ID,
+  ENVIRONMENTS,
   isValidEnvironmentId,
 } from "../config/environmentConfig";
 
@@ -16,7 +16,7 @@ export const useShowroomStore = create((set) => ({
   focusedHotspot: null,
   selectedColorId: null,
   selectedMaterialId: null,
-  selectedEnvironmentId: DEFAULT_ENVIRONMENT_ID,
+  selectedEnvironmentId: null,
   isAutoRotate: true,
   isFullscreen: false,
   isTourActive: false,
@@ -103,7 +103,7 @@ export const useShowroomStore = create((set) => ({
     set({
       selectedEnvironmentId: isValidEnvironmentId(selectedEnvironmentId)
         ? selectedEnvironmentId
-        : DEFAULT_ENVIRONMENT_ID,
+        : ENVIRONMENTS[0]?.id ?? null,
     }),
   finishIntro: () =>
     set({

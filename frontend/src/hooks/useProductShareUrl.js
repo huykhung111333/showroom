@@ -1,8 +1,5 @@
 import { useEffect } from "react";
-import {
-  DEFAULT_ENVIRONMENT_ID,
-  isValidEnvironmentId,
-} from "../config/environmentConfig";
+import { isValidEnvironmentId } from "../config/environmentConfig";
 import { useShowroomStore } from "../stores/showroomStore";
 
 export function useProductShareUrl() {
@@ -27,8 +24,11 @@ export function useProductShareUrl() {
   }, []);
 }
 
-export function initializeProductShareUrl(search = window.location.search) {
-  const initialSelection = readProductSelectionFromUrl(search);
+export function initializeProductShareUrl(
+  search = window.location.search,
+  defaultEnvironmentId = null,
+) {
+  const initialSelection = readProductSelectionFromUrl(search, defaultEnvironmentId);
 
   useShowroomStore.setState({
     selectedColorId: initialSelection.colorId,
@@ -41,7 +41,7 @@ export function initializeProductShareUrl(search = window.location.search) {
   });
 }
 
-function readProductSelectionFromUrl(search) {
+function readProductSelectionFromUrl(search, defaultEnvironmentId) {
   const config = useShowroomStore.getState().showroomConfig;
   const params = new URLSearchParams(search);
   const colorId = params.get("color");
@@ -57,7 +57,7 @@ function readProductSelectionFromUrl(search) {
       : config.defaultMaterialId,
     environmentId: isValidEnvironmentId(environmentId)
       ? environmentId
-      : DEFAULT_ENVIRONMENT_ID,
+      : defaultEnvironmentId,
   };
 }
 
