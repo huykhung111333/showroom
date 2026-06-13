@@ -14,9 +14,11 @@ import adminProductRoutes from "./routes/adminProductRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
+import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
+import { auditAdminMutation } from "./middleware/audit.js";
 
 dotenv.config();
 initBackendMonitoring();
@@ -37,6 +39,7 @@ app.use(
 
 app.use(express.json());
 app.use("/storage", express.static(STORAGE_DIRECTORY));
+app.use("/api/admin", auditAdminMutation);
 
 app.get("/", (req, res) => {
   res.send("Showroom Backend Running");
@@ -46,6 +49,7 @@ app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/admin/environments", adminEnvironmentRoutes);
 app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
+app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();

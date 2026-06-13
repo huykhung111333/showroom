@@ -147,3 +147,20 @@ model ProductMaterial {
 
   @@index([productId])
 }
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  action     String
+  targetType String
+  targetId   String?
+  actor      String
+  success    Boolean
+  requestId  String   @unique
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([action])
+  @@index([targetType, targetId])
+  @@index([success])
+}
