@@ -28,6 +28,13 @@ frontend/playwright-report/
 frontend/coverage/
 workers/**/.wrangler/
 
+# Smoke test temporary output
+scripts/smoke-output/
+*.smoke.log
+
+# Local storage test artifacts (fixtures product.glb/table.glb/dawn.hdr/dusk.hdr are committed)
+backend/storage/uploads/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

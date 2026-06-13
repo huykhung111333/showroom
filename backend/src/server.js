@@ -8,6 +8,7 @@ import {
   initBackendMonitoring,
 } from "./lib/monitoring.js";
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
+import { storageConfig } from "./lib/storageProvider.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
@@ -47,24 +48,40 @@ app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
-  const checks = await Promise.allSettled([
-    prisma.$queryRaw`SELECT 1`,
-    ensureStorageReady(),
+  const requestStart = Date.now();
+  const [dbCheck, storageCheck] = await Promise.allSettled([
+    timedCheck(() => prisma.$queryRaw`SELECT 1`),
+    timedCheck(() => ensureStorageReady()),
   ]);
-  const dbReady = checks[0].status === "fulfilled";
-  const storageReady = checks[1].status === "fulfilled";
-  const isHealthy = dbReady && storageReady;
+
+  const dbOk = dbCheck.status === "fulfilled";
+  const storageOk = storageCheck.status === "fulfilled";
+  const isHealthy = dbOk && storageOk;
 
   res.status(isHealthy ? 200 : 503).json({
     success: isHealthy,
     message: isHealthy ? "Backend ready" : "Backend dependency check failed",
     checks: {
-      api: "ok",
-      database: dbReady ? "ok" : "error",
-      storage: storageReady ? "ok" : "error",
+      api: { status: "ok" },
+      database: {
+        status: dbOk ? "ok" : "error",
+        responseTimeMs: dbOk ? dbCheck.value.ms : null,
+      },
+      storage: {
+        status: storageOk ? "ok" : "error",
+        provider: storageConfig.provider,
+        responseTimeMs: storageOk ? storageCheck.value.ms : null,
+      },
     },
+    responseTimeMs: Date.now() - requestStart,
   });
 });
+
+async function timedCheck(fn) {
+  const start = Date.now();
+  await fn();
+  return { ms: Date.now() - start };
+}
 app.use(notFoundHandler);
 app.use(errorHandler);
 
