@@ -30,9 +30,23 @@ let shutdownState = null;
 app.set("trust proxy", trustProxySetting);
 app.use(requestIdMiddleware);
 
+const allowedOrigins = new Set(
+  (process.env.CORS_ORIGIN || "http://localhost:5173,http://localhost:4173")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || "http://localhost:5173",
+    origin(origin, callback) {
+      // Allow requests with no Origin header (server-to-server, curl, health probes)
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("CORS: origin not allowed"));
+      }
+    },
     exposedHeaders: ["x-request-id"],
   }),
 );
