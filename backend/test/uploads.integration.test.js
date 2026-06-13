@@ -1,0 +1,276 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+
+process.env.ADMIN_API_KEY ??= "test-admin-key";
+process.env.STORAGE_PROVIDER = "local";
+
+const [
+  { default: prisma },
+  { shutdownServer, startServer },
+  { storageProvider },
+  { MissingStorageObjectError },
+] = await Promise.all([
+  import("../src/lib/prisma.js"),
+  import("../src/server.js"),
+  import("../src/lib/storageProvider.js"),
+  import("../src/lib/storageErrors.js"),
+]);
+
+const originalProvider = { ...storageProvider };
+const objects = new Map();
+const deleted = [];
+let server;
+let apiBaseUrl;
+
+before(async () => {
+  Object.assign(storageProvider, {
+    name: "r2",
+    capabilities: { directUpload: true },
+    resolvePublicUrl: (key) => `https://assets.example/${key}`,
+    exists: async (key) => objects.has(key),
+    inspect: async (key) => {
+      const object = objects.get(key);
+      if (!object) throw new MissingStorageObjectError(key);
+      return { key, extension: key.slice(key.lastIndexOf(".")), ...object };
+    },
+    readHeader: async (key) => objects.get(key)?.header ?? Buffer.alloc(0),
+    createPresignedUpload: async ({ key, contentType, expiresIn }) => ({
+      url: `https://upload.invalid/${key}`,
+      method: "PUT",
+      headers: { "Content-Type": contentType, "If-None-Match": "*" },
+      expiresIn,
+    }),
+    deleteObject: async (key) => {
+      deleted.push(key);
+      objects.delete(key);
+    },
+    promoteObject: async (sourceKey, destinationKey) => {
+      const object = objects.get(sourceKey);
+      if (!object) throw new MissingStorageObjectError(sourceKey);
+      objects.set(destinationKey, object);
+      objects.delete(sourceKey);
+    },
+  });
+  server = startServer(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  apiBaseUrl = `http://localhost:${server.address().port}/api`;
+});
+
+after(async () => {
+  await prisma.product.deleteMany({ where: { id: { startsWith: "upload-test-" } } });
+  await prisma.asset.deleteMany({ where: { key: { startsWith: "products/upload-test-" } } });
+  Object.assign(storageProvider, originalProvider);
+  await shutdownServer(server);
+});
+
+const adminHeaders = { "x-admin-api-key": process.env.ADMIN_API_KEY };
+
+test("upload capabilities and mutations require auth", async () => {
+  assert.equal((await request("/admin/uploads/capabilities")).response.status, 401);
+  const result = await request("/admin/uploads/capabilities", { headers: adminHeaders });
+  assert.equal(result.body.directUpload, true);
+  assert.equal(result.body.provider, "r2");
+});
+
+test("create validates unsafe keys, kind/extension, size, reservation, and concurrency", async () => {
+  let result = await create({ key: "../unsafe.glb" });
+  assert.equal(result.response.status, 400);
+  result = await create({ key: "products/unsafe//model.glb" });
+  assert.equal(result.response.status, 400);
+  result = await create({ key: "products/.unsafe/model.glb" });
+  assert.equal(result.response.status, 400);
+  result = await create({ key: uniqueKey(".hdr"), kind: "MODEL", filename: "model.hdr", declaredContentType: "image/vnd.radiance" });
+  assert.equal(result.response.status, 400);
+  result = await create({ declaredSizeBytes: 104857601 });
+  assert.equal(result.response.status, 413);
+
+  const existingKey = uniqueKey();
+  objects.set(existingKey, validObject());
+  result = await create({ key: existingKey });
+  assert.equal(result.response.status, 409);
+
+  const key = uniqueKey();
+  const [first, second] = await Promise.all([create({ key }), create({ key })]);
+  assert.deepEqual([first.response.status, second.response.status].sort(), [201, 409]);
+  const created = first.response.status === 201 ? first.body : second.body;
+  assert.equal(created.asset.status, "PENDING");
+  assert.equal(created.upload.headers["If-None-Match"], "*");
+});
+
+test("complete uses actual metadata, is idempotent, and invalid objects are removed", async () => {
+  const readyCreate = await create();
+  objects.set(uploadKey(readyCreate), validObject());
+  let result = await request(`/admin/uploads/${readyCreate.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.body.status, "READY", JSON.stringify(result.body));
+  assert.equal(result.body.sizeBytes, 12);
+  const repeated = await request(`/admin/uploads/${readyCreate.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(repeated.body.status, "READY");
+
+  const invalidCreate = await create();
+  objects.set(uploadKey(invalidCreate), { ...validObject(), header: Buffer.from("invalid") });
+  result = await request(`/admin/uploads/${invalidCreate.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.body.status, "INVALID");
+  assert.equal(objects.has(uploadKey(invalidCreate)), false);
+  assert.ok(deleted.includes(uploadKey(invalidCreate)));
+
+  const missingCreate = await create();
+  result = await request(`/admin/uploads/${missingCreate.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.body.status, "MISSING");
+});
+
+test("cancel is idempotent, preserves the record, blocks references, and retry reuses the asset", async () => {
+  const created = await create();
+  objects.set(uploadKey(created), validObject());
+  let result = await request(`/admin/uploads/${created.body.asset.id}/cancel`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.body.status, "MISSING");
+  assert.equal(result.body.metadata.upload.state, "CANCELLED");
+  result = await request(`/admin/uploads/${created.body.asset.id}/cancel`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.body.metadata.upload.state, "CANCELLED");
+
+  const retried = await create({ assetId: created.body.asset.id, key: created.body.asset.key });
+  assert.equal(retried.response.status, 201);
+  assert.equal(retried.body.asset.id, created.body.asset.id);
+  assert.equal(retried.body.asset.status, "PENDING");
+
+  const productId = `upload-test-${randomUUID()}`;
+  await prisma.product.create({
+    data: {
+      id: productId,
+      name: "Referenced upload",
+      modelUrl: created.body.asset.key,
+      modelAssetId: created.body.asset.id,
+    },
+  });
+  result = await request(`/admin/uploads/${created.body.asset.id}/cancel`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.response.status, 409);
+  await prisma.product.delete({ where: { id: productId } });
+});
+
+test("complete and cancel cannot both claim the same pending upload", async () => {
+  const created = await create();
+  const stagedKey = uploadKey(created);
+  objects.set(stagedKey, validObject());
+  const originalInspect = storageProvider.inspect;
+  let releaseInspection;
+  const inspectionGate = new Promise((resolve) => {
+    releaseInspection = resolve;
+  });
+  let signalInspection;
+  const inspectionStarted = new Promise((resolve) => {
+    signalInspection = resolve;
+  });
+  storageProvider.inspect = async (key) => {
+    signalInspection();
+    await inspectionGate;
+    return originalInspect(key);
+  };
+
+  try {
+    const completing = request(`/admin/uploads/${created.body.asset.id}/complete`, {
+      method: "POST",
+      headers: adminHeaders,
+    });
+    await inspectionStarted;
+    const cancelled = await request(`/admin/uploads/${created.body.asset.id}/cancel`, {
+      method: "POST",
+      headers: adminHeaders,
+    });
+    assert.equal(cancelled.response.status, 409);
+    releaseInspection();
+    const completed = await completing;
+    assert.equal(completed.body.status, "READY", JSON.stringify(completed.body));
+  } finally {
+    releaseInspection?.();
+    storageProvider.inspect = originalInspect;
+  }
+});
+
+test("deleting an unreferenced uploaded Asset removes its final object", async () => {
+  const created = await create();
+  objects.set(uploadKey(created), validObject());
+  const completed = await request(`/admin/uploads/${created.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(completed.body.status, "READY");
+  assert.equal(objects.has(completed.body.key), true);
+
+  const removed = await request(`/admin/assets/${completed.body.id}`, {
+    method: "DELETE",
+    headers: adminHeaders,
+  });
+  assert.equal(removed.response.status, 204);
+  assert.equal(objects.has(completed.body.key), false);
+});
+
+function uniqueKey(extension = ".glb") {
+  return `products/upload-test-${randomUUID()}/models/model-v1${extension}`;
+}
+
+function validObject() {
+  const header = Buffer.alloc(12);
+  header.write("glTF", 0, "ascii");
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12, 8);
+  return {
+    mimeType: "model/gltf-binary",
+    sizeBytes: 12,
+    etag: "etag",
+    checksum: null,
+    header,
+  };
+}
+
+function uploadKey(result) {
+  return result.body.asset.metadata.upload.uploadKey;
+}
+
+function create(overrides = {}) {
+  const key = overrides.key ?? uniqueKey();
+  return request("/admin/uploads", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      key,
+      kind: "MODEL",
+      filename: "model-v1.glb",
+      declaredSizeBytes: 12,
+      declaredContentType: "model/gltf-binary",
+      ...overrides,
+    }),
+  });
+}
+
+async function request(pathname, options = {}) {
+  const response = await fetch(`${apiBaseUrl}${pathname}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  const body = response.status === 204 ? null : await response.json();
+  return { response, body };
+}

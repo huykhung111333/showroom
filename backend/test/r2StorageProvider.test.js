@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseStorageConfig } from "../src/lib/storageConfig.js";
+import { createR2StorageProvider } from "../src/lib/storageProviders/r2StorageProvider.js";
+
+const config = {
+  accountId: "account-id",
+  bucketName: "bucket",
+  accessKeyId: "placeholder",
+  secretAccessKey: "placeholder",
+  publicBaseUrl: "https://assets.example.com/base",
+};
+
+test("storage config defaults to local and R2 fails fast when incomplete", () => {
+  assert.equal(parseStorageConfig({}).provider, "local");
+  assert.throws(() => parseStorageConfig({ STORAGE_PROVIDER: "r2" }));
+  assert.throws(() =>
+    parseStorageConfig({
+      STORAGE_PROVIDER: "r2",
+      R2_ACCOUNT_ID: "account",
+      R2_BUCKET_NAME: "bucket",
+      R2_ACCESS_KEY_ID: "key",
+      R2_SECRET_ACCESS_KEY: "secret",
+      R2_PUBLIC_BASE_URL: "not-a-url",
+    }),
+  );
+});
+
+test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and presigned PUT", async () => {
+  const commands = [];
+  const client = {
+    async send(command) {
+      commands.push(command);
+      if (command.constructor.name === "GetObjectCommand") {
+        return { Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) } };
+      }
+      return {
+        ContentLength: 123,
+        ContentType: "model/gltf-binary",
+        ETag: '"etag-value"',
+        ChecksumSHA256: "checksum",
+      };
+    },
+  };
+  const provider = createR2StorageProvider({
+    config,
+    client,
+    getSignedUrl: async (_client, command, options) => {
+      assert.equal(command.input.IfNoneMatch, "*");
+      assert.equal(options.expiresIn, 900);
+      return "https://upload.example/presigned";
+    },
+  });
+
+  assert.equal(provider.resolvePublicUrl("products/vase/model.glb"), "https://assets.example.com/base/products/vase/model.glb");
+  assert.equal(await provider.exists("products/vase/model.glb"), true);
+  const inspection = await provider.inspect("products/vase/model.glb");
+  assert.deepEqual(inspection, {
+    key: "products/vase/model.glb",
+    extension: ".glb",
+    mimeType: "model/gltf-binary",
+    sizeBytes: 123,
+    etag: "etag-value",
+    checksum: "checksum",
+  });
+  assert.deepEqual(await provider.readHeader("products/vase/model.glb", 3), Buffer.from([1, 2, 3]));
+  assert.equal(commands.at(-1).input.Range, "bytes=0-2");
+  const upload = await provider.createPresignedUpload({
+    key: "products/vase/model.glb",
+    contentType: "model/gltf-binary",
+    expiresIn: 900,
+  });
+  assert.equal(upload.headers["If-None-Match"], "*");
+  await provider.promoteObject("uploads/asset/source.glb", "products/vase/model.glb");
+  assert.equal(commands.at(-2).constructor.name, "CopyObjectCommand");
+  assert.equal(commands.at(-2).input.CopySource, "bucket/uploads/asset/source.glb");
+  assert.equal(commands.at(-2).input.Key, "products/vase/model.glb");
+  assert.equal(commands.at(-1).constructor.name, "DeleteObjectCommand");
+});
+
+test("R2 provider maps missing and SDK failures without leaking raw errors", async () => {
+  const missing = createR2StorageProvider({
+    config,
+    client: { send: async () => { const error = new Error("raw"); error.name = "NotFound"; throw error; } },
+  });
+  assert.equal(await missing.exists("missing.glb"), false);
+  await assert.rejects(() => missing.inspect("missing.glb"), (error) => error.code === "STORAGE_OBJECT_MISSING");
+
+  const failed = createR2StorageProvider({
+    config,
+    client: { send: async () => { throw new Error("secret raw SDK message"); } },
+  });
+  await assert.rejects(
+    () => failed.inspect("failed.glb"),
+    (error) => error.code === "STORAGE_OPERATION_FAILED" && !error.message.includes("secret"),
+  );
+});
