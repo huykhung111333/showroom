@@ -104,3 +104,14 @@ jobs:
           path: frontend/playwright-report
           if-no-files-found: ignore
           retention-days: 7
+
+      # Read-only smoke test against production — only runs when BACKEND_URL is
+      # configured as a repository secret. Skipped automatically on forks and
+      # branches that do not have access to the secret.
+      - name: Run read-only smoke test (production)
+        if: env.BACKEND_URL != ''
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+        run: node scripts/smoke-read.js
