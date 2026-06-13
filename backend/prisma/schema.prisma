@@ -12,11 +12,47 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum AssetKind {
+  MODEL
+  HDR
+  IMAGE
+  OTHER
+}
+
+enum AssetStatus {
+  PENDING
+  READY
+  INVALID
+  MISSING
+}
+
+model Asset {
+  id               String      @id @default(cuid())
+  key              String      @unique
+  kind             AssetKind
+  status           AssetStatus @default(PENDING)
+  mimeType         String?
+  sizeBytes        BigInt?
+  checksum         String?
+  metadata         Json?
+  validationErrors Json?
+  lastValidatedAt  DateTime?
+  modelProducts    Product[]   @relation("ProductModelAsset")
+  hdrEnvironments  Environment[] @relation("EnvironmentHdrAsset")
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([kind])
+  @@index([status])
+}
+
 model Product {
   id                String            @id
   name              String
   description       String?
   modelUrl          String
+  modelAssetId      String?
+  modelAsset        Asset?            @relation("ProductModelAsset", fields: [modelAssetId], references: [id], onDelete: Restrict)
   status            ProductStatus     @default(DRAFT)
   publishedAt       DateTime?
   defaultColorId    String?
@@ -29,18 +65,24 @@ model Product {
   updatedAt         DateTime          @updatedAt
 
   @@index([status])
+  @@index([modelAssetId])
 }
 
 model Environment {
   id                   String @id
   name                 String
   hdrUrl               String
+  hdrAssetId           String?
+  hdrAsset             Asset? @relation("EnvironmentHdrAsset", fields: [hdrAssetId], references: [id], onDelete: Restrict)
   ambientIntensity     Float
   directionalIntensity Float
   directionalPosition  Json
+  isDefault            Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([hdrAssetId])
 }
 
 model Hotspot {

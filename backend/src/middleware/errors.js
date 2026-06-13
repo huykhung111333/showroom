@@ -1,4 +1,5 @@
 import { captureBackendException } from "../lib/monitoring.js";
+import { InvalidStorageKeyError, MissingStorageObjectError } from "../lib/storageErrors.js";
 
 export class ApiError extends Error {
   constructor(status, message, details) {
@@ -43,7 +44,13 @@ export function errorHandler(error, req, res, next) {
     P2003: { status: 409, message: "Operation violates a related record constraint" },
     P2025: { status: 404, message: "Record not found" },
   };
-  const mappedError = prismaErrors[error.code];
+  const mappedError =
+    prismaErrors[error.code] ??
+    (error instanceof InvalidStorageKeyError
+      ? { status: 400, message: error.message }
+      : error instanceof MissingStorageObjectError
+        ? { status: 404, message: error.message }
+        : null);
   const status = error.status ?? mappedError?.status ?? 500;
   const message = error.status
     ? error.message

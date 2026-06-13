@@ -1,0 +1,114 @@
+import { constants } from "node:fs";
+import { access, open, stat } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  InvalidStorageKeyError,
+  MissingStorageObjectError,
+} from "../storageErrors.js";
+import { validateStorageKey } from "../storageKey.js";
+
+export { InvalidStorageKeyError, MissingStorageObjectError };
+
+export const STORAGE_DIRECTORY = fileURLToPath(
+  new URL("../../../storage", import.meta.url),
+);
+
+const MIME_TYPES = {
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".hdr": "image/vnd.radiance",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+
+export const localStorageProvider = {
+  name: "local",
+  capabilities: { directUpload: false },
+  validateKey,
+  resolvePublicUrl,
+  exists,
+  inspect,
+  readHeader,
+  ensureReady,
+};
+
+export function validateKey(value) {
+  let candidate = value;
+  if (typeof candidate === "string" && !/^https?:\/\//i.test(candidate.trim())) {
+    candidate = candidate.trim().replace(/^\/+/, "").replace(/^storage\/+/i, "");
+    candidate = candidate.split("/").filter(Boolean).join("/");
+  }
+  const key = validateStorageKey(candidate);
+  const segments = key.split("/");
+  const fullPath = path.resolve(STORAGE_DIRECTORY, ...segments);
+  const relative = path.relative(STORAGE_DIRECTORY, fullPath);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new InvalidStorageKeyError("Asset key resolves outside storage");
+  }
+  return segments.join("/");
+}
+
+async function ensureReady() {
+  await access(STORAGE_DIRECTORY, constants.R_OK);
+}
+
+function resolvePublicUrl(key, req) {
+  const normalizedKey = validateKey(key);
+  const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const base = configuredBase || `${req.protocol}://${req.get("host")}/storage`;
+  return `${base}/${normalizedKey}`;
+}
+
+async function exists(key) {
+  try {
+    await access(resolvePath(key), constants.R_OK);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function inspect(key) {
+  const normalizedKey = validateKey(key);
+  let details;
+  try {
+    details = await stat(resolvePath(normalizedKey));
+  } catch (error) {
+    if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  }
+  if (!details.isFile()) {
+    throw new MissingStorageObjectError(normalizedKey);
+  }
+  const extension = path.extname(normalizedKey).toLowerCase();
+  return {
+    key: normalizedKey,
+    extension,
+    mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
+    sizeBytes: details.size,
+  };
+}
+
+async function readHeader(key, length = 128) {
+  const normalizedKey = validateKey(key);
+  let handle;
+  try {
+    handle = await open(resolvePath(normalizedKey), "r");
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  } finally {
+    await handle?.close();
+  }
+}
+
+function resolvePath(key) {
+  return path.resolve(STORAGE_DIRECTORY, ...validateKey(key).split("/"));
+}

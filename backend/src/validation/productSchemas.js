@@ -1,12 +1,11 @@
 import { z } from "zod";
+import { validateStorageKey } from "../lib/storageKey.js";
 
 const MAX_ID_LENGTH = 120;
 const MAX_NAME_LENGTH = 160;
 const MAX_DESCRIPTION_LENGTH = 4000;
 const MAX_STORAGE_KEY_LENGTH = 512;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-const SAFE_STORAGE_KEY_PATTERN =
-  /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/;
 
 const id = z.string().trim().min(1).max(MAX_ID_LENGTH);
 const nonEmptyName = z.string().trim().min(1).max(MAX_NAME_LENGTH);
@@ -22,7 +21,14 @@ export const safeStorageKeySchema = z
   .min(1)
   .max(MAX_STORAGE_KEY_LENGTH)
   .refine(
-    (value) => SAFE_STORAGE_KEY_PATTERN.test(value) && !value.includes("\\"),
+    (value) => {
+      try {
+        validateStorageKey(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     "Storage path must be a safe relative path without traversal",
   );
 const safeStorageKey = safeStorageKeySchema;

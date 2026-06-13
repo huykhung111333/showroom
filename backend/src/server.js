@@ -10,6 +10,9 @@ import {
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
+import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
+import adminAssetRoutes from "./routes/adminAssetRoutes.js";
+import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
@@ -39,6 +42,9 @@ app.get("/", (req, res) => {
 });
 app.use("/api/products", productRoutes);
 app.use("/api/admin/products", adminProductRoutes);
+app.use("/api/admin/environments", adminEnvironmentRoutes);
+app.use("/api/admin/assets", adminAssetRoutes);
+app.use("/api/admin/uploads", adminUploadRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
   const checks = await Promise.allSettled([
