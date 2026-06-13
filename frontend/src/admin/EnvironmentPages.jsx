@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from "react";
+import { AdminError, ValidationSummary, Vector3Fields } from "./AdminCommon";
+import { AssetStatus } from "./AssetPages";
+import {
+  createEnvironment,
+  deleteEnvironment,
+  loadAdminEnvironment,
+  loadAdminEnvironments,
+  loadAdminAssets,
+  updateEnvironment,
+  validateAsset,
+} from "./adminApi";
+
+const EMPTY_ENVIRONMENT = {
+  id: "",
+  name: "",
+  hdrKey: "",
+  ambientIntensity: 0.8,
+  directionalIntensity: 1.4,
+  directionalPosition: [4, 6, 4],
+  isDefault: false,
+  hdrAsset: null,
+};
+
+export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
+  const [state, setState] = useState({ items: [], loading: true, error: null });
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminEnvironments(adminApiKey, { signal: controller.signal })
+      .then((items) => setState({ items, loading: false, error: null }))
+      .catch((error) => { if (error.name !== "AbortError") setState({ items: [], loading: false, error }); });
+    return () => controller.abort();
+  }, [adminApiKey]);
+  return (
+    <section className="admin-card">
+      <div className="admin-card-header"><div><h2>Environments</h2><p>Manage HDR asset keys and showroom lighting.</p></div><button type="button" onClick={() => onNavigate("/admin/environments/new")}>New Environment</button></div>
+      {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+      {state.loading && <p className="admin-muted">Loading environments...</p>}
+      {state.error && <AdminError error={state.error} />}
+      {!state.loading && !state.error && state.items.length === 0 && <p className="admin-muted">No environments found.</p>}
+      {!state.loading && !state.error && state.items.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>HDR key</th><th>Lighting</th><th /></tr></thead><tbody>{state.items.map((item) => <tr key={item.id}><td>{item.name} {item.isDefault && <span className="admin-status">DEFAULT</span>}</td><td><code>{item.id}</code></td><td className="admin-table-asset">{item.hdrKey}</td><td>{item.ambientIntensity} / {item.directionalIntensity}</td><td><button type="button" onClick={() => onNavigate(`/admin/environments/${encodeURIComponent(item.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+    </section>
+  );
+}
+
+export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavigate, search }) {
+  const [form, setForm] = useState(EMPTY_ENVIRONMENT);
+  const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null, success: null });
+  const [assets, setAssets] = useState([]);
+  const [validatingAssetId, setValidatingAssetId] = useState(null);
+  const errors = useMemo(() => validate(form), [form]);
+  const update = (patch) => setForm((current) => ({ ...current, ...patch }));
+  useEffect(() => {
+    if (mode !== "edit") return;
+    const controller = new AbortController();
+    loadAdminEnvironment(environmentId, adminApiKey, { signal: controller.signal })
+      .then((item) => { setForm(mapEnvironment(item)); setState((current) => ({ ...current, loading: false })); })
+      .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, loading: false, error })); });
+    return () => controller.abort();
+  }, [adminApiKey, environmentId, mode]);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminAssets(adminApiKey, { kind: "HDR", signal: controller.signal })
+      .then(setAssets)
+      .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, error })); });
+    return () => controller.abort();
+  }, [adminApiKey]);
+  const selectedAsset = assets.find((asset) => asset.key === form.hdrKey) ?? form.hdrAsset;
+
+  async function inspectAsset() {
+    if (!selectedAsset) return;
+    setValidatingAssetId(selectedAsset.id);
+    try {
+      const updated = await validateAsset(selectedAsset.id, adminApiKey);
+      setAssets((current) => current.map((item) => item.id === updated.id ? updated : item));
+      update({ hdrAsset: updated });
+      setState((current) => ({ ...current, success: "HDR asset validation completed.", error: null }));
+    } catch (error) { setState((current) => ({ ...current, error })); }
+    finally { setValidatingAssetId(null); }
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (errors.length) return;
+    setState((current) => ({ ...current, saving: true, error: null, success: null }));
+    try {
+      const payload = {
+        id: form.id.trim(),
+        name: form.name.trim(),
+        hdrKey: form.hdrKey.trim(),
+        ambientIntensity: form.ambientIntensity,
+        directionalIntensity: form.directionalIntensity,
+        directionalPosition: form.directionalPosition,
+        isDefault: form.isDefault,
+      };
+      const saved = mode === "create" ? await createEnvironment(payload, adminApiKey) : await updateEnvironment(environmentId, Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "id")), adminApiKey);
+      setForm(mapEnvironment(saved));
+      setState((current) => ({ ...current, saving: false, success: "Saved successfully." }));
+      if (mode === "create") onNavigate(`/admin/environments/${encodeURIComponent(saved.id)}/edit?message=Created successfully.`);
+    } catch (error) { setState((current) => ({ ...current, saving: false, error })); }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete environment "${environmentId}"?`)) return;
+    setState((current) => ({ ...current, deleting: true, error: null }));
+    try { await deleteEnvironment(environmentId, adminApiKey); onNavigate("/admin/environments?message=Environment deleted."); }
+    catch (error) { setState((current) => ({ ...current, deleting: false, error })); }
+  }
+
+  return <section className="admin-card">
+    <div className="admin-card-header"><div><h2>{mode === "create" ? "Create Environment" : `Edit Environment: ${environmentId}`}</h2><p>HDR files remain external assets; enter their relative storage key.</p></div></div>
+    {state.loading && <p className="admin-muted">Loading environment...</p>}
+    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+    {state.error && <AdminError error={state.error} />}{state.success && <p className="admin-success">{state.success}</p>}
+    {!state.loading && <form className="admin-form" noValidate onSubmit={submit}><fieldset className="admin-fieldset"><legend>Environment</legend>
+      <Field label="ID" value={form.id} disabled={mode === "edit"} onChange={(id) => update({ id })} />
+      <Field label="Name" value={form.name} onChange={(name) => update({ name })} />
+      <Field label="HDR asset key" value={form.hdrKey} placeholder="hdr/dawn.hdr" onChange={(hdrKey) => update({ hdrKey, hdrAsset: null })} />
+      <label><span>Select HDR asset</span><select aria-label="Select HDR asset" value={assets.some((asset) => asset.key === form.hdrKey) ? form.hdrKey : ""} onChange={(event) => update({ hdrKey: event.target.value, hdrAsset: assets.find((asset) => asset.key === event.target.value) ?? null })}><option value="">Enter a key manually</option>{assets.map((asset) => <option key={asset.id} value={asset.key}>{asset.key} ({asset.status})</option>)}</select></label>
+      {selectedAsset && <div className="admin-asset-inline"><AssetStatus asset={selectedAsset} /><button type="button" disabled={Boolean(validatingAssetId)} onClick={inspectAsset}>{validatingAssetId ? "Validating..." : "Validate HDR asset"}</button></div>}
+      <NumberField label="Ambient intensity" value={form.ambientIntensity} onChange={(ambientIntensity) => update({ ambientIntensity })} />
+      <NumberField label="Directional intensity" value={form.directionalIntensity} onChange={(directionalIntensity) => update({ directionalIntensity })} />
+      <Vector3Fields label="Directional position" value={form.directionalPosition} onChange={(directionalPosition) => update({ directionalPosition })} />
+      <label className="admin-checkbox"><input type="checkbox" checked={form.isDefault} onChange={(event) => update({ isDefault: event.target.checked })} /><span>Default public showroom environment</span></label>
+    </fieldset><ValidationSummary errors={errors} /><div className="admin-form-actions"><button type="submit" disabled={state.saving || state.deleting || errors.length > 0}>{state.saving ? "Saving..." : mode === "create" ? "Create Environment" : "Save Changes"}</button>{mode === "edit" && <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting || form.isDefault} onClick={remove}>{form.isDefault ? "Default cannot be deleted" : state.deleting ? "Deleting..." : "Delete Environment"}</button>}</div></form>}
+  </section>;
+}
+
+function mapEnvironment(item) { return { id: item.id, name: item.name, hdrKey: item.hdrKey, hdrAsset: item.hdrAsset ?? null, ambientIntensity: item.ambientIntensity, directionalIntensity: item.directionalIntensity, directionalPosition: [...item.directionalPosition], isDefault: Boolean(item.isDefault) }; }
+function validate(form) {
+  const errors = [];
+  if (!form.id.trim()) errors.push("Environment ID is required.");
+  if (!form.name.trim()) errors.push("Environment name is required.");
+  if (!form.hdrKey.trim()) errors.push("HDR asset key is required.");
+  if (/^(?:https?:)?\/\//i.test(form.hdrKey) || form.hdrKey.includes("..") || form.hdrKey.includes("\\")) errors.push("HDR asset key must be a safe relative path, not a public URL.");
+  for (const [label, value] of [["Ambient intensity", form.ambientIntensity], ["Directional intensity", form.directionalIntensity]]) if (!Number.isFinite(value) || value < 0) errors.push(`${label} must be a non-negative finite number.`);
+  if (!Array.isArray(form.directionalPosition) || form.directionalPosition.length !== 3 || form.directionalPosition.some((value) => !Number.isFinite(value))) errors.push("Directional position must contain exactly 3 finite numbers.");
+  return errors;
+}
+function Field({ label, value, onChange, ...props }) { return <label><span>{label}</span><input value={value} onChange={(event) => onChange(event.target.value)} {...props} /></label>; }
+function NumberField({ label, value, onChange }) { return <label><span>{label}</span><input type="number" min="0" step="0.1" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>; }

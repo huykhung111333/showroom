@@ -69,7 +69,10 @@ function writeProductSelectionToUrl({
 }) {
   const url = new URL(window.location.href);
 
-  setSearchParam(url, "product", productId);
+  if (productId) {
+    url.pathname = `/showroom/${encodeURIComponent(productId)}`;
+  }
+  url.searchParams.delete("product");
   setSearchParam(url, "color", colorId);
   setSearchParam(url, "material", materialId);
   setSearchParam(url, "environment", environmentId);

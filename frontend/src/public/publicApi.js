@@ -1,0 +1,122 @@
+import { captureApiError, captureFrontendException } from "../monitoring";
+import { validateProductsResponse } from "../api/responseValidation";
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+
+export async function fetchPublishedProducts(options = {}) {
+  const products = validatePublicProducts(
+    await fetchPublicJson("/products", options),
+    "/products",
+  );
+  return products.filter((product) => product.status === "PUBLISHED");
+}
+
+export async function fetchPublishedProduct(productId, options = {}) {
+  const path = `/products/${encodeURIComponent(productId)}`;
+  const product = validatePublicProducts([await fetchPublicJson(path, options)], path)[0];
+
+  if (product.status !== "PUBLISHED") {
+    const error = new Error("Product not found");
+    error.status = 404;
+    throw error;
+  }
+
+  return product;
+}
+
+async function fetchPublicJson(path, options = {}) {
+  if (!API_BASE_URL) {
+    throw new Error("VITE_API_BASE_URL is not configured.");
+  }
+
+  const { cleanup, signal, timedOut } = createRequestSignal(options);
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}/api${path}`, { signal });
+  } catch (error) {
+    cleanup();
+
+    if (timedOut()) {
+      const timeoutError = new Error(
+        `Request timed out after ${options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS}ms`,
+      );
+      timeoutError.name = "TimeoutError";
+      captureApiError(timeoutError, { path });
+      throw timeoutError;
+    }
+
+    captureApiError(error, { path });
+    throw error;
+  }
+
+  cleanup();
+
+  if (!response.ok) {
+    const body = await readErrorBody(response);
+    const error = new Error(body?.message ?? `Request failed with status ${response.status}`);
+    error.status = response.status;
+    captureApiError(error, { path });
+    throw error;
+  }
+
+  try {
+    return await response.json();
+  } catch (error) {
+    captureFrontendException(error, { error_type: "api_validation", api_path: path });
+    throw error;
+  }
+}
+
+function validatePublicProducts(products, path) {
+  try {
+    return validateProductsResponse(products);
+  } catch (error) {
+    captureFrontendException(error, {
+      error_type: "api_validation",
+      api_path: path,
+    });
+    throw error;
+  }
+}
+
+async function readErrorBody(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function createRequestSignal({ signal: externalSignal, timeoutMs } = {}) {
+  const controller = new AbortController();
+  const requestTimeoutMs = timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  let didTimeout = false;
+
+  const abortFromExternalSignal = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal?.aborted) {
+    abortFromExternalSignal();
+  } else if (externalSignal) {
+    externalSignal.addEventListener("abort", abortFromExternalSignal, {
+      once: true,
+    });
+  }
+
+  const timeoutId = window.setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, requestTimeoutMs);
+
+  return {
+    signal: controller.signal,
+    timedOut: () => didTimeout,
+    cleanup: () => {
+      window.clearTimeout(timeoutId);
+      externalSignal?.removeEventListener("abort", abortFromExternalSignal);
+    },
+  };
+}

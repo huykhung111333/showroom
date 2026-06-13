@@ -19,6 +19,145 @@ export async function loadAdminProductConfig(productId, adminApiKey, options = {
   });
 }
 
+export function loadAdminAssets(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  if (options.kind) params.set("kind", options.kind);
+  if (options.status) params.set("status", options.status);
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/assets${query}`, { ...options, adminApiKey });
+}
+
+export function loadAdminAsset(assetId, adminApiKey, options = {}) {
+  return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}`, {
+    ...options,
+    adminApiKey,
+  });
+}
+
+export function loadUploadCapabilities(adminApiKey, options = {}) {
+  return fetchJson("/admin/uploads/capabilities", { ...options, adminApiKey });
+}
+
+export function createUpload(payload, adminApiKey) {
+  return fetchJson("/admin/uploads", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function completeUpload(assetId, adminApiKey) {
+  return fetchJson(`/admin/uploads/${encodeURIComponent(assetId)}/complete`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function cancelUpload(assetId, adminApiKey) {
+  return fetchJson(`/admin/uploads/${encodeURIComponent(assetId)}/cancel`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function uploadAssetFile(upload, file, { onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    request.open(upload.method, upload.url);
+    for (const [name, value] of Object.entries(upload.headers ?? {})) {
+      request.setRequestHeader(name, value);
+    }
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener("load", () => {
+      signal?.removeEventListener("abort", abort);
+      if (request.status >= 200 && request.status < 300) resolve();
+      else reject(new Error(`Direct upload failed with status ${request.status}`));
+    });
+    request.addEventListener("error", () => reject(new Error("Direct upload failed")));
+    request.addEventListener("abort", () => {
+      const error = new Error("Upload cancelled");
+      error.name = "AbortError";
+      reject(error);
+    });
+    signal?.addEventListener("abort", abort, { once: true });
+    request.send(file);
+  });
+}
+
+export function createAsset(payload, adminApiKey) {
+  return fetchJson("/admin/assets", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function updateAsset(assetId, payload, adminApiKey) {
+  return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function validateAsset(assetId, adminApiKey) {
+  return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}/validate`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function validateAllAssets(adminApiKey) {
+  return fetchJson("/admin/assets/validate-all", {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export async function deleteAsset(assetId, adminApiKey) {
+  await fetchJson(`/admin/assets/${encodeURIComponent(assetId)}`, {
+    method: "DELETE",
+    adminApiKey,
+  });
+}
+
+export function loadAdminEnvironments(adminApiKey, options = {}) {
+  return fetchJson("/admin/environments", { ...options, adminApiKey });
+}
+
+export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
+  return fetchJson(`/admin/environments/${encodeURIComponent(environmentId)}`, {
+    ...options,
+    adminApiKey,
+  });
+}
+
+export function createEnvironment(payload, adminApiKey) {
+  return fetchJson("/admin/environments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function updateEnvironment(environmentId, payload, adminApiKey) {
+  return fetchJson(`/admin/environments/${encodeURIComponent(environmentId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export async function deleteEnvironment(environmentId, adminApiKey) {
+  await fetchJson(`/admin/environments/${encodeURIComponent(environmentId)}`, {
+    method: "DELETE",
+    adminApiKey,
+  });
+}
+
 export async function createProductWithConfig(payload, adminApiKey) {
   return fetchJson("/products/with-config", {
     method: "POST",
