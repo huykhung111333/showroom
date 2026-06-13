@@ -93,7 +93,7 @@ jobs:
         working-directory: frontend
 
       - name: Run frontend E2E tests
-        run: npm run test:e2e
+        run: npm run test:e2e:ci
         working-directory: frontend
 
       - name: Upload Playwright report
@@ -102,4 +102,5 @@ jobs:
         with:
           name: playwright-report
           path: frontend/playwright-report
+          if-no-files-found: ignore
           retention-days: 7

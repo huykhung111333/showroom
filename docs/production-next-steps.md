@@ -20,7 +20,12 @@ GitHub Actions runs:
 - backend tests
 - frontend lint
 - frontend production build
-- Playwright smoke tests
+- stable Playwright public/Admin smoke tests
+
+The full WebGL showroom suite remains available through `npm run test:e2e`.
+Repeated model-switching stress tests use software WebGL and are intentionally
+kept outside the required shared-runner gate because they are GPU-resource
+sensitive.
 
 Before merging to `main`, configure branch protection to require the `verify`
 job from `.github/workflows/ci.yml`.

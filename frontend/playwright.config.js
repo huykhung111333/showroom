@@ -11,6 +11,7 @@ export default defineConfig({
   timeout: 45_000,
   retries: env.CI ? 1 : 0,
   workers: env.CI ? 1 : undefined,
+  reporter: env.CI ? [["line"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: frontendUrl,
     trace: "on-first-retry",
