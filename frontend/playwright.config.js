@@ -5,6 +5,7 @@ const frontendPort = env.E2E_FRONTEND_PORT ?? "4173";
 const backendPort = env.E2E_BACKEND_PORT ?? "4100";
 const frontendUrl = `http://localhost:${frontendPort}`;
 const backendUrl = `http://localhost:${backendPort}`;
+const performanceRun = env.PERF_DEBUG === "1";
 
 export default defineConfig({
   testDir: "./tests",
@@ -21,8 +22,10 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
+        ...(env.PERF_DPR ? { deviceScaleFactor: Number(env.PERF_DPR) } : {}),
+        headless: env.PERF_HEADED === "1" ? false : undefined,
         launchOptions: {
-          args: env.PERF_DEBUG === "1" ? [] : ["--use-angle=swiftshader"],
+          args: performanceRun ? [] : ["--use-angle=swiftshader"],
         },
       },
     },
