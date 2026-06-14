@@ -16,6 +16,7 @@ import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
+import adminAuthRoutes from "./routes/adminAuthRoutes.js";
 import adminRoomTemplateRoutes from "./routes/adminRoomTemplateRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
@@ -78,6 +79,7 @@ const adminLimiter = rateLimit({
 
 app.use("/api/", apiLimiter);
 app.use("/api/admin", adminLimiter);
+app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin", auditAdminMutation);
 
 app.get("/", (req, res) => {

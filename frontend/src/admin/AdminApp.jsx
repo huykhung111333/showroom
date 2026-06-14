@@ -5,6 +5,7 @@ import { AdminError } from "./AdminCommon";
 import {
   archiveProduct,
   loadAdminProducts,
+  loginAdmin,
   publishProduct,
   unpublishProduct,
 } from "./adminApi";
@@ -24,7 +25,6 @@ import { RoomTemplatesPage } from "./RoomTemplatesPage";
 export function AdminApp({ onNavigate }) {
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
   const [adminApiKey, setAdminApiKey] = useState(getStoredAdminApiKey);
-  const [draftApiKey, setDraftApiKey] = useState(getStoredAdminApiKey);
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
 
@@ -43,7 +43,7 @@ export function AdminApp({ onNavigate }) {
   }, [route.kind, onNavigate]);
 
   if (!adminApiKey) {
-    return <AdminKeyScreen draftApiKey={draftApiKey} onChange={setDraftApiKey} onSave={() => { storeAdminApiKey(draftApiKey.trim()); setAdminApiKey(draftApiKey.trim()); }} />;
+    return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
   }
 
   // The Showroom Editor needs a dedicated full-screen shell — it must not render
@@ -53,7 +53,7 @@ export function AdminApp({ onNavigate }) {
   }
 
   return <div className="admin-shell">
-    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/room-templates")}>Room Templates</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); setDraftApiKey(""); }}>Clear Admin Key</button></div></header>
+    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/room-templates")}>Room Templates</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); }}>Log out</button></div></header>
     <main className="admin-main">
       {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
       {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
@@ -99,8 +99,41 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   </section>;
 }
 
-function AdminKeyScreen({ draftApiKey, onChange, onSave }) {
-  return <main className="admin-key-screen"><section className="admin-card admin-key-card"><h1>Enter Admin API Key</h1><p>The key is stored in browser localStorage and sent only to protected admin endpoints.</p><label><span>Admin API Key</span><input type="password" value={draftApiKey} onChange={(event) => onChange(event.target.value)} autoFocus /></label><button type="button" disabled={!draftApiKey.trim()} onClick={onSave}>Save Key</button></section></main>;
+function AdminLoginScreen({ onLogin }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!username.trim() || !password) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const { token } = await loginAdmin(username.trim(), password);
+      onLogin(token);
+    } catch (err) {
+      setError(err.status === 401 ? "Invalid username or password." : (err.message ?? "Login failed."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="admin-key-screen">
+      <section className="admin-card admin-key-card">
+        <h1>Admin Login</h1>
+        <p>Enter your admin credentials to access the dashboard.</p>
+        <form onSubmit={handleSubmit}>
+          <label><span>Username</span><input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus /></label>
+          <label><span>Password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></label>
+          {error && <p className="admin-error">{error}</p>}
+          <button type="submit" disabled={loading || !username.trim() || !password}>{loading ? "Signing in…" : "Sign in"}</button>
+        </form>
+      </section>
+    </main>
+  );
 }
 
 function parseAdminRoute(pathname) {

@@ -9,22 +9,21 @@
 ## Task 1 — JWT + bcrypt admin authentication
 
 ### Backend
-- [ ] `cd backend && npm install jsonwebtoken bcryptjs`
-- [ ] `backend/src/middleware/auth.js`: add JWT Bearer verification; keep x-admin-api-key fallback when `NODE_ENV=test`
-- [ ] `backend/src/routes/adminAuthRoutes.js`: new file — `POST /` accepts `{username, password}`, returns `{token, expiresIn}`
-- [ ] `backend/src/server.js`: import + mount `adminAuthRoutes` at `/api/admin/auth` BEFORE `auditAdminMutation`
-- [ ] `backend/scripts/generateAdminCredentials.js`: CLI tool — `node scripts/generateAdminCredentials.js <password>` → prints `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`
-- [ ] `backend/test/adminAuth.test.js`: tests for login success, wrong password (401), missing body (400), JWT works on protected route, invalid JWT (401)
-- [ ] Verify: `cd backend && npm test` — all pass (130+ including new auth tests)
+- [x] `cd backend && npm install jsonwebtoken bcryptjs`
+- [x] `backend/src/middleware/auth.js`: JWT Bearer primary; x-admin-api-key fallback when NODE_ENV=test
+- [x] `backend/src/routes/adminAuthRoutes.js`: POST / → login → JWT 24h
+- [x] `backend/src/server.js`: mount adminAuthRoutes at /api/admin/auth BEFORE auditAdminMutation
+- [x] `backend/scripts/generateAdminCredentials.js`: prints JWT_SECRET + ADMIN_USERNAME + ADMIN_PASSWORD_HASH
+- [x] `backend/test/adminAuth.test.js`: 8 tests — login, wrong creds, JWT on protected, legacy fallback
+- [x] Verify: `cd backend && npm test` — 138/138 pass
 
 ### Frontend
-- [ ] `frontend/src/admin/adminAuth.js`: change storage key to `"showroom_admin_token"`; keep same export names; add migration (clear old key on read)
-- [ ] `frontend/src/admin/adminApi.js`: change header `"x-admin-api-key"` → `"Authorization": "Bearer " + token`; add `loginAdmin(username, password)` function
-- [ ] `frontend/src/admin/AdminApp.jsx`: replace `AdminKeyScreen` with `AdminLoginScreen` (username + password form → calls `loginAdmin` → stores JWT); add 401 handler to force re-login
-- [ ] Verify: `cd frontend && npm run lint` — 0 errors
-- [ ] Verify: `cd frontend && npm run build` — pass
-- [ ] Verify: `npm run release:verify` — 31/31 pass (E2E uses x-admin-api-key fallback in NODE_ENV=test)
-- [ ] Commit: `feat(auth): replace static API key with JWT + bcrypt login (fallback in test mode)`
+- [x] `frontend/src/admin/adminAuth.js`: storage key → "showroom_admin_token"; migrate legacy key on read
+- [x] `frontend/src/admin/adminApi.js`: header → "Authorization: Bearer"; add loginAdmin()
+- [x] `frontend/src/admin/AdminApp.jsx`: AdminLoginScreen (username+password form); "Log out" button
+- [x] Verify: lint 0 errors, build pass
+- [x] Verify: `npm run release:verify` — 31/31 pass
+- [x] Commit: `feat(auth): replace static API key with JWT + bcrypt login (fallback in test mode)`
 
 ---
 

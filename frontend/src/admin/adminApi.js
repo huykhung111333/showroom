@@ -4,6 +4,13 @@ import { captureApiError } from "../monitoring";
 const API_BASE_URL = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
+export async function loginAdmin(username, password) {
+  return fetchJson("/admin/auth", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
 export async function loadAdminProducts(adminApiKey, options = {}) {
   const products = await fetchJson("/admin/products", {
     ...options,
@@ -239,7 +246,7 @@ async function fetchJson(path, options = {}) {
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
     ...(options.adminApiKey
-      ? { "x-admin-api-key": options.adminApiKey }
+      ? { Authorization: `Bearer ${options.adminApiKey}` }
       : {}),
   };
 
