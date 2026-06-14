@@ -1,77 +1,80 @@
-# Medium-term: Admin JWT Auth + Asset Optimization + R2 Pilot — Task List
+# Viewer UX Improvements — Task List
 
 **Branch:** codex/showroom-v2-three-editor
 **Plan:** tasks/plan.md
+**Spec:** SPEC.md
 **Status key:** `[ ]` pending · `[x]` done · `[~]` in progress · `[!]` blocked
 
 ---
 
-## Task 1 — JWT + bcrypt admin authentication
+## Task 1 — Crosshair visibility upgrade
 
-### Backend
-- [x] `cd backend && npm install jsonwebtoken bcryptjs`
-- [x] `backend/src/middleware/auth.js`: JWT Bearer primary; x-admin-api-key fallback when NODE_ENV=test
-- [x] `backend/src/routes/adminAuthRoutes.js`: POST / → login → JWT 24h
-- [x] `backend/src/server.js`: mount adminAuthRoutes at /api/admin/auth BEFORE auditAdminMutation
-- [x] `backend/scripts/generateAdminCredentials.js`: prints JWT_SECRET + ADMIN_USERNAME + ADMIN_PASSWORD_HASH
-- [x] `backend/test/adminAuth.test.js`: 8 tests — login, wrong creds, JWT on protected, legacy fallback
-- [x] Verify: `cd backend && npm test` — 138/138 pass
-
-### Frontend
-- [x] `frontend/src/admin/adminAuth.js`: storage key → "showroom_admin_token"; migrate legacy key on read
-- [x] `frontend/src/admin/adminApi.js`: header → "Authorization: Bearer"; add loginAdmin()
-- [x] `frontend/src/admin/AdminApp.jsx`: AdminLoginScreen (username+password form); "Log out" button
-- [x] Verify: lint 0 errors, build pass
-- [x] Verify: `npm run release:verify` — 31/31 pass
-- [x] Commit: `feat(auth): replace static API key with JWT + bcrypt login (fallback in test mode)`
+- [x] `frontend/src/index.css`: resize `.v2-crosshair` container 20→32 px
+- [x] `frontend/src/index.css`: resize `.v2-crosshair::before` dot 4→8 px
+- [x] `frontend/src/index.css`: add `.v2-crosshair--active::after` ring (12 px, blue, `v2-crosshair-ring-pulse` animation)
+- [x] `frontend/src/index.css`: add `@keyframes v2-crosshair-ring-pulse`
+- [x] Verify: `node --test tests/viewerStyles.test.js` — all pass
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Commit: `feat(viewer): larger crosshair dot and active ring pulse (Task UX-1)`
 
 ---
 
-## Checkpoint A
+## Task 2 — Product 3D hover highlight
 
-- [ ] `cd backend && npm test` — all pass
-- [ ] `cd frontend && npm run lint` — 0 errors
-- [ ] `cd frontend && npm run build` — pass
-- [ ] `npm run release:verify` — 31/31
-
----
-
-## Task 2 — Asset optimization scripts
-
-- [x] `cd backend && npm install @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions`
-- [x] `backend/scripts/verifyAssetSizes.js`: read-only; list READY assets from DB with size; flag HDR > 8 MB and MODEL > 10 MB
-- [x] `backend/scripts/optimizeAssets.js`: `--dry-run` flag; per-asset: download → backup original → optimize (GLB: gltf-transform pipeline; HDR: ffmpeg if available) → compare size → re-upload if saving ≥ 20% → update DB sizeBytes
-- [x] GLB pipeline: `dedup()`, `prune()`, `quantize()` only (no native binary deps)
-- [x] HDR: detect `ffmpeg` via `where ffmpeg` (Windows) / `which ffmpeg` (Unix); if not found — skip with instructions
-- [x] Backup logic: save `{key}.original{ext}` only if it doesn't already exist (never overwrite)
-- [x] Verify: `node scripts/verifyAssetSizes.js` — runs, prints table
-- [x] Verify: `node scripts/optimizeAssets.js --dry-run` — runs, prints plan
-- [x] Verify: `npm run release:verify` — 31/31
-- [x] Commit: `feat(scripts): add asset size verification and optimization scripts`
+- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add `Edges` to drei imports
+- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: change ring condition to `isEditor && isSelected` only
+- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add `!isEditor && isHovered` 3D box wireframe using `<Edges>`
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Commit: `feat(viewer): 3D wireframe outline on product hover in viewer mode (Task UX-2)`
 
 ---
 
-## Checkpoint B
+## Task 3 — Modal layout, cursor, and scrollbar fix
 
-- [x] `node scripts/verifyAssetSizes.js` — clean output
-- [x] `node scripts/optimizeAssets.js --dry-run` — clean output
-- [x] `npm run release:verify` — 31/31
+- [x] `frontend/src/index.css`: `.v2-modal-content` — `max-width: min(1200px, 95vw)`, `max-height: 92vh`, `display: flex; flex-direction: column; overflow: hidden`
+- [x] `frontend/src/index.css`: `.v2-modal-overlay` — add `cursor: default`
+- [x] `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`: `useEffect` to lock body scroll on mount / restore on unmount
+- [x] `frontend/src/index.css`: scoped `.v2-modal-content .showroom-app` fill rule
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Commit: `fix(viewer): widen modal, remove scrollbar, lock body scroll, reset cursor (Task UX-3)`
 
 ---
 
-## Task 3 — R2 production pilot verification
+## Task 4 — Compact loading indicator inside modal
 
-- [ ] `backend/scripts/verifyR2Pilot.js`: 7-check end-to-end script (env vars → connectivity → write → read via Worker → CORS GET → CORS preflight → cleanup)
-- [ ] Uses `storageProvider` abstraction for R2 operations; `fetch` for Worker URL checks
-- [ ] Exit code 0 if all checks pass, exit 1 if any fail
-- [ ] `docs/R2_PRODUCTION_SETUP.md`: env vars reference, R2 CORS JSON config, lifecycle rule, Worker binding setup, pre-flight checklist, rollback instructions
-- [ ] Verify: `node scripts/verifyR2Pilot.js` — all ✓ (requires real R2 credentials in .env)
-- [ ] Verify: `npm run release:verify` — 31/31
-- [ ] Commit: `feat(r2): R2 pilot verification script and production setup docs`
+- [x] `frontend/src/ui/ShowroomLoadingOverlay.jsx`: add `compact` prop; render thin progress bar when compact
+- [x] `frontend/src/App.jsx`: accept `inModal` prop; pass `compact={inModal}` to ShowroomLoadingOverlay
+- [x] `frontend/src/ShowroomBootstrap.jsx`: accept `inModal` prop; pass to `<App>`
+- [x] `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`: pass `inModal={true}` to `<ShowroomBootstrap>`
+- [x] `frontend/src/index.css`: add `.showroom-loading-overlay--compact` + `.showroom-loading-bar-compact` styles
+- [x] `frontend/src/index.css`: add `.v2-modal-content .showroom-app` scoping rule
+- [x] Verify: `node --test tests/viewerStyles.test.js` — all pass
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Commit: `feat(viewer): compact progress bar in modal instead of full-screen loading overlay (Task UX-4)`
+
+---
+
+## Task 5 — Floor grid overlay
+
+- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add subtle bounded-room floor grid above the floor
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Commit: `feat(viewer): subtle floor grid overlay to fix z-fighting and aid depth perception (Task UX-5)`
+
+---
+
+## Task 6 — Disable movement while product modal is open
+
+- [x] `frontend/src/hooks/useKeyboardMovement.js`: add `enabled` option and reset movement when disabled
+- [x] `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`: disable WASD and unmount pointer lock controls while modal is open
+- [x] Verify: `npm run lint && npm run build` — pass
+- [x] Verify: `node --test tests/viewerStore.test.js` — all pass
+- [x] Commit: `fix(viewer): disable WASD and pointer lock while product modal is open (Task UX-6)`
 
 ---
 
 ## Final Checkpoint
 
-- [ ] `npm run release:verify` — all steps pass
-- [ ] `docs/AI_TODO.md`: mark admin auth, asset optimization, R2 pilot as done
+- [x] `cd frontend && npm run lint` — 0 errors
+- [x] `cd frontend && npm run build` — pass
+- [x] `cd frontend && node --test tests/viewerStyles.test.js` — 11/11 pass
+- [x] `cd frontend && node --test tests/viewerStore.test.js` — 8/8 pass
