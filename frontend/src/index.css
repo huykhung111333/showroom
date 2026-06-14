@@ -3637,34 +3637,80 @@ label.v2-panel-search {
   to { transform: rotate(360deg); }
 }
 
-/* ── Back-to-showrooms link ──────────────────────────────────────────────── */
+/* ── Persistent top bar ─────────────────────────────────────────────────── */
+
+.v2-top-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: rgba(13, 17, 23, 0.8);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  z-index: 22;
+  transition: opacity 0.25s ease;
+  pointer-events: auto;
+}
+
+.v2-top-bar--locked {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+.v2-top-bar--locked:hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.v2-top-bar-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(226, 232, 240, 0.8);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 38%;
+  pointer-events: none;
+}
+
+.v2-top-bar-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* ── Back-to-showrooms link (inside .v2-top-bar) ────────────────────────── */
 
 .v2-back-link {
-  position: fixed;
-  top: 16px;
-  left: 16px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
-  background: rgba(13, 17, 23, 0.78);
-  color: rgba(226, 232, 240, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.75);
   font-size: 0.78rem;
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
-  z-index: 20;
-  backdrop-filter: blur(6px);
   transition: color 0.15s, border-color 0.15s, background 0.15s;
   pointer-events: auto;
 }
 
 .v2-back-link:hover {
   color: #e2e8f0;
-  border-color: rgba(255, 255, 255, 0.32);
-  background: rgba(13, 17, 23, 0.92);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 /* ── FPS crosshair ──────────────────────────────────────────────────────── */
@@ -3866,24 +3912,24 @@ label.v2-panel-search {
 /* ── Share button + copy toast ───────────────────────────────────────────── */
 
 .v2-share-btn {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  padding: 6px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
-  background: rgba(13, 17, 23, 0.8);
-  color: rgba(226, 232, 240, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.75);
   font-size: 0.78rem;
   cursor: pointer;
-  z-index: 20;
-  backdrop-filter: blur(4px);
-  transition: color 0.15s, border-color 0.15s;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  pointer-events: auto;
 }
 
 .v2-share-btn:hover {
   color: #e2e8f0;
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .v2-copy-toast {

@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PointerLockControls } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Shield, ShieldOff } from "lucide-react";
+import { Share2, Shield, ShieldOff } from "lucide-react";
 import { Vector2, Vector3 } from "three";
 
 import { fetchShowroom } from "../../api/showroomsV2Api";
@@ -168,11 +168,6 @@ function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLo
 function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleCollision, needsRelockPrompt }) {
   return (
     <>
-      {/* Back link — always visible so the visitor can leave the showroom */}
-      <a href="/showrooms" className="v2-back-link" aria-label="Back to showrooms list">
-        ← Showrooms
-      </a>
-
       {/* Crosshair — only when pointer-locked */}
       {isLocked && (
         <div className={`v2-crosshair${hoveredPlacement ? " v2-crosshair--active" : ""}`} aria-hidden="true">
@@ -219,9 +214,9 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
   );
 }
 
-// ─── Share button ─────────────────────────────────────────────────────────────
+// ─── Persistent top bar ───────────────────────────────────────────────────────
 
-function ShareButton() {
+function ViewerTopBar({ showroomName, isLocked }) {
   const [copied, setCopied] = useState(false);
 
   function handleShare() {
@@ -236,21 +231,30 @@ function ShareButton() {
   }
 
   return (
-    <>
-      <button
-        type="button"
-        className="v2-share-btn"
-        onClick={handleShare}
-        title="Copy link to clipboard"
-      >
-        Share
-      </button>
-      {copied && (
-        <div className="v2-copy-toast" role="status">
-          Link copied!
-        </div>
+    <div className={`v2-top-bar${isLocked ? " v2-top-bar--locked" : ""}`}>
+      <a href="/showrooms" className="v2-back-link" aria-label="Back to showrooms list">
+        ← Showrooms
+      </a>
+
+      {showroomName && (
+        <span className="v2-top-bar-title">{showroomName}</span>
       )}
-    </>
+
+      <div className="v2-top-bar-actions">
+        <button
+          type="button"
+          className="v2-share-btn"
+          onClick={handleShare}
+          title="Copy link to clipboard"
+        >
+          <Share2 size={13} aria-hidden="true" />
+          Share
+        </button>
+        {copied && (
+          <div className="v2-copy-toast" role="status">Link copied!</div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -380,6 +384,8 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
         />
       </Canvas>
 
+      <ViewerTopBar showroomName={showroom?.name} isLocked={isLocked} />
+
       <ViewerHud
         isLocked={isLocked}
         hoveredPlacement={hoveredPlacement}
@@ -387,8 +393,6 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
         onToggleCollision={toggleCollision}
         needsRelockPrompt={needsRelockPrompt}
       />
-
-      <ShareButton />
 
       {/* Empty showroom hint — BUG-021 */}
       {!isLocked && !activePlacement && placements.length === 0 && (
