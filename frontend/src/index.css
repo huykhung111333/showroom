@@ -3720,8 +3720,8 @@ label.v2-panel-search {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 20px;
-  height: 20px;
+  width: 32px;
+  height: 32px;
   pointer-events: none;
   z-index: 10;
 }
@@ -3732,16 +3732,42 @@ label.v2-panel-search {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 4px;
-  height: 4px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.85);
   transform: translate(-50%, -50%);
   transition: opacity 0.1s ease;
 }
 
 .v2-crosshair--active::before {
   opacity: 0;
+}
+
+/* Pulse ring — hidden by default; animates in when a product is in range */
+.v2-crosshair::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--v2-accent, #3b82f6);
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.v2-crosshair--active::after {
+  opacity: 1;
+  animation: v2-crosshair-ring-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes v2-crosshair-ring-pulse {
+  0%   { transform: translate(-50%, -50%) scale(1);   opacity: 1; }
+  70%  { transform: translate(-50%, -50%) scale(1.4); opacity: 0.4; }
+  100% { transform: translate(-50%, -50%) scale(1);   opacity: 1; }
 }
 
 /* Lines hidden by default; visible when a product is in range */
