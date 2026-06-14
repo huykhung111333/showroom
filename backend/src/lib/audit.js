@@ -10,9 +10,14 @@ export const AUDIT_ACTIONS = [
   "product.unpublish",
   "product.archive",
   "environment.default-change",
+  "showroom.save",
+  "showroom.working-copy.create",
+  "showroom.working-copy.discard",
+  "showroom.publish",
+  "showroom.publish-changes",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment"];
+export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|cookie|credential|password|presigned|secret|stack|token|upload.?key|url/i;

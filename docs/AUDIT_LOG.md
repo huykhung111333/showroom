@@ -1,6 +1,6 @@
 # Audit Log
 
-Last audited: 2026-06-13
+Last audited: 2026-06-14
 
 ## Purpose And Architecture
 
@@ -35,11 +35,19 @@ stored.
 | `product.unpublish` | `PATCH /api/admin/products/:id/unpublish` |
 | `product.archive` | `PATCH /api/admin/products/:id/archive` |
 | `environment.default-change` | Create/update Environment with `isDefault: true` |
+| `showroom.save` | Save complete live/working-copy snapshot |
+| `showroom.working-copy.create` | Create working copy |
+| `showroom.working-copy.discard` | Discard working copy |
+| `showroom.publish` | First publish, including failed publish attempts |
+| `showroom.publish-changes` | Publish a working copy |
 
 There is no dedicated asset rollback endpoint. The current Admin rollback button
 calls the same replacement endpoint with the previous Asset ID, so it is
 recorded as `asset.replace`. CRUD edits, validation operations, public reads,
-and read-only Admin requests are not audited by the Phase 5 allowlist.
+and read-only Admin requests are not audited by the current allowlist.
+
+Read-only Showroom requests and publish-validation previews are not audited.
+Lifecycle audit integration tests cover important success and failure results.
 
 ## Read API And Admin UI
 

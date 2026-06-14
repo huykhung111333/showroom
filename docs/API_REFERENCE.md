@@ -1,6 +1,6 @@
 # API Reference
 
-Last audited: 2026-06-13
+Last audited: 2026-06-14
 
 Base path: `/api`. JSON request bodies are strict Zod schemas. Admin endpoints
 require header `x-admin-api-key: <REDACTED>`.
@@ -14,6 +14,8 @@ require header `x-admin-api-key: <REDACTED>`.
 - Missing/wrong Admin key: `401`.
 - Not found: `404`.
 - Conflict/unique/reference violation: `409`.
+- Publish validation failure: `422`; response details contain structured
+  `issues`.
 - Oversized declared upload: `413`.
 - Unexpected error: `500`.
 - Error JSON includes `message` and `requestId`; validation errors may include
@@ -92,6 +94,78 @@ All require Admin auth.
 Create fields: `id`, `name`, safe relative `hdrKey`, non-negative ambient and
 directional intensities, three-number `directionalPosition`, optional
 `isDefault`. Default selection requires a READY HDR Asset.
+
+## Public Showrooms V2
+
+Only PUBLISHED showrooms appear in the public list. UNLISTED showrooms remain
+available by direct ID. A valid `preview` token returns the stored working-copy
+snapshot before the live-status access check.
+
+| Method | Route | Response |
+| --- | --- | --- |
+| GET | `/api/showrooms` | PUBLISHED showroom summaries with resolved `thumbnailUrl` |
+| GET | `/api/showrooms/:id` | Public live showroom, or exact working copy when `?preview=<token>` is valid |
+
+Showroom responses include placements and per-placement `overrides`. Asset URLs,
+including `thumbnailUrl` and placement `resolvedModelUrl`, are resolved through
+the active storage provider.
+
+## Admin Showrooms V2
+
+All require Admin auth.
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| GET | `/api/admin/showrooms` | List/filter all showrooms |
+| GET | `/api/admin/showrooms/:id` | Full live detail plus working-copy metadata/snapshot |
+| POST | `/api/admin/showrooms` | Create DRAFT showroom |
+| PATCH | `/api/admin/showrooms/:id` | Partial live metadata update |
+| PUT | `/api/admin/showrooms/:id/snapshot` | Save a complete editor snapshot; updates live DRAFT or stored working copy |
+| DELETE | `/api/admin/showrooms/:id` | Delete DRAFT or ARCHIVED showroom |
+| POST | `/api/admin/showrooms/:id/clone` | Clone live showroom and placements into a new DRAFT |
+| POST/PATCH/DELETE | `/api/admin/showrooms/:id/products[/:placementId]` | Placement CRUD |
+| POST | `/api/admin/showrooms/:id/validate-publish` | Validate working copy when present, otherwise live snapshot |
+| PATCH | `/api/admin/showrooms/:id/publish` | Publish DRAFT after backend validation, or relist UNLISTED |
+| PATCH | `/api/admin/showrooms/:id/unpublish` | PUBLISHED to UNLISTED |
+| PATCH | `/api/admin/showrooms/:id/relist` | UNLISTED to PUBLISHED |
+| PATCH | `/api/admin/showrooms/:id/archive` | Archive showroom |
+| PATCH | `/api/admin/showrooms/:id/restore` | ARCHIVED to DRAFT |
+| POST | `/api/admin/showrooms/:id/draft` | Create working copy from PUBLISHED/UNLISTED live state |
+| PATCH | `/api/admin/showrooms/:id/draft` | Merge supplied fields into working-copy snapshot |
+| POST | `/api/admin/showrooms/:id/draft/publish` | Validate and transactionally replace live state, then delete working copy |
+| DELETE | `/api/admin/showrooms/:id/draft` | Discard working copy |
+
+Publish validation success:
+
+```json
+{ "valid": true, "issues": [] }
+```
+
+Invalid publish endpoints return `422`:
+
+```json
+{
+  "message": "Publish validation failed",
+  "details": {
+    "issues": [
+      {
+        "code": "THUMBNAIL_NOT_READY",
+        "path": "thumbnailAssetId",
+        "message": "Thumbnail asset is PENDING (must be READY)"
+      }
+    ]
+  }
+}
+```
+
+Publish checks parse the complete snapshot again, including field shape,
+room/space-type compatibility, spawn vectors, and placement transforms. They
+also cover TEMPLATE/READY template model, optional READY IMAGE thumbnail,
+Product existence/status/READY MODEL Asset, and environment/color/material
+override references.
+
+Saving a snapshot writes PostgreSQL only. Thumbnail binary upload is a separate
+Asset direct-upload operation and must complete before its Asset ID is saved.
 
 ## Assets
 

@@ -113,6 +113,44 @@ function describeAuditedMutation(req) {
       targetId: decode(result[1]),
     });
   }
+  if (req.method === "PUT" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/snapshot$/))) {
+    return () => ({
+      action: "showroom.save",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { thumbnailChanged: req.body?.thumbnailAssetId != null },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft$/))) {
+    return () => ({
+      action: "showroom.working-copy.create",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+    });
+  }
+  if (req.method === "DELETE" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft$/))) {
+    return () => ({
+      action: "showroom.working-copy.discard",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/publish$/))) {
+    return (body) => ({
+      action: "showroom.publish",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft\/publish$/))) {
+    return (body) => ({
+      action: "showroom.publish-changes",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
 
   return null;
 }

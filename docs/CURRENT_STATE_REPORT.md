@@ -5,6 +5,12 @@
 **Basis:** Direct source code inspection, documentation cross-reference, schema analysis,
 CI configuration review. No speculation — every conclusion cites a file path.
 
+> Historical audit snapshot: this report predates the Showroom V2 Phase 1-5
+> implementation work completed on 2026-06-14. In particular, its Showroom V2
+> and thumbnail-gap statements are no longer authoritative. Use
+> `SHOWROOM_V2_IMPLEMENTATION_STATUS.md`, `AI_TODO.md`, `API_REFERENCE.md`, and
+> `ASSETS.md` for current behavior and remaining gaps.
+
 ---
 
 ## Project Overview
@@ -140,7 +146,7 @@ flowchart TB
 | Localization / i18n | **Missing** | No i18n library, no translation files anywhere in repository |
 | Favorites | **Missing** | No Favorite model in schema, no UI component, no API route |
 | Visual hotspot placement tool | **Missing** | Manual JSON coordinate entry only; `docs/AI_TODO.md:54` |
-| Asset thumbnails | **Missing** | No thumbnail generation, no thumbnail field in Asset schema |
+| Asset thumbnails | **Historical gap; superseded 2026-06-14** | Showroom V2 now uses IMAGE Assets for capture/upload; see `ASSETS.md` |
 | CDN / custom domain | **Not verified** | Worker on `*.workers.dev`; no custom domain in repo config |
 | Rate limiting | **Missing** | No rate-limit middleware in `server.js` or any route file |
 | Monitoring / alerting | **Partial** | Sentry wired (`monitoring.js`) but DSN optional; no alerting rules |
@@ -314,7 +320,7 @@ Ranked by business impact:
 | 7 | Favorites | No schema model, no UI |
 | 8 | Visual hotspot/camera placement tool | Manual JSON entry only |
 | 9 | Per-mesh color/material mapping | Global-only variant application in `Product.jsx` |
-| 10 | Asset thumbnails | No generation, no schema field |
+| 10 | Asset thumbnails | Historical gap; Showroom V2 IMAGE thumbnail workflow added 2026-06-14 |
 | 11 | Drag-and-drop tour step ordering | `docs/AI_TODO.md:55` |
 | 12 | Asset versioning / provenance | No version or source tracking in Asset model |
 

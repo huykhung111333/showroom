@@ -59,15 +59,15 @@ function SceneControls({
   onClearSelection,
   cameraStateRef,
 }) {
-  const { camera } = useThree();
+  const { camera, gl, scene } = useThree();
   const orbitRef = useRef();
   const transformRef = useRef();
   const dragStartRef = useRef(null);
 
-  // Expose camera to parent for "Set from camera" feature
+  // Expose camera and gl renderer to parent for "Set from camera" and thumbnail capture
   useEffect(() => {
     if (cameraStateRef) {
-      cameraStateRef.current = { camera, getOrbitTarget: () => orbitRef.current?.target };
+      cameraStateRef.current = { camera, gl, scene, getOrbitTarget: () => orbitRef.current?.target };
     }
   });
 

@@ -62,6 +62,25 @@ to this backend and operational tooling must not create untracked final keys.
 Configure an R2 lifecycle rule to expire stale objects under `uploads/` as a
 fallback for interrupted uploads and failed staging cleanup.
 
+## Showroom Thumbnail Use
+
+Phase 5 reuses this pipeline for showroom thumbnails as `IMAGE` Assets with
+versioned final keys:
+
+```text
+showrooms/<showroom-id>/thumbnails/<timestamp>-<uuid>.png
+```
+
+Capture/upload and Asset completion happen before the complete showroom
+snapshot stores `thumbnailAssetId`. Normal showroom Save operations write
+PostgreSQL only and never create R2 objects. Draft publish atomically assigns
+the stored Asset reference with live showroom data, but does not include R2 in
+the database transaction.
+
+If Asset completion succeeds and a later snapshot save or publish fails, the
+READY IMAGE may be unreferenced. It is retained for conservative manual cleanup;
+staged objects continue to use cancel/delete and the `uploads/` lifecycle rule.
+
 ## Backward-Compatible Rollout
 
 Migration `20260613090000_add_asset_pipeline_foundation`:

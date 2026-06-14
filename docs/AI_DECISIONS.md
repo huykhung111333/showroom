@@ -1,6 +1,6 @@
 # AI Decision Log
 
-Last updated: 2026-06-13
+Last updated: 2026-06-14
 
 This document owns: architectural decisions with rationale, tradeoffs, impact,
 and future considerations.
@@ -167,6 +167,34 @@ canonical. `THREE.Scene` is a render representation only.
 **License:** When source is adapted from Three.js Editor, preserve the required
 MIT copyright and license notices. Do not use Three.js branding as Showroom
 branding.
+
+---
+
+## 2026-06-14 - Showroom Publishing Uses PostgreSQL Transactions, Not Distributed Transactions
+
+**Decision:** PostgreSQL remains authoritative for Showroom V2 configuration,
+working-copy snapshots, placements, overrides, lifecycle state, and
+`thumbnailAssetId`. R2 stores thumbnail bytes only through the existing Asset
+pipeline.
+
+**Reason:** A normal showroom Save must be fast, retryable, and independent of
+object storage. PostgreSQL and R2 cannot provide one practical atomic
+transaction, so binary upload must complete before its READY Asset reference is
+saved or published.
+
+**Impact:**
+
+- Normal Save writes PostgreSQL only and never creates an R2 object.
+- Working-copy publish validates first, then atomically replaces live database
+  state and deletes the draft in one Prisma transaction.
+- Invalid publish preserves both live state and the working copy.
+- A READY thumbnail created before a later database failure may remain
+  unreferenced and is retained for conservative manual cleanup.
+- Existing thumbnails are not deleted automatically during replacement.
+
+**Future:** Add conservative orphan reporting/cleanup only after reference
+checks and retention requirements are defined. Do not introduce a
+PostgreSQL/R2 distributed transaction.
 
 ---
 

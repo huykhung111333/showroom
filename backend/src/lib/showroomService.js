@@ -17,6 +17,8 @@ export const showroomAdminInclude = {
           modelUrl: true,
           modelAssetId: true,
           modelAsset: { select: { id: true, key: true, status: true } },
+          colors: { select: { id: true, label: true } },
+          materials: { select: { id: true, label: true } },
         },
       },
     },

@@ -5,6 +5,7 @@ const EMPTY_TOUR_STEPS = [];
 export function GuidedTourControls({ showStartButton = true }) {
   const cameraMode = useShowroomStore((state) => state.cameraMode);
   const isTourActive = useShowroomStore((state) => state.isTourActive);
+  const tourAvailable = useShowroomStore((state) => state.tourAvailable);
   const isIntroActive = useShowroomStore((state) => state.isIntroActive);
   const currentTourStepIndex = useShowroomStore(
     (state) => state.currentTourStepIndex
@@ -18,7 +19,7 @@ export function GuidedTourControls({ showStartButton = true }) {
   );
 
   if (!isTourActive) {
-    if (!showStartButton || cameraMode === "walk" || isIntroActive || tourSteps.length === 0) {
+    if (!tourAvailable || !showStartButton || cameraMode === "walk" || isIntroActive || tourSteps.length === 0) {
       return null;
     }
 

@@ -1,6 +1,6 @@
 # R3 Release Checklist
 
-Last audited: 2026-06-13
+Last audited: 2026-06-14
 
 Legend:
 
@@ -26,6 +26,8 @@ Legend:
   local/staging database using `--confirm-destroy-target <DB_NAME>`.
 - [ ] **OPERATOR** Restored Products, Environments, Assets, references, and
   AuditEvent integrity verified when the backup contains that table.
+- [ ] **OPERATOR** Restored Showrooms, placements, Room Templates, working-copy
+  snapshots, and thumbnail Asset references verified.
 
 ## Staging
 
@@ -36,6 +38,21 @@ Legend:
 - [ ] **OPERATOR** Test Asset/object and optional test Product reference cleaned.
 - [ ] **OPERATOR** Upload/create/complete/delete and replacement audit events
   verified.
+- [ ] **OPERATOR** Showroom V2 override Save/reload, invalid publish preservation,
+  working-copy publish, and public thumbnail delivery verified.
+- [ ] **OPERATOR** Any Phase 5 thumbnail test object/Asset is cleaned after
+  verification; referenced production thumbnails are untouched.
+
+## Showroom V2 Phase 5 Closeout
+
+- [ ] **AUTO** Phase 5 working-copy Playwright scenario passes.
+- [ ] **AUTO** Backend publish validation tests pass.
+- [ ] **OPERATOR** Runtime override behavior is verified, including
+  `tourAvailable`.
+- [ ] **OPERATOR** Thumbnail capture behavior is verified against the configured
+  spawn.
+- [ ] **OPERATOR** Release owner accepts the documented validation, audit, and
+  READY thumbnail orphan-cleanup limits.
 
 ## Observability
 

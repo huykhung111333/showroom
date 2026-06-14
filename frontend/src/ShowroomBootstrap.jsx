@@ -5,11 +5,13 @@ import { useProducts } from "./hooks/useProducts";
 import { useShowroomConfig } from "./hooks/useShowroomConfig";
 import { initializeProductShareUrl } from "./hooks/useProductShareUrl";
 import { initLoadTimingObserver } from "./monitoring";
+import { isValidEnvironmentId } from "./config/environmentConfig";
+import { buildRuntimeOverrideState } from "./showroom-v2/runtimeOverrides";
 import { useShowroomStore } from "./stores/showroomStore";
 
 const ENVIRONMENT_TIMEOUT_MS = 4000;
 
-export function ShowroomBootstrap({ requestedProductId }) {
+export function ShowroomBootstrap({ requestedProductId, initialOverrides }) {
   useEffect(() => {
     const observer = initLoadTimingObserver();
     return () => observer?.disconnect();
@@ -80,6 +82,7 @@ export function ShowroomBootstrap({ requestedProductId }) {
     }
 
     if (useShowroomStore.getState().showroomConfig === configState.config) {
+      applyPlacementOverrides(configState.config);
       return;
     }
 
@@ -89,11 +92,25 @@ export function ShowroomBootstrap({ requestedProductId }) {
       useShowroomStore.getState().setShowroomConfig(configState.config, true);
       initializeProductShareUrl(initialSearch, defaultEnvironmentIdRef.current);
       useShowroomStore.getState().markShowroomInitialized();
+      applyPlacementOverrides(configState.config);
       return;
     }
 
     useShowroomStore.getState().setShowroomConfig(configState.config);
-  }, [configState.config, environmentState.loading, hasInitializedShowroom]);
+    applyPlacementOverrides(configState.config);
+
+    function applyPlacementOverrides(config) {
+      if (initialOverrides === undefined) return;
+      useShowroomStore.setState(
+        buildRuntimeOverrideState(
+          initialOverrides,
+          config,
+          defaultEnvironmentIdRef.current,
+          isValidEnvironmentId,
+        ),
+      );
+    }
+  }, [configState.config, environmentState.loading, hasInitializedShowroom, initialOverrides]);
 
   const isInitialLoading =
     productsState.loading ||

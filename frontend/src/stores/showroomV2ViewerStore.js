@@ -42,6 +42,8 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
   clearHover: () => set({ hoveredPlacementId: null }),
 
   openProductModal: (id) => {
+    const placement = get().placements.find((item) => item.id === id);
+    if (!placement?.isInteractive) return;
     if (document.pointerLockElement) {
       document.exitPointerLock();
     }

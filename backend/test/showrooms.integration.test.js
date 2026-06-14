@@ -19,6 +19,7 @@ let publicBaseUrl;
 const createdShowroomIds = [];
 const createdTemplateIds = [];
 const createdProductIds = [];
+const createdAssetIds = [];
 
 before(async () => {
   server = startServer(0);
@@ -41,6 +42,9 @@ after(async () => {
   }
   if (productIds.length > 0) {
     await prisma.product.deleteMany({ where: { id: { in: productIds } } });
+  }
+  if (createdAssetIds.length > 0) {
+    await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } });
   }
   await shutdownServer(server);
 });
@@ -82,9 +86,17 @@ async function templateReq(path, options = {}) {
 
 async function seedProduct(suffix) {
   const id = `test-showroom-product-${suffix}`;
+  const modelAsset = await prisma.asset.findUnique({ where: { key: "models/product.glb" } });
   await prisma.product.upsert({
     where: { id },
-    create: { id, name: `Test Product ${suffix}`, modelUrl: "models/product.glb", status: "PUBLISHED", publishedAt: new Date() },
+    create: {
+      id,
+      name: `Test Product ${suffix}`,
+      modelUrl: "models/product.glb",
+      modelAssetId: modelAsset?.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+    },
     update: {},
   });
   createdProductIds.push(id);
@@ -591,6 +603,10 @@ test("draft PATCH preserves unspecified snapshot fields (BUG-001 regression)", a
 
 test("draft publish atomically replaces placements and removes draft", async () => {
   const productId = await seedProduct(randomUUID());
+  const thumbnail = await prisma.asset.create({
+    data: { key: `showrooms/test/thumbnails/${randomUUID()}.png`, kind: "IMAGE", status: "READY" },
+  });
+  createdAssetIds.push(thumbnail.id);
   const { body: showroom } = await adminReq("", {
     method: "POST",
     body: JSON.stringify({ name: "Atomic Publish Test" }),
@@ -616,6 +632,7 @@ test("draft publish atomically replaces placements and removes draft", async () 
     method: "PATCH",
     body: JSON.stringify({
       name: "After Publish",
+      thumbnailAssetId: thumbnail.id,
       products: [
         {
           productId,
@@ -637,6 +654,7 @@ test("draft publish atomically replaces placements and removes draft", async () 
   assert.equal(body.draft, null);
   assert.equal(body.products.length, 1);
   assert.equal(body.products[0].instanceLabel, "Updated Chair");
+  assert.equal(body.thumbnailAssetId, thumbnail.id);
 });
 
 test("discards draft without affecting live data", async () => {
@@ -1150,5 +1168,243 @@ describe("Phase 4: roomConfig and spawn validation", () => {
     const { body } = await adminReq(`/${showroom.id}`);
     assert.deepEqual(body.roomConfig?.spawnPoint?.position, spawnPoint.position);
     assert.deepEqual(body.roomConfig?.spawnPoint?.direction, spawnPoint.direction);
+  });
+});
+
+// ─── Phase 5: Validate-publish endpoint ──────────────────────────────────────
+
+describe("Phase 5: validate-publish", () => {
+  test("returns valid=true for a publishable DRAFT showroom", async () => {
+    const productId = await seedProduct(randomUUID());
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Validate Valid Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({
+        productId,
+        instanceLabel: "Chair",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      }),
+    });
+
+    const { response, body } = await adminReq(`/${showroom.id}/validate-publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.valid, true);
+    assert.ok(Array.isArray(body.issues));
+    assert.equal(body.issues.length, 0);
+  });
+
+  test("returns valid=false when showroom name is empty (direct DB seed)", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Temp Name" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    // Bypass API validation to test the validate-publish logic directly
+    await prisma.showroom.update({ where: { id: showroom.id }, data: { name: "" } });
+
+    const { response, body } = await adminReq(`/${showroom.id}/validate-publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.valid, false);
+    assert.ok(body.issues.some((issue) => issue.code === "INVALID_NAME"));
+  });
+
+  test("returns valid=false when product is not PUBLISHED", async () => {
+    // Create a draft (unpublished) product
+    const productId = `test-draft-product-${randomUUID()}`;
+    await prisma.product.upsert({
+      where: { id: productId },
+      create: { id: productId, name: "Draft Product", modelUrl: "models/p.glb", status: "DRAFT" },
+      update: {},
+    });
+    createdProductIds.push(productId);
+
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Invalid Product Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({
+        productId,
+        instanceLabel: "Unpublished",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      }),
+    });
+
+    const { body } = await adminReq(`/${showroom.id}/validate-publish`, { method: "POST" });
+    assert.equal(body.valid, false);
+    assert.ok(body.issues.some((i) => i.code === "PRODUCT_NOT_PUBLISHED"));
+  });
+
+  test("publish endpoint blocks DRAFT showroom with validation errors", async () => {
+    const productId = `test-draft-product-${randomUUID()}`;
+    await prisma.product.upsert({
+      where: { id: productId },
+      create: { id: productId, name: "Unpublished", modelUrl: "models/p.glb", status: "DRAFT" },
+      update: {},
+    });
+    createdProductIds.push(productId);
+
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Blocked Publish Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({ productId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }),
+    });
+
+    const { response, body } = await adminReq(`/${showroom.id}/publish`, { method: "PATCH" });
+    assert.equal(response.status, 422);
+    assert.ok(Array.isArray(body.details?.issues));
+    assert.ok(body.details.issues.some((i) => i.code === "PRODUCT_NOT_PUBLISHED"));
+  });
+
+  test("draft publish preserves draft when validation fails", async () => {
+    const productId = `test-draft-product-${randomUUID()}`;
+    await prisma.product.upsert({
+      where: { id: productId },
+      create: { id: productId, name: "Unpublished", modelUrl: "models/p.glb", status: "DRAFT" },
+      update: {},
+    });
+    createdProductIds.push(productId);
+
+    // Create a published showroom so we can make a draft
+    const validProductId = await seedProduct(randomUUID());
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Draft Preserve Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({ productId: validProductId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }),
+    });
+
+    // Initial publish
+    await adminReq(`/${showroom.id}/publish`, { method: "PATCH" });
+
+    // Create working copy
+    await adminReq(`/${showroom.id}/draft`, { method: "POST" });
+
+    // Patch draft with an invalid (unpublished) product
+    await adminReq(`/${showroom.id}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: "Patched Draft",
+        products: [{ productId, instanceLabel: "Bad", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], isInteractive: true, overrides: null }],
+      }),
+    });
+
+    // Draft publish must be blocked
+    const { response } = await adminReq(`/${showroom.id}/draft/publish`, { method: "POST" });
+    assert.equal(response.status, 422);
+
+    // Draft must still exist (not deleted)
+    const { body: afterFail } = await adminReq(`/${showroom.id}`);
+    assert.ok(afterFail.draft, "draft must be preserved after failed publish");
+  });
+
+  test("validate-publish uses draft snapshot when available", async () => {
+    const validProductId = await seedProduct(randomUUID());
+    const invalidProductId = `test-draft-product-${randomUUID()}`;
+    await prisma.product.upsert({
+      where: { id: invalidProductId },
+      create: { id: invalidProductId, name: "Unpublished", modelUrl: "models/p.glb", status: "DRAFT" },
+      update: {},
+    });
+    createdProductIds.push(invalidProductId);
+
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Validate Draft Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({ productId: validProductId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }),
+    });
+
+    // Publish live version (with valid product) then create draft
+    await adminReq(`/${showroom.id}/publish`, { method: "PATCH" });
+    await adminReq(`/${showroom.id}/draft`, { method: "POST" });
+
+    // Patch draft with invalid product
+    await adminReq(`/${showroom.id}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        products: [{ productId: invalidProductId, instanceLabel: "Bad", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], isInteractive: true, overrides: null }],
+      }),
+    });
+
+    // Validate should use draft snapshot and report the invalid product
+    const { body } = await adminReq(`/${showroom.id}/validate-publish`, { method: "POST" });
+    assert.equal(body.valid, false);
+    assert.ok(body.issues.some((i) => i.code === "PRODUCT_NOT_PUBLISHED"));
+  });
+
+  test("blocks non-ready product model, thumbnail, and stale override references", async () => {
+    const modelAsset = await prisma.asset.create({
+      data: { key: `models/${randomUUID()}.glb`, kind: "MODEL", status: "PENDING" },
+    });
+    const thumbnailAsset = await prisma.asset.create({
+      data: { key: `showrooms/test/thumbnails/${randomUUID()}.png`, kind: "IMAGE", status: "PENDING" },
+    });
+    createdAssetIds.push(modelAsset.id, thumbnailAsset.id);
+
+    const productId = `test-invalid-assets-${randomUUID()}`;
+    await prisma.product.create({
+      data: {
+        id: productId,
+        name: "Invalid Asset Product",
+        modelUrl: modelAsset.key,
+        modelAssetId: modelAsset.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+    createdProductIds.push(productId);
+
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Invalid Asset References" }),
+    });
+    createdShowroomIds.push(showroom.id);
+    await adminReq(`/${showroom.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ thumbnailAssetId: thumbnailAsset.id }),
+    });
+    await adminReq(`/${showroom.id}/products`, {
+      method: "POST",
+      body: JSON.stringify({
+        productId,
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        overrides: { colorId: "stale-color" },
+      }),
+    });
+
+    const { body } = await adminReq(`/${showroom.id}/validate-publish`, { method: "POST" });
+    assert.equal(body.valid, false);
+    assert.ok(body.issues.some((issue) => issue.code === "PRODUCT_MODEL_NOT_READY"));
+    assert.ok(body.issues.some((issue) => issue.code === "THUMBNAIL_NOT_READY"));
+    assert.ok(body.issues.some((issue) => issue.code === "OVERRIDE_INVALID_COLOR"));
   });
 });

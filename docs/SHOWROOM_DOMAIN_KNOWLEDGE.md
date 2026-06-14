@@ -236,7 +236,28 @@ environments, assets, and review audit history.
 **Missing features (known gaps):**
 - Real user authentication, roles, session expiry, revocation, rate limiting.
 - Visual hotspot placement and camera capture tools.
-- Asset thumbnails, versions, and optimization workflow.
+- Asset thumbnail browser/history, versions, provenance, and optimization
+  workflow. Showroom thumbnail IMAGE Assets are supported through direct upload.
+
+## Showroom V2 Publishing
+
+- Live Showroom rows and placements are separate from a published showroom's
+  optional `ShowroomDraft` working-copy snapshot.
+- Opening a PUBLISHED/UNLISTED showroom in the Editor creates or loads the
+  working copy. Save updates the complete working-copy snapshot and does not
+  change public live data.
+- Per-placement `overrides` are PostgreSQL configuration. Missing override
+  fields mean inherit the Product default.
+- Backend publish validation is authoritative. The validation endpoint is for
+  an actionable preview; publish endpoints validate again.
+- Working-copy publish uses one PostgreSQL transaction to replace live fields
+  and placements, assign `thumbnailAssetId`, mark PUBLISHED, and delete the
+  draft. Invalid publish preserves both live data and the working copy.
+- Normal Save writes PostgreSQL only. Thumbnail capture/upload is a separate
+  IMAGE Asset direct upload and is the only Showroom V2 Editor flow that writes
+  R2.
+- PostgreSQL and R2 do not form a distributed transaction. A READY but
+  unreferenced thumbnail is retained for conservative manual cleanup.
 
 ---
 

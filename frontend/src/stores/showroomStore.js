@@ -20,6 +20,7 @@ export const useShowroomStore = create((set) => ({
   isAutoRotate: true,
   isFullscreen: false,
   isTourActive: false,
+  tourAvailable: true,
   currentTourStepIndex: 0,
   autoRotateBeforeTour: true,
   isIntroActive: true,
@@ -42,6 +43,7 @@ export const useShowroomStore = create((set) => ({
       selectedColorId: null,
       selectedMaterialId: null,
       isTourActive: false,
+      tourAvailable: true,
       currentTourStepIndex: 0,
       isAutoRotate: state.isTourActive
         ? state.autoRotateBeforeTour
@@ -97,6 +99,16 @@ export const useShowroomStore = create((set) => ({
     })),
   setAutoRotate: (isAutoRotate) => set({ isAutoRotate }),
   setFullscreen: (isFullscreen) => set({ isFullscreen }),
+  setHotspotsVisible: (hotspotsVisible) => set({ hotspotsVisible }),
+  setTourAvailable: (tourAvailable) =>
+    set((state) => ({
+      tourAvailable,
+      ...(tourAvailable ? {} : {
+        isTourActive: false,
+        currentTourStepIndex: 0,
+        isAutoRotate: state.isTourActive ? state.autoRotateBeforeTour : state.isAutoRotate,
+      }),
+    })),
   setSelectedColor: (selectedColorId) => set({ selectedColorId }),
   setSelectedMaterial: (selectedMaterialId) => set({ selectedMaterialId }),
   setSelectedEnvironment: (selectedEnvironmentId) =>
@@ -128,11 +140,11 @@ export const useShowroomStore = create((set) => ({
       selectedMaterialId: state.showroomConfig?.defaultMaterialId ?? null,
     })),
   startTour: () =>
-    set((state) => ({
+    set((state) => state.tourAvailable ? ({
       ...getTourState(0, state.isAutoRotate, state.showroomConfig),
       isIntroActive: false,
       hasIntroPlayed: true,
-    })),
+    }) : {}),
   nextTourStep: () =>
     set((state) =>
       getTourState(

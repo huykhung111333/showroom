@@ -1,6 +1,6 @@
 # Admin Dashboard
 
-Last audited: 2026-06-13
+Last audited: 2026-06-14
 
 ## Access
 
@@ -31,6 +31,9 @@ Key setup:
 | `/admin/assets/upload` | Direct R2 upload |
 | `/admin/assets/:id/edit` | Edit/validate asset |
 | `/admin/audit-events` | Read-only important Admin mutation history |
+| `/admin/showrooms` | Showroom V2 list and lifecycle actions |
+| `/admin/showrooms/:id/edit` | Full-screen Showroom V2 Editor and working copy |
+| `/admin/room-templates` | Room Template list/create/edit |
 
 ## Asset Keys
 
@@ -51,6 +54,8 @@ through backend memory or disk.
 | Environments | List, create, edit, delete non-default, select default |
 | Assets | List/filter, create, edit, inspect, validate one/all, delete unreferenced |
 | Uploads | R2 direct upload with progress, cancel, retry, completion validation |
+| Showroom V2 | Room/placement editing, overrides, working copies, publish validation, thumbnail capture/upload |
+| Room Templates | Create/edit/delete with usage and Asset protections |
 | Diagnostics | Backend request IDs, structured validation errors, and audit log |
 
 CRUD status:
@@ -70,6 +75,12 @@ CRUD status:
 - Referenced Assets cannot be deleted or change incompatible key/kind.
 - Hotspot references and default variant IDs are protected/validated.
 - Invalid Advanced JSON does not replace form state.
+- Published/UNLISTED showroom edits are saved to a working copy until Publish
+  Changes succeeds.
+- Showroom publish re-validates on the backend; working-copy publish replaces
+  live fields/placements and deletes the draft in one PostgreSQL transaction.
+- Normal showroom Save writes PostgreSQL only. Thumbnail capture/upload is the
+  only Showroom V2 Editor operation that writes an R2 binary object.
 
 ## Missing Features
 
@@ -77,7 +88,8 @@ CRUD status:
 - Rate limiting and account-level authorization.
 - Visual hotspot placement and camera capture.
 - Drag-and-drop ordering.
-- Asset thumbnails, versions, optimization workflow, and provenance.
+- Existing IMAGE Asset picker, thumbnail history/version UI, optimization
+  workflow, and provenance.
 - Operational dashboard for health, storage usage, failed uploads, and publish
   history.
 
@@ -89,6 +101,9 @@ CRUD status:
 - R2 upload availability depends on external CORS/token/lifecycle setup.
 - Current large assets make preview and validation workflows slow.
 - Admin smoke tests pass, but there are no visual regression tests.
+- A READY thumbnail can remain unreferenced if upload completion succeeds and a
+  later snapshot save/publish fails; cleanup is currently manual and
+  conservative.
 
 ## Future Improvements
 

@@ -1,11 +1,11 @@
 # Showroom V2 Implementation Status
 
-**Last updated:** 2026-06-14 (Phase 4 complete)
+**Last updated:** 2026-06-14 (Phase 5 complete and release-closed)
 **Reference spec:** `docs/SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md`
 
 ---
 
-## Current Phase: Phase 4 - Room settings, visual spawn point, and exact visitor preview COMPLETE
+## Current Phase: Phase 5 - Overrides and Publishing COMPLETE
 
 ---
 
@@ -382,3 +382,118 @@ Chrome DevTools MCP was not available in this session. Direct Three.js Editor/Gi
 |---|---|
 | Pointer-lock restoration after V1 modal (BUG-012) | Browser security requires fresh user gesture; Phase 6 |
 | Preview camera position verification via E2E | Playwright headless cannot pointer-lock; movement clamping verified via unit tests + code review |
+
+---
+
+## Phase 5: Overrides and Publishing (2026-06-14)
+
+**Status:** Complete and release-closed. All known Phase 5 implementation
+blockers are resolved and the final release gate passes.
+
+### Delivered Behavior
+
+| Area | Status | Current behavior |
+|---|---|---|
+| Placement override editing | Done | Inspector supports `environmentId`, `colorId`, `materialId`, `hotspotsVisible`, `tourAvailable`, and `introAnimation`; removing a value means inherit |
+| Override persistence | Done | Overrides participate in the existing complete snapshot, dirty state, undo/redo, save, and reload flow |
+| Runtime override handoff | Done | V2 placement passes normalized overrides into the V1 modal; environment, color, material, hotspot visibility, tour availability, and intro behavior are applied with stale-reference fallback |
+| Publish validation API | Done | `POST /api/admin/showrooms/:id/validate-publish` returns `{ valid, issues }`; invalid publish endpoints return `422` with structured issues |
+| First publish validation | Done | `PATCH /api/admin/showrooms/:id/publish` re-validates DRAFT content before changing status |
+| Working-copy publish validation | Done | `POST /api/admin/showrooms/:id/draft/publish` re-validates the stored snapshot; invalid drafts are preserved |
+| Working-copy lifecycle UI | Done | Published/UNLISTED showrooms load or create a working copy; banner, Save, Preview mode, Discard, and Publish actions are available |
+| Transactional draft publish | Done | Placement replacement, live showroom update including `thumbnailAssetId`, status/timestamps, and draft deletion run in one Prisma transaction |
+| Thumbnail capture/upload | Done | Capture temporarily applies the exact configured spawn position/direction, renders stable frames, restores the editor camera, and uploads through the existing R2 direct-upload Asset pipeline |
+| Public thumbnail delivery | Done | Admin/public serialization resolves `thumbnailUrl` through the active storage provider; missing thumbnails return `null` and the listing uses its placeholder |
+
+### Authoritative Publish Validation
+
+The backend currently validates:
+
+- non-empty showroom name;
+- TEMPLATE reference and READY template MODEL Asset;
+- optional thumbnail reference exists, is `IMAGE`, and is `READY`;
+- every referenced Product exists and is `PUBLISHED`;
+- every complete snapshot field, room config/spawn point, and placement
+  transform passes `showroomSnapshotSchema`;
+- each Product has a READY MODEL Asset;
+- override `environmentId`, `colorId`, and `materialId` references exist.
+
+The structured issue shape is:
+
+```json
+{
+  "code": "OVERRIDE_INVALID_COLOR",
+  "path": "products[product-id].overrides.colorId",
+  "message": "Color override ... is not valid ...",
+  "productId": "product-id",
+  "productName": "Product name"
+}
+```
+
+The frontend validation dialog is a convenience only. Both publish endpoints
+perform their own backend validation.
+
+### Persistence And Transaction Boundaries
+
+- PostgreSQL is the source of truth for live showroom fields, placements,
+  overrides, complete working-copy snapshots, lifecycle state, and
+  `thumbnailAssetId`.
+- A normal Editor Save writes PostgreSQL only. It does not create or update an
+  R2 object.
+- R2 changes only when the browser uploads a binary thumbnail through the Asset
+  direct-upload pipeline.
+- Thumbnail upload completes before snapshot save or publish. PostgreSQL and R2
+  do not participate in a distributed transaction.
+- Working-copy publish validates before the transaction, then atomically
+  replaces live placements and fields, assigns the thumbnail reference, marks
+  the showroom PUBLISHED, and deletes the draft.
+- A validation or database transaction failure leaves the live version and
+  working copy unchanged.
+
+### Thumbnail Failure And Orphan Policy
+
+- Upload uses canonical versioned keys:
+  `showrooms/<showroom-id>/thumbnails/<timestamp>-<uuid>.png`.
+- The current thumbnail remains referenced until the new IMAGE Asset reaches
+  READY and the complete snapshot is saved/published.
+- Failed or abandoned staged uploads follow the existing `uploads/` cleanup and
+  R2 lifecycle policy.
+- If upload completion succeeds but the subsequent PostgreSQL save/publish
+  fails, the READY IMAGE Asset may be orphaned. Current code keeps it for
+  conservative manual cleanup; it does not automatically delete a potentially
+  referenced Asset.
+
+### Deferred After Phase 5
+
+| Gap | Impact / next action |
+|---|---|
+| Existing READY IMAGE selection is not exposed in the Showroom Inspector | Current manual flow uploads a new image only |
+| READY thumbnail orphan cleanup is manual | Add conservative reporting/cleanup tooling if operationally needed |
+| Direct visual assertion of the captured PNG camera pose | Headless Playwright does not reliably inspect WebGL output; exact pose/capture orchestration is covered by deterministic helper tests |
+
+Dynamic OG/social metadata, pointer-lock restoration, mobile viewer support,
+image optimization/jobs, collaborative editing, and a PostgreSQL/R2 distributed
+transaction remain deferred.
+
+### Files Changed (Phase 5)
+
+| Group | Files |
+|---|---|
+| Backend contracts | `backend/src/routes/adminShowroomRoutes.js`, `backend/src/lib/showroomService.js` |
+| Backend tests/audit | `backend/test/showrooms.integration.test.js`, `backend/test/audit.integration.test.js`, `backend/src/middleware/audit.js`, `backend/src/lib/audit.js` |
+| Editor and runtime | `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx`, `PropertyPanel.jsx`, `EditorCanvas.jsx`, `thumbnailCapture.js`, `frontend/src/showroom-v2/runtimeOverrides.js`, `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`, `frontend/src/ShowroomBootstrap.jsx`, `frontend/src/stores/showroomStore.js` |
+| Frontend API and tests | `frontend/src/admin/showroomAdminApi.js`, `frontend/tests/showroom-v2-editor.spec.js`, `frontend/tests/phase5Helpers.test.js` |
+
+### Verification Results
+
+| Check | Result |
+|---|---|
+| Backend integration run | Pass: 130/130 tests |
+| Frontend lint | Pass: 0 errors |
+| Frontend build | Pass; existing large-chunk warning remains |
+| Frontend unit tests | Pass: 16/16, including runtime overrides and spawn capture pose |
+| Focused Phase 5 Playwright | Pass; Discard confirms and restores live state |
+| `npm run release:verify` | Pass |
+| R2 production verification/cleanup | Release verification uses local storage; no R2 test object was created |
+| `git diff --check` | Pass; Windows LF-to-CRLF notices only |
+| Final worktree status | Phase 5 changes prepared for the intentional closeout commit |

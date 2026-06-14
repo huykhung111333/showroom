@@ -1,6 +1,6 @@
 # AI Project Context
 
-Last updated: 2026-06-13
+Last updated: 2026-06-14
 
 This document owns: business goals, product goals, user roles, features, tech
 stack, repository map, constraints, and roadmap.
@@ -15,7 +15,8 @@ For architecture details → see [AI_ARCHITECTURE.md](./AI_ARCHITECTURE.md).
 Showroom is a web-based 3D product showroom. Visitors browse published products,
 open an interactive Three.js experience, change variants and environments, view
 hotspots, follow guided tours, capture screenshots, and share configured URLs.
-Trusted operators manage products, environments, and assets through an Admin UI.
+Trusted operators manage products, environments, assets, and composed Showroom
+V2 experiences through an Admin UI.
 
 ## Business Goals
 
@@ -30,6 +31,8 @@ Trusted operators manage products, environments, and assets through an Admin UI.
 - Multi-product 3D rendering with API-backed configuration.
 - Product color/material variants, hotspots, tours, and HDR environments.
 - Admin CRUD for products, environments, and assets.
+- Showroom V2 authoring with placements, room/spawn settings, working copies,
+  publish validation, overrides, and thumbnail Asset references.
 - Product publish lifecycle and validated asset requirements.
 - Deployable frontend, backend, PostgreSQL database, and R2 read proxy.
 
@@ -53,6 +56,8 @@ Trusted operators manage products, environments, and assets through an Admin UI.
 - Share URL (preserves color, material, environment).
 - Fullscreen mode.
 - Loading overlay, error fallback, and responsive UI.
+- Public Showroom V2 listing/viewer with composed placements and resolved
+  thumbnail URLs.
 
 **Operator-facing (Admin):**
 - Product CRUD: base metadata, colors, materials, hotspots, tour steps.
@@ -61,6 +66,9 @@ Trusted operators manage products, environments, and assets through an Admin UI.
 - Asset records: create, edit, validate, delete (unreferenced only).
 - R2 direct uploads with progress, cancel, and retry.
 - Audit log viewer (read-only Admin mutation history).
+- Showroom V2 Editor: complete snapshots, undo/redo, per-placement overrides,
+  working-copy Save/Discard/Publish, validation summary, and thumbnail
+  capture/upload.
 
 ## Technology Stack
 
@@ -105,6 +113,8 @@ No Dockerfile, Docker Compose, or Render blueprint exists in the repository.
 - Do not store secrets in Git. Use `<REDACTED>` placeholders.
 - Public Product and Environment responses must expose resolved asset URLs.
 - Database records store relative asset keys; storage providers resolve URLs.
+- Showroom configuration and working copies remain in PostgreSQL. R2 stores
+  binary assets only; a normal showroom Save never writes R2.
 - Published Products require a complete config and a READY MODEL Asset.
 - The default Environment requires a READY HDR Asset.
 - Local storage is single-instance and non-durable unless the host provides a
@@ -124,6 +134,8 @@ No Dockerfile, Docker Compose, or Render blueprint exists in the repository.
 - Add per-mesh/material variant mapping and richer room collision.
 - Add asset optimization/versioning workflow and production restore drills.
 - Add visual regression and full WebGL showroom CI coverage.
+- Verify the R2 asset path end to end in production and add conservative READY
+  thumbnail orphan reporting/cleanup.
 - Add localization / i18n support (no implementation exists).
 - Add visitor favorites (no schema model or UI exists).
 

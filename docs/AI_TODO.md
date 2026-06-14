@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-14 (Phase 4 closed)
+Last audited: 2026-06-14 (Phase 5 release-closed; Phase 6 public viewer core delivered)
 
 ## Completed
 
@@ -17,6 +17,8 @@ Last audited: 2026-06-14 (Phase 4 closed)
 - Optional frontend/backend Sentry wiring and request IDs.
 - Initial deployment, asset pipeline, Admin, and optimization docs.
 - **Phase 4 complete**: Room settings (INFINITE_STUDIO / BOUNDED_ROOM / TEMPLATE), visual spawn marker, SpawnInspector, preview FPS parity, shared `getMovementBounds` helper, Room Template CRUD admin, `collisionDefault` initial viewer state, backend spaceType-aware validation, 28/28 release gate.
+- **Phase 5 release-closed**: Runtime-safe overrides including `tourAvailable`, spawn-based thumbnail capture, full-snapshot structured publish validation, transactional working-copy publish, Showroom lifecycle audit events, public `thumbnailUrl`, and a passing final `npm run release:verify`.
+- **Phase 6 public viewer core** (delivered alongside Phase 4/5): Public FPS pointer-lock (`PointerLockControls`), center-screen crosshair + hover label (`FpsCrosshairRaycaster`, `ViewerHud`), product detail overlay (`ProductModalOverlay` with override passthrough from Phase 5), per-showroom collision toggle button visible to all visitors, mobile guard screen, enter-to-explore hint.
 
 ## In Progress
 
@@ -37,11 +39,17 @@ Last audited: 2026-06-14 (Phase 4 closed)
 
 ## Next Priorities
 
-### Phase 5 (Showroom V2 public visitor experience)
+### Phase 6 (Showroom V2 public visitor experience — remaining gaps)
 
-- Public viewer FPS pointer-lock, crosshair, product detail overlay.
-- INFINITE_STUDIO: per-showroom collision toggle visible to visitors.
-- Visitor preview camera position E2E (requires pointer-lock hook in Playwright or a headless-mode flag).
+The core public visitor experience is shipped: FPS walk, pointer-lock, crosshair,
+hover label, collision toggle, product overlay, override passthrough, and mobile guard.
+
+Remaining work:
+
+- **Pointer-lock re-acquisition after modal close** (BUG-012): browser security requires a fresh user gesture; currently users must click the viewport again. Requires a UX solution (e.g. a re-enter prompt).
+- **Visitor preview camera position E2E**: full round-trip proof that preview spawn lands at the configured position requires Playwright pointer-lock or a headless flag. Deferred; movement bounds verified via unit tests.
+- **Dynamic OG/social metadata**: `thumbnailUrl` is public but the SPA does not generate crawler-visible per-showroom `<meta og:image>` tags.
+- **Existing IMAGE asset picker**: thumbnail workflow currently upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
 
 ### Production / Infrastructure
 
@@ -74,10 +82,13 @@ Last audited: 2026-06-14 (Phase 4 closed)
 - Remove legacy `Product.modelUrl` and `Environment.hdrUrl` columns after production
   confirms all records have non-null Asset relations.
 
-## Phase 5/6 Showroom Deferred
+## Showroom Deferred (Post Phase 6)
 
-- **Pointer-lock restoration after V1 product modal close** (BUG-012, Phase 6): When a user closes the product modal in the public viewer, pointer lock is not re-acquired automatically. Browser security requires a fresh user gesture.
-- **Preview camera position verification via E2E** (Phase 5): Full round-trip verification (prove preview spawn lands at configured position) requires Playwright pointer-lock or a dedicated headless hook. Movement clamping is verified via `getMovementBounds` unit tests + code review.
+- **Pointer-lock re-acquisition after modal close** (BUG-012): moved to Phase 6 remaining above.
+- **Visitor preview camera position E2E**: moved to Phase 6 remaining above.
+- **READY thumbnail orphan reporting/cleanup**: Retain unreferenced READY IMAGE assets conservatively until reference checks and retention requirements are defined.
+- **Dynamic OG/social metadata**: moved to Phase 6 remaining above.
+- **Existing IMAGE asset picker and image processing jobs**: thumbnail workflow is upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
 
 ## Future Ideas
 

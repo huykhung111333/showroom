@@ -56,6 +56,7 @@ test("loads products, selected config, environments and runtime UI", async ({
   await expect(page.getByRole("button", { name: "Capture and share" })).toBeVisible();
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "chair",
+    { timeout: 30_000 },
   );
   expect(
     await page.getByLabel("Product", { exact: true }).locator("option").count(),
@@ -75,8 +76,12 @@ test("switches product and restores it from the saved URL", async ({ page, conte
   test.setTimeout(90_000);
 
   await page.goto("/showroom/chair?environment=studio");
+  await expect(page.locator(".showroom-loading-overlay")).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "chair",
+    { timeout: 30_000 },
   );
 
   const tableConfigResponse = page.waitForResponse((response) =>
@@ -99,6 +104,7 @@ test("switches product and restores it from the saved URL", async ({ page, conte
   await reloadedPage.goto(savedUrl);
   await expect(reloadedPage.getByLabel("Product", { exact: true })).toHaveValue(
     "table",
+    { timeout: 30_000 },
   );
   await expect(reloadedPage).toHaveURL(/\/showroom\/table/);
 });

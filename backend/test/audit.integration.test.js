@@ -18,6 +18,7 @@ let server;
 let apiBaseUrl;
 const createdProductIds = [];
 const createdAssetIds = [];
+const createdShowroomIds = [];
 const createdAuditIds = [];
 
 before(async () => {
@@ -27,6 +28,7 @@ before(async () => {
 });
 
 after(async () => {
+  await prisma.showroom.deleteMany({ where: { id: { in: createdShowroomIds } } });
   await prisma.product.deleteMany({ where: { id: { in: createdProductIds } } });
   await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } });
   await prisma.auditEvent.deleteMany({ where: { id: { in: createdAuditIds } } });
@@ -151,6 +153,57 @@ test("asset replacement and environment default changes are audited", async () =
   assert.equal(defaultEvent.action, "environment.default-change");
   assert.equal(defaultEvent.targetId, missingEnvironmentId);
   assert.equal(defaultEvent.success, false);
+});
+
+test("showroom working-copy lifecycle records success and failure", async () => {
+  const created = await request("/admin/showrooms", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ name: `Audit Showroom ${randomUUID()}` }),
+  });
+  assert.equal(created.response.status, 201);
+  const showroomId = created.body.id;
+  createdShowroomIds.push(showroomId);
+
+  const published = await request(`/admin/showrooms/${showroomId}/publish`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+  });
+  assert.equal((await waitForAudit(published.response.headers.get("x-request-id"))).action, "showroom.publish");
+
+  const workingCopy = await request(`/admin/showrooms/${showroomId}/draft`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal((await waitForAudit(workingCopy.response.headers.get("x-request-id"))).action, "showroom.working-copy.create");
+
+  const saved = await request(`/admin/showrooms/${showroomId}/snapshot`, {
+    method: "PUT",
+    headers: adminHeaders(),
+    body: JSON.stringify({ ...workingCopy.body.snapshot, name: "Audited working copy" }),
+  });
+  assert.equal((await waitForAudit(saved.response.headers.get("x-request-id"))).action, "showroom.save");
+
+  const publishChanges = await request(`/admin/showrooms/${showroomId}/draft/publish`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal((await waitForAudit(publishChanges.response.headers.get("x-request-id"))).action, "showroom.publish-changes");
+
+  await request(`/admin/showrooms/${showroomId}/draft`, { method: "POST", headers: adminHeaders() });
+  const discarded = await request(`/admin/showrooms/${showroomId}/draft`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  assert.equal((await waitForAudit(discarded.response.headers.get("x-request-id"))).action, "showroom.working-copy.discard");
+
+  const failedPublish = await request(`/admin/showrooms/${showroomId}/publish`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+  });
+  const failedEvent = await waitForAudit(failedPublish.response.headers.get("x-request-id"));
+  assert.equal(failedEvent.action, "showroom.publish");
+  assert.equal(failedEvent.success, false);
 });
 
 test("metadata sanitization and audit storage failure are safe", async () => {

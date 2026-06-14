@@ -12,6 +12,11 @@ const ACTIONS = [
   "product.unpublish",
   "product.archive",
   "environment.default-change",
+  "showroom.save",
+  "showroom.working-copy.create",
+  "showroom.working-copy.discard",
+  "showroom.publish",
+  "showroom.publish-changes",
 ];
 const PAGE_SIZE = 25;
 
@@ -52,7 +57,7 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
     <div className="admin-card-header"><div><h2>Audit Events</h2><p>Read-only history of important Admin mutations.</p></div></div>
     <div className="admin-section-actions">
       <label><span>Action</span><select value={filters.action} onChange={(event) => updateFilter("action", event.target.value)}><option value="">All actions</option>{ACTIONS.map((action) => <option key={action}>{action}</option>)}</select></label>
-      <label><span>Target type</span><select value={filters.targetType} onChange={(event) => updateFilter("targetType", event.target.value)}><option value="">All targets</option>{["Asset", "Product", "Environment"].map((type) => <option key={type}>{type}</option>)}</select></label>
+      <label><span>Target type</span><select value={filters.targetType} onChange={(event) => updateFilter("targetType", event.target.value)}><option value="">All targets</option>{["Asset", "Product", "Environment", "Showroom"].map((type) => <option key={type}>{type}</option>)}</select></label>
       <label><span>Target ID</span><input value={filters.targetId} onChange={(event) => updateFilter("targetId", event.target.value)} placeholder="Exact ID" /></label>
       <label><span>Result</span><select value={filters.success} onChange={(event) => updateFilter("success", event.target.value)}><option value="">All results</option><option value="true">Success</option><option value="false">Failure</option></select></label>
     </div>

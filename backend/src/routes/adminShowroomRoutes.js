@@ -310,6 +310,15 @@ router.patch(
       throw new ApiError(409, `Cannot publish a showroom with status ${showroom.status}`);
     }
 
+    // Validate content when publishing for the first time from DRAFT
+    if (showroom.status === "DRAFT") {
+      const snapshot = buildSnapshotFromShowroom(showroom);
+      const { valid, issues } = await validatePublishSnapshot(snapshot);
+      if (!valid) {
+        throw new ApiError(422, "Publish validation failed", { issues });
+      }
+    }
+
     const updated = await prisma.showroom.update({
       where: { id: showroom.id },
       data: {
@@ -473,6 +482,12 @@ router.post(
       where: { id: showroom.draft.id },
     });
 
+    // Validate draft snapshot before committing — draft is preserved if validation fails
+    const { valid, issues } = await validatePublishSnapshot(snapshot);
+    if (!valid) {
+      throw new ApiError(422, "Publish validation failed", { issues });
+    }
+
     const { products: snapshotProducts = [], ...showroomFields } = snapshot;
 
     // Atomic: replace placements + update showroom + delete draft
@@ -514,6 +529,26 @@ router.delete(
 
     await prisma.showroomDraft.delete({ where: { id: showroom.draft.id } });
     res.status(204).end();
+  }),
+);
+
+// ─── Validate Publish ──────────────────────────────────────────────────────────
+
+router.post(
+  "/:id/validate-publish",
+  asyncHandler(async (req, res) => {
+    const showroom = await requireShowroom(req.params.id);
+
+    // Use draft snapshot if available, else build from live data
+    let snapshot;
+    if (showroom.draft?.snapshot) {
+      snapshot = showroom.draft.snapshot;
+    } else {
+      snapshot = buildSnapshotFromShowroom(showroom);
+    }
+
+    const { valid, issues } = await validatePublishSnapshot(snapshot);
+    res.json({ valid, issues });
   }),
 );
 
@@ -571,6 +606,142 @@ async function assertSnapshotReferences(snapshot) {
   if (missing.length > 0) {
     throw new ApiError(400, `Snapshot references missing products: ${missing.join(", ")}`);
   }
+}
+
+function buildSnapshotFromShowroom(showroom) {
+  return {
+    name: showroom.name,
+    description: showroom.description ?? null,
+    spaceType: showroom.spaceType,
+    roomTemplateId: showroom.roomTemplateId ?? null,
+    roomConfig: showroom.roomConfig ?? null,
+    thumbnailAssetId: showroom.thumbnailAssetId ?? null,
+    products: (showroom.products ?? []).map(
+      ({ id: _id, showroomId: _sid, createdAt: _ca, updatedAt: _ua, product: _prod, ...p }) => p,
+    ),
+  };
+}
+
+async function validatePublishSnapshot(snapshot) {
+  const issues = [];
+  const parsed = showroomSnapshotSchema.safeParse(snapshot);
+  if (!parsed.success) {
+    return {
+      valid: false,
+      issues: parsed.error.issues.map((issue) => ({
+        code: issue.path[0] === "name" ? "INVALID_NAME" : "INVALID_SNAPSHOT",
+        path: issue.path.join(".") || "snapshot",
+        message: issue.message,
+        ...(typeof issue.path[1] === "number" && snapshot?.products?.[issue.path[1]]?.productId
+          ? { productId: snapshot.products[issue.path[1]].productId }
+          : {}),
+      })),
+    };
+  }
+  snapshot = parsed.data;
+
+  // Name
+  if (!snapshot.name || !snapshot.name.trim()) {
+    issues.push({ code: "INVALID_NAME", path: "name", message: "Showroom name is required" });
+  }
+
+  // TEMPLATE requires a room template with a READY model asset
+  if (snapshot.spaceType === "TEMPLATE") {
+    if (!snapshot.roomTemplateId) {
+      issues.push({ code: "MISSING_TEMPLATE", path: "roomTemplateId", message: "TEMPLATE showrooms require a room template" });
+    } else {
+      const template = await prisma.roomTemplate.findUnique({
+        where: { id: snapshot.roomTemplateId },
+        select: { id: true, name: true, modelAsset: { select: { id: true, status: true } } },
+      });
+      if (!template) {
+        issues.push({ code: "TEMPLATE_NOT_FOUND", path: "roomTemplateId", message: "Room template not found" });
+      } else if (!template.modelAsset) {
+        issues.push({ code: "TEMPLATE_NO_MODEL", path: "roomTemplateId", message: `Room template "${template.name}" has no model asset` });
+      } else if (template.modelAsset.status !== "READY") {
+        issues.push({ code: "TEMPLATE_MODEL_NOT_READY", path: "roomTemplateId", message: `Room template "${template.name}" model asset is ${template.modelAsset.status}` });
+      }
+    }
+  }
+
+  // Thumbnail asset must be READY IMAGE
+  if (snapshot.thumbnailAssetId) {
+    const thumbAsset = await prisma.asset.findUnique({
+      where: { id: snapshot.thumbnailAssetId },
+      select: { id: true, status: true, kind: true },
+    });
+    if (!thumbAsset) {
+      issues.push({ code: "THUMBNAIL_NOT_FOUND", path: "thumbnailAssetId", message: "Thumbnail asset not found" });
+    } else if (thumbAsset.status !== "READY") {
+      issues.push({ code: "THUMBNAIL_NOT_READY", path: "thumbnailAssetId", message: `Thumbnail asset is ${thumbAsset.status} (must be READY)` });
+    } else if (thumbAsset.kind !== "IMAGE") {
+      issues.push({ code: "THUMBNAIL_WRONG_KIND", path: "thumbnailAssetId", message: `Thumbnail must be an IMAGE asset (found ${thumbAsset.kind})` });
+    }
+  }
+
+  // Products: exist, PUBLISHED, READY model, valid overrides
+  const products = snapshot.products ?? [];
+  if (products.length > 0) {
+    const productIds = [...new Set(products.map((p) => p.productId))];
+    const dbProducts = await prisma.product.findMany({
+      where: { id: { in: productIds } },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        modelAsset: { select: { id: true, status: true } },
+        colors: { select: { id: true } },
+        materials: { select: { id: true } },
+      },
+    });
+    const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    // Batch-load override environment IDs
+    const overrideEnvIds = [
+      ...new Set(products.filter((p) => p.overrides?.environmentId).map((p) => p.overrides.environmentId)),
+    ];
+    let validEnvIds = new Set();
+    if (overrideEnvIds.length > 0) {
+      const envs = await prisma.environment.findMany({
+        where: { id: { in: overrideEnvIds } },
+        select: { id: true },
+      });
+      validEnvIds = new Set(envs.map((e) => e.id));
+    }
+
+    for (const placement of products) {
+      const product = productMap.get(placement.productId);
+      const ctx = { productId: placement.productId };
+      if (!product) {
+        issues.push({ code: "PRODUCT_NOT_FOUND", path: `products[${placement.productId}]`, message: `Product ${placement.productId} not found`, ...ctx });
+        continue;
+      }
+      const pctx = { ...ctx, productName: product.name };
+      if (product.status !== "PUBLISHED") {
+        issues.push({ code: "PRODUCT_NOT_PUBLISHED", path: `products[${placement.productId}]`, message: `Product "${product.name}" must be PUBLISHED (is ${product.status})`, ...pctx });
+      }
+      const assetStatus = product.modelAsset?.status;
+      if (assetStatus !== "READY") {
+        const statusDesc = assetStatus ? `asset is ${assetStatus}` : "no model configured";
+        issues.push({ code: "PRODUCT_MODEL_NOT_READY", path: `products[${placement.productId}]`, message: `Product "${product.name}" model is not ready (${statusDesc})`, ...pctx });
+      }
+
+      const ov = placement.overrides;
+      if (ov) {
+        if (ov.colorId != null && !product.colors.some((c) => c.id === ov.colorId)) {
+          issues.push({ code: "OVERRIDE_INVALID_COLOR", path: `products[${placement.productId}].overrides.colorId`, message: `Color override ${ov.colorId} is not a valid color for product "${product.name}"`, ...pctx });
+        }
+        if (ov.materialId != null && !product.materials.some((m) => m.id === ov.materialId)) {
+          issues.push({ code: "OVERRIDE_INVALID_MATERIAL", path: `products[${placement.productId}].overrides.materialId`, message: `Material override ${ov.materialId} is not a valid material for product "${product.name}"`, ...pctx });
+        }
+        if (ov.environmentId != null && !validEnvIds.has(ov.environmentId)) {
+          issues.push({ code: "OVERRIDE_INVALID_ENVIRONMENT", path: `products[${placement.productId}].overrides.environmentId`, message: `Environment override ${ov.environmentId} not found`, ...pctx });
+        }
+      }
+    }
+  }
+
+  return { valid: issues.length === 0, issues };
 }
 
 export default router;

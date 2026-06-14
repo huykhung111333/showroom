@@ -235,12 +235,172 @@ function SpawnInspector({ showroom, onUpdateSpawnPoint, onSelectSpawnInScene, on
   );
 }
 
+// ─── Thumbnail Inspector ──────────────────────────────────────────────────────
+
+function ThumbnailInspector({ thumbnailUrl, onCapture, onUpload, uploadRef }) {
+  return (
+    <div>
+      {thumbnailUrl ? (
+        <div className="v2-thumbnail-preview">
+          <img src={thumbnailUrl} alt="Showroom thumbnail" style={{ width: "100%", height: "auto", borderRadius: "4px" }} />
+        </div>
+      ) : (
+        <p className="v2-panel-msg">No thumbnail set. Capture from the 3D viewport or upload an image.</p>
+      )}
+      <div className="v2-spawn-actions">
+        <button type="button" className="v2-toolbar-btn" onClick={onCapture} title="Capture thumbnail from current viewport">
+          Capture
+        </button>
+        <button type="button" className="v2-toolbar-btn" onClick={() => uploadRef?.current?.click()} title="Upload a custom thumbnail image">
+          Upload
+        </button>
+        <input
+          ref={uploadRef}
+          type="file"
+          accept="image/*"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onUpload(file);
+            e.target.value = "";
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── Override Inspector (per-placement) ──────────────────────────────────────
+
+function OverrideSelect({ label, value, onChange, children }) {
+  return (
+    <div className="v2-prop-field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {children}
+      </select>
+    </div>
+  );
+}
+
+function OverrideInspector({ placement, environments, onUpdateOverrides }) {
+  const overrides = placement.overrides ?? {};
+  const product = placement.product ?? {};
+  const colors = product.colors ?? [];
+  const materials = product.materials ?? [];
+  const isInteractive = placement.isInteractive !== false;
+
+  if (!isInteractive) {
+    return (
+      <p className="v2-panel-msg">
+        Overrides apply to interactive placements. Enable &ldquo;Interactive product&rdquo; to configure.
+      </p>
+    );
+  }
+
+  const productMissing = !product.id || product.status === "MISSING";
+  const productNotPublished = product.status && product.status !== "PUBLISHED" && product.status !== "MISSING";
+
+  function setOverride(field, rawValue) {
+    const next = { ...overrides };
+    if (rawValue === "" || rawValue === null) {
+      delete next[field];
+    } else if (rawValue === "true") {
+      next[field] = true;
+    } else if (rawValue === "false") {
+      next[field] = false;
+    } else {
+      next[field] = rawValue;
+    }
+    onUpdateOverrides(Object.keys(next).length === 0 ? null : next);
+  }
+
+  return (
+    <div>
+      {productMissing && (
+        <p className="v2-panel-warning">⚠ Product not found — overrides cannot be validated at publish time</p>
+      )}
+      {productNotPublished && (
+        <p className="v2-panel-warning">⚠ Product is {product.status} — will block publish</p>
+      )}
+
+      <OverrideSelect
+        label="Environment"
+        value={overrides.environmentId ?? ""}
+        onChange={(v) => setOverride("environmentId", v || null)}
+      >
+        <option value="">Inherit (product default)</option>
+        {(environments ?? []).map((env) => (
+          <option key={env.id} value={env.id}>{env.name}</option>
+        ))}
+      </OverrideSelect>
+
+      {colors.length > 0 && (
+        <OverrideSelect
+          label="Color"
+          value={overrides.colorId ?? ""}
+          onChange={(v) => setOverride("colorId", v || null)}
+        >
+          <option value="">Inherit (product default)</option>
+          {colors.map((c) => (
+            <option key={c.id} value={c.id}>{c.label}</option>
+          ))}
+        </OverrideSelect>
+      )}
+
+      {materials.length > 0 && (
+        <OverrideSelect
+          label="Material"
+          value={overrides.materialId ?? ""}
+          onChange={(v) => setOverride("materialId", v || null)}
+        >
+          <option value="">Inherit (product default)</option>
+          {materials.map((m) => (
+            <option key={m.id} value={m.id}>{m.label}</option>
+          ))}
+        </OverrideSelect>
+      )}
+
+      <OverrideSelect
+        label="Hotspots"
+        value={overrides.hotspotsVisible !== undefined ? String(overrides.hotspotsVisible) : ""}
+        onChange={(v) => setOverride("hotspotsVisible", v)}
+      >
+        <option value="">Inherit (product default)</option>
+        <option value="true">Visible</option>
+        <option value="false">Hidden</option>
+      </OverrideSelect>
+
+      <OverrideSelect
+        label="Tour"
+        value={overrides.tourAvailable !== undefined ? String(overrides.tourAvailable) : ""}
+        onChange={(v) => setOverride("tourAvailable", v)}
+      >
+        <option value="">Inherit (product default)</option>
+        <option value="true">Available</option>
+        <option value="false">Disabled</option>
+      </OverrideSelect>
+
+      <OverrideSelect
+        label="Intro animation"
+        value={overrides.introAnimation !== undefined ? String(overrides.introAnimation) : ""}
+        onChange={(v) => setOverride("introAnimation", v)}
+      >
+        <option value="">Inherit (product default)</option>
+        <option value="true">Play</option>
+        <option value="false">Skip</option>
+      </OverrideSelect>
+    </div>
+  );
+}
+
 // ─── Main PropertyPanel ───────────────────────────────────────────────────────
 
 export function PropertyPanel({
   showroom,
   placement,
   selectedSpawn,
+  environments,
   onUpdateShowroom,
   onUpdatePlacement,
   onUpdateTransform,
@@ -251,6 +411,9 @@ export function PropertyPanel({
   onResetSpawn,
   onDuplicate,
   onDelete,
+  onCaptureThumbnail,
+  onUploadThumbnail,
+  thumbnailUploadRef,
 }) {
   function updateRoomConfigField(field, value) {
     const current = showroom.roomConfig ?? {};
@@ -302,6 +465,15 @@ export function PropertyPanel({
           </label>
           <div className="v2-info-row"><span>Status</span><strong>{showroom.status}</strong></div>
           <div className="v2-info-row"><span>Space type</span><strong>{spaceType.replaceAll("_", " ")}</strong></div>
+        </Section>
+
+        <Section title="Thumbnail">
+          <ThumbnailInspector
+            thumbnailUrl={showroom.thumbnailUrl ?? null}
+            onCapture={onCaptureThumbnail}
+            onUpload={onUploadThumbnail}
+            uploadRef={thumbnailUploadRef}
+          />
         </Section>
 
         <Section title="Room settings">
@@ -376,6 +548,14 @@ export function PropertyPanel({
           <span>Interactive product</span>
         </label>
         <p className="v2-panel-msg">Background products remain selectable in the Editor but cannot be opened by visitors.</p>
+      </Section>
+
+      <Section title="Overrides">
+        <OverrideInspector
+          placement={placement}
+          environments={environments}
+          onUpdateOverrides={(overrides) => onUpdatePlacement(placement.id, { overrides }, "Update overrides")}
+        />
       </Section>
 
       <Section title="Danger zone">

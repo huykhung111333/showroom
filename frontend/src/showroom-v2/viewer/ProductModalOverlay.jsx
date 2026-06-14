@@ -25,7 +25,7 @@ export function ProductModalOverlay({ placement, onClose }) {
   // Re-lock pointer when the modal closes
   // (the viewer will request pointer lock again once modal unmounts)
 
-  if (!productId) return null;
+  if (!placement?.isInteractive || !productId) return null;
 
   return (
     <div
@@ -46,7 +46,10 @@ export function ProductModalOverlay({ placement, onClose }) {
         </button>
 
         <Suspense fallback={<div className="v2-modal-loading">Loading product…</div>}>
-          <ShowroomBootstrap requestedProductId={productId} />
+          <ShowroomBootstrap
+            requestedProductId={productId}
+            initialOverrides={placement?.overrides ?? null}
+          />
         </Suspense>
       </div>
     </div>

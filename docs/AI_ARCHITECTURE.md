@@ -1,6 +1,6 @@
 # AI Architecture
 
-Last updated: 2026-06-13
+Last updated: 2026-06-14
 
 This document owns: technical architecture, component responsibilities, data
 flow, storage abstraction, authentication flow, and deployment topology.
@@ -37,6 +37,8 @@ Entry: `frontend/src/main.jsx` → `AppRoot`.
 
 - `/` and other non-matched paths: public website.
 - `/showroom/:productId`: lazy-loaded 3D showroom.
+- `/showrooms` and `/showrooms/:id`: public Showroom V2 listing/viewer.
+- `/admin/showrooms/:id/edit`: dedicated Showroom V2 Editor shell.
 - `/admin/*`: lazy-loaded Admin dashboard.
 - Legacy `/?product=<id>` is rewritten client-side to `/showroom/<id>`.
 
@@ -74,7 +76,8 @@ PostgreSQL stores all product/configuration metadata and Asset records. See
 and data flow.
 
 Models: `Product`, `Environment`, `Asset`, `Hotspot`, `TourStep`,
-`ProductColor`, `ProductMaterial`, `AuditEvent`.
+`ProductColor`, `ProductMaterial`, `Showroom`, `ShowroomProduct`,
+`ShowroomDraft`, `RoomTemplate`, `AuditEvent`.
 
 ## Storage And Asset Flow
 
@@ -118,6 +121,40 @@ sequenceDiagram
 The Worker permits only public `GET`/`HEAD`/`OPTIONS`, blocks `uploads/`,
 rejects unsafe paths, supports Range responses, and never lists the bucket.
 
+## Showroom V2 Save And Publish Flow
+
+PostgreSQL is authoritative for showroom configuration. Live showroom rows,
+placements, per-placement overrides, complete working-copy snapshots, lifecycle
+state, and `thumbnailAssetId` remain database data. R2 stores only binary
+assets, including uploaded/captured thumbnails.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin Editor
+  participant B as Backend
+  participant D as PostgreSQL
+  participant R as R2
+  A->>B: PUT complete snapshot
+  B->>D: Save live DRAFT or working-copy snapshot
+  Note over A,R: Normal Save ends here; no R2 write
+  A->>B: Reserve IMAGE upload
+  B-->>A: Presigned staging PUT
+  A->>R: PUT thumbnail bytes
+  A->>B: Complete upload
+  B->>R: Validate and promote IMAGE
+  B->>D: Persist READY Asset
+  A->>B: Save snapshot with thumbnailAssetId
+  A->>B: Validate publish
+  B->>D: Read snapshot and references
+  A->>B: Publish working copy
+  B->>D: Transaction: replace live fields/placements, set thumbnailAssetId, delete draft
+```
+
+The publish transaction is database-only. It begins after any thumbnail upload
+has completed. A failed database publish leaves live data and the working copy
+unchanged, but a newly READY unreferenced thumbnail may require conservative
+manual cleanup.
+
 See [ASSETS.md](./ASSETS.md) for validation rules, naming conventions, and
 optimization guidelines.
 
@@ -141,9 +178,10 @@ pending production auth decision.
 ## Admin Flow
 
 The Admin UI supports structured editors for products, variants, hotspots,
-tours, environments, assets, and R2 uploads. Backend validation is authoritative.
-Publish and default-environment actions enforce READY asset requirements
-in addition to standard CRUD validation.
+tours, environments, assets, R2 uploads, and Showroom V2 working copies.
+Backend validation is authoritative. Product/default-environment actions enforce
+READY assets; showroom publish also validates templates, thumbnails, products,
+and supported override references.
 
 See [ADMIN_DASHBOARD.md](./ADMIN_DASHBOARD.md) for routes, rules, and known gaps.
 

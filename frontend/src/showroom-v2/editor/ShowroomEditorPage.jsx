@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { AdminError } from "../../admin/AdminCommon";
-import { loadAdminProducts } from "../../admin/adminApi";
+import { loadAdminProducts, loadAdminEnvironments, createUpload, completeUpload, uploadAssetFile, loadUploadCapabilities } from "../../admin/adminApi";
 import {
   createShowroomDraft,
+  discardShowroomDraft,
   loadAdminShowroom,
   publishShowroom,
   publishShowroomDraft,
   saveShowroomSnapshot,
+  validateShowroomPublish,
 } from "../../admin/showroomAdminApi";
 import { useShowroomV2EditorStore } from "../../stores/showroomV2EditorStore";
 import { getRoomDimensions } from "../roomGeometry";
+import { captureThumbnailAtSpawn } from "./thumbnailCapture";
 import { EditorCanvas } from "./EditorCanvas";
 import { ProductPanel } from "./ProductPanel";
 import { PropertyPanel } from "./PropertyPanel";
@@ -64,14 +67,49 @@ function defaultSpawnFor(spaceType, roomConfig) {
   };
 }
 
+// ─── Publish Validation Dialog ────────────────────────────────────────────────
+
+function PublishValidationDialog({ issues, onClose }) {
+  return (
+    <div
+      className="v2-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Publish validation"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="v2-modal-content" style={{ maxWidth: 480, padding: "1.5rem" }}>
+        <h2 style={{ margin: "0 0 0.75rem" }}>Cannot Publish</h2>
+        <p style={{ margin: "0 0 1rem", color: "var(--v2-muted)" }}>
+          Fix the following issues before publishing:
+        </p>
+        <ul style={{ margin: "0 0 1.25rem", paddingLeft: "1.25rem" }}>
+          {issues.map((issue, i) => (
+            <li key={i} style={{ marginBottom: "0.4rem" }}>
+              <strong>{issue.productName ?? issue.code}</strong>
+              {issue.productName ? " — " : ": "}
+              {issue.message}
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="v2-toolbar-btn" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [publishValidation, setPublishValidation] = useState(null);
+  const [environments, setEnvironments] = useState([]);
 
-  // Ref shared with EditorCanvas to read the current Three.js camera for "Set from camera"
+  // Ref shared with EditorCanvas to read the current Three.js camera/gl for "Set from camera" and thumbnail capture
   const cameraStateRef = useRef(null);
+  // Hidden file input for manual thumbnail upload
+  const thumbnailUploadRef = useRef(null);
 
   const state = useShowroomV2EditorStore();
   const initEditor = state.init;
@@ -83,9 +121,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     const controller = new AbortController();
     async function load() {
       try {
-        const [products, initialShowroom] = await Promise.all([
+        const [products, initialShowroom, envs] = await Promise.all([
           loadAdminProducts(adminApiKey, { signal: controller.signal }),
           loadAdminShowroom(showroomId, adminApiKey, { signal: controller.signal }),
+          loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch(() => []),
         ]);
         let showroom = initialShowroom;
         if (["PUBLISHED", "UNLISTED"].includes(showroom.status) && !showroom.draft) {
@@ -95,6 +134,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           });
         }
         initEditor(showroom, products);
+        setEnvironments(envs ?? []);
         setLoadError(null);
       } catch (error) {
         if (error.name !== "AbortError") setLoadError(error);
@@ -209,20 +249,131 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }
 
   async function handlePublish() {
-    if (state.isDirty && !window.confirm("Save the complete snapshot and publish it?")) return;
-    if (state.isDirty && !(await handleSave())) return;
+    // Save unsaved changes first
+    if (state.isDirty) {
+      if (!window.confirm("Save the complete snapshot and publish it?")) return;
+      if (!(await handleSave())) return;
+    }
+
+    // Validate before publish
     setSaving(true);
     setSaveError(null);
+    try {
+      const validation = await validateShowroomPublish(showroomId, adminApiKey);
+      if (!validation.valid) {
+        setPublishValidation(validation);
+        return;
+      }
+    } catch (error) {
+      setSaveError(error);
+      return;
+    } finally {
+      setSaving(false);
+    }
+
+    // Proceed with publish
+    setSaving(true);
     try {
       const updated = state.hasDraft
         ? await publishShowroomDraft(showroomId, adminApiKey)
         : await publishShowroom(showroomId, adminApiKey);
       state.init(updated, state.productCatalog);
     } catch (error) {
+      // If backend re-validates and returns issues, show them
+      if (error.status === 422 && error.details?.issues) {
+        setPublishValidation({ valid: false, issues: error.details.issues });
+      } else {
+        setSaveError(error);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDiscardDraft() {
+    if (!window.confirm("Discard working copy? This will revert all unsaved changes to the live version.")) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await discardShowroomDraft(showroomId, adminApiKey);
+      // Reload showroom from live data
+      const refreshed = await loadAdminShowroom(showroomId, adminApiKey);
+      state.init(refreshed, state.productCatalog);
+    } catch (error) {
       setSaveError(error);
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleCaptureThumbnail() {
+    const captureState = cameraStateRef.current;
+    if (!captureState?.gl || !captureState.camera || !captureState.scene) {
+      setSaveError(new Error("Canvas not ready for capture. Try again after the scene loads."));
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const spawnPoint =
+        state.showroom.roomConfig?.spawnPoint ??
+        defaultSpawnFor(state.showroom.spaceType, state.showroom.roomConfig);
+      const blob = await captureThumbnailAtSpawn({ ...captureState, spawnPoint });
+      await uploadThumbnail(blob, "image/png", "thumbnail.png");
+    } catch (error) {
+      setSaveError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUploadThumbnail(file) {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await uploadThumbnail(file, file.type || "image/png", file.name);
+    } catch (error) {
+      setSaveError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function uploadThumbnail(blob, contentType, filename) {
+    const capabilities = await loadUploadCapabilities(adminApiKey);
+    if (!capabilities.directUpload) {
+      throw new Error(
+        `Thumbnail upload requires R2 storage (current: ${capabilities.provider}). ` +
+        "Copy an IMAGE asset file to storage manually, then assign it via the Assets page.",
+      );
+    }
+
+    const key = `showrooms/${showroomId}/thumbnails/${Date.now()}-${crypto.randomUUID()}.png`;
+    const { asset, upload } = await createUpload(
+      {
+        key,
+        kind: "IMAGE",
+        filename,
+        declaredSizeBytes: blob.size,
+        declaredContentType: contentType,
+      },
+      adminApiKey,
+    );
+
+    await uploadAssetFile(upload, blob);
+    const completedAsset = await completeUpload(asset.id, adminApiKey);
+
+    if (completedAsset.status !== "READY") {
+      throw new Error(`Thumbnail asset validation failed (status: ${completedAsset.status})`);
+    }
+
+    // Save snapshot with the new thumbnailAssetId
+    const snapshot = serializeSnapshot(
+      { ...state.showroom, thumbnailAssetId: completedAsset.id },
+      state.placements,
+    );
+    const updated = await saveShowroomSnapshot(showroomId, snapshot, adminApiKey);
+    state.markSaved(updated);
   }
 
   function handleBack() {
@@ -245,6 +396,13 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
 
   return (
     <div className="v2-editor-shell">
+      {publishValidation && !publishValidation.valid && (
+        <PublishValidationDialog
+          issues={publishValidation.issues}
+          onClose={() => setPublishValidation(null)}
+        />
+      )}
+
       <div className="v2-body">
         <aside className="v2-sidebar" aria-label="Scene and product library">
           <ProductPanel
@@ -268,7 +426,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         <main className="v2-viewport">
           {saveError && <div className="v2-save-error"><AdminError error={saveError} /></div>}
           {state.hasDraft && (
-            <div className="v2-draft-banner">Editing draft - live version unchanged</div>
+            <div className="v2-draft-banner">
+              <span>Editing working copy — live version unchanged</span>
+              <div className="v2-draft-actions">
+                <button type="button" className="v2-toolbar-btn" onClick={handleDiscardDraft} disabled={saving}>
+                  Discard
+                </button>
+              </div>
+            </div>
           )}
           <EditorCanvas
             showroom={state.showroom}
@@ -328,6 +493,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             showroom={state.showroom}
             placement={selectedPlacement}
             selectedSpawn={state.selectedSpawn}
+            environments={environments}
             onUpdateShowroom={state.updateShowroomField}
             onUpdatePlacement={state.updatePlacement}
             onUpdateTransform={state.updatePlacementTransform}
@@ -338,6 +504,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onResetSpawn={handleResetSpawn}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
+            onCaptureThumbnail={handleCaptureThumbnail}
+            onUploadThumbnail={handleUploadThumbnail}
+            thumbnailUploadRef={thumbnailUploadRef}
           />
         </aside>
       </div>

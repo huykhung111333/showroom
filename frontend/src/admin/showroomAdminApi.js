@@ -125,6 +125,15 @@ export function restoreShowroom(showroomId, adminApiKey) {
   });
 }
 
+// ─── Publish Validation ───────────────────────────────────────────────────────
+
+export function validateShowroomPublish(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/validate-publish`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
 // ─── Working Copy (Draft while Published) ────────────────────────────────────
 
 export function createShowroomDraft(showroomId, adminApiKey) {

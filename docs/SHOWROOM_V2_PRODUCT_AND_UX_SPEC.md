@@ -1054,6 +1054,13 @@ routes and data models.
 - Implement validation summary, working-copy controls, thumbnail capture, and
   transactional publish.
 
+Implementation status as of 2026-06-14: Phase 5 is complete and release-closed.
+Runtime overrides, spawn-based stable automatic capture, broader publish
+validation, showroom lifecycle audit events, and the working-copy E2E contract
+are implemented and verified. See `SHOWROOM_V2_IMPLEMENTATION_STATUS.md` for
+the closeout record and remaining operational follow-ups.
+See `SHOWROOM_V2_IMPLEMENTATION_STATUS.md` for the authoritative status.
+
 ### Phase 6: Public Viewer and release hardening
 
 - Complete collision, pointer-lock restoration, modal round trip, sharing, and

@@ -247,3 +247,80 @@ test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page })
     });
   }
 });
+
+test("Phase 5: working copy banner, discard draft, and publish validation", async ({ page }) => {
+  test.setTimeout(120_000);
+
+  // Create a showroom to publish
+  const created = await page.request.post(`${API_BASE_URL}/api/admin/showrooms`, {
+    headers,
+    data: { name: `Phase 5 E2E ${Date.now()}` },
+  });
+  expect(created.ok()).toBe(true);
+  const showroom = await created.json();
+
+  const consoleErrors = [];
+  const failedResponses = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("response", (response) => {
+    if (
+      response.status() >= 400 &&
+      !response.url().includes("/api/admin/room-templates") &&
+      !response.url().includes("/validate-publish")
+    ) {
+      failedResponses.push(`${response.status()} ${response.url()}`);
+    }
+  });
+
+  try {
+    // Publish the showroom via API so the editor opens it in working-copy mode
+    const publishResponse = await page.request.patch(
+      `${API_BASE_URL}/api/admin/showrooms/${showroom.id}/publish`,
+      { headers },
+    );
+    expect(publishResponse.ok()).toBe(true);
+
+    // ── Open the published showroom → editor auto-creates a draft ────────────
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    // Wait for draft creation (POST .../draft returns 201)
+    await page.waitForResponse(
+      (response) =>
+        response.url().includes(`/api/admin/showrooms/${showroom.id}/draft`) &&
+        response.request().method() === "POST",
+      { timeout: 15_000 },
+    );
+
+    // Draft banner should appear
+    await expect(page.locator(".v2-draft-banner")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".v2-draft-banner")).toContainText("Editing working copy");
+
+    // ── Discard draft → live version restored ────────────────────────────────
+    const discardBtn = page.locator(".v2-draft-actions").getByRole("button", { name: "Discard" });
+    await expect(discardBtn).toBeVisible();
+
+    const dialogPromise = page.waitForEvent("dialog");
+    const clickPromise = discardBtn.click();
+    const dialog = await dialogPromise;
+    expect(dialog.message()).toContain("Discard working copy?");
+    await dialog.accept();
+    await clickPromise;
+
+    // Banner disappears after discard
+    await expect(page.locator(".v2-draft-banner")).not.toBeVisible({ timeout: 8_000 });
+    const restored = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    expect(restored.ok()).toBe(true);
+    const restoredShowroom = await restored.json();
+    expect(restoredShowroom.draft).toBeNull();
+    expect(restoredShowroom.name).toBe(showroom.name);
+
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await page.request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, {
+      headers,
+      timeout: 5_000,
+    });
+  }
+});

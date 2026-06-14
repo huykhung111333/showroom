@@ -1,6 +1,6 @@
 # Assets
 
-Last updated: 2026-06-13
+Last updated: 2026-06-14
 
 This document owns: asset inventory, storage structure, data model, naming
 conventions, validation rules, pipeline architecture, optimization guidelines,
@@ -38,6 +38,7 @@ frontend/public/
 
 R2:
   uploads/    private staged direct uploads (never public)
+  showrooms/<showroom-id>/thumbnails/<timestamp>-<uuid>.png
   <final relative keys>   public after validation and promotion
 ```
 
@@ -57,8 +58,9 @@ The `Asset` table tracks every storage object through its lifecycle.
 | `validationErrors` | string[]? | Failure details when INVALID |
 | `lastValidatedAt` | datetime? | Timestamp of last validation run |
 
-Product MODEL and Environment HDR relations point to Asset records. Public
-URLs are generated at API response time by the active storage provider.
+Product MODEL, Environment HDR, RoomTemplate MODEL/thumbnail, and Showroom
+thumbnail relations point to Asset records. Public URLs are generated at API
+response time by the active storage provider.
 
 ## Naming Conventions
 
@@ -66,6 +68,8 @@ URLs are generated at API response time by the active storage provider.
   or empty path segments.
 - Existing simple keys: `models/product.glb`, `hdr/dawn.hdr`.
 - Versioned convention: `products/<slug>/models/model-v<version>.glb`.
+- Showroom thumbnail convention:
+  `showrooms/<showroom-id>/thumbnails/<timestamp>-<uuid>.png`.
 - Recommended extensions:
   - `MODEL`: `.glb`, `.gltf`
   - `HDR`: `.hdr`
@@ -132,6 +136,30 @@ deleteObject(...)
    same record and key.
 
 Database uniqueness prevents concurrent reservations for one final key.
+
+### Showroom Thumbnail Flow
+
+Showroom configuration and binary thumbnail storage have separate boundaries:
+
+1. Capture a stable WebGL frame at the exact configured spawn position and
+   direction, or choose a local image file.
+2. Reserve an `IMAGE` Asset with a versioned showroom thumbnail final key.
+3. Browser PUTs the image to the R2 staging key.
+4. Complete validates/promotes the object; only a `READY` Asset may be used.
+5. Save the complete showroom/working-copy snapshot with `thumbnailAssetId`.
+6. Publish later assigns that Asset reference with the rest of the live
+   showroom state.
+
+A normal showroom Save changes PostgreSQL only and does not write R2. R2 changes
+only during the binary upload steps above. PostgreSQL and R2 are deliberately
+not coordinated as a distributed transaction.
+
+The previous thumbnail remains valid until the new Asset is READY and its ID is
+saved/published. Staged upload failures use the standard cancel/delete and
+`uploads/` lifecycle policy. If a final READY thumbnail is created but the later
+database save/publish fails, it may remain unreferenced; current policy is to
+retain it for conservative manual cleanup rather than risk deleting a referenced
+Asset.
 
 ### Backward-Compatible Rollout
 
@@ -206,7 +234,9 @@ animation behavior, scale, and mesh quality before publishing.
 - Static copies in both `frontend/public` and `backend/storage` roughly double
   repository and runtime asset storage. Remove only after the canonical
   production delivery path (R2/CDN) is verified.
-- No thumbnail, version, or provenance model exists for assets.
+- Showroom thumbnails use IMAGE Asset records and versioned keys, but there is
+  no image optimization job, thumbnail history UI, provenance model, or
+  automatic READY-orphan cleanup.
 - Local storage has no built-in durability, versioning, or CDN layer.
 - R2 lifecycle, custom domain, and current production bucket contents:
   **Unknown — requires user input**.
