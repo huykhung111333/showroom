@@ -165,8 +165,10 @@ test("Room Template admin CRUD smoke flow", async ({ page }) => {
 
 async function openAdmin(page, path) {
   await page.goto(path);
-  await page.getByLabel("Admin API Key").fill("test-admin-key");
-  await page.getByRole("button", { name: "Save Key" }).click();
+  await page.getByLabel("Username").fill("testadmin");
+  await page.getByLabel("Password").fill("testpassword");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page }) => {

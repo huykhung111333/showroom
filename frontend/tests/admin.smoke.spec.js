@@ -6,8 +6,10 @@ const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}
 
 async function openAdmin(page, path) {
   await page.goto(path);
-  await page.getByLabel("Admin API Key").fill("test-admin-key");
-  await page.getByRole("button", { name: "Save Key" }).click();
+  await page.getByLabel("Username").fill("testadmin");
+  await page.getByLabel("Password").fill("testpassword");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 test("structured product editors render and protect references and JSON state", async ({ page }) => {
@@ -105,7 +107,7 @@ test("admin displays backend request IDs", async ({ page }) => {
 test("audit log is authenticated, read-only, and supports filters and pagination", async ({ page }) => {
   await page.route("**/api/admin/audit-events**", (route) => {
     expect(route.request().method()).toBe("GET");
-    expect(route.request().headers()["x-admin-api-key"]).toBe("test-admin-key");
+    expect(route.request().headers()["authorization"]).toMatch(/^Bearer .+/);
     const offset = Number(new URL(route.request().url()).searchParams.get("offset") ?? 0);
     return route.fulfill({
       contentType: "application/json",

@@ -206,7 +206,7 @@ async function fetchJson(path, options = {}) {
 
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
-    ...(options.adminApiKey ? { "x-admin-api-key": options.adminApiKey } : {}),
+    ...(options.adminApiKey ? { Authorization: `Bearer ${options.adminApiKey}` } : {}),
   };
 
   const controller = new AbortController();

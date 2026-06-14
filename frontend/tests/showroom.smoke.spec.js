@@ -252,9 +252,13 @@ test("falls back safely when environment response contains an invalid vector", a
 test("admin can load and save an existing product without changing structured config", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("showroom_admin_api_key", "test-admin-key");
+  const loginRes = await page.request.post(`${API_BASE_URL}/api/admin/auth`, {
+    data: { username: "testadmin", password: "testpassword" },
   });
+  const { token } = await loginRes.json();
+  await page.addInitScript((t) => {
+    window.localStorage.setItem("showroom_admin_token", t);
+  }, token);
 
   await page.goto("/admin/products/chair/edit");
 
@@ -294,10 +298,15 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
   );
   expect(createResponse.ok()).toBe(true);
 
+  const loginRes = await page.request.post(`${API_BASE_URL}/api/admin/auth`, {
+    data: { username: "testadmin", password: "testpassword" },
+  });
+  const { token } = await loginRes.json();
+
   try {
-    await page.addInitScript(() => {
-      window.localStorage.setItem("showroom_admin_api_key", "test-admin-key");
-    });
+    await page.addInitScript((t) => {
+      window.localStorage.setItem("showroom_admin_token", t);
+    }, token);
     await page.goto("/admin/products");
 
     const row = page.locator("tr", { hasText: productId });
