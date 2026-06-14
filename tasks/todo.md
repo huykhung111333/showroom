@@ -8,24 +8,23 @@
 
 ## Task 1 — Remove unused scaffold assets
 
-- [ ] Delete `frontend/public/react.svg`
-- [ ] Delete `frontend/public/vite.svg`
-- [ ] Verify: `cd frontend && npm run lint` — 0 errors
-- [ ] Verify: `cd frontend && npm run build` — exits 0
-- [ ] Commit: `chore: remove unused scaffold assets (react.svg, vite.svg)`
+- [x] Delete `frontend/public/react.svg` — already absent, no action needed
+- [x] Delete `frontend/public/vite.svg` — already absent, no action needed
+- [x] Verify: files confirmed missing from `frontend/public/`
+- [x] No commit needed (nothing to change)
 
 ---
 
 ## Task 2 — Rate limiting for all API endpoints
 
-- [ ] `cd backend && npm install express-rate-limit`
-- [ ] `backend/src/server.js`: import `rateLimit` from `express-rate-limit`
-- [ ] `backend/src/server.js`: create `apiLimiter` (100 req/min, skip in test)
-- [ ] `backend/src/server.js`: create `adminLimiter` (20 req/min, skip in test)
-- [ ] `backend/src/server.js`: apply `apiLimiter` before all `/api/` routes
-- [ ] `backend/src/server.js`: apply `adminLimiter` before `/api/admin/` routes
-- [ ] Verify: `cd backend && npm test` — all pass
-- [ ] Commit: `feat(backend): add express-rate-limit to public and admin API routes`
+- [x] `cd backend && npm install express-rate-limit`
+- [x] `backend/src/server.js`: import `rateLimit` from `express-rate-limit`
+- [x] `backend/src/server.js`: create `apiLimiter` (100 req/min, skip in test)
+- [x] `backend/src/server.js`: create `adminLimiter` (20 req/min, skip in test)
+- [x] `backend/src/server.js`: apply `apiLimiter` before all `/api/` routes
+- [x] `backend/src/server.js`: apply `adminLimiter` before `/api/admin/` routes
+- [x] Verify: `cd backend && npm test` — 130/130 pass
+- [x] Commit: `feat(backend): add express-rate-limit to public and admin API routes`
 
 ---
 

@@ -19,6 +19,7 @@ import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminRoomTemplateRoutes from "./routes/adminRoomTemplateRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
+import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
@@ -58,6 +59,25 @@ app.use(express.json());
 if (storageConfig.provider === "local") {
   app.use("/storage", express.static(STORAGE_DIRECTORY));
 }
+
+const isTest = process.env.NODE_ENV === "test";
+const apiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+});
+const adminLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+});
+
+app.use("/api/", apiLimiter);
+app.use("/api/admin", adminLimiter);
 app.use("/api/admin", auditAdminMutation);
 
 app.get("/", (req, res) => {
