@@ -192,14 +192,6 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
         </div>
       )}
 
-      {/* First-time entry hint — shown only on initial load */}
-      {!isLocked && !needsRelockPrompt && (
-        <div className="v2-enter-hint">
-          <p>Click anywhere to explore in first-person</p>
-          <p className="v2-hint-keys">WASD to move · mouse to look · ESC to exit</p>
-        </div>
-      )}
-
       {/* Collision toggle — icon-only button; text is in aria-label and tooltip */}
       <button
         type="button"
@@ -258,6 +250,41 @@ function ViewerTopBar({ showroomName, isLocked }) {
   );
 }
 
+// ─── Entry gate (first-visit splash) ─────────────────────────────────────────
+
+function EntryGate({ showroom, placements, onEnter }) {
+  return (
+    <div className="v2-entry-gate">
+      <div className="v2-entry-card">
+        <h1 className="v2-entry-title">{showroom?.name ?? "3D Showroom"}</h1>
+
+        {showroom?.description && (
+          <p className="v2-entry-description">{showroom.description}</p>
+        )}
+
+        {placements.length > 0 && (
+          <p className="v2-entry-count">
+            {placements.length} {placements.length === 1 ? "product" : "products"} to explore
+          </p>
+        )}
+
+        <div className="v2-entry-keys">
+          <span className="v2-key-pill">WASD</span>
+          <span>move</span>
+          <span className="v2-key-pill">Mouse</span>
+          <span>look</span>
+          <span className="v2-key-pill">ESC</span>
+          <span>exit</span>
+        </div>
+
+        <button type="button" className="v2-entry-cta" onClick={onEnter}>
+          Enter showroom →
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ─── Mobile guard ─────────────────────────────────────────────────────────────
 
 function MobileGuard({ showroom }) {
@@ -275,6 +302,7 @@ function MobileGuard({ showroom }) {
 export function ShowroomV2Viewer({ showroomId, previewToken }) {
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [isLocked, setIsLocked] = useState(false);
+  const [hasEntered, setHasEntered] = useState(false);
   const isMobile = useMemo(() => window.matchMedia("(pointer: coarse)").matches, []);
 
   const init = useShowroomV2ViewerStore((s) => s.init);
@@ -340,6 +368,11 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
     };
   }, [showroom]);
 
+  function handleEnter() {
+    const canvas = document.querySelector(".v2-viewer-shell canvas");
+    canvas?.requestPointerLock();
+  }
+
   if (loadState.loading) {
     return (
       <div className="v2-viewer-status v2-viewer-status--loading">
@@ -377,7 +410,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
           spawnPosition={spawnPosition}
           spawnDirection={spawnDirection}
           isLocked={isLocked}
-          onLock={() => setIsLocked(true)}
+          onLock={() => { setIsLocked(true); setHasEntered(true); }}
           onUnlock={() => setIsLocked(false)}
           onClickInteract={openProductModal}
           onRelockClear={() => setRelockPrompt(false)}
@@ -393,6 +426,19 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
         onToggleCollision={toggleCollision}
         needsRelockPrompt={needsRelockPrompt}
       />
+
+      {/* Entry gate — shown before first pointer lock when showroom has products */}
+      {!hasEntered && placements.length > 0 && (
+        <EntryGate showroom={showroom} placements={placements} onEnter={handleEnter} />
+      )}
+
+      {/* Post-entry resume hint — shown after ESC (not after modal close) */}
+      {hasEntered && !isLocked && !needsRelockPrompt && (
+        <div className="v2-enter-hint">
+          <p>Click to resume exploring</p>
+          <p className="v2-hint-keys">WASD · mouse · ESC</p>
+        </div>
+      )}
 
       {/* Empty showroom hint — BUG-021 */}
       {!isLocked && !activePlacement && placements.length === 0 && (

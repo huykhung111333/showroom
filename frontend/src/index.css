@@ -3952,6 +3952,110 @@ label.v2-panel-search {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* ── Entry gate (first-visit splash) ────────────────────────────────────── */
+
+.v2-entry-gate {
+  position: fixed;
+  top: 44px; /* below top bar */
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.v2-entry-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 36px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(13, 17, 23, 0.9);
+  color: #e2e8f0;
+  text-align: center;
+  backdrop-filter: blur(12px);
+  animation: v2-label-in 0.2s ease;
+  max-width: min(400px, calc(100vw - 48px));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.v2-entry-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  letter-spacing: -0.01em;
+}
+
+.v2-entry-description {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgba(226, 232, 240, 0.6);
+  line-height: 1.5;
+  max-width: 280px;
+}
+
+.v2-entry-count {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--v2-accent, #3b82f6);
+  font-weight: 500;
+}
+
+.v2-entry-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 0.75rem;
+  color: rgba(226, 232, 240, 0.5);
+}
+
+.v2-key-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(226, 232, 240, 0.8);
+  font-family: var(--mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.v2-entry-cta {
+  margin-top: 4px;
+  padding: 10px 28px;
+  border: none;
+  border-radius: 8px;
+  background: var(--v2-accent, #3b82f6);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  letter-spacing: 0.01em;
+}
+
+.v2-entry-cta:hover {
+  background: #2563eb;
+  transform: translateY(-1px);
+}
+
+.v2-entry-cta:active {
+  transform: translateY(0);
+}
+
 /* ── Empty showroom hint ─────────────────────────────────────────────────── */
 
 .v2-empty-hint {

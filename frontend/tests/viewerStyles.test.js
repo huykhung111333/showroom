@@ -70,6 +70,20 @@ describe("Task 2.2 — loading spinner", () => {
   });
 });
 
+describe("Task 2.1 — entry gate", () => {
+  it(".v2-entry-gate CSS rule exists", () => {
+    assert.match(css, /\.v2-entry-gate\s*\{/, ".v2-entry-gate CSS rule must exist");
+  });
+
+  it(".v2-entry-cta CSS rule exists for the CTA button", () => {
+    assert.match(css, /\.v2-entry-cta\s*\{/, ".v2-entry-cta CSS rule must exist");
+  });
+
+  it(".v2-key-pill CSS rule exists for keyboard shortcut chips", () => {
+    assert.match(css, /\.v2-key-pill\s*\{/, ".v2-key-pill CSS rule must exist");
+  });
+});
+
 describe("Task 3.3 — crosshair dot", () => {
   it(".v2-crosshair::before provides a dot for the default (non-active) state", () => {
     assert.match(

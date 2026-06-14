@@ -92,9 +92,6 @@ test("published showroom loads and shows enter hint, collision button, and share
   // Showroom name injected into document title
   await expect(page).toHaveTitle(/Viewer E2E Showroom/, { timeout: 10_000 });
 
-  // Enter hint visible on load (pointer not locked — headless can't lock)
-  await expect(page.locator(".v2-enter-hint")).toBeVisible({ timeout: 10_000 });
-
   // Top bar visible with showroom name centred
   await expect(page.locator(".v2-top-bar")).toBeVisible({ timeout: 10_000 });
   const titleText = await page.locator(".v2-top-bar-title").textContent();
