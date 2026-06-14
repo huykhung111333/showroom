@@ -3616,6 +3616,27 @@ label.v2-panel-search {
   color: #fca5a5;
 }
 
+.v2-viewer-status--loading {
+  flex-direction: column;
+  gap: 16px;
+  font-size: 0.88rem;
+  color: rgba(226, 232, 240, 0.6);
+}
+
+.v2-loading-spinner {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border: 2px solid rgba(226, 232, 240, 0.1);
+  border-top-color: var(--v2-accent, #3b82f6);
+  border-radius: 50%;
+  animation: v2-spin 0.75s linear infinite;
+}
+
+@keyframes v2-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* ── Back-to-showrooms link ──────────────────────────────────────────────── */
 
 .v2-back-link {

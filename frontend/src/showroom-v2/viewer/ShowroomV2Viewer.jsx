@@ -337,7 +337,12 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
   }, [showroom]);
 
   if (loadState.loading) {
-    return <div className="v2-viewer-status">Loading showroom…</div>;
+    return (
+      <div className="v2-viewer-status v2-viewer-status--loading">
+        <span className="v2-loading-spinner" aria-hidden="true" />
+        <span>Loading showroom…</span>
+      </div>
+    );
   }
 
   if (loadState.error) {

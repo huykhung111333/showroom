@@ -60,6 +60,16 @@ describe("Task 3.4 — relock prompt", () => {
   });
 });
 
+describe("Task 2.2 — loading spinner", () => {
+  it(".v2-loading-spinner class exists in CSS", () => {
+    assert.match(css, /\.v2-loading-spinner\s*\{/, ".v2-loading-spinner CSS rule must exist");
+  });
+
+  it("@keyframes v2-spin exists for spinner animation", () => {
+    assert.match(css, /@keyframes\s+v2-spin/, "@keyframes v2-spin must exist");
+  });
+});
+
 describe("Task 3.3 — crosshair dot", () => {
   it(".v2-crosshair::before provides a dot for the default (non-active) state", () => {
     assert.match(
