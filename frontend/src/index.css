@@ -3570,3 +3570,457 @@ label.v2-panel-search {
     text-align: center;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Showroom V2 Viewer — public FPS experience
+   Full-screen canvas + HUD overlays. All HUD elements use position:fixed
+   or position:absolute so they sit above the Three.js canvas.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Shell ───────────────────────────────────────────────────────────────── */
+
+.v2-viewer-shell {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: #0d1117;
+}
+
+/* ── Loading / error status ─────────────────────────────────────────────── */
+
+.v2-viewer-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100vh;
+  color: #e2e8f0;
+  background: #0d1117;
+  font-size: 1rem;
+}
+
+.v2-viewer-status--error {
+  color: #fca5a5;
+}
+
+/* ── FPS crosshair ──────────────────────────────────────────────────────── */
+
+.v2-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.v2-crosshair span {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 1px;
+}
+
+.v2-crosshair span:first-child {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.v2-crosshair span:last-child {
+  top: 0;
+  left: 50%;
+  width: 2px;
+  height: 100%;
+  transform: translateX(-50%);
+}
+
+.v2-crosshair--active span {
+  background: var(--v2-accent, #3b82f6);
+}
+
+/* ── Hover product label ────────────────────────────────────────────────── */
+
+.v2-hover-label {
+  position: fixed;
+  top: calc(50% - 32px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgba(13, 17, 23, 0.82);
+  color: #e2e8f0;
+  font-size: 0.85rem;
+  font-weight: 500;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 11;
+  backdrop-filter: blur(4px);
+}
+
+.v2-hover-hint {
+  color: rgba(226, 232, 240, 0.55);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+/* ── Enter hint (first-time entry) ──────────────────────────────────────── */
+
+.v2-enter-hint {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.78);
+  color: #e2e8f0;
+  font-size: 0.92rem;
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+  backdrop-filter: blur(6px);
+}
+
+.v2-enter-hint p {
+  margin: 0;
+}
+
+.v2-hint-keys {
+  color: rgba(226, 232, 240, 0.55);
+  font-size: 0.78rem;
+}
+
+/* ── Re-lock prompt (after modal close) ─────────────────────────────────── */
+
+.v2-relock-hint {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 24px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.88);
+  color: #e2e8f0;
+  font-size: 0.92rem;
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+  backdrop-filter: blur(6px);
+}
+
+.v2-relock-hint p {
+  margin: 0;
+}
+
+.v2-relock-hint .v2-hint-keys {
+  color: rgba(147, 197, 253, 0.7);
+}
+
+/* ── Collision toggle button ─────────────────────────────────────────────── */
+
+.v2-collision-btn {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(13, 17, 23, 0.8);
+  color: rgba(226, 232, 240, 0.65);
+  font-size: 0.75rem;
+  cursor: pointer;
+  z-index: 20;
+  backdrop-filter: blur(4px);
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.v2-collision-btn:hover {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.v2-collision-btn--on {
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.35);
+}
+
+/* ── Share button + copy toast ───────────────────────────────────────────── */
+
+.v2-share-btn {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(13, 17, 23, 0.8);
+  color: rgba(226, 232, 240, 0.8);
+  font-size: 0.78rem;
+  cursor: pointer;
+  z-index: 20;
+  backdrop-filter: blur(4px);
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.v2-share-btn:hover {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.v2-copy-toast {
+  position: fixed;
+  top: 52px;
+  right: 16px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.15);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #86efac;
+  font-size: 0.78rem;
+  pointer-events: none;
+  z-index: 20;
+  animation: v2-toast-in 0.15s ease;
+}
+
+@keyframes v2-toast-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Empty showroom hint ─────────────────────────────────────────────────── */
+
+.v2-empty-hint {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.72);
+  color: rgba(226, 232, 240, 0.55);
+  font-size: 0.88rem;
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+  backdrop-filter: blur(6px);
+}
+
+.v2-empty-hint p {
+  margin: 0;
+}
+
+.v2-empty-hint a {
+  pointer-events: auto;
+  color: rgba(147, 197, 253, 0.75);
+  text-decoration: none;
+  font-size: 0.8rem;
+}
+
+.v2-empty-hint a:hover {
+  color: #93c5fd;
+  text-decoration: underline;
+}
+
+/* ── Mobile guard ────────────────────────────────────────────────────────── */
+
+.v2-mobile-guard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100vh;
+  padding: 24px;
+  background: #0d1117;
+  color: #e2e8f0;
+  text-align: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.v2-mobile-guard h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: #f3f4f6;
+}
+
+.v2-mobile-guard p {
+  margin: 0;
+  color: rgba(226, 232, 240, 0.65);
+  font-size: 0.92rem;
+}
+
+.v2-mobile-back {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 8px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: rgba(226, 232, 240, 0.75);
+  font-size: 0.85rem;
+  text-decoration: none;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.v2-mobile-back:hover {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* ── Product modal overlay ───────────────────────────────────────────────── */
+
+.v2-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.v2-modal-content {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: #0d1117;
+  box-shadow:
+    rgba(0, 0, 0, 0.5) 0 20px 40px -8px,
+    rgba(0, 0, 0, 0.3) 0 8px 16px -4px;
+}
+
+.v2-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(13, 17, 23, 0.9);
+  color: rgba(226, 232, 240, 0.7);
+  cursor: pointer;
+  z-index: 1;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.v2-modal-close:hover {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.v2-modal-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  color: rgba(226, 232, 240, 0.55);
+  font-size: 0.9rem;
+}
+
+/* ── Editor draft actions (missing from editor) ──────────────────────────── */
+
+.v2-draft-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ── Editor panel warning ────────────────────────────────────────────────── */
+
+.v2-panel-warning {
+  padding: 8px var(--v2-panel-pad, 12px);
+  border-left: 3px solid var(--v2-warn, #f59e0b);
+  background: rgba(245, 158, 11, 0.08);
+  color: #fef3c7;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+/* ── Editor scene container ──────────────────────────────────────────────── */
+
+.v2-scene {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ── Spawn point editor controls ─────────────────────────────────────────── */
+
+.v2-spawn-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.v2-spawn-select-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--v2-border, rgba(255,255,255,0.08));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--v2-muted, #64748b);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.v2-spawn-select-btn:hover {
+  color: var(--v2-text, #e2e8f0);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+/* ── Thumbnail preview in inspector ─────────────────────────────────────── */
+
+.v2-thumbnail-preview {
+  margin-top: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--v2-border, rgba(255,255,255,0.08));
+}
+
+/* ── Color field ──────────────────────────────────────────────────────────── */
+
+.v2-color-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-color-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
