@@ -17,6 +17,21 @@ export const INFINITE_STUDIO_DEFAULTS = {
   fogDistance: 80,
 };
 
+export const DEFAULT_WALK_SPEED = 5;
+export const MIN_WALK_SPEED = 1;
+export const MAX_WALK_SPEED = 20;
+
+/** Return a validated visitor movement speed in world units per second. */
+export function getWalkSpeed(roomConfig) {
+  const value = roomConfig?.walkSpeed;
+  return typeof value === "number"
+    && Number.isFinite(value)
+    && value >= MIN_WALK_SPEED
+    && value <= MAX_WALK_SPEED
+    ? value
+    : DEFAULT_WALK_SPEED;
+}
+
 /** Extract normalised config from roomConfig for an INFINITE_STUDIO showroom. */
 export function getInfiniteStudioConfig(roomConfig) {
   const cfg = roomConfig ?? {};

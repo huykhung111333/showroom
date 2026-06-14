@@ -15,12 +15,11 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, PointerLockControls, T
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box3, Vector2, Vector3 } from "three";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
-import { getInfiniteStudioConfig, getMovementBounds, getRoomDimensions } from "../roomGeometry";
+import { getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 
 const PLAYER_EYE_HEIGHT = 1.7;
-const MOVE_SPEED = 5;
 const INTERACTION_DISTANCE = 8;
 
 // ─── Frame helper ─────────────────────────────────────────────────────────────
@@ -209,6 +208,7 @@ function PreviewFpsMovement({ spawnPosition, spawnDirection, collisionEnabled, r
     () => getMovementBounds(spaceType, roomConfig, collisionEnabled),
     [spaceType, roomConfig, collisionEnabled],
   );
+  const moveSpeed = getWalkSpeed(roomConfig);
 
   useFrame((_, delta) => {
     if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
@@ -230,7 +230,7 @@ function PreviewFpsMovement({ spawnPosition, spawnDirection, collisionEnabled, r
     if (movement.right) displacement.add(side);
 
     if (displacement.lengthSq() > 0) {
-      displacement.normalize().multiplyScalar(MOVE_SPEED * delta);
+      displacement.normalize().multiplyScalar(moveSpeed * delta);
       const nextX = camera.position.x + displacement.x;
       const nextZ = camera.position.z + displacement.z;
       const clampedX = roomBounds ? Math.max(roomBounds.minX, Math.min(roomBounds.maxX, nextX)) : nextX;

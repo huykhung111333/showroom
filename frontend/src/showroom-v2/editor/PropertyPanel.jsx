@@ -1,7 +1,14 @@
 import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { loadAdminAssets } from "../../admin/adminApi";
-import { getInfiniteStudioConfig, getRoomDimensions } from "../roomGeometry";
+import {
+  DEFAULT_WALK_SPEED,
+  MAX_WALK_SPEED,
+  MIN_WALK_SPEED,
+  getInfiniteStudioConfig,
+  getRoomDimensions,
+  getWalkSpeed,
+} from "../roomGeometry";
 
 // ─── Primitive inputs ─────────────────────────────────────────────────────────
 
@@ -189,6 +196,40 @@ function BoundedRoomSettings({ roomConfig, onUpdate }) {
 }
 
 // ─── Spawn Inspector ──────────────────────────────────────────────────────────
+
+function WalkSpeedSettings({ roomConfig, onUpdate }) {
+  const walkSpeed = getWalkSpeed(roomConfig);
+
+  return (
+    <div className="v2-prop-group">
+      <span>Walk speed (m/s)</span>
+      <input
+        type="range"
+        aria-label="Walk speed"
+        min={MIN_WALK_SPEED}
+        max={MAX_WALK_SPEED}
+        step={0.5}
+        value={walkSpeed}
+        onChange={(event) => onUpdate("walkSpeed", Number(event.target.value))}
+      />
+      <NumberInput
+        label="m/s"
+        value={walkSpeed}
+        step={0.5}
+        min={MIN_WALK_SPEED}
+        max={MAX_WALK_SPEED}
+        onChange={(value) => onUpdate("walkSpeed", value)}
+      />
+      <button
+        type="button"
+        className="v2-toolbar-btn"
+        onClick={() => onUpdate("walkSpeed", DEFAULT_WALK_SPEED)}
+      >
+        Reset to default
+      </button>
+    </div>
+  );
+}
 
 function SpawnInspector({ showroom, onUpdateSpawnPoint, onSelectSpawnInScene, onSetFromCamera, onResetSpawn }) {
   const roomConfig = showroom.roomConfig ?? {};
@@ -554,6 +595,10 @@ export function PropertyPanel({
           {(spaceType === "BOUNDED_ROOM" || spaceType === "TEMPLATE") && (
             <BoundedRoomSettings roomConfig={roomConfig} onUpdate={updateRoomConfigField} />
           )}
+        </Section>
+
+        <Section title="Visitor movement">
+          <WalkSpeedSettings roomConfig={roomConfig} onUpdate={updateRoomConfigField} />
         </Section>
 
         <Section

@@ -89,6 +89,11 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
     const fogGroup = page.locator(".v2-prop-group", { hasText: "Fog distance" });
     await fogGroup.locator("input").fill("100");
     await fogGroup.locator("input").press("Tab");
+
+    const walkSpeedGroup = page.locator(".v2-prop-group", { hasText: "Walk speed" });
+    const walkSpeedInput = walkSpeedGroup.locator('input[type="number"]');
+    await walkSpeedInput.fill("2.5");
+    await walkSpeedInput.press("Tab");
     await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
 
     const saveButton2 = page.getByRole("button", { name: "Save complete snapshot" });
@@ -102,6 +107,7 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
     expect(fogSnapshotResponse.ok()).toBe(true);
     const fogBody = await fogSnapshotResponse.json();
     expect(fogBody.roomConfig?.fogDistance).toBe(100);
+    expect(fogBody.roomConfig?.walkSpeed).toBe(2.5);
     // Spawn survives room setting update
     expect(fogBody.roomConfig?.spawnPoint?.position?.[0]).toBe(3);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -111,6 +117,7 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
     await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
     // Nothing selected → Showroom Inspector with Room settings visible
     await expect(page.locator(".v2-prop-group", { hasText: "Fog distance" }).locator("input")).toHaveValue("100.0");
+    await expect(page.locator(".v2-prop-group", { hasText: "Walk speed" }).locator('input[type="number"]')).toHaveValue("2.500");
 
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -130,7 +137,7 @@ test("Room Template admin CRUD smoke flow", async ({ page }) => {
   });
 
   await openAdmin(page, "/admin/room-templates");
-  await expect(page.getByRole("heading", { name: "Room Templates" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Room Templates", level: 1 })).toBeVisible();
 
   // Built-in templates section header visible
   await expect(page.getByRole("heading", { name: "Built-in templates" })).toBeVisible();

@@ -2,11 +2,15 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
   BLANK_ROOM_DEFAULTS,
+  DEFAULT_WALK_SPEED,
   INFINITE_STUDIO_DEFAULTS,
+  MAX_WALK_SPEED,
+  MIN_WALK_SPEED,
   getMovementBounds,
   getRoomBounds,
   getRoomDimensions,
   getInfiniteStudioConfig,
+  getWalkSpeed,
 } from "../src/showroom-v2/roomGeometry.js";
 
 const WALL_THICKNESS = 0.3;
@@ -47,6 +51,24 @@ describe("getInfiniteStudioConfig", () => {
   it("falls back to default when visitorRadius < 5", () => {
     const cfg = getInfiniteStudioConfig({ visitorRadius: 2 });
     assert.equal(cfg.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+  });
+});
+
+describe("getWalkSpeed", () => {
+  it("returns the default when roomConfig is null", () => {
+    assert.equal(getWalkSpeed(null), DEFAULT_WALK_SPEED);
+  });
+
+  it("uses a configured speed within the supported range", () => {
+    assert.equal(getWalkSpeed({ walkSpeed: 2.5 }), 2.5);
+    assert.equal(getWalkSpeed({ walkSpeed: MIN_WALK_SPEED }), MIN_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: MAX_WALK_SPEED }), MAX_WALK_SPEED);
+  });
+
+  it("falls back to the default for invalid or out-of-range speeds", () => {
+    assert.equal(getWalkSpeed({ walkSpeed: 0 }), DEFAULT_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: MAX_WALK_SPEED + 1 }), DEFAULT_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: Number.POSITIVE_INFINITY }), DEFAULT_WALK_SPEED);
   });
 });
 

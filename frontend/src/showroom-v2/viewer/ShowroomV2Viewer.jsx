@@ -7,12 +7,11 @@ import { Vector2, Vector3 } from "three";
 import { fetchShowroom } from "../../api/showroomsV2Api";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { getMovementBounds } from "../roomGeometry";
+import { getMovementBounds, getWalkSpeed } from "../roomGeometry";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ProductModalOverlay } from "./ProductModalOverlay";
 
 const PLAYER_EYE_HEIGHT = 1.7;
-const MOVE_SPEED = 5; // units per second
 const INTERACTION_DISTANCE = 8; // max raycast distance to interactive product
 
 // ─── FPS movement (inside Canvas) ─────────────────────────────────────────────
@@ -47,6 +46,7 @@ function FpsMovement({ spawnPosition, spawnDirection, collisionEnabled, roomConf
     () => getMovementBounds(spaceType, roomConfig, collisionEnabled),
     [spaceType, roomConfig, collisionEnabled],
   );
+  const moveSpeed = getWalkSpeed(roomConfig);
 
   useFrame((_, delta) => {
     if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
@@ -68,7 +68,7 @@ function FpsMovement({ spawnPosition, spawnDirection, collisionEnabled, roomConf
     if (movement.right) displacement.add(side);
 
     if (displacement.lengthSq() > 0) {
-      displacement.normalize().multiplyScalar(MOVE_SPEED * delta);
+      displacement.normalize().multiplyScalar(moveSpeed * delta);
       const nextX = camera.position.x + displacement.x;
       const nextZ = camera.position.z + displacement.z;
 
