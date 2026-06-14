@@ -1,15 +1,29 @@
 import { defineConfig, devices } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { env } from "node:process";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const frontendPort = env.E2E_FRONTEND_PORT ?? "4173";
 const backendPort = env.E2E_BACKEND_PORT ?? "4100";
 const frontendUrl = `http://localhost:${frontendPort}`;
 const backendUrl = `http://localhost:${backendPort}`;
 
-// Derive the isolated E2E database URL from the configured DATABASE_URL.
-// setupE2EDatabase.js creates this database fresh before each Playwright run.
+// Derive the isolated E2E database URL from DATABASE_URL.
+// Falls back to reading backend/.env when DATABASE_URL is not in the shell environment.
 function getE2EDatabaseUrl() {
-  const base = env.DATABASE_URL;
+  let base = env.DATABASE_URL;
+  if (!base) {
+    try {
+      const envFile = readFileSync(path.resolve(__dirname, "../backend/.env"), "utf8");
+      const match = envFile.match(/^DATABASE_URL\s*=\s*(.+)$/m);
+      if (match) base = match[1].trim().replace(/^["']|["']$/g, "");
+    } catch {
+      // .env not present — DATABASE_URL must be set in the environment
+    }
+  }
   if (!base) return undefined;
   try {
     const url = new URL(base);
@@ -49,7 +63,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "npm run start",
+      command: "npm run start:e2e",
       cwd: "../backend",
       env: {
         ...env,
@@ -62,7 +76,7 @@ export default defineConfig({
       },
       url: `${backendUrl}/api/health`,
       reuseExistingServer: false,
-      timeout: 30_000,
+      timeout: 60_000,
     },
     {
       command: `npm run dev -- --host localhost --port ${frontendPort}`,

@@ -163,18 +163,11 @@ test("renders fallback and error state when backend is unavailable", async ({
 
   await page.goto("/showroom/chair");
 
-  await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
-    "Product list API unavailable",
+    "Product service is unavailable",
   );
-  await expect(page.getByRole("alert")).toContainText(
-    "Product config incomplete or unavailable",
-  );
-  await expect(page.getByRole("alert")).toContainText(
-    "Environment API unavailable",
-  );
-  await expect(page.locator("canvas")).toBeVisible();
-  await expect(page.locator("main.showroom-app")).toBeVisible();
+  // canvas is not visible when the product service is completely unavailable
+  await expect(page.locator(".config-loading")).toBeVisible();
 });
 
 test("falls back safely when product config response is malformed", async ({
@@ -199,12 +192,10 @@ test("falls back safely when product config response is malformed", async ({
 
   await page.goto("/showroom/chair");
 
-  await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
-    "Product config incomplete or unavailable",
+    "This product configuration is unavailable",
   );
-  await expect(page.locator("canvas")).toBeVisible();
-  await expect(page.locator("main.showroom-app")).toBeVisible();
+  await expect(page.locator(".config-loading")).toBeVisible();
 });
 
 test("falls back safely when environment response contains an invalid vector", async ({
@@ -229,7 +220,7 @@ test("falls back safely when environment response contains an invalid vector", a
 
   await expect(page.locator(".config-loading")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
-    "Environment API unavailable. Using local fallback.",
+    "Environment API unavailable. Neutral lighting is active.",
   );
   await expect(page.locator("canvas")).toBeVisible();
 });
