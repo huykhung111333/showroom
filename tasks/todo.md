@@ -54,5 +54,5 @@
 
 ## Final Checkpoint
 
-- [ ] `npm run release:verify` from repo root — all steps pass
-- [ ] `docs/AI_TODO.md`: mark rate limiting, cleanup, and asset picker as done
+- [x] `npm run release:verify` from repo root — 31/31 pass
+- [x] `docs/AI_TODO.md`: mark rate limiting, cleanup, and asset picker as done

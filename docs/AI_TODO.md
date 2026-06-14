@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-14 (Phase 6 Final complete — visitor experience closure)
+Last audited: 2026-06-14 (Short-term cleanup and hardening complete)
 
 ## Completed
 
@@ -20,6 +20,7 @@ Last audited: 2026-06-14 (Phase 6 Final complete — visitor experience closure)
 - **Phase 5 release-closed**: Runtime-safe overrides including `tourAvailable`, spawn-based thumbnail capture, full-snapshot structured publish validation, transactional working-copy publish, Showroom lifecycle audit events, public `thumbnailUrl`, and a passing final `npm run release:verify`.
 - **Phase 6 public viewer core** (delivered alongside Phase 4/5): Public FPS pointer-lock (`PointerLockControls`), center-screen crosshair + hover label (`FpsCrosshairRaycaster`, `ViewerHud`), product detail overlay (`ProductModalOverlay` with override passthrough from Phase 5), per-showroom collision toggle button visible to all visitors, mobile guard screen, enter-to-explore hint.
 - **Phase 6 Final — Visitor Experience Closure** (2026-06-14): 26 missing V2 viewer CSS classes defined; **BUG-012 fixed** (pointer-lock re-acquisition prompt `needsRelockPrompt` state + `.v2-relock-hint` overlay); share button in HUD (`ShareButton`, `.v2-share-btn`, clipboard API + toast); dynamic OG/social metadata injection (`og:title`, `og:description`, `og:image`, `document.title` on showroom load, cleanup on unmount); **BUG-021 fixed** (empty showroom state with `.v2-empty-hint`); public viewer Playwright E2E spec (`showroom-v2-viewer.spec.js`, 3 tests); `viewerStore.test.js` unit tests (8 assertions) added to `test:unit` and release gate.
+- **Short-term Cleanup and Hardening** (2026-06-14): `express-rate-limit` added to backend — general 100 req/min on all `/api/*`, admin 20 req/min on `/api/admin/*`, skipped in `NODE_ENV=test`; E2E backend now receives `NODE_ENV=test`; existing IMAGE asset picker added to showroom thumbnail inspector (`AssetPickerModal` in `PropertyPanel.jsx`, `handleChooseExistingThumbnail` in `ShowroomEditorPage.jsx`, CSS `v2-asset-picker-*`). 31/31 release gate.
 
 ## In Progress
 
@@ -69,8 +70,7 @@ Still deferred:
    after the canonical production delivery path (R2) is verified end-to-end.
 4. Replace shared Admin key with secure sessions, roles, rate limits, and
    individual actor attribution before broad production access.
-5. Add rate limiting (`express-rate-limit`) to all API endpoints — none exists
-   currently; admin endpoints are especially exposed.
+5. ~~Add rate limiting (`express-rate-limit`) to all API endpoints~~ — **Done**: 100 req/min general, 20 req/min admin, skipped in test.
 6. Resolve the backend Prisma dev-dependency advisory without a breaking
    downgrade; re-run `npm audit` after a compatible upstream release.
 7. Establish production backups (PostgreSQL restore drill), monitoring alerts
@@ -94,7 +94,7 @@ Still deferred:
 - **Visitor preview camera position E2E**: Playwright headless cannot acquire pointer lock; movement clamping verified via unit tests.
 - **READY thumbnail orphan reporting/cleanup**: Retain unreferenced READY IMAGE assets conservatively until reference checks and retention requirements are defined.
 - **OG metadata SSR**: SPA-only meta injection implemented; full crawler support needs SSR or edge rendering (product/infra decision).
-- **Existing IMAGE asset picker and image processing jobs**: thumbnail workflow is upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
+- ~~**Existing IMAGE asset picker**~~ — **Done**: `AssetPickerModal` in PropertyPanel.jsx; selecting from READY IMAGE assets now available in showroom thumbnail section.
 
 ## Future Ideas
 
