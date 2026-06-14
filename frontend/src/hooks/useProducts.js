@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchProducts, isAbortError } from "../api/showroomApi";
-import { FALLBACK_PRODUCT_CONFIG } from "../config/productConfig";
 
-export function useProducts(requestedProductId) {
+export function useProducts() {
   const [state, setState] = useState({
     products: [],
     error: null,
@@ -24,17 +23,9 @@ export function useProducts(requestedProductId) {
           return;
         }
 
-        console.warn("Falling back to local product list.", error);
-
         if (active) {
           setState({
-            products: [
-              {
-                id: requestedProductId ?? FALLBACK_PRODUCT_CONFIG.id,
-                name: FALLBACK_PRODUCT_CONFIG.name,
-                description: "Local fallback product",
-              },
-            ],
+            products: [],
             error,
             loading: false,
           });
@@ -45,7 +36,7 @@ export function useProducts(requestedProductId) {
       active = false;
       controller.abort();
     };
-  }, [requestedProductId]);
+  }, []);
 
   return state;
 }

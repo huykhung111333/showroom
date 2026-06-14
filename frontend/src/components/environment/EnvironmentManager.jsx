@@ -1,9 +1,6 @@
 import { Environment } from "@react-three/drei";
 import { Component } from "react";
-import {
-  FALLBACK_HDR_PATH,
-  getEnvironmentById,
-} from "../../config/environmentConfig";
+import { getEnvironmentById } from "../../config/environmentConfig";
 import { captureAssetLoadError } from "../../monitoring";
 import { useShowroomStore } from "../../stores/showroomStore";
 import { MainLights } from "../lighting/MainLights";
@@ -21,14 +18,14 @@ export function EnvironmentManager() {
   const environment = getEnvironmentById(selectedEnvironmentId);
 
   if (!environment) {
-    return <DuskFallback />;
+    return <NeutralEnvironment />;
   }
 
   return (
     <EnvironmentErrorBoundary
       key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
       environmentId={environment.id}
-      fallback={<DuskFallback />}
+      fallback={<NeutralEnvironment />}
     >
       <>
         <Environment files={environment.hdrPath} background />
@@ -38,18 +35,8 @@ export function EnvironmentManager() {
   );
 }
 
-function DuskFallback() {
-  return (
-    <EnvironmentErrorBoundary
-      environmentId="dusk-fallback"
-      fallback={<MainLights environment={NEUTRAL_LIGHTING} />}
-    >
-      <>
-        <Environment files={FALLBACK_HDR_PATH} background />
-        <MainLights environment={NEUTRAL_LIGHTING} />
-      </>
-    </EnvironmentErrorBoundary>
-  );
+function NeutralEnvironment() {
+  return <MainLights environment={NEUTRAL_LIGHTING} />;
 }
 
 class EnvironmentErrorBoundary extends Component {

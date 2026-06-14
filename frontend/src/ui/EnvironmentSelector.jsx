@@ -17,20 +17,19 @@ export function EnvironmentSelector() {
   }
 
   return (
-    <div className="environment-selector" aria-label="Showroom environment">
-      {ENVIRONMENTS.map((environment) => (
-        <button
-          key={environment.id}
-          className={
-            selectedEnvironmentId === environment.id ? "is-active" : ""
-          }
-          type="button"
-          aria-pressed={selectedEnvironmentId === environment.id}
-          onClick={() => setSelectedEnvironment(environment.id)}
-        >
-          {environment.name}
-        </button>
-      ))}
-    </div>
+    <label className="environment-selector">
+      <span>Showroom environment</span>
+      <select
+        aria-label="Showroom environment"
+        value={selectedEnvironmentId ?? ""}
+        onChange={(event) => setSelectedEnvironment(event.target.value)}
+      >
+        {ENVIRONMENTS.map((environment) => (
+          <option key={environment.id} value={environment.id}>
+            {environment.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

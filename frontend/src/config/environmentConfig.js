@@ -1,6 +1,3 @@
-export const FALLBACK_ENVIRONMENTS = [];
-export const FALLBACK_HDR_PATH = "/hdr/dusk.hdr";
-
 export let DEFAULT_ENVIRONMENT_ID = null;
 export const ENVIRONMENTS = [];
 
@@ -19,12 +16,15 @@ export function applyEnvironments(environments) {
     ENVIRONMENTS.length,
     ...sorted.map((environment) => ({
       ...environment,
-      type: "local-hdr",
+      type: "r2-hdr",
       hdrPath: environment.hdrUrl ?? null,
     })),
   );
 
-  DEFAULT_ENVIRONMENT_ID = ENVIRONMENTS[0]?.id ?? null;
+  DEFAULT_ENVIRONMENT_ID =
+    ENVIRONMENTS.find((environment) => environment.isDefault)?.id ??
+    ENVIRONMENTS[0]?.id ??
+    null;
   return DEFAULT_ENVIRONMENT_ID;
 }
 

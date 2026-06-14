@@ -2,7 +2,7 @@ import { useShowroomStore } from "../stores/showroomStore";
 
 const EMPTY_TOUR_STEPS = [];
 
-export function GuidedTourControls() {
+export function GuidedTourControls({ showStartButton = true }) {
   const cameraMode = useShowroomStore((state) => state.cameraMode);
   const isTourActive = useShowroomStore((state) => state.isTourActive);
   const isIntroActive = useShowroomStore((state) => state.isIntroActive);
@@ -18,7 +18,7 @@ export function GuidedTourControls() {
   );
 
   if (!isTourActive) {
-    if (cameraMode === "walk" || isIntroActive || tourSteps.length === 0) {
+    if (!showStartButton || cameraMode === "walk" || isIntroActive || tourSteps.length === 0) {
       return null;
     }
 

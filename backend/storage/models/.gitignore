@@ -1,4 +1,0 @@
-# Ignore test-generated GLB artifacts; only committed fixtures are tracked.
-*.glb
-!product.glb
-!table.glb
