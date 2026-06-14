@@ -1,4 +1,4 @@
-import { ContactShadows, Html, useGLTF } from "@react-three/drei";
+import { ContactShadows, Edges, Html, useGLTF } from "@react-three/drei";
 import { Component, Suspense, useCallback, useMemo } from "react";
 import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normalizePlacementTransform } from "./roomGeometry";
 
@@ -271,16 +271,20 @@ function PlacedProduct({
         onPointerOut?.(placement.id);
       }}
     >
-      {/* Selection / hover outline ring */}
-      {(isSelected || isHovered) && (
+      {/* Selection ring — editor only */}
+      {isEditor && isSelected && (
         <mesh>
           <ringGeometry args={[0.6, 0.75, 32]} />
-          <meshBasicMaterial
-            color={isSelected ? "#3b82f6" : "#ffffff"}
-            transparent
-            opacity={0.7}
-            depthWrite={false}
-          />
+          <meshBasicMaterial color="#3b82f6" transparent opacity={0.7} depthWrite={false} />
+        </mesh>
+      )}
+
+      {/* 3D wireframe box — viewer hover only */}
+      {!isEditor && isHovered && (
+        <mesh position={[0, 0.9, 0]}>
+          <boxGeometry args={[1.2, 1.8, 1.2]} />
+          <meshBasicMaterial visible={false} />
+          <Edges color="#3b82f6" opacity={0.85} transparent />
         </mesh>
       )}
 
