@@ -378,6 +378,14 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
 
       <ShareButton />
 
+      {/* Empty showroom hint — BUG-021 */}
+      {!isLocked && !activePlacement && placements.length === 0 && (
+        <div className="v2-empty-hint">
+          <p>This showroom is currently empty.</p>
+          <a href="/showrooms" className="v2-mobile-back">← Back to showrooms</a>
+        </div>
+      )}
+
       {activePlacement && (
         <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />
       )}
