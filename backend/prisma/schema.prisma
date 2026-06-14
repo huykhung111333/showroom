@@ -12,6 +12,19 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum ShowroomStatus {
+  DRAFT
+  PUBLISHED
+  UNLISTED
+  ARCHIVED
+}
+
+enum ShowroomSpaceType {
+  INFINITE_STUDIO
+  BOUNDED_ROOM
+  TEMPLATE
+}
+
 enum AssetKind {
   MODEL
   HDR
@@ -27,42 +40,46 @@ enum AssetStatus {
 }
 
 model Asset {
-  id               String      @id @default(cuid())
-  key              String      @unique
-  kind             AssetKind
-  status           AssetStatus @default(PENDING)
-  mimeType         String?
-  sizeBytes        BigInt?
-  checksum         String?
-  metadata         Json?
-  validationErrors Json?
-  lastValidatedAt  DateTime?
-  modelProducts    Product[]   @relation("ProductModelAsset")
-  hdrEnvironments  Environment[] @relation("EnvironmentHdrAsset")
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id                      String          @id @default(cuid())
+  key                     String          @unique
+  kind                    AssetKind
+  status                  AssetStatus     @default(PENDING)
+  mimeType                String?
+  sizeBytes               BigInt?
+  checksum                String?
+  metadata                Json?
+  validationErrors        Json?
+  lastValidatedAt         DateTime?
+  modelProducts           Product[]       @relation("ProductModelAsset")
+  hdrEnvironments         Environment[]   @relation("EnvironmentHdrAsset")
+  roomTemplateModels      RoomTemplate[]  @relation("RoomTemplateModel")
+  roomTemplateThumbnails  RoomTemplate[]  @relation("RoomTemplateThumbnail")
+  showroomThumbnails      Showroom[]      @relation("ShowroomThumbnail")
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
 
   @@index([kind])
   @@index([status])
 }
 
 model Product {
-  id                String            @id
-  name              String
-  description       String?
-  modelUrl          String
-  modelAssetId      String?
-  modelAsset        Asset?            @relation("ProductModelAsset", fields: [modelAssetId], references: [id], onDelete: Restrict)
-  status            ProductStatus     @default(DRAFT)
-  publishedAt       DateTime?
-  defaultColorId    String?
-  defaultMaterialId String?
-  hotspots          Hotspot[]
-  tourSteps         TourStep[]
-  colors            ProductColor[]
-  materials         ProductMaterial[]
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  id                 String              @id
+  name               String
+  description        String?
+  modelUrl           String
+  modelAssetId       String?
+  modelAsset         Asset?              @relation("ProductModelAsset", fields: [modelAssetId], references: [id], onDelete: Restrict)
+  status             ProductStatus       @default(DRAFT)
+  publishedAt        DateTime?
+  defaultColorId     String?
+  defaultMaterialId  String?
+  hotspots           Hotspot[]
+  tourSteps          TourStep[]
+  colors             ProductColor[]
+  materials          ProductMaterial[]
+  showroomPlacements ShowroomProduct[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([status])
   @@index([modelAssetId])
@@ -163,4 +180,68 @@ model AuditEvent {
   @@index([action])
   @@index([targetType, targetId])
   @@index([success])
+}
+
+model RoomTemplate {
+  id               String     @id @default(cuid())
+  name             String
+  isBuiltIn        Boolean    @default(false)
+  modelAssetId     String?
+  modelAsset       Asset?     @relation("RoomTemplateModel", fields: [modelAssetId], references: [id], onDelete: Restrict)
+  thumbnailAssetId String?
+  thumbnailAsset   Asset?     @relation("RoomTemplateThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  showrooms        Showroom[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([isBuiltIn])
+}
+
+model Showroom {
+  id               String            @id @default(cuid())
+  name             String
+  description      String?
+  status           ShowroomStatus    @default(DRAFT)
+  spaceType        ShowroomSpaceType @default(INFINITE_STUDIO)
+  roomTemplateId   String?
+  roomTemplate     RoomTemplate?   @relation(fields: [roomTemplateId], references: [id], onDelete: SetNull)
+  roomConfig       Json?
+  thumbnailAssetId String?
+  thumbnailAsset   Asset?          @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  publishedAt      DateTime?
+  products         ShowroomProduct[]
+  draft            ShowroomDraft?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status])
+}
+
+model ShowroomProduct {
+  id            String   @id @default(cuid())
+  showroomId    String
+  showroom      Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  instanceLabel String?
+  position      Json
+  rotation      Json
+  scale         Json
+  isInteractive Boolean  @default(true)
+  overrides     Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([showroomId])
+  @@index([productId])
+}
+
+model ShowroomDraft {
+  id           String   @id @default(cuid())
+  showroomId   String   @unique
+  showroom     Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  snapshot     Json
+  previewToken String   @unique @default(cuid())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }

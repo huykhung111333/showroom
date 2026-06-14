@@ -15,6 +15,9 @@ import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
+import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
+import adminRoomTemplateRoutes from "./routes/adminRoomTemplateRoutes.js";
+import showroomRoutes from "./routes/showroomRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
@@ -52,7 +55,9 @@ app.use(
 );
 
 app.use(express.json());
-app.use("/storage", express.static(STORAGE_DIRECTORY));
+if (storageConfig.provider === "local") {
+  app.use("/storage", express.static(STORAGE_DIRECTORY));
+}
 app.use("/api/admin", auditAdminMutation);
 
 app.get("/", (req, res) => {
@@ -64,6 +69,9 @@ app.use("/api/admin/environments", adminEnvironmentRoutes);
 app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
+app.use("/api/admin/showrooms", adminShowroomRoutes);
+app.use("/api/admin/room-templates", adminRoomTemplateRoutes);
+app.use("/api/showrooms", showroomRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();
