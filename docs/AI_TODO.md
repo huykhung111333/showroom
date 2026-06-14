@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-14 (Phase 5 release-closed; Phase 6 public viewer core delivered)
+Last audited: 2026-06-14 (Phase 6 Final complete — visitor experience closure)
 
 ## Completed
 
@@ -19,6 +19,7 @@ Last audited: 2026-06-14 (Phase 5 release-closed; Phase 6 public viewer core del
 - **Phase 4 complete**: Room settings (INFINITE_STUDIO / BOUNDED_ROOM / TEMPLATE), visual spawn marker, SpawnInspector, preview FPS parity, shared `getMovementBounds` helper, Room Template CRUD admin, `collisionDefault` initial viewer state, backend spaceType-aware validation, 28/28 release gate.
 - **Phase 5 release-closed**: Runtime-safe overrides including `tourAvailable`, spawn-based thumbnail capture, full-snapshot structured publish validation, transactional working-copy publish, Showroom lifecycle audit events, public `thumbnailUrl`, and a passing final `npm run release:verify`.
 - **Phase 6 public viewer core** (delivered alongside Phase 4/5): Public FPS pointer-lock (`PointerLockControls`), center-screen crosshair + hover label (`FpsCrosshairRaycaster`, `ViewerHud`), product detail overlay (`ProductModalOverlay` with override passthrough from Phase 5), per-showroom collision toggle button visible to all visitors, mobile guard screen, enter-to-explore hint.
+- **Phase 6 Final — Visitor Experience Closure** (2026-06-14): 26 missing V2 viewer CSS classes defined; **BUG-012 fixed** (pointer-lock re-acquisition prompt `needsRelockPrompt` state + `.v2-relock-hint` overlay); share button in HUD (`ShareButton`, `.v2-share-btn`, clipboard API + toast); dynamic OG/social metadata injection (`og:title`, `og:description`, `og:image`, `document.title` on showroom load, cleanup on unmount); **BUG-021 fixed** (empty showroom state with `.v2-empty-hint`); public viewer Playwright E2E spec (`showroom-v2-viewer.spec.js`, 3 tests); `viewerStore.test.js` unit tests (8 assertions) added to `test:unit` and release gate.
 
 ## In Progress
 
@@ -39,17 +40,23 @@ Last audited: 2026-06-14 (Phase 5 release-closed; Phase 6 public viewer core del
 
 ## Next Priorities
 
-### Phase 6 (Showroom V2 public visitor experience — remaining gaps)
+### Phase 6 (Showroom V2 public visitor experience — COMPLETE)
 
-The core public visitor experience is shipped: FPS walk, pointer-lock, crosshair,
-hover label, collision toggle, product overlay, override passthrough, and mobile guard.
+All Phase 6 visitor-facing gaps are closed. Remaining open items are production
+infrastructure decisions and admin workflow improvements.
 
-Remaining work:
+Closed in Phase 6 Final:
+- ~~**BUG-012** Pointer-lock re-acquisition after modal close~~ — **Fixed**: `needsRelockPrompt` state + `.v2-relock-hint` overlay.
+- ~~**Dynamic OG/social metadata**~~ — **Done**: `og:title`, `og:description`, `og:image` injected on load (SPA-only; see limitation note below).
+- ~~**Share button in HUD**~~ — **Done**: `ShareButton` copies URL to clipboard with toast.
+- ~~**BUG-021** Empty showroom state~~ — **Fixed**: `.v2-empty-hint` overlay with back link.
+- ~~**Zero public viewer E2E coverage**~~ — **Fixed**: `showroom-v2-viewer.spec.js` (3 tests, included in CI).
+- ~~**26 missing V2 viewer CSS classes**~~ — **Fixed**: added to `index.css` viewer section.
 
-- **Pointer-lock re-acquisition after modal close** (BUG-012): browser security requires a fresh user gesture; currently users must click the viewport again. Requires a UX solution (e.g. a re-enter prompt).
-- **Visitor preview camera position E2E**: full round-trip proof that preview spawn lands at the configured position requires Playwright pointer-lock or a headless flag. Deferred; movement bounds verified via unit tests.
-- **Dynamic OG/social metadata**: `thumbnailUrl` is public but the SPA does not generate crawler-visible per-showroom `<meta og:image>` tags.
-- **Existing IMAGE asset picker**: thumbnail workflow currently upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
+Still deferred:
+- **Visitor preview camera position E2E**: full round-trip proof requires Playwright pointer-lock or headless flag. Movement bounds verified via unit tests.
+- **Existing IMAGE asset picker**: thumbnail workflow is upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
+- **OG metadata SSR**: current implementation requires JS execution; crawlers without JS will not see tags. SSR/edge rendering needed for full crawler support — requires product/infra decision.
 
 ### Production / Infrastructure
 
@@ -84,10 +91,9 @@ Remaining work:
 
 ## Showroom Deferred (Post Phase 6)
 
-- **Pointer-lock re-acquisition after modal close** (BUG-012): moved to Phase 6 remaining above.
-- **Visitor preview camera position E2E**: moved to Phase 6 remaining above.
+- **Visitor preview camera position E2E**: Playwright headless cannot acquire pointer lock; movement clamping verified via unit tests.
 - **READY thumbnail orphan reporting/cleanup**: Retain unreferenced READY IMAGE assets conservatively until reference checks and retention requirements are defined.
-- **Dynamic OG/social metadata**: moved to Phase 6 remaining above.
+- **OG metadata SSR**: SPA-only meta injection implemented; full crawler support needs SSR or edge rendering (product/infra decision).
 - **Existing IMAGE asset picker and image processing jobs**: thumbnail workflow is upload-only; selecting an existing READY IMAGE Asset from the store is not exposed.
 
 ## Future Ideas

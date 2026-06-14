@@ -1,7 +1,56 @@
 # Showroom V2 Implementation Status
 
-**Last updated:** 2026-06-14 (Phase 5 complete and release-closed)
+**Last updated:** 2026-06-14 (Phase 6 Final complete — visitor experience closure)
 **Reference spec:** `docs/SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md`
+
+---
+
+## Current Phase: Phase 6 Final - Visitor Experience Closure COMPLETE
+
+---
+
+## Phase 6 Final Completion Checklist
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| 26 missing V2 viewer CSS classes | ✅ Done | `index.css` viewer section appended; all classes verified via node scan |
+| BUG-012: pointer-lock re-acquisition after modal close | ✅ Done | `needsRelockPrompt` state in `showroomV2ViewerStore.js`; `.v2-relock-hint` in `ViewerHud`; 8 unit tests in `viewerStore.test.js` |
+| Share button in HUD | ✅ Done | `ShareButton` component in `ShowroomV2Viewer.jsx`; clipboard API + `.v2-copy-toast` |
+| Dynamic OG/social metadata | ✅ Done | `useEffect` in `ShowroomV2Viewer.jsx` injects `og:title`, `og:description`, `og:image`; cleanup on unmount |
+| BUG-021: empty showroom state | ✅ Done | `.v2-empty-hint` overlay when `placements.length === 0` + back link to `/showrooms` |
+| Public viewer Playwright E2E | ✅ Done | `showroom-v2-viewer.spec.js` — 3 tests; added to `test:e2e:ci` |
+| `viewerStore.test.js` unit tests | ✅ Done | 8 assertions; added to `test:unit` and release gate |
+
+### Verification Results (2026-06-14 — Phase 6 Final)
+
+| Suite | Result |
+|---|---|
+| Backend unit + integration tests | ✅ 130/130 pass |
+| Worker tests | ✅ 12/12 pass |
+| Frontend lint | ✅ 0 errors |
+| Frontend build | ✅ Pass (existing 960KB chunk warning) |
+| Frontend unit tests | ✅ 24/24 pass (roomGeometry + phase5Helpers + viewerStore) |
+| Playwright E2E CI (`test:e2e:ci`) | ✅ 31/31 pass (28 previous + 3 new viewer tests) |
+| `npm run release:verify` | ✅ Pass |
+| `git diff --check` | ✅ Pass (CRLF warnings Windows-only) |
+
+### Files Changed in Phase 6 Final
+
+| Group | Files |
+|---|---|
+| CSS | `frontend/src/index.css` — 454-line viewer section appended |
+| Store | `frontend/src/stores/showroomV2ViewerStore.js` — `needsRelockPrompt`, `setRelockPrompt`, updated `closeProductModal`, updated `init` |
+| Viewer | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` — BUG-012 wiring, `ShareButton`, OG metadata effect, BUG-021 empty state, `ViewerHud` updated |
+| Tests | `frontend/tests/viewerStore.test.js` (new), `frontend/tests/showroom-v2-viewer.spec.js` (new) |
+| Scripts | `frontend/package.json` — `test:unit` and `test:e2e:ci` updated |
+
+### Known Limitations After Phase 6
+
+| Item | Status |
+|---|---|
+| OG metadata requires JS execution — not visible to non-JS crawlers | Documented; SSR needed for full crawler support |
+| Pointer lock not testable in headless Playwright | Accepted; store transitions verified via unit tests |
+| Visitor preview camera position E2E | Deferred; bounds logic verified via unit tests |
 
 ---
 
