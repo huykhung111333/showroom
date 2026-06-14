@@ -212,6 +212,41 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
   );
 }
 
+// ─── Share button ─────────────────────────────────────────────────────────────
+
+function ShareButton() {
+  const [copied, setCopied] = useState(false);
+
+  function handleShare() {
+    try {
+      navigator.clipboard.writeText(window.location.href).then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      });
+    } catch {
+      // clipboard API unavailable (non-HTTPS or denied) — fail silently
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="v2-share-btn"
+        onClick={handleShare}
+        title="Copy link to clipboard"
+      >
+        Share
+      </button>
+      {copied && (
+        <div className="v2-copy-toast" role="status">
+          Link copied!
+        </div>
+      )}
+    </>
+  );
+}
+
 // ─── Mobile guard ─────────────────────────────────────────────────────────────
 
 function MobileGuard({ showroom }) {
@@ -305,6 +340,8 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
         onToggleCollision={toggleCollision}
         needsRelockPrompt={needsRelockPrompt}
       />
+
+      <ShareButton />
 
       {activePlacement && (
         <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />
