@@ -15,7 +15,7 @@ export function ShowroomBootstrap({ requestedProductId }) {
     return () => observer?.disconnect();
   }, []);
 
-  const productsState = useProducts(requestedProductId);
+  const productsState = useProducts();
   const selectedProductId = useShowroomStore(
     (state) => state.selectedProductId,
   );
@@ -63,8 +63,6 @@ export function ShowroomBootstrap({ requestedProductId }) {
           return;
         }
 
-        console.warn("Falling back to local environments.", environmentError);
-
         if (active) {
           setEnvironmentState({ error: environmentError, loading: false });
         }
@@ -103,6 +101,15 @@ export function ShowroomBootstrap({ requestedProductId }) {
     !selectedProductId ||
     (!configState.config && !hasInitializedShowroom);
 
+  if (!productsState.loading && productsState.error) {
+    return (
+      <div className="config-loading" role="alert">
+        Product service is unavailable. The showroom cannot load without an R2-backed
+        product.
+      </div>
+    );
+  }
+
   if (!productsState.loading && productsState.products.length === 0) {
     return (
       <div className="config-loading" role="status">
@@ -112,6 +119,13 @@ export function ShowroomBootstrap({ requestedProductId }) {
   }
 
   if (isInitialLoading) {
+    if (configState.error && selectedProductId) {
+      return (
+        <div className="config-loading" role="alert">
+          This product configuration is unavailable. No local model fallback is used.
+        </div>
+      );
+    }
     return (
       <div className="config-loading" role="status">
         Loading showroom configuration...
@@ -130,11 +144,11 @@ export function ShowroomBootstrap({ requestedProductId }) {
       {(productsState.error || configState.error || environmentState.error) && (
         <div className="config-warning" role="alert">
           {productsState.error &&
-            "Product list API unavailable. Using local fallback. "}
+            "Product list API unavailable. "}
           {configState.error &&
-            "Product config incomplete or unavailable. Using local fallback. "}
+            "Product config incomplete or unavailable. "}
           {environmentState.error &&
-            "Environment API unavailable. Using local fallback."}
+            "Environment API unavailable. Neutral lighting is active."}
         </div>
       )}
     </>
