@@ -12,6 +12,9 @@ const VALIDATE_ALL_LIMIT = 50;
 export const assetReferenceInclude = {
   modelProducts: { select: { id: true, name: true } },
   hdrEnvironments: { select: { id: true, name: true } },
+  roomTemplateModels: { select: { id: true, name: true } },
+  roomTemplateThumbnails: { select: { id: true, name: true } },
+  showroomThumbnails: { select: { id: true, name: true } },
 };
 
 export function serializeAsset(req, asset) {
@@ -30,9 +33,27 @@ export function serializeAsset(req, asset) {
         id: item.id,
         name: item.name,
       })),
+      ...(asset.roomTemplateModels ?? []).map((item) => ({
+        type: "ROOM_TEMPLATE_MODEL",
+        id: item.id,
+        name: item.name,
+      })),
+      ...(asset.roomTemplateThumbnails ?? []).map((item) => ({
+        type: "ROOM_TEMPLATE_THUMBNAIL",
+        id: item.id,
+        name: item.name,
+      })),
+      ...(asset.showroomThumbnails ?? []).map((item) => ({
+        type: "SHOWROOM_THUMBNAIL",
+        id: item.id,
+        name: item.name,
+      })),
     ],
     modelProducts: undefined,
     hdrEnvironments: undefined,
+    roomTemplateModels: undefined,
+    roomTemplateThumbnails: undefined,
+    showroomThumbnails: undefined,
   };
 }
 
@@ -116,7 +137,13 @@ export async function assertAssetCanBeDeleted(assetId) {
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  if (asset.modelProducts.length > 0 || asset.hdrEnvironments.length > 0) {
+  const isReferenced =
+    asset.modelProducts.length > 0 ||
+    asset.hdrEnvironments.length > 0 ||
+    asset.roomTemplateModels.length > 0 ||
+    asset.roomTemplateThumbnails.length > 0 ||
+    asset.showroomThumbnails.length > 0;
+  if (isReferenced) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
   return asset;

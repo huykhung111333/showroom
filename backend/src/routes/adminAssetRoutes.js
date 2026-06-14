@@ -82,15 +82,19 @@ router.patch(
         ? existing.key
         : storageProvider.validateKey(req.validatedBody.key);
     const nextKind = req.validatedBody.kind ?? existing.kind;
-    if (
-      nextKey !== existing.key &&
-      (existing.modelProducts.length > 0 || existing.hdrEnvironments.length > 0)
-    ) {
+    const anyReferenced =
+      existing.modelProducts.length > 0 ||
+      existing.hdrEnvironments.length > 0 ||
+      existing.roomTemplateModels.length > 0 ||
+      existing.roomTemplateThumbnails.length > 0 ||
+      existing.showroomThumbnails.length > 0;
+    if (nextKey !== existing.key && anyReferenced) {
       throw new ApiError(409, "Asset key cannot change while referenced");
     }
     if (
       (existing.modelProducts.length > 0 && nextKind !== "MODEL") ||
-      (existing.hdrEnvironments.length > 0 && nextKind !== "HDR")
+      (existing.hdrEnvironments.length > 0 && nextKind !== "HDR") ||
+      (existing.roomTemplateModels.length > 0 && nextKind !== "MODEL")
     ) {
       throw new ApiError(409, "Asset kind cannot change while referenced");
     }
