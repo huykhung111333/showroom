@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-13
+Last audited: 2026-06-14
 
 ## Completed
 
@@ -58,8 +58,10 @@ Last audited: 2026-06-13
 
 - Remove `react.svg` and `vite.svg` from `frontend/public/` — confirmed unreferenced
   in `frontend/src/` per `docs/ASSETS.md:24-25`.
-- Fix THREE.Clock deprecation warning and PCFSoftShadowMap fallback warning in
-  `frontend/src/app/Scene.jsx` (see `docs/PERFORMANCE_BASELINE.md:92-94`).
+- THREE.Clock deprecation warning: `@react-three/fiber@9.6.1` uses the deprecated `THREE.Clock`
+  internally. Cannot fix without modifying node_modules. Re-evaluate when R3F ships a patch.
+  PCFSoftShadowMap warning: **Fixed** — `Scene.jsx` and `EditorCanvas.jsx` now use `shadows="percentage"`
+  which maps to `PCFShadowMap` (not deprecated).
 - Remove legacy `Product.modelUrl` and `Environment.hdrUrl` columns after production
   confirms all records have non-null Asset relations.
 

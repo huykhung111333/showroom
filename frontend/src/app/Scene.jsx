@@ -5,7 +5,7 @@ import { Experience } from "./Experience";
 export function Scene({ onCanvasReady }) {
   return (
     <Canvas
-      shadows
+      shadows="percentage"
       onCreated={({ gl }) => {
         onCanvasReady?.(gl.domElement);
       }}

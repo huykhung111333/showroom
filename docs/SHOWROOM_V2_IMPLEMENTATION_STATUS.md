@@ -1,11 +1,11 @@
 # Showroom V2 Implementation Status
 
-**Last updated:** 2026-06-14  
+**Last updated:** 2026-06-14 (Release Gate Stabilisation)
 **Reference spec:** `docs/SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md`
 
 ---
 
-## Current Phase: Phase 3 - Core authoring workflow COMPLETE
+## Current Phase: Phase 3 - Core authoring workflow COMPLETE + Release Gate Stabilised
 
 ---
 
@@ -249,3 +249,47 @@ Showroom Editor keeps React, R3F, Zustand, and the Showroom API as its source of
 | `git diff --check` | Pass (Windows line-ending warnings only) |
 
 Chrome DevTools MCP was not available in this session. Direct Three.js Editor/GitHub research was completed, and browser verification used Playwright Chromium with explicit Console and Network assertions.
+
+---
+
+## Release Gate Stabilisation (2026-06-14)
+
+### Problems found and fixed
+
+| Problem | Root cause | Fix |
+|---|---|---|
+| `npm run release:verify` failed when `STORAGE_PROVIDER=r2` in `backend/.env` | `prisma/seed.js` reads `.env` via `dotenv/config` and throws when R2 data is not populated | Added `process.env.STORAGE_PROVIDER = "local"` in `release-verify.js` before spawning child processes; dotenv does not override pre-set env vars |
+| `npm run release:verify` failed when port 4173 or 4100 already in use | `playwright.config.js` uses fixed default ports; `reuseExistingServer: false` causes hard error if port is occupied | Added `findFreePort()` in `release-verify.js` to assign ephemeral OS-allocated ports via `E2E_FRONTEND_PORT`/`E2E_BACKEND_PORT` before the Playwright step |
+| `THREE.HDRLoader: Bad File Format: missing format specifier` in E2E browser logs | HDR fixtures written as bare `"#?RADIANCE\n"` — Three.js `HDRLoader` (formerly `RGBELoader`) also requires `FORMAT=` and dimension lines | Replaced stub with a complete 1×1 Radiance RGBE file in `setupE2EDatabase.js` and `runBackendTests.js`; backend header check (`#?RADIANCE`) still passes |
+| `PCFSoftShadowMap has been deprecated` console warning in Three.js 0.184 | Three.js r184 deprecated `PCFSoftShadowMap` (constant 2); R3F Canvas `shadows={true}` sets that type implicitly | Changed `shadows` to `shadows="percentage"` (maps to `PCFShadowMap`) in `Scene.jsx` and `EditorCanvas.jsx` |
+| `test:e2e:ci` too narrow — skipped HDR and Phase 3 editor verification | `test:e2e:ci` only ran `public-routes` and `admin` specs | Added `showroom.smoke.spec.js` and `showroom-v2-editor.spec.js` to `test:e2e:ci` in `frontend/package.json` |
+
+### THREE.Clock deprecation — known dependency issue
+
+- **Source:** `@react-three/fiber@9.6.1` calls `new THREE.Clock()` internally
+- **Evidence:** `frontend/node_modules/@react-three/fiber/dist/events-f19bcc32.cjs.dev.js:1041`
+- **Three.js change:** `THREE.Clock` deprecated in r183 in favour of `THREE.Timer`
+- **Symptom:** `console.warn("THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.")` on every Canvas mount
+- **Status:** Cannot be fixed without modifying `node_modules`. `@react-three/fiber@9.6.1` is the current latest release. The warning is `console.warn` (not `console.error`), so it does not trigger any test assertion failure.
+- **Action:** No code change; documented here for tracking. Re-evaluate when R3F ships a patch release.
+
+### Test results after stabilisation (2026-06-14)
+
+| Suite | Result |
+|---|---|
+| Backend unit + integration tests | ✅ 115/115 pass |
+| Worker tests | ✅ 12/12 pass |
+| Frontend lint | ✅ 0 errors |
+| Frontend build | ✅ Pass (existing 960KB GLTF chunk warning) |
+| `npm run release:verify` (with `STORAGE_PROVIDER=r2` in `.env`) | ✅ Pass |
+| Full Playwright E2E (`test:e2e`) | ✅ 25 pass, 2 skipped (R2 tests, intentional) |
+| Playwright CI (`test:e2e:ci`) | ✅ 25 pass (now includes showroom + Phase 3 editor) |
+| `git diff --check` | ✅ Pass (CRLF warnings Windows-only) |
+
+### Remaining warnings
+
+| Warning | Type | Fixable | Notes |
+|---|---|---|---|
+| `THREE.Clock: This module has been deprecated.` | `console.warn` | No (upstream) | From `@react-three/fiber@9.6.1`; does not fail tests |
+| `WebGLProgram: Shader Error … CUBEUV_TEXEL_HEIGHT … cannot convert from 'const int' to 'highp float'` | `console.error` | No (upstream) | SwiftShader limitation in headless Playwright; not reproducible in real Chrome with GPU |
+| 960KB GLTF chunk in frontend build | Build warning | Future | Pre-existing; tracked in AI_TODO |

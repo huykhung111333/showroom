@@ -23,6 +23,20 @@ test("loads products, selected config, environments and runtime UI", async ({
       response.url().endsWith("/api/environments"),
   );
 
+  const consoleErrors = [];
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    // Skip only the specific Three.js env-map shader compile failure that appears under
+    // SwiftShader (headless CI renderer). SwiftShader rejects the CUBEUV_TEXEL_HEIGHT
+    // assignment (const int → highp float) in the built-in equirectangular env-map shader.
+    // This is not reproducible with real GPU drivers and is unrelated to our code.
+    // Using the exact shader symbol as the allowlist key keeps this narrow — any other
+    // WebGL/GLSL error, including errors in our own materials, will still reach consoleErrors.
+    if (text.includes("CUBEUV_TEXEL_HEIGHT")) return;
+    consoleErrors.push(text);
+  });
+
   await page.goto(
     "/showroom/chair?color=black&material=matte&environment=studio",
   );
@@ -51,6 +65,10 @@ test("loads products, selected config, environments and runtime UI", async ({
   await expect(page).toHaveURL(/color=black/);
   await expect(page).toHaveURL(/material=matte/);
   await expect(page).toHaveURL(/environment=studio/);
+
+  // Proves the HDR fixture loaded (no "Bad File Format" from HDRLoader/RGBELoader).
+  // The CUBEUV_TEXEL_HEIGHT SwiftShader GLSL error is the only filtered error class above.
+  expect(consoleErrors).toEqual([]);
 });
 
 test("switches product and restores it from the saved URL", async ({ page, context }) => {

@@ -2,6 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
+import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { createRequire } from "node:module";
@@ -12,6 +13,19 @@ const { Client } = require("pg");
 let disposableDatabase;
 let adminDatabaseUrl;
 await loadLocalDatabaseUrl();
+// Force local storage so the release gate is never affected by STORAGE_PROVIDER=r2 in backend/.env.
+// dotenv/config does not override pre-set environment variables, so setting this here means all child
+// processes (seed, migrate, tests) will inherit STORAGE_PROVIDER=local regardless of what .env contains.
+process.env.STORAGE_PROVIDER = "local";
+// Assign ephemeral free ports so the release gate works even when default ports 4100/4173 are in use.
+// These are set in process.env so the Playwright webServer config picks them up via E2E_FRONTEND_PORT
+// and E2E_BACKEND_PORT, and the frontend dev server uses VITE_API_BASE_URL with the backend port.
+if (!process.env.E2E_BACKEND_PORT) {
+  process.env.E2E_BACKEND_PORT = String(await findFreePort());
+}
+if (!process.env.E2E_FRONTEND_PORT) {
+  process.env.E2E_FRONTEND_PORT = String(await findFreePort());
+}
 assertLocalDatabase();
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
@@ -169,6 +183,18 @@ function capture(command, args) {
     child.once("exit", (code) => {
       if (code === 0) resolve(stdout);
       else reject(new Error(`${command} ${args.join(" ")} exited with code ${code}`));
+    });
+  });
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
     });
   });
 }

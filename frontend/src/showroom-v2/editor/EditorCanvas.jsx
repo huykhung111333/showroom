@@ -267,7 +267,7 @@ export function EditorCanvas(props) {
     <div className="v2-canvas-wrapper">
       <EditorToolbar {...props} />
       <Canvas
-        shadows
+        shadows="percentage"
         gl={{ antialias: true, preserveDrawingBuffer: true }}
         camera={{ position: initialCamera, fov: props.isPreviewMode ? 75 : 50 }}
         onPointerMissed={props.onClearSelection}

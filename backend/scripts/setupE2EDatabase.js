@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hdrFixture } from "../test-support/fixtures.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.resolve(__dirname, "..");
@@ -55,8 +56,8 @@ await mkdir(path.join(storageDirectory, "models"), { recursive: true });
 await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
 await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
-await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), "#?RADIANCE\n");
-await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), "#?RADIANCE\n");
+await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), hdrFixture());
+await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), hdrFixture());
 
 const env = {
   ...process.env,

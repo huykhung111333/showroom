@@ -3,6 +3,7 @@ import "dotenv/config";
 import { spawn } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { hdrFixture } from "../test-support/fixtures.js";
 import pg from "pg";
 
 const ROOT_DATABASE_URL = process.env.DATABASE_URL;
@@ -51,8 +52,8 @@ async function createFixtures(directory) {
   await mkdir(path.join(directory, "hdr"), { recursive: true });
   await writeFile(path.join(directory, "models", "product.glb"), glbFixture());
   await writeFile(path.join(directory, "models", "table.glb"), glbFixture());
-  await writeFile(path.join(directory, "hdr", "studio.hdr"), "#?RADIANCE\n");
-  await writeFile(path.join(directory, "hdr", "garden.hdr"), "#?RADIANCE\n");
+  await writeFile(path.join(directory, "hdr", "studio.hdr"), hdrFixture());
+  await writeFile(path.join(directory, "hdr", "garden.hdr"), hdrFixture());
 }
 
 function glbFixture() {
