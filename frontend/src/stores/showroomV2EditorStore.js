@@ -1,114 +1,205 @@
 import { create } from "zustand";
 
+function clone(value) {
+  return value == null ? value : structuredClone(value);
+}
+
+function authoringState(state) {
+  return {
+    showroom: clone(state.showroom),
+    placements: clone(state.placements),
+    selectedPlacementId: state.selectedPlacementId,
+  };
+}
+
+function restoreCommandState(commandState) {
+  const selectedExists = commandState.placements.some(
+    (placement) => placement.id === commandState.selectedPlacementId,
+  );
+  return {
+    showroom: clone(commandState.showroom),
+    placements: clone(commandState.placements),
+    selectedPlacementId: selectedExists ? commandState.selectedPlacementId : null,
+  };
+}
+
+function runCommand(set, label, mutate) {
+  set((state) => {
+    const before = authoringState(state);
+    const changed = mutate(before);
+    const after = { ...before, ...changed };
+    return {
+      ...restoreCommandState(after),
+      undoStack: [...state.undoStack, { label, before, after: clone(after) }],
+      redoStack: [],
+      isDirty: true,
+    };
+  });
+}
+
+function hydrateEditorData(showroom, productCatalog) {
+  const productById = new Map(productCatalog.map((product) => [product.id, product]));
+  const snapshot = showroom.draft?.snapshot;
+  if (!snapshot) {
+    return {
+      showroom,
+      placements: showroom.products ?? [],
+    };
+  }
+
+  const placements = (snapshot.products ?? []).map((placement, index) => ({
+    ...placement,
+    id: `draft-${index}-${placement.productId}`,
+    product: productById.get(placement.productId) ?? {
+      id: placement.productId,
+      name: placement.productId,
+      status: "MISSING",
+    },
+  }));
+
+  return {
+    showroom: {
+      ...showroom,
+      ...snapshot,
+      products: placements,
+      draft: showroom.draft,
+      status: showroom.status,
+    },
+    placements,
+  };
+}
+
 export const useShowroomV2EditorStore = create((set, get) => ({
-  // ─── Data ────────────────────────────────────────────────────────────────────
   showroom: null,
   placements: [],
+  productCatalog: [],
   selectedPlacementId: null,
+  hiddenPlacementIds: [],
 
-  // ─── Editor state ────────────────────────────────────────────────────────────
   snapEnabled: false,
   snapSize: 0.25,
-  gizmoMode: "translate", // "translate" | "rotate" | "scale"
+  gizmoMode: "translate",
+  transformSpace: "world",
   isDirty: false,
   hasDraft: false,
   isPreviewMode: false,
+  undoStack: [],
+  redoStack: [],
+  frameRequest: { target: "all", nonce: 0 },
 
-  // ─── Init ─────────────────────────────────────────────────────────────────────
-  init: (showroom) =>
+  init: (showroom, productCatalog = []) => {
+    const hydrated = hydrateEditorData(showroom, productCatalog);
     set({
-      showroom,
-      placements: showroom.products ?? [],
+      ...hydrated,
+      productCatalog,
       selectedPlacementId: null,
+      hiddenPlacementIds: [],
       isDirty: false,
       hasDraft: !!showroom.draft,
       isPreviewMode: false,
-    }),
+      undoStack: [],
+      redoStack: [],
+      frameRequest: { target: "all", nonce: Date.now() },
+    });
+  },
 
-  // ─── Selection ────────────────────────────────────────────────────────────────
   selectPlacement: (id) => set({ selectedPlacementId: id }),
   clearSelection: () => set({ selectedPlacementId: null }),
+  togglePlacementVisibility: (id) =>
+    set((state) => ({
+      hiddenPlacementIds: state.hiddenPlacementIds.includes(id)
+        ? state.hiddenPlacementIds.filter((placementId) => placementId !== id)
+        : [...state.hiddenPlacementIds, id],
+    })),
 
-  // ─── Placement mutations (local only — call API separately to persist) ────────
   addPlacement: (placement) =>
-    set((state) => ({
-      placements: [...state.placements, placement],
+    runCommand(set, `Add ${placement.instanceLabel}`, (state) => ({
+      placements: [...state.placements, clone(placement)],
       selectedPlacementId: placement.id,
-      isDirty: true,
     })),
 
-  updatePlacementTransform: (id, { position, rotation, scale }) =>
-    set((state) => ({
-      placements: state.placements.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              ...(position !== undefined && { position }),
-              ...(rotation !== undefined && { rotation }),
-              ...(scale !== undefined && { scale }),
-            }
-          : p,
-      ),
-      isDirty: true,
-    })),
-
-  updatePlacementOverrides: (id, overrides) =>
-    set((state) => ({
-      placements: state.placements.map((p) =>
-        p.id === id ? { ...p, overrides } : p,
-      ),
-      isDirty: true,
-    })),
-
-  updatePlacementInteractive: (id, isInteractive) =>
-    set((state) => ({
-      placements: state.placements.map((p) =>
-        p.id === id ? { ...p, isInteractive } : p,
-      ),
-      isDirty: true,
+  duplicatePlacement: (placement) =>
+    runCommand(set, `Duplicate ${placement.instanceLabel}`, (state) => ({
+      placements: [...state.placements, clone(placement)],
+      selectedPlacementId: placement.id,
     })),
 
   removePlacement: (id) =>
-    set((state) => ({
-      placements: state.placements.filter((p) => p.id !== id),
-      selectedPlacementId:
-        state.selectedPlacementId === id ? null : state.selectedPlacementId,
-      isDirty: true,
+    runCommand(set, "Delete placement", (state) => ({
+      placements: state.placements.filter((placement) => placement.id !== id),
+      selectedPlacementId: state.selectedPlacementId === id ? null : state.selectedPlacementId,
     })),
 
-  // ─── Showroom config mutations ────────────────────────────────────────────────
-  updateRoomConfig: (roomConfig) =>
-    set((state) => ({
-      showroom: { ...state.showroom, roomConfig },
-      isDirty: true,
+  updatePlacement: (id, fields, label = "Update placement") =>
+    runCommand(set, label, (state) => ({
+      placements: state.placements.map((placement) =>
+        placement.id === id ? { ...placement, ...clone(fields) } : placement,
+      ),
     })),
 
-  updateShowroomField: (fields) =>
-    set((state) => ({
-      showroom: { ...state.showroom, ...fields },
-      isDirty: true,
+  updatePlacementTransform: (id, transform, label = "Transform placement") =>
+    runCommand(set, label, (state) => ({
+      placements: state.placements.map((placement) =>
+        placement.id === id ? { ...placement, ...clone(transform) } : placement,
+      ),
     })),
 
-  setSpawnPoint: (spawnPoint) =>
-    set((state) => ({
-      showroom: {
-        ...state.showroom,
-        roomConfig: { ...(state.showroom.roomConfig ?? {}), spawnPoint },
-      },
-      isDirty: true,
+  updateShowroomField: (fields, label = "Update showroom") =>
+    runCommand(set, label, (state) => ({
+      showroom: { ...state.showroom, ...clone(fields) },
     })),
 
-  markSaved: () => set({ isDirty: false }),
+  updateRoomConfig: (roomConfig, label = "Update room") =>
+    runCommand(set, label, (state) => ({
+      showroom: { ...state.showroom, roomConfig: clone(roomConfig) },
+    })),
 
-  // ─── Editor preferences ───────────────────────────────────────────────────────
+  undo: () =>
+    set((state) => {
+      const command = state.undoStack.at(-1);
+      if (!command) return state;
+      return {
+        ...restoreCommandState(command.before),
+        undoStack: state.undoStack.slice(0, -1),
+        redoStack: [...state.redoStack, command],
+        isDirty: state.undoStack.length > 1,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      const command = state.redoStack.at(-1);
+      if (!command) return state;
+      return {
+        ...restoreCommandState(command.after),
+        undoStack: [...state.undoStack, command],
+        redoStack: state.redoStack.slice(0, -1),
+        isDirty: true,
+      };
+    }),
+
+  markSaved: (showroom) => {
+    const productCatalog = get().productCatalog;
+    const hydrated = showroom ? hydrateEditorData(showroom, productCatalog) : {};
+    set({
+      ...hydrated,
+      isDirty: false,
+      hasDraft: showroom ? !!showroom.draft : get().hasDraft,
+      undoStack: [],
+      redoStack: [],
+    });
+  },
+
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setSnapSize: (snapSize) => set({ snapSize }),
   setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+  setTransformSpace: (transformSpace) => set({ transformSpace }),
   setPreviewMode: (isPreviewMode) => set({ isPreviewMode }),
+  requestFrame: (target = "all") =>
+    set((state) => ({ frameRequest: { target, nonce: state.frameRequest.nonce + 1 } })),
 
-  // ─── Getters ──────────────────────────────────────────────────────────────────
   getSelectedPlacement: () => {
     const { placements, selectedPlacementId } = get();
-    return placements.find((p) => p.id === selectedPlacementId) ?? null;
+    return placements.find((placement) => placement.id === selectedPlacementId) ?? null;
   },
 }));

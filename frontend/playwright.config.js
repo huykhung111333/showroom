@@ -42,7 +42,6 @@ export default defineConfig({
   retries: env.CI ? 1 : 0,
   workers: env.CI ? 1 : undefined,
   reporter: env.CI ? [["line"], ["html", { open: "never" }]] : "list",
-  globalSetup: "./tests/playwright-setup.js",
   globalTeardown: "./tests/playwright-teardown.js",
   use: {
     baseURL: frontendUrl,

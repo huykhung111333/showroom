@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const name = z.string().trim().min(1).max(200);
 const vector3 = z.array(z.number().finite()).length(3);
+const positiveVector3 = z.array(z.number().finite().positive()).length(3);
 
 const SPACE_TYPES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"];
 const spaceType = z.enum(SPACE_TYPES);
@@ -132,15 +133,16 @@ const overrides = z
     introAnimation: z.boolean().optional(),
   })
   .strict()
+  .nullable()
   .optional();
 
 export const showroomProductCreateSchema = z
   .object({
     productId: z.string(),
-    instanceLabel: z.string().trim().max(200).optional(),
+    instanceLabel: z.string().trim().max(200).nullable().optional(),
     position: vector3,
     rotation: vector3,
-    scale: vector3,
+    scale: positiveVector3,
     isInteractive: z.boolean().optional(),
     overrides,
   })
@@ -151,8 +153,33 @@ export const showroomProductUpdateSchema = z
     instanceLabel: z.string().trim().max(200).nullable().optional(),
     position: vector3.optional(),
     rotation: vector3.optional(),
-    scale: vector3.optional(),
+    scale: positiveVector3.optional(),
     isInteractive: z.boolean().optional(),
     overrides,
   })
   .strict();
+
+const showroomSnapshotProductSchema = z
+  .object({
+    productId: z.string().min(1),
+    instanceLabel: z.string().trim().max(200).nullable(),
+    position: vector3,
+    rotation: vector3,
+    scale: positiveVector3,
+    isInteractive: z.boolean(),
+    overrides: overrides.unwrap().nullable(),
+  })
+  .strict();
+
+export const showroomSnapshotSchema = z
+  .object({
+    name,
+    description: z.string().trim().max(1000).nullable(),
+    spaceType,
+    roomTemplateId: z.string().nullable(),
+    roomConfig: roomConfig.unwrap().nullable(),
+    thumbnailAssetId: z.string().nullable(),
+    products: z.array(showroomSnapshotProductSchema).max(500),
+  })
+  .strict()
+  .superRefine(refineSpaceTypeContract);

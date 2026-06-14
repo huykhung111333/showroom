@@ -9,6 +9,7 @@ import {
   showroomUpdateSchema,
   showroomProductCreateSchema,
   showroomProductUpdateSchema,
+  showroomSnapshotSchema,
 } from "../validation/showroomSchemas.js";
 
 const router = express.Router();
@@ -137,6 +138,46 @@ router.patch(
       include: showroomAdminInclude,
     });
 
+    res.json(serializeShowroom(updated, req));
+  }),
+);
+
+// ─── Complete editor snapshot ────────────────────────────────────────────────
+
+router.put(
+  "/:id/snapshot",
+  validateBody(showroomSnapshotSchema),
+  asyncHandler(async (req, res) => {
+    const showroom = await requireShowroom(req.params.id);
+    const snapshot = req.validatedBody;
+
+    await assertSnapshotReferences(snapshot);
+
+    if (showroom.status === "DRAFT") {
+      const { products, ...showroomFields } = snapshot;
+      await prisma.$transaction([
+        prisma.showroomProduct.deleteMany({ where: { showroomId: showroom.id } }),
+        ...(products.length > 0
+          ? [prisma.showroomProduct.createMany({
+              data: products.map((product) => ({ ...product, showroomId: showroom.id })),
+            })]
+          : []),
+        prisma.showroom.update({
+          where: { id: showroom.id },
+          data: showroomFields,
+        }),
+      ]);
+    } else {
+      if (!showroom.draft) {
+        throw new ApiError(409, "Create a working copy before saving a live showroom");
+      }
+      await prisma.showroomDraft.update({
+        where: { id: showroom.draft.id },
+        data: { snapshot },
+      });
+    }
+
+    const updated = await requireShowroom(showroom.id);
     res.json(serializeShowroom(updated, req));
   }),
 );
@@ -495,6 +536,41 @@ async function requirePlacement(showroomId, placementId) {
     throw new ApiError(404, "Placement not found");
   }
   return placement;
+}
+
+async function assertSnapshotReferences(snapshot) {
+  if (snapshot.roomTemplateId) {
+    const template = await prisma.roomTemplate.findUnique({
+      where: { id: snapshot.roomTemplateId },
+      select: { id: true },
+    });
+    if (!template) {
+      throw new ApiError(400, "roomTemplateId does not reference an existing template");
+    }
+  }
+
+  if (snapshot.thumbnailAssetId) {
+    const asset = await prisma.asset.findUnique({
+      where: { id: snapshot.thumbnailAssetId },
+      select: { id: true },
+    });
+    if (!asset) {
+      throw new ApiError(400, "thumbnailAssetId does not reference an existing asset");
+    }
+  }
+
+  const productIds = [...new Set(snapshot.products.map((product) => product.productId))];
+  if (productIds.length === 0) return;
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds } },
+    select: { id: true },
+  });
+  const found = new Set(products.map((product) => product.id));
+  const missing = productIds.filter((id) => !found.has(id));
+  if (missing.length > 0) {
+    throw new ApiError(400, `Snapshot references missing products: ${missing.join(", ")}`);
+  }
 }
 
 export default router;

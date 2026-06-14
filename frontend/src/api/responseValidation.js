@@ -27,6 +27,10 @@ export function validateProductsResponse(products) {
         product.modelUrl,
         `products[${index}].modelUrl`,
       ),
+      modelAsset: normalizeModelAsset(
+        product.modelAsset,
+        `products[${index}].modelAsset`,
+      ),
       status: normalizeProductStatus(product.status, `products[${index}].status`),
       publishedAt: normalizeOptionalString(
         product.publishedAt,
@@ -34,6 +38,22 @@ export function validateProductsResponse(products) {
       ),
     };
   });
+}
+
+function normalizeModelAsset(value, path) {
+  if (value == null) return null;
+  assertObject(value, path);
+  if (!["PENDING", "READY", "INVALID", "MISSING"].includes(value.status)) {
+    throw createMalformedApiError(`${path}.status must be a valid asset status`);
+  }
+  return {
+    id: requireNonEmptyString(value.id, `${path}.id`),
+    key: requireNonEmptyString(value.key, `${path}.key`),
+    kind: requireNonEmptyString(value.kind, `${path}.kind`),
+    status: value.status,
+    validationErrors: value.validationErrors ?? null,
+    lastValidatedAt: normalizeOptionalString(value.lastValidatedAt, `${path}.lastValidatedAt`),
+  };
 }
 
 function normalizeProductStatus(value, path) {

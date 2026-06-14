@@ -12,7 +12,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "start": "prisma migrate deploy && prisma generate && node src/server.js",
-    "start:e2e": "prisma migrate deploy && node src/server.js",
+    "start:e2e": "node scripts/setupE2EDatabase.js && node src/server.js",
     "start:staging": "npm run start",
     "dev": "nodemon src/server.js",
     "seed": "node prisma/seed.js",

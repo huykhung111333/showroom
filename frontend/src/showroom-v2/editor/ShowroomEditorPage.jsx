@@ -1,36 +1,53 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminError } from "../../admin/AdminCommon";
+import { loadAdminProducts } from "../../admin/adminApi";
 import {
+  createShowroomDraft,
   loadAdminShowroom,
-  updateShowroom,
-  addShowroomProduct,
-  updateShowroomProduct,
-  removeShowroomProduct,
   publishShowroom,
+  publishShowroomDraft,
+  saveShowroomSnapshot,
 } from "../../admin/showroomAdminApi";
 import { useShowroomV2EditorStore } from "../../stores/showroomV2EditorStore";
 import { EditorCanvas } from "./EditorCanvas";
 import { ProductPanel } from "./ProductPanel";
 import { PropertyPanel } from "./PropertyPanel";
 
-// Temporary IDs for placements not yet persisted (prefixed so we can detect them)
-const TEMP_PREFIX = "tmp-";
-function isTempId(id) { return typeof id === "string" && id.startsWith(TEMP_PREFIX); }
-function tempId() { return `${TEMP_PREFIX}${Math.random().toString(36).slice(2)}`; }
+function localId() {
+  return `local-${crypto.randomUUID()}`;
+}
 
-function serializePlacementForApi(placement) {
-  const pos = placement.position ?? [placement.positionX ?? 0, placement.positionY ?? 0, placement.positionZ ?? 0];
-  const rot = placement.rotation ?? [placement.rotationX ?? 0, placement.rotationY ?? 0, placement.rotationZ ?? 0];
-  const scl = placement.scale ?? [placement.scaleX ?? 1, placement.scaleY ?? 1, placement.scaleZ ?? 1];
+function serializePlacement(placement) {
   return {
     productId: placement.productId,
-    position: Array.isArray(pos) ? pos : [pos.x ?? 0, pos.y ?? 0, pos.z ?? 0],
-    rotation: Array.isArray(rot) ? rot : [rot.x ?? 0, rot.y ?? 0, rot.z ?? 0],
-    scale: Array.isArray(scl) ? scl : [scl.x ?? 1, scl.y ?? 1, scl.z ?? 1],
+    instanceLabel: placement.instanceLabel || placement.product?.name || placement.productId,
+    position: placement.position ?? [0, 0, 0],
+    rotation: placement.rotation ?? [0, 0, 0],
+    scale: placement.scale ?? [1, 1, 1],
     isInteractive: placement.isInteractive !== false,
-    instanceLabel: placement.instanceLabel ?? null,
     overrides: placement.overrides ?? null,
   };
+}
+
+function serializeSnapshot(showroom, placements) {
+  return {
+    name: showroom.name,
+    description: showroom.description ?? null,
+    spaceType: showroom.spaceType,
+    roomTemplateId: showroom.roomTemplateId ?? null,
+    roomConfig: showroom.roomConfig ?? null,
+    thumbnailAssetId: showroom.thumbnailAssetId ?? null,
+    products: placements.map(serializePlacement),
+  };
+}
+
+function nextInstanceLabel(product, placements) {
+  const sameProduct = placements.filter((placement) => placement.productId === product.id);
+  if (sameProduct.length === 0) return product.name;
+  const used = new Set(sameProduct.map((placement) => placement.instanceLabel));
+  let suffix = 2;
+  while (used.has(`${product.name} (${suffix})`)) suffix += 1;
+  return `${product.name} (${suffix})`;
 }
 
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
@@ -39,220 +56,144 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
 
-  const init = useShowroomV2EditorStore((s) => s.init);
-  const showroom = useShowroomV2EditorStore((s) => s.showroom);
-  const placements = useShowroomV2EditorStore((s) => s.placements);
-  const selectedPlacementId = useShowroomV2EditorStore((s) => s.selectedPlacementId);
-  const gizmoMode = useShowroomV2EditorStore((s) => s.gizmoMode);
-  const snapEnabled = useShowroomV2EditorStore((s) => s.snapEnabled);
-  const snapSize = useShowroomV2EditorStore((s) => s.snapSize);
-  const isDirty = useShowroomV2EditorStore((s) => s.isDirty);
-
-  const selectPlacement = useShowroomV2EditorStore((s) => s.selectPlacement);
-  const clearSelection = useShowroomV2EditorStore((s) => s.clearSelection);
-  const addPlacement = useShowroomV2EditorStore((s) => s.addPlacement);
-  const updatePlacementTransform = useShowroomV2EditorStore((s) => s.updatePlacementTransform);
-  const updatePlacementInteractive = useShowroomV2EditorStore((s) => s.updatePlacementInteractive);
-  const removePlacement = useShowroomV2EditorStore((s) => s.removePlacement);
-  const setGizmoMode = useShowroomV2EditorStore((s) => s.setGizmoMode);
-  const setSnapEnabled = useShowroomV2EditorStore((s) => s.setSnapEnabled);
-  const setSnapSize = useShowroomV2EditorStore((s) => s.setSnapSize);
-  const markSaved = useShowroomV2EditorStore((s) => s.markSaved);
-  const isPreviewMode = useShowroomV2EditorStore((s) => s.isPreviewMode);
-  const setPreviewMode = useShowroomV2EditorStore((s) => s.setPreviewMode);
-
-  // Track placements whose transforms need to be flushed to the API.
-  const dirtyTransformsRef = useRef(new Set());
-
-  // ─── Load ─────────────────────────────────────────────────────────────────
+  const state = useShowroomV2EditorStore();
+  const initEditor = state.init;
+  const selectedPlacement = state.placements.find(
+    (placement) => placement.id === state.selectedPlacementId,
+  ) ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
-    loadAdminShowroom(showroomId, adminApiKey, { signal: controller.signal })
-      .then((data) => { init(data); setLoading(false); setLoadError(null); })
-      .catch((err) => { if (err.name !== "AbortError") { setLoadError(err); setLoading(false); } });
-    // Reset to loading state on cleanup so the UI shows a spinner if showroomId changes.
-    return () => { controller.abort(); setLoading(true); setLoadError(null); };
-  }, [showroomId, adminApiKey, init]);
-
-  // ─── Guard unsaved changes on browser back ────────────────────────────────
+    async function load() {
+      try {
+        const [products, initialShowroom] = await Promise.all([
+          loadAdminProducts(adminApiKey, { signal: controller.signal }),
+          loadAdminShowroom(showroomId, adminApiKey, { signal: controller.signal }),
+        ]);
+        let showroom = initialShowroom;
+        if (["PUBLISHED", "UNLISTED"].includes(showroom.status) && !showroom.draft) {
+          await createShowroomDraft(showroomId, adminApiKey);
+          showroom = await loadAdminShowroom(showroomId, adminApiKey, {
+            signal: controller.signal,
+          });
+        }
+        initEditor(showroom, products);
+        setLoadError(null);
+      } catch (error) {
+        if (error.name !== "AbortError") setLoadError(error);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [showroomId, adminApiKey, initEditor]);
 
   useEffect(() => {
-    const handler = (e) => {
-      if (isDirty) { e.preventDefault(); e.returnValue = ""; }
+    const handler = (event) => {
+      if (state.isDirty) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+  }, [state.isDirty]);
 
-  // ─── Add product to scene ─────────────────────────────────────────────────
-
-  async function handleAddProduct(product) {
-    const localId = tempId();
-    const newPlacement = {
-      id: localId,
+  function handleAddProduct(product) {
+    const duplicate = state.placements.some((placement) => placement.productId === product.id);
+    if (duplicate && !window.confirm(`${product.name} is already in this showroom. Add another instance?`)) {
+      return;
+    }
+    const placement = {
+      id: localId(),
       productId: product.id,
-      product: { id: product.id, name: product.name, modelUrl: product.modelUrl, resolvedModelUrl: product.modelUrl },
+      product,
+      instanceLabel: nextInstanceLabel(product, state.placements),
       position: [0, 0, 0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
       isInteractive: true,
-      instanceLabel: null,
       overrides: null,
     };
-    addPlacement(newPlacement);
-
-    try {
-      const created = await addShowroomProduct(
-        showroomId,
-        serializePlacementForApi(newPlacement),
-        adminApiKey,
-      );
-      // Replace temp ID with real one from server
-      useShowroomV2EditorStore.getState().removePlacement(localId);
-      useShowroomV2EditorStore.getState().addPlacement({
-        ...newPlacement,
-        ...created,
-        product: created.product ?? newPlacement.product,
-        id: created.id,
-      });
-      useShowroomV2EditorStore.getState().selectPlacement(created.id);
-    } catch (err) {
-      // Roll back
-      useShowroomV2EditorStore.getState().removePlacement(localId);
-      setSaveError(err);
-    }
+    state.addPlacement(placement);
+    state.requestFrame(placement.id);
   }
 
-  // ─── Transform change (from TransformControls drag-end or inputs) ─────────
-
-  function handleTransformChange(id, transform) {
-    updatePlacementTransform(id, transform);
-    if (!isTempId(id)) {
-      dirtyTransformsRef.current.add(id);
-    }
+  function handleDuplicatePlacement(id = state.selectedPlacementId) {
+    const source = state.placements.find((placement) => placement.id === id);
+    if (!source || !window.confirm(`Duplicate "${source.instanceLabel}"?`)) return;
+    const product = source.product ?? { id: source.productId, name: source.productId };
+    const duplicate = {
+      ...structuredClone(source),
+      id: localId(),
+      instanceLabel: nextInstanceLabel(product, state.placements),
+      position: [
+        (source.position?.[0] ?? 0) + 0.5,
+        source.position?.[1] ?? 0,
+        (source.position?.[2] ?? 0) + 0.5,
+      ],
+    };
+    state.duplicatePlacement(duplicate);
+    state.requestFrame(duplicate.id);
   }
 
-  // ─── Delete placement ─────────────────────────────────────────────────────
-
-  async function handleDeletePlacement(id) {
-    removePlacement(id);
-    if (!isTempId(id)) {
-      try {
-        await removeShowroomProduct(showroomId, id, adminApiKey);
-      } catch (err) {
-        setSaveError(err);
-      }
-    }
+  function handleDeletePlacement(id = state.selectedPlacementId) {
+    const placement = state.placements.find((item) => item.id === id);
+    if (!placement || !window.confirm(`Remove "${placement.instanceLabel}" from this showroom?`)) return;
+    state.removePlacement(id);
   }
-
-  // ─── Save (metadata + dirty transforms) ──────────────────────────────────
 
   async function handleSave() {
     setSaving(true);
     setSaveError(null);
     try {
-      // Save showroom metadata
-      await updateShowroom(showroomId, {
-        name: showroom.name,
-        description: showroom.description,
-        roomConfig: showroom.roomConfig,
-      }, adminApiKey);
-
-      // Flush dirty transforms
-      const dirty = [...dirtyTransformsRef.current];
-      await Promise.all(
-        dirty.map((pid) => {
-          const p = useShowroomV2EditorStore.getState().placements.find((x) => x.id === pid);
-          if (!p) return Promise.resolve();
-          return updateShowroomProduct(showroomId, pid, serializePlacementForApi(p), adminApiKey);
-        }),
+      const updated = await saveShowroomSnapshot(
+        showroomId,
+        serializeSnapshot(state.showroom, state.placements),
+        adminApiKey,
       );
-      dirtyTransformsRef.current.clear();
-      markSaved();
-    } catch (err) {
-      setSaveError(err);
+      state.markSaved(updated);
+      return true;
+    } catch (error) {
+      setSaveError(error);
+      return false;
     } finally {
       setSaving(false);
     }
   }
-
-  // ─── Publish ──────────────────────────────────────────────────────────────
 
   async function handlePublish() {
-    if (isDirty && !window.confirm("You have unsaved changes. Save and publish?")) return;
-    if (isDirty) await handleSave();
+    if (state.isDirty && !window.confirm("Save the complete snapshot and publish it?")) return;
+    if (state.isDirty && !(await handleSave())) return;
     setSaving(true);
+    setSaveError(null);
     try {
-      await publishShowroom(showroomId, adminApiKey);
-      const updated = await loadAdminShowroom(showroomId, adminApiKey);
-      init(updated);
-    } catch (err) {
-      setSaveError(err);
+      const updated = state.hasDraft
+        ? await publishShowroomDraft(showroomId, adminApiKey)
+        : await publishShowroom(showroomId, adminApiKey);
+      state.init(updated, state.productCatalog);
+    } catch (error) {
+      setSaveError(error);
     } finally {
       setSaving(false);
     }
   }
 
-  // ─── Back navigation ──────────────────────────────────────────────────────
-
   function handleBack() {
-    if (isDirty && !window.confirm("Discard unsaved changes?")) return;
+    if (state.isDirty && !window.confirm("Discard unsaved changes?")) return;
     onNavigate("/admin/showrooms");
   }
 
-  // ─── Update label / interactive ──────────────────────────────────────────
-
-  function handleUpdateLabel(id, instanceLabel) {
-    useShowroomV2EditorStore.setState((state) => ({
-      placements: state.placements.map((p) => (p.id === id ? { ...p, instanceLabel } : p)),
-      isDirty: true,
-    }));
-    if (!isTempId(id)) dirtyTransformsRef.current.add(id);
-  }
-
-  async function handleUpdateInteractive(id, isInteractive) {
-    updatePlacementInteractive(id, isInteractive);
-    if (!isTempId(id)) dirtyTransformsRef.current.add(id);
-  }
-
-  const selectedPlacement = placements.find((p) => p.id === selectedPlacementId) ?? null;
-
-  // Preview link — only available when draft exists
-  const previewToken = showroom?.draft?.previewToken;
-  const previewLink = previewToken
-    ? `${window.location.origin}/showrooms/${encodeURIComponent(showroomId)}?preview=${encodeURIComponent(previewToken)}`
-    : null;
-
-  function handleTogglePreview() {
-    setPreviewMode(!isPreviewMode);
-  }
-
-  // ─── Render ───────────────────────────────────────────────────────────────
-
-  const selectedPlacementCoords = selectedPlacement
-    ? (() => {
-        const p = selectedPlacement.position;
-        const x = p?.[0] ?? 0;
-        const y = p?.[1] ?? 0;
-        const z = p?.[2] ?? 0;
-        return `X ${x.toFixed(2)}  Y ${y.toFixed(2)}  Z ${z.toFixed(2)}`;
-      })()
-    : null;
-
   if (loading) {
-    return (
-      <div className="v2-editor-loading">
-        <p className="admin-muted">Loading showroom…</p>
-      </div>
-    );
+    return <div className="v2-editor-loading"><p className="admin-muted">Loading showroom...</p></div>;
   }
 
   if (loadError) {
     return (
       <div className="v2-editor-loading">
         <AdminError error={loadError} />
-        <button type="button" className="v2-toolbar-btn" onClick={() => onNavigate("/admin/showrooms")}>Back to Showrooms</button>
+        <button type="button" className="v2-toolbar-btn" onClick={handleBack}>Back to Showrooms</button>
       </div>
     );
   }
@@ -260,77 +201,87 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   return (
     <div className="v2-editor-shell">
       <div className="v2-body">
-        {/* Left sidebar */}
-        <aside className="v2-sidebar">
-          <PropertyPanel
-            placement={selectedPlacement}
-            onUpdateTransform={handleTransformChange}
-            onUpdateLabel={handleUpdateLabel}
-            onUpdateInteractive={handleUpdateInteractive}
+        <aside className="v2-sidebar" aria-label="Scene and product library">
+          <ProductPanel
+            products={state.productCatalog}
+            placements={state.placements}
+            selectedPlacementId={state.selectedPlacementId}
+            hiddenPlacementIds={state.hiddenPlacementIds}
+            onAddProduct={handleAddProduct}
+            onSelect={(id) => {
+              state.selectPlacement(id);
+              state.requestFrame(id);
+            }}
+            onToggleVisibility={state.togglePlacementVisibility}
+            onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
           />
-          <ProductPanel adminApiKey={adminApiKey} onAddProduct={handleAddProduct} />
         </aside>
 
-        {/* Viewport: toolbar + canvas + status bar */}
-        <div className="v2-viewport">
-          {saveError && (
-            <div className="v2-save-error">
-              <AdminError error={saveError} />
-            </div>
+        <main className="v2-viewport">
+          {saveError && <div className="v2-save-error"><AdminError error={saveError} /></div>}
+          {state.hasDraft && (
+            <div className="v2-draft-banner">Editing draft - live version unchanged</div>
           )}
           <EditorCanvas
-            showroom={showroom}
-            placements={placements}
-            selectedPlacementId={selectedPlacementId}
-            gizmoMode={gizmoMode}
-            snapEnabled={snapEnabled}
-            snapSize={snapSize}
-            isDirty={isDirty}
+            showroom={state.showroom}
+            placements={state.placements.filter(
+              (placement) => !state.hiddenPlacementIds.includes(placement.id),
+            )}
+            selectedPlacementId={state.selectedPlacementId}
+            gizmoMode={state.gizmoMode}
+            transformSpace={state.transformSpace}
+            snapEnabled={state.snapEnabled}
+            snapSize={state.snapSize}
+            frameRequest={state.frameRequest}
+            isDirty={state.isDirty}
             saving={saving}
-            previewLink={previewLink}
-            isPreviewMode={isPreviewMode}
-            onPlacementClick={(id) => selectedPlacementId === id ? clearSelection() : selectPlacement(id)}
-            onTransformChange={handleTransformChange}
-            onGizmoMode={setGizmoMode}
-            onToggleSnap={setSnapEnabled}
-            onSnapSize={setSnapSize}
+            canUndo={state.undoStack.length > 0}
+            canRedo={state.redoStack.length > 0}
+            isPreviewMode={state.isPreviewMode}
+            onPlacementClick={state.selectPlacement}
+            onClearSelection={state.clearSelection}
+            onTransformChange={state.updatePlacementTransform}
+            onGizmoMode={state.setGizmoMode}
+            onTransformSpace={state.setTransformSpace}
+            onToggleSnap={state.setSnapEnabled}
+            onSnapSize={state.setSnapSize}
             onSave={handleSave}
             onPublish={handlePublish}
-            onPreview={handleTogglePreview}
+            onPreview={() => state.setPreviewMode(!state.isPreviewMode)}
             onBack={handleBack}
+            onUndo={state.undo}
+            onRedo={state.redo}
+            onDuplicate={handleDuplicatePlacement}
+            onDelete={handleDeletePlacement}
+            onFrameSelected={() => state.requestFrame(state.selectedPlacementId)}
+            onFrameAll={() => state.requestFrame("all")}
           />
-
-          {/* Status bar */}
           <div className="v2-statusbar">
-            <span className="v2-statusbar-item">
-              {isDirty
-                ? <span className="v2-statusbar-item--warn">● Unsaved changes</span>
-                : <span className="v2-statusbar-item--success">✓ Saved</span>}
+            <span className={state.isDirty ? "v2-statusbar-item--warn" : "v2-statusbar-item--success"}>
+              {saving ? "Saving..." : state.isDirty ? "Unsaved changes" : "Saved"}
             </span>
             <span className="v2-statusbar-sep" />
-            <span className="v2-statusbar-item">
-              {placements.length} placement{placements.length !== 1 ? "s" : ""}
-            </span>
-            {selectedPlacement && (
-              <>
-                <span className="v2-statusbar-sep" />
-                <span className="v2-statusbar-item v2-statusbar-item--highlight">
-                  {selectedPlacement.product?.name ?? "Selected"}
-                </span>
-                <span className="v2-statusbar-item">{selectedPlacementCoords}</span>
-              </>
-            )}
+            <span>{state.placements.length} placements</span>
+            {selectedPlacement && <><span className="v2-statusbar-sep" /><span>{selectedPlacement.instanceLabel}</span></>}
             <span style={{ flex: 1 }} />
-            {showroom?.spaceType && (
-              <span className="v2-statusbar-item v2-statusbar-item--muted">
-                {showroom.spaceType.replace(/_/g, " ")}
-              </span>
-            )}
+            <span>{state.showroom.spaceType.replaceAll("_", " ")}</span>
             <span className="v2-statusbar-sep" />
-            <span className="v2-statusbar-item">T Move · R Rotate · S Scale</span>
+            <span>T/R/S Tools | F Focus | Home All | Ctrl+Z Undo</span>
           </div>
-        </div>
+        </main>
+
+        <aside className="v2-inspector" aria-label="Inspector">
+          <PropertyPanel
+            showroom={state.showroom}
+            placement={selectedPlacement}
+            onUpdateShowroom={state.updateShowroomField}
+            onUpdatePlacement={state.updatePlacement}
+            onUpdateTransform={state.updatePlacementTransform}
+            onDuplicate={handleDuplicatePlacement}
+            onDelete={handleDeletePlacement}
+          />
+        </aside>
       </div>
     </div>
   );

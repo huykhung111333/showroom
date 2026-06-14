@@ -1,5 +1,5 @@
 import { ContactShadows, Html, useGLTF } from "@react-three/drei";
-import { Component, Suspense, useMemo } from "react";
+import { Component, Suspense, useCallback, useMemo } from "react";
 import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normalizePlacementTransform } from "./roomGeometry";
 
 // ─── Blank Room ───────────────────────────────────────────────────────────────
@@ -135,12 +135,20 @@ function PlacedProductModel({ url }) {
   return <primitive object={cloned} />;
 }
 
-function PlacedProductWireframe() {
+function PlacedProductWireframe({ label = "Missing product asset", assetStatus = "NOT READY" }) {
   return (
-    <mesh>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#aaaaaa" wireframe opacity={0.6} transparent />
-    </mesh>
+    <group>
+      <mesh>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#f59e0b" wireframe opacity={0.8} transparent />
+      </mesh>
+      <Html center position={[0, 0.8, 0]} distanceFactor={8} zIndexRange={[100, 0]}>
+        <div className="v2-asset-placeholder">
+          <strong>{label}</strong>
+          <span>{assetStatus}</span>
+        </div>
+      </Html>
+    </group>
   );
 }
 
@@ -148,7 +156,7 @@ class PlacedProductErrorBoundary extends Component {
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
   render() {
-    if (this.state.hasError) return <PlacedProductWireframe />;
+    if (this.state.hasError) return <PlacedProductWireframe {...this.props.fallbackProps} />;
     return this.props.children;
   }
 }
@@ -173,15 +181,25 @@ function PlacedProduct({
   onClick,
   onPointerOver,
   onPointerOut,
+  onObjectChange,
 }) {
   const url = placement.product?.resolvedModelUrl ?? placement.product?.modelUrl;
   const { position, rotation, scale } = normalizePlacementTransform(placement);
+  const fallbackProps = {
+    label: placement.instanceLabel || placement.product?.name || placement.productId,
+    assetStatus: placement.product?.modelAsset?.status ?? "NO READY ASSET",
+  };
+  const setObjectRef = useCallback(
+    (object) => onObjectChange?.(placement.id, object),
+    [onObjectChange, placement.id],
+  );
 
   const showLabel = !isEditor && (isHovered || isSelected) && placement.instanceLabel;
 
   return (
     <group
       name={`placement-${placement.id}`}
+      ref={setObjectRef}
       position={position}
       rotation={rotation}
       scale={scale}
@@ -232,13 +250,13 @@ function PlacedProduct({
 
       {/* 3D model */}
       {url ? (
-        <PlacedProductErrorBoundary key={url}>
-          <Suspense fallback={<PlacedProductWireframe />}>
+        <PlacedProductErrorBoundary key={url} fallbackProps={fallbackProps}>
+          <Suspense fallback={<PlacedProductWireframe {...fallbackProps} assetStatus="LOADING" />}>
             <PlacedProductModel url={url} />
           </Suspense>
         </PlacedProductErrorBoundary>
       ) : (
-        <PlacedProductWireframe />
+        <PlacedProductWireframe {...fallbackProps} />
       )}
     </group>
   );
@@ -292,6 +310,7 @@ export function ShowroomV2Scene({
   hoveredPlacementId = null,
   onPlacementClick,
   onPlacementHover,
+  onPlacementObjectChange,
   children,
 }) {
   const isEditor = mode === "editor";
@@ -326,6 +345,7 @@ export function ShowroomV2Scene({
           onClick={onPlacementClick}
           onPointerOver={onPlacementHover}
           onPointerOut={() => onPlacementHover?.(null)}
+          onObjectChange={onPlacementObjectChange}
         />
       ))}
 

@@ -27,6 +27,8 @@ const rootUrl = new URL(ROOT_DATABASE_URL);
 if (!["localhost", "127.0.0.1"].includes(rootUrl.hostname)) {
   throw new Error("E2E setup may only run against a local PostgreSQL instance");
 }
+const adminUrl = new URL(rootUrl);
+adminUrl.pathname = "/postgres";
 
 const E2E_DATABASE = "showroom_e2e";
 const testUrl = new URL(ROOT_DATABASE_URL);
@@ -35,7 +37,7 @@ const E2E_DATABASE_URL = testUrl.toString();
 
 const storageDirectory = path.resolve(backendDir, "storage");
 
-const admin = new pg.Client({ connectionString: ROOT_DATABASE_URL });
+const admin = new pg.Client({ connectionString: adminUrl.toString() });
 await admin.connect();
 
 try {
@@ -70,10 +72,19 @@ await run("node", ["test-support/seedTestDatabase.js"], backendDir, env);
 console.log(`E2E database '${E2E_DATABASE}' ready: ${E2E_DATABASE_URL}`);
 
 function glbFixture() {
-  const buffer = Buffer.alloc(12);
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [] }],
+  }), "utf8");
+  const paddedLength = Math.ceil(json.length / 4) * 4;
+  const buffer = Buffer.alloc(12 + 8 + paddedLength, 0x20);
   buffer.write("glTF", 0, "ascii");
   buffer.writeUInt32LE(2, 4);
   buffer.writeUInt32LE(buffer.length, 8);
+  buffer.writeUInt32LE(paddedLength, 12);
+  buffer.writeUInt32LE(0x4e4f534a, 16);
+  json.copy(buffer, 20);
   return buffer;
 }
 

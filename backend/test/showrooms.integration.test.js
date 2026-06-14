@@ -280,6 +280,123 @@ test("deletes a placement", async () => {
 
 // ─── Lifecycle transitions ────────────────────────────────────────────────────
 
+test("complete snapshot save atomically replaces DRAFT fields and placements", async () => {
+  const productId = await seedProduct(randomUUID());
+  const { body: showroom } = await adminReq("", {
+    method: "POST",
+    body: JSON.stringify({ name: "Snapshot Save Test" }),
+  });
+  createdShowroomIds.push(showroom.id);
+
+  const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: "Snapshot Saved",
+      description: "Saved as one complete authoring snapshot",
+      spaceType: "INFINITE_STUDIO",
+      roomTemplateId: null,
+      roomConfig: null,
+      thumbnailAssetId: null,
+      products: [{
+        productId,
+        instanceLabel: "Snapshot Product",
+        position: [2, 0, -3],
+        rotation: [0, Math.PI / 2, 0],
+        scale: [1, 1, 1],
+        isInteractive: true,
+        overrides: null,
+      }],
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(body.name, "Snapshot Saved");
+  assert.equal(body.products.length, 1);
+  assert.equal(body.products[0].instanceLabel, "Snapshot Product");
+});
+
+test("invalid complete snapshot is rejected without partially replacing DRAFT", async () => {
+  const productId = await seedProduct(randomUUID());
+  const { body: showroom } = await adminReq("", {
+    method: "POST",
+    body: JSON.stringify({ name: "Snapshot Rollback Test" }),
+  });
+  createdShowroomIds.push(showroom.id);
+  await adminReq(`/${showroom.id}/products`, {
+    method: "POST",
+    body: JSON.stringify({
+      productId,
+      instanceLabel: "Original",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }),
+  });
+
+  const { response } = await adminReq(`/${showroom.id}/snapshot`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: "Should Not Persist",
+      description: null,
+      spaceType: "INFINITE_STUDIO",
+      roomTemplateId: null,
+      roomConfig: null,
+      thumbnailAssetId: null,
+      products: [{
+        productId,
+        instanceLabel: "Invalid Scale",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 0, 1],
+        isInteractive: true,
+        overrides: null,
+      }],
+    }),
+  });
+  assert.equal(response.status, 400);
+
+  const { body: unchanged } = await adminReq(`/${showroom.id}`);
+  assert.equal(unchanged.name, "Snapshot Rollback Test");
+  assert.equal(unchanged.products[0].instanceLabel, "Original");
+});
+
+test("complete snapshot save updates working copy while live fields remain unchanged", async () => {
+  const productId = await seedProduct(randomUUID());
+  const { body: showroom } = await adminReq("", {
+    method: "POST",
+    body: JSON.stringify({ name: "Live Snapshot Test" }),
+  });
+  createdShowroomIds.push(showroom.id);
+  await adminReq(`/${showroom.id}/publish`, { method: "PATCH" });
+  await adminReq(`/${showroom.id}/draft`, { method: "POST" });
+
+  const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: "Working Copy Name",
+      description: null,
+      spaceType: "INFINITE_STUDIO",
+      roomTemplateId: null,
+      roomConfig: null,
+      thumbnailAssetId: null,
+      products: [{
+        productId,
+        instanceLabel: "Working Copy Product",
+        position: [1, 0, 1],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        isInteractive: false,
+        overrides: null,
+      }],
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(body.name, "Live Snapshot Test");
+  assert.equal(body.products.length, 0);
+  assert.equal(body.draft.snapshot.name, "Working Copy Name");
+});
+
 test("publishes a DRAFT showroom", async () => {
   const { body: showroom } = await adminReq("", {
     method: "POST",

@@ -1,67 +1,136 @@
-import { useEffect, useState } from "react";
-import { Plus, Search } from "lucide-react";
-import { loadAdminProducts } from "../../admin/adminApi";
-import { AdminError } from "../../admin/AdminCommon";
+import { useMemo, useState } from "react";
+import {
+  Box,
+  Copy,
+  Eye,
+  EyeOff,
+  Focus,
+  Library,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
 
-export function ProductPanel({ adminApiKey, onAddProduct }) {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+function productAssetState(product) {
+  if (product.modelAsset?.status === "READY") return { ready: true, label: "READY" };
+  return { ready: false, label: product.modelAsset?.status ?? "NO READY ASSET" };
+}
+
+export function ProductPanel({
+  products,
+  placements,
+  selectedPlacementId,
+  hiddenPlacementIds,
+  onAddProduct,
+  onSelect,
+  onToggleVisibility,
+  onDuplicate,
+  onDelete,
+}) {
+  const [tab, setTab] = useState("scene");
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("ALL");
+  const normalizedQuery = query.trim().toLowerCase();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    loadAdminProducts(adminApiKey, { signal: controller.signal })
-      .then((data) => { setProducts(data); setLoading(false); })
-      .catch((err) => { if (err.name !== "AbortError") { setError(err); setLoading(false); } });
-    return () => controller.abort();
-  }, [adminApiKey]);
-
-  const filtered = products.filter(
-    (p) =>
-      p.status === "PUBLISHED" &&
-      p.name.toLowerCase().includes(query.toLowerCase()),
+  const filteredPlacements = useMemo(
+    () => placements.filter((placement) =>
+      `${placement.instanceLabel} ${placement.product?.name ?? ""}`.toLowerCase().includes(normalizedQuery)),
+    [placements, normalizedQuery],
+  );
+  const filteredProducts = useMemo(
+    () => products.filter((product) =>
+      (status === "ALL" || product.status === status)
+      && product.name.toLowerCase().includes(normalizedQuery)),
+    [products, normalizedQuery, status],
   );
 
   return (
     <div className="v2-panel">
-      <div className="v2-panel-header">
-        <h3>Products</h3>
-        <p className="admin-muted">Click to place in scene</p>
+      <div className="v2-panel-tabs">
+        <button type="button" className={tab === "scene" ? "active" : ""} onClick={() => setTab("scene")}>
+          <Box size={14} /> Scene
+        </button>
+        <button type="button" className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>
+          <Library size={14} /> Products
+        </button>
       </div>
 
-      <div className="v2-panel-search">
+      <label className="v2-panel-search">
         <Search size={14} />
         <input
-          type="text"
-          placeholder="Search products…"
+          type="search"
+          aria-label={`Search ${tab}`}
+          placeholder={`Search ${tab}...`}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(event) => setQuery(event.target.value)}
         />
-      </div>
+      </label>
 
-      {loading && <p className="admin-muted v2-panel-msg">Loading…</p>}
-      {error && <AdminError error={error} />}
-
-      {!loading && !error && (
-        <ul className="v2-product-list">
-          {filtered.length === 0 && (
-            <li className="admin-muted v2-panel-msg">No published products found.</li>
-          )}
-          {filtered.map((product) => (
-            <li key={product.id}>
-              <button
-                type="button"
-                className="v2-product-item"
-                onClick={() => onAddProduct(product)}
-                title={`Add "${product.name}" to scene`}
+      {tab === "scene" ? (
+        <div className="v2-outliner">
+          <div className="v2-tree-row v2-tree-row--root"><Box size={14} /><span>Room</span></div>
+          <div className="v2-tree-row v2-tree-row--root"><Focus size={14} /><span>Spawn Point</span><small>Phase 4</small></div>
+          <div className="v2-tree-heading">Products ({placements.length})</div>
+          {filteredPlacements.length === 0 && <p className="v2-panel-msg">No placements match.</p>}
+          {filteredPlacements.map((placement) => {
+            const hidden = hiddenPlacementIds.includes(placement.id);
+            const asset = productAssetState(placement.product ?? {});
+            return (
+              <div
+                key={placement.id}
+                className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}`}
               >
-                <Plus size={14} />
-                <span>{product.name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                  <span>{placement.instanceLabel}</span>
+                  <small>
+                    {placement.isInteractive === false ? "Background" : "Interactive"}
+                    {!asset.ready ? ` | ${asset.label}` : ""}
+                  </small>
+                </button>
+                <button type="button" aria-label={`${hidden ? "Show" : "Hide"} ${placement.instanceLabel}`} onClick={() => onToggleVisibility(placement.id)}>
+                  {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+                </button>
+                <button type="button" aria-label={`Duplicate ${placement.instanceLabel}`} onClick={() => onDuplicate(placement.id)}><Copy size={13} /></button>
+                <button type="button" aria-label={`Delete ${placement.instanceLabel}`} onClick={() => onDelete(placement.id)}><Trash2 size={13} /></button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          <label className="v2-library-filter">
+            <span>Status</span>
+            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="ALL">All</option>
+              <option value="PUBLISHED">Published</option>
+              <option value="DRAFT">Draft</option>
+              <option value="ARCHIVED">Archived</option>
+            </select>
+          </label>
+          <ul className="v2-product-list">
+            {filteredProducts.map((product) => {
+              const asset = productAssetState(product);
+              return (
+                <li key={product.id} className="v2-library-item">
+                  <div className="v2-library-thumb">{product.name.slice(0, 1).toUpperCase()}</div>
+                  <div className="v2-library-meta">
+                    <strong>{product.name}</strong>
+                    <span>{product.status} | {asset.label}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="v2-toolbar-btn"
+                    disabled={!asset.ready}
+                    title={asset.ready ? `Add ${product.name}` : `${product.name} needs a READY model asset`}
+                    onClick={() => onAddProduct(product)}
+                  >
+                    <Plus size={13} /> Add
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </div>
   );

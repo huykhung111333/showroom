@@ -5,7 +5,7 @@
 
 ---
 
-## Current Phase: Phase 2 — Replace Editor shell ✅ COMPLETE
+## Current Phase: Phase 3 - Core authoring workflow COMPLETE
 
 ---
 
@@ -197,9 +197,55 @@ Existing showroom `cmqclf5d60000s8uhujpkdx0b` backfilled correctly:
 
 ## Next Phase
 
-**Phase 3: Core authoring workflow**
+**Phase 4: Room and navigation authoring**
 
-- Implement scene hierarchy and improved product library (show thumbnails, drag-to-place).
-- Stabilize selection and TransformControls lifecycle.
-- Add Inspector panel (right sidebar), duplicate confirmation, delete confirmation, and undo/redo.
-- Persist complete snapshots safely.
+- Add visual spawn-point and room-boundary authoring.
+- Complete visitor preview/navigation parity.
+- Keep the Phase 3 command and complete-snapshot contracts as the authoring foundation.
+
+---
+
+## Phase 3 Completion (2026-06-14)
+
+### Three.js Editor pattern mapping
+
+| Three.js Editor pattern | Showroom Editor application |
+|---|---|
+| Scene outliner is the selection and focus gateway | Placement-ID hierarchy with stable single-object selection, local visibility, duplicate, delete, and frame actions |
+| Sidebar reflects the selected object | Right Inspector exposes General, Transform, Identity, asset readiness, and Behavior for the selected placement |
+| TransformControls attach to the selected Object3D and commit once on drag end | Object-ref registry, deterministic detach on removal, drag-start capture, Escape reset, and one transform command on mouse-up |
+| History uses undo/redo command stacks | Zustand business-snapshot commands for add, edit, transform, duplicate, delete, and showroom fields |
+| Focus computes an object bounding box | Frame selected and frame all use `Box3` camera framing |
+
+Showroom Editor keeps React, R3F, Zustand, and the Showroom API as its source of truth. It does not fork Three.js Editor or use Three.js branding/assets.
+
+### Core authoring checklist
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Scene hierarchy/outliner | Done | `ProductPanel.jsx`: room, spawn placeholder, placements, selection/focus, visibility, duplicate, and delete actions |
+| Product Library readiness | Done | All admin products remain visible with lifecycle and model-asset readiness; Add is disabled without a READY model |
+| Stable single-object selection | Done | Placement IDs remain authoritative across outliner, canvas, Inspector, history, and save |
+| Stable TransformControls lifecycle | Done | `EditorCanvas.jsx`: mounted object registry, attach/detach lifecycle, one command per completed drag, Escape reset |
+| Right Inspector | Done | Showroom General view plus selected-placement Transform, Identity, asset, Behavior, reset, duplicate, and remove |
+| Duplicate and delete confirmation | Done | Confirmations are required; duplicate labels follow `Product`, `Product (2)`, ... |
+| Command-based undo/redo | Done | Local commands with separate undo/redo stacks; save resets history |
+| Camera framing | Done | Frame selected (`F`) and frame all (`Home`) |
+| Keyboard shortcuts | Done | T/R/S, F, Home, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+D, Delete/Backspace, Ctrl/Cmd+S, Escape |
+| Complete validated working-snapshot persistence | Done | `PUT /api/admin/showrooms/:id/snapshot` validates the complete snapshot and transactionally replaces DRAFT or working-copy data |
+| External-asset-independent tests | Done | E2E setup creates a valid minimal GLB; unavailable products use labeled procedural placeholders |
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Backend unit + integration tests | 115/115 pass |
+| Frontend lint | Pass |
+| Frontend build | Pass (existing 960KB GLTF chunk warning) |
+| Playwright E2E | 25 pass, 2 skipped |
+| Phase 3 browser flow | Pass: create/open, add, select, frame, transform, keyboard undo/redo, duplicate, delete, save, refresh |
+| Phase 3 Console and Network assertions | Pass: no console errors and no HTTP responses >= 400 in the Phase 3 flow |
+| Worker tests | Not run; no worker files or contracts changed |
+| `git diff --check` | Pass (Windows line-ending warnings only) |
+
+Chrome DevTools MCP was not available in this session. Direct Three.js Editor/GitHub research was completed, and browser verification used Playwright Chromium with explicit Console and Network assertions.

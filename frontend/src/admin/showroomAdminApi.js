@@ -66,6 +66,14 @@ export function updateShowroom(showroomId, payload, adminApiKey) {
   });
 }
 
+export function saveShowroomSnapshot(showroomId, snapshot, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/snapshot`, {
+    method: "PUT",
+    body: JSON.stringify(snapshot),
+    adminApiKey,
+  });
+}
+
 export async function deleteShowroom(showroomId, adminApiKey) {
   await fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}`, {
     method: "DELETE",
