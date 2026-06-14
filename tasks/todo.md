@@ -38,24 +38,24 @@
 
 ## Task 2 — Asset optimization scripts
 
-- [ ] `cd backend && npm install @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions`
-- [ ] `backend/scripts/verifyAssetSizes.js`: read-only; list READY assets from DB with size; flag HDR > 8 MB and MODEL > 10 MB
-- [ ] `backend/scripts/optimizeAssets.js`: `--dry-run` flag; per-asset: download → backup original → optimize (GLB: gltf-transform pipeline; HDR: ffmpeg if available) → compare size → re-upload if saving ≥ 20% → update DB sizeBytes
-- [ ] GLB pipeline: `dedup()`, `prune()`, `quantize()` only (no native binary deps)
-- [ ] HDR: detect `ffmpeg` via `where ffmpeg` (Windows) / `which ffmpeg` (Unix); if not found — skip with instructions
-- [ ] Backup logic: save `{key}.original{ext}` only if it doesn't already exist (never overwrite)
-- [ ] Verify: `node scripts/verifyAssetSizes.js` — runs, prints table
-- [ ] Verify: `node scripts/optimizeAssets.js --dry-run` — runs, prints plan
-- [ ] Verify: `npm run release:verify` — 31/31
-- [ ] Commit: `feat(scripts): add asset size verification and optimization scripts`
+- [x] `cd backend && npm install @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions`
+- [x] `backend/scripts/verifyAssetSizes.js`: read-only; list READY assets from DB with size; flag HDR > 8 MB and MODEL > 10 MB
+- [x] `backend/scripts/optimizeAssets.js`: `--dry-run` flag; per-asset: download → backup original → optimize (GLB: gltf-transform pipeline; HDR: ffmpeg if available) → compare size → re-upload if saving ≥ 20% → update DB sizeBytes
+- [x] GLB pipeline: `dedup()`, `prune()`, `quantize()` only (no native binary deps)
+- [x] HDR: detect `ffmpeg` via `where ffmpeg` (Windows) / `which ffmpeg` (Unix); if not found — skip with instructions
+- [x] Backup logic: save `{key}.original{ext}` only if it doesn't already exist (never overwrite)
+- [x] Verify: `node scripts/verifyAssetSizes.js` — runs, prints table
+- [x] Verify: `node scripts/optimizeAssets.js --dry-run` — runs, prints plan
+- [x] Verify: `npm run release:verify` — 31/31
+- [x] Commit: `feat(scripts): add asset size verification and optimization scripts`
 
 ---
 
 ## Checkpoint B
 
-- [ ] `node scripts/verifyAssetSizes.js` — clean output
-- [ ] `node scripts/optimizeAssets.js --dry-run` — clean output
-- [ ] `npm run release:verify` — 31/31
+- [x] `node scripts/verifyAssetSizes.js` — clean output
+- [x] `node scripts/optimizeAssets.js --dry-run` — clean output
+- [x] `npm run release:verify` — 31/31
 
 ---
 

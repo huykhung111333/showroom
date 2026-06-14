@@ -285,14 +285,16 @@ test("Phase 5: working copy banner, discard draft, and publish validation", asyn
     expect(publishResponse.ok()).toBe(true);
 
     // ── Open the published showroom → editor auto-creates a draft ────────────
-    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    // Wait for draft creation (POST .../draft returns 201)
-    await page.waitForResponse(
+    // Register the waitForResponse BEFORE opening the page so we don't miss the
+    // draft creation POST that fires as soon as the editor mounts.
+    const draftCreated = page.waitForResponse(
       (response) =>
         response.url().includes(`/api/admin/showrooms/${showroom.id}/draft`) &&
         response.request().method() === "POST",
-      { timeout: 15_000 },
+      { timeout: 20_000 },
     );
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await draftCreated;
 
     // Draft banner should appear
     await expect(page.locator(".v2-draft-banner")).toBeVisible({ timeout: 10_000 });
