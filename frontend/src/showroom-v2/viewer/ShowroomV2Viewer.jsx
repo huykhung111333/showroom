@@ -191,9 +191,9 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
 
       {/* Re-lock prompt — shown after closing a product modal (BUG-012) */}
       {!isLocked && needsRelockPrompt && (
-        <div className="v2-relock-hint">
-          <p>Click to continue exploring</p>
-          <p className="v2-hint-keys">Click the viewport to re-enter first-person mode</p>
+        <div className="v2-relock-hint" aria-live="polite">
+          <p>Click anywhere to continue exploring</p>
+          <p className="v2-hint-keys">ESC · mouse · WASD</p>
         </div>
       )}
 

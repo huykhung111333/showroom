@@ -42,6 +42,24 @@ describe("Task 3.3 — hover label", () => {
   });
 });
 
+describe("Task 3.4 — relock prompt", () => {
+  it(".v2-relock-hint is vertically centered (top: 50%), not bottom-anchored", () => {
+    const block = ruleBlock(".v2-relock-hint");
+    assert.ok(block, ".v2-relock-hint rule not found in index.css");
+    assert.match(block, /top:\s*50%/, ".v2-relock-hint must use top: 50% for vertical centering");
+  });
+
+  it(".v2-relock-hint uses translate(-50%, -50%) to center both axes", () => {
+    const block = ruleBlock(".v2-relock-hint");
+    assert.ok(block);
+    assert.match(
+      block,
+      /translate\(-50%,\s*-50%\)/,
+      ".v2-relock-hint must use translate(-50%, -50%) to center both axes",
+    );
+  });
+});
+
 describe("Task 3.3 — crosshair dot", () => {
   it(".v2-crosshair::before provides a dot for the default (non-active) state", () => {
     assert.match(
