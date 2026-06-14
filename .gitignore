@@ -28,11 +28,24 @@ frontend/playwright-report/
 frontend/coverage/
 workers/**/.wrangler/
 
+# Root-level Wrangler cache and Playwright artifacts
+.wrangler/
+test-results/
+
+# Worker local asset mirrors (R2 content synced for local development — not source)
+workers/asset-proxy/environments/
+workers/asset-proxy/hdr/
+workers/asset-proxy/models/
+workers/asset-proxy/public/
+
+# Local-only source assets, customer references, and development fixtures
+local-storages-for-dev/
+
 # Smoke test temporary output
 scripts/smoke-output/
 *.smoke.log
 
-# Local storage test artifacts (fixtures product.glb/table.glb/dawn.hdr/dusk.hdr are committed)
+# Local storage uploads staging area
 backend/storage/uploads/
 
 # Editor directories and files
