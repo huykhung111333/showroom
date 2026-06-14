@@ -167,6 +167,11 @@ function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLo
 function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleCollision, needsRelockPrompt }) {
   return (
     <>
+      {/* Back link — always visible so the visitor can leave the showroom */}
+      <a href="/showrooms" className="v2-back-link" aria-label="Back to showrooms list">
+        ← Showrooms
+      </a>
+
       {/* Crosshair — only when pointer-locked */}
       {isLocked && (
         <div className={`v2-crosshair${hoveredPlacement ? " v2-crosshair--active" : ""}`} aria-hidden="true">

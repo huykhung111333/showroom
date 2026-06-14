@@ -3616,6 +3616,36 @@ label.v2-panel-search {
   color: #fca5a5;
 }
 
+/* ── Back-to-showrooms link ──────────────────────────────────────────────── */
+
+.v2-back-link {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(13, 17, 23, 0.78);
+  color: rgba(226, 232, 240, 0.8);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  z-index: 20;
+  backdrop-filter: blur(6px);
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  pointer-events: auto;
+}
+
+.v2-back-link:hover {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(13, 17, 23, 0.92);
+}
+
 /* ── FPS crosshair ──────────────────────────────────────────────────────── */
 
 .v2-crosshair {

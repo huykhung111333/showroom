@@ -101,6 +101,10 @@ test("published showroom loads and shows enter hint, collision button, and share
   // Share button visible
   await expect(page.locator(".v2-share-btn")).toBeVisible();
 
+  // Back-to-showrooms link visible when not pointer-locked (headless never locks)
+  await expect(page.locator(".v2-back-link")).toBeVisible();
+  await expect(page.locator(".v2-back-link")).toHaveAttribute("href", "/showrooms");
+
   // OG meta tags injected
   const ogTitle = await page.evaluate(() =>
     document.querySelector('meta[property="og:title"]')?.getAttribute("content"),
