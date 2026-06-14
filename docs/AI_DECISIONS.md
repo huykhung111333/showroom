@@ -135,6 +135,41 @@ approach replaces the in-browser capture.
 
 ---
 
+## 2026-06-14 - Showroom-Specific Editor Inspired By Three.js Editor
+
+**Decision:** Build a showroom-specific React/R3F Editor that adapts selected
+Three.js Editor UX and interaction patterns. Do not fork, embed, or use the
+complete Three.js Editor application as the product foundation.
+
+**Reason:** Three.js Editor provides a strong reference for workspace layout,
+hierarchy, viewport controls, transforms, undo/redo, and camera framing, but its
+general-purpose scene model does not match Showroom products, working copies,
+validation, lifecycle, and publishing.
+
+**Impact:**
+
+- New showrooms default to `INFINITE_STUDIO`.
+- Existing non-template showrooms migrate to `BOUNDED_ROOM`; existing template
+  showrooms migrate to `TEMPLATE`.
+- `BOUNDED_ROOM` remains supported, with lower experience-polish priority than
+  `INFINITE_STUDIO`.
+- The Editor remains single-selection for the initial release.
+- Multi-select and grouping are deferred.
+- Undo/redo is required for initial release.
+- Save persists a complete validated working snapshot.
+- The public Viewer defaults to FPS navigation.
+- The Editor follows proven Three.js Editor layout and interactions but uses
+  Showroom-specific features and branding.
+
+**Source of truth:** Showroom working-copy snapshots and business records remain
+canonical. `THREE.Scene` is a render representation only.
+
+**License:** When source is adapted from Three.js Editor, preserve the required
+MIT copyright and license notices. Do not use Three.js branding as Showroom
+branding.
+
+---
+
 ## Pending Decisions
 
 The following decisions block production readiness and require user input:

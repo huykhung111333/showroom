@@ -22,8 +22,8 @@ For domain knowledge about assets → see [SHOWROOM_DOMAIN_KNOWLEDGE.md](./SHOWR
 
 The frontend also contains starter/UI assets (`favicon.svg`, `icons.svg`,
 `hero.png`, `react.svg`, `vite.svg`). `react.svg` and `vite.svg` have no
-references in `frontend/src` and are candidates for removal after explicit
-confirmation.
+references in `frontend/src` and should be removed (confirmed unreferenced
+by full source scan, 2026-06-13).
 
 ## Storage Structure
 

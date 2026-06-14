@@ -27,11 +27,15 @@ Load these only when your task touches the relevant area:
 | [AUDIT_LOG.md](./AUDIT_LOG.md) | Working on audit events, AuditEvent model, or mutation logging |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | Deploying the application or updating environment variables |
 | [OPERATIONS.md](./OPERATIONS.md) | Performing operational tasks: backup, rollback, monitoring |
+| [SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md](./SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md) | Implementing, reviewing, or testing Showroom V2 Editor and Viewer |
 
 ## Ignore Unless Needed
 
 These documents are valid but not part of daily development workflows:
 
+- [CURRENT_STATE_REPORT.md](./CURRENT_STATE_REPORT.md) — Full production readiness
+  audit with scored assessments, risk register, and milestone plan (2026-06-13).
+  Read for executive overview or before planning a production launch.
 - `docs/archive/` — Historical audits, release checklists, staging runbooks,
   performance baselines, and superseded overviews. Load only for explicit
   release, operational, or forensic tasks.
@@ -51,16 +55,18 @@ hotspots, follow guided tours, capture screenshots, and share configured URLs.
 Operators manage content through an Admin dashboard protected by a shared API key.
 Assets are stored on local filesystem (development/staging) or Cloudflare R2 (production).
 
-**MVP Status:** 85/100. Core workflows, tests, and CI are strong. Production gaps
-are asset size/delivery, Admin authentication, and external operational configuration.
+**MVP Status:** 85/100. Core workflows, tests, and CI are strong. Production gaps are
+asset sizes (132 MB initial load), Admin authentication (shared key), and unverified
+external operational configuration (R2, backups, monitoring, domains).
+See [CURRENT_STATE_REPORT.md](./CURRENT_STATE_REPORT.md) for scored assessments.
 
 ## Current Priorities
 
-1. Optimize large runtime assets — `dawn.hdr` (~97 MB), `product.glb` (~35 MB).
-2. Replace shared Admin API key with proper sessions/roles before broad production use.
-3. Confirm production providers, domains, backups, monitoring, and rollback.
-4. Keep CI green; add visual/WebGL regression coverage.
-5. Complete R2 operational setup and validate one pilot asset end-to-end.
+1. Optimize `dawn.hdr` (97 MB → < 8 MB) and `product.glb` (35 MB → < 10 MB).
+2. Verify R2 end-to-end with one pilot asset; flip `STORAGE_PROVIDER=r2` on Render.
+3. Add rate limiting (`express-rate-limit`) — no protection exists on any endpoint.
+4. Replace shared Admin API key with sessions/roles before broad production use.
+5. Confirm production backups, monitoring (Sentry DSN), domains, and rollback.
 
 See [AI_TODO.md](./AI_TODO.md) for full status and blocked items.
 

@@ -36,25 +36,41 @@ Last audited: 2026-06-13
 
 ## Next Priorities
 
-1. Optimize `dawn.hdr` (~97 MB), `dusk.hdr` (~25.8 MB), and
-   `product.glb` (~34.7 MB); verify visual quality before replacement.
-2. Remove duplicated frontend/backend runtime assets only after the canonical
-   production delivery path is verified.
-3. Replace shared Admin key with secure sessions, roles, rate limits, and
+1. Optimize `dawn.hdr` (~97 MB → target < 8 MB), `dusk.hdr` (~25.8 MB → < 8 MB),
+   and `product.glb` (~34.7 MB → < 10 MB); use `gltf-transform optimize` for GLB
+   and downscale HDR to 2K; verify visual quality before replacement.
+2. Verify R2 end-to-end with one pilot asset (CORS, lifecycle rule for `uploads/`,
+   Worker delivery) before flipping `STORAGE_PROVIDER=r2` on Render.
+3. Remove duplicated frontend/backend runtime assets from `frontend/public/` only
+   after the canonical production delivery path (R2) is verified end-to-end.
+4. Replace shared Admin key with secure sessions, roles, rate limits, and
    individual actor attribution before broad production access.
-4. Resolve the backend Prisma dev-dependency advisory without a breaking
+5. Add rate limiting (`express-rate-limit`) to all API endpoints — none exists
+   currently; admin endpoints are especially exposed.
+6. Resolve the backend Prisma dev-dependency advisory without a breaking
    downgrade; re-run `npm audit` after a compatible upstream release.
-5. Establish production backups, restore test, monitoring alerts, release
-   checklist, and rollback ownership.
-6. Add visual regression and full WebGL showroom CI coverage where runner GPU
+7. Establish production backups (PostgreSQL restore drill), monitoring alerts
+   (confirm Sentry DSN), release checklist, and rollback ownership.
+8. Add visual regression and full WebGL showroom CI coverage where runner GPU
    stability permits.
+
+## Cleanup
+
+- Remove `react.svg` and `vite.svg` from `frontend/public/` — confirmed unreferenced
+  in `frontend/src/` per `docs/ASSETS.md:24-25`.
+- Fix THREE.Clock deprecation warning and PCFSoftShadowMap fallback warning in
+  `frontend/src/app/Scene.jsx` (see `docs/PERFORMANCE_BASELINE.md:92-94`).
+- Remove legacy `Product.modelUrl` and `Environment.hdrUrl` columns after production
+  confirms all records have non-null Asset relations.
 
 ## Future Ideas
 
 - Visual hotspot placement and camera capture tools.
-- Drag-and-drop ordering.
+- Drag-and-drop tour step ordering.
 - Per-mesh/material variant mapping.
 - Rich room layouts/collision and quality presets.
 - Asset thumbnails, versions, provenance, and optimization jobs.
+- Localization / i18n support.
+- User favorites.
 - User analytics and content lifecycle audit dashboard.
 

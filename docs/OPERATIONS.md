@@ -140,11 +140,17 @@ failed audit events. The current code logs a generic
 
 ## Known Risks And Limits
 
+- **No rate limiting** on any API endpoint — admin endpoints are exposed to
+  brute-force. Add `express-rate-limit` before production.
+- **Admin auth GET gap:** `requireAdminApiKey` in `auth.js` only protects
+  POST/PATCH/DELETE. All read routes under `/api/admin/*` must use
+  `requireAdminApiKeyForAllMethods` — verify each route applies the correct guard.
 - Shared Admin key does not identify individual operators.
 - Audit writes are non-transactional and PostgreSQL-local, not tamper-evident.
 - No audit retention or external archival policy exists.
 - Local storage is not suitable for multi-instance production.
 - Production ownership, backup retention, domains, and alert destinations
   remain operator-managed outside the repository.
-- Large GLB/HDR assets affect load time and bandwidth.
+- Large GLB/HDR assets affect load time and bandwidth — 132 MB initial load
+  at current sizes (`dawn.hdr` 97 MB, `product.glb` 35 MB).
 - A destination R2 promotion is not conditional.

@@ -115,6 +115,8 @@ No Dockerfile, Docker Compose, or Render blueprint exists in the repository.
 
 ## Future Roadmap
 
+- Add rate limiting (`express-rate-limit`) to all API endpoints before production —
+  currently no rate limiting exists on any route.
 - Replace shared Admin API key with sessions, roles, audit trail, and rate limits.
 - Remove legacy asset-key columns only after production confirms full Asset
   relation coverage and rollback is no longer required.
@@ -122,6 +124,8 @@ No Dockerfile, Docker Compose, or Render blueprint exists in the repository.
 - Add per-mesh/material variant mapping and richer room collision.
 - Add asset optimization/versioning workflow and production restore drills.
 - Add visual regression and full WebGL showroom CI coverage.
+- Add localization / i18n support (no implementation exists).
+- Add visitor favorites (no schema model or UI exists).
 
 ## Required User Input
 
