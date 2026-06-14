@@ -66,6 +66,7 @@ export default defineConfig({
       cwd: "../backend",
       env: {
         ...env,
+        NODE_ENV: "test",
         ADMIN_API_KEY: "test-admin-key",
         CORS_ORIGIN: frontendUrl,
         PORT: backendPort,
