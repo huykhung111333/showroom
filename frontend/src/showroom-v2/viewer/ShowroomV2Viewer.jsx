@@ -294,6 +294,41 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
     return () => controller.abort();
   }, [showroomId, previewToken, init]);
 
+  // Inject OG/social meta tags for link preview (SPA-only; requires JS execution).
+  // Note: crawlers that don't execute JS won't see these tags — SSR would be needed
+  // for full crawler support. Apps like Slack/Discord/iMessage do execute JS previews.
+  useEffect(() => {
+    if (!showroom) return;
+    const prevTitle = document.title;
+    document.title = showroom.name
+      ? `${showroom.name} — FORM / SPACE Showroom`
+      : "FORM / SPACE Showroom";
+
+    function setMeta(property, content) {
+      let el = document.querySelector(`meta[property="${property}"]`);
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute("property", property);
+        document.head.appendChild(el);
+      }
+      el.setAttribute("content", content ?? "");
+      return el;
+    }
+
+    const injected = [
+      setMeta("og:title", showroom.name ?? "FORM / SPACE Showroom"),
+      setMeta("og:description", showroom.description ?? "Walk through a 3D product showroom"),
+      setMeta("og:type", "website"),
+      setMeta("og:url", window.location.href),
+      ...(showroom.thumbnailUrl ? [setMeta("og:image", showroom.thumbnailUrl)] : []),
+    ];
+
+    return () => {
+      document.title = prevTitle;
+      injected.forEach((el) => el.remove());
+    };
+  }, [showroom]);
+
   if (loadState.loading) {
     return <div className="v2-viewer-status">Loading showroom…</div>;
   }
