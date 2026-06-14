@@ -136,13 +136,13 @@ function FpsCrosshairRaycaster({ placements, isLocked }) {
 
 // ─── Scene inside Canvas ──────────────────────────────────────────────────────
 
-function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract }) {
+function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract, onRelockClear }) {
   const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
   const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
 
   return (
     <>
-      <PointerLockControls onLock={onLock} onUnlock={onUnlock} />
+      <PointerLockControls onLock={() => { onLock(); onRelockClear(); }} onUnlock={onUnlock} />
       <FpsMovement
         spawnPosition={spawnPosition}
         spawnDirection={spawnDirection}
@@ -164,10 +164,10 @@ function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLo
 
 // ─── HUD overlay ──────────────────────────────────────────────────────────────
 
-function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleCollision }) {
+function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleCollision, needsRelockPrompt }) {
   return (
     <>
-      {/* Crosshair */}
+      {/* Crosshair — only when pointer-locked */}
       {isLocked && (
         <div className={`v2-crosshair${hoveredPlacement ? " v2-crosshair--active" : ""}`} aria-hidden="true">
           <span />
@@ -183,8 +183,16 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
         </div>
       )}
 
-      {/* Controls hint (when not locked) */}
-      {!isLocked && (
+      {/* Re-lock prompt — shown after closing a product modal (BUG-012) */}
+      {!isLocked && needsRelockPrompt && (
+        <div className="v2-relock-hint">
+          <p>Click to continue exploring</p>
+          <p className="v2-hint-keys">Click the viewport to re-enter first-person mode</p>
+        </div>
+      )}
+
+      {/* First-time entry hint — shown only on initial load */}
+      {!isLocked && !needsRelockPrompt && (
         <div className="v2-enter-hint">
           <p>Click anywhere to explore in first-person</p>
           <p className="v2-hint-keys">WASD to move · mouse to look · ESC to exit</p>
@@ -232,6 +240,9 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
   const openProductModal = useShowroomV2ViewerStore((s) => s.openProductModal);
   const closeProductModal = useShowroomV2ViewerStore((s) => s.closeProductModal);
   const toggleCollision = useShowroomV2ViewerStore((s) => s.toggleCollision);
+
+  const needsRelockPrompt = useShowroomV2ViewerStore((s) => s.needsRelockPrompt);
+  const setRelockPrompt = useShowroomV2ViewerStore((s) => s.setRelockPrompt);
 
   const hoveredPlacement = placements.find((p) => p.id === hoveredPlacementId) ?? null;
   const activePlacement = placements.find((p) => p.id === activePlacementId) ?? null;
@@ -283,6 +294,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
           onLock={() => setIsLocked(true)}
           onUnlock={() => setIsLocked(false)}
           onClickInteract={openProductModal}
+          onRelockClear={() => setRelockPrompt(false)}
         />
       </Canvas>
 
@@ -291,6 +303,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
         hoveredPlacement={hoveredPlacement}
         collisionEnabled={collisionEnabled}
         onToggleCollision={toggleCollision}
+        needsRelockPrompt={needsRelockPrompt}
       />
 
       {activePlacement && (

@@ -24,6 +24,9 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
   collisionEnabled: getStoredCollision(),
   introPlayed: false,
   isPointerLocked: false,
+  // True after a product modal is closed — signals ViewerHud to show a
+  // "click to re-enter" prompt instead of the first-time enter hint.
+  needsRelockPrompt: false,
 
   // ─── Init ─────────────────────────────────────────────────────────────────────
   init: (showroom) =>
@@ -34,6 +37,7 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
       activePlacementId: null,
       introPlayed: false,
       isPointerLocked: false,
+      needsRelockPrompt: false,
       collisionEnabled: showroom.roomConfig?.collisionDefault ?? true,
     }),
 
@@ -50,10 +54,11 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
     set({ activePlacementId: id, isPointerLocked: false });
   },
 
-  closeProductModal: () => set({ activePlacementId: null }),
+  closeProductModal: () => set({ activePlacementId: null, needsRelockPrompt: true }),
 
   // ─── Pointer lock ─────────────────────────────────────────────────────────────
   setPointerLocked: (isPointerLocked) => set({ isPointerLocked }),
+  setRelockPrompt: (needsRelockPrompt) => set({ needsRelockPrompt }),
 
   // ─── Intro ────────────────────────────────────────────────────────────────────
   markIntroPlayed: () => set({ introPlayed: true }),
