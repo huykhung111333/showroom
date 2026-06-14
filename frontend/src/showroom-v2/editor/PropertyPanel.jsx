@@ -1,11 +1,14 @@
-import { Copy, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { getInfiniteStudioConfig, getRoomDimensions } from "../roomGeometry";
+
+// ─── Primitive inputs ─────────────────────────────────────────────────────────
 
 function formatNumber(value, step) {
   return Number(value).toFixed(step >= 1 ? 1 : 3);
 }
 
-function NumberInput({ label, value, onChange, step = 0.01, min }) {
+function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
   const [draft, setDraft] = useState(() => formatNumber(value, step));
   const focusedRef = useRef(false);
 
@@ -20,15 +23,18 @@ function NumberInput({ label, value, onChange, step = 0.01, min }) {
         type="number"
         step={step}
         min={min}
+        max={max}
         value={draft}
-        onFocus={() => {
-          focusedRef.current = true;
-        }}
+        onFocus={() => { focusedRef.current = true; }}
         onChange={(event) => {
           const raw = event.target.value;
           setDraft(raw);
           const next = Number(raw);
-          if (Number.isFinite(next) && (min === undefined || next >= min)) onChange(next);
+          if (
+            Number.isFinite(next)
+            && (min === undefined || next >= min)
+            && (max === undefined || next <= max)
+          ) onChange(next);
         }}
         onBlur={() => {
           focusedRef.current = false;
@@ -60,6 +66,30 @@ function Vec3Row({ value, onChange, step, min }) {
   );
 }
 
+function ColorInput({ label, value, onChange }) {
+  return (
+    <label className="v2-prop-field v2-color-field">
+      <span>{label}</span>
+      <div className="v2-color-wrap">
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input
+          type="text"
+          value={value}
+          maxLength={7}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (/^#[0-9a-fA-F]{0,6}$/.test(v)) onChange(v);
+          }}
+        />
+      </div>
+    </label>
+  );
+}
+
 const toDegrees = (radians) => radians * (180 / Math.PI);
 const toRadians = (degrees) => degrees * (Math.PI / 180);
 
@@ -72,19 +102,188 @@ function Section({ title, action, children }) {
   );
 }
 
+// ─── Out-of-bounds helpers ────────────────────────────────────────────────────
+
+function isOutOfBounds(position, roomConfig, spaceType) {
+  if (!position || !Array.isArray(position)) return false;
+  const [px, , pz] = position;
+  if (spaceType === "INFINITE_STUDIO") {
+    const cfg = getInfiniteStudioConfig(roomConfig);
+    const r = cfg.workspaceRadius;
+    return Math.abs(px) > r || Math.abs(pz) > r;
+  }
+  const dims = getRoomDimensions(roomConfig);
+  const hw = dims.width / 2;
+  const hd = dims.depth / 2;
+  return Math.abs(px) > hw || Math.abs(pz) > hd;
+}
+
+const PLAYER_EYE_HEIGHT = 1.7;
+
+// ─── Yaw / direction helpers ──────────────────────────────────────────────────
+
+function yawFromDirection(dir) {
+  const [dx, , dz] = dir;
+  return toDegrees(Math.atan2(-dx, -dz));
+}
+
+function directionFromYaw(degrees) {
+  const r = toRadians(degrees);
+  return [-Math.sin(r), 0, -Math.cos(r)];
+}
+
+// ─── Room Settings (no placement selected) ────────────────────────────────────
+
+function InfiniteStudioSettings({ roomConfig, onUpdate }) {
+  const cfg = getInfiniteStudioConfig(roomConfig);
+  return (
+    <>
+      <div className="v2-prop-group">
+        <span>Workspace radius (m)</span>
+        <NumberInput label="m" value={cfg.workspaceRadius} step={5} min={10} max={500} onChange={(v) => onUpdate("workspaceRadius", v)} />
+      </div>
+      <div className="v2-prop-group">
+        <span>Visitor radius (m)</span>
+        <NumberInput label="m" value={cfg.visitorRadius} step={5} min={5} max={200} onChange={(v) => onUpdate("visitorRadius", v)} />
+      </div>
+      <ColorInput label="Floor color" value={cfg.floorColor} onChange={(v) => onUpdate("floorColor", v)} />
+      <ColorInput label="Background color" value={cfg.backgroundColor} onChange={(v) => onUpdate("backgroundColor", v)} />
+      <div className="v2-prop-group">
+        <span>Fog distance (m)</span>
+        <NumberInput label="m" value={cfg.fogDistance} step={5} min={10} max={500} onChange={(v) => onUpdate("fogDistance", v)} />
+      </div>
+    </>
+  );
+}
+
+function BoundedRoomSettings({ roomConfig, onUpdate }) {
+  const dims = getRoomDimensions(roomConfig);
+  const cfg = roomConfig ?? {};
+  return (
+    <>
+      <div className="v2-prop-group">
+        <span>Width (m)</span>
+        <NumberInput label="m" value={dims.width} step={0.5} min={2} max={200} onChange={(v) => onUpdate("width", v)} />
+      </div>
+      <div className="v2-prop-group">
+        <span>Depth (m)</span>
+        <NumberInput label="m" value={dims.depth} step={0.5} min={2} max={200} onChange={(v) => onUpdate("depth", v)} />
+      </div>
+      <div className="v2-prop-group">
+        <span>Height (m)</span>
+        <NumberInput label="m" value={dims.height} step={0.5} min={2} max={50} onChange={(v) => onUpdate("height", v)} />
+      </div>
+      <ColorInput label="Floor color" value={dims.floorColor} onChange={(v) => onUpdate("floorColor", v)} />
+      <ColorInput label="Wall color" value={dims.wallColor} onChange={(v) => onUpdate("wallColor", v)} />
+      <label className="v2-toggle-field">
+        <input type="checkbox" checked={cfg.introAnimation ?? false} onChange={(e) => onUpdate("introAnimation", e.target.checked)} />
+        <span>Intro animation</span>
+      </label>
+      <label className="v2-toggle-field">
+        <input type="checkbox" checked={cfg.collisionDefault ?? true} onChange={(e) => onUpdate("collisionDefault", e.target.checked)} />
+        <span>Collision on by default</span>
+      </label>
+    </>
+  );
+}
+
+// ─── Spawn Inspector ──────────────────────────────────────────────────────────
+
+function SpawnInspector({ showroom, onUpdateSpawnPoint, onSelectSpawnInScene, onSetFromCamera, onResetSpawn }) {
+  const roomConfig = showroom.roomConfig ?? {};
+  const spawnPoint = roomConfig.spawnPoint;
+  const position = spawnPoint?.position ?? [0, PLAYER_EYE_HEIGHT, 8];
+  const direction = spawnPoint?.direction ?? [0, 0, -1];
+  const yaw = yawFromDirection(direction);
+
+  const outOfBounds = isOutOfBounds(position, roomConfig, showroom.spaceType);
+
+  return (
+    <div>
+      <div className="v2-prop-group">
+        <span>Position (m)</span>
+        <Vec3Row
+          value={position}
+          step={0.1}
+          onChange={(v) => onUpdateSpawnPoint({ position: v, direction })}
+        />
+      </div>
+      <div className="v2-prop-group">
+        <span>Yaw (deg, Y-up)</span>
+        <NumberInput
+          label="°"
+          value={yaw}
+          step={1}
+          onChange={(deg) => onUpdateSpawnPoint({ position, direction: directionFromYaw(deg) })}
+        />
+      </div>
+      {outOfBounds && (
+        <p className="v2-panel-warning">⚠ Spawn point is outside room bounds</p>
+      )}
+      <div className="v2-spawn-actions">
+        <button type="button" className="v2-toolbar-btn" onClick={onSetFromCamera}>
+          <MapPin size={13} /> Set from camera
+        </button>
+        <button type="button" className="v2-toolbar-btn" onClick={() => onSelectSpawnInScene?.()}>
+          Select marker
+        </button>
+        <button type="button" className="v2-toolbar-btn" onClick={onResetSpawn}>
+          <RotateCcw size={13} /> Reset
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main PropertyPanel ───────────────────────────────────────────────────────
+
 export function PropertyPanel({
   showroom,
   placement,
+  selectedSpawn,
   onUpdateShowroom,
   onUpdatePlacement,
   onUpdateTransform,
+  onUpdateRoomConfig,
+  onUpdateSpawnPoint,
+  onSelectSpawnInScene,
+  onSetFromCamera,
+  onResetSpawn,
   onDuplicate,
   onDelete,
 }) {
+  function updateRoomConfigField(field, value) {
+    const current = showroom.roomConfig ?? {};
+    onUpdateRoomConfig({ ...current, [field]: value }, `Update ${field}`);
+  }
+
+  // Spawn Inspector (when spawn marker is selected)
+  if (selectedSpawn) {
+    return (
+      <div className="v2-inspector-scroll">
+        <div className="v2-inspector-title">Spawn Point</div>
+        <Section title="Position and direction">
+          <SpawnInspector
+            showroom={showroom}
+            onUpdateSpawnPoint={onUpdateSpawnPoint}
+            onSelectSpawnInScene={onSelectSpawnInScene}
+            onSetFromCamera={onSetFromCamera}
+            onResetSpawn={onResetSpawn}
+          />
+        </Section>
+      </div>
+    );
+  }
+
+  // Showroom inspector (nothing selected)
   if (!placement) {
+    const spaceType = showroom.spaceType;
+    const roomConfig = showroom.roomConfig ?? {};
+
     return (
       <div className="v2-inspector-scroll">
         <div className="v2-inspector-title">Showroom Inspector</div>
+
         <Section title="General">
           <label className="v2-prop-field">
             <span>Name</span>
@@ -102,15 +301,39 @@ export function PropertyPanel({
             />
           </label>
           <div className="v2-info-row"><span>Status</span><strong>{showroom.status}</strong></div>
-          <div className="v2-info-row"><span>Space</span><strong>{showroom.spaceType.replaceAll("_", " ")}</strong></div>
+          <div className="v2-info-row"><span>Space type</span><strong>{spaceType.replaceAll("_", " ")}</strong></div>
         </Section>
-        <Section title="Room and spawn">
-          <p className="v2-panel-msg">Room dimensions and visual spawn editing continue in Phase 4.</p>
+
+        <Section title="Room settings">
+          {spaceType === "INFINITE_STUDIO" && (
+            <InfiniteStudioSettings roomConfig={roomConfig} onUpdate={updateRoomConfigField} />
+          )}
+          {(spaceType === "BOUNDED_ROOM" || spaceType === "TEMPLATE") && (
+            <BoundedRoomSettings roomConfig={roomConfig} onUpdate={updateRoomConfigField} />
+          )}
+        </Section>
+
+        <Section
+          title="Spawn point"
+          action={
+            <button type="button" className="v2-toolbar-btn v2-spawn-select-btn" onClick={onSelectSpawnInScene}>
+              <MapPin size={13} /> Select
+            </button>
+          }
+        >
+          <SpawnInspector
+            showroom={showroom}
+            onUpdateSpawnPoint={onUpdateSpawnPoint}
+            onSelectSpawnInScene={onSelectSpawnInScene}
+            onSetFromCamera={onSetFromCamera}
+            onResetSpawn={onResetSpawn}
+          />
         </Section>
       </div>
     );
   }
 
+  // Placement inspector
   const position = placement.position ?? [0, 0, 0];
   const rotation = placement.rotation ?? [0, 0, 0];
   const scale = placement.scale ?? [1, 1, 1];

@@ -6,7 +6,7 @@ import { Vector2, Vector3 } from "three";
 import { fetchShowroom } from "../../api/showroomsV2Api";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { getRoomBounds, getRoomDimensions } from "../roomGeometry";
+import { getMovementBounds } from "../roomGeometry";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ProductModalOverlay } from "./ProductModalOverlay";
 
@@ -16,7 +16,7 @@ const INTERACTION_DISTANCE = 8; // max raycast distance to interactive product
 
 // ─── FPS movement (inside Canvas) ─────────────────────────────────────────────
 
-function FpsMovement({ spawnPosition, collisionEnabled, roomConfig }) {
+function FpsMovement({ spawnPosition, spawnDirection, collisionEnabled, roomConfig, spaceType }) {
   const { camera } = useThree();
   const movement = useKeyboardMovement();
   const hasSpawned = useRef(false);
@@ -26,19 +26,25 @@ function FpsMovement({ spawnPosition, collisionEnabled, roomConfig }) {
   const upRef = useRef(new Vector3(0, 1, 0));
   const displacementRef = useRef(new Vector3());
 
-  // Snap camera to spawn point once
+  // Snap camera to spawn point once and orient to spawn direction
   useEffect(() => {
-    if (!hasSpawned.current) {
-      const [sx, , sz] = spawnPosition ?? [0, 0, 4];
-      camera.position.set(sx, PLAYER_EYE_HEIGHT, sz);
-      hasSpawned.current = true;
-    }
-  }, [camera, spawnPosition]);
+    if (hasSpawned.current) return;
+    hasSpawned.current = true;
+    const [sx, sy, sz] = spawnPosition ?? [0, PLAYER_EYE_HEIGHT, 4];
+    // BUG-013 fix: use configured spawn Y, not hardcoded 1.7
+    const eyeY = typeof sy === "number" && Number.isFinite(sy) ? sy : PLAYER_EYE_HEIGHT;
+    camera.position.set(sx, eyeY, sz);
 
-  const roomBounds = useMemo(() => {
-    if (!collisionEnabled) return null;
-    return getRoomBounds(getRoomDimensions(roomConfig));
-  }, [collisionEnabled, roomConfig]);
+    // Apply spawn direction as initial camera look
+    const [dx, dy, dz] = spawnDirection ?? [0, 0, -1];
+    camera.lookAt(sx + dx * 10, eyeY + (dy ?? 0) * 10, sz + dz * 10);
+    camera.updateMatrixWorld(true);
+  }, [camera, spawnPosition, spawnDirection]);
+
+  const roomBounds = useMemo(
+    () => getMovementBounds(spaceType, roomConfig, collisionEnabled),
+    [spaceType, roomConfig, collisionEnabled],
+  );
 
   useFrame((_, delta) => {
     if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
@@ -70,7 +76,7 @@ function FpsMovement({ spawnPosition, collisionEnabled, roomConfig }) {
       const clampedZ = roomBounds
         ? Math.max(roomBounds.minZ, Math.min(roomBounds.maxZ, nextZ))
         : nextZ;
-      camera.position.set(clampedX, PLAYER_EYE_HEIGHT, clampedZ);
+      camera.position.set(clampedX, camera.position.y, clampedZ);
     }
   });
 
@@ -130,7 +136,7 @@ function FpsCrosshairRaycaster({ placements, isLocked }) {
 
 // ─── Scene inside Canvas ──────────────────────────────────────────────────────
 
-function ViewerScene({ showroom, placements, spawnPosition, isLocked, onLock, onUnlock, onClickInteract }) {
+function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract }) {
   const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
   const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
 
@@ -139,8 +145,10 @@ function ViewerScene({ showroom, placements, spawnPosition, isLocked, onLock, on
       <PointerLockControls onLock={onLock} onUnlock={onUnlock} />
       <FpsMovement
         spawnPosition={spawnPosition}
+        spawnDirection={spawnDirection}
         collisionEnabled={collisionEnabled}
         roomConfig={showroom?.roomConfig}
+        spaceType={showroom?.spaceType}
       />
       <FpsCrosshairRaycaster placements={placements} isLocked={isLocked} />
       <ShowroomV2Scene
@@ -230,6 +238,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
 
   const spawnPoint = showroom?.roomConfig?.spawnPoint;
   const spawnPosition = spawnPoint?.position ?? null;
+  const spawnDirection = spawnPoint?.direction ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -269,6 +278,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
           showroom={showroom}
           placements={placements}
           spawnPosition={spawnPosition}
+          spawnDirection={spawnDirection}
           isLocked={isLocked}
           onLock={() => setIsLocked(true)}
           onUnlock={() => setIsLocked(false)}

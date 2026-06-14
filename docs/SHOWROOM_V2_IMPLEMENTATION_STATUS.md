@@ -1,11 +1,11 @@
 # Showroom V2 Implementation Status
 
-**Last updated:** 2026-06-14 (Release Gate Stabilisation)
+**Last updated:** 2026-06-14 (Phase 4 complete)
 **Reference spec:** `docs/SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md`
 
 ---
 
-## Current Phase: Phase 3 - Core authoring workflow COMPLETE + Release Gate Stabilised
+## Current Phase: Phase 4 - Room settings, visual spawn point, and exact visitor preview COMPLETE
 
 ---
 
@@ -293,3 +293,92 @@ Chrome DevTools MCP was not available in this session. Direct Three.js Editor/Gi
 | `THREE.Clock: This module has been deprecated.` | `console.warn` | No (upstream) | From `@react-three/fiber@9.6.1`; does not fail tests |
 | `WebGLProgram: Shader Error … CUBEUV_TEXEL_HEIGHT … cannot convert from 'const int' to 'highp float'` | `console.error` | No (upstream) | SwiftShader limitation in headless Playwright; not reproducible in real Chrome with GPU |
 | 960KB GLTF chunk in frontend build | Build warning | Future | Pre-existing; tracked in AI_TODO |
+
+---
+
+## Phase 4 Completion (2026-06-14)
+
+### Phase 4 Acceptance Criteria
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Backend: roomConfig validation per spaceType | ✅ Done | `showroomSchemas.js`: `refineRoomConfigForSpaceType` + `nonZeroDirection`; 7 new integration tests |
+| Visual spawn marker in editor | ✅ Done | `SpawnMarker` component in `ShowroomV2Scene.jsx` — green/blue cone+disc, editor-only |
+| Spawn selectable from Scene outliner | ✅ Done | Spawn Point row in `ProductPanel.jsx` calls `selectSpawn()` |
+| Spawn selectable from viewport (TransformControls) | ✅ Done | `EditorCanvas.jsx` registers spawn in objects map; TC attaches on selection |
+| Spawn translate updates position | ✅ Done | `onSpawnTransformChange` in `SceneControls.onMouseUp` |
+| Spawn rotate updates direction (normalized) | ✅ Done | `direction = [-sin(yaw), 0, -cos(yaw)]` — always unit length |
+| Scale disabled for spawn | ✅ Done | `effectiveGizmoMode`: `scale` → `translate` when `isSpawnSelected`; keyboard `s` guard |
+| SpawnInspector: position/yaw, reset, set-from-camera | ✅ Done | `PropertyPanel.jsx` `SpawnInspector`; `handleResetSpawn`, `handleSetSpawnFromCamera` in `ShowroomEditorPage.jsx` |
+| Spawn edits join undo/redo | ✅ Done | `updateSpawnPoint` uses `runCommand`; E2E verified Ctrl+Z/Ctrl+Shift+Z |
+| SpawnInspector always sends complete {position, direction} | ✅ Done | Fixed: spreads defaults instead of nullable `spawnPoint`; prevents 400 on new showrooms |
+| Out-of-bounds warning | ✅ Done | `isOutOfBounds()` in `PropertyPanel.jsx`; workspace-radius for INFINITE_STUDIO |
+| Room settings UI (INFINITE_STUDIO + BOUNDED_ROOM + TEMPLATE) | ✅ Done | `InfiniteStudioSettings`, `BoundedRoomSettings`; TEMPLATE uses bounded settings |
+| Room settings join undo/redo | ✅ Done | `updateRoomConfig` uses `runCommand`; E2E verified fogDistance change + save |
+| Create flow sends correct spaceType | ✅ Done | `ShowroomPages.jsx`: `spaceType: isTemplate ? "TEMPLATE" : form.spaceType` |
+| Room Template Admin UI: list, create, edit, delete | ✅ Done | `RoomTemplatesPage.jsx` at `/admin/room-templates` |
+| Room Template: built-in read-only | ✅ Done | Backend returns 409 on modify/delete; frontend shows "Read-only" |
+| Room Template: delete blocked when in use | ✅ Done | Backend 409 if active showrooms reference template |
+| Room Template: asset readiness + usage count | ✅ Done | `_count.showrooms` returned by backend; "Showrooms" column added to table |
+| BUG-013: Viewer spawn Y and direction | ✅ Done | `ShowroomV2Viewer.jsx`: `eyeY` from config; `camera.lookAt` with spawn direction; Y preserved during movement |
+| Preview mode FPS parity | ✅ Done | `PreviewFpsMovement`: same spawn Y, direction, speed; INFINITE_STUDIO visitorRadius bounds; BOUNDED_ROOM logical bounds |
+| Public Viewer FPS parity (INFINITE_STUDIO visitorRadius) | ✅ Done | `FpsMovement` in `ShowroomV2Viewer.jsx` now calls shared `getMovementBounds(spaceType, roomConfig, collisionEnabled)` — same bounds logic as preview |
+| `getMovementBounds` shared helper | ✅ Done | `roomGeometry.js`: single source of truth for movement bounds across editor preview and public viewer; 6 unit tests |
+| Camera save/restore on Preview toggle | ✅ Done | `CameraStateManager` inside Canvas saves/restores on `isPreviewMode` change |
+| Preview does not modify working snapshot | ✅ Done | `setPreviewMode` does not touch `isDirty`; E2E verified "Saved" persists after preview exit |
+| `collisionDefault` respected as initial viewer state | ✅ Done | Viewer store `init()` sets `collisionEnabled` from `roomConfig.collisionDefault ?? true`; Preview uses same default |
+| Backend integration tests (Phase 4) | ✅ Done | 7 tests: valid/invalid roomConfig per spaceType, zero direction rejection, round-trip persistence |
+| E2E: spawn authoring, room settings, preview, persistence | ✅ Done | Phase 4 test in `showroom-v2-editor.spec.js` |
+| E2E: Room Template CRUD smoke flow | ✅ Done | `showroom-v2-editor.spec.js`: create, verify usage count=0, edit, delete |
+| `localStorageProvider.ensureReady()` creates storage dir | ✅ Done | `mkdir({recursive:true})` + `access(R_OK|W_OK)`; health check passes on fresh installs |
+
+### Files Changed in Phase 4 (including final review fixes)
+
+#### Backend
+
+| File | Change |
+|---|---|
+| `backend/src/validation/showroomSchemas.js` | `nonZeroDirection` validator; `refineRoomConfigForSpaceType` cross-field check |
+| `backend/test/showrooms.integration.test.js` | 7 new Phase 4 integration tests |
+| `backend/src/lib/storageProviders/localStorageProvider.js` | `ensureReady()`: `mkdir({recursive:true})` instead of `access()` — creates storage dir if missing |
+| `backend/scripts/verify-migrations.js` | Health check retries: 50 → 100 (10s window) |
+
+#### Frontend
+
+| File | Change |
+|---|---|
+| `frontend/src/stores/showroomV2EditorStore.js` | `selectedSpawn`, `selectSpawn()`, `updateSpawnPoint()`, updated `clearSelection()`, `selectPlacement()` |
+| `frontend/src/stores/showroomV2ViewerStore.js` | `init()` sets `collisionEnabled` from `roomConfig.collisionDefault ?? true` |
+| `frontend/src/showroom-v2/ShowroomV2Scene.jsx` | `SpawnMarker` component; `yawFromDirection` helper |
+| `frontend/src/showroom-v2/editor/EditorCanvas.jsx` | `PreviewFpsMovement` (with INFINITE_STUDIO visitorRadius bounds), `CameraStateManager`, spawn in `TransformControls`, `PreviewCrosshairRaycaster`; `collisionDefault ?? true` |
+| `frontend/src/showroom-v2/editor/PropertyPanel.jsx` | `SpawnInspector` (fixed: always sends position+direction), `InfiniteStudioSettings`, `BoundedRoomSettings`, `ColorInput` |
+| `frontend/src/showroom-v2/editor/ProductPanel.jsx` | Spawn Point row clickable, `selected` styling |
+| `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx` | Spawn handlers: `handleSelectSpawn`, `handleUpdateSpawnPoint`, `handleResetSpawn`, `handleSetSpawnFromCamera` |
+| `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | BUG-013 fix: spawn Y from config; spawn direction applied; Y preserved during movement; now uses `getMovementBounds` for INFINITE_STUDIO visitorRadius |
+| `frontend/src/admin/RoomTemplatesPage.jsx` | **New** — Room Template CRUD admin page; Showrooms usage count column |
+| `frontend/src/admin/AdminApp.jsx` | `/admin/room-templates` route + nav link |
+| `frontend/src/admin/ShowroomPages.jsx` | `spaceType` form state; `TEMPLATE` sent when template selected |
+| `frontend/tests/showroom-v2-editor.spec.js` | Phase 4 E2E (spawn, preview, room settings, persistence) + Room Template CRUD smoke test |
+| `frontend/src/showroom-v2/roomGeometry.js` | Added `getMovementBounds(spaceType, roomConfig, collisionEnabled)` shared helper |
+| `frontend/tests/roomGeometry.test.js` | **New** — 13 `node:test` unit tests for `getRoomDimensions`, `getInfiniteStudioConfig`, `getRoomBounds`, `getMovementBounds` |
+| `frontend/package.json` | Added `test:unit` script: `node --test tests/roomGeometry.test.js` |
+| `scripts/release-verify.js` | Added `frontend unit tests` step before lint |
+
+### Test Results (2026-06-14 — Phase 4 final)
+
+| Suite | Result |
+|---|---|
+| Backend unit + integration tests | ✅ 122/122 pass |
+| Worker tests | ✅ 12/12 pass |
+| Frontend lint | ✅ 0 errors |
+| Frontend build | ✅ Pass (existing 960KB chunk warning) |
+| Frontend unit tests | ✅ 13/13 pass (`node --test`) |
+| `npm run release:verify` (28 steps incl. unit+E2E) | ✅ 28/28 pass |
+| `git diff --check` | ✅ Pass (CRLF warnings Windows-only) |
+
+### Known Deferred Items (Phase 5/6)
+
+| Item | Reason for deferral |
+|---|---|
+| Pointer-lock restoration after V1 modal (BUG-012) | Browser security requires fresh user gesture; Phase 6 |
+| Preview camera position verification via E2E | Playwright headless cannot pointer-lock; movement clamping verified via unit tests + code review |

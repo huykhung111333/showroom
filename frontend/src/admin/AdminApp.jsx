@@ -19,6 +19,7 @@ import { ProductEditorPage } from "./ProductEditorPage";
 import { AuditPage } from "./AuditPage";
 import { ShowroomCreatePage, ShowroomListPage } from "./ShowroomPages";
 import { ShowroomEditorPage } from "../showroom-v2/editor/ShowroomEditorPage";
+import { RoomTemplatesPage } from "./RoomTemplatesPage";
 
 export function AdminApp({ onNavigate }) {
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
@@ -52,7 +53,7 @@ export function AdminApp({ onNavigate }) {
   }
 
   return <div className="admin-shell">
-    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); setDraftApiKey(""); }}>Clear Admin Key</button></div></header>
+    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/room-templates")}>Room Templates</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); setDraftApiKey(""); }}>Clear Admin Key</button></div></header>
     <main className="admin-main">
       {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
       {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
@@ -67,6 +68,7 @@ export function AdminApp({ onNavigate }) {
       {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
       {route.kind === "showrooms-list" && <ShowroomListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
       {route.kind === "showroom-new" && <ShowroomCreatePage adminApiKey={adminApiKey} onNavigate={navigate} />}
+      {route.kind === "room-templates" && <RoomTemplatesPage adminApiKey={adminApiKey} onNavigate={navigate} />}
       {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
     </main>
   </div>;
@@ -113,6 +115,7 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/audit-events") return { kind: "audit-events" };
   if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
   if (pathname === "/admin/showrooms/new") return { kind: "showroom-new" };
+  if (pathname === "/admin/room-templates") return { kind: "room-templates" };
   const showroom = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);
   if (showroom) return { kind: "showroom-edit", id: decodeURIComponent(showroom[1]) };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);

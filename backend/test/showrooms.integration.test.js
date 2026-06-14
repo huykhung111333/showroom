@@ -951,3 +951,204 @@ describe("SpaceType system", () => {
     await adminReq(`/${showroom.id}/draft`, { method: "DELETE" });
   });
 });
+
+// ─── Phase 4: roomConfig validation per spaceType ─────────────────────────────
+
+describe("Phase 4: roomConfig and spawn validation", () => {
+  test("valid INFINITE_STUDIO roomConfig is accepted in snapshot", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Studio Config Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Studio Config Test",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          workspaceRadius: 80,
+          visitorRadius: 40,
+          floorColor: "#f0f0f0",
+          backgroundColor: "#ffffff",
+          fogDistance: 60,
+          spawnPoint: { position: [0, 1.7, 8], direction: [0, 0, -1] },
+        },
+      }),
+    });
+    assert.equal(response.status, 200);
+  });
+
+  test("INFINITE_STUDIO snapshot rejects BOUNDED_ROOM-only fields", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Studio Field Reject" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Studio Field Reject",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          workspaceRadius: 80,
+          width: 20, // invalid for INFINITE_STUDIO
+          floorColor: "#f0f0f0",
+          spawnPoint: { position: [0, 1.7, 8], direction: [0, 0, -1] },
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.ok(body.details || body.message);
+  });
+
+  test("BOUNDED_ROOM snapshot rejects INFINITE_STUDIO-only fields", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Bounded Field Reject", spaceType: "BOUNDED_ROOM" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Bounded Field Reject",
+        description: null,
+        spaceType: "BOUNDED_ROOM",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          width: 20,
+          depth: 20,
+          height: 5,
+          floorColor: "#e0e0e0",
+          wallColor: "#ffffff",
+          workspaceRadius: 80, // invalid for BOUNDED_ROOM
+          spawnPoint: { position: [0, 1.7, 8], direction: [0, 0, -1] },
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.ok(body.details || body.message);
+  });
+
+  test("rejects spawn direction [0, 0, 0]", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Zero Direction Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Zero Direction Test",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          spawnPoint: { position: [0, 1.7, 8], direction: [0, 0, 0] },
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.ok(body.details || body.message);
+  });
+
+  test("rejects non-finite spawn position values", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "NaN Spawn Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "NaN Spawn Test",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          spawnPoint: { position: [null, 1.7, 8], direction: [0, 0, -1] },
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+
+  test("valid BOUNDED_ROOM snapshot with full roomConfig is saved and returned", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Bounded Full Config", spaceType: "BOUNDED_ROOM" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Bounded Full Config",
+        description: null,
+        spaceType: "BOUNDED_ROOM",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: {
+          width: 15,
+          depth: 12,
+          height: 4,
+          floorColor: "#cccccc",
+          wallColor: "#ffffff",
+          introAnimation: false,
+          collisionDefault: true,
+          spawnPoint: { position: [0, 1.7, 4], direction: [0, 0, -1] },
+        },
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(body.roomConfig?.width, 15);
+    assert.equal(body.roomConfig?.spawnPoint?.position[2], 4);
+  });
+
+  test("snapshot saves roomConfig spawnPoint and returns it on admin GET", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Spawn Persistence Test" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const spawnPoint = { position: [2, 1.7, 5], direction: [1, 0, 0] };
+
+    await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Spawn Persistence Test",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: { spawnPoint },
+      }),
+    });
+
+    const { body } = await adminReq(`/${showroom.id}`);
+    assert.deepEqual(body.roomConfig?.spawnPoint?.position, spawnPoint.position);
+    assert.deepEqual(body.roomConfig?.spawnPoint?.direction, spawnPoint.direction);
+  });
+});

@@ -1,4 +1,4 @@
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   Copy,
   Focus,
@@ -11,11 +11,19 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { GizmoHelper, GizmoViewport, Grid, OrbitControls, TransformControls } from "@react-three/drei";
+import { GizmoHelper, GizmoViewport, Grid, OrbitControls, PointerLockControls, TransformControls } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box3, Vector3 } from "three";
+import { Box3, Vector2, Vector3 } from "three";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
-import { getInfiniteStudioConfig, getRoomDimensions } from "../roomGeometry";
+import { getInfiniteStudioConfig, getMovementBounds, getRoomDimensions } from "../roomGeometry";
+import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
+import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
+
+const PLAYER_EYE_HEIGHT = 1.7;
+const MOVE_SPEED = 5;
+const INTERACTION_DISTANCE = 8;
+
+// ─── Frame helper ─────────────────────────────────────────────────────────────
 
 function frameBox(camera, controls, box) {
   if (box.isEmpty()) return;
@@ -33,9 +41,12 @@ function frameBox(camera, controls, box) {
   controls.update();
 }
 
+// ─── Editor Controls ──────────────────────────────────────────────────────────
+
 function SceneControls({
   selectedObject,
-  selectedPlacementId,
+  selectedId,
+  isSpawnSelected,
   objects,
   showroom,
   gizmoMode,
@@ -44,12 +55,21 @@ function SceneControls({
   snapSize,
   frameRequest,
   onTransformChange,
+  onSpawnTransformChange,
   onClearSelection,
+  cameraStateRef,
 }) {
   const { camera } = useThree();
   const orbitRef = useRef();
   const transformRef = useRef();
   const dragStartRef = useRef(null);
+
+  // Expose camera to parent for "Set from camera" feature
+  useEffect(() => {
+    if (cameraStateRef) {
+      cameraStateRef.current = { camera, getOrbitTarget: () => orbitRef.current?.target };
+    }
+  });
 
   useEffect(() => {
     const controls = orbitRef.current;
@@ -88,6 +108,9 @@ function SceneControls({
     return () => window.removeEventListener("keydown", cancelDrag, true);
   }, [selectedObject]);
 
+  // Spawn marker: only translate and rotate are valid (no scale)
+  const effectiveGizmoMode = isSpawnSelected && gizmoMode === "scale" ? "translate" : gizmoMode;
+
   return (
     <>
       <OrbitControls
@@ -100,11 +123,11 @@ function SceneControls({
         <TransformControls
           ref={transformRef}
           object={selectedObject}
-          mode={gizmoMode}
-          space={transformSpace}
+          mode={effectiveGizmoMode}
+          space={isSpawnSelected ? "world" : transformSpace}
           translationSnap={snapEnabled ? snapSize : null}
           rotationSnap={snapEnabled ? Math.PI / 12 : null}
-          scaleSnap={snapEnabled ? 0.1 : null}
+          scaleSnap={isSpawnSelected ? null : (snapEnabled ? 0.1 : null)}
           onMouseDown={() => {
             dragStartRef.current = {
               position: selectedObject.position.toArray(),
@@ -116,13 +139,19 @@ function SceneControls({
           onMouseUp={() => {
             if (orbitRef.current) orbitRef.current.enabled = true;
             if (!dragStartRef.current) return;
-            const next = {
-              position: selectedObject.position.toArray(),
-              rotation: [selectedObject.rotation.x, selectedObject.rotation.y, selectedObject.rotation.z],
-              scale: selectedObject.scale.toArray().map((value) => Math.max(value, 0.001)),
-            };
+            const pos = selectedObject.position.toArray();
+            const rot = [selectedObject.rotation.x, selectedObject.rotation.y, selectedObject.rotation.z];
+            const scl = selectedObject.scale.toArray().map((value) => Math.max(value, 0.001));
             dragStartRef.current = null;
-            onTransformChange(selectedPlacementId, next, `${gizmoMode} placement`);
+
+            if (isSpawnSelected) {
+              // Derive new spawn direction from yaw (rotation.y)
+              const yaw = selectedObject.rotation.y;
+              const direction = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+              onSpawnTransformChange?.({ position: pos, direction });
+            } else {
+              onTransformChange(selectedId, { position: pos, rotation: rot, scale: scl }, `${gizmoMode} placement`);
+            }
           }}
         />
       )}
@@ -151,6 +180,139 @@ function EditorHelpers({ roomConfig, spaceType, snapSize }) {
   );
 }
 
+// ─── Preview Mode FPS Controls ────────────────────────────────────────────────
+
+function PreviewFpsMovement({ spawnPosition, spawnDirection, collisionEnabled, roomConfig, spaceType }) {
+  const { camera } = useThree();
+  const movement = useKeyboardMovement();
+  const hasSpawnedRef = useRef(false);
+  const dirRef = useRef(new Vector3());
+  const sideRef = useRef(new Vector3());
+  const upRef = useRef(new Vector3(0, 1, 0));
+  const displacementRef = useRef(new Vector3());
+
+  // Position and orient camera at spawn once on mount
+  useEffect(() => {
+    if (hasSpawnedRef.current) return;
+    hasSpawnedRef.current = true;
+    const [sx, sy, sz] = spawnPosition ?? [0, PLAYER_EYE_HEIGHT, 8];
+    const eyeY = typeof sy === "number" && Number.isFinite(sy) ? sy : PLAYER_EYE_HEIGHT;
+    camera.position.set(sx, eyeY, sz);
+
+    const [dx, dy, dz] = spawnDirection ?? [0, 0, -1];
+    const lookTarget = new Vector3(sx + dx * 10, eyeY + (dy ?? 0) * 10, sz + dz * 10);
+    camera.lookAt(lookTarget);
+    camera.updateMatrixWorld(true);
+  }, [camera, spawnPosition, spawnDirection]);
+
+  const roomBounds = useMemo(
+    () => getMovementBounds(spaceType, roomConfig, collisionEnabled),
+    [spaceType, roomConfig, collisionEnabled],
+  );
+
+  useFrame((_, delta) => {
+    if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
+
+    const dir = dirRef.current;
+    const side = sideRef.current;
+    const up = upRef.current;
+    const displacement = displacementRef.current;
+
+    camera.getWorldDirection(dir);
+    dir.y = 0;
+    dir.normalize();
+    side.crossVectors(dir, up).normalize();
+
+    displacement.set(0, 0, 0);
+    if (movement.forward) displacement.add(dir);
+    if (movement.backward) displacement.sub(dir);
+    if (movement.left) displacement.sub(side);
+    if (movement.right) displacement.add(side);
+
+    if (displacement.lengthSq() > 0) {
+      displacement.normalize().multiplyScalar(MOVE_SPEED * delta);
+      const nextX = camera.position.x + displacement.x;
+      const nextZ = camera.position.z + displacement.z;
+      const clampedX = roomBounds ? Math.max(roomBounds.minX, Math.min(roomBounds.maxX, nextX)) : nextX;
+      const clampedZ = roomBounds ? Math.max(roomBounds.minZ, Math.min(roomBounds.maxZ, nextZ)) : nextZ;
+      camera.position.set(clampedX, camera.position.y, clampedZ);
+    }
+  });
+
+  return null;
+}
+
+function PreviewCrosshairRaycaster({ placements, isLocked }) {
+  const { raycaster, camera, scene } = useThree();
+  const centerNdc = useMemo(() => new Vector2(0, 0), []);
+  const lastHoveredId = useRef(null);
+  const interactivePlacements = useMemo(
+    () => placements.filter((p) => p.isInteractive !== false),
+    [placements],
+  );
+
+  useFrame(() => {
+    if (!isLocked) {
+      if (lastHoveredId.current !== null) {
+        useShowroomV2ViewerStore.getState().clearHover?.();
+        lastHoveredId.current = null;
+      }
+      return;
+    }
+
+    raycaster.setFromCamera(centerNdc, camera);
+    const meshPairs = [];
+    interactivePlacements.forEach((p) => {
+      const group = scene.getObjectByName(`placement-${p.id}`);
+      if (group) {
+        group.traverse((obj) => {
+          if (obj.isMesh) meshPairs.push({ mesh: obj, id: p.id });
+        });
+      }
+    });
+
+    const intersects = raycaster.intersectObjects(meshPairs.map((m) => m.mesh), false);
+    const hit = intersects[0];
+    const hitId = hit && hit.distance <= INTERACTION_DISTANCE
+      ? (meshPairs.find((m) => m.mesh === hit.object)?.id ?? null)
+      : null;
+
+    if (hitId !== lastHoveredId.current) {
+      lastHoveredId.current = hitId;
+    }
+  });
+
+  return null;
+}
+
+// Saves and restores editor camera when entering/exiting preview mode
+function CameraStateManager({ isPreviewMode, savedCameraRef }) {
+  const { camera } = useThree();
+  const wasPreviewRef = useRef(isPreviewMode);
+
+  useEffect(() => {
+    const wasPreview = wasPreviewRef.current;
+    wasPreviewRef.current = isPreviewMode;
+
+    if (!wasPreview && isPreviewMode) {
+      // Save current editor camera before entering preview
+      savedCameraRef.current = {
+        position: camera.position.toArray(),
+        quaternion: [camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w],
+      };
+    } else if (wasPreview && !isPreviewMode && savedCameraRef.current) {
+      // Restore editor camera
+      const saved = savedCameraRef.current;
+      camera.position.fromArray(saved.position);
+      camera.quaternion.set(...saved.quaternion);
+      camera.updateMatrixWorld(true);
+      savedCameraRef.current = null;
+    }
+  }, [isPreviewMode, camera, savedCameraRef]);
+
+  return null;
+}
+
 function EditorScene(props) {
   const [objects, setObjects] = useState(() => new Map());
   const registerObject = useCallback((id, object) => {
@@ -162,7 +324,14 @@ function EditorScene(props) {
       return next;
     });
   }, []);
-  const selectedObject = objects.get(props.selectedPlacementId) ?? null;
+
+  // Selected object: placement or spawn marker
+  const selectedObject = props.isSpawnSelected
+    ? (objects.get("spawn") ?? null)
+    : (objects.get(props.selectedPlacementId) ?? null);
+
+  const spawnPoint = props.showroom?.roomConfig?.spawnPoint ?? null;
+  const collisionEnabled = props.showroom?.roomConfig?.collisionDefault ?? true;
 
   return (
     <ShowroomV2Scene
@@ -170,14 +339,22 @@ function EditorScene(props) {
       placements={props.placements}
       mode={props.isPreviewMode ? "preview" : "editor"}
       selectedPlacementId={props.isPreviewMode ? null : props.selectedPlacementId}
+      selectedSpawn={!props.isPreviewMode && props.isSpawnSelected}
       onPlacementClick={props.isPreviewMode ? undefined : props.onPlacementClick}
-      onPlacementObjectChange={registerObject}
+      onSpawnClick={props.isPreviewMode ? undefined : props.onSpawnClick}
+      onObjectChange={registerObject}
     >
+      <CameraStateManager
+        isPreviewMode={props.isPreviewMode}
+        savedCameraRef={props.savedCameraRef}
+      />
+
       {!props.isPreviewMode && (
         <>
           <SceneControls
             selectedObject={selectedObject}
-            selectedPlacementId={props.selectedPlacementId}
+            selectedId={props.selectedPlacementId}
+            isSpawnSelected={props.isSpawnSelected}
             objects={objects}
             showroom={props.showroom}
             gizmoMode={props.gizmoMode}
@@ -186,9 +363,32 @@ function EditorScene(props) {
             snapSize={props.snapSize}
             frameRequest={props.frameRequest}
             onTransformChange={props.onTransformChange}
+            onSpawnTransformChange={props.onSpawnTransformChange}
             onClearSelection={props.onClearSelection}
+            cameraStateRef={props.cameraStateRef}
           />
-          <EditorHelpers roomConfig={props.showroom.roomConfig} spaceType={props.showroom.spaceType} snapSize={props.snapEnabled ? props.snapSize : 1} />
+          <EditorHelpers
+            roomConfig={props.showroom.roomConfig}
+            spaceType={props.showroom.spaceType}
+            snapSize={props.snapEnabled ? props.snapSize : 1}
+          />
+        </>
+      )}
+
+      {props.isPreviewMode && (
+        <>
+          <PointerLockControls
+            onLock={() => props.onPreviewLock?.(true)}
+            onUnlock={() => props.onPreviewLock?.(false)}
+          />
+          <PreviewFpsMovement
+            spawnPosition={spawnPoint?.position}
+            spawnDirection={spawnPoint?.direction}
+            collisionEnabled={collisionEnabled}
+            roomConfig={props.showroom?.roomConfig}
+            spaceType={props.showroom?.spaceType}
+          />
+          <PreviewCrosshairRaycaster placements={props.placements} isLocked={props.isPreviewLocked} />
         </>
       )}
     </ShowroomV2Scene>
@@ -210,14 +410,21 @@ function EditorToolbar(props) {
       <div className="v2-toolbar-center">
         <ToolbarButton title="Move (T)" active={props.gizmoMode === "translate"} onClick={() => props.onGizmoMode("translate")}><Move3D size={15} /></ToolbarButton>
         <ToolbarButton title="Rotate (R)" active={props.gizmoMode === "rotate"} onClick={() => props.onGizmoMode("rotate")}><Rotate3D size={15} /></ToolbarButton>
-        <ToolbarButton title="Scale (S)" active={props.gizmoMode === "scale"} onClick={() => props.onGizmoMode("scale")}><Scale3D size={15} /></ToolbarButton>
+        <ToolbarButton
+          title="Scale (S)"
+          active={props.gizmoMode === "scale"}
+          disabled={props.isSpawnSelected}
+          onClick={() => props.onGizmoMode("scale")}
+        >
+          <Scale3D size={15} />
+        </ToolbarButton>
         <ToolbarButton title={`Coordinate space: ${props.transformSpace}`} onClick={() => props.onTransformSpace(props.transformSpace === "world" ? "local" : "world")}>{props.transformSpace}</ToolbarButton>
         <label className="v2-snap-toggle"><input type="checkbox" checked={props.snapEnabled} onChange={(event) => props.onToggleSnap(event.target.checked)} />Snap</label>
         <input aria-label="Snap size" className="v2-snap-input" type="number" min="0.05" step="0.05" value={props.snapSize} onChange={(event) => props.onSnapSize(Math.max(Number(event.target.value) || 0.25, 0.05))} />
         <span className="v2-toolbar-divider" />
         <ToolbarButton title="Undo (Ctrl+Z)" disabled={!props.canUndo} onClick={props.onUndo}><Undo2 size={15} /></ToolbarButton>
         <ToolbarButton title="Redo (Ctrl+Shift+Z)" disabled={!props.canRedo} onClick={props.onRedo}><Redo2 size={15} /></ToolbarButton>
-        <ToolbarButton title="Frame selected (F)" disabled={!props.selectedPlacementId} onClick={props.onFrameSelected}><Focus size={15} /></ToolbarButton>
+        <ToolbarButton title="Frame selected (F)" disabled={!props.selectedPlacementId && !props.isSpawnSelected} onClick={props.onFrameSelected}><Focus size={15} /></ToolbarButton>
         <ToolbarButton title="Frame all (Home)" onClick={props.onFrameAll}><Home size={15} /></ToolbarButton>
         <ToolbarButton title="Duplicate selected (Ctrl+D)" disabled={!props.selectedPlacementId} onClick={() => props.onDuplicate()}><Copy size={15} /></ToolbarButton>
         <ToolbarButton title="Delete selected (Delete)" disabled={!props.selectedPlacementId} onClick={() => props.onDelete()}><Trash2 size={15} /></ToolbarButton>
@@ -232,10 +439,16 @@ function EditorToolbar(props) {
 }
 
 export function EditorCanvas(props) {
+  const [isPreviewLocked, setIsPreviewLocked] = useState(false);
+  const savedCameraRef = useRef(null);
+  // Exposed to ShowroomEditorPage for "Set from camera" in spawn inspector
+  const cameraStateRef = props.cameraStateRef;
+
   const initialCamera = useMemo(
     () => props.showroom.spaceType === "INFINITE_STUDIO" ? [0, 3, 8] : [0, 8, 9],
     [props.showroom.spaceType],
   );
+
   useEffect(() => {
     if (props.isPreviewMode) return undefined;
     function onKey(event) {
@@ -253,7 +466,7 @@ export function EditorCanvas(props) {
         props.onDuplicate();
       } else if (key === "t") props.onGizmoMode("translate");
       else if (key === "r") props.onGizmoMode("rotate");
-      else if (key === "s") props.onGizmoMode("scale");
+      else if (key === "s" && !props.isSpawnSelected) props.onGizmoMode("scale");
       else if (key === "f") props.onFrameSelected();
       else if (event.key === "Home") props.onFrameAll();
       else if (event.key === "Delete" || event.key === "Backspace") props.onDelete();
@@ -265,24 +478,52 @@ export function EditorCanvas(props) {
 
   return (
     <div className="v2-canvas-wrapper">
-      <EditorToolbar {...props} />
+      {!props.isPreviewMode && <EditorToolbar {...props} />}
       <Canvas
         shadows="percentage"
         gl={{ antialias: true, preserveDrawingBuffer: true }}
         camera={{ position: initialCamera, fov: props.isPreviewMode ? 75 : 50 }}
-        onPointerMissed={props.onClearSelection}
+        onPointerMissed={props.isPreviewMode ? undefined : props.onClearSelection}
       >
-        <EditorScene {...props} />
+        <EditorScene
+          {...props}
+          isPreviewLocked={isPreviewLocked}
+          onPreviewLock={setIsPreviewLocked}
+          savedCameraRef={savedCameraRef}
+          cameraStateRef={cameraStateRef}
+        />
         {!props.isPreviewMode && (
           <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
             <GizmoViewport axisColors={["#ef4444", "#22c55e", "#3b82f6"]} labelColor="white" />
           </GizmoHelper>
         )}
       </Canvas>
+
+      {/* Editor onboarding hint */}
       {!props.isPreviewMode && props.placements.length === 0 && (
         <div className="v2-onboarding"><div className="v2-onboarding-card"><div className="v2-onboarding-title">Room is empty</div><div className="v2-onboarding-hint">Add a product from the left panel.<br />Right drag to orbit | Middle drag to pan | Wheel to zoom.</div></div></div>
       )}
-      {props.isPreviewMode && <div className="v2-preview-banner"><span>Preview Mode</span><button type="button" className="v2-toolbar-btn" onClick={props.onPreview}>Back to Edit</button></div>}
+
+      {/* Preview mode overlay */}
+      {props.isPreviewMode && (
+        <>
+          <div className="v2-preview-banner">
+            <span>Preview Mode</span>
+            <button type="button" className="v2-toolbar-btn" onClick={props.onPreview}>Back to Edit</button>
+          </div>
+          {/* Crosshair */}
+          {isPreviewLocked && (
+            <div className="v2-crosshair" aria-hidden="true"><span /><span /></div>
+          )}
+          {/* Enter hint */}
+          {!isPreviewLocked && (
+            <div className="v2-enter-hint">
+              <p>Click to enter first-person preview</p>
+              <p className="v2-hint-keys">WASD to move · mouse to look · ESC to exit pointer lock</p>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-14
+Last audited: 2026-06-14 (Phase 4 closed)
 
 ## Completed
 
@@ -16,6 +16,7 @@ Last audited: 2026-06-14
 - PostgreSQL schema, migrations, seed, integration tests, CI, and smoke tests.
 - Optional frontend/backend Sentry wiring and request IDs.
 - Initial deployment, asset pipeline, Admin, and optimization docs.
+- **Phase 4 complete**: Room settings (INFINITE_STUDIO / BOUNDED_ROOM / TEMPLATE), visual spawn marker, SpawnInspector, preview FPS parity, shared `getMovementBounds` helper, Room Template CRUD admin, `collisionDefault` initial viewer state, backend spaceType-aware validation, 28/28 release gate.
 
 ## In Progress
 
@@ -35,6 +36,14 @@ Last audited: 2026-06-14
   **Unknown - requires user input**
 
 ## Next Priorities
+
+### Phase 5 (Showroom V2 public visitor experience)
+
+- Public viewer FPS pointer-lock, crosshair, product detail overlay.
+- INFINITE_STUDIO: per-showroom collision toggle visible to visitors.
+- Visitor preview camera position E2E (requires pointer-lock hook in Playwright or a headless-mode flag).
+
+### Production / Infrastructure
 
 1. Optimize `dawn.hdr` (~97 MB → target < 8 MB), `dusk.hdr` (~25.8 MB → < 8 MB),
    and `product.glb` (~34.7 MB → < 10 MB); use `gltf-transform optimize` for GLB
@@ -64,6 +73,11 @@ Last audited: 2026-06-14
   which maps to `PCFShadowMap` (not deprecated).
 - Remove legacy `Product.modelUrl` and `Environment.hdrUrl` columns after production
   confirms all records have non-null Asset relations.
+
+## Phase 5/6 Showroom Deferred
+
+- **Pointer-lock restoration after V1 product modal close** (BUG-012, Phase 6): When a user closes the product modal in the public viewer, pointer lock is not re-acquired automatically. Browser security requires a fresh user gesture.
+- **Preview camera position verification via E2E** (Phase 5): Full round-trip verification (prove preview spawn lands at configured position) requires Playwright pointer-lock or a dedicated headless hook. Movement clamping is verified via `getMovementBounds` unit tests + code review.
 
 ## Future Ideas
 

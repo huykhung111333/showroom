@@ -20,9 +20,11 @@ export function ProductPanel({
   products,
   placements,
   selectedPlacementId,
+  selectedSpawn,
   hiddenPlacementIds,
   onAddProduct,
   onSelect,
+  onSelectSpawn,
   onToggleVisibility,
   onDuplicate,
   onDelete,
@@ -69,7 +71,15 @@ export function ProductPanel({
       {tab === "scene" ? (
         <div className="v2-outliner">
           <div className="v2-tree-row v2-tree-row--root"><Box size={14} /><span>Room</span></div>
-          <div className="v2-tree-row v2-tree-row--root"><Focus size={14} /><span>Spawn Point</span><small>Phase 4</small></div>
+          <div
+            className={`v2-tree-row v2-tree-row--root${selectedSpawn ? " selected" : ""}`}
+            role="button"
+            tabIndex={0}
+            onClick={onSelectSpawn}
+            onKeyDown={(e) => e.key === "Enter" && onSelectSpawn?.()}
+          >
+            <Focus size={14} /><span>Spawn Point</span>
+          </div>
           <div className="v2-tree-heading">Products ({placements.length})</div>
           {filteredPlacements.length === 0 && <p className="v2-panel-msg">No placements match.</p>}
           {filteredPlacements.map((placement) => {

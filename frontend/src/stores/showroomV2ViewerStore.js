@@ -34,6 +34,7 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
       activePlacementId: null,
       introPlayed: false,
       isPointerLocked: false,
+      collisionEnabled: showroom.roomConfig?.collisionDefault ?? true,
     }),
 
   // ─── Hover / click ────────────────────────────────────────────────────────────

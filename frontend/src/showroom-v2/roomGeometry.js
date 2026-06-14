@@ -105,6 +105,25 @@ export function buildBlankRoomParts(dims) {
 }
 
 /**
+ * Returns the movement AABB for a given spaceType, or null when collision is off.
+ * Shared by both the editor preview and the public viewer so they behave identically.
+ *
+ * @param {"INFINITE_STUDIO"|"BOUNDED_ROOM"|"TEMPLATE"|string} spaceType
+ * @param {object|null} roomConfig
+ * @param {boolean} collisionEnabled
+ * @returns {{ minX: number, maxX: number, minZ: number, maxZ: number } | null}
+ */
+export function getMovementBounds(spaceType, roomConfig, collisionEnabled) {
+  if (!collisionEnabled) return null;
+  if (spaceType === "INFINITE_STUDIO") {
+    const cfg = getInfiniteStudioConfig(roomConfig);
+    const r = cfg.visitorRadius;
+    return { minX: -r, maxX: r, minZ: -r, maxZ: r };
+  }
+  return getRoomBounds(getRoomDimensions(roomConfig));
+}
+
+/**
  * Derive an AABB (axis-aligned bounding box) for use with collision detection.
  * Returns min/max in world-space XZ (floor plane).
  */

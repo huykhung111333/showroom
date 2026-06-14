@@ -37,6 +37,7 @@ const steps = [
   ["local database prepare", prepareLocalDatabase],
   ["backend tests", () => run("npm", ["test"], "backend")],
   ["Worker tests", () => run("npm", ["test"], "workers/asset-proxy")],
+  ["frontend unit tests", () => run("npm", ["run", "test:unit"], "frontend")],
   ["frontend lint", () => run("npm", ["run", "lint"], "frontend")],
   ["frontend build", () => run("npm", ["run", "build"], "frontend")],
   ["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")],

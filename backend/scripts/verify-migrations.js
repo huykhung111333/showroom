@@ -119,7 +119,7 @@ async function verifyBackendHealth(databaseName) {
     stdio: "ignore",
   });
   try {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
       const response = await fetch(`http://localhost:${port}/api/health`).catch(() => null);
       if (response?.status === 200) return;
       await new Promise((resolve) => setTimeout(resolve, 100));

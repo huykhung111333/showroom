@@ -126,6 +126,68 @@ function RoomTemplateModel({ url }) {
   );
 }
 
+// ─── Spawn Marker (Editor-only) ───────────────────────────────────────────────
+
+/**
+ * Compute yaw (rotation around Y) from a direction vector [dx, dy, dz].
+ * The marker's local -Z axis is the direction the visitor faces.
+ * yaw = atan2(-dx, -dz)
+ */
+function yawFromDirection(dir) {
+  const [dx, , dz] = dir;
+  return Math.atan2(-dx, -dz);
+}
+
+export function SpawnMarker({ spawnPoint, isSelected, onClick, onObjectChange }) {
+  const pos = spawnPoint?.position ?? [0, 0, 0];
+  const dir = spawnPoint?.direction ?? [0, 0, -1];
+  const yaw = yawFromDirection(dir);
+  const color = isSelected ? "#3b82f6" : "#22c55e";
+  const ringColor = isSelected ? "#93c5fd" : "#86efac";
+
+  const groupRef = useCallback(
+    (object) => onObjectChange?.("spawn", object),
+    [onObjectChange],
+  );
+
+  return (
+    <group
+      name="spawn-marker"
+      ref={groupRef}
+      position={[pos[0], pos[1], pos[2]]}
+      rotation={[0, yaw, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+    >
+      {/* Ground ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+        <ringGeometry args={[0.35, 0.5, 32]} />
+        <meshBasicMaterial color={ringColor} transparent opacity={0.8} depthWrite={false} />
+      </mesh>
+
+      {/* Vertical pole */}
+      <mesh position={[0, 0.85, 0]}>
+        <cylinderGeometry args={[0.04, 0.04, 1.7, 8]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+
+      {/* Arrowhead cone pointing in -Z (look direction) */}
+      <mesh position={[0, 1.55, -0.3]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[0.15, 0.35, 8]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+
+      {/* Eye-level disc */}
+      <mesh position={[0, 1.7, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.22, 16]} />
+        <meshBasicMaterial color={color} transparent opacity={0.7} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 // ─── Placed Product ───────────────────────────────────────────────────────────
 
 function PlacedProductModel({ url }) {
@@ -163,15 +225,6 @@ class PlacedProductErrorBoundary extends Component {
 
 /**
  * Renders a single product placement in 3D space.
- *
- * @param {object}   props
- * @param {object}   props.placement       - Placement record from store/API
- * @param {boolean}  props.isSelected      - Highlight as selected (editor mode)
- * @param {boolean}  props.isHovered       - Highlight as hovered (viewer mode)
- * @param {boolean}  props.isEditor        - True when rendered inside the editor
- * @param {function} props.onClick         - Called with placement.id on click
- * @param {function} props.onPointerOver   - Called with placement.id on hover enter
- * @param {function} props.onPointerOut    - Called on hover leave
  */
 function PlacedProduct({
   placement,
@@ -297,9 +350,12 @@ function SceneLights() {
  * @param {Array}    props.placements            - ShowroomProduct records with nested product
  * @param {"editor"|"viewer"|"preview"} props.mode
  * @param {string}   [props.selectedPlacementId] - Highlighted placement in editor
+ * @param {boolean}  [props.selectedSpawn]       - Whether spawn marker is selected
  * @param {string}   [props.hoveredPlacementId]  - Hovered placement in viewer
  * @param {function} [props.onPlacementClick]    - Called with placement id
  * @param {function} [props.onPlacementHover]    - Called with placement id or null
+ * @param {function} [props.onSpawnClick]        - Called when spawn marker is clicked
+ * @param {function} [props.onObjectChange]      - Called with (id, object) for transform reg
  * @param {React.ReactNode} [props.children]     - Extra R3F nodes (TransformControls etc.)
  */
 export function ShowroomV2Scene({
@@ -307,10 +363,13 @@ export function ShowroomV2Scene({
   placements = [],
   mode = "viewer",
   selectedPlacementId = null,
+  selectedSpawn = false,
   hoveredPlacementId = null,
   onPlacementClick,
   onPlacementHover,
+  onSpawnClick,
   onPlacementObjectChange,
+  onObjectChange,
   children,
 }) {
   const isEditor = mode === "editor";
@@ -320,6 +379,11 @@ export function ShowroomV2Scene({
     spaceType === "TEMPLATE" && showroom?.roomTemplate?.modelAsset
       ? showroom.roomTemplate.modelAsset.resolvedUrl ?? null
       : null;
+
+  // Use onObjectChange if provided (unified), fall back to onPlacementObjectChange
+  const handleObjectChange = onObjectChange ?? onPlacementObjectChange;
+
+  const spawnPoint = roomConfig?.spawnPoint ?? null;
 
   return (
     <group name="showroom-v2-scene">
@@ -334,6 +398,16 @@ export function ShowroomV2Scene({
       {spaceType === "BOUNDED_ROOM" && <BlankRoom roomConfig={roomConfig} />}
       {spaceType === "TEMPLATE" && <RoomTemplateModel url={templateModelUrl} />}
 
+      {/* Spawn marker — editor authoring mode only, hidden in preview/viewer */}
+      {isEditor && (
+        <SpawnMarker
+          spawnPoint={spawnPoint}
+          isSelected={selectedSpawn}
+          onClick={onSpawnClick}
+          onObjectChange={handleObjectChange}
+        />
+      )}
+
       {/* Product placements */}
       {placements.map((placement) => (
         <PlacedProduct
@@ -345,7 +419,7 @@ export function ShowroomV2Scene({
           onClick={onPlacementClick}
           onPointerOver={onPlacementHover}
           onPointerOut={() => onPlacementHover?.(null)}
-          onObjectChange={onPlacementObjectChange}
+          onObjectChange={handleObjectChange}
         />
       ))}
 

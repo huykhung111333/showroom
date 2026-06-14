@@ -74,6 +74,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   placements: [],
   productCatalog: [],
   selectedPlacementId: null,
+  selectedSpawn: false,
   hiddenPlacementIds: [],
 
   snapEnabled: false,
@@ -93,6 +94,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
       ...hydrated,
       productCatalog,
       selectedPlacementId: null,
+      selectedSpawn: false,
       hiddenPlacementIds: [],
       isDirty: false,
       hasDraft: !!showroom.draft,
@@ -103,8 +105,9 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     });
   },
 
-  selectPlacement: (id) => set({ selectedPlacementId: id }),
-  clearSelection: () => set({ selectedPlacementId: null }),
+  selectPlacement: (id) => set({ selectedPlacementId: id, selectedSpawn: false }),
+  clearSelection: () => set({ selectedPlacementId: null, selectedSpawn: false }),
+  selectSpawn: () => set({ selectedSpawn: true, selectedPlacementId: null }),
   togglePlacementVisibility: (id) =>
     set((state) => ({
       hiddenPlacementIds: state.hiddenPlacementIds.includes(id)
@@ -153,6 +156,17 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     runCommand(set, label, (state) => ({
       showroom: { ...state.showroom, roomConfig: clone(roomConfig) },
     })),
+
+  updateSpawnPoint: (spawnPoint, label = "Update spawn point") =>
+    runCommand(set, label, (state) => {
+      const currentConfig = state.showroom?.roomConfig ?? {};
+      return {
+        showroom: {
+          ...state.showroom,
+          roomConfig: { ...currentConfig, spawnPoint: clone(spawnPoint) },
+        },
+      };
+    }),
 
   undo: () =>
     set((state) => {

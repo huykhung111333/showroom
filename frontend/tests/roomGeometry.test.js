@@ -1,0 +1,114 @@
+import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+import {
+  BLANK_ROOM_DEFAULTS,
+  INFINITE_STUDIO_DEFAULTS,
+  getMovementBounds,
+  getRoomBounds,
+  getRoomDimensions,
+  getInfiniteStudioConfig,
+} from "../src/showroom-v2/roomGeometry.js";
+
+const WALL_THICKNESS = 0.3;
+
+describe("getRoomDimensions", () => {
+  it("returns defaults when roomConfig is null", () => {
+    const dims = getRoomDimensions(null);
+    assert.equal(dims.width, BLANK_ROOM_DEFAULTS.width);
+    assert.equal(dims.depth, BLANK_ROOM_DEFAULTS.depth);
+    assert.equal(dims.height, BLANK_ROOM_DEFAULTS.height);
+  });
+
+  it("uses provided values", () => {
+    const dims = getRoomDimensions({ width: 30, depth: 15, height: 4 });
+    assert.equal(dims.width, 30);
+    assert.equal(dims.depth, 15);
+    assert.equal(dims.height, 4);
+  });
+
+  it("falls back to default for non-positive width", () => {
+    const dims = getRoomDimensions({ width: 0, depth: 10, height: 3 });
+    assert.equal(dims.width, BLANK_ROOM_DEFAULTS.width);
+  });
+});
+
+describe("getInfiniteStudioConfig", () => {
+  it("returns defaults when roomConfig is null", () => {
+    const cfg = getInfiniteStudioConfig(null);
+    assert.equal(cfg.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+    assert.equal(cfg.workspaceRadius, INFINITE_STUDIO_DEFAULTS.workspaceRadius);
+  });
+
+  it("uses provided visitorRadius when >= 5", () => {
+    const cfg = getInfiniteStudioConfig({ visitorRadius: 25 });
+    assert.equal(cfg.visitorRadius, 25);
+  });
+
+  it("falls back to default when visitorRadius < 5", () => {
+    const cfg = getInfiniteStudioConfig({ visitorRadius: 2 });
+    assert.equal(cfg.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+  });
+});
+
+describe("getRoomBounds", () => {
+  it("shrinks bounds by WALL_THICKNESS on each side", () => {
+    const dims = getRoomDimensions({ width: 20, depth: 20 });
+    const bounds = getRoomBounds(dims);
+    assert.equal(bounds.minX, -(20 / 2) + WALL_THICKNESS);
+    assert.equal(bounds.maxX, 20 / 2 - WALL_THICKNESS);
+    assert.equal(bounds.minZ, -(20 / 2) + WALL_THICKNESS);
+    assert.equal(bounds.maxZ, 20 / 2 - WALL_THICKNESS);
+  });
+});
+
+describe("getMovementBounds — the shared helper", () => {
+  it("returns null when collisionEnabled is false regardless of spaceType", () => {
+    assert.equal(getMovementBounds("BOUNDED_ROOM", {}, false), null);
+    assert.equal(getMovementBounds("INFINITE_STUDIO", {}, false), null);
+    assert.equal(getMovementBounds("TEMPLATE", {}, false), null);
+  });
+
+  it("BOUNDED_ROOM returns wall-shrunk AABB matching getRoomBounds", () => {
+    const roomConfig = { width: 20, depth: 10 };
+    const bounds = getMovementBounds("BOUNDED_ROOM", roomConfig, true);
+    assert.ok(bounds !== null);
+    assert.equal(bounds.minX, -(20 / 2) + WALL_THICKNESS);
+    assert.equal(bounds.maxX, 20 / 2 - WALL_THICKNESS);
+    assert.equal(bounds.minZ, -(10 / 2) + WALL_THICKNESS);
+    assert.equal(bounds.maxZ, 10 / 2 - WALL_THICKNESS);
+  });
+
+  it("TEMPLATE falls back to BOUNDED_ROOM geometry (uses getRoomDimensions defaults)", () => {
+    const bounds = getMovementBounds("TEMPLATE", null, true);
+    assert.ok(bounds !== null);
+    // Should equal default 20×20 room bounds
+    const defaultBounds = getRoomBounds(getRoomDimensions(null));
+    assert.deepEqual(bounds, defaultBounds);
+  });
+
+  it("INFINITE_STUDIO uses visitorRadius as square bounds", () => {
+    const roomConfig = { visitorRadius: 30 };
+    const bounds = getMovementBounds("INFINITE_STUDIO", roomConfig, true);
+    assert.ok(bounds !== null);
+    assert.equal(bounds.minX, -30);
+    assert.equal(bounds.maxX, 30);
+    assert.equal(bounds.minZ, -30);
+    assert.equal(bounds.maxZ, 30);
+  });
+
+  it("INFINITE_STUDIO falls back to default visitorRadius when config is null", () => {
+    const bounds = getMovementBounds("INFINITE_STUDIO", null, true);
+    const r = INFINITE_STUDIO_DEFAULTS.visitorRadius;
+    assert.equal(bounds.minX, -r);
+    assert.equal(bounds.maxX, r);
+    assert.equal(bounds.minZ, -r);
+    assert.equal(bounds.maxZ, r);
+  });
+
+  it("INFINITE_STUDIO visitorRadius is always larger than BOUNDED_ROOM defaults (parity check)", () => {
+    // Visitor can roam a larger area in INFINITE_STUDIO than in a default room
+    const infBounds = getMovementBounds("INFINITE_STUDIO", null, true);
+    const roomBounds = getMovementBounds("BOUNDED_ROOM", null, true);
+    assert.ok(infBounds.maxX > roomBounds.maxX);
+  });
+});

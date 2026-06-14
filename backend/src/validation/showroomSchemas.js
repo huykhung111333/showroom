@@ -22,10 +22,15 @@ export const roomTemplateUpdateSchema = roomTemplateCreateSchema.partial();
 
 // ─── Showroom ─────────────────────────────────────────────────────────────────
 
+const nonZeroDirection = vector3.refine(
+  (v) => v.some((n) => n !== 0),
+  { message: "direction must not be zero vector [0, 0, 0]" },
+);
+
 const spawnPoint = z
   .object({
     position: vector3,
-    direction: vector3,
+    direction: nonZeroDirection,
   })
   .strict();
 
@@ -171,6 +176,28 @@ const showroomSnapshotProductSchema = z
   })
   .strict();
 
+function refineRoomConfigForSpaceType(data, ctx) {
+  const { spaceType: st, roomConfig: rc } = data;
+  if (!rc || !st) return;
+
+  const infiniteOnlyFields = ["workspaceRadius", "visitorRadius", "backgroundColor", "fogDistance"];
+  const boundedOnlyFields = ["width", "height", "depth", "wallColor", "introAnimation", "collisionDefault", "embedDomainWhitelist"];
+
+  if (st === "INFINITE_STUDIO") {
+    for (const field of boundedOnlyFields) {
+      if (rc[field] !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["roomConfig", field], message: `${field} is not valid for INFINITE_STUDIO` });
+      }
+    }
+  } else if (st === "BOUNDED_ROOM" || st === "TEMPLATE") {
+    for (const field of infiniteOnlyFields) {
+      if (rc[field] !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["roomConfig", field], message: `${field} is not valid for ${st}` });
+      }
+    }
+  }
+}
+
 export const showroomSnapshotSchema = z
   .object({
     name,
@@ -182,4 +209,5 @@ export const showroomSnapshotSchema = z
     products: z.array(showroomSnapshotProductSchema).max(500),
   })
   .strict()
-  .superRefine(refineSpaceTypeContract);
+  .superRefine(refineSpaceTypeContract)
+  .superRefine(refineRoomConfigForSpaceType);

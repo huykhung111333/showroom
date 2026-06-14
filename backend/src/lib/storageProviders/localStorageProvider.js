@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, open, stat } from "node:fs/promises";
+import { access, mkdir, open, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -53,7 +53,8 @@ export function validateKey(value) {
 }
 
 async function ensureReady() {
-  await access(STORAGE_DIRECTORY, constants.R_OK);
+  await mkdir(STORAGE_DIRECTORY, { recursive: true });
+  await access(STORAGE_DIRECTORY, constants.R_OK | constants.W_OK);
 }
 
 function resolvePublicUrl(key, req) {

@@ -4,6 +4,165 @@ import process from "node:process";
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 const headers = { "x-admin-api-key": "test-admin-key" };
 
+test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) => {
+  test.setTimeout(120_000);
+  const created = await page.request.post(`${API_BASE_URL}/api/admin/showrooms`, {
+    headers,
+    data: { name: `Phase 4 E2E ${Date.now()}` },
+  });
+  expect(created.ok()).toBe(true);
+  const showroom = await created.json();
+
+  const consoleErrors = [];
+  const failedResponses = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400 && !response.url().includes("/api/admin/room-templates"))
+      failedResponses.push(`${response.status()} ${response.url()}`);
+  });
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+
+    // ── Spawn authoring ──────────────────────────────────────────────────────
+    await page.getByRole("button", { name: "Scene" }).click();
+    const spawnRow = page.locator(".v2-tree-row", { hasText: "Spawn Point" });
+    await expect(spawnRow).toBeVisible();
+    await spawnRow.click();
+
+    await expect(page.locator(".v2-inspector-title")).toContainText("Spawn Point");
+
+    const xInput = page.locator(".v2-inspector-section").getByLabel("X").first();
+    await xInput.fill("3");
+    await xInput.press("Tab");
+    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+
+    // Click statusbar to transfer focus away from inputs before undo/redo
+    await page.locator(".v2-statusbar").click();
+    await page.keyboard.press("Control+z");
+    await expect(xInput).toHaveValue("0.000");
+    await page.keyboard.press("Control+Shift+z");
+    await expect(xInput).toHaveValue("3.000");
+
+    const saveButton = page.getByRole("button", { name: "Save complete snapshot" });
+    await expect(saveButton).toBeEnabled();
+    const [, snapshotResponse] = await Promise.all([
+      saveButton.click(),
+      page.waitForResponse(
+        (response) => response.url().endsWith(`/api/admin/showrooms/${showroom.id}/snapshot`),
+        { timeout: 10_000 },
+      ),
+    ]);
+    expect(snapshotResponse.ok()).toBe(true);
+    const snapshotBody = await snapshotResponse.json();
+    expect(snapshotBody.roomConfig?.spawnPoint?.position?.[0]).toBe(3);
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    // ── Preview mode: enter and exit, editor camera state preserved ──────────
+    await page.getByRole("button", { name: "Preview as visitor" }).click();
+    await expect(page.locator(".v2-preview-banner")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back to Edit" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Back to Edit" }).click();
+    // Editor toolbar reappears
+    await expect(page.getByRole("button", { name: "Save complete snapshot" })).toBeVisible();
+    // Preview did not dirty the snapshot
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    // ── Spawn persistence (reload) ────────────────────────────────────────────
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    await page.getByRole("button", { name: "Scene" }).click();
+    await page.locator(".v2-tree-row", { hasText: "Spawn Point" }).click();
+    await expect(page.locator(".v2-inspector-title")).toContainText("Spawn Point");
+    await expect(page.locator(".v2-inspector-section").getByLabel("X").first()).toHaveValue("3.000");
+
+    // ── Room settings: change fog distance, save, verify persistence ──────────
+    // Deselect spawn to reveal Showroom Inspector (Scene button moves focus off input)
+    await page.getByRole("button", { name: "Scene" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".v2-inspector-title")).toContainText("Showroom Inspector");
+
+    const fogGroup = page.locator(".v2-prop-group", { hasText: "Fog distance" });
+    await fogGroup.locator("input").fill("100");
+    await fogGroup.locator("input").press("Tab");
+    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+
+    const saveButton2 = page.getByRole("button", { name: "Save complete snapshot" });
+    const [, fogSnapshotResponse] = await Promise.all([
+      saveButton2.click(),
+      page.waitForResponse(
+        (response) => response.url().endsWith(`/api/admin/showrooms/${showroom.id}/snapshot`),
+        { timeout: 10_000 },
+      ),
+    ]);
+    expect(fogSnapshotResponse.ok()).toBe(true);
+    const fogBody = await fogSnapshotResponse.json();
+    expect(fogBody.roomConfig?.fogDistance).toBe(100);
+    // Spawn survives room setting update
+    expect(fogBody.roomConfig?.spawnPoint?.position?.[0]).toBe(3);
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    // Reload and verify fog distance persisted
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    // Nothing selected → Showroom Inspector with Room settings visible
+    await expect(page.locator(".v2-prop-group", { hasText: "Fog distance" }).locator("input")).toHaveValue("100.0");
+
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await page.request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, {
+      headers,
+      timeout: 5_000,
+    });
+  }
+});
+
+test("Room Template admin CRUD smoke flow", async ({ page }) => {
+  test.setTimeout(60_000);
+  const consoleErrors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+
+  await openAdmin(page, "/admin/room-templates");
+  await expect(page.getByRole("heading", { name: "Room Templates" })).toBeVisible();
+
+  // Built-in templates section header visible
+  await expect(page.getByRole("heading", { name: "Built-in templates" })).toBeVisible();
+
+  // Create a custom template (name only, no asset required)
+  await page.getByRole("button", { name: "New Template" }).click();
+  await page.getByPlaceholder("e.g. Modern Gallery").fill("E2E Test Template");
+  await page.getByRole("button", { name: "Create template" }).click();
+  await expect(page.locator(".admin-success")).toContainText("E2E Test Template\" created");
+
+  // Template appears in the custom section; usage count shows 0
+  const templateRow = page.locator("tr", { hasText: "E2E Test Template" });
+  await expect(templateRow).toBeVisible();
+  await expect(templateRow.locator("td").nth(3)).toHaveText("0");
+
+  // Edit the template name
+  await templateRow.getByRole("button", { name: "Edit" }).click();
+  const nameInput = page.getByPlaceholder("e.g. Modern Gallery");
+  await nameInput.fill("E2E Test Template Renamed");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.locator(".admin-success")).toContainText("E2E Test Template Renamed\" updated");
+
+  // Delete the template
+  const renamedRow = page.locator("tr", { hasText: "E2E Test Template Renamed" });
+  page.once("dialog", (dialog) => dialog.accept());
+  await renamedRow.getByRole("button", { name: "Delete" }).click();
+  await expect(page.locator(".admin-success")).toContainText("E2E Test Template Renamed\" deleted");
+  await expect(page.locator("tr", { hasText: "E2E Test Template Renamed" })).not.toBeVisible();
+
+  expect(consoleErrors).toEqual([]);
+});
+
 async function openAdmin(page, path) {
   await page.goto(path);
   await page.getByLabel("Admin API Key").fill("test-admin-key");

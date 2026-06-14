@@ -255,6 +255,7 @@ export function ShowroomCreatePage({ adminApiKey, onNavigate }) {
     name: "",
     description: "",
     roomSource: "blank",
+    spaceType: "INFINITE_STUDIO",
     roomTemplateId: "",
   });
   const [saving, setSaving] = useState(false);
@@ -277,12 +278,12 @@ export function ShowroomCreatePage({ adminApiKey, onNavigate }) {
     setSaving(true);
     setError(null);
 
+    const isTemplate = form.roomSource === "template" && form.roomTemplateId;
     const payload = {
       name: form.name.trim(),
       ...(form.description.trim() && { description: form.description.trim() }),
-      ...(form.roomSource === "template" && form.roomTemplateId
-        ? { roomTemplateId: form.roomTemplateId }
-        : {}),
+      spaceType: isTemplate ? "TEMPLATE" : form.spaceType,
+      ...(isTemplate ? { roomTemplateId: form.roomTemplateId } : {}),
     };
 
     try {
@@ -345,8 +346,17 @@ export function ShowroomCreatePage({ adminApiKey, onNavigate }) {
               checked={form.roomSource === "blank"}
               onChange={() => set("roomSource", "blank")}
             />
-            <span>Blank white room (default)</span>
+            <span>Blank room</span>
           </label>
+
+          {form.roomSource === "blank" && (
+            <div style={{ marginLeft: "1.5rem", marginTop: "0.5rem" }}>
+              <select value={form.spaceType} onChange={(e) => set("spaceType", e.target.value)}>
+                <option value="INFINITE_STUDIO">Infinite Studio (open white space)</option>
+                <option value="BOUNDED_ROOM">Bounded Room (parametric walls)</option>
+              </select>
+            </div>
+          )}
 
           {(builtInTemplates.length > 0 || customTemplates.length > 0) && (
             <label className="admin-radio">
