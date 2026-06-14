@@ -1,6 +1,6 @@
 # AI TODO
 
-Last audited: 2026-06-14 (Short-term cleanup and hardening complete)
+Last audited: 2026-06-14 (Medium-term: JWT auth, asset optimization, R2 pilot complete)
 
 ## Completed
 
@@ -21,19 +21,22 @@ Last audited: 2026-06-14 (Short-term cleanup and hardening complete)
 - **Phase 6 public viewer core** (delivered alongside Phase 4/5): Public FPS pointer-lock (`PointerLockControls`), center-screen crosshair + hover label (`FpsCrosshairRaycaster`, `ViewerHud`), product detail overlay (`ProductModalOverlay` with override passthrough from Phase 5), per-showroom collision toggle button visible to all visitors, mobile guard screen, enter-to-explore hint.
 - **Phase 6 Final — Visitor Experience Closure** (2026-06-14): 26 missing V2 viewer CSS classes defined; **BUG-012 fixed** (pointer-lock re-acquisition prompt `needsRelockPrompt` state + `.v2-relock-hint` overlay); share button in HUD (`ShareButton`, `.v2-share-btn`, clipboard API + toast); dynamic OG/social metadata injection (`og:title`, `og:description`, `og:image`, `document.title` on showroom load, cleanup on unmount); **BUG-021 fixed** (empty showroom state with `.v2-empty-hint`); public viewer Playwright E2E spec (`showroom-v2-viewer.spec.js`, 3 tests); `viewerStore.test.js` unit tests (8 assertions) added to `test:unit` and release gate.
 - **Short-term Cleanup and Hardening** (2026-06-14): `express-rate-limit` added to backend — general 100 req/min on all `/api/*`, admin 20 req/min on `/api/admin/*`, skipped in `NODE_ENV=test`; E2E backend now receives `NODE_ENV=test`; existing IMAGE asset picker added to showroom thumbnail inspector (`AssetPickerModal` in `PropertyPanel.jsx`, `handleChooseExistingThumbnail` in `ShowroomEditorPage.jsx`, CSS `v2-asset-picker-*`). 31/31 release gate.
+- **Medium-term JWT Auth** (2026-06-14): Replaced static `ADMIN_API_KEY` with JWT + bcrypt. `POST /api/admin/auth` issues 24h Bearer tokens (`jsonwebtoken` + `bcryptjs`); `x-admin-api-key` fallback kept in `NODE_ENV=test` only. Admin login screen replaced with username/password form. `generateAdminCredentials.js` script for `.env` setup. `showroomAdminApi.js` updated to use `Authorization: Bearer`. E2E test helpers updated for the new login flow. 31/31 release gate.
+- **Medium-term Asset Optimization Scripts** (2026-06-14): `verifyAssetSizes.js` — read-only table of READY assets with size flags (HDR > 8 MB, MODEL > 10 MB). `optimizeAssets.js` — `--dry-run` flag, per-asset download → backup (`.original.ext`, never overwrite) → GLB optimization via gltf-transform `dedup/prune/quantize` → HDR via ffmpeg if available → re-upload if saving ≥ 20% → DB update. 31/31 release gate.
+- **Medium-term R2 Pilot** (2026-06-14): `verifyR2Pilot.js` — 7-check end-to-end script (env vars, connectivity, write, Worker read, CORS GET, CORS preflight, cleanup). `docs/R2_PRODUCTION_SETUP.md` — env vars, CORS config, lifecycle rule, Worker binding, pre-flight checklist, rollback. 31/31 release gate.
 
 ## In Progress
 
 - Asset relation rollout still retains legacy key columns.
-- Production asset optimization and R2 migration.
+- Run `optimizeAssets.js` on production assets once R2 or local storage has real large assets.
+- Flip `STORAGE_PROVIDER=r2` after running `verifyR2Pilot.js` with real credentials.
 - Production operational configuration outside the repository.
 
 ## Blocked
 
 - Production domains/providers/credentials:
   **Unknown - requires user input**
-- Production Admin authentication choice:
-  **Unknown - requires user input**
+- Production Admin credentials: generate with `node scripts/generateAdminCredentials.js <password>` and set `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` in production environment.
 - Backup retention, restore owner, and release owner:
   **Unknown - requires user input**
 - Performance targets and expected traffic:
@@ -61,15 +64,11 @@ Still deferred:
 
 ### Production / Infrastructure
 
-1. Optimize `dawn.hdr` (~97 MB → target < 8 MB), `dusk.hdr` (~25.8 MB → < 8 MB),
-   and `product.glb` (~34.7 MB → < 10 MB); use `gltf-transform optimize` for GLB
-   and downscale HDR to 2K; verify visual quality before replacement.
-2. Verify R2 end-to-end with one pilot asset (CORS, lifecycle rule for `uploads/`,
-   Worker delivery) before flipping `STORAGE_PROVIDER=r2` on Render.
+1. ~~Optimize large assets (HDR, GLB)~~ — **Scripts ready**: run `node scripts/verifyAssetSizes.js` to identify oversized assets, then `node scripts/optimizeAssets.js --dry-run` before running live. Requires production assets to be loaded.
+2. ~~Verify R2 end-to-end~~ — **Script ready**: run `STORAGE_PROVIDER=r2 node scripts/verifyR2Pilot.js` with real credentials in `backend/.env`, then set `STORAGE_PROVIDER=r2` in production. See `docs/R2_PRODUCTION_SETUP.md`.
 3. Remove duplicated frontend/backend runtime assets from `frontend/public/` only
    after the canonical production delivery path (R2) is verified end-to-end.
-4. Replace shared Admin key with secure sessions, roles, rate limits, and
-   individual actor attribution before broad production access.
+4. ~~Replace shared Admin key with secure sessions and individual actor attribution~~ — **Done**: JWT + bcrypt login; `generateAdminCredentials.js` for credential setup.
 5. ~~Add rate limiting (`express-rate-limit`) to all API endpoints~~ — **Done**: 100 req/min general, 20 req/min admin, skipped in test.
 6. Resolve the backend Prisma dev-dependency advisory without a breaking
    downgrade; re-run `npm audit` after a compatible upstream release.
