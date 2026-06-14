@@ -1,5 +1,6 @@
 import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { loadAdminAssets } from "../../admin/adminApi";
 import { getInfiniteStudioConfig, getRoomDimensions } from "../roomGeometry";
 
 // ─── Primitive inputs ─────────────────────────────────────────────────────────
@@ -235,9 +236,65 @@ function SpawnInspector({ showroom, onUpdateSpawnPoint, onSelectSpawnInScene, on
   );
 }
 
+// ─── Asset Picker Modal ───────────────────────────────────────────────────────
+
+function AssetPickerModal({ open, adminApiKey, onClose, onSelect }) {
+  const [assets, setAssets] = useState(null); // null = not yet fetched
+  const [error, setError] = useState(null);
+
+  const loading = assets === null && error === null;
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", limit: 50 })
+      .then((data) => {
+        if (!cancelled) setAssets(Array.isArray(data) ? data : (data.assets ?? []));
+      }).catch((err) => {
+        if (!cancelled) setError(err.message ?? "Failed to load assets");
+      });
+    return () => { cancelled = true; };
+  }, [open, adminApiKey]);
+
+  if (!open) return null;
+
+  return (
+    <div className="v2-asset-picker-overlay" onClick={onClose}>
+      <div className="v2-asset-picker-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="v2-asset-picker-header">
+          <span>Choose existing image</span>
+          <button type="button" className="v2-modal-close" onClick={onClose}>✕</button>
+        </div>
+        {loading && <p className="v2-panel-msg">Loading…</p>}
+        {error && <p className="v2-panel-warning">⚠ {error}</p>}
+        {!loading && !error && assets.length === 0 && (
+          <p className="v2-panel-msg">No ready images found. Upload an image asset first.</p>
+        )}
+        {!loading && assets.length > 0 && (
+          <div className="v2-asset-picker-grid">
+            {assets.map((asset) => (
+              <button
+                key={asset.id}
+                type="button"
+                className="v2-asset-picker-card"
+                title={asset.filename ?? asset.key}
+                onClick={() => { onSelect(asset.id, asset.url); onClose(); }}
+              >
+                <img src={asset.url} alt={asset.filename ?? asset.key} loading="lazy" />
+                <span>{asset.filename ?? asset.key}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Thumbnail Inspector ──────────────────────────────────────────────────────
 
-function ThumbnailInspector({ thumbnailUrl, onCapture, onUpload, uploadRef }) {
+function ThumbnailInspector({ thumbnailUrl, onCapture, onUpload, uploadRef, onChooseExisting, adminApiKey }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
   return (
     <div>
       {thumbnailUrl ? (
@@ -254,6 +311,9 @@ function ThumbnailInspector({ thumbnailUrl, onCapture, onUpload, uploadRef }) {
         <button type="button" className="v2-toolbar-btn" onClick={() => uploadRef?.current?.click()} title="Upload a custom thumbnail image">
           Upload
         </button>
+        <button type="button" className="v2-toolbar-btn" onClick={() => setPickerOpen(true)} title="Choose from existing image assets">
+          Choose existing
+        </button>
         <input
           ref={uploadRef}
           type="file"
@@ -266,6 +326,13 @@ function ThumbnailInspector({ thumbnailUrl, onCapture, onUpload, uploadRef }) {
           }}
         />
       </div>
+      <AssetPickerModal
+        key={String(pickerOpen)}
+        open={pickerOpen}
+        adminApiKey={adminApiKey}
+        onClose={() => setPickerOpen(false)}
+        onSelect={onChooseExisting}
+      />
     </div>
   );
 }
@@ -413,7 +480,9 @@ export function PropertyPanel({
   onDelete,
   onCaptureThumbnail,
   onUploadThumbnail,
+  onChooseExistingThumbnail,
   thumbnailUploadRef,
+  adminApiKey,
 }) {
   function updateRoomConfigField(field, value) {
     const current = showroom.roomConfig ?? {};
@@ -473,6 +542,8 @@ export function PropertyPanel({
             onCapture={onCaptureThumbnail}
             onUpload={onUploadThumbnail}
             uploadRef={thumbnailUploadRef}
+            onChooseExisting={onChooseExistingThumbnail}
+            adminApiKey={adminApiKey}
           />
         </Section>
 

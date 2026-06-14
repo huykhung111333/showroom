@@ -376,6 +376,23 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.markSaved(updated);
   }
 
+  async function handleChooseExistingThumbnail(assetId) {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const snapshot = serializeSnapshot(
+        { ...state.showroom, thumbnailAssetId: assetId },
+        state.placements,
+      );
+      const updated = await saveShowroomSnapshot(showroomId, snapshot, adminApiKey);
+      state.markSaved(updated);
+    } catch (error) {
+      setSaveError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function handleBack() {
     if (state.isDirty && !window.confirm("Discard unsaved changes?")) return;
     onNavigate("/admin/showrooms");
@@ -506,7 +523,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onDelete={handleDeletePlacement}
             onCaptureThumbnail={handleCaptureThumbnail}
             onUploadThumbnail={handleUploadThumbnail}
+            onChooseExistingThumbnail={handleChooseExistingThumbnail}
             thumbnailUploadRef={thumbnailUploadRef}
+            adminApiKey={adminApiKey}
           />
         </aside>
       </div>
