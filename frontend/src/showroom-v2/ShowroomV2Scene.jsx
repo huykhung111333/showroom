@@ -10,6 +10,8 @@ function BlankRoom({ roomConfig }) {
 
   return (
     <group name="blank-room">
+      {/* Match sky color to wall color so the area above walls doesn't appear black */}
+      <color attach="background" args={[dims.wallColor ?? "#f0ede8"]} />
       {/* Floor */}
       <mesh
         receiveShadow={parts.floor.receiveShadow}

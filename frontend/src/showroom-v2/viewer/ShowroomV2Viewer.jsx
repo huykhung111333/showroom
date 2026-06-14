@@ -348,7 +348,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
   }
 
   return (
-    <div className="v2-viewer-shell">
+    <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "BOUNDED_ROOM"}>
       <Canvas
         shadows
         gl={{ antialias: true, preserveDrawingBuffer: true }}

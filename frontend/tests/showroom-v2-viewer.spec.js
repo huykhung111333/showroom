@@ -107,6 +107,11 @@ test("published showroom loads and shows enter hint, collision button, and share
   );
   expect(ogTitle).toBe("Viewer E2E Showroom");
 
+  // Viewer shell carries data-space-type so CSS can apply space-specific backgrounds
+  const spaceType = await page.locator(".v2-viewer-shell").getAttribute("data-space-type");
+  expect(spaceType).toBeTruthy();
+  expect(["BOUNDED_ROOM", "INFINITE_STUDIO", "TEMPLATE"]).toContain(spaceType);
+
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });
