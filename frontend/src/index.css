@@ -4178,19 +4178,23 @@ label.v2-panel-search {
   justify-content: center;
   background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(3px);
+  cursor: default;
 }
 
 .v2-modal-content {
   position: relative;
   width: 100%;
-  max-width: 960px;
-  max-height: 90vh;
-  overflow-y: auto;
+  max-width: min(1200px, 95vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 10px;
   background: #0d1117;
   box-shadow:
     rgba(0, 0, 0, 0.5) 0 20px 40px -8px,
     rgba(0, 0, 0, 0.3) 0 8px 16px -4px;
+  margin: 0 auto;
 }
 
 .v2-modal-close {
@@ -4223,6 +4227,14 @@ label.v2-panel-search {
   min-height: 200px;
   color: rgba(226, 232, 240, 0.55);
   font-size: 0.9rem;
+}
+
+/* Stretch inner V1 showroom to fill the flex modal container */
+.v2-modal-content .showroom-app {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
 }
 
 /* ── Editor draft actions (missing from editor) ──────────────────────────── */
