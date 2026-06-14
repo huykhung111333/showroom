@@ -29,8 +29,10 @@ const PRODUCTS = [
   { id: "binh-hoa",     name: "Bình Hoa",      key: "public/products/binh-hoa/model/original.glb"     },
   { id: "bo-ban-ghe-5", name: "Bộ Bàn Ghế 5",  key: "public/products/bo-ban-ghe-5/model/original.glb" },
   { id: "chau-cay",     name: "Chậu Cây",       key: "public/products/chau-cay/model/original.glb"     },
+  { id: "decol-1",      name: "Décol 1",         key: "public/products/decol-1/model/original.glb"      },
   { id: "ghe-ne-1",     name: "Ghế Nệ 1",       key: "public/products/ghe-ne-1/model/original.glb"     },
   { id: "studio-2",     name: "Studio 2",        key: "public/products/studio-2/model/original.glb"     },
+  { id: "tu-nhac",      name: "Tủ Nhạc",         key: "public/products/tu-nhac/model/original.glb"      },
 ];
 
 function stubConfig(pid) {

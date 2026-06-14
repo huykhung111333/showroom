@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseStorageConfig } from "../src/lib/storageConfig.js";
+import { createPublicR2StorageProvider } from "../src/lib/storageProviders/publicR2StorageProvider.js";
 import { createR2StorageProvider } from "../src/lib/storageProviders/r2StorageProvider.js";
 
 const config = {
@@ -23,6 +24,25 @@ test("storage config defaults to local and R2 fails fast when incomplete", () =>
       R2_SECRET_ACCESS_KEY: "secret",
       R2_PUBLIC_BASE_URL: "not-a-url",
     }),
+  );
+  assert.throws(() =>
+    parseStorageConfig({
+      NODE_ENV: "production",
+      STORAGE_PROVIDER: "r2",
+      R2_PUBLIC_READ_ONLY: "true",
+      R2_BUCKET_NAME: "bucket",
+      R2_PUBLIC_BASE_URL: "https://assets.example.com",
+    }),
+  );
+  assert.equal(
+    parseStorageConfig({
+      NODE_ENV: "development",
+      STORAGE_PROVIDER: "r2",
+      R2_PUBLIC_READ_ONLY: "true",
+      R2_BUCKET_NAME: "bucket",
+      R2_PUBLIC_BASE_URL: "https://assets.example.com",
+    }).r2.publicReadOnly,
+    true,
   );
 });
 
@@ -93,5 +113,36 @@ test("R2 provider maps missing and SDK failures without leaking raw errors", asy
   await assert.rejects(
     () => failed.inspect("failed.glb"),
     (error) => error.code === "STORAGE_OPERATION_FAILED" && !error.message.includes("secret"),
+  );
+});
+
+test("development public R2 provider inspects and reads assets without private credentials", async () => {
+  const provider = createPublicR2StorageProvider({
+    config: { publicBaseUrl: "https://assets.example.com" },
+    fetchImpl: async (_url, options = {}) => {
+      if (options.method === "HEAD") {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            "content-length": "12",
+            "content-type": "model/gltf-binary",
+            etag: '"etag-value"',
+          },
+        });
+      }
+      return new Response(Buffer.from("glTF"), { status: 206 });
+    },
+  });
+
+  assert.equal(provider.name, "r2");
+  assert.equal(provider.capabilities.directUpload, false);
+  assert.equal(await provider.exists("public/products/chair/model/original.glb"), true);
+  assert.equal(
+    (await provider.inspect("public/products/chair/model/original.glb")).sizeBytes,
+    12,
+  );
+  assert.deepEqual(
+    await provider.readHeader("public/products/chair/model/original.glb", 4),
+    Buffer.from("glTF"),
   );
 });
