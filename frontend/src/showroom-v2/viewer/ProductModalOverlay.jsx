@@ -56,6 +56,7 @@ export function ProductModalOverlay({ placement, onClose }) {
           <ShowroomBootstrap
             requestedProductId={productId}
             initialOverrides={placement?.overrides ?? null}
+            inModal
           />
         </Suspense>
       </div>

@@ -11,7 +11,7 @@ import { useShowroomStore } from "./stores/showroomStore";
 
 const ENVIRONMENT_TIMEOUT_MS = 4000;
 
-export function ShowroomBootstrap({ requestedProductId, initialOverrides }) {
+export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModal = false }) {
   useEffect(() => {
     const observer = initLoadTimingObserver();
     return () => observer?.disconnect();
@@ -152,7 +152,7 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides }) {
 
   return (
     <>
-      <App />
+      <App inModal={inModal} />
       {configState.loading && (
         <div className="config-loading product-config-loading" role="status">
           Loading selected product...

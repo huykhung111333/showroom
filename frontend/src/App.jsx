@@ -5,7 +5,7 @@ import { GuidedTourControls } from "./ui/GuidedTourControls";
 import { ShowroomToolbar } from "./ui/ShowroomToolbar";
 import { ShowroomLoadingOverlay } from "./ui/ShowroomLoadingOverlay";
 
-export default function App() {
+export default function App({ inModal = false }) {
   const canvasRef = useRef(null);
 
   useProductShareUrl();
@@ -17,7 +17,7 @@ export default function App() {
       }} />
       <ShowroomToolbar canvasRef={canvasRef} />
       <GuidedTourControls showStartButton={false} />
-      <ShowroomLoadingOverlay />
+      <ShowroomLoadingOverlay compact={inModal} />
     </main>
   );
 }

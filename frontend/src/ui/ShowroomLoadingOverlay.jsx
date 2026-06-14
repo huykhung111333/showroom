@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 const HIDE_DELAY_MS = 300;
 
-export function ShowroomLoadingOverlay() {
+export function ShowroomLoadingOverlay({ compact = false }) {
   const { active, item, loaded, progress, total } = useProgress();
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
 
@@ -25,6 +25,22 @@ export function ShowroomLoadingOverlay() {
 
   const displayProgress = active || progress > 0 ? progress : 0;
   const roundedProgress = Math.round(displayProgress);
+
+  if (compact) {
+    return (
+      <div
+        className="showroom-loading-overlay showroom-loading-overlay--compact"
+        role="status"
+        aria-live="polite"
+        aria-label={`Loading ${roundedProgress}%`}
+      >
+        <div
+          className="showroom-loading-bar-compact"
+          style={{ transform: `scaleX(${displayProgress / 100})` }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
