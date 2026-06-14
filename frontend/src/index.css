@@ -3777,32 +3777,37 @@ label.v2-panel-search {
   color: rgba(147, 197, 253, 0.7);
 }
 
-/* ── Collision toggle button ─────────────────────────────────────────────── */
+/* ── Collision toggle button (icon-only) ─────────────────────────────────── */
 
 .v2-collision-btn {
   position: fixed;
   bottom: 16px;
   right: 16px;
-  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  border-radius: 8px;
   background: rgba(13, 17, 23, 0.8);
-  color: rgba(226, 232, 240, 0.65);
-  font-size: 0.75rem;
+  color: rgba(226, 232, 240, 0.5);
   cursor: pointer;
   z-index: 20;
   backdrop-filter: blur(4px);
-  transition: color 0.15s, border-color 0.15s;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 
 .v2-collision-btn:hover {
   color: #e2e8f0;
   border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(13, 17, 23, 0.95);
 }
 
 .v2-collision-btn--on {
   color: #86efac;
-  border-color: rgba(134, 239, 172, 0.35);
+  border-color: rgba(134, 239, 172, 0.4);
 }
 
 /* ── Share button + copy toast ───────────────────────────────────────────── */

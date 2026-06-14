@@ -95,8 +95,10 @@ test("published showroom loads and shows enter hint, collision button, and share
   // Enter hint visible on load (pointer not locked — headless can't lock)
   await expect(page.locator(".v2-enter-hint")).toBeVisible({ timeout: 10_000 });
 
-  // Collision toggle visible
+  // Collision toggle — icon button with accessible label, no raw text
   await expect(page.locator(".v2-collision-btn")).toBeVisible();
+  const collisionLabel = await page.locator(".v2-collision-btn").getAttribute("aria-label");
+  expect(collisionLabel).toMatch(/collision (on|off|enabled|disabled)/i);
 
   // Share button visible
   await expect(page.locator(".v2-share-btn")).toBeVisible();

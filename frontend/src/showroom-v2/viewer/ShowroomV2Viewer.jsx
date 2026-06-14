@@ -1,6 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PointerLockControls } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Shield, ShieldOff } from "lucide-react";
 import { Vector2, Vector3 } from "three";
 
 import { fetchShowroom } from "../../api/showroomsV2Api";
@@ -204,14 +205,15 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
         </div>
       )}
 
-      {/* Collision toggle */}
+      {/* Collision toggle — icon-only button; text is in aria-label and tooltip */}
       <button
         type="button"
         className={`v2-collision-btn${collisionEnabled ? " v2-collision-btn--on" : ""}`}
         onClick={onToggleCollision}
-        title={collisionEnabled ? "Collision ON" : "Collision OFF"}
+        aria-label={collisionEnabled ? "Collision ON — click to disable" : "Collision OFF — click to enable"}
+        title={collisionEnabled ? "Collision ON — click to disable" : "Collision OFF — click to enable"}
       >
-        {collisionEnabled ? "Collision ON" : "Collision OFF"}
+        {collisionEnabled ? <Shield size={16} aria-hidden="true" /> : <ShieldOff size={16} aria-hidden="true" />}
       </button>
     </>
   );
