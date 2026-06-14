@@ -1,0 +1,336 @@
+import { ContactShadows, Html, useGLTF } from "@react-three/drei";
+import { Component, Suspense, useMemo } from "react";
+import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normalizePlacementTransform } from "./roomGeometry";
+
+// ─── Blank Room ───────────────────────────────────────────────────────────────
+
+function BlankRoom({ roomConfig }) {
+  const dims = useMemo(() => getRoomDimensions(roomConfig), [roomConfig]);
+  const parts = useMemo(() => buildBlankRoomParts(dims), [dims]);
+
+  return (
+    <group name="blank-room">
+      {/* Floor */}
+      <mesh
+        receiveShadow={parts.floor.receiveShadow}
+        position={parts.floor.position}
+        rotation={parts.floor.rotation}
+      >
+        <planeGeometry args={parts.floor.args} />
+        <meshStandardMaterial color={parts.floor.color} roughness={0.8} metalness={0} />
+      </mesh>
+
+      {/* Back wall */}
+      <mesh receiveShadow position={parts.backWall.position}>
+        <boxGeometry args={parts.backWall.args} />
+        <meshStandardMaterial color={parts.backWall.color} roughness={0.9} />
+      </mesh>
+
+      {/* Front wall */}
+      <mesh receiveShadow position={parts.frontWall.position}>
+        <boxGeometry args={parts.frontWall.args} />
+        <meshStandardMaterial color={parts.frontWall.color} roughness={0.9} />
+      </mesh>
+
+      {/* Left wall */}
+      <mesh receiveShadow position={parts.leftWall.position}>
+        <boxGeometry args={parts.leftWall.args} />
+        <meshStandardMaterial color={parts.leftWall.color} roughness={0.9} />
+      </mesh>
+
+      {/* Right wall */}
+      <mesh receiveShadow position={parts.rightWall.position}>
+        <boxGeometry args={parts.rightWall.args} />
+        <meshStandardMaterial color={parts.rightWall.color} roughness={0.9} />
+      </mesh>
+    </group>
+  );
+}
+
+// ─── Infinite Studio ─────────────────────────────────────────────────────────
+
+function InfiniteStudio({ roomConfig }) {
+  const cfg = useMemo(() => getInfiniteStudioConfig(roomConfig), [roomConfig]);
+  const floorSize = cfg.workspaceRadius * 4;
+
+  return (
+    <group name="infinite-studio">
+      <color attach="background" args={[cfg.backgroundColor]} />
+      <fog attach="fog" color={cfg.backgroundColor} near={cfg.fogDistance * 0.6} far={cfg.fogDistance} />
+
+      {/* Large white floor */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[floorSize, floorSize]} />
+        <meshStandardMaterial color={cfg.floorColor} roughness={0.95} />
+      </mesh>
+
+      {/* Soft contact shadows on the floor */}
+      <ContactShadows
+        position={[0, 0.001, 0]}
+        opacity={0.35}
+        scale={cfg.workspaceRadius * 2}
+        blur={2.5}
+        far={8}
+        color="#000000"
+      />
+    </group>
+  );
+}
+
+function InfiniteStudioLights() {
+  return (
+    <>
+      {/* High-diffuse ambient for soft, shadowless fill */}
+      <ambientLight intensity={1.8} />
+      {/* Soft key from above-front */}
+      <directionalLight position={[5, 20, 8]} intensity={0.7} castShadow shadow-mapSize={[1024, 1024]} />
+      {/* Soft fill from opposite side */}
+      <directionalLight position={[-8, 14, -6]} intensity={0.4} />
+    </>
+  );
+}
+
+// ─── Room Template GLB ────────────────────────────────────────────────────────
+
+function RoomTemplateModelInner({ url }) {
+  const { scene } = useGLTF(url);
+  return <primitive object={scene} />;
+}
+
+function RoomTemplateFallback() {
+  return (
+    <mesh>
+      <boxGeometry args={[0.5, 0.5, 0.5]} />
+      <meshStandardMaterial color="#cccccc" wireframe />
+    </mesh>
+  );
+}
+
+class RoomTemplateErrorBoundary extends Component {
+  state = { hasError: false };
+  static getDerivedStateFromError() { return { hasError: true }; }
+  render() {
+    if (this.state.hasError) return <RoomTemplateFallback />;
+    return this.props.children;
+  }
+}
+
+function RoomTemplateModel({ url }) {
+  if (!url) return null;
+  return (
+    <RoomTemplateErrorBoundary>
+      <Suspense fallback={<RoomTemplateFallback />}>
+        <RoomTemplateModelInner url={url} />
+      </Suspense>
+    </RoomTemplateErrorBoundary>
+  );
+}
+
+// ─── Placed Product ───────────────────────────────────────────────────────────
+
+function PlacedProductModel({ url }) {
+  const { scene } = useGLTF(url);
+  // Clone so each placement gets its own scene graph; geometry/textures stay shared
+  const cloned = useMemo(() => scene.clone(true), [scene]);
+  return <primitive object={cloned} />;
+}
+
+function PlacedProductWireframe() {
+  return (
+    <mesh>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#aaaaaa" wireframe opacity={0.6} transparent />
+    </mesh>
+  );
+}
+
+class PlacedProductErrorBoundary extends Component {
+  state = { hasError: false };
+  static getDerivedStateFromError() { return { hasError: true }; }
+  render() {
+    if (this.state.hasError) return <PlacedProductWireframe />;
+    return this.props.children;
+  }
+}
+
+/**
+ * Renders a single product placement in 3D space.
+ *
+ * @param {object}   props
+ * @param {object}   props.placement       - Placement record from store/API
+ * @param {boolean}  props.isSelected      - Highlight as selected (editor mode)
+ * @param {boolean}  props.isHovered       - Highlight as hovered (viewer mode)
+ * @param {boolean}  props.isEditor        - True when rendered inside the editor
+ * @param {function} props.onClick         - Called with placement.id on click
+ * @param {function} props.onPointerOver   - Called with placement.id on hover enter
+ * @param {function} props.onPointerOut    - Called on hover leave
+ */
+function PlacedProduct({
+  placement,
+  isSelected,
+  isHovered,
+  isEditor,
+  onClick,
+  onPointerOver,
+  onPointerOut,
+}) {
+  const url = placement.product?.resolvedModelUrl ?? placement.product?.modelUrl;
+  const { position, rotation, scale } = normalizePlacementTransform(placement);
+
+  const showLabel = !isEditor && (isHovered || isSelected) && placement.instanceLabel;
+
+  return (
+    <group
+      name={`placement-${placement.id}`}
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.(placement.id);
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        onPointerOver?.(placement.id);
+      }}
+      onPointerOut={(e) => {
+        e.stopPropagation();
+        onPointerOut?.(placement.id);
+      }}
+    >
+      {/* Selection / hover outline ring */}
+      {(isSelected || isHovered) && (
+        <mesh>
+          <ringGeometry args={[0.6, 0.75, 32]} />
+          <meshBasicMaterial
+            color={isSelected ? "#3b82f6" : "#ffffff"}
+            transparent
+            opacity={0.7}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+
+      {/* Hover label (viewer mode only) */}
+      {showLabel && (
+        <Html center position={[0, 1.8, 0]} distanceFactor={8} zIndexRange={[100, 0]}>
+          <div
+            style={{
+              background: "rgba(0,0,0,0.7)",
+              color: "#fff",
+              padding: "4px 10px",
+              borderRadius: 4,
+              fontSize: 13,
+              pointerEvents: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {placement.instanceLabel}
+          </div>
+        </Html>
+      )}
+
+      {/* 3D model */}
+      {url ? (
+        <PlacedProductErrorBoundary key={url}>
+          <Suspense fallback={<PlacedProductWireframe />}>
+            <PlacedProductModel url={url} />
+          </Suspense>
+        </PlacedProductErrorBoundary>
+      ) : (
+        <PlacedProductWireframe />
+      )}
+    </group>
+  );
+}
+
+// ─── Scene Lighting ───────────────────────────────────────────────────────────
+
+function SceneLights() {
+  return (
+    <>
+      <ambientLight intensity={0.6} />
+      <directionalLight
+        castShadow
+        position={[5, 10, 5]}
+        intensity={1.2}
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-near={0.5}
+        shadow-camera-far={50}
+        shadow-camera-left={-15}
+        shadow-camera-right={15}
+        shadow-camera-top={15}
+        shadow-camera-bottom={-15}
+      />
+      <directionalLight position={[-5, 8, -5]} intensity={0.4} />
+    </>
+  );
+}
+
+// ─── Main Exported Component ─────────────────────────────────────────────────
+
+/**
+ * Shared 3D scene component for both the editor and the public viewer.
+ *
+ * Must be rendered inside a R3F <Canvas>.
+ *
+ * @param {object}   props
+ * @param {object}   props.showroom             - Showroom record (roomConfig, roomTemplate, etc.)
+ * @param {Array}    props.placements            - ShowroomProduct records with nested product
+ * @param {"editor"|"viewer"|"preview"} props.mode
+ * @param {string}   [props.selectedPlacementId] - Highlighted placement in editor
+ * @param {string}   [props.hoveredPlacementId]  - Hovered placement in viewer
+ * @param {function} [props.onPlacementClick]    - Called with placement id
+ * @param {function} [props.onPlacementHover]    - Called with placement id or null
+ * @param {React.ReactNode} [props.children]     - Extra R3F nodes (TransformControls etc.)
+ */
+export function ShowroomV2Scene({
+  showroom,
+  placements = [],
+  mode = "viewer",
+  selectedPlacementId = null,
+  hoveredPlacementId = null,
+  onPlacementClick,
+  onPlacementHover,
+  children,
+}) {
+  const isEditor = mode === "editor";
+  const roomConfig = showroom?.roomConfig ?? null;
+  const spaceType = showroom?.spaceType ?? "BOUNDED_ROOM";
+  const templateModelUrl =
+    spaceType === "TEMPLATE" && showroom?.roomTemplate?.modelAsset
+      ? showroom.roomTemplate.modelAsset.resolvedUrl ?? null
+      : null;
+
+  return (
+    <group name="showroom-v2-scene">
+      {spaceType === "INFINITE_STUDIO" ? (
+        <InfiniteStudioLights />
+      ) : (
+        <SceneLights />
+      )}
+
+      {/* Room geometry: routed by spaceType */}
+      {spaceType === "INFINITE_STUDIO" && <InfiniteStudio roomConfig={roomConfig} />}
+      {spaceType === "BOUNDED_ROOM" && <BlankRoom roomConfig={roomConfig} />}
+      {spaceType === "TEMPLATE" && <RoomTemplateModel url={templateModelUrl} />}
+
+      {/* Product placements */}
+      {placements.map((placement) => (
+        <PlacedProduct
+          key={placement.id}
+          placement={placement}
+          isEditor={isEditor}
+          isSelected={placement.id === selectedPlacementId}
+          isHovered={placement.id === hoveredPlacementId}
+          onClick={onPlacementClick}
+          onPointerOver={onPlacementHover}
+          onPointerOut={() => onPlacementHover?.(null)}
+        />
+      ))}
+
+      {/* Slot for editor-only overlays (TransformControls, helpers, etc.) */}
+      {children}
+    </group>
+  );
+}

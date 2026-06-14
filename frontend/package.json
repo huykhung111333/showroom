@@ -15,9 +15,11 @@
     "test:perf": "playwright test tests/performance.debug.spec.js --reporter=line"
   },
   "dependencies": {
+    "@radix-ui/react-tooltip": "^1.2.9",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@sentry/react": "^10.57.0",
+    "lucide-react": "^1.18.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "three": "^0.184.0",

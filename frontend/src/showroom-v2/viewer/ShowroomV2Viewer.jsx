@@ -1,0 +1,291 @@
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { PointerLockControls } from "@react-three/drei";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Vector2, Vector3 } from "three";
+
+import { fetchShowroom } from "../../api/showroomsV2Api";
+import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
+import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
+import { getRoomBounds, getRoomDimensions } from "../roomGeometry";
+import { ShowroomV2Scene } from "../ShowroomV2Scene";
+import { ProductModalOverlay } from "./ProductModalOverlay";
+
+const PLAYER_EYE_HEIGHT = 1.7;
+const MOVE_SPEED = 5; // units per second
+const INTERACTION_DISTANCE = 8; // max raycast distance to interactive product
+
+// ─── FPS movement (inside Canvas) ─────────────────────────────────────────────
+
+function FpsMovement({ spawnPosition, collisionEnabled, roomConfig }) {
+  const { camera } = useThree();
+  const movement = useKeyboardMovement();
+  const hasSpawned = useRef(false);
+  // useRef for mutable scratch vectors avoids lint immutability violations on useMemo results.
+  const dirRef = useRef(new Vector3());
+  const sideRef = useRef(new Vector3());
+  const upRef = useRef(new Vector3(0, 1, 0));
+  const displacementRef = useRef(new Vector3());
+
+  // Snap camera to spawn point once
+  useEffect(() => {
+    if (!hasSpawned.current) {
+      const [sx, , sz] = spawnPosition ?? [0, 0, 4];
+      camera.position.set(sx, PLAYER_EYE_HEIGHT, sz);
+      hasSpawned.current = true;
+    }
+  }, [camera, spawnPosition]);
+
+  const roomBounds = useMemo(() => {
+    if (!collisionEnabled) return null;
+    return getRoomBounds(getRoomDimensions(roomConfig));
+  }, [collisionEnabled, roomConfig]);
+
+  useFrame((_, delta) => {
+    if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
+
+    const dir = dirRef.current;
+    const side = sideRef.current;
+    const up = upRef.current;
+    const displacement = displacementRef.current;
+
+    camera.getWorldDirection(dir);
+    dir.y = 0;
+    dir.normalize();
+    side.crossVectors(dir, up).normalize();
+
+    displacement.set(0, 0, 0);
+    if (movement.forward) displacement.add(dir);
+    if (movement.backward) displacement.sub(dir);
+    if (movement.left) displacement.sub(side);
+    if (movement.right) displacement.add(side);
+
+    if (displacement.lengthSq() > 0) {
+      displacement.normalize().multiplyScalar(MOVE_SPEED * delta);
+      const nextX = camera.position.x + displacement.x;
+      const nextZ = camera.position.z + displacement.z;
+
+      const clampedX = roomBounds
+        ? Math.max(roomBounds.minX, Math.min(roomBounds.maxX, nextX))
+        : nextX;
+      const clampedZ = roomBounds
+        ? Math.max(roomBounds.minZ, Math.min(roomBounds.maxZ, nextZ))
+        : nextZ;
+      camera.position.set(clampedX, PLAYER_EYE_HEIGHT, clampedZ);
+    }
+  });
+
+  return null;
+}
+
+// ─── Center-screen raycaster for FPS mode ─────────────────────────────────────
+
+function FpsCrosshairRaycaster({ placements, isLocked }) {
+  const { raycaster, camera, scene } = useThree();
+  const centerNdc = useMemo(() => new Vector2(0, 0), []);
+  const lastHoveredId = useRef(null);
+  const interactivePlacements = useMemo(
+    () => placements.filter((p) => p.isInteractive !== false),
+    [placements],
+  );
+
+  useFrame(() => {
+    if (!isLocked) {
+      if (lastHoveredId.current !== null) {
+        useShowroomV2ViewerStore.getState().clearHover();
+        lastHoveredId.current = null;
+      }
+      return;
+    }
+
+    raycaster.setFromCamera(centerNdc, camera);
+
+    const meshPairs = [];
+    interactivePlacements.forEach((p) => {
+      const group = scene.getObjectByName(`placement-${p.id}`);
+      if (group) {
+        group.traverse((obj) => {
+          if (obj.isMesh) meshPairs.push({ mesh: obj, id: p.id });
+        });
+      }
+    });
+
+    const intersects = raycaster.intersectObjects(meshPairs.map((m) => m.mesh), false);
+    const hit = intersects[0];
+    const hitId = hit && hit.distance <= INTERACTION_DISTANCE
+      ? (meshPairs.find((m) => m.mesh === hit.object)?.id ?? null)
+      : null;
+
+    if (hitId !== lastHoveredId.current) {
+      lastHoveredId.current = hitId;
+      if (hitId) {
+        useShowroomV2ViewerStore.getState().setHoveredPlacement(hitId);
+      } else {
+        useShowroomV2ViewerStore.getState().clearHover();
+      }
+    }
+  });
+
+  return null;
+}
+
+// ─── Scene inside Canvas ──────────────────────────────────────────────────────
+
+function ViewerScene({ showroom, placements, spawnPosition, isLocked, onLock, onUnlock, onClickInteract }) {
+  const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
+  const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
+
+  return (
+    <>
+      <PointerLockControls onLock={onLock} onUnlock={onUnlock} />
+      <FpsMovement
+        spawnPosition={spawnPosition}
+        collisionEnabled={collisionEnabled}
+        roomConfig={showroom?.roomConfig}
+      />
+      <FpsCrosshairRaycaster placements={placements} isLocked={isLocked} />
+      <ShowroomV2Scene
+        showroom={showroom}
+        placements={placements}
+        mode="viewer"
+        hoveredPlacementId={hoveredPlacementId}
+        onPlacementClick={onClickInteract}
+      />
+    </>
+  );
+}
+
+// ─── HUD overlay ──────────────────────────────────────────────────────────────
+
+function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleCollision }) {
+  return (
+    <>
+      {/* Crosshair */}
+      {isLocked && (
+        <div className={`v2-crosshair${hoveredPlacement ? " v2-crosshair--active" : ""}`} aria-hidden="true">
+          <span />
+          <span />
+        </div>
+      )}
+
+      {/* Hovered product label */}
+      {isLocked && hoveredPlacement && (
+        <div className="v2-hover-label">
+          {hoveredPlacement.instanceLabel || hoveredPlacement.product?.name}
+          <span className="v2-hover-hint">Click to open</span>
+        </div>
+      )}
+
+      {/* Controls hint (when not locked) */}
+      {!isLocked && (
+        <div className="v2-enter-hint">
+          <p>Click anywhere to explore in first-person</p>
+          <p className="v2-hint-keys">WASD to move · mouse to look · ESC to exit</p>
+        </div>
+      )}
+
+      {/* Collision toggle */}
+      <button
+        type="button"
+        className={`v2-collision-btn${collisionEnabled ? " v2-collision-btn--on" : ""}`}
+        onClick={onToggleCollision}
+        title={collisionEnabled ? "Collision ON" : "Collision OFF"}
+      >
+        {collisionEnabled ? "Collision ON" : "Collision OFF"}
+      </button>
+    </>
+  );
+}
+
+// ─── Mobile guard ─────────────────────────────────────────────────────────────
+
+function MobileGuard({ showroom }) {
+  return (
+    <div className="v2-mobile-guard">
+      <h2>{showroom?.name ?? "3D Showroom"}</h2>
+      <p>This experience requires a desktop browser with a keyboard and mouse.</p>
+      <a href="/showrooms" className="v2-mobile-back">← Back to showrooms</a>
+    </div>
+  );
+}
+
+// ─── Main exported component ──────────────────────────────────────────────────
+
+export function ShowroomV2Viewer({ showroomId, previewToken }) {
+  const [loadState, setLoadState] = useState({ loading: true, error: null });
+  const [isLocked, setIsLocked] = useState(false);
+  const isMobile = useMemo(() => window.matchMedia("(pointer: coarse)").matches, []);
+
+  const init = useShowroomV2ViewerStore((s) => s.init);
+  const showroom = useShowroomV2ViewerStore((s) => s.showroom);
+  const placements = useShowroomV2ViewerStore((s) => s.placements);
+  const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
+  const activePlacementId = useShowroomV2ViewerStore((s) => s.activePlacementId);
+  const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
+  const openProductModal = useShowroomV2ViewerStore((s) => s.openProductModal);
+  const closeProductModal = useShowroomV2ViewerStore((s) => s.closeProductModal);
+  const toggleCollision = useShowroomV2ViewerStore((s) => s.toggleCollision);
+
+  const hoveredPlacement = placements.find((p) => p.id === hoveredPlacementId) ?? null;
+  const activePlacement = placements.find((p) => p.id === activePlacementId) ?? null;
+
+  const spawnPoint = showroom?.roomConfig?.spawnPoint;
+  const spawnPosition = spawnPoint?.position ?? null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchShowroom(showroomId, previewToken, { signal: controller.signal })
+      .then((data) => { init(data); setLoadState({ loading: false, error: null }); })
+      .catch((err) => { if (err.name !== "AbortError") setLoadState({ loading: false, error: err }); });
+    return () => controller.abort();
+  }, [showroomId, previewToken, init]);
+
+  if (loadState.loading) {
+    return <div className="v2-viewer-status">Loading showroom…</div>;
+  }
+
+  if (loadState.error) {
+    return (
+      <div className="v2-viewer-status v2-viewer-status--error">
+        {loadState.error.status === 404
+          ? "This showroom is not available."
+          : "Unable to load showroom. Please try again."}
+      </div>
+    );
+  }
+
+  if (isMobile) {
+    return <MobileGuard showroom={showroom} />;
+  }
+
+  return (
+    <div className="v2-viewer-shell">
+      <Canvas
+        shadows
+        gl={{ antialias: true, preserveDrawingBuffer: true }}
+        camera={{ fov: 75, near: 0.1, far: 200 }}
+        style={{ width: "100%", height: "100%" }}
+      >
+        <ViewerScene
+          showroom={showroom}
+          placements={placements}
+          spawnPosition={spawnPosition}
+          isLocked={isLocked}
+          onLock={() => setIsLocked(true)}
+          onUnlock={() => setIsLocked(false)}
+          onClickInteract={openProductModal}
+        />
+      </Canvas>
+
+      <ViewerHud
+        isLocked={isLocked}
+        hoveredPlacement={hoveredPlacement}
+        collisionEnabled={collisionEnabled}
+        onToggleCollision={toggleCollision}
+      />
+
+      {activePlacement && (
+        <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />
+      )}
+    </div>
+  );
+}

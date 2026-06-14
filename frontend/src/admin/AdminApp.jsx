@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { Button } from "../components/ui/Button";
 import { AdminError } from "./AdminCommon";
 import {
   archiveProduct,
@@ -15,6 +17,8 @@ import { EnvironmentEditorPage, EnvironmentListPage } from "./EnvironmentPages";
 import { AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
 import { ProductEditorPage } from "./ProductEditorPage";
 import { AuditPage } from "./AuditPage";
+import { ShowroomCreatePage, ShowroomListPage } from "./ShowroomPages";
+import { ShowroomEditorPage } from "../showroom-v2/editor/ShowroomEditorPage";
 
 export function AdminApp({ onNavigate }) {
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
@@ -25,11 +29,12 @@ export function AdminApp({ onNavigate }) {
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "auto";
+    // Editor uses its own full-screen shell and must not scroll the body.
+    document.body.style.overflow = route.kind === "showroom-edit" ? "hidden" : "auto";
     const handlePopState = () => { setLocation({ pathname: window.location.pathname, search: window.location.search }); onNavigate(); };
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
-  }, [onNavigate]);
+  }, [onNavigate, route.kind]);
   useEffect(() => {
     if (route.kind === "admin-root") {
       navigateTo("/admin/products", { onNavigate, setLocation, replace: true });
@@ -40,8 +45,14 @@ export function AdminApp({ onNavigate }) {
     return <AdminKeyScreen draftApiKey={draftApiKey} onChange={setDraftApiKey} onSave={() => { storeAdminApiKey(draftApiKey.trim()); setAdminApiKey(draftApiKey.trim()); }} />;
   }
 
+  // The Showroom Editor needs a dedicated full-screen shell — it must not render
+  // inside the admin dashboard layout (header + scrollable main).
+  if (route.kind === "showroom-edit") {
+    return <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />;
+  }
+
   return <div className="admin-shell">
-    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); setDraftApiKey(""); }}>Clear Admin Key</button></div></header>
+    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); setDraftApiKey(""); }}>Clear Admin Key</button></div></header>
     <main className="admin-main">
       {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
       {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
@@ -54,6 +65,8 @@ export function AdminApp({ onNavigate }) {
       {route.kind === "asset-upload" && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={navigate} />}
       {route.kind === "asset-edit" && <AssetEditorPage adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
       {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+      {route.kind === "showrooms-list" && <ShowroomListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+      {route.kind === "showroom-new" && <ShowroomCreatePage adminApiKey={adminApiKey} onNavigate={navigate} />}
       {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
     </main>
   </div>;
@@ -78,7 +91,7 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   }
 
   return <section className="admin-card">
-    <div className="admin-card-header"><div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div><button type="button" onClick={() => onNavigate("/admin/products/new")}>New Product</button></div>
+    <div className="admin-card-header"><div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div><Button type="button" onClick={() => onNavigate("/admin/products/new")}><Plus aria-hidden="true" />New Product</Button></div>
     {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.success && <p className="admin-success">{state.success}</p>}{state.loading && <p className="admin-muted">Loading products...</p>}{state.error && <AdminError error={state.error} />}
     {!state.loading && !state.error && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{state.products.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><span className={`admin-status admin-status-${product.status?.toLowerCase()}`}>{product.status}</span></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table></div>}
   </section>;
@@ -98,6 +111,10 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/assets/new") return { kind: "asset-new" };
   if (pathname === "/admin/assets/upload") return { kind: "asset-upload" };
   if (pathname === "/admin/audit-events") return { kind: "audit-events" };
+  if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
+  if (pathname === "/admin/showrooms/new") return { kind: "showroom-new" };
+  const showroom = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);
+  if (showroom) return { kind: "showroom-edit", id: decodeURIComponent(showroom[1]) };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
   const environment = pathname.match(/^\/admin\/environments\/([^/]+)\/edit$/);

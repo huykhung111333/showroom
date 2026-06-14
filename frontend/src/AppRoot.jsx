@@ -9,6 +9,9 @@ const ShowroomBootstrap = lazy(() =>
 const AdminApp = lazy(() =>
   import("./admin/AdminApp").then((module) => ({ default: module.AdminApp })),
 );
+const ShowroomV2Viewer = lazy(() =>
+  import("./showroom-v2/viewer/ShowroomV2Viewer").then((m) => ({ default: m.ShowroomV2Viewer })),
+);
 
 export function AppRoot() {
   const [location, setLocation] = useState(() => getLocation());
@@ -30,6 +33,9 @@ export function AppRoot() {
       {route.kind === "admin" && <AdminApp onNavigate={setPathname} />}
       {route.kind === "showroom" && (
         <ShowroomBootstrap requestedProductId={route.productId} />
+      )}
+      {route.kind === "showroom-v2" && (
+        <ShowroomV2Viewer showroomId={route.id} previewToken={route.previewToken} />
       )}
       {route.kind === "public" && <PublicWebsite />}
     </Suspense>
@@ -73,6 +79,16 @@ function parseRoute(pathname) {
     return {
       kind: "showroom",
       productId: decodeURIComponent(showroomMatch[1]),
+    };
+  }
+
+  const showroomV2Match = pathname.match(/^\/showrooms\/([^/]+)\/?$/);
+  if (showroomV2Match) {
+    const search = new URLSearchParams(window.location.search);
+    return {
+      kind: "showroom-v2",
+      id: decodeURIComponent(showroomV2Match[1]),
+      previewToken: search.get("preview") ?? undefined,
     };
   }
 
