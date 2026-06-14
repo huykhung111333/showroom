@@ -1,4 +1,4 @@
-import { ContactShadows, Edges, Html, useGLTF } from "@react-three/drei";
+import { ContactShadows, Edges, Grid, Html, useGLTF } from "@react-three/drei";
 import { Component, Suspense, useCallback, useMemo } from "react";
 import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normalizePlacementTransform } from "./roomGeometry";
 
@@ -45,6 +45,21 @@ function BlankRoom({ roomConfig }) {
         <boxGeometry args={parts.rightWall.args} />
         <meshStandardMaterial color={parts.rightWall.color} roughness={0.9} />
       </mesh>
+
+      {/* Subtle floor grid — sits 1 mm above floor to avoid z-fighting with wall edges */}
+      <Grid
+        args={[dims.width, dims.depth]}
+        position={[0, 0.001, 0]}
+        cellSize={1}
+        cellThickness={0.3}
+        cellColor="#b0b0b0"
+        sectionSize={5}
+        sectionThickness={0.6}
+        sectionColor="#888888"
+        fadeDistance={18}
+        fadeStrength={1}
+        infiniteGrid={false}
+      />
     </group>
   );
 }
