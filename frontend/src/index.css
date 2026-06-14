@@ -3659,10 +3659,31 @@ label.v2-panel-search {
   z-index: 10;
 }
 
+/* Dot shown in default state; fades out when a product is in range */
+.v2-crosshair::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  transform: translate(-50%, -50%);
+  transition: opacity 0.1s ease;
+}
+
+.v2-crosshair--active::before {
+  opacity: 0;
+}
+
+/* Lines hidden by default; visible when a product is in range */
 .v2-crosshair span {
   position: absolute;
   background: rgba(255, 255, 255, 0.75);
   border-radius: 1px;
+  opacity: 0;
+  transition: opacity 0.1s ease;
 }
 
 .v2-crosshair span:first-child {
@@ -3682,6 +3703,7 @@ label.v2-panel-search {
 }
 
 .v2-crosshair--active span {
+  opacity: 1;
   background: var(--v2-accent, #3b82f6);
 }
 
@@ -3689,7 +3711,7 @@ label.v2-panel-search {
 
 .v2-hover-label {
   position: fixed;
-  top: calc(50% - 32px);
+  top: calc(50% - 60px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -3697,15 +3719,23 @@ label.v2-panel-search {
   align-items: center;
   gap: 2px;
   padding: 6px 14px;
+  border-left: 2px solid var(--v2-accent, #3b82f6);
   border-radius: 6px;
-  background: rgba(13, 17, 23, 0.82);
+  background: rgba(13, 17, 23, 0.85);
   color: #e2e8f0;
   font-size: 0.85rem;
   font-weight: 500;
   pointer-events: none;
   white-space: nowrap;
   z-index: 11;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  animation: v2-label-in 0.12s ease;
+  transition: opacity 0.1s ease;
+}
+
+@keyframes v2-label-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
 .v2-hover-hint {

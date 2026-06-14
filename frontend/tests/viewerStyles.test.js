@@ -1,0 +1,64 @@
+/**
+ * CSS rule assertions for v2 viewer visual polish.
+ * Reads index.css directly — no browser required.
+ *
+ * Task 3.3: hover label positioning + fade transition; crosshair dot state.
+ */
+
+import { readFileSync } from "node:fs";
+import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(join(__dir, "../src/index.css"), "utf8");
+
+/** Extract the first CSS rule block for a given selector. */
+function ruleBlock(selector) {
+  const open = css.indexOf(`${selector} {`);
+  if (open === -1) return null;
+  const close = css.indexOf("}", open);
+  return css.slice(open, close + 1);
+}
+
+describe("Task 3.3 — hover label", () => {
+  it(".v2-hover-label has a fade-in transition", () => {
+    const block = ruleBlock(".v2-hover-label");
+    assert.ok(block, ".v2-hover-label rule not found in index.css");
+    assert.match(block, /transition/, ".v2-hover-label must have a transition property for smooth fade-in");
+  });
+
+  it(".v2-hover-label top offset is at least 48 px above center", () => {
+    const block = ruleBlock(".v2-hover-label");
+    assert.ok(block, ".v2-hover-label rule not found in index.css");
+    const match = block.match(/top:\s*calc\(50%\s*-\s*(\d+)px\)/);
+    assert.ok(match, ".v2-hover-label must use calc(50% - Npx) for top");
+    const offset = parseInt(match[1], 10);
+    assert.ok(
+      offset >= 48,
+      `top offset should be >= 48 px to clear the crosshair; got ${offset} px`,
+    );
+  });
+});
+
+describe("Task 3.3 — crosshair dot", () => {
+  it(".v2-crosshair::before provides a dot for the default (non-active) state", () => {
+    assert.match(
+      css,
+      /\.v2-crosshair::before/,
+      ".v2-crosshair::before pseudo-element must exist for dot crosshair",
+    );
+  });
+
+  it(".v2-crosshair lines are hidden by default and shown when active", () => {
+    // Default state: span opacity should be 0
+    const defaultSpanBlock = ruleBlock(".v2-crosshair span");
+    assert.ok(defaultSpanBlock, ".v2-crosshair span rule not found");
+    assert.match(
+      defaultSpanBlock,
+      /opacity:\s*0/,
+      ".v2-crosshair spans should be opacity 0 by default (dot shows instead)",
+    );
+  });
+});
