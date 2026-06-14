@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+/**
+ * setupE2EDatabase.js
+ *
+ * Creates and seeds the Playwright E2E test database (`showroom_e2e`).
+ * Always drops and recreates the database for a clean baseline.
+ *
+ * Called by: frontend/tests/playwright-setup.js (Playwright globalSetup).
+ *
+ * Requires: DATABASE_URL pointing to a local PostgreSQL instance.
+ * Does not affect the development or production database.
+ */
+import "dotenv/config";
+import pg from "pg";
+import { spawn } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const backendDir = path.resolve(__dirname, "..");
+
+const ROOT_DATABASE_URL = process.env.DATABASE_URL;
+if (!ROOT_DATABASE_URL) throw new Error("DATABASE_URL is required");
+
+const rootUrl = new URL(ROOT_DATABASE_URL);
+if (!["localhost", "127.0.0.1"].includes(rootUrl.hostname)) {
+  throw new Error("E2E setup may only run against a local PostgreSQL instance");
+}
+
+const E2E_DATABASE = "showroom_e2e";
+const testUrl = new URL(ROOT_DATABASE_URL);
+testUrl.pathname = `/${E2E_DATABASE}`;
+const E2E_DATABASE_URL = testUrl.toString();
+
+const storageDirectory = path.resolve(backendDir, "storage");
+
+const admin = new pg.Client({ connectionString: ROOT_DATABASE_URL });
+await admin.connect();
+
+try {
+  await admin.query(
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1",
+    [E2E_DATABASE],
+  );
+  await admin.query(`DROP DATABASE IF EXISTS "${E2E_DATABASE}"`);
+  await admin.query(`CREATE DATABASE "${E2E_DATABASE}"`);
+} finally {
+  await admin.end();
+}
+
+await mkdir(path.join(storageDirectory, "models"), { recursive: true });
+await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
+await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
+await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
+await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), "#?RADIANCE\n");
+await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), "#?RADIANCE\n");
+
+const env = {
+  ...process.env,
+  DATABASE_URL: E2E_DATABASE_URL,
+  NODE_ENV: "test",
+  STORAGE_PROVIDER: "local",
+  PUBLIC_STORAGE_BASE_URL: "http://cdn.example/storage",
+};
+
+await run("npx", ["prisma", "migrate", "deploy"], backendDir, env);
+await run("node", ["test-support/seedTestDatabase.js"], backendDir, env);
+
+console.log(`E2E database '${E2E_DATABASE}' ready: ${E2E_DATABASE_URL}`);
+
+function glbFixture() {
+  const buffer = Buffer.alloc(12);
+  buffer.write("glTF", 0, "ascii");
+  buffer.writeUInt32LE(2, 4);
+  buffer.writeUInt32LE(buffer.length, 8);
+  return buffer;
+}
+
+function run(command, args, cwd, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      shell: process.platform === "win32",
+      stdio: "inherit",
+    });
+    child.on("error", reject);
+    child.on("exit", (code) =>
+      code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}`)),
+    );
+  });
+}

@@ -24,7 +24,7 @@ test("loads products, selected config, environments and runtime UI", async ({
   );
 
   await page.goto(
-    "/showroom/chair?color=black&material=matte&environment=dusk",
+    "/showroom/chair?color=black&material=matte&environment=studio",
   );
 
   expect((await productsResponse).ok()).toBe(true);
@@ -36,6 +36,10 @@ test("loads products, selected config, environments and runtime UI", async ({
   });
   await expect(page.locator("canvas")).toBeVisible();
   await expect(page.locator("main.showroom-app")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Showroom actions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Customize product" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start guided tour" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Capture and share" })).toBeVisible();
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "chair",
   );
@@ -46,13 +50,13 @@ test("loads products, selected config, environments and runtime UI", async ({
   await expect(page).toHaveURL(/\/showroom\/chair/);
   await expect(page).toHaveURL(/color=black/);
   await expect(page).toHaveURL(/material=matte/);
-  await expect(page).toHaveURL(/environment=dusk/);
+  await expect(page).toHaveURL(/environment=studio/);
 });
 
 test("switches product and restores it from the saved URL", async ({ page, context }) => {
   test.setTimeout(90_000);
 
-  await page.goto("/showroom/chair?environment=dusk");
+  await page.goto("/showroom/chair?environment=studio");
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue(
     "chair",
   );
@@ -69,7 +73,7 @@ test("switches product and restores it from the saved URL", async ({ page, conte
   await expect(page).toHaveURL(/\/showroom\/table/);
   await expect(page).toHaveURL(/color=table-natural/);
   await expect(page).toHaveURL(/material=table-oak/);
-  await expect(page).toHaveURL(/environment=dusk/);
+  await expect(page).toHaveURL(/environment=studio/);
 
   const savedUrl = page.url();
   await page.close();
@@ -101,7 +105,39 @@ test("repeated product switching does not crash the showroom", async ({
   }
 
   await expect(page.locator("main.showroom-app")).toBeVisible();
+  await page.getByRole("button", { name: "Customize product" }).click();
   await expect(page.locator(".product-configurator")).toBeVisible();
+});
+
+test("opens showroom controls on demand and preserves guided tour behavior", async ({
+  page,
+}) => {
+  await page.goto("/showroom/chair");
+  await expect(page.locator(".showroom-loading-overlay")).toHaveCount(0, {
+    timeout: 30_000,
+  });
+
+  await expect(page.locator(".product-configurator")).toHaveCount(0);
+  await page.getByRole("button", { name: "Customize product" }).click();
+  await expect(page.getByRole("complementary", { name: "Customize product" })).toBeVisible();
+  await expect(page.locator(".product-configurator")).toBeVisible();
+
+  await page.getByRole("button", { name: "Environment" }).click();
+  await expect(page.getByRole("complementary", { name: "Environment" })).toBeVisible();
+  await expect(page.getByLabel("Showroom environment")).toBeVisible();
+
+  await page.getByRole("button", { name: "Showroom controls" }).click();
+  await expect(page.getByRole("complementary", { name: "Showroom controls" })).toBeVisible();
+  await expect(page.getByLabel("Navigation mode")).toBeVisible();
+  await expect(page.getByText(/FPS$/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Start guided tour" }).click();
+  await expect(page.locator(".guided-tour-controls")).toBeVisible();
+  const exitTour = page.getByRole("button", { name: "Exit Tour" });
+  await expect(exitTour).toBeVisible();
+  await exitTour.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".guided-tour-controls")).toHaveCount(0);
 });
 
 test("falls back safely when URL product is invalid", async ({ page }) => {

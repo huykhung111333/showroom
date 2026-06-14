@@ -6,24 +6,34 @@ test("landing and product list render published products", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: /Products worth experiencing/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Published products" })).toBeVisible();
-  await expect(page.locator(".product-card")).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Interactive 3D Product Experiences" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A clearer way to present every detail." })).toBeVisible();
+  await expect(page.locator(".public-landing-product-card")).toHaveCount(2);
   expect(moduleRequests.some((url) => url.includes("/src/ShowroomBootstrap.jsx"))).toBe(false);
   expect(moduleRequests.some((url) => url.includes("/src/admin/"))).toBe(false);
 
   await page.getByRole("link", { name: "Products", exact: true }).click();
   await expect(page).toHaveURL(/\/products$/);
   await expect(page.getByRole("heading", { name: "Explore our products" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Products", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByLabel("Breadcrumb")).toContainText("Home");
   await expect(page.locator(".product-card")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: /View details/ })).toHaveCount(2);
 });
 
-test("product detail links to its 3D showroom", async ({ page }) => {
-  await page.goto("/products/chair");
+test("catalog leads to product detail and then to its 3D showroom", async ({ page }) => {
+  await page.goto("/products");
+  await page.getByRole("link", { name: /Modern Chair.*View details/ }).click();
+  await expect(page).toHaveURL(/\/products\/chair$/);
 
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.locator(".product-detail-description")).not.toBeEmpty();
-  await expect(page.getByRole("link", { name: "Explore in 3D" })).toHaveAttribute(
+  await expect(page.getByLabel("Breadcrumb")).toContainText("Products");
+  await expect(page.getByLabel("Breadcrumb")).toContainText("Modern Chair");
+  await expect(page.getByRole("link", { name: "Enter showroom" })).toHaveAttribute(
     "href",
     "/showroom/chair",
   );
