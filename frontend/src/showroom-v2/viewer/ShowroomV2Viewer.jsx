@@ -19,7 +19,8 @@ const INTERACTION_DISTANCE = 8; // max raycast distance to interactive product
 
 function FpsMovement({ spawnPosition, spawnDirection, collisionEnabled, roomConfig, spaceType }) {
   const { camera } = useThree();
-  const movement = useKeyboardMovement();
+  const isModalOpen = useShowroomV2ViewerStore((s) => s.activePlacementId !== null);
+  const movement = useKeyboardMovement({ enabled: !isModalOpen });
   const hasSpawned = useRef(false);
   // useRef for mutable scratch vectors avoids lint immutability violations on useMemo results.
   const dirRef = useRef(new Vector3());
@@ -140,10 +141,14 @@ function FpsCrosshairRaycaster({ placements, isLocked }) {
 function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract, onRelockClear }) {
   const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
   const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
+  const activePlacementId = useShowroomV2ViewerStore((s) => s.activePlacementId);
 
   return (
     <>
-      <PointerLockControls onLock={() => { onLock(); onRelockClear(); }} onUnlock={onUnlock} />
+      {/* Unmount while modal is open — prevents PointerLockControls from re-locking on canvas click */}
+      {!activePlacementId && (
+        <PointerLockControls onLock={() => { onLock(); onRelockClear(); }} onUnlock={onUnlock} />
+      )}
       <FpsMovement
         spawnPosition={spawnPosition}
         spawnDirection={spawnDirection}

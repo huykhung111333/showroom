@@ -14,10 +14,12 @@ const INITIAL_MOVEMENT = {
   right: false,
 };
 
-export function useKeyboardMovement() {
+export function useKeyboardMovement({ enabled = true } = {}) {
   const [movement, setMovement] = useState(INITIAL_MOVEMENT);
 
   useEffect(() => {
+    if (!enabled) return;
+
     function updateMovement(event, isPressed) {
       const direction = MOVEMENT_KEYS[event.code];
 
@@ -53,8 +55,10 @@ export function useKeyboardMovement() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      // Reset stuck keys when the movement system is disabled
+      setMovement(INITIAL_MOVEMENT);
     };
-  }, []);
+  }, [enabled]);
 
   return movement;
 }
