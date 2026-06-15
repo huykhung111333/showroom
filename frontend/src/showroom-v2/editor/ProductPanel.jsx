@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ConfirmDialog } from "../../admin/AdminCommon";
 import {
   Box,
   Copy,
@@ -30,10 +31,12 @@ export function ProductPanel({
   onToggleVisibility,
   onDuplicate,
   onDelete,
+  onRemoveAll,
 }) {
   const [tab, setTab] = useState("scene");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("ALL");
+  const [showRemoveAllConfirm, setShowRemoveAllConfirm] = useState(false);
   const normalizedQuery = query.trim().toLowerCase();
 
   const filteredPlacements = useMemo(
@@ -88,7 +91,29 @@ export function ProductPanel({
           >
             <Focus size={14} /><span>Spawn Point</span>
           </div>
-          <div className="v2-tree-heading">Products ({placements.length})</div>
+          <div className="v2-tree-heading">
+            <span>Products ({placements.length})</span>
+            {placements.length > 0 && onRemoveAll && (
+              <button
+                type="button"
+                className="v2-tree-heading-action"
+                title="Remove all products"
+                onClick={() => setShowRemoveAllConfirm(true)}
+              >
+                Remove all
+              </button>
+            )}
+          </div>
+          {showRemoveAllConfirm && (
+            <ConfirmDialog
+              title={`Remove all ${placements.length} product${placements.length === 1 ? "" : "s"}?`}
+              description="You can undo this before saving."
+              confirmLabel="Remove all"
+              confirmVariant="danger"
+              onConfirm={() => { setShowRemoveAllConfirm(false); onRemoveAll(); }}
+              onCancel={() => setShowRemoveAllConfirm(false)}
+            />
+          )}
           {filteredPlacements.length === 0 && <p className="v2-panel-msg">No placements match.</p>}
           {filteredPlacements.map((placement) => {
             const hidden = hiddenPlacementIds.includes(placement.id);

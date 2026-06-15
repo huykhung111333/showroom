@@ -4358,7 +4358,25 @@ label.v2-panel-search {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
+.v2-tree-heading-action {
+  background: none;
+  border: none;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 2px 4px;
+  border-radius: 3px;
+  text-transform: none;
+}
+.v2-tree-heading-action:hover { color: #f87171; background: rgba(248,113,113,0.1); }
+.v2-tree-heading-action:focus-visible { outline: 2px solid var(--v2-accent); outline-offset: 2px; }
 
 .v2-tree-row {
   display: flex;

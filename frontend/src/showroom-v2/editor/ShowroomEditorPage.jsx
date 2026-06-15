@@ -470,6 +470,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onToggleVisibility={state.togglePlacementVisibility}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
+            onRemoveAll={state.removeAllPlacements}
           />
         </aside>
 

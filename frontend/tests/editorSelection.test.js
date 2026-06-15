@@ -103,3 +103,39 @@ describe("Editor selection state machine", () => {
     assert.equal(getState().selection.type, "room");
   });
 });
+
+describe("removeAllPlacements", () => {
+  const p1 = { id: "p1", productId: "prod1", instanceLabel: "A", product: { id: "prod1", name: "A", status: "PUBLISHED" }, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1], isInteractive: true, overrides: {} };
+  const p2 = { id: "p2", productId: "prod2", instanceLabel: "B", product: { id: "prod2", name: "B", status: "PUBLISHED" }, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1], isInteractive: true, overrides: {} };
+
+  beforeEach(() => {
+    getState().init(MINIMAL_SHOWROOM, []);
+    getState().addPlacement(p1);
+    getState().addPlacement(p2);
+  });
+
+  it("removes all placements in one command", () => {
+    assert.equal(getState().placements.length, 2);
+    getState().removeAllPlacements();
+    assert.equal(getState().placements.length, 0);
+  });
+
+  it("selection becomes room after remove-all", () => {
+    getState().selectPlacement("p1");
+    getState().removeAllPlacements();
+    assert.deepEqual(getState().selection, { type: "room" });
+    assert.equal(getState().selectedPlacementId, null);
+  });
+
+  it("undo restores all placements", () => {
+    getState().removeAllPlacements();
+    assert.equal(getState().placements.length, 0);
+    getState().undo();
+    assert.equal(getState().placements.length, 2);
+  });
+
+  it("isDirty after remove-all", () => {
+    getState().removeAllPlacements();
+    assert.equal(getState().isDirty, true);
+  });
+});

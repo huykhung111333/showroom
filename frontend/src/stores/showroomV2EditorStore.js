@@ -148,6 +148,14 @@ export const useShowroomV2EditorStore = create((set, get) => ({
       selectedSpawn: state.selectedPlacementId === id ? false : state.selectedSpawn,
     })),
 
+  removeAllPlacements: () =>
+    runCommand(set, "Remove all placements", () => ({
+      placements: [],
+      selectedPlacementId: null,
+      selection: { type: "room" },
+      selectedSpawn: false,
+    })),
+
   updatePlacement: (id, fields, label = "Update placement") =>
     runCommand(set, label, (state) => ({
       placements: state.placements.map((placement) =>
