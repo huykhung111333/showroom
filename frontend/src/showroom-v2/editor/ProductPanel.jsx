@@ -7,6 +7,7 @@ import {
   EyeOff,
   Focus,
   Library,
+  MousePointerClick,
   Plus,
   Search,
   Trash2,
@@ -125,10 +126,22 @@ export function ProductPanel({
               >
                 <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
                   <span>{placement.instanceLabel}</span>
-                  <small>
-                    {placement.isInteractive === false ? "Background" : "Interactive"}
-                    {!asset.ready ? ` | ${asset.label}` : ""}
-                  </small>
+                  <span className="v2-tree-meta">
+                    {placement.isInteractive !== false ? (
+                      <span
+                        className="v2-placement-badge v2-placement-badge--interactive"
+                        title="Interactive — visitors can click this product to open its detail panel"
+                      >
+                        <MousePointerClick size={10} aria-hidden="true" />
+                        Interactive
+                      </span>
+                    ) : (
+                      <span className="v2-placement-badge v2-placement-badge--background" title="Background — not clickable by visitors">
+                        Background
+                      </span>
+                    )}
+                    {!asset.ready && <span className="v2-placement-badge v2-placement-badge--warn">{asset.label}</span>}
+                  </span>
                 </button>
                 <button type="button" aria-label={`${hidden ? "Show" : "Hide"} ${placement.instanceLabel}`} onClick={() => onToggleVisibility(placement.id)}>
                   {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
