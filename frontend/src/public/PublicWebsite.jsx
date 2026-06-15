@@ -339,9 +339,32 @@ function ProductDetailPage({ productId }) {
   );
 }
 
+function ProductGridSkeleton() {
+  return (
+    <div className="product-grid" aria-busy="true" aria-label="Loading products">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <article key={i} className="product-card" aria-hidden="true">
+          <div className="product-card-link" style={{ pointerEvents: "none" }}>
+            <div className="product-card-topline">
+              <span className="skeleton" style={{ width: "2rem", height: "0.85rem" }} />
+              <span className="skeleton" style={{ width: "5rem", height: "1.1rem", borderRadius: "999px" }} />
+            </div>
+            <span className="product-card-visual skeleton" style={{ border: "none", background: undefined }} />
+            <div style={{ display: "grid", gap: "0.5rem" }}>
+              <span className="skeleton" style={{ width: "70%", height: "1.6rem" }} />
+              <span className="skeleton" style={{ width: "90%", height: "0.85rem" }} />
+              <span className="skeleton" style={{ width: "75%", height: "0.85rem" }} />
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
 function ProductState({ state, limit }) {
   if (state.loading) {
-    return <PublicStatus>Loading products...</PublicStatus>;
+    return <ProductGridSkeleton />;
   }
 
   if (state.error) {

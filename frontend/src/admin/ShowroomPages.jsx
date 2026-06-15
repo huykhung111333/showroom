@@ -17,7 +17,7 @@ export function ShowroomEditorPlaceholder({ showroomId, onNavigate }) {
 
 import { Plus } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError } from "./AdminCommon";
+import { AdminError, useToast } from "./AdminCommon";
 import {
   loadAdminShowrooms,
   createShowroom,
@@ -46,8 +46,8 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
     loading: true,
     actionId: null,
     error: null,
-    success: null,
   });
+  const toast = useToast();
   const [statusFilter, setStatusFilter] = useState(
     new URLSearchParams(search).get("status") ?? "",
   );
@@ -60,7 +60,7 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
       signal: controller.signal,
     })
       .then(({ data, total }) =>
-        setState({ showrooms: data, total, loading: false, actionId: null, error: null, success: null }),
+        setState({ showrooms: data, total, loading: false, actionId: null, error: null }),
       )
       .catch((error) => {
         if (error.name !== "AbortError")
@@ -70,7 +70,7 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
   }, [adminApiKey, statusFilter]);
 
   async function handleAction(showroom, action) {
-    setState((s) => ({ ...s, actionId: showroom.id, error: null, success: null }));
+    setState((s) => ({ ...s, actionId: showroom.id, error: null }));
     const actions = {
       publish: publishShowroom,
       unpublish: unpublishShowroom,
@@ -86,15 +86,15 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
           item.id === updated.id ? { ...item, status: updated.status } : item,
         ),
         actionId: null,
-        success: `"${showroom.name}" is now ${STATUS_LABELS[updated.status] ?? updated.status}.`,
       }));
+      toast(`"${showroom.name}" is now ${STATUS_LABELS[updated.status] ?? updated.status}.`);
     } catch (error) {
       setState((s) => ({ ...s, actionId: null, error }));
     }
   }
 
   async function handleClone(showroom) {
-    setState((s) => ({ ...s, actionId: showroom.id, error: null, success: null }));
+    setState((s) => ({ ...s, actionId: showroom.id, error: null }));
     try {
       const cloned = await cloneShowroom(showroom.id, adminApiKey);
       onNavigate(`/admin/showrooms/${encodeURIComponent(cloned.id)}/edit`);
@@ -128,7 +128,6 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
         </label>
       </div>
 
-      {state.success && <p className="admin-success">{state.success}</p>}
       {state.loading && <p className="admin-muted">Loading showrooms...</p>}
       {state.error && <AdminError error={state.error} />}
 

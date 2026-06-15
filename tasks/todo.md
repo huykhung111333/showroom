@@ -1,80 +1,84 @@
-# Viewer UX Improvements — Task List
+# Admin Create/Edit UI/UX — Phase 1 Task List
 
-**Branch:** codex/showroom-v2-three-editor
+**Branch:** codex/admin-walk-speed
 **Plan:** tasks/plan.md
-**Spec:** SPEC.md
 **Status key:** `[ ]` pending · `[x]` done · `[~]` in progress · `[!]` blocked
 
 ---
 
-## Task 1 — Crosshair visibility upgrade
+## Task 1.2 — Styled ConfirmDialog *(implement first — no deps)*
 
-- [x] `frontend/src/index.css`: resize `.v2-crosshair` container 20→32 px
-- [x] `frontend/src/index.css`: resize `.v2-crosshair::before` dot 4→8 px
-- [x] `frontend/src/index.css`: add `.v2-crosshair--active::after` ring (12 px, blue, `v2-crosshair-ring-pulse` animation)
-- [x] `frontend/src/index.css`: add `@keyframes v2-crosshair-ring-pulse`
-- [x] Verify: `node --test tests/viewerStyles.test.js` — all pass
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Commit: `feat(viewer): larger crosshair dot and active ring pulse (Task UX-1)`
-
----
-
-## Task 2 — Product 3D hover highlight
-
-- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add `Edges` to drei imports
-- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: change ring condition to `isEditor && isSelected` only
-- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add `!isEditor && isHovered` 3D box wireframe using `<Edges>`
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Commit: `feat(viewer): 3D wireframe outline on product hover in viewer mode (Task UX-2)`
+- [ ] `AdminCommon.jsx`: add `useRef` to imports
+- [ ] `AdminCommon.jsx`: add `ConfirmDialog` component using `<dialog>` + `showModal()`
+- [ ] `index.css`: add `.admin-dialog`, `.admin-dialog::backdrop`, `.admin-dialog-inner`, `.admin-dialog-title`, `.admin-dialog-desc`, `.admin-dialog-actions`
+- [ ] `ProductEditorPage.jsx`: replace `window.confirm` with `ConfirmDialog` (add `showDeleteConfirm` state)
+- [ ] `EnvironmentPages.jsx`: replace `window.confirm` with `ConfirmDialog`
+- [ ] `AssetPages.jsx`: replace `window.confirm` with `ConfirmDialog`
+- [ ] `RoomTemplatesPage.jsx`: replace `window.confirm` with `ConfirmDialog`
+- [ ] Verify: `cd frontend && npm run lint && npm run build` — pass
 
 ---
 
-## Task 3 — Modal layout, cursor, and scrollbar fix
+## Task 1.4 — FormSkeleton Loaders *(no deps)*
 
-- [x] `frontend/src/index.css`: `.v2-modal-content` — `max-width: min(1200px, 95vw)`, `max-height: 92vh`, `display: flex; flex-direction: column; overflow: hidden`
-- [x] `frontend/src/index.css`: `.v2-modal-overlay` — add `cursor: default`
-- [x] `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`: `useEffect` to lock body scroll on mount / restore on unmount
-- [x] `frontend/src/index.css`: scoped `.v2-modal-content .showroom-app` fill rule
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Commit: `fix(viewer): widen modal, remove scrollbar, lock body scroll, reset cursor (Task UX-3)`
-
----
-
-## Task 4 — Compact loading indicator inside modal
-
-- [x] `frontend/src/ui/ShowroomLoadingOverlay.jsx`: add `compact` prop; render thin progress bar when compact
-- [x] `frontend/src/App.jsx`: accept `inModal` prop; pass `compact={inModal}` to ShowroomLoadingOverlay
-- [x] `frontend/src/ShowroomBootstrap.jsx`: accept `inModal` prop; pass to `<App>`
-- [x] `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`: pass `inModal={true}` to `<ShowroomBootstrap>`
-- [x] `frontend/src/index.css`: add `.showroom-loading-overlay--compact` + `.showroom-loading-bar-compact` styles
-- [x] `frontend/src/index.css`: add `.v2-modal-content .showroom-app` scoping rule
-- [x] Verify: `node --test tests/viewerStyles.test.js` — all pass
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Commit: `feat(viewer): compact progress bar in modal instead of full-screen loading overlay (Task UX-4)`
+- [ ] `AdminCommon.jsx`: add `FormSkeleton` component using existing `.skeleton` class
+- [ ] `index.css`: add `.admin-form-skeleton { display: grid; gap: 1rem; }`
+- [ ] `ProductEditorPage.jsx`: replace loading text with `<FormSkeleton rows={5} />`
+- [ ] `EnvironmentPages.jsx`: replace loading text with `<FormSkeleton rows={5} />`
+- [ ] `AssetPages.jsx`: replace loading text with `<FormSkeleton rows={4} />`
+- [ ] `ShowroomPages.jsx`: replace loading text with `<FormSkeleton rows={4} />`
+- [ ] `RoomTemplatesPage.jsx`: replace loading text with `<FormSkeleton rows={3} />`
+- [ ] Verify: `cd frontend && npm run lint && npm run build` — pass
 
 ---
 
-## Task 5 — Floor grid overlay
+## Task 1.5 — Toast Notification System *(no deps)*
 
-- [x] `frontend/src/showroom-v2/ShowroomV2Scene.jsx`: add subtle bounded-room floor grid above the floor
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Commit: `feat(viewer): subtle floor grid overlay to fix z-fighting and aid depth perception (Task UX-5)`
-
----
-
-## Task 6 — Disable movement while product modal is open
-
-- [x] `frontend/src/hooks/useKeyboardMovement.js`: add `enabled` option and reset movement when disabled
-- [x] `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`: disable WASD and unmount pointer lock controls while modal is open
-- [x] Verify: `npm run lint && npm run build` — pass
-- [x] Verify: `node --test tests/viewerStore.test.js` — all pass
-- [x] Commit: `fix(viewer): disable WASD and pointer lock while product modal is open (Task UX-6)`
+- [ ] `AdminCommon.jsx`: add `createContext`, `useContext`, `useCallback` to imports
+- [ ] `AdminCommon.jsx`: add `ToastProvider` component + `useToast` hook
+- [ ] `AdminApp.jsx`: import `ToastProvider`, wrap return JSX with `<ToastProvider>`
+- [ ] `index.css`: add `.admin-toast-stack`, `.admin-toast`, `.admin-toast--success/error/info`, `.admin-toast-close`, `@keyframes admin-toast-in`
+- [ ] `ProductEditorPage.jsx`: use `useToast()`; replace `state.success` text; remove `success` from state shape
+- [ ] `EnvironmentPages.jsx`: use `useToast()`; replace `state.success` text
+- [ ] `AssetPages.jsx`: use `useToast()`; replace success text patterns
+- [ ] `RoomTemplatesPage.jsx`: use `useToast()`; replace success text
+- [ ] `ShowroomPages.jsx`: use `useToast()`; replace success text
+- [ ] Verify: `cd frontend && npm run lint && npm run build` — pass
 
 ---
 
-## Final Checkpoint
+## Task 1.1 — Navigation Guard *(depends on Task 1.2 ConfirmDialog)*
 
-- [x] `cd frontend && npm run lint` — 0 errors
-- [x] `cd frontend && npm run build` — pass
-- [x] `cd frontend && node --test tests/viewerStyles.test.js` — 11/11 pass
-- [x] `cd frontend && node --test tests/viewerStore.test.js` — 8/8 pass
+- [ ] `AdminCommon.jsx`: add `useCallback` to imports (if not already added by 1.5)
+- [ ] `AdminCommon.jsx`: add `useNavigationGuard(isDirty, onNavigate)` hook
+- [ ] `EnvironmentPages.jsx`: add `savedFormRef`, `isDirty` tracking; use `useNavigationGuard`; render `ConfirmDialog` for pending navigation
+- [ ] `ProductEditorPage.jsx`: add `savedFormRef`, `isDirty` tracking; use `useNavigationGuard`; render `ConfirmDialog`
+- [ ] `AssetPages.jsx` (AssetEditorPage): add `savedFormRef`, `isDirty`, `useNavigationGuard`
+- [ ] `RoomTemplatesPage.jsx` (editor section): add dirty tracking + guard for template create/edit form
+- [ ] Verify: `cd frontend && npm run lint && npm run build` — pass
+- [ ] Manual: edit a field → click sidebar link → guard dialog appears
+
+---
+
+## Task 1.3 — Field-level Error Display *(depends on CSS from 1.2)*
+
+- [ ] `productEditorModel.js`: refactor `validateProductForm()` to return `{ fieldErrors, formErrors }` instead of `string[]`
+- [ ] `AdminCommon.jsx`: add `FieldError` component
+- [ ] `index.css`: add `.admin-field-error { margin: 0.25rem 0 0; font-size: 11px; color: var(--adm-red); }`
+- [ ] `ProductEditorPage.jsx`: destructure `{ fieldErrors, formErrors }` from validate; pass `formErrors` to `ValidationSummary`; add `<FieldError>` under id, name, modelKey inputs
+- [ ] `ProductEditors.jsx`: add `<FieldError>` in sub-editors where applicable
+- [ ] `EnvironmentPages.jsx`: refactor local `validate()` to return `{ fieldErrors, formErrors }`; add `<FieldError>` under id, name, hdrKey fields
+- [ ] Verify: `cd frontend && npm run lint && npm run build` — pass
+- [ ] Manual: open Product create → Save with empty fields → red text under ID, Name, Model Key
+
+---
+
+## Phase 1 Checkpoint
+
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — dist/ produced, no errors
+- [ ] Smoke-test: navigation guard works in EnvironmentEditor
+- [ ] Smoke-test: delete shows styled dialog (not browser prompt)
+- [ ] Smoke-test: save shows green toast, auto-dismisses
+- [ ] Smoke-test: invalid form shows per-field error text
+- [ ] Smoke-test: loading shows skeleton rows

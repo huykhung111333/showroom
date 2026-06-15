@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { AdminError, ValidationSummary } from "./AdminCommon";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AdminError, ConfirmDialog, FormSkeleton, ValidationSummary, useNavigationGuard, useToast } from "./AdminCommon";
 import {
   createProductWithConfig,
   deleteProduct,
@@ -25,21 +25,36 @@ import {
 
 export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, search }) {
   const [form, setForm] = useState(createEmptyProductForm);
-  const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null, success: null });
+  const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null });
   const [assets, setAssets] = useState([]);
   const [validatingAssetId, setValidatingAssetId] = useState(null);
   const [replaceState, setReplaceState] = useState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
-  const errors = useMemo(() => validateProductForm(form), [form]);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const savedFormRef = useRef(mode === "create" ? createEmptyProductForm() : null);
+  const toast = useToast();
+  const { fieldErrors, formErrors } = useMemo(() => validateProductForm(form), [form]);
+  const hasErrors = Object.values(fieldErrors).some(Boolean) || formErrors.length > 0;
+  const isDirty = useMemo(
+    () => savedFormRef.current ? JSON.stringify(form) !== JSON.stringify(savedFormRef.current) : false,
+    [form],
+  );
+  const { pendingPath, confirmLeave, cancelLeave } = useNavigationGuard(isDirty, onNavigate);
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
 
   useEffect(() => {
     if (mode !== "edit") return;
     const controller = new AbortController();
     loadAdminProductConfig(productId, adminApiKey, { signal: controller.signal })
-      .then((config) => { setForm(mapProductConfigToForm(config)); setState((current) => ({ ...current, loading: false, error: null })); })
+      .then((config) => {
+        const loaded = mapProductConfigToForm(config);
+        setForm(loaded);
+        savedFormRef.current = loaded;
+        setState((current) => ({ ...current, loading: false, error: null }));
+      })
       .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, loading: false, error })); });
     return () => controller.abort();
   }, [adminApiKey, mode, productId]);
+
   useEffect(() => {
     const controller = new AbortController();
     loadAdminAssets(adminApiKey, { kind: "MODEL", signal: controller.signal })
@@ -54,23 +69,27 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       const updated = await validateAsset(asset.id, adminApiKey);
       setAssets((current) => current.map((item) => item.id === updated.id ? updated : item));
       update({ modelAsset: updated });
-      setState((current) => ({ ...current, success: "Model asset validation completed.", error: null }));
+      toast("Model asset validation completed.");
+      setState((current) => ({ ...current, error: null }));
     } catch (error) { setState((current) => ({ ...current, error })); }
     finally { setValidatingAssetId(null); }
   }
 
   async function submit(event) {
     event.preventDefault();
-    if (errors.length > 0) return;
-    setState((current) => ({ ...current, saving: true, error: null, success: null }));
+    if (hasErrors) return;
+    setState((current) => ({ ...current, saving: true, error: null }));
     try {
       const payload = buildProductPayload(form);
       const saved = mode === "create"
         ? await createProductWithConfig(payload, adminApiKey)
         : await updateProductConfig(productId, Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "id")), adminApiKey);
       const refreshed = await loadAdminProductConfig(saved.id, adminApiKey);
-      setForm(mapProductConfigToForm(refreshed));
-      setState((current) => ({ ...current, saving: false, success: "Saved successfully." }));
+      const newForm = mapProductConfigToForm(refreshed);
+      setForm(newForm);
+      savedFormRef.current = newForm;
+      setState((current) => ({ ...current, saving: false }));
+      toast("Saved successfully.");
       if (mode === "create") onNavigate(`/admin/products/${saved.id}/edit?message=Created successfully.`);
     } catch (error) {
       setState((current) => ({ ...current, saving: false, error }));
@@ -104,7 +123,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   }
 
   async function remove() {
-    if (!window.confirm(`Delete product "${productId}" and all nested metadata?`)) return;
+    setShowDeleteConfirm(false);
     setState((current) => ({ ...current, deleting: true, error: null }));
     try { await deleteProduct(productId, adminApiKey); onNavigate("/admin/products?message=Product deleted."); }
     catch (error) { setState((current) => ({ ...current, deleting: false, error })); }
@@ -112,30 +131,66 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
 
   return (
     <section className="admin-card">
-      <div className="admin-card-header"><div><h2>{mode === "create" ? "Create Product" : `Edit Product: ${productId}`}</h2><p>Structured mode is the source of truth. Advanced JSON is applied only after validation.</p></div>{form.id && <a href={`/showroom/${encodeURIComponent(form.id)}`} target="_blank" rel="noreferrer">Open showroom</a>}</div>
-      {state.loading && <p className="admin-muted">Loading product metadata...</p>}
+      {pendingPath && (
+        <ConfirmDialog
+          title="Leave without saving?"
+          description="Your changes will be lost if you leave now."
+          confirmLabel="Leave"
+          confirmVariant="danger"
+          onConfirm={confirmLeave}
+          onCancel={cancelLeave}
+        />
+      )}
+      {showDeleteConfirm && (
+        <ConfirmDialog
+          title={`Delete product "${productId}"?`}
+          description="This will delete the product and all nested metadata. This cannot be undone."
+          confirmLabel="Delete"
+          confirmVariant="danger"
+          onConfirm={remove}
+          onCancel={() => setShowDeleteConfirm(false)}
+        />
+      )}
+      <div className="admin-card-header">
+        <div>
+          <h2>{mode === "create" ? "Create Product" : `Edit Product: ${productId}`}</h2>
+          <p>Structured mode is the source of truth. Advanced JSON is applied only after validation.</p>
+        </div>
+        {form.id && <a href={`/showroom/${encodeURIComponent(form.id)}`} target="_blank" rel="noreferrer">Open showroom</a>}
+      </div>
+      {state.loading && <FormSkeleton rows={5} />}
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {state.error && <AdminError error={state.error} />}
-      {state.success && <p className="admin-success">{state.success}</p>}
-      {!state.loading && <form className="admin-form" noValidate onSubmit={submit}>
-        <BasicProductFields assets={assets} form={form} mode={mode} onValidateAsset={inspectAsset} update={update} validating={Boolean(validatingAssetId)} />
-        <ColorsEditor form={form} update={update} />
-        <MaterialsEditor form={form} update={update} />
-        <HotspotsEditor form={form} update={update} />
-        <TourStepsEditor form={form} update={update} />
-        {mode === "edit" && (
-          <fieldset className="admin-fieldset">
-            <legend>Replace Model Asset</legend>
-            <p className="admin-hint">Atomically swap the model asset reference. The old asset is not deleted — it can be rolled back or cleaned up separately.</p>
-            {replaceState.previousAsset && <p className="admin-success">Replaced — previous asset: <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? "Rolling back..." : "Rollback"}</button></p>}
-            {replaceState.error && <AdminError error={replaceState.error} />}
-            <label><span>Replace with READY MODEL asset</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">Select a READY asset...</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
-            <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? "Replacing..." : "Replace Asset"}</button></div>
-          </fieldset>
-        )}
-        <ValidationSummary errors={errors} />
-        <div className="admin-form-actions"><button type="submit" disabled={state.saving || state.deleting || errors.length > 0}>{state.saving ? "Saving..." : mode === "create" ? "Create Product" : "Save Changes"}</button>{mode === "edit" && <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={remove}>{state.deleting ? "Deleting..." : "Delete Product"}</button>}</div>
-      </form>}
+      {!state.loading && (
+        <form className="admin-form" noValidate onSubmit={submit}>
+          <BasicProductFields assets={assets} fieldErrors={fieldErrors} form={form} mode={mode} onValidateAsset={inspectAsset} update={update} validating={Boolean(validatingAssetId)} />
+          <ColorsEditor form={form} update={update} />
+          <MaterialsEditor form={form} update={update} />
+          <HotspotsEditor form={form} update={update} />
+          <TourStepsEditor form={form} update={update} />
+          {mode === "edit" && (
+            <fieldset className="admin-fieldset">
+              <legend>Replace Model Asset</legend>
+              <p className="admin-hint">Atomically swap the model asset reference. The old asset is not deleted — it can be rolled back or cleaned up separately.</p>
+              {replaceState.previousAsset && <p className="admin-success">Replaced — previous asset: <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? "Rolling back..." : "Rollback"}</button></p>}
+              {replaceState.error && <AdminError error={replaceState.error} />}
+              <label><span>Replace with READY MODEL asset</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">Select a READY asset...</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
+              <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? "Replacing..." : "Replace Asset"}</button></div>
+            </fieldset>
+          )}
+          <ValidationSummary errors={formErrors} />
+          <div className="admin-form-actions">
+            <button type="submit" disabled={state.saving || state.deleting || hasErrors}>
+              {state.saving ? "Saving..." : mode === "create" ? "Create Product" : "Save Changes"}
+            </button>
+            {mode === "edit" && (
+              <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
+                {state.deleting ? "Deleting..." : "Delete Product"}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
     </section>
   );
 }

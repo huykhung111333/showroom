@@ -1,235 +1,425 @@
-# Viewer UX Improvements — Sprint Plan
+# Phase 1 — Admin Create/Edit UI/UX Foundation Fixes
 
-**Created:** 2026-06-14
-**Branch:** codex/showroom-v2-three-editor
-**Spec:** SPEC.md
-
----
-
-## Scope
-
-Four independent UI improvements to the V2 FPS viewer.
-No DB migrations. No API changes. No new npm packages.
-
-## Dependency Graph
-
-```
-Task 1 (crosshair)          — independent
-Task 2 (3D hover outline)   — independent
-Task 3 (modal layout/cursor)— independent
-Task 4 (compact loading)    — depends on Task 3 (modal layout must be correct first)
-```
-
-Execute in order 1 → 2 → 3 → 4.
+**Created:** 2026-06-15
+**Branch:** codex/admin-walk-speed (current)
+**Scope:** Admin dashboard only — no backend/DB changes, no new npm packages.
 
 ---
 
-## Task 1 — Crosshair visibility upgrade
+## Context
 
-### Problem
-Default crosshair dot is 4 × 4 px — invisible at typical monitor distances.
-No strong visual feedback when aiming at an interactive product.
+The admin dashboard Create/Edit pages have five critical UX failures:
 
-### Design
-- `frontend/src/index.css` — `.v2-crosshair` section (line ~3718)
-  - Container: `20px × 20px` → `32px × 32px`
-  - `.v2-crosshair::before` dot: `4px` → `8px`
-  - Add `.v2-crosshair--active::after` ring: `12px` diameter, blue `#3b82f6`,
-    pulsing animation `v2-crosshair-ring-pulse` (0 → 1 → 0 opacity, scale 1 → 1.4)
-  - Keep existing: `.v2-crosshair::before` (dot fades out on active),
-    `.v2-crosshair span` (lines appear on active), `opacity: 0` default on spans
-
-### Acceptance criteria
-- `npm run lint` — 0 errors
-- `npm run build` — pass
-- `node --test tests/viewerStyles.test.js` — all pass
-
-### Commit
-```
-feat(viewer): larger crosshair dot and active ring pulse (Task UX-1)
-```
+1. Unsaved changes are silently discarded on navigation (no guard).
+2. Destructive confirmations use `window.confirm()` — not styleable, not accessible.
+3. Validation errors appear only in a summary block far from the offending field.
+4. Loading states show plain text; the `.skeleton` CSS class exists but is unused here.
+5. Success messages are static inline text that never auto-dismiss.
 
 ---
 
-## Task 2 — Product 3D hover highlight
+## Architecture notes
 
-### Problem
-When the crosshair aims at a product, only a flat floor ring appears (barely visible,
-no depth perception). No 3D visual that "frames" the product.
-
-### Design
-- `frontend/src/showroom-v2/ShowroomV2Scene.jsx`
-  - Add `Edges` to the `@react-three/drei` import
-  - In `PlacedProduct`, split the current combined ring condition:
-    - Keep ring for **editor + selected**: `isEditor && isSelected`
-    - Add **3D box outline** for **viewer + hovered**: `!isEditor && isHovered`
-    - Box: invisible `<mesh>` with `<boxGeometry args={[1.2, 1.8, 1.2]} />` at
-      `position={[0, 0.9, 0]}`, plus `<Edges color="#3b82f6" opacity={0.85} transparent />`
-    - Remove ring for viewer hover (replaced by box)
-
-### Acceptance criteria
-- `npm run lint` — 0 errors
-- `npm run build` — pass
-
-### Commit
-```
-feat(viewer): 3D wireframe outline on product hover in viewer mode (Task UX-2)
-```
+- **Custom router:** `navigateTo()` + `window.history.pushState`. All editors receive
+  `onNavigate` as a prop. No React Router.
+- **`window.confirm()` call sites (4):**
+  - `ProductEditorPage.jsx:107` — delete product
+  - `EnvironmentPages.jsx:104` — delete environment
+  - `AssetPages.jsx:182` — delete asset
+  - `RoomTemplatesPage.jsx:32` — delete room template
+- **`validateProductForm()`** in `productEditorModel.js` returns `string[]` today.
+  Must be refactored to `{ fieldErrors: Record<string, string|null>, formErrors: string[] }`.
+- **`.skeleton`** CSS class already exists globally in `index.css` (~line 271). Reuse directly.
+- **No existing** modal, dialog, or toast CSS in the admin section — must be added.
 
 ---
 
-## Task 3 — Modal layout, cursor, and scrollbar fix
+## Dependency graph
 
-### Problem
-- `.v2-modal-content` max-width 960 px is narrow; `overflow-y: auto` shows a scrollbar.
-- After pointer lock releases, the cursor may not be usable (no explicit cursor reset).
-- Body scroll is not locked while modal is open — page can scroll behind overlay.
+```
+CSS additions (index.css)
+    ├─ Task 1.2: ConfirmDialog  ──────────────────┐
+    ├─ Task 1.4: FormSkeleton                     │
+    └─ Task 1.5: Toast System                     ▼
+                                    Task 1.1: Navigation Guard
+Task 1.3: Field-level Errors (independent — runs after CSS additions)
+```
 
-### Design
-**`frontend/src/index.css`** (line ~4157):
+Implementation order: **1.2 → 1.4 → 1.5 → 1.1 → 1.3**
+
+---
+
+## Task 1.2 — Styled ConfirmDialog
+
+**Problem:** `window.confirm()` — browser-native, not styleable, not accessible, blocked in iframes.
+
+**Solution:** `<ConfirmDialog>` using HTML `<dialog>` element with `showModal()`.
+
+### API
+
+```jsx
+<ConfirmDialog
+  title="Delete environment?"
+  description="This cannot be undone."   // optional
+  confirmLabel="Delete"                  // default "Confirm"
+  confirmVariant="danger"                // "danger" | "default"
+  onConfirm={fn}
+  onCancel={fn}
+/>
+```
+
+### Implementation
+
+**`AdminCommon.jsx`** — add `useRef` to imports, add component:
+```jsx
+export function ConfirmDialog({ title, description, confirmLabel = "Confirm",
+                                 confirmVariant = "default", onConfirm, onCancel }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="admin-dialog" onCancel={onCancel}>
+      <div className="admin-dialog-inner">
+        <h3 className="admin-dialog-title">{title}</h3>
+        {description && <p className="admin-dialog-desc">{description}</p>}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel}>Cancel</button>
+          <button type="button"
+            className={confirmVariant === "danger" ? "admin-danger-button" : ""}
+            onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+```
+
+**`index.css`** — add after existing admin button styles:
 ```css
-.v2-modal-content {
-  max-width: min(1200px, 95vw);
-  max-height: 92vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;        /* was overflow-y: auto */
-  margin: 0 auto;
+.admin-dialog {
+  border: 1px solid var(--adm-border-2); border-radius: 10px;
+  background: var(--adm-card); color: var(--adm-text);
+  padding: 0; max-width: min(28rem, calc(100vw - 2rem));
+  box-shadow: 0 24px 64px rgba(0,0,0,0.5);
 }
-
-.v2-modal-overlay {
-  cursor: default;         /* add — ensures cursor is visible */
-}
+.admin-dialog::backdrop { background: rgba(0,0,0,0.6); }
+.admin-dialog-inner { padding: 1.5rem; display: grid; gap: 1rem; }
+.admin-dialog-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--adm-text); }
+.admin-dialog-desc  { margin: 0; font-size: 12px; color: var(--adm-muted); line-height: 1.55; }
+.admin-dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; padding-top: 0.25rem; }
 ```
 
-**`frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`**:
-- Add `useEffect` that on mount sets `document.body.style.overflow = 'hidden'`
-  and on unmount restores `document.body.style.overflow = ''`.
+**4 consumer files** — pattern to apply at each `window.confirm()` call site:
+
+```jsx
+// Before:
+async function remove() {
+  if (!window.confirm(`Delete environment "${environmentId}"?`)) return;
+  // ... delete logic
+}
+
+// After:
+const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+async function remove() {
+  // ... delete logic (moved from inside confirm)
+}
+
+// In JSX:
+{showDeleteConfirm && (
+  <ConfirmDialog
+    title={`Delete "${environmentId}"?`}
+    description="This action cannot be undone."
+    confirmLabel="Delete"
+    confirmVariant="danger"
+    onConfirm={() => { setShowDeleteConfirm(false); remove(); }}
+    onCancel={() => setShowDeleteConfirm(false)}
+  />
+)}
+<button onClick={() => setShowDeleteConfirm(true)}>Delete</button>
+```
 
 ### Acceptance criteria
-- `npm run lint` — 0 errors
-- `npm run build` — pass
-
-### Commit
-```
-fix(viewer): widen modal, remove scrollbar, lock body scroll, reset cursor (Task UX-3)
-```
+- All 4 delete actions show a styled dark modal (not browser prompt)
+- Escape key / Cancel button closes without action
+- `<dialog>` native focus trap keeps keyboard inside
 
 ---
 
-## Task 4 — Compact loading indicator inside modal
+## Task 1.1 — Navigation Guard
 
-### Problem
-`ShowroomLoadingOverlay` uses `position: fixed; inset: 0` and covers the entire viewport
-while the V1 product viewer loads inside the modal. The full-screen dark loading animation
-is jarring and contextually wrong for an in-modal experience.
+**Problem:** Navigating away from any editor with unsaved changes silently discards work.
 
-### Design
-**`frontend/src/ui/ShowroomLoadingOverlay.jsx`**:
-- Accept `compact` boolean prop (default `false`).
-- When `compact === true`:
-  - Return `<div className="showroom-loading-overlay showroom-loading-overlay--compact">` with only a thin 3 px progress bar at the top edge.
-  - Fades out after load via same `HIDE_DELAY_MS` logic.
+**Solution:** `useNavigationGuard(isDirty, onNavigate)` hook. Intercepts in-app navigation
+and `beforeunload`.
 
-**`frontend/src/App.jsx`**:
-- Accept `inModal` prop.
-- Pass `compact={!!inModal}` to `<ShowroomLoadingOverlay>`.
+### Dirty tracking (apply in each editor)
 
-**`frontend/src/ShowroomBootstrap.jsx`**:
-- Accept `inModal` prop.
-- Pass `inModal={inModal}` to `<App>`.
+```js
+const savedFormRef = useRef(null);
+// Set after load: savedFormRef.current = form;
+// Set after save: savedFormRef.current = form;
 
-**`frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`**:
-- Pass `inModal={true}` to `<ShowroomBootstrap>`.
+const isDirty = useMemo(() => {
+  if (!savedFormRef.current) return false;
+  return JSON.stringify(form) !== JSON.stringify(savedFormRef.current);
+}, [form]);
+```
 
-**`frontend/src/index.css`**:
+### Hook in `AdminCommon.jsx`
+
+```js
+export function useNavigationGuard(isDirty, onNavigate) {
+  const [pendingPath, setPendingPath] = useState(null);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
+  const navigate = useCallback((path) => {
+    if (isDirty) setPendingPath(path);
+    else onNavigate(path);
+  }, [isDirty, onNavigate]);
+
+  const confirmLeave  = useCallback(() => { if (pendingPath) { onNavigate(pendingPath); setPendingPath(null); } }, [pendingPath, onNavigate]);
+  const cancelLeave   = useCallback(() => setPendingPath(null), []);
+
+  return { navigate, pendingPath, confirmLeave, cancelLeave };
+}
+```
+
+Add `useCallback` to `AdminCommon.jsx` imports.
+
+### Usage in each editor
+
+```jsx
+const { navigate, pendingPath, confirmLeave, cancelLeave } =
+  useNavigationGuard(isDirty, onNavigate);
+
+return (
+  <>
+    {pendingPath && (
+      <ConfirmDialog
+        title="Leave without saving?"
+        description="Your changes will be lost if you leave now."
+        confirmLabel="Leave"
+        confirmVariant="danger"
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
+    )}
+    {/* rest of the form — use `navigate` instead of `onNavigate` inside the component */}
+  </>
+);
+```
+
+**Important:** Redirect after a successful save should still call the original `onNavigate`
+(not `navigate`), because `savedFormRef.current` is updated before the redirect, making
+`isDirty` false — so it would call `onNavigate` directly anyway.
+
+### Files
+`AdminCommon.jsx`, `EnvironmentPages.jsx`, `ProductEditorPage.jsx`,
+`AssetPages.jsx` (AssetEditorPage only), `RoomTemplatesPage.jsx` (editor part)
+
+---
+
+## Task 1.4 — FormSkeleton Loaders
+
+**Problem:** All loading states show `<p className="admin-muted">Loading...</p>`.
+The `.skeleton` CSS class exists globally but is unused in admin forms.
+
+### Component in `AdminCommon.jsx`
+
+```jsx
+export function FormSkeleton({ rows = 4 }) {
+  return (
+    <div className="admin-form-skeleton" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} style={{ display: "grid", gap: "0.35rem" }}>
+          <div className="skeleton" style={{ width: `${30 + (i % 3) * 10}%`, height: "11px" }} />
+          <div className="skeleton" style={{ height: "34px" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+Add one CSS rule in `index.css`: `.admin-form-skeleton { display: grid; gap: 1rem; }`
+
+### Apply pattern (all editors with `state.loading`)
+Replace `{state.loading && <p className="admin-muted">Loading...</p>}` with
+`{state.loading && <FormSkeleton rows={5} />}`.
+
+---
+
+## Task 1.5 — Toast Notification System
+
+**Problem:** Success messages are static inline text. They pile up and never dismiss.
+
+### `AdminCommon.jsx` additions
+
+```jsx
+import { createContext, useContext, useCallback } from "react";
+const ToastContext = createContext(null);
+
+export function ToastProvider({ children }) {
+  const [toasts, setToasts] = useState([]);
+  const addToast = useCallback((message, variant = "success") => {
+    const id = crypto.randomUUID();
+    setToasts(prev => [...prev, { id, message, variant }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+  }, []);
+  return (
+    <ToastContext.Provider value={addToast}>
+      {children}
+      <div className="admin-toast-stack" role="log" aria-live="polite" aria-atomic="false">
+        {toasts.map(t => (
+          <div key={t.id} className={`admin-toast admin-toast--${t.variant}`} role="status">
+            <span>{t.message}</span>
+            <button className="admin-toast-close" aria-label="Dismiss"
+              onClick={() => setToasts(prev => prev.filter(x => x.id !== t.id))}>×</button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+export const useToast = () => useContext(ToastContext);
+```
+
+### `AdminApp.jsx` — wrap return
+
+```jsx
+import { ToastProvider } from "./AdminCommon";
+// wrap: return <ToastProvider><div className="admin-shell">...</div></ToastProvider>;
+```
+
+### `index.css` additions
+
 ```css
-.showroom-loading-overlay--compact {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  background: rgba(13, 17, 23, 0.88);
-  /* No flex/grid center — progress bar is at top */
+.admin-toast-stack {
+  position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 200;
+  display: grid; gap: 0.5rem; width: min(22rem, calc(100vw - 2rem));
+  pointer-events: none;
 }
-
-.showroom-loading-overlay--compact .showroom-loading-bar-compact {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: #22d3ee;
-  transform-origin: left center;
-  transition: transform 220ms ease-out;
+.admin-toast {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.7rem 0.9rem; border-radius: 8px; border: 1px solid;
+  font-size: 13px; font-weight: 500; pointer-events: auto;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  animation: admin-toast-in 180ms ease-out;
+}
+.admin-toast--success { color: var(--adm-green-fg); background: var(--adm-green-bg);
+  border-color: rgba(16,185,129,0.25); }
+.admin-toast--error   { color: var(--adm-red); background: var(--adm-red-bg);
+  border-color: rgba(248,113,113,0.25); }
+.admin-toast--info    { color: var(--adm-blue); background: rgba(96,165,250,0.08);
+  border-color: rgba(96,165,250,0.25); }
+.admin-toast-close { background: none; border: none; cursor: pointer; color: inherit;
+  padding: 0 0 0 0.25rem; font-size: 16px; line-height: 1; opacity: 0.7; flex-shrink: 0; }
+.admin-toast-close:hover { opacity: 1; }
+@keyframes admin-toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 ```
-- `.showroom-app` inside modal context needs `position: relative; height: 100%` so the
-  `position: absolute` compact overlay is scoped to the modal content area.
-  Add a `.v2-modal-content .showroom-app` override rule.
 
-### Acceptance criteria
-- `npm run lint` — 0 errors
-- `npm run build` — pass
-- `node --test tests/viewerStyles.test.js` — all pass (`.showroom-loading-overlay` still exists)
+### In each editor page
 
-### Commit
-```
-feat(viewer): compact progress bar in modal instead of full-screen loading overlay (Task UX-4)
+```js
+const toast = useToast();
+// After save: toast("Saved successfully.");
+// After delete: toast("Deleted.", "info");
+// Remove state.success from state shape + render
 ```
 
 ---
 
-## Task 5 — Floor grid overlay
+## Task 1.3 — Field-level Error Display
 
-### Problem
-The bounded-room floor and wall bottoms share the same depth value, causing visible
-z-fighting, and the flat floor provides little visual scale reference.
+**Problem:** Flat error strings in `ValidationSummary` at bottom of long Product editor.
 
-### Design
-- Add a subtle bounded `<Grid>` 1 mm above the floor in `BlankRoom`.
-- Use 1 m cells, 5 m sections, and fade near room edges.
-- Keep infinite studio behavior unchanged.
+### Refactor `validateProductForm()` in `productEditorModel.js`
 
-### Commit
+New return shape:
+```js
+{
+  fieldErrors: {
+    id: string | null,
+    name: string | null,
+    modelKey: string | null,
+    // collection cross-refs stay in formErrors
+  },
+  formErrors: string[]  // collection duplicate IDs, invalid tour-step hotspot refs, etc.
+}
 ```
-feat(viewer): subtle floor grid overlay to fix z-fighting and aid depth perception (Task UX-5)
+
+Internal logic stays the same — only the output format changes.
+
+### `AdminCommon.jsx` — add `FieldError`
+
+```jsx
+export function FieldError({ error }) {
+  if (!error) return null;
+  return <p className="admin-field-error" role="alert" aria-live="polite">{error}</p>;
+}
 ```
+
+`index.css`: `.admin-field-error { margin: 0.25rem 0 0; font-size: 11px; color: var(--adm-red); }`
+
+### Usage pattern
+
+```jsx
+const { fieldErrors, formErrors } = useMemo(() => validateProductForm(form), [form]);
+
+<label>
+  <span>Name</span>
+  <input value={form.name} ... />
+  <FieldError error={fieldErrors.name} />
+</label>
+
+<ValidationSummary errors={formErrors} />  {/* only cross-field errors */}
+```
+
+For `EnvironmentPages.jsx`: refactor the local `validate(form)` function (defined inside the
+file) to return the same `{ fieldErrors, formErrors }` shape.
 
 ---
 
-## Task 6 — Disable movement while product modal is open
+## Files summary
 
-### Problem
-Pointer lock can be reacquired from modal interactions and held WASD state can cause
-camera drift while the modal is open.
-
-### Design
-- Add an `enabled` option to `useKeyboardMovement` and reset movement when disabled.
-- Disable movement and unmount `PointerLockControls` while a product modal is open.
-
-### Commit
-```
-fix(viewer): disable WASD and pointer lock while product modal is open (Task UX-6)
-```
-
----
-
-## Final Checkpoint
-
-- [ ] `cd frontend && npm run lint` — 0 errors
-- [ ] `cd frontend && npm run build` — pass
-- [ ] `cd frontend && node --test tests/viewerStyles.test.js` — all pass
-- [ ] `cd frontend && node --test tests/viewerStore.test.js` — all pass
+| File | Tasks |
+|------|-------|
+| `frontend/src/index.css` | 1.2, 1.4, 1.5, 1.3 — CSS additions at end of admin section |
+| `frontend/src/admin/AdminCommon.jsx` | 1.2, 1.1, 1.4, 1.5, 1.3 — all new components/hooks |
+| `frontend/src/admin/AdminApp.jsx` | 1.5 — wrap with ToastProvider |
+| `frontend/src/admin/productEditorModel.js` | 1.3 — refactor validate return type |
+| `frontend/src/admin/ProductEditorPage.jsx` | 1.1, 1.2, 1.3, 1.4, 1.5 |
+| `frontend/src/admin/ProductEditors.jsx` | 1.3 — FieldError in sub-editors |
+| `frontend/src/admin/EnvironmentPages.jsx` | 1.1, 1.2, 1.3, 1.4, 1.5 |
+| `frontend/src/admin/AssetPages.jsx` | 1.2, 1.4, 1.5 |
+| `frontend/src/admin/RoomTemplatesPage.jsx` | 1.2, 1.5 |
+| `frontend/src/admin/ShowroomPages.jsx` | 1.4, 1.5 |
 
 ---
 
-## Files Changed Summary
+## Verification
 
-| Task | New files | Modified files |
-|---|---|---|
-| 1 | — | `frontend/src/index.css` |
-| 2 | — | `frontend/src/showroom-v2/ShowroomV2Scene.jsx` |
-| 3 | — | `frontend/src/index.css`, `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx` |
-| 4 | — | `frontend/src/ui/ShowroomLoadingOverlay.jsx`, `frontend/src/App.jsx`, `frontend/src/ShowroomBootstrap.jsx`, `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`, `frontend/src/index.css` |
-| 5 | — | `frontend/src/showroom-v2/ShowroomV2Scene.jsx` |
-| 6 | — | `frontend/src/hooks/useKeyboardMovement.js`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` |
+```powershell
+cd frontend
+npm run lint    # 0 errors
+npm run build   # dist/ produced, no errors
+```
+
+Manual smoke-test:
+1. Edit Environment name → click sidebar nav → styled "Leave?" dialog appears
+2. Confirm leave → navigates. Cancel → stays. No browser prompt.
+3. Delete any entity → styled dark ConfirmDialog (not browser alert)
+4. Save success → green toast bottom-right, auto-dismisses ~4 s
+5. Submit invalid Environment form → red text under ID and Name fields
+6. Open any Edit page on throttled network → animated skeleton rows

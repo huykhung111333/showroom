@@ -48,49 +48,52 @@ export function buildProductPayload(form) {
 }
 
 export function validateProductForm(form) {
-  const errors = [];
-  required(form.id, "Product ID", errors);
-  required(form.name, "Product name", errors);
-  required(form.modelKey, "Model key", errors);
-  validateIds(form.colors, "Color", errors);
-  validateIds(form.materials, "Material", errors);
-  validateIds(form.hotspots, "Hotspot", errors);
-  validateIds(form.tourSteps, "Tour step", errors);
+  const fieldErrors = { id: null, name: null, modelKey: null };
+  const formErrors = [];
+
+  if (!form.id?.trim()) fieldErrors.id = "Product ID is required.";
+  if (!form.name?.trim()) fieldErrors.name = "Product name is required.";
+  if (!form.modelKey?.trim()) fieldErrors.modelKey = "Model key is required.";
+
+  validateIds(form.colors, "Color", formErrors);
+  validateIds(form.materials, "Material", formErrors);
+  validateIds(form.hotspots, "Hotspot", formErrors);
+  validateIds(form.tourSteps, "Tour step", formErrors);
 
   form.colors.forEach((item, index) => {
-    required(item.label, `Color ${index + 1} label`, errors);
+    required(item.label, `Color ${index + 1} label`, formErrors);
     if (item.value && !HEX_PATTERN.test(item.value)) {
-      errors.push(`Color "${item.id || index + 1}" must use a valid hex value.`);
+      formErrors.push(`Color "${item.id || index + 1}" must use a valid hex value.`);
     }
   });
   form.materials.forEach((item, index) => {
-    required(item.label, `Material ${index + 1} label`, errors);
-    validateOptionalUnit(item.roughness, `Material "${item.id}" roughness`, errors);
-    validateOptionalUnit(item.metalness, `Material "${item.id}" metalness`, errors);
+    required(item.label, `Material ${index + 1} label`, formErrors);
+    validateOptionalUnit(item.roughness, `Material "${item.id}" roughness`, formErrors);
+    validateOptionalUnit(item.metalness, `Material "${item.id}" metalness`, formErrors);
   });
   form.hotspots.forEach((item, index) => {
-    required(item.title, `Hotspot ${index + 1} title`, errors);
-    validateVector(item.markerPosition, `Hotspot "${item.id}" marker position`, errors);
-    validateVector(item.cameraPosition, `Hotspot "${item.id}" camera position`, errors);
-    validateVector(item.target, `Hotspot "${item.id}" target`, errors);
+    required(item.title, `Hotspot ${index + 1} title`, formErrors);
+    validateVector(item.markerPosition, `Hotspot "${item.id}" marker position`, formErrors);
+    validateVector(item.cameraPosition, `Hotspot "${item.id}" camera position`, formErrors);
+    validateVector(item.target, `Hotspot "${item.id}" target`, formErrors);
   });
 
   const hotspotIds = new Set(form.hotspots.map((item) => item.id));
   form.tourSteps.forEach((item, index) => {
-    required(item.title, `Tour step ${index + 1} title`, errors);
-    validateVector(item.cameraPosition, `Tour step "${item.id}" camera position`, errors);
-    validateVector(item.target, `Tour step "${item.id}" target`, errors);
+    required(item.title, `Tour step ${index + 1} title`, formErrors);
+    validateVector(item.cameraPosition, `Tour step "${item.id}" camera position`, formErrors);
+    validateVector(item.target, `Tour step "${item.id}" target`, formErrors);
     if (!Number.isFinite(item.duration) || item.duration <= 0) {
-      errors.push(`Tour step "${item.id}" duration must be greater than 0.`);
+      formErrors.push(`Tour step "${item.id}" duration must be greater than 0.`);
     }
     if (item.hotspotId && !hotspotIds.has(item.hotspotId)) {
-      errors.push(`Tour step "${item.id}" references missing hotspot "${item.hotspotId}".`);
+      formErrors.push(`Tour step "${item.id}" references missing hotspot "${item.hotspotId}".`);
     }
   });
 
-  validateDefault(form.defaultColorId, form.colors, "Default color", errors);
-  validateDefault(form.defaultMaterialId, form.materials, "Default material", errors);
-  return errors;
+  validateDefault(form.defaultColorId, form.colors, "Default color", formErrors);
+  validateDefault(form.defaultMaterialId, form.materials, "Default material", formErrors);
+  return { fieldErrors, formErrors };
 }
 
 export function validateCollection(name, value, form) {
@@ -98,9 +101,8 @@ export function validateCollection(name, value, form) {
     return { success: false, errors: [`${name} JSON must be an array.`] };
   }
   const candidate = { ...form, [name]: name === "tourSteps" ? normalizeTourOrder(value) : value };
-  const errors = validateProductForm(candidate).filter((message) =>
-    isCollectionError(name, message),
-  );
+  const { formErrors } = validateProductForm(candidate);
+  const errors = formErrors.filter((message) => isCollectionError(name, message));
   return errors.length > 0
     ? { success: false, errors }
     : { success: true, value: candidate[name] };

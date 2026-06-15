@@ -1,4 +1,4 @@
-import { AdvancedJsonEditor, Vector3Fields } from "./AdminCommon";
+import { AdvancedJsonEditor, FieldError, Vector3Fields } from "./AdminCommon";
 import {
   createRecord,
   moveItem,
@@ -6,19 +6,22 @@ import {
   validateCollection,
 } from "./productEditorModel";
 
-export function BasicProductFields({ assets, form, mode, onValidateAsset, update, validating }) {
+export function BasicProductFields({ assets, fieldErrors = {}, form, mode, onValidateAsset, update, validating }) {
   const selectedAsset = assets.find((asset) => asset.key === form.modelKey) ?? form.modelAsset;
   return (
     <>
       <fieldset className="admin-fieldset">
         <legend>Basic Info</legend>
-        <TextField label="ID / Slug" value={form.id} disabled={mode === "edit"} onChange={(id) => update({ id })} />
-        <TextField label="Name" value={form.name} onChange={(name) => update({ name })} />
+        <label><span>ID / Slug</span><input value={form.id} disabled={mode === "edit"} onChange={(e) => update({ id: e.target.value })} /></label>
+        <FieldError error={fieldErrors.id} />
+        <label><span>Name</span><input value={form.name} onChange={(e) => update({ name: e.target.value })} /></label>
+        <FieldError error={fieldErrors.name} />
         <label><span>Description</span><textarea rows={3} value={form.description} onChange={(event) => update({ description: event.target.value })} /></label>
       </fieldset>
       <fieldset className="admin-fieldset">
         <legend>Asset</legend>
-        <TextField label="Model Key" value={form.modelKey} placeholder="models/chair/model.glb" onChange={(modelKey) => update({ modelKey, modelAsset: null })} />
+        <label><span>Model Key</span><input value={form.modelKey} placeholder="models/chair/model.glb" onChange={(e) => update({ modelKey: e.target.value, modelAsset: null })} /></label>
+        <FieldError error={fieldErrors.modelKey} />
         <label><span>Select MODEL asset</span><select aria-label="Select MODEL asset" value={assets.some((asset) => asset.key === form.modelKey) ? form.modelKey : ""} onChange={(event) => update({ modelKey: event.target.value, modelAsset: assets.find((asset) => asset.key === event.target.value) ?? null })}><option value="">Enter a key manually</option>{assets.map((asset) => <option key={asset.id} value={asset.key}>{asset.key} ({asset.status})</option>)}</select></label>
         {selectedAsset && <div className="admin-asset-inline"><span className={`admin-status admin-status-${selectedAsset.status?.toLowerCase()}`}>{selectedAsset.status}</span><button type="button" disabled={validating} onClick={() => onValidateAsset(selectedAsset)}>{validating ? "Validating..." : "Validate model asset"}</button></div>}
         <p className="admin-hint">Use a relative storage key, never a full public URL.</p>
