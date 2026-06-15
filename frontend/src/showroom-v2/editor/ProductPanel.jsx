@@ -21,10 +21,12 @@ export function ProductPanel({
   placements,
   selectedPlacementId,
   selectedSpawn,
+  selectedRoom,
   hiddenPlacementIds,
   onAddProduct,
   onSelect,
   onSelectSpawn,
+  onSelectRoom,
   onToggleVisibility,
   onDuplicate,
   onDelete,
@@ -70,7 +72,13 @@ export function ProductPanel({
 
       {tab === "scene" ? (
         <div className="v2-outliner">
-          <div className="v2-tree-row v2-tree-row--root"><Box size={14} /><span>Room</span></div>
+          <button
+            type="button"
+            className={`v2-tree-row v2-tree-row--root${selectedRoom ? " selected" : ""}`}
+            onClick={onSelectRoom}
+          >
+            <Box size={14} /><span>Room</span>
+          </button>
           <div
             className={`v2-tree-row v2-tree-row--root${selectedSpawn ? " selected" : ""}`}
             role="button"

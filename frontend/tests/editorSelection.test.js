@@ -1,0 +1,105 @@
+/**
+ * Unit tests for showroomV2EditorStore selection state machine.
+ * Verifies the explicit room/spawn/placement discriminated union.
+ */
+
+import { strict as assert } from "node:assert";
+import { describe, it, beforeEach } from "node:test";
+
+const { useShowroomV2EditorStore } = await import(
+  "../src/stores/showroomV2EditorStore.js"
+);
+
+function getState() {
+  return useShowroomV2EditorStore.getState();
+}
+
+const MINIMAL_SHOWROOM = {
+  id: "s1",
+  name: "Test",
+  status: "DRAFT",
+  spaceType: "BOUNDED_ROOM",
+  products: [],
+  roomConfig: {},
+  draft: null,
+};
+
+describe("Editor selection state machine", () => {
+  beforeEach(() => {
+    getState().init(MINIMAL_SHOWROOM, []);
+  });
+
+  it("initialises to room selection", () => {
+    assert.deepEqual(getState().selection, { type: "room" });
+    assert.equal(getState().selectedPlacementId, null);
+    assert.equal(getState().selectedSpawn, false);
+  });
+
+  it("selectRoom() sets selection to room", () => {
+    getState().selectSpawn();
+    getState().selectRoom();
+    assert.deepEqual(getState().selection, { type: "room" });
+    assert.equal(getState().selectedSpawn, false);
+  });
+
+  it("clearSelection() transitions to room", () => {
+    getState().selectSpawn();
+    getState().clearSelection();
+    assert.deepEqual(getState().selection, { type: "room" });
+    assert.equal(getState().selectedSpawn, false);
+    assert.equal(getState().selectedPlacementId, null);
+  });
+
+  it("selectSpawn() sets selection to spawn", () => {
+    getState().selectSpawn();
+    assert.deepEqual(getState().selection, { type: "spawn" });
+    assert.equal(getState().selectedSpawn, true);
+    assert.equal(getState().selectedPlacementId, null);
+  });
+
+  it("selectPlacement() sets selection to placement with id", () => {
+    getState().selectPlacement("p1");
+    assert.deepEqual(getState().selection, { type: "placement", id: "p1" });
+    assert.equal(getState().selectedPlacementId, "p1");
+    assert.equal(getState().selectedSpawn, false);
+  });
+
+  it("deleting the selected placement transitions to room", () => {
+    const placement = {
+      id: "p1",
+      productId: "prod1",
+      instanceLabel: "Chair",
+      product: { id: "prod1", name: "Chair", status: "PUBLISHED" },
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      isInteractive: true,
+      overrides: {},
+    };
+    getState().addPlacement(placement);
+    getState().selectPlacement("p1");
+    assert.deepEqual(getState().selection, { type: "placement", id: "p1" });
+
+    getState().removePlacement("p1");
+    assert.deepEqual(getState().selection, { type: "room" });
+    assert.equal(getState().selectedPlacementId, null);
+  });
+
+  it("deleting a non-selected placement preserves current selection", () => {
+    const p1 = { id: "p1", productId: "prod1", instanceLabel: "A", product: { id: "prod1", name: "A", status: "PUBLISHED" }, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1], isInteractive: true, overrides: {} };
+    const p2 = { id: "p2", productId: "prod2", instanceLabel: "B", product: { id: "prod2", name: "B", status: "PUBLISHED" }, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1], isInteractive: true, overrides: {} };
+    getState().addPlacement(p1);
+    getState().addPlacement(p2);
+    getState().selectPlacement("p1");
+
+    getState().removePlacement("p2");
+    assert.deepEqual(getState().selection, { type: "placement", id: "p1" });
+  });
+
+  it("spawn→Escape→room transition (clearSelection)", () => {
+    getState().selectSpawn();
+    assert.equal(getState().selection.type, "spawn");
+    getState().clearSelection(); // Escape key handler calls clearSelection
+    assert.equal(getState().selection.type, "room");
+  });
+});

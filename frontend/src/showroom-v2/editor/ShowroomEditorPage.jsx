@@ -426,6 +426,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             placements={state.placements}
             selectedPlacementId={state.selectedPlacementId}
             selectedSpawn={state.selectedSpawn}
+            selectedRoom={state.selection?.type === "room"}
             hiddenPlacementIds={state.hiddenPlacementIds}
             onAddProduct={handleAddProduct}
             onSelect={(id) => {
@@ -433,6 +434,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               state.requestFrame(id);
             }}
             onSelectSpawn={handleSelectSpawn}
+            onSelectRoom={state.selectRoom}
             onToggleVisibility={state.togglePlacementVisibility}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}

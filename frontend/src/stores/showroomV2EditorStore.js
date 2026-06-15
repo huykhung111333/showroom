@@ -9,6 +9,8 @@ function authoringState(state) {
     showroom: clone(state.showroom),
     placements: clone(state.placements),
     selectedPlacementId: state.selectedPlacementId,
+    selectedSpawn: state.selectedSpawn,
+    selection: state.selection,
   };
 }
 
@@ -16,10 +18,15 @@ function restoreCommandState(commandState) {
   const selectedExists = commandState.placements.some(
     (placement) => placement.id === commandState.selectedPlacementId,
   );
+  const restoredId = selectedExists ? commandState.selectedPlacementId : null;
   return {
     showroom: clone(commandState.showroom),
     placements: clone(commandState.placements),
-    selectedPlacementId: selectedExists ? commandState.selectedPlacementId : null,
+    selectedPlacementId: restoredId,
+    selection: restoredId
+      ? { type: "placement", id: restoredId }
+      : commandState.selection ?? { type: "room" },
+    selectedSpawn: commandState.selectedSpawn ?? false,
   };
 }
 
@@ -73,6 +80,9 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   showroom: null,
   placements: [],
   productCatalog: [],
+  // Explicit selection state machine: room | spawn | placement
+  selection: { type: "room" },
+  // Legacy derived fields kept for backward compatibility
   selectedPlacementId: null,
   selectedSpawn: false,
   hiddenPlacementIds: [],
@@ -93,6 +103,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     set({
       ...hydrated,
       productCatalog,
+      selection: { type: "room" },
       selectedPlacementId: null,
       selectedSpawn: false,
       hiddenPlacementIds: [],
@@ -105,9 +116,10 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     });
   },
 
-  selectPlacement: (id) => set({ selectedPlacementId: id, selectedSpawn: false }),
-  clearSelection: () => set({ selectedPlacementId: null, selectedSpawn: false }),
-  selectSpawn: () => set({ selectedSpawn: true, selectedPlacementId: null }),
+  selectPlacement: (id) => set({ selection: { type: "placement", id }, selectedPlacementId: id, selectedSpawn: false }),
+  clearSelection: () => set({ selection: { type: "room" }, selectedPlacementId: null, selectedSpawn: false }),
+  selectSpawn: () => set({ selection: { type: "spawn" }, selectedSpawn: true, selectedPlacementId: null }),
+  selectRoom: () => set({ selection: { type: "room" }, selectedPlacementId: null, selectedSpawn: false }),
   togglePlacementVisibility: (id) =>
     set((state) => ({
       hiddenPlacementIds: state.hiddenPlacementIds.includes(id)
@@ -130,7 +142,10 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   removePlacement: (id) =>
     runCommand(set, "Delete placement", (state) => ({
       placements: state.placements.filter((placement) => placement.id !== id),
+      // Always clear to room when the deleted placement was selected
       selectedPlacementId: state.selectedPlacementId === id ? null : state.selectedPlacementId,
+      selection: state.selectedPlacementId === id ? { type: "room" } : state.selection,
+      selectedSpawn: state.selectedPlacementId === id ? false : state.selectedSpawn,
     })),
 
   updatePlacement: (id, fields, label = "Update placement") =>
