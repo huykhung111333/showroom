@@ -222,3 +222,76 @@ describe("placement baselines", () => {
     assert.equal(getState().skipResetConfirmation, false);
   });
 });
+
+describe("Command coalescing (Task 5.1)", () => {
+  const PLACEMENT = {
+    id: "p1",
+    productId: "prod1",
+    instanceLabel: "Table",
+    product: { id: "prod1", name: "Table", status: "PUBLISHED" },
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+    isInteractive: true, overrides: {},
+  };
+
+  beforeEach(() => {
+    getState().init(MINIMAL_SHOWROOM, []);
+    getState().addPlacement(PLACEMENT);
+    getState().selectPlacement("p1");
+  });
+
+  it("consecutive same-label same-placement transforms coalesce into one undo entry", () => {
+    getState().updatePlacementTransform("p1", { position: [1, 0, 0] }, "translate placement");
+    getState().updatePlacementTransform("p1", { position: [2, 0, 0] }, "translate placement");
+    getState().updatePlacementTransform("p1", { position: [3, 0, 0] }, "translate placement");
+
+    // addPlacement added one entry; all three transforms should merge into one
+    const afterAdd = getState().undoStack.length;
+    assert.equal(afterAdd, 2); // addPlacement + ONE coalesced transform
+    // Undo the transform should restore to [0,0,0]
+    getState().undo();
+    const p = getState().placements.find(x => x.id === "p1");
+    assert.deepEqual(p.position, [0, 0, 0]);
+  });
+
+  it("different labels do not coalesce", () => {
+    getState().updatePlacementTransform("p1", { position: [1, 0, 0] }, "translate placement");
+    getState().updatePlacementTransform("p1", { rotation: [0, 1, 0] }, "rotate placement");
+
+    const undoEntries = getState().undoStack.length;
+    assert.equal(undoEntries, 3); // addPlacement + translate + rotate
+  });
+
+  it("different placements do not coalesce", () => {
+    const p2 = { ...PLACEMENT, id: "p2", instanceLabel: "Chair" };
+    getState().addPlacement(p2);
+    getState().selectPlacement("p1");
+    getState().updatePlacementTransform("p1", { position: [1, 0, 0] }, "translate placement");
+    getState().selectPlacement("p2");
+    getState().updatePlacementTransform("p2", { position: [1, 0, 0] }, "translate placement");
+
+    // addP1 + addP2 + translate p1 + translate p2 = 4 entries
+    assert.equal(getState().undoStack.length, 4);
+  });
+});
+
+describe("Undo history cap (Task 5.2)", () => {
+  const PLACEMENT = {
+    id: "p1",
+    productId: "prod1",
+    instanceLabel: "Cube",
+    product: { id: "prod1", name: "Cube", status: "PUBLISHED" },
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+    isInteractive: true, overrides: {},
+  };
+
+  it("undo stack never exceeds 50 entries", () => {
+    getState().init(MINIMAL_SHOWROOM, []);
+    getState().addPlacement(PLACEMENT);
+    getState().selectPlacement("p1");
+    // Push 60 distinct commands (different labels to prevent coalescing)
+    for (let i = 0; i < 60; i++) {
+      getState().updateShowroomField({ name: `Name ${i}` });
+    }
+    assert.ok(getState().undoStack.length <= 50);
+  });
+});

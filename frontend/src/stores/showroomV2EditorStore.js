@@ -31,14 +31,30 @@ function restoreCommandState(commandState) {
   };
 }
 
+const UNDO_HISTORY_CAP = 50;
+
 function runCommand(set, label, mutate) {
   set((state) => {
     const before = authoringState(state);
     const changed = mutate(before);
     const after = { ...before, ...changed };
+
+    // Task 5.1: coalesce high-frequency edits (same label + same placement)
+    const lastCmd = state.undoStack.at(-1);
+    const canCoalesce =
+      lastCmd !== undefined &&
+      lastCmd.label === label &&
+      after.selectedPlacementId !== null &&
+      lastCmd.after.selectedPlacementId === after.selectedPlacementId;
+
+    const newEntry = { label, before: canCoalesce ? lastCmd.before : before, after: clone(after) };
+    const base = canCoalesce ? state.undoStack.slice(0, -1) : state.undoStack;
+    // Task 5.2: cap at UNDO_HISTORY_CAP entries
+    const undoStack = [...base, newEntry].slice(-UNDO_HISTORY_CAP);
+
     return {
       ...restoreCommandState(after),
-      undoStack: [...state.undoStack, { label, before, after: clone(after) }],
+      undoStack,
       redoStack: [],
       isDirty: true,
     };
