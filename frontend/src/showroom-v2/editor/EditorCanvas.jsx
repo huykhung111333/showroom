@@ -15,7 +15,7 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, PointerLockControls, T
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box3, Vector2, Vector3 } from "three";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
-import { getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
+import { computeEditorZoomLimits, getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 
@@ -117,6 +117,7 @@ function SceneControls({
         makeDefault
         enableDamping
         mouseButtons={{ LEFT: 2, MIDDLE: 1, RIGHT: 0 }}
+        {...computeEditorZoomLimits(showroom.spaceType, showroom.roomConfig)}
       />
       {selectedObject && (
         <TransformControls

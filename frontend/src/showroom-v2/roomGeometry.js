@@ -65,6 +65,23 @@ export function getRoomDimensions(roomConfig) {
   };
 }
 
+const MIN_ZOOM = 0.25;
+
+/**
+ * Compute OrbitControls zoom limits for the editor based on space type.
+ * Bounded/template: max = max(width, depth, height) * 4.
+ * Infinite Studio:  max = workspaceRadius * 2.
+ */
+export function computeEditorZoomLimits(spaceType, roomConfig) {
+  if (spaceType === "INFINITE_STUDIO") {
+    const { workspaceRadius } = getInfiniteStudioConfig(roomConfig);
+    return { minDistance: MIN_ZOOM, maxDistance: workspaceRadius * 2 };
+  }
+  const dims = getRoomDimensions(roomConfig);
+  const maxDim = Math.max(dims.width, dims.depth, dims.height);
+  return { minDistance: MIN_ZOOM, maxDistance: maxDim * 4 };
+}
+
 const WALL_THICKNESS = 0.3;
 
 /**

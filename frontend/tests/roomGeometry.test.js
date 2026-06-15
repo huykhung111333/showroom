@@ -6,6 +6,7 @@ import {
   INFINITE_STUDIO_DEFAULTS,
   MAX_WALK_SPEED,
   MIN_WALK_SPEED,
+  computeEditorZoomLimits,
   getMovementBounds,
   getRoomBounds,
   getRoomDimensions,
@@ -132,5 +133,39 @@ describe("getMovementBounds — the shared helper", () => {
     const infBounds = getMovementBounds("INFINITE_STUDIO", null, true);
     const roomBounds = getMovementBounds("BOUNDED_ROOM", null, true);
     assert.ok(infBounds.maxX > roomBounds.maxX);
+  });
+});
+
+describe("computeEditorZoomLimits", () => {
+  it("returns 0.25 as minDistance for bounded room", () => {
+    const { minDistance } = computeEditorZoomLimits("BOUNDED_ROOM", null);
+    assert.equal(minDistance, 0.25);
+  });
+
+  it("bounded room max = max(width,depth,height)*4 using defaults", () => {
+    const { maxDistance } = computeEditorZoomLimits("BOUNDED_ROOM", null);
+    const maxDim = Math.max(BLANK_ROOM_DEFAULTS.width, BLANK_ROOM_DEFAULTS.depth, BLANK_ROOM_DEFAULTS.height);
+    assert.equal(maxDistance, maxDim * 4);
+  });
+
+  it("bounded room uses provided dimensions", () => {
+    const { maxDistance } = computeEditorZoomLimits("BOUNDED_ROOM", { width: 30, depth: 15, height: 6 });
+    assert.equal(maxDistance, 30 * 4); // max(30,15,6)=30
+  });
+
+  it("infinite studio max = workspaceRadius*2 using defaults", () => {
+    const { maxDistance } = computeEditorZoomLimits("INFINITE_STUDIO", null);
+    assert.equal(maxDistance, INFINITE_STUDIO_DEFAULTS.workspaceRadius * 2);
+  });
+
+  it("infinite studio max uses provided workspaceRadius", () => {
+    const { maxDistance } = computeEditorZoomLimits("INFINITE_STUDIO", { workspaceRadius: 40 });
+    assert.equal(maxDistance, 80);
+  });
+
+  it("template room uses bounded room logic", () => {
+    const { minDistance, maxDistance } = computeEditorZoomLimits("TEMPLATE", null);
+    assert.equal(minDistance, 0.25);
+    assert.ok(maxDistance > 0);
   });
 });
