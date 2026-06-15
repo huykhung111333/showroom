@@ -40,6 +40,7 @@ const steps = [
   ["frontend unit tests", () => run("npm", ["run", "test:unit"], "frontend")],
   ["frontend lint", () => run("npm", ["run", "lint"], "frontend")],
   ["frontend build", () => run("npm", ["run", "build"], "frontend")],
+  ["frontend bundle size", () => run("node", ["scripts/check-bundle-size.js", "frontend/dist/assets"])],
   ["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")],
 ];
 
