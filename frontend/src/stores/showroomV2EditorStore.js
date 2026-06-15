@@ -91,6 +91,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   lockedPlacementIds: new Set(),
   placementBaselines: new Map(),
   skipResetConfirmation: false,
+  placementSort: "added",
   snapEnabled: false,
   snapSize: 0.25,
   gizmoMode: "translate",
@@ -116,6 +117,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
       lockedPlacementIds: new Set(),
       placementBaselines: baselines,
       skipResetConfirmation: false,
+      placementSort: "added",
       isDirty: false,
       hasDraft: !!showroom.draft,
       isPreviewMode: false,
@@ -163,6 +165,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   },
 
   setSkipResetConfirmation: (value) => set({ skipResetConfirmation: value }),
+  setPlacementSort: (sort) => set({ placementSort: sort }),
 
   addPlacement: (placement) => {
     runCommand(set, `Add ${placement.instanceLabel}`, (state) => ({

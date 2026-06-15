@@ -20,6 +20,38 @@ function productAssetState(product) {
   return { ready: false, label: product.modelAsset?.status ?? "NO READY ASSET" };
 }
 
+const SORT_LABELS = {
+  added: "Added",
+  name: "Name A–Z",
+  interactive: "Interactive first",
+  locked: "Locked first",
+};
+
+function sortedPlacements(placements, sort, lockedPlacementIds) {
+  if (sort === "added") return placements;
+  const copy = [...placements];
+  if (sort === "name") {
+    copy.sort((a, b) => {
+      const na = (a.product?.name ?? a.instanceLabel ?? "").toLowerCase();
+      const nb = (b.product?.name ?? b.instanceLabel ?? "").toLowerCase();
+      return na < nb ? -1 : na > nb ? 1 : 0;
+    });
+  } else if (sort === "interactive") {
+    copy.sort((a, b) => {
+      const ai = a.isInteractive !== false ? 0 : 1;
+      const bi = b.isInteractive !== false ? 0 : 1;
+      return ai - bi;
+    });
+  } else if (sort === "locked") {
+    copy.sort((a, b) => {
+      const al = lockedPlacementIds?.has(a.id) ? 0 : 1;
+      const bl = lockedPlacementIds?.has(b.id) ? 0 : 1;
+      return al - bl;
+    });
+  }
+  return copy;
+}
+
 export function ProductPanel({
   products,
   placements,
@@ -28,6 +60,7 @@ export function ProductPanel({
   selectedRoom,
   hiddenPlacementIds,
   lockedPlacementIds,
+  placementSort,
   onAddProduct,
   onSelect,
   onSelectSpawn,
@@ -38,6 +71,7 @@ export function ProductPanel({
   onDuplicate,
   onDelete,
   onRemoveAll,
+  onSetPlacementSort,
 }) {
   const [tab, setTab] = useState("scene");
   const [query, setQuery] = useState("");
@@ -45,11 +79,11 @@ export function ProductPanel({
   const [showRemoveAllConfirm, setShowRemoveAllConfirm] = useState(false);
   const normalizedQuery = query.trim().toLowerCase();
 
-  const filteredPlacements = useMemo(
-    () => placements.filter((placement) =>
-      `${placement.instanceLabel} ${placement.product?.name ?? ""}`.toLowerCase().includes(normalizedQuery)),
-    [placements, normalizedQuery],
-  );
+  const filteredPlacements = useMemo(() => {
+    const filtered = placements.filter((placement) =>
+      `${placement.instanceLabel} ${placement.product?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
+    return sortedPlacements(filtered, placementSort ?? "added", lockedPlacementIds);
+  }, [placements, normalizedQuery, placementSort, lockedPlacementIds]);
   const filteredProducts = useMemo(
     () => products.filter((product) =>
       (status === "ALL" || product.status === status)
@@ -99,6 +133,16 @@ export function ProductPanel({
           </div>
           <div className="v2-tree-heading">
             <span>Products ({placements.length})</span>
+            <select
+              className="v2-sort-select"
+              aria-label="Sort placements"
+              value={placementSort ?? "added"}
+              onChange={(e) => onSetPlacementSort?.(e.target.value)}
+            >
+              {Object.entries(SORT_LABELS).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
             {placements.length > 0 && onRemoveAll && (
               <button
                 type="button"

@@ -4467,6 +4467,19 @@ label.v2-panel-search {
 }
 .v2-tree-row--locked .v2-tree-select { opacity: 0.75; }
 
+/* Sort control in Products heading */
+.v2-sort-select {
+  font-size: 10px;
+  padding: 2px 4px;
+  border: 1px solid var(--v2-border);
+  border-radius: 4px;
+  background: var(--v2-panel);
+  color: var(--v2-muted);
+  cursor: pointer;
+  max-width: 110px;
+}
+.v2-sort-select:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
+
 /* Reset-to-baseline button */
 .v2-reset-btn {
   display: inline-flex;

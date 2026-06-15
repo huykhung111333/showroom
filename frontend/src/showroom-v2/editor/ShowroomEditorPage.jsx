@@ -461,6 +461,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             selectedRoom={state.selection?.type === "room"}
             hiddenPlacementIds={state.hiddenPlacementIds}
             lockedPlacementIds={state.lockedPlacementIds}
+            placementSort={state.placementSort}
             onAddProduct={handleAddProduct}
             onSelect={(id) => {
               state.selectPlacement(id);
@@ -474,6 +475,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
             onRemoveAll={state.removeAllPlacements}
+            onSetPlacementSort={state.setPlacementSort}
           />
         </aside>
 
