@@ -1,5 +1,6 @@
 import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { hasChanged } from "./placementBaseline.js";
 import { loadAdminAssets } from "../../admin/adminApi";
 import {
   DEFAULT_WALK_SPEED,
@@ -509,6 +510,8 @@ export function PropertyPanel({
   placement,
   selectedSpawn,
   environments,
+  placementBaseline,
+  skipResetConfirmation,
   onUpdateShowroom,
   onUpdatePlacement,
   onUpdateTransform,
@@ -517,6 +520,8 @@ export function PropertyPanel({
   onSelectSpawnInScene,
   onSetFromCamera,
   onResetSpawn,
+  onResetToBaseline,
+  onSetSkipResetConfirmation,
   onDuplicate,
   onDelete,
   onCaptureThumbnail,
@@ -525,6 +530,10 @@ export function PropertyPanel({
   thumbnailUploadRef,
   adminApiKey,
 }) {
+  // Reset-confirm state must be declared before any conditional return (Rules of Hooks)
+  const [pendingReset, setPendingReset] = useState(false);
+  const [skipConfirmNext, setSkipConfirmNext] = useState(false);
+
   function updateRoomConfigField(field, value) {
     const current = showroom.roomConfig ?? {};
     onUpdateRoomConfig({ ...current, [field]: value }, `Update ${field}`);
@@ -627,13 +636,57 @@ export function PropertyPanel({
   const scale = placement.scale ?? [1, 1, 1];
   const rotationDegrees = rotation.map(toDegrees);
   const assetStatus = placement.product?.modelAsset?.status ?? "NO READY ASSET";
+  const changed = hasChanged(placement, placementBaseline);
+
+  function handleResetClick() {
+    if (!changed) return;
+    if (skipResetConfirmation) {
+      onResetToBaseline?.(placement.id);
+    } else {
+      setSkipConfirmNext(false);
+      setPendingReset(true);
+    }
+  }
+
+  function confirmReset() {
+    if (skipConfirmNext) onSetSkipResetConfirmation?.(true);
+    onResetToBaseline?.(placement.id);
+    setPendingReset(false);
+  }
 
   return (
     <div className="v2-inspector-scroll">
       <div className="v2-inspector-title">{placement.instanceLabel}</div>
+      {pendingReset && (
+        <div className="v2-reset-confirm">
+          <p>Reset all fields to session baseline?</p>
+          <label className="v2-toggle-field">
+            <input
+              type="checkbox"
+              checked={skipConfirmNext}
+              onChange={(e) => setSkipConfirmNext(e.target.checked)}
+            />
+            <span>Do not ask again this session</span>
+          </label>
+          <div className="v2-reset-confirm-actions">
+            <button type="button" className="v2-toolbar-btn v2-danger-btn" onClick={confirmReset}>Reset</button>
+            <button type="button" className="v2-toolbar-btn" onClick={() => setPendingReset(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <Section
         title="Transform"
-        action={<button type="button" title="Reset transform" onClick={() => onUpdateTransform(placement.id, { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, "Reset transform")}><RotateCcw size={14} /></button>}
+        action={
+          <button
+            type="button"
+            title={changed ? "Reset all fields to session baseline" : "Already at session baseline"}
+            className={`v2-reset-btn${changed ? " v2-reset-btn--changed" : ""}`}
+            disabled={!changed}
+            onClick={handleResetClick}
+          >
+            <RotateCcw size={14} />
+          </button>
+        }
       >
         <div className="v2-prop-group"><span>Position (m)</span><Vec3Row value={position} step={0.1} onChange={(value) => onUpdateTransform(placement.id, { position: value }, "Move placement")} /></div>
         <div className="v2-prop-group"><span>Rotation (deg)</span><Vec3Row value={rotationDegrees} step={1} onChange={(value) => onUpdateTransform(placement.id, { rotation: value.map(toRadians) }, "Rotate placement")} /></div>

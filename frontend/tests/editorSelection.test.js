@@ -176,3 +176,49 @@ describe("placement lock (session-only)", () => {
     assert.equal(getState().lockedPlacementIds.size, 0);
   });
 });
+
+describe("placement baselines", () => {
+  const p1 = { id: "p1", productId: "prod1", instanceLabel: "Chair A", product: { id: "prod1", name: "A", status: "PUBLISHED" }, position: [1, 0, 2], rotation: [0, 0.5, 0], scale: [1, 1, 1], isInteractive: true, overrides: null };
+
+  beforeEach(() => {
+    getState().init(MINIMAL_SHOWROOM, []);
+    getState().addPlacement(p1);
+  });
+
+  it("sets baseline on addPlacement", () => {
+    const baseline = getState().placementBaselines.get("p1");
+    assert.ok(baseline, "baseline exists");
+    assert.deepEqual(baseline.position, [1, 0, 2]);
+    assert.equal(baseline.instanceLabel, "Chair A");
+  });
+
+  it("baseline resets on init", () => {
+    // init with a showroom that has no products
+    getState().init(MINIMAL_SHOWROOM, []);
+    assert.equal(getState().placementBaselines.size, 0);
+  });
+
+  it("resetPlacementToBaseline restores fields and is undoable", () => {
+    getState().updatePlacement("p1", { instanceLabel: "Changed", position: [9, 0, 9] });
+    getState().resetPlacementToBaseline("p1");
+    const p = getState().placements.find(x => x.id === "p1");
+    assert.equal(p.instanceLabel, "Chair A");
+    assert.deepEqual(p.position, [1, 0, 2]);
+    // Undo
+    getState().undo();
+    const pAfterUndo = getState().placements.find(x => x.id === "p1");
+    assert.equal(pAfterUndo.instanceLabel, "Changed");
+  });
+
+  it("skipResetConfirmation defaults false and can be set", () => {
+    assert.equal(getState().skipResetConfirmation, false);
+    getState().setSkipResetConfirmation(true);
+    assert.equal(getState().skipResetConfirmation, true);
+  });
+
+  it("skipResetConfirmation resets on init", () => {
+    getState().setSkipResetConfirmation(true);
+    getState().init(MINIMAL_SHOWROOM, []);
+    assert.equal(getState().skipResetConfirmation, false);
+  });
+});

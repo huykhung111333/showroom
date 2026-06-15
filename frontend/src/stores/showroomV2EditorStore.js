@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { normalizePlacement } from "../showroom-v2/editor/placementBaseline.js";
 
 function clone(value) {
   return value == null ? value : structuredClone(value);
@@ -88,6 +89,8 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   hiddenPlacementIds: [],
 
   lockedPlacementIds: new Set(),
+  placementBaselines: new Map(),
+  skipResetConfirmation: false,
   snapEnabled: false,
   snapSize: 0.25,
   gizmoMode: "translate",
@@ -101,6 +104,8 @@ export const useShowroomV2EditorStore = create((set, get) => ({
 
   init: (showroom, productCatalog = []) => {
     const hydrated = hydrateEditorData(showroom, productCatalog);
+    const baselines = new Map();
+    (hydrated.placements ?? []).forEach((p) => baselines.set(p.id, normalizePlacement(p)));
     set({
       ...hydrated,
       productCatalog,
@@ -109,6 +114,8 @@ export const useShowroomV2EditorStore = create((set, get) => ({
       selectedSpawn: false,
       hiddenPlacementIds: [],
       lockedPlacementIds: new Set(),
+      placementBaselines: baselines,
+      skipResetConfirmation: false,
       isDirty: false,
       hasDraft: !!showroom.draft,
       isPreviewMode: false,
@@ -145,17 +152,41 @@ export const useShowroomV2EditorStore = create((set, get) => ({
 
   isPlacementLocked: (id) => get().lockedPlacementIds.has(id),
 
-  addPlacement: (placement) =>
+  resetPlacementToBaseline: (id) => {
+    const baseline = get().placementBaselines.get(id);
+    if (!baseline) return;
+    runCommand(set, "Reset to baseline", (state) => ({
+      placements: state.placements.map((p) =>
+        p.id === id ? { ...p, ...clone(baseline) } : p,
+      ),
+    }));
+  },
+
+  setSkipResetConfirmation: (value) => set({ skipResetConfirmation: value }),
+
+  addPlacement: (placement) => {
     runCommand(set, `Add ${placement.instanceLabel}`, (state) => ({
       placements: [...state.placements, clone(placement)],
       selectedPlacementId: placement.id,
-    })),
+    }));
+    set((state) => {
+      const next = new Map(state.placementBaselines);
+      next.set(placement.id, normalizePlacement(placement));
+      return { placementBaselines: next };
+    });
+  },
 
-  duplicatePlacement: (placement) =>
+  duplicatePlacement: (placement) => {
     runCommand(set, `Duplicate ${placement.instanceLabel}`, (state) => ({
       placements: [...state.placements, clone(placement)],
       selectedPlacementId: placement.id,
-    })),
+    }));
+    set((state) => {
+      const next = new Map(state.placementBaselines);
+      next.set(placement.id, normalizePlacement(placement));
+      return { placementBaselines: next };
+    });
+  },
 
   removePlacement: (id) =>
     runCommand(set, "Delete placement", (state) => ({
@@ -236,12 +267,16 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   markSaved: (showroom) => {
     const productCatalog = get().productCatalog;
     const hydrated = showroom ? hydrateEditorData(showroom, productCatalog) : {};
+    const savedPlacements = hydrated.placements ?? get().placements;
+    const baselines = new Map();
+    savedPlacements.forEach((p) => baselines.set(p.id, normalizePlacement(p)));
     set({
       ...hydrated,
       isDirty: false,
       hasDraft: showroom ? !!showroom.draft : get().hasDraft,
       undoStack: [],
       redoStack: [],
+      placementBaselines: baselines,
     });
   },
 

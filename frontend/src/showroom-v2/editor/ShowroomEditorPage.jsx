@@ -562,6 +562,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             placement={selectedPlacement}
             selectedSpawn={state.selectedSpawn}
             environments={environments}
+            placementBaseline={state.placementBaselines.get(state.selectedPlacementId) ?? null}
+            skipResetConfirmation={state.skipResetConfirmation}
             onUpdateShowroom={state.updateShowroomField}
             onUpdatePlacement={state.updatePlacement}
             onUpdateTransform={state.updatePlacementTransform}
@@ -570,6 +572,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onSelectSpawnInScene={handleSelectSpawn}
             onSetFromCamera={handleSetSpawnFromCamera}
             onResetSpawn={handleResetSpawn}
+            onResetToBaseline={state.resetPlacementToBaseline}
+            onSetSkipResetConfirmation={state.setSkipResetConfirmation}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
             onCaptureThumbnail={handleCaptureThumbnail}
