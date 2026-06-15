@@ -77,7 +77,11 @@ export function AdminApp({ onNavigate }) {
   // The Showroom Editor needs a dedicated full-screen shell — it must not render
   // inside the admin dashboard layout.
   if (route.kind === "showroom-edit") {
-    return <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />;
+    return (
+      <ToastProvider>
+        <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+      </ToastProvider>
+    );
   }
 
   function logout() {

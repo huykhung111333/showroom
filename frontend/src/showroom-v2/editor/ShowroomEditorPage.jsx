@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AdminError } from "../../admin/AdminCommon";
+import { AdminError, useToast } from "../../admin/AdminCommon";
 import { loadAdminProducts, loadAdminEnvironments, createUpload, completeUpload, uploadAssetFile, loadUploadCapabilities } from "../../admin/adminApi";
 import {
   createShowroomDraft,
@@ -103,6 +103,7 @@ function PublishValidationDialog({ issues, onClose }) {
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [publishValidation, setPublishValidation] = useState(null);
@@ -241,6 +242,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         adminApiKey,
       );
       state.markSaved(updated);
+      toast?.("Saved successfully.");
       return true;
     } catch (error) {
       setSaveError(error);
@@ -280,6 +282,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         ? await publishShowroomDraft(showroomId, adminApiKey)
         : await publishShowroom(showroomId, adminApiKey);
       state.init(updated, state.productCatalog);
+      toast?.("Published successfully.");
     } catch (error) {
       // If backend re-validates and returns issues, show them
       if (error.status === 422 && error.details?.issues) {
@@ -442,7 +445,19 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         </aside>
 
         <main className="v2-viewport">
-          {saveError && <div className="v2-save-error"><AdminError error={saveError} /></div>}
+          {saveError && (
+            <div className="v2-save-error" role="alert">
+              <AdminError error={saveError} />
+              <button
+                type="button"
+                className="v2-save-error-dismiss"
+                aria-label="Dismiss error"
+                onClick={() => setSaveError(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
           {state.hasDraft && (
             <div className="v2-draft-banner">
               <span>Editing working copy — live version unchanged</span>

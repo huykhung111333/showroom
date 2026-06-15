@@ -4166,7 +4166,22 @@ code {
   padding: 10px 16px;
   max-width: 480px;
   width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
+.v2-save-error-dismiss {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: rgba(239,68,68,0.7);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 0 0 4px;
+  margin-top: 1px;
+}
+.v2-save-error-dismiss:hover { color: #ef4444; }
 
 .v2-preview-banner {
   position: absolute;
