@@ -4461,6 +4461,11 @@ label.v2-panel-search {
   color: #fb923c;
   background: rgba(251,146,60,0.12);
 }
+.v2-placement-badge--lock {
+  color: #a78bfa;
+  background: rgba(167,139,250,0.12);
+}
+.v2-tree-row--locked .v2-tree-select { opacity: 0.75; }
 
 .v2-library-filter {
   display: flex;

@@ -326,10 +326,13 @@ function EditorScene(props) {
     });
   }, []);
 
-  // Selected object: placement or spawn marker
-  const selectedObject = props.isSpawnSelected
-    ? (objects.get("spawn") ?? null)
-    : (objects.get(props.selectedPlacementId) ?? null);
+  // Selected object: placement or spawn marker; suppress TransformControls when placement is locked
+  const isSelectedLocked = !props.isSpawnSelected && props.selectedPlacementId
+    && (props.lockedPlacementIds?.has(props.selectedPlacementId) ?? false);
+  const selectedObject = isSelectedLocked ? null
+    : props.isSpawnSelected
+      ? (objects.get("spawn") ?? null)
+      : (objects.get(props.selectedPlacementId) ?? null);
 
   const spawnPoint = props.showroom?.roomConfig?.spawnPoint ?? null;
   const collisionEnabled = props.showroom?.roomConfig?.collisionDefault ?? true;

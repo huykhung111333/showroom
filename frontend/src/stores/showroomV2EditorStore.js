@@ -87,6 +87,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   selectedSpawn: false,
   hiddenPlacementIds: [],
 
+  lockedPlacementIds: new Set(),
   snapEnabled: false,
   snapSize: 0.25,
   gizmoMode: "translate",
@@ -107,6 +108,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
       selectedPlacementId: null,
       selectedSpawn: false,
       hiddenPlacementIds: [],
+      lockedPlacementIds: new Set(),
       isDirty: false,
       hasDraft: !!showroom.draft,
       isPreviewMode: false,
@@ -126,6 +128,22 @@ export const useShowroomV2EditorStore = create((set, get) => ({
         ? state.hiddenPlacementIds.filter((placementId) => placementId !== id)
         : [...state.hiddenPlacementIds, id],
     })),
+
+  lockPlacement: (id) =>
+    set((state) => {
+      const next = new Set(state.lockedPlacementIds);
+      next.add(id);
+      return { lockedPlacementIds: next };
+    }),
+
+  unlockPlacement: (id) =>
+    set((state) => {
+      const next = new Set(state.lockedPlacementIds);
+      next.delete(id);
+      return { lockedPlacementIds: next };
+    }),
+
+  isPlacementLocked: (id) => get().lockedPlacementIds.has(id),
 
   addPlacement: (placement) =>
     runCommand(set, `Add ${placement.instanceLabel}`, (state) => ({

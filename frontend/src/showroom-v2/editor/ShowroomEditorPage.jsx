@@ -460,6 +460,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             selectedSpawn={state.selectedSpawn}
             selectedRoom={state.selection?.type === "room"}
             hiddenPlacementIds={state.hiddenPlacementIds}
+            lockedPlacementIds={state.lockedPlacementIds}
             onAddProduct={handleAddProduct}
             onSelect={(id) => {
               state.selectPlacement(id);
@@ -468,6 +469,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onSelectSpawn={handleSelectSpawn}
             onSelectRoom={state.selectRoom}
             onToggleVisibility={state.togglePlacementVisibility}
+            onLock={state.lockPlacement}
+            onUnlock={state.unlockPlacement}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
             onRemoveAll={state.removeAllPlacements}
@@ -504,6 +507,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               (placement) => !state.hiddenPlacementIds.includes(placement.id),
             )}
             selectedPlacementId={state.selectedPlacementId}
+            lockedPlacementIds={state.lockedPlacementIds}
             isSpawnSelected={state.selectedSpawn}
             gizmoMode={state.gizmoMode}
             transformSpace={state.transformSpace}

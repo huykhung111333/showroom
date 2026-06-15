@@ -139,3 +139,40 @@ describe("removeAllPlacements", () => {
     assert.equal(getState().isDirty, true);
   });
 });
+
+describe("placement lock (session-only)", () => {
+  const p1 = { id: "p1", productId: "prod1", instanceLabel: "A", product: { id: "prod1", name: "A", status: "PUBLISHED" }, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1], isInteractive: true, overrides: {} };
+
+  beforeEach(() => {
+    getState().init(MINIMAL_SHOWROOM, []);
+    getState().addPlacement(p1);
+  });
+
+  it("placement starts unlocked", () => {
+    assert.equal(getState().lockedPlacementIds.has("p1"), false);
+  });
+
+  it("lockPlacement adds id to set", () => {
+    getState().lockPlacement("p1");
+    assert.equal(getState().lockedPlacementIds.has("p1"), true);
+  });
+
+  it("unlockPlacement removes id from set", () => {
+    getState().lockPlacement("p1");
+    getState().unlockPlacement("p1");
+    assert.equal(getState().lockedPlacementIds.has("p1"), false);
+  });
+
+  it("isPlacementLocked returns correct value", () => {
+    getState().lockPlacement("p1");
+    assert.equal(getState().isPlacementLocked("p1"), true);
+    getState().unlockPlacement("p1");
+    assert.equal(getState().isPlacementLocked("p1"), false);
+  });
+
+  it("lock state resets on init", () => {
+    getState().lockPlacement("p1");
+    getState().init(MINIMAL_SHOWROOM, []);
+    assert.equal(getState().lockedPlacementIds.size, 0);
+  });
+});

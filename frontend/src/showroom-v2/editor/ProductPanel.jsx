@@ -7,10 +7,12 @@ import {
   EyeOff,
   Focus,
   Library,
+  Lock,
   MousePointerClick,
   Plus,
   Search,
   Trash2,
+  Unlock,
 } from "lucide-react";
 
 function productAssetState(product) {
@@ -25,11 +27,14 @@ export function ProductPanel({
   selectedSpawn,
   selectedRoom,
   hiddenPlacementIds,
+  lockedPlacementIds,
   onAddProduct,
   onSelect,
   onSelectSpawn,
   onSelectRoom,
   onToggleVisibility,
+  onLock,
+  onUnlock,
   onDuplicate,
   onDelete,
   onRemoveAll,
@@ -118,15 +123,21 @@ export function ProductPanel({
           {filteredPlacements.length === 0 && <p className="v2-panel-msg">No placements match.</p>}
           {filteredPlacements.map((placement) => {
             const hidden = hiddenPlacementIds.includes(placement.id);
+            const locked = lockedPlacementIds?.has(placement.id) ?? false;
             const asset = productAssetState(placement.product ?? {});
             return (
               <div
                 key={placement.id}
-                className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}`}
+                className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${locked ? " v2-tree-row--locked" : ""}`}
               >
                 <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
                   <span>{placement.instanceLabel}</span>
                   <span className="v2-tree-meta">
+                    {locked && (
+                      <span className="v2-placement-badge v2-placement-badge--lock" title="Locked — transform disabled">
+                        <Lock size={9} aria-hidden="true" /> Locked
+                      </span>
+                    )}
                     {placement.isInteractive !== false ? (
                       <span
                         className="v2-placement-badge v2-placement-badge--interactive"
@@ -143,6 +154,16 @@ export function ProductPanel({
                     {!asset.ready && <span className="v2-placement-badge v2-placement-badge--warn">{asset.label}</span>}
                   </span>
                 </button>
+                {onLock && onUnlock && (
+                  <button
+                    type="button"
+                    aria-label={locked ? `Unlock ${placement.instanceLabel}` : `Lock ${placement.instanceLabel}`}
+                    title={locked ? "Unlock placement" : "Lock placement (prevents transform)"}
+                    onClick={() => locked ? onUnlock(placement.id) : onLock(placement.id)}
+                  >
+                    {locked ? <Lock size={13} /> : <Unlock size={13} />}
+                  </button>
+                )}
                 <button type="button" aria-label={`${hidden ? "Show" : "Hide"} ${placement.instanceLabel}`} onClick={() => onToggleVisibility(placement.id)}>
                   {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>
