@@ -4007,6 +4007,41 @@ code {
 .v2-btn:disabled,
 .v2-toolbar-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.v2-btn:focus-visible,
+.v2-toolbar-btn:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+.v2-btn:active:not(:disabled),
+.v2-toolbar-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  background: rgba(255,255,255,0.06);
+}
+
+.v2-toolbar-btn--loading,
+.v2-btn--loading {
+  opacity: 0.7;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.v2-toolbar-btn--loading::before,
+.v2-btn--loading::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: v2-spin 0.6s linear infinite;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+@keyframes v2-spin {
+  to { transform: rotate(360deg); }
+}
+
 .v2-toolbar-btn--active,
 .v2-btn--active {
   background: rgba(59,130,246,0.25);

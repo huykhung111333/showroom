@@ -431,10 +431,18 @@ function EditorToolbar(props) {
       </div>
       <div className="v2-toolbar-right">
         <ToolbarButton title="Preview as visitor" onClick={props.onPreview}>Preview</ToolbarButton>
-        <ToolbarButton title="Save complete snapshot" disabled={!props.isDirty || props.saving} onClick={() => props.onSave()}><Save size={14} />{props.saving ? "Saving..." : "Save"}</ToolbarButton>
+        <button
+          type="button"
+          className={`v2-toolbar-btn${props.saving ? " v2-toolbar-btn--loading" : ""}`}
+          disabled={!props.isDirty || props.saving}
+          aria-busy={props.saving}
+          onClick={() => props.onSave()}
+        >
+          <Save size={14} />{props.saving ? "Saving…" : "Save"}
+        </button>
         {props.hasDraft
-          ? <button type="button" className="v2-toolbar-btn v2-toolbar-btn--publish" disabled={props.saving} onClick={props.onPublish}>Publish changes</button>
-          : props.showroom.status === "DRAFT" && <button type="button" className="v2-toolbar-btn v2-toolbar-btn--publish" disabled={props.saving} onClick={props.onPublish}>Publish</button>
+          ? <button type="button" className={`v2-toolbar-btn v2-toolbar-btn--publish${props.saving ? " v2-toolbar-btn--loading" : ""}`} disabled={props.saving} aria-busy={props.saving} onClick={props.onPublish}>Publish changes</button>
+          : props.showroom.status === "DRAFT" && <button type="button" className={`v2-toolbar-btn v2-toolbar-btn--publish${props.saving ? " v2-toolbar-btn--loading" : ""}`} disabled={props.saving} aria-busy={props.saving} onClick={props.onPublish}>Publish</button>
         }
       </div>
     </div>
