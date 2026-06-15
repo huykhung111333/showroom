@@ -28,6 +28,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { createAdminClient } from "./lib/adminClient.js";
 
 // ── Guard: explicit opt-in flag ───────────────────────────────────────────────
 
@@ -43,7 +44,8 @@ if (!process.argv.includes("--allow-staging-write")) {
 
 const BACKEND_URL = parseOrigin(process.env.BACKEND_URL ?? "", "BACKEND_URL");
 const WORKER_URL  = parseOrigin(process.env.WORKER_URL ?? "", "WORKER_URL", { optional: true });
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY ?? "";
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
 const TARGET_ENVIRONMENT = process.env.TARGET_ENVIRONMENT ?? "";
 const STAGING_TEST_PRODUCT_ID = process.env.STAGING_TEST_PRODUCT_ID ?? "";
 
@@ -51,8 +53,8 @@ if (!BACKEND_URL) {
   console.error("ERROR: BACKEND_URL is required.");
   process.exit(1);
 }
-if (!ADMIN_API_KEY) {
-  console.error("ERROR: ADMIN_API_KEY is required. Refusing to run without auth.");
+if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+  console.error("ERROR: ADMIN_USERNAME and ADMIN_PASSWORD are required. Refusing to run without auth.");
   process.exit(1);
 }
 if (TARGET_ENVIRONMENT !== "staging") {
@@ -92,18 +94,7 @@ function buildMinimalGlb() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function adminFetch(path, options = {}) {
-  const res = await fetch(`${BACKEND_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      "x-admin-api-key": ADMIN_API_KEY, // never logged
-      ...options.headers,
-    },
-  });
-  const body = res.status === 204 ? null : await res.json().catch(() => null);
-  return { status: res.status, ok: res.ok, body, requestId: res.headers.get("x-request-id") };
-}
+const { adminFetch } = createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
 
 let stepCount = 0;
 function step(name) {

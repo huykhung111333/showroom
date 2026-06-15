@@ -9,16 +9,24 @@
  *   BACKEND_URL    — backend API origin (e.g. https://showroom-api-gzdy.onrender.com)
  *
  * Optional env:
- *   WORKER_URL     — Worker origin for asset reads and private-prefix checks
- *   ADMIN_API_KEY  — enables READY-asset list and Range-read checks
+ *   WORKER_URL      — Worker origin for asset reads and private-prefix checks
+ *   ADMIN_USERNAME  — enables admin-only checks (READY-asset list, Range reads)
+ *   ADMIN_PASSWORD  — required when ADMIN_USERNAME is set
  *
  * Exit code 0 = all checks passed (or skipped).
  * Exit code 1 = at least one check failed.
  */
 
+import { createAdminClient } from "./lib/adminClient.js";
+
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
 const WORKER_URL = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY ?? "";
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
+const hasAdminCreds = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
+const { adminFetch } = hasAdminCreds
+  ? createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
+  : { adminFetch: null };
 
 let passed = 0;
 let failed = 0;
@@ -128,13 +136,10 @@ async function checkEnvironments() {
 // ── 4. Admin: READY assets ───────────────────────────────────────────────────
 
 async function loadReadyAssets() {
-  if (!ADMIN_API_KEY) return null;
+  if (!hasAdminCreds) return null;
   console.log("\n[admin-assets]");
 
-  const res = await get(
-    `${BACKEND_URL}/api/admin/assets?status=READY&limit=50`,
-    { "x-admin-api-key": ADMIN_API_KEY },
-  );
+  const res = await adminFetch("/api/admin/assets?status=READY&limit=50");
 
   if (res.status !== 200) { fail("GET /api/admin/assets?status=READY → 200", `got ${res.status}`); return null; }
 
@@ -156,10 +161,8 @@ async function loadReadyAssets() {
 
 async function checkAuditEvents() {
   console.log("\n[admin-audit-events]");
-  if (!ADMIN_API_KEY) { skip("audit API", "ADMIN_API_KEY not set"); return; }
-  const res = await get(`${BACKEND_URL}/api/admin/audit-events?limit=1`, {
-    "x-admin-api-key": ADMIN_API_KEY,
-  });
+  if (!hasAdminCreds) { skip("audit API", "ADMIN_USERNAME not set"); return; }
+  const res = await adminFetch("/api/admin/audit-events?limit=1");
   if (res.status !== 200) { fail("GET /api/admin/audit-events?limit=1 -> 200", `got ${res.status}`); return; }
   Array.isArray(res.body?.items)
     ? ok(`audit API readable (${res.body.items.length} item returned)`)
@@ -170,7 +173,7 @@ async function checkAuditEvents() {
 
 async function checkRangeReads(assets) {
   console.log("\n[asset-range-reads]");
-  if (!assets) { skip("asset Range reads", "ADMIN_API_KEY not set"); return; }
+  if (!assets) { skip("asset Range reads", "ADMIN_USERNAME not set"); return; }
   if (assets.length === 0) { skip("asset Range reads", "no READY assets found"); return; }
 
   for (const asset of assets.slice(0, 7)) {
@@ -236,7 +239,7 @@ async function main() {
   console.log(`smoke-read — ${new Date().toISOString()}`);
   console.log(`  BACKEND_URL : ${BACKEND_URL}`);
   console.log(`  WORKER_URL  : ${WORKER_URL || "(not set — Worker checks skipped)"}`);
-  console.log(`  ADMIN_API_KEY: ${ADMIN_API_KEY ? "[set]" : "(not set — admin checks skipped)"}`);
+  console.log(`  ADMIN_USERNAME: ${ADMIN_USERNAME ? "[set]" : "(not set — admin checks skipped)"}`);
 
   const healthOk = await checkHealth();
   if (!healthOk) {
