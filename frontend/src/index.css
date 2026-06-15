@@ -3498,6 +3498,246 @@ code {
   }
 }
 
+/* ── Status Badge ────────────────────────────────────────────────────────── */
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+}
+
+.badge--draft      { color: var(--adm-muted);    background: rgba(148,163,184,0.12); border-color: rgba(148,163,184,0.2); }
+.badge--published  { color: var(--adm-green-fg); background: var(--adm-green-bg);   border-color: rgba(16,185,129,0.25); }
+.badge--unlisted   { color: var(--adm-blue);     background: rgba(96,165,250,0.08); border-color: rgba(96,165,250,0.2); }
+.badge--archived   { color: var(--adm-muted);    background: rgba(100,116,139,0.1); border-color: rgba(100,116,139,0.2); }
+.badge--ready      { color: var(--adm-green-fg); background: var(--adm-green-bg);   border-color: rgba(16,185,129,0.2); }
+.badge--processing { color: var(--adm-blue);     background: rgba(96,165,250,0.08); border-color: rgba(96,165,250,0.2); }
+.badge--failed     { color: var(--adm-red);      background: var(--adm-red-bg);     border-color: rgba(248,113,113,0.2); }
+.badge--kind       { color: var(--adm-muted);    background: rgba(148,163,184,0.08); border-color: rgba(148,163,184,0.15); }
+
+/* ── List Toolbar ────────────────────────────────────────────────────────── */
+
+.admin-list-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.admin-list-search {
+  flex: 1;
+  min-width: 180px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--adm-border-2);
+  background: var(--adm-card-2);
+  color: var(--adm-text);
+  font-size: 13px;
+}
+
+.admin-list-search::placeholder {
+  color: var(--adm-muted);
+}
+
+/* ── Pagination ──────────────────────────────────────────────────────────── */
+
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  padding: 0.75rem 0;
+  font-size: 12px;
+  color: var(--adm-muted);
+}
+
+.admin-pagination button {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--adm-border-2);
+  background: var(--adm-card);
+  color: var(--adm-text);
+  cursor: pointer;
+}
+
+.admin-pagination button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ── Collapsible Section ─────────────────────────────────────────────────── */
+
+.admin-collapsible-section {
+  border: 1px solid var(--adm-border-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.admin-collapsible-section + .admin-collapsible-section {
+  margin-top: 1rem;
+}
+
+.admin-collapsible-section-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.65rem 1rem;
+  background: var(--adm-card-2);
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--adm-text);
+}
+
+.admin-collapsible-section-header:hover {
+  background: rgba(255,255,255,0.04);
+}
+
+.admin-collapsible-chevron {
+  font-size: 11px;
+  color: var(--adm-muted);
+}
+
+.admin-collapsible-badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--adm-muted);
+  background: rgba(148,163,184,0.1);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.admin-collapsible-body {
+  padding: 1rem;
+}
+
+/* ── Drag Reorder ────────────────────────────────────────────────────────── */
+
+.admin-drag-handle {
+  cursor: grab;
+  color: var(--adm-muted);
+  font-size: 14px;
+  padding: 0 4px;
+  line-height: 1;
+}
+
+.admin-drag-handle:active {
+  cursor: grabbing;
+}
+
+[draggable="true"] {
+  user-select: none;
+}
+
+/* ── Draft Recovery Bar ──────────────────────────────────────────────────── */
+
+.admin-draft-recovery-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: rgba(96,165,250,0.08);
+  border: 1px solid rgba(96,165,250,0.2);
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  font-size: 12px;
+  color: var(--adm-blue);
+  flex-wrap: wrap;
+}
+
+.admin-draft-recovery-bar button {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(96,165,250,0.3);
+  background: none;
+  color: var(--adm-blue);
+  cursor: pointer;
+}
+
+/* ── Shortcut Help ───────────────────────────────────────────────────────── */
+
+.admin-shortcut-trigger {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--adm-border-2);
+  background: none;
+  color: var(--adm-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-shortcut-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 1.5rem;
+  pointer-events: none;
+}
+
+.admin-shortcut-panel {
+  background: var(--adm-card);
+  border: 1px solid var(--adm-border-2);
+  border-radius: 10px;
+  padding: 1rem;
+  min-width: 260px;
+  box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  pointer-events: auto;
+}
+
+.admin-shortcut-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  font-size: 13px;
+}
+
+.admin-shortcut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.admin-shortcut-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 12px;
+}
+
+.admin-kbd {
+  font-family: monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--adm-border-2);
+  border-radius: 4px;
+  background: rgba(255,255,255,0.05);
+  color: var(--adm-muted);
+  white-space: nowrap;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    Showroom V2 Editor Design System (.v2-*)
    Full-screen workspace — bypasses the admin dashboard shell entirely.

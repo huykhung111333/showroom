@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError, ConfirmDialog, useToast } from "./AdminCommon";
+import { AdminError, ConfirmDialog, StatusBadge, useToast } from "./AdminCommon";
 import {
   loadRoomTemplates,
   createRoomTemplate,
@@ -189,11 +189,7 @@ function TemplateRow({ template, isBusy, isBuiltIn, isEditing, onEdit, onDelete,
         {isBuiltIn && <span className="admin-muted" style={{ marginLeft: "0.5rem" }}>(built-in)</span>}
       </td>
       <td className="admin-table-asset">{assetKey}</td>
-      <td>
-        <span className={`admin-status admin-status-${assetStatus.toLowerCase()}`}>
-          {assetStatus}
-        </span>
-      </td>
+      <td><StatusBadge status={assetStatus} /></td>
       <td>{usageCount}</td>
       <td className="admin-row-actions">
         {!isBuiltIn && (

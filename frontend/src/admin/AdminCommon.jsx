@@ -135,6 +135,28 @@ export function useNavigationGuard(isDirty, onNavigate) {
   return { navigate, pendingPath, confirmLeave, cancelLeave };
 }
 
+// ── Status Badge ───────────────────────────────────────────────────────────
+
+const STATUS_BADGE_MAP = {
+  DRAFT:      { label: "Draft",      cls: "badge--draft" },
+  PUBLISHED:  { label: "Published",  cls: "badge--published" },
+  UNLISTED:   { label: "Unlisted",   cls: "badge--unlisted" },
+  ARCHIVED:   { label: "Archived",   cls: "badge--archived" },
+  READY:      { label: "Ready",      cls: "badge--ready" },
+  PROCESSING: { label: "Processing", cls: "badge--processing" },
+  PENDING:    { label: "Pending",    cls: "badge--processing" },
+  FAILED:     { label: "Failed",     cls: "badge--failed" },
+  MODEL:      { label: "Model",      cls: "badge--kind" },
+  HDR:        { label: "HDR",        cls: "badge--kind" },
+  IMAGE:      { label: "Image",      cls: "badge--kind" },
+  OTHER:      { label: "Other",      cls: "badge--kind" },
+};
+
+export function StatusBadge({ status }) {
+  const { label, cls } = STATUS_BADGE_MAP[status] ?? { label: status ?? "—", cls: "" };
+  return <span className={`admin-badge ${cls}`}>{label}</span>;
+}
+
 // ── Vector3 Fields ─────────────────────────────────────────────────────────
 
 export function Vector3Fields({ label, value, onChange }) {

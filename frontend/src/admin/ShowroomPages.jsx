@@ -17,7 +17,7 @@ export function ShowroomEditorPlaceholder({ showroomId, onNavigate }) {
 
 import { Plus } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError, useToast } from "./AdminCommon";
+import { AdminError, StatusBadge, useToast } from "./AdminCommon";
 import {
   loadAdminShowrooms,
   createShowroom,
@@ -186,13 +186,9 @@ function ShowroomRow({ showroom, isBusy, onNavigate, onAction, onClone }) {
           </div>
         )}
       </td>
-      <td>
-        <span className={`admin-status admin-status-${showroom.status?.toLowerCase()}`}>
-          {STATUS_LABELS[showroom.status] ?? showroom.status}
-        </span>
-      </td>
+      <td><StatusBadge status={showroom.status} /></td>
       <td>{productCount}</td>
-      <td>{hasDraft ? <span className="admin-status admin-status-draft">Has Draft</span> : <span className="admin-muted">—</span>}</td>
+      <td>{hasDraft ? <StatusBadge status="DRAFT" /> : <span className="admin-muted">—</span>}</td>
       <td>{updatedAt}</td>
       <td className="admin-row-actions">
         <button
