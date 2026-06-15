@@ -10,8 +10,8 @@ export const BLANK_ROOM_DEFAULTS = {
 };
 
 export const INFINITE_STUDIO_DEFAULTS = {
-  workspaceRadius: 100,
-  visitorRadius: 50,
+  workspaceRadius: 50,
+  visitorRadius: 25,
   floorColor: "#f7f7f7",
   backgroundColor: "#ffffff",
   fogDistance: 80,
