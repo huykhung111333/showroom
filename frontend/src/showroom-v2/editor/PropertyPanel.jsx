@@ -56,7 +56,7 @@ function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
 
 function Vec3Row({ value, onChange, step, min }) {
   return (
-    <div className="v2-vec3-row">
+    <div className="v2-vec3-grid">
       {["X", "Y", "Z"].map((axis, index) => (
         <NumberInput
           key={axis}
@@ -102,11 +102,25 @@ function ColorInput({ label, value, onChange }) {
 const toDegrees = (radians) => radians * (180 / Math.PI);
 const toRadians = (degrees) => degrees * (Math.PI / 180);
 
-function Section({ title, action, children }) {
+function Section({ title, action, children, collapsible = false, initialOpen = true }) {
+  const [open, setOpen] = useState(initialOpen);
+  const isOpen = !collapsible || open;
   return (
-    <section className="v2-inspector-section">
-      <header><h3>{title}</h3>{action}</header>
-      {children}
+    <section className={`v2-inspector-section${collapsible ? " v2-inspector-section--collapsible" : ""}`}>
+      <header
+        onClick={collapsible ? () => setOpen((o) => !o) : undefined}
+        role={collapsible ? "button" : undefined}
+        aria-expanded={collapsible ? isOpen : undefined}
+        tabIndex={collapsible ? 0 : undefined}
+        onKeyDown={collapsible ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen((o) => !o); } } : undefined}
+      >
+        <h3>{title}</h3>
+        {action && !collapsible && action}
+        {collapsible && (
+          <span className={`v2-section-chevron${isOpen ? " v2-section-chevron--open" : ""}`} aria-hidden="true">›</span>
+        )}
+      </header>
+      {isOpen && children}
     </section>
   );
 }
@@ -675,6 +689,8 @@ export function PropertyPanel({
         </div>
       )}
       <Section
+        collapsible
+        initialOpen
         title="Transform"
         action={
           <button
@@ -693,7 +709,7 @@ export function PropertyPanel({
         <div className="v2-prop-group"><span>Scale</span><Vec3Row value={scale} step={0.05} min={0.001} onChange={(value) => onUpdateTransform(placement.id, { scale: value }, "Scale placement")} /></div>
       </Section>
 
-      <Section title="Identity">
+      <Section collapsible initialOpen title="Identity">
         <label className="v2-prop-field">
           <span>Instance label</span>
           <input
@@ -707,7 +723,7 @@ export function PropertyPanel({
         <div className="v2-info-row"><span>Asset status</span><strong>{assetStatus}</strong></div>
       </Section>
 
-      <Section title="Behavior">
+      <Section collapsible initialOpen title="Behavior">
         <label className="v2-toggle-field">
           <input
             type="checkbox"
@@ -719,7 +735,7 @@ export function PropertyPanel({
         <p className="v2-panel-msg">Background products remain selectable in the Editor but cannot be opened by visitors.</p>
       </Section>
 
-      <Section title="Overrides">
+      <Section collapsible initialOpen={false} title="Overrides">
         <OverrideInspector
           placement={placement}
           environments={environments}
@@ -727,7 +743,7 @@ export function PropertyPanel({
         />
       </Section>
 
-      <Section title="Danger zone">
+      <Section collapsible initialOpen={false} title="Danger zone">
         <div className="v2-danger-actions">
           <button type="button" className="v2-toolbar-btn" onClick={() => onDuplicate(placement.id)}><Copy size={14} /> Duplicate</button>
           <button type="button" className="v2-toolbar-btn v2-danger-btn" onClick={() => onDelete(placement.id)}><Trash2 size={14} /> Remove</button>

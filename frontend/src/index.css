@@ -4139,6 +4139,15 @@ code {
   gap: 4px;
   margin-bottom: 8px;
 }
+.v2-vec3-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.v2-vec3-grid .v2-prop-input {
+  min-height: 32px;
+}
 
 /* ── Status bar ──────────────────────────────────────────────────────────── */
 
@@ -4575,6 +4584,10 @@ label.v2-panel-search {
 }
 
 .v2-inspector-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--v2-panel);
   padding: 14px 12px;
   border-bottom: 1px solid var(--v2-border);
   color: var(--v2-text);
@@ -4601,6 +4614,23 @@ label.v2-panel-search {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* Collapsible section */
+.v2-inspector-section--collapsible > header {
+  cursor: pointer;
+  user-select: none;
+}
+.v2-inspector-section--collapsible > header:hover { background: rgba(0,0,0,0.03); }
+.v2-inspector-section--collapsible > header:focus-visible { outline: 2px solid var(--v2-accent); outline-offset: -2px; }
+.v2-section-chevron {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--v2-muted);
+  transform: rotate(90deg);
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.v2-section-chevron--open { transform: rotate(270deg); }
 
 .v2-inspector-section header button {
   border: 0;
