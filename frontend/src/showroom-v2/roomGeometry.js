@@ -82,6 +82,18 @@ export function computeEditorZoomLimits(spaceType, roomConfig) {
   return { minDistance: MIN_ZOOM, maxDistance: maxDim * 4 };
 }
 
+/**
+ * Given a Three.js Box3 of a placed model and its current world-space Y,
+ * returns the corrected Y that places the model's lowest point on the floor (Y=0).
+ * Returns null when no clamp is needed or the box is invalid/empty.
+ */
+export function computeFloorClamp(box3, currentY) {
+  if (!box3 || box3.isEmpty()) return null;
+  const minY = box3.min.y;
+  if (!Number.isFinite(minY) || minY >= 0) return null;
+  return currentY - minY;
+}
+
 const WALL_THICKNESS = 0.3;
 
 /**

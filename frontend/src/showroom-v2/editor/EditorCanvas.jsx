@@ -15,7 +15,7 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, PointerLockControls, T
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box3, Vector2, Vector3 } from "three";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
-import { computeEditorZoomLimits, getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
+import { computeEditorZoomLimits, computeFloorClamp, getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 
@@ -136,10 +136,11 @@ function SceneControls({
             };
             if (orbitRef.current) orbitRef.current.enabled = false;
           }}
+          // eslint-disable-next-line react-hooks/immutability
           onMouseUp={() => {
             if (orbitRef.current) orbitRef.current.enabled = true;
             if (!dragStartRef.current) return;
-            const pos = selectedObject.position.toArray();
+            let pos = selectedObject.position.toArray();
             const rot = [selectedObject.rotation.x, selectedObject.rotation.y, selectedObject.rotation.z];
             const scl = selectedObject.scale.toArray().map((value) => Math.max(value, 0.001));
             dragStartRef.current = null;
@@ -150,6 +151,15 @@ function SceneControls({
               const direction = [-Math.sin(yaw), 0, -Math.cos(yaw)];
               onSpawnTransformChange?.({ position: pos, direction });
             } else {
+              // Auto-clamp: if model was dragged below the floor, snap it up
+              const box = new Box3().setFromObject(selectedObject, true);
+              const clampedY = computeFloorClamp(box, pos[1]);
+              if (clampedY !== null) {
+                pos = [pos[0], clampedY, pos[2]];
+                // eslint-disable-next-line react-hooks/immutability
+                selectedObject.position.y = clampedY;
+                selectedObject.updateMatrixWorld(true);
+              }
               onTransformChange(selectedId, { position: pos, rotation: rot, scale: scl }, `${gizmoMode} placement`);
             }
           }}
@@ -316,6 +326,9 @@ function CameraStateManager({ isPreviewMode, savedCameraRef }) {
 
 function EditorScene(props) {
   const [objects, setObjects] = useState(() => new Map());
+  const objectsRef = useRef(objects);
+  useEffect(() => { objectsRef.current = objects; });
+
   const registerObject = useCallback((id, object) => {
     setObjects((current) => {
       if (current.get(id) === object) return current;
@@ -325,6 +338,24 @@ function EditorScene(props) {
       return next;
     });
   }, []);
+
+  // Snap-to-floor: process store request (nonce-based, same pattern as frameRequest)
+  useEffect(() => {
+    const req = props.snapToFloorRequest;
+    if (!req?.nonce || !req?.id) return;
+    const object = objectsRef.current.get(req.id);
+    if (!object) return;
+    const box = new Box3().setFromObject(object, true);
+    const placement = props.placements?.find((p) => p.id === req.id);
+    const currentY = placement ? (placement.position?.[1] ?? object.position.y) : object.position.y;
+    const clampedY = computeFloorClamp(box, currentY);
+    if (clampedY === null) return;
+    object.position.y = clampedY;
+    object.updateMatrixWorld(true);
+    const pos = object.position.toArray();
+    props.onTransformChange(req.id, { position: pos }, "Snap to floor");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.snapToFloorRequest?.nonce]);
 
   // Selected object: placement or spawn marker; suppress TransformControls when placement is locked
   const isSelectedLocked = !props.isSpawnSelected && props.selectedPlacementId

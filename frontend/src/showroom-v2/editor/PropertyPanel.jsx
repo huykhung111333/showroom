@@ -1,4 +1,4 @@
-import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { hasChanged } from "./placementBaseline.js";
 import { loadAdminAssets } from "../../admin/adminApi";
@@ -536,6 +536,7 @@ export function PropertyPanel({
   onResetSpawn,
   onResetToBaseline,
   onSetSkipResetConfirmation,
+  onSnapToFloor,
   onDuplicate,
   onDelete,
   onCaptureThumbnail,
@@ -745,6 +746,11 @@ export function PropertyPanel({
 
       <Section collapsible initialOpen={false} title="Danger zone">
         <div className="v2-danger-actions">
+          {onSnapToFloor && (
+            <button type="button" className="v2-toolbar-btn" title="Move model so its lowest point touches Y=0" onClick={() => onSnapToFloor(placement.id)}>
+              <ArrowDownToLine size={14} /> Snap to floor
+            </button>
+          )}
           <button type="button" className="v2-toolbar-btn" onClick={() => onDuplicate(placement.id)}><Copy size={14} /> Duplicate</button>
           <button type="button" className="v2-toolbar-btn v2-danger-btn" onClick={() => onDelete(placement.id)}><Trash2 size={14} /> Remove</button>
         </div>

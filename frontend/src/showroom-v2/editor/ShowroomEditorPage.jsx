@@ -516,6 +516,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             snapEnabled={state.snapEnabled}
             snapSize={state.snapSize}
             frameRequest={state.frameRequest}
+            snapToFloorRequest={state.snapToFloorRequest}
             isDirty={state.isDirty}
             hasDraft={state.hasDraft}
             saving={saving}
@@ -576,6 +577,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onResetSpawn={handleResetSpawn}
             onResetToBaseline={state.resetPlacementToBaseline}
             onSetSkipResetConfirmation={state.setSkipResetConfirmation}
+            onSnapToFloor={state.requestSnapToFloor}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
             onCaptureThumbnail={handleCaptureThumbnail}

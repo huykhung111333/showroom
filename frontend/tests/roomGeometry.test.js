@@ -7,6 +7,7 @@ import {
   MAX_WALK_SPEED,
   MIN_WALK_SPEED,
   computeEditorZoomLimits,
+  computeFloorClamp,
   getMovementBounds,
   getRoomBounds,
   getRoomDimensions,
@@ -167,5 +168,46 @@ describe("computeEditorZoomLimits", () => {
     const { minDistance, maxDistance } = computeEditorZoomLimits("TEMPLATE", null);
     assert.equal(minDistance, 0.25);
     assert.ok(maxDistance > 0);
+  });
+});
+
+// Minimal Box3 stub for floor-clamp unit tests (no Three.js dependency)
+function makeBox3(minY, empty = false) {
+  return { min: { y: minY }, isEmpty: () => empty };
+}
+
+describe("computeFloorClamp", () => {
+  it("returns null for empty box", () => {
+    assert.equal(computeFloorClamp(makeBox3(-1, true), 2), null);
+  });
+
+  it("returns null when null box passed", () => {
+    assert.equal(computeFloorClamp(null, 2), null);
+  });
+
+  it("returns null when min Y already at 0", () => {
+    assert.equal(computeFloorClamp(makeBox3(0), 2), null);
+  });
+
+  it("returns null when min Y above 0", () => {
+    assert.equal(computeFloorClamp(makeBox3(0.5), 2), null);
+  });
+
+  it("corrects negative min Y: centered model at origin", () => {
+    // e.g. model extends from -0.5 to 0.5 in Y, position.y=0
+    const result = computeFloorClamp(makeBox3(-0.5), 0);
+    assert.equal(result, 0.5);
+  });
+
+  it("corrects negative min Y: offset origin", () => {
+    // model at position.y=1, extends from 0.2 to 1.8 in world Y → min 0.2 above floor already
+    // now test model below: position.y=1, extends from -1 to 1 in world Y
+    const result = computeFloorClamp(makeBox3(-1), 1);
+    assert.equal(result, 2);
+  });
+
+  it("returns null for non-finite min Y", () => {
+    assert.equal(computeFloorClamp({ min: { y: NaN }, isEmpty: () => false }, 1), null);
+    assert.equal(computeFloorClamp({ min: { y: Infinity }, isEmpty: () => false }, 1), null);
   });
 });

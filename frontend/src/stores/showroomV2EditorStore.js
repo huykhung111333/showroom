@@ -92,6 +92,7 @@ export const useShowroomV2EditorStore = create((set, get) => ({
   placementBaselines: new Map(),
   skipResetConfirmation: false,
   placementSort: "added",
+  snapToFloorRequest: { id: null, nonce: 0 },
   snapEnabled: false,
   snapSize: 0.25,
   gizmoMode: "translate",
@@ -166,6 +167,9 @@ export const useShowroomV2EditorStore = create((set, get) => ({
 
   setSkipResetConfirmation: (value) => set({ skipResetConfirmation: value }),
   setPlacementSort: (sort) => set({ placementSort: sort }),
+  requestSnapToFloor: (id) => set((state) => ({
+    snapToFloorRequest: { id, nonce: state.snapToFloorRequest.nonce + 1 },
+  })),
 
   addPlacement: (placement) => {
     runCommand(set, `Add ${placement.instanceLabel}`, (state) => ({
