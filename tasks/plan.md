@@ -1,425 +1,737 @@
-# Phase 1 — Admin Create/Edit UI/UX Foundation Fixes
+# Showroom Editor UX — Implementation Plan
 
-**Created:** 2026-06-15
-**Branch:** codex/admin-walk-speed (current)
-**Scope:** Admin dashboard only — no backend/DB changes, no new npm packages.
-
----
-
-## Context
-
-The admin dashboard Create/Edit pages have five critical UX failures:
-
-1. Unsaved changes are silently discarded on navigation (no guard).
-2. Destructive confirmations use `window.confirm()` — not styleable, not accessible.
-3. Validation errors appear only in a summary block far from the offending field.
-4. Loading states show plain text; the `.skeleton` CSS class exists but is unused here.
-5. Success messages are static inline text that never auto-dismiss.
+**Created:** 2026-06-15  
+**Branch:** codex/admin-walk-speed (current)  
+**Spec:** docs/SHOWROOM_EDITOR_UX_IMPLEMENTATION_SPEC.md  
+**Prior work complete:** Admin UX Phase 1-3, Stabilisation & Hardening, walk speed config
 
 ---
 
-## Architecture notes
+## Overview
 
-- **Custom router:** `navigateTo()` + `window.history.pushState`. All editors receive
-  `onNavigate` as a prop. No React Router.
-- **`window.confirm()` call sites (4):**
-  - `ProductEditorPage.jsx:107` — delete product
-  - `EnvironmentPages.jsx:104` — delete environment
-  - `AssetPages.jsx:182` — delete asset
-  - `RoomTemplatesPage.jsx:32` — delete room template
-- **`validateProductForm()`** in `productEditorModel.js` returns `string[]` today.
-  Must be refactored to `{ fieldErrors: Record<string, string|null>, formErrors: string[] }`.
-- **`.skeleton`** CSS class already exists globally in `index.css` (~line 271). Reuse directly.
-- **No existing** modal, dialog, or toast CSS in the admin section — must be added.
+The Showroom Editor has a sound command/snapshot core but several critical UX gaps
+identified in `SHOWROOM_EDITOR_UX_IMPLEMENTATION_SPEC.md`. This plan delivers work in
+five phases ordered by risk and dependency:
 
----
+- **Phase 0** — Bugs and interaction foundation (native dialogs, selection, errors, grid, publish)
+- **Phase 1** — Placement safety and inspector UX (zoom, defaults, remove-all, lock, reset, sort)
+- **Phase 2** — Floor safety (snap-to-floor, below-floor clamp)
+- **Phase 3** — Imported files foundation (IndexedDB, drop zone, local placements, recovery)
+- **Phase 4** — Promotion and save orchestration (upload saga, save preflight, partial success)
+- **Phase 5** — Performance hardening (command coalescing, history cap, profiling)
 
-## Dependency graph
-
-```
-CSS additions (index.css)
-    ├─ Task 1.2: ConfirmDialog  ──────────────────┐
-    ├─ Task 1.4: FormSkeleton                     │
-    └─ Task 1.5: Toast System                     ▼
-                                    Task 1.1: Navigation Guard
-Task 1.3: Field-level Errors (independent — runs after CSS additions)
-```
-
-Implementation order: **1.2 → 1.4 → 1.5 → 1.1 → 1.3**
+Phases 3-5 require Product Owner decisions (open questions §11 of spec). Phase 0 and
+Phase 1 can proceed immediately.
 
 ---
 
-## Task 1.2 — Styled ConfirmDialog
+## Architecture Decisions
 
-**Problem:** `window.confirm()` — browser-native, not styleable, not accessible, blocked in iframes.
-
-**Solution:** `<ConfirmDialog>` using HTML `<dialog>` element with `showModal()`.
-
-### API
-
-```jsx
-<ConfirmDialog
-  title="Delete environment?"
-  description="This cannot be undone."   // optional
-  confirmLabel="Delete"                  // default "Confirm"
-  confirmVariant="danger"                // "danger" | "default"
-  onConfirm={fn}
-  onCancel={fn}
-/>
-```
-
-### Implementation
-
-**`AdminCommon.jsx`** — add `useRef` to imports, add component:
-```jsx
-export function ConfirmDialog({ title, description, confirmLabel = "Confirm",
-                                 confirmVariant = "default", onConfirm, onCancel }) {
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return (
-    <dialog ref={ref} className="admin-dialog" onCancel={onCancel}>
-      <div className="admin-dialog-inner">
-        <h3 className="admin-dialog-title">{title}</h3>
-        {description && <p className="admin-dialog-desc">{description}</p>}
-        <div className="admin-dialog-actions">
-          <button type="button" onClick={onCancel}>Cancel</button>
-          <button type="button"
-            className={confirmVariant === "danger" ? "admin-danger-button" : ""}
-            onClick={onConfirm}>
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
-```
-
-**`index.css`** — add after existing admin button styles:
-```css
-.admin-dialog {
-  border: 1px solid var(--adm-border-2); border-radius: 10px;
-  background: var(--adm-card); color: var(--adm-text);
-  padding: 0; max-width: min(28rem, calc(100vw - 2rem));
-  box-shadow: 0 24px 64px rgba(0,0,0,0.5);
-}
-.admin-dialog::backdrop { background: rgba(0,0,0,0.6); }
-.admin-dialog-inner { padding: 1.5rem; display: grid; gap: 1rem; }
-.admin-dialog-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--adm-text); }
-.admin-dialog-desc  { margin: 0; font-size: 12px; color: var(--adm-muted); line-height: 1.55; }
-.admin-dialog-actions { display: flex; gap: 0.5rem; justify-content: flex-end; padding-top: 0.25rem; }
-```
-
-**4 consumer files** — pattern to apply at each `window.confirm()` call site:
-
-```jsx
-// Before:
-async function remove() {
-  if (!window.confirm(`Delete environment "${environmentId}"?`)) return;
-  // ... delete logic
-}
-
-// After:
-const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-
-async function remove() {
-  // ... delete logic (moved from inside confirm)
-}
-
-// In JSX:
-{showDeleteConfirm && (
-  <ConfirmDialog
-    title={`Delete "${environmentId}"?`}
-    description="This action cannot be undone."
-    confirmLabel="Delete"
-    confirmVariant="danger"
-    onConfirm={() => { setShowDeleteConfirm(false); remove(); }}
-    onCancel={() => setShowDeleteConfirm(false)}
-  />
-)}
-<button onClick={() => setShowDeleteConfirm(true)}>Delete</button>
-```
-
-### Acceptance criteria
-- All 4 delete actions show a styled dark modal (not browser prompt)
-- Escape key / Cancel button closes without action
-- `<dialog>` native focus trap keeps keyboard inside
+- **Selection:** Replace dual `selectedPlacementId`/`selectedSpawn` booleans with an explicit
+  discriminated union `{ type: "room" | "spawn" | "placement", id?: string }` in the editor store.
+- **Notifications:** Mount `ToastProvider` (already in `AdminCommon.jsx`) around the editor
+  route in `AdminApp.jsx`. Add a separate `EditorErrorBanner` component for persistent
+  save/upload errors — these must not auto-dismiss.
+- **Session-only state:** Lock, baselines, sort preference, and "skip confirm" live in Zustand
+  session memory — not persisted to DB or localStorage.
+- **Imported files:** IndexedDB only; no automatic server upload on drop. Object URLs created
+  in-memory and revoked on unmount/delete.
+- **Grid:** In bounded/template editor mode, suppress the `BlankRoom` decorative Grid —
+  only the `EditorHelpers` grid renders. Viewer mode retains both (or neither per viewer spec).
 
 ---
 
-## Task 1.1 — Navigation Guard
+## Dependency Graph
 
-**Problem:** Navigating away from any editor with unsaved changes silently discards work.
-
-**Solution:** `useNavigationGuard(isDirty, onNavigate)` hook. Intercepts in-app navigation
-and `beforeunload`.
-
-### Dirty tracking (apply in each editor)
-
-```js
-const savedFormRef = useRef(null);
-// Set after load: savedFormRef.current = form;
-// Set after save: savedFormRef.current = form;
-
-const isDirty = useMemo(() => {
-  if (!savedFormRef.current) return false;
-  return JSON.stringify(form) !== JSON.stringify(savedFormRef.current);
-}, [form]);
 ```
+Phase 0 — all tasks independent of each other, run in order to keep tests green
+    │
+    ├─ Task 0.1  Grid fix (D1)
+    ├─ Task 0.2  Thumbnail capability message (F2)
+    ├─ Task 0.3  Explicit selection state machine (B1)
+    ├─ Task 0.4  Working-copy Publish Changes action (W1)
+    ├─ Task 0.5  Editor notification banner — dismissible errors (F1)
+    ├─ Task 0.6  Replace native window.confirm in ShowroomEditorPage (B5)
+    └─ Task 0.7  Button states — focus-visible, active, loading (B9)
 
-### Hook in `AdminCommon.jsx`
+Phase 1 — depends on Phase 0 selection + dialog foundation
+    │
+    ├─ Task 1.1  Orbit zoom limits (D2)
+    ├─ Task 1.2  Infinite Studio fallback defaults 50/25 (D3)
+    ├─ Task 1.3  Remove-all command + ConfirmDialog (B3)  ← needs 0.3 (selection cleared on remove)
+    ├─ Task 1.4  Interactive placement styling — icon + badge (B4)
+    ├─ Task 1.5  Session-only placement lock (E1)           ← needs 0.3 selection
+    ├─ Task 1.6  Reset to session baseline (B6)             ← needs 0.3 selection
+    ├─ Task 1.7  Editor sort display (B8)
+    └─ Task 1.8  Compact/collapsible inspector + sticky title (E2-E3)
 
-```js
-export function useNavigationGuard(isDirty, onNavigate) {
-  const [pendingPath, setPendingPath] = useState(null);
+Phase 2 — depends on Phase 1 (relies on reliable selection + transform command)
+    └─ Task 2.1  Snap-to-floor + transform-end below-floor clamp (D4)
 
-  useEffect(() => {
-    if (!isDirty) return;
-    const handler = (e) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+Phase 3 — depends on Phase 2 + PO confirmation
+    ├─ Task 3.1  GLB validation (type/size/header)
+    ├─ Task 3.2  IndexedDB local product repository
+    ├─ Task 3.3  Drag/drop drop zone in Products tab
+    ├─ Task 3.4  Object URL lifecycle (create/revoke/reload)
+    ├─ Task 3.5  Local product placement in scene
+    └─ Task 3.6  Reload recovery UX
 
-  const navigate = useCallback((path) => {
-    if (isDirty) setPendingPath(path);
-    else onNavigate(path);
-  }, [isDirty, onNavigate]);
+Phase 4 — depends on Phase 3
+    ├─ Task 4.1  Backend: directUploadReason in capabilities response
+    ├─ Task 4.2  Upload saga: resumable promote local product
+    ├─ Task 4.3  Save preflight: promote before PUT snapshot
+    └─ Task 4.4  Partial success handling + retry
 
-  const confirmLeave  = useCallback(() => { if (pendingPath) { onNavigate(pendingPath); setPendingPath(null); } }, [pendingPath, onNavigate]);
-  const cancelLeave   = useCallback(() => setPendingPath(null), []);
-
-  return { navigate, pendingPath, confirmLeave, cancelLeave };
-}
-```
-
-Add `useCallback` to `AdminCommon.jsx` imports.
-
-### Usage in each editor
-
-```jsx
-const { navigate, pendingPath, confirmLeave, cancelLeave } =
-  useNavigationGuard(isDirty, onNavigate);
-
-return (
-  <>
-    {pendingPath && (
-      <ConfirmDialog
-        title="Leave without saving?"
-        description="Your changes will be lost if you leave now."
-        confirmLabel="Leave"
-        confirmVariant="danger"
-        onConfirm={confirmLeave}
-        onCancel={cancelLeave}
-      />
-    )}
-    {/* rest of the form — use `navigate` instead of `onNavigate` inside the component */}
-  </>
-);
-```
-
-**Important:** Redirect after a successful save should still call the original `onNavigate`
-(not `navigate`), because `savedFormRef.current` is updated before the redirect, making
-`isDirty` false — so it would call `onNavigate` directly anyway.
-
-### Files
-`AdminCommon.jsx`, `EnvironmentPages.jsx`, `ProductEditorPage.jsx`,
-`AssetPages.jsx` (AssetEditorPage only), `RoomTemplatesPage.jsx` (editor part)
-
----
-
-## Task 1.4 — FormSkeleton Loaders
-
-**Problem:** All loading states show `<p className="admin-muted">Loading...</p>`.
-The `.skeleton` CSS class exists globally but is unused in admin forms.
-
-### Component in `AdminCommon.jsx`
-
-```jsx
-export function FormSkeleton({ rows = 4 }) {
-  return (
-    <div className="admin-form-skeleton" aria-hidden="true">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} style={{ display: "grid", gap: "0.35rem" }}>
-          <div className="skeleton" style={{ width: `${30 + (i % 3) * 10}%`, height: "11px" }} />
-          <div className="skeleton" style={{ height: "34px" }} />
-        </div>
-      ))}
-    </div>
-  );
-}
-```
-
-Add one CSS rule in `index.css`: `.admin-form-skeleton { display: grid; gap: 1rem; }`
-
-### Apply pattern (all editors with `state.loading`)
-Replace `{state.loading && <p className="admin-muted">Loading...</p>}` with
-`{state.loading && <FormSkeleton rows={5} />}`.
-
----
-
-## Task 1.5 — Toast Notification System
-
-**Problem:** Success messages are static inline text. They pile up and never dismiss.
-
-### `AdminCommon.jsx` additions
-
-```jsx
-import { createContext, useContext, useCallback } from "react";
-const ToastContext = createContext(null);
-
-export function ToastProvider({ children }) {
-  const [toasts, setToasts] = useState([]);
-  const addToast = useCallback((message, variant = "success") => {
-    const id = crypto.randomUUID();
-    setToasts(prev => [...prev, { id, message, variant }]);
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
-  }, []);
-  return (
-    <ToastContext.Provider value={addToast}>
-      {children}
-      <div className="admin-toast-stack" role="log" aria-live="polite" aria-atomic="false">
-        {toasts.map(t => (
-          <div key={t.id} className={`admin-toast admin-toast--${t.variant}`} role="status">
-            <span>{t.message}</span>
-            <button className="admin-toast-close" aria-label="Dismiss"
-              onClick={() => setToasts(prev => prev.filter(x => x.id !== t.id))}>×</button>
-          </div>
-        ))}
-      </div>
-    </ToastContext.Provider>
-  );
-}
-export const useToast = () => useContext(ToastContext);
-```
-
-### `AdminApp.jsx` — wrap return
-
-```jsx
-import { ToastProvider } from "./AdminCommon";
-// wrap: return <ToastProvider><div className="admin-shell">...</div></ToastProvider>;
-```
-
-### `index.css` additions
-
-```css
-.admin-toast-stack {
-  position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 200;
-  display: grid; gap: 0.5rem; width: min(22rem, calc(100vw - 2rem));
-  pointer-events: none;
-}
-.admin-toast {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  padding: 0.7rem 0.9rem; border-radius: 8px; border: 1px solid;
-  font-size: 13px; font-weight: 500; pointer-events: auto;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
-  animation: admin-toast-in 180ms ease-out;
-}
-.admin-toast--success { color: var(--adm-green-fg); background: var(--adm-green-bg);
-  border-color: rgba(16,185,129,0.25); }
-.admin-toast--error   { color: var(--adm-red); background: var(--adm-red-bg);
-  border-color: rgba(248,113,113,0.25); }
-.admin-toast--info    { color: var(--adm-blue); background: rgba(96,165,250,0.08);
-  border-color: rgba(96,165,250,0.25); }
-.admin-toast-close { background: none; border: none; cursor: pointer; color: inherit;
-  padding: 0 0 0 0.25rem; font-size: 16px; line-height: 1; opacity: 0.7; flex-shrink: 0; }
-.admin-toast-close:hover { opacity: 1; }
-@keyframes admin-toast-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-```
-
-### In each editor page
-
-```js
-const toast = useToast();
-// After save: toast("Saved successfully.");
-// After delete: toast("Deleted.", "info");
-// Remove state.success from state shape + render
+Phase 5 — depends on Phase 4
+    ├─ Task 5.1  Command coalescing for high-frequency edits
+    ├─ Task 5.2  Undo history cap at 50 commands
+    └─ Task 5.3  Profiling gate — memoize sorted/filtered placement rows
 ```
 
 ---
 
-## Task 1.3 — Field-level Error Display
+## Phase 0 — Bugs and Interaction Foundation
 
-**Problem:** Flat error strings in `ValidationSummary` at bottom of long Product editor.
+### Task 0.1 — Remove duplicate editor grid in bounded rooms
 
-### Refactor `validateProductForm()` in `productEditorModel.js`
+**Description:** `BlankRoom` renders a `<Grid>` at `y=0.001` and `EditorHelpers` renders a
+second `<Grid>` at the same position. In editor mode this causes z-fighting banding. Fix:
+gate the `BlankRoom` Grid on `isEditor === false` (viewer only).
 
-New return shape:
-```js
-{
-  fieldErrors: {
-    id: string | null,
-    name: string | null,
-    modelKey: string | null,
-    // collection cross-refs stay in formErrors
-  },
-  formErrors: string[]  // collection duplicate IDs, invalid tour-step hotspot refs, etc.
-}
-```
+**Acceptance criteria:**
+- [ ] Bounded room in editor mode renders exactly one visible grid layer
+- [ ] Grid remains visible during orbit, pan, zoom, and selection changes
+- [ ] Infinite Studio and template rooms unaffected
 
-Internal logic stays the same — only the output format changes.
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: open a bounded-room showroom in editor; no grid banding/flicker
 
-### `AdminCommon.jsx` — add `FieldError`
+**Dependencies:** None
 
-```jsx
-export function FieldError({ error }) {
-  if (!error) return null;
-  return <p className="admin-field-error" role="alert" aria-live="polite">{error}</p>;
-}
-```
+**Files likely touched:**
+- `frontend/src/showroom-v2/ShowroomV2Scene.jsx`
 
-`index.css`: `.admin-field-error { margin: 0.25rem 0 0; font-size: 11px; color: var(--adm-red); }`
-
-### Usage pattern
-
-```jsx
-const { fieldErrors, formErrors } = useMemo(() => validateProductForm(form), [form]);
-
-<label>
-  <span>Name</span>
-  <input value={form.name} ... />
-  <FieldError error={fieldErrors.name} />
-</label>
-
-<ValidationSummary errors={formErrors} />  {/* only cross-field errors */}
-```
-
-For `EnvironmentPages.jsx`: refactor the local `validate(form)` function (defined inside the
-file) to return the same `{ fieldErrors, formErrors }` shape.
+**Estimated scope:** XS
 
 ---
 
-## Files summary
+### Task 0.2 — Fix thumbnail capability error message
 
-| File | Tasks |
-|------|-------|
-| `frontend/src/index.css` | 1.2, 1.4, 1.5, 1.3 — CSS additions at end of admin section |
-| `frontend/src/admin/AdminCommon.jsx` | 1.2, 1.1, 1.4, 1.5, 1.3 — all new components/hooks |
-| `frontend/src/admin/AdminApp.jsx` | 1.5 — wrap with ToastProvider |
-| `frontend/src/admin/productEditorModel.js` | 1.3 — refactor validate return type |
-| `frontend/src/admin/ProductEditorPage.jsx` | 1.1, 1.2, 1.3, 1.4, 1.5 |
-| `frontend/src/admin/ProductEditors.jsx` | 1.3 — FieldError in sub-editors |
-| `frontend/src/admin/EnvironmentPages.jsx` | 1.1, 1.2, 1.3, 1.4, 1.5 |
-| `frontend/src/admin/AssetPages.jsx` | 1.2, 1.4, 1.5 |
-| `frontend/src/admin/RoomTemplatesPage.jsx` | 1.2, 1.5 |
-| `frontend/src/admin/ShowroomPages.jsx` | 1.4, 1.5 |
+**Description:** When `provider=r2` and `directUpload=false`, the error reads "upload requires
+R2 storage (current: r2)" — internally contradictory. Branch on `provider` + `directUpload` +
+optional `directUploadReason` to produce three distinct messages.
+
+**Acceptance criteria:**
+- [ ] `{provider:"r2", directUpload:false, directUploadReason:"R2_READ_ONLY"}` → message says R2 is read-only, recommends enabling write credentials or choosing an existing image
+- [ ] non-R2 provider, `directUpload:false` → message says direct upload unavailable for current provider
+- [ ] `directUpload:true` → no error (normal path)
+- [ ] Message never contradicts itself
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: test the capability→message mapping function
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx` (thumbnail capture block ~line 309-377)
+
+**Estimated scope:** S
 
 ---
 
-## Verification
+### Task 0.3 — Explicit selection state machine
 
-```powershell
-cd frontend
-npm run lint    # 0 errors
-npm run build   # dist/ produced, no errors
-```
+**Description:** Replace the dual `selectedPlacementId`/`selectedSpawn` booleans with a
+discriminated union `selection: {type:"room"} | {type:"spawn"} | {type:"placement", id:string}`.
+Initial load, empty-canvas click, Escape, Room-row click, and delete-selected all transition to
+`{type:"room"}`. `PropertyPanel` reads the new field. The Room row becomes a clickable/focusable
+element.
 
-Manual smoke-test:
-1. Edit Environment name → click sidebar nav → styled "Leave?" dialog appears
-2. Confirm leave → navigates. Cancel → stays. No browser prompt.
-3. Delete any entity → styled dark ConfirmDialog (not browser alert)
-4. Save success → green toast bottom-right, auto-dismisses ~4 s
-5. Submit invalid Environment form → red text under ID and Name fields
-6. Open any Edit page on throttled network → animated skeleton rows
+**Acceptance criteria:**
+- [ ] Editor opens with `selection.type === "room"` and Showroom Inspector visible
+- [ ] Clicking a placement row/model → `type:"placement"`; clicking empty canvas or Escape → `type:"room"`
+- [ ] Clicking spawn row/marker → `type:"spawn"`; Escape → `type:"room"`
+- [ ] Deleting the selected placement → selection becomes `type:"room"`
+- [ ] Room row is keyboard-reachable (button or full Space/Enter semantics + focus-visible)
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: selection transition invariants in `showroomV2EditorStore`
+- [ ] Manual: tab to Room row, press Enter → Showroom Inspector appears
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/stores/showroomV2EditorStore.js`
+- `frontend/src/showroom-v2/editor/PropertyPanel.jsx`
+- `frontend/src/showroom-v2/editor/ProductPanel.jsx` (Room row)
+- `frontend/src/showroom-v2/editor/EditorCanvas.jsx` (empty-canvas click)
+
+**Estimated scope:** M
+
+---
+
+### Task 0.4 — Working-copy Publish Changes toolbar button
+
+**Description:** `EditorToolbar` renders Publish only when `showroom.status === "DRAFT"`.
+Published/unlisted showrooms with a working copy have no visible publish action even though
+`publishShowroomDraft()` works. Fix: show "Publish changes" when `hasDraft === true`
+regardless of live status.
+
+**Acceptance criteria:**
+- [ ] Toolbar shows "Publish changes" when `hasDraft === true` and status is not `DRAFT`
+- [ ] Toolbar shows "Publish" when status is `DRAFT` (existing behavior)
+- [ ] Publish handler routes correctly: `publishShowroomDraft()` when `hasDraft`, else existing path
+- [ ] Backend validation errors surface via the notification mechanism (Task 0.5)
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: publish a DRAFT, edit it, confirm working copy → "Publish changes" button appears
+
+**Dependencies:** Task 0.5 (errors need dismissible banner)
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/EditorToolbar.jsx`
+- `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx` (handlePublish)
+
+**Estimated scope:** S
+
+---
+
+### Task 0.5 — Dismissible editor error notifications
+
+**Description:** `saveError` persists until the next operation; the editor is outside
+`ToastProvider`. Fix: (1) Wrap the full-screen editor route in `AdminApp.jsx` with
+`ToastProvider`. (2) Add an `EditorErrorBanner` component for persistent save/publish/upload
+errors with explicit Dismiss, optional Retry, and Request ID display. Toasts cover successes
+and short-lived recoverable feedback.
+
+**Acceptance criteria:**
+- [ ] Save error banner persists until explicitly dismissed
+- [ ] Banner shows the backend message and `requestId` if present
+- [ ] Retry button is visible when the operation is safely retryable
+- [ ] Toast appears on successful save/publish (auto-dismisses ~4 s)
+- [ ] No error silently clears on the next unrelated operation
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: inject a 500 error on save → banner appears with dismiss button
+
+**Dependencies:** None (ToastProvider already exists in AdminCommon.jsx)
+
+**Files likely touched:**
+- `frontend/src/admin/AdminApp.jsx` (wrap editor route with ToastProvider)
+- `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx` (wire banner to errors)
+- `frontend/src/showroom-v2/editor/EditorToolbar.jsx` or new `EditorErrorBanner.jsx`
+- `frontend/src/index.css` (banner styles)
+
+**Estimated scope:** M
+
+---
+
+### Task 0.6 — Replace native window.confirm in ShowroomEditorPage
+
+**Description:** Duplicate handler and any other `window.confirm` calls in
+`ShowroomEditorPage.jsx` use the browser native dialog — not styleable, not accessible. Replace
+with the existing `ConfirmDialog` pattern from `AdminCommon.jsx`.
+
+**Acceptance criteria:**
+- [ ] No `window.confirm` calls remain in any Showroom Editor component
+- [ ] Duplicate action (button/menu) shows styled ConfirmDialog
+- [ ] Escape key / Cancel button closes without action
+- [ ] Focus traps inside dialog and restores on close
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: click Duplicate on a placement → styled dark modal (not browser prompt)
+
+**Dependencies:** None (ConfirmDialog already exists in AdminCommon.jsx)
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx`
+
+**Estimated scope:** S
+
+---
+
+### Task 0.7 — Button states: focus-visible, active, loading
+
+**Description:** Shared editor buttons have hover and disabled states but lack `focus-visible`
+outlines, `active` press feedback, and loading semantics (spinner + `aria-busy` / `disabled`
+during async operations). Define shared CSS tokens and apply them to primary editor actions
+(Save, Publish, Discard Draft, thumbnail capture).
+
+**Acceptance criteria:**
+- [ ] Tab focus on any editor button shows a visible outline (not suppressed by `outline:none`)
+- [ ] Buttons in loading state show a visible spinner or text change and are `disabled`
+- [ ] `aria-busy="true"` set on loading button
+- [ ] Active (`:active`) shows press-down visual
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: keyboard-only tab through toolbar — all buttons visibly focusable
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/index.css` (editor button token additions)
+- `frontend/src/showroom-v2/editor/EditorToolbar.jsx`
+
+**Estimated scope:** S
+
+---
+
+### Checkpoint: After Phase 0
+
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] `cd frontend && node --test tests/viewerStore.test.js` — all pass
+- [ ] `cd frontend && node --test tests/viewerStyles.test.js` — all pass
+- [ ] Playwright: existing E2E smoke suite passes
+- [ ] Manual: no native browser dialogs remain in the editor
+- [ ] Human review before proceeding to Phase 1
+
+---
+
+## Phase 1 — Placement Safety and Inspector UX
+
+### Task 1.1 — Orbit zoom limits
+
+**Description:** `OrbitControls` has no `minDistance`/`maxDistance`. Compute limits from room
+geometry and apply them. Bounded/template rooms: min `0.25 m`, max `max(width, depth, height) * 4`.
+Infinite Studio: min `0.25 m`, max `workspaceRadius * 2`. Frame-selected and frame-all clamp
+computed distance to the same limits.
+
+**Acceptance criteria:**
+- [ ] Scrolling in past max distance stops at the limit without getting stuck
+- [ ] Scrolling out past min distance stops at the limit
+- [ ] Frame-all button never places camera outside the computed limits
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: camera limit helpers in `roomGeometry.js`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/EditorCanvas.jsx`
+- `frontend/src/lib/roomGeometry.js`
+
+**Estimated scope:** S
+
+---
+
+### Task 1.2 — Infinite Studio fallback defaults 50/25
+
+**Description:** Change `INFINITE_STUDIO_DEFAULTS.workspaceRadius` from 100 to 50 and
+`visitorRadius` from 50 to 25. No DB migration — existing showrooms with explicit stored
+values are unaffected; only showrooms that never stored these values get the new fallback.
+
+**Acceptance criteria:**
+- [ ] New showroom with Infinite Studio space type defaults to `workspaceRadius: 50`, `visitorRadius: 25`
+- [ ] Existing showrooms with explicit values retain their stored values
+- [ ] Unit: roomGeometry defaults updated; existing tests updated to expect new values
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] `cd frontend && node --test tests/roomGeometry.test.js` (or equivalent) — all pass
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/lib/roomGeometry.js` (or wherever `INFINITE_STUDIO_DEFAULTS` is defined)
+
+**Estimated scope:** XS
+
+---
+
+### Task 1.3 — Remove-all command
+
+**Description:** Add a "Remove all products" action in the Products heading overflow/action
+button. Opens `ConfirmDialog` stating the exact placement count and noting Undo remains
+available until save. Confirmed action runs one undoable `runCommand` that removes all
+placements. Selection becomes `{type:"room"}`.
+
+**Acceptance criteria:**
+- [ ] Modal states exact count: "Remove all 7 products?"
+- [ ] Modal notes undo availability: "You can undo this before saving."
+- [ ] Confirmed: all placements removed in one undo command; selection → room
+- [ ] Undo restores all removed placements and prior selection-compatible state
+- [ ] Save clears undo history as today
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: remove-all command in editor store
+- [ ] Manual: add 3 placements → Remove all → Undo → all 3 restored
+
+**Dependencies:** Task 0.3 (selection cleared to room), Task 0.6 (ConfirmDialog pattern)
+
+**Files likely touched:**
+- `frontend/src/stores/showroomV2EditorStore.js`
+- `frontend/src/showroom-v2/editor/ProductPanel.jsx`
+
+**Estimated scope:** M
+
+---
+
+### Task 1.4 — Interactive placement styling
+
+**Description:** The scene tree shows plain "Interactive"/"Background" text with low salience.
+Replace with: an icon (pointer/click) + `Interactive` badge + tooltip. Never color-only.
+Locked placements (after Task 1.5) show a lock icon. Both states must be keyboard-accessible.
+
+**Acceptance criteria:**
+- [ ] Interactive placement shows icon + "Interactive" badge; tooltip explains click behavior
+- [ ] Non-interactive shows icon in muted style + "Background" text or no badge
+- [ ] States never communicated by color alone
+- [ ] Tooltip not the only source of information
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+
+**Dependencies:** None (visual-only, no store changes)
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/ProductPanel.jsx`
+- `frontend/src/index.css`
+
+**Estimated scope:** S
+
+---
+
+### Task 1.5 — Session-only placement lock
+
+**Description:** Add `lockedPlacementIds: Set<string>` to editor Zustand store (session-only,
+not persisted). Lock/unlock toggle on each placement row and inspector. Locked placement:
+selectable, deletable; transform controls hidden; editable inspector fields disabled until
+unlocked. Lock icon appears in the scene tree row.
+
+**Acceptance criteria:**
+- [ ] Locked placement can be selected and inspected
+- [ ] Locked placement cannot be moved, rotated, or scaled via TransformControls
+- [ ] Locked placement can be deleted
+- [ ] Lock icon appears in the scene tree row (and in inspector header)
+- [ ] Lock state resets on page reload (session-only)
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: lock guard logic in store
+- [ ] Manual: lock a placement → try dragging in 3D → no movement
+
+**Dependencies:** Task 0.3 (selection state)
+
+**Files likely touched:**
+- `frontend/src/stores/showroomV2EditorStore.js`
+- `frontend/src/showroom-v2/editor/ProductPanel.jsx`
+- `frontend/src/showroom-v2/editor/PropertyPanel.jsx`
+- `frontend/src/showroom-v2/editor/EditorCanvas.jsx` (suppress TransformControls for locked)
+
+**Estimated scope:** M
+
+---
+
+### Task 1.6 — Reset to session baseline
+
+**Description:** Each placement has a "baseline" — its state at add/load/hydrate/save time,
+stored in `placementBaselines: Map<id, PlacementSnapshot>` in Zustand (session-only).
+Reset icon appears in the inspector only when a placement differs from its baseline.
+Confirmed reset runs one undoable command restoring all comparable fields (label, position,
+rotation, scale, isInteractive, overrides). "Do not ask again this session" skips the confirm.
+
+**Acceptance criteria:**
+- [ ] Reset icon not emphasized when placement matches baseline
+- [ ] Reset icon active/visible when any comparable field differs
+- [ ] Confirmed reset restores all comparable fields in one undoable command
+- [ ] "Do not ask again" checked → later resets skip confirmation; page reload restores the prompt
+- [ ] Lock and visibility excluded from baseline comparison
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: baseline normalization and diff logic in `editor/placementBaseline.js`
+
+**Dependencies:** Task 0.3 (selection), Task 0.6 (ConfirmDialog)
+
+**Files likely touched:**
+- `frontend/src/stores/showroomV2EditorStore.js`
+- `frontend/src/showroom-v2/editor/PropertyPanel.jsx`
+- `frontend/src/showroom-v2/editor/placementBaseline.js` (new)
+
+**Estimated scope:** M
+
+---
+
+### Task 1.7 — Editor sort display
+
+**Description:** Add an editor-only display sort for the placement list: Added (default),
+Name A-Z, Interactive first, Locked first. This is a UI preference stored in Zustand
+session memory — no backend change. The sort control lives in the Products heading area.
+
+**Acceptance criteria:**
+- [ ] Sort control shows current sort mode
+- [ ] Switching sort re-orders the visible list (not the underlying store array)
+- [ ] Sort preference resets on page reload
+- [ ] Persisted placement order (database `createdAt asc`) is unchanged on save
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/ProductPanel.jsx`
+- `frontend/src/stores/showroomV2EditorStore.js` (sort preference field)
+
+**Estimated scope:** S
+
+---
+
+### Task 1.8 — Compact/collapsible inspector + sticky title
+
+**Description:** Inspector title (`PropertyPanel` header) is sticky during scroll. Sections
+(Transform, Behavior, Overrides, Danger zone) use existing or new collapsible-section pattern.
+Default open: Transform and Behavior. Default collapsed: Overrides and Danger zone. Short
+numeric fields render two-per-row where touch targets stay ≥ 32 px and labels remain explicit.
+
+**Acceptance criteria:**
+- [ ] Inspector title stays visible when content scrolls
+- [ ] Overrides and Danger zone sections are collapsed by default; clickable to expand
+- [ ] Collapsed state survives re-renders (Zustand or `useState` per section — session-only is fine)
+- [ ] Two-column layout for position/rotation/scale numeric triplets; each input ≥ 32 px tall
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Manual: open placement inspector on a 900 px tall viewport → title stays sticky
+
+**Dependencies:** Task 0.3 (selection determines which inspector renders)
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/PropertyPanel.jsx`
+- `frontend/src/index.css`
+
+**Estimated scope:** M
+
+---
+
+### Checkpoint: After Phase 1
+
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] All existing unit tests pass
+- [ ] Playwright E2E smoke suite passes
+- [ ] Manual: keyboard-only tour of all editor actions succeeds
+- [ ] Human review before proceeding to Phase 2
+
+---
+
+## Phase 2 — Floor Safety
+
+### Task 2.1 — Snap-to-floor and below-floor clamp
+
+**Description:** Add explicit **Snap to floor** button in the inspector placement actions.
+On transform end, if the model's world-space `Box3` minimum Y < 0, clamp to floor in one
+undoable transform command. If `Box3` is empty/non-finite, warn and skip the clamp.
+
+**Acceptance criteria:**
+- [ ] Snap to floor sets `position.y` so bounding-box min Y = 0
+- [ ] Models dragged below the floor auto-clamp on transform end
+- [ ] Malformed/empty bounding box: warning shown, model not moved unexpectedly
+- [ ] Auto-clamp is one undo command (not silent)
+- [ ] Above-floor placement preserved when valid
+
+**Verification:**
+- [ ] `cd frontend && npm run lint` — 0 errors
+- [ ] `cd frontend && npm run build` — pass
+- [ ] Unit: floor-clamp math with centered, offset, and empty Box3 fixtures
+- [ ] Manual QA: real GLBs with centered, offset, and negative origins
+
+**Dependencies:** Phase 1 complete (selection + transform command pattern)
+
+**Files likely touched:**
+- `frontend/src/showroom-v2/editor/EditorCanvas.jsx`
+- `frontend/src/showroom-v2/editor/PropertyPanel.jsx` (snap button)
+- `frontend/src/stores/showroomV2EditorStore.js` (snap-to-floor command)
+- `frontend/src/lib/roomGeometry.js` (floor-clamp math helper)
+
+**Estimated scope:** M
+
+---
+
+### Checkpoint: After Phase 2
+
+- [ ] Full test suite passes
+- [ ] Manual QA matrix: real GLBs with centered/offset/negative/empty bounds
+- [ ] Human review before proceeding to Phase 3
+
+---
+
+## Phase 3 — Imported Files Foundation
+
+*Requires PO confirmation on: same-browser-only reload recovery, no cross-device recovery.*
+
+### Task 3.1 — GLB client-side validation
+
+**Description:** Validate dropped files before loading into the scene: `.glb` extension only,
+size ≤ `maxBytesByKind.MODEL` (from capabilities), GLB magic bytes (`0x46546C67` at offset 0)
+and version check. Show actionable error if invalid.
+
+**Estimated scope:** S — `frontend/src/showroom-v2/editor/localProductValidation.js` (new)
+
+### Task 3.2 — IndexedDB local product repository
+
+**Description:** `localProductRepository.js` — CRUD for local product records including Blob
+persistence. On editor mount, recover persisted records and recreate Object URLs. Revoke URLs
+on delete/unmount.
+
+**Estimated scope:** M — `frontend/src/showroom-v2/editor/localProductRepository.js` (new)
+
+### Task 3.3 — Drag/drop drop zone
+
+**Description:** Drop zone in the Products tab "Imported files" section. Accepts `.glb` files,
+runs Task 3.1 validation, adds to repository, shows in the list.
+
+**Estimated scope:** S — `frontend/src/showroom-v2/editor/ProductPanel.jsx`
+
+### Task 3.4 — Object URL lifecycle
+
+**Description:** Create Object URLs only while the record is active in memory. Revoke on
+record deletion, replacement, editor teardown. On reload, recreate from IndexedDB Blobs.
+
+**Estimated scope:** S — part of `localProductRepository.js`
+
+### Task 3.5 — Local product placement in scene
+
+**Description:** Local products can be placed in the scene using their Object URL as `modelUrl`.
+The placement uses a temporary `local-*` ID. The snapshot serializer must reject any
+placement with a `local-*` ID (client-side guard).
+
+**Estimated scope:** M — `frontend/src/stores/showroomV2EditorStore.js`, `EditorCanvas.jsx`
+
+### Task 3.6 — Reload recovery UX
+
+**Description:** On editor mount, if IndexedDB has unresolved local products, offer recovery:
+"N imported files found from a previous session. Restore them?" Keep/discard prompt.
+
+**Estimated scope:** S — `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx`
+
+---
+
+### Checkpoint: After Phase 3
+
+- [ ] GLB survives re-render, tab switch, and page reload in same browser/profile
+- [ ] Invalid/oversized GLB rejected with actionable error
+- [ ] Object URL cleanup verified (no memory leak on repeated add/remove)
+- [ ] Human review before proceeding to Phase 4
+
+---
+
+## Phase 4 — Promotion and Save Orchestration
+
+*Requires backend decision: Idempotency-Key support for `POST /api/products/with-config`.*
+
+### Task 4.1 — Backend: directUploadReason in capabilities response
+
+Extend `GET /api/admin/uploads/capabilities` to return `directUploadReason: "R2_READ_ONLY" | null`.
+
+**Estimated scope:** S — `backend/src/routes/uploadRoutes.js`, `backend/src/lib/storageProviders/`
+
+### Task 4.2 — Promote local product saga
+
+`frontend/src/showroom-v2/editor/promoteLocalProduct.js` — resumable: upload Asset (reuse
+existing `assetId` on retry), complete Asset, create Product. Concurrency limit: 2.
+
+**Estimated scope:** M
+
+### Task 4.3 — Save preflight
+
+Before `PUT snapshot`: find all referenced local-product placements, promote each (Task 4.2),
+replace `local-*` IDs with server `productId`. Block save until all succeed.
+
+**Estimated scope:** M — `frontend/src/showroom-v2/editor/ShowroomEditorPage.jsx`
+
+### Task 4.4 — Partial success and retry
+
+On promotion failure: show summary (N of M succeeded), Retry button retries only failed
+promotions. On snapshot save failure (all promoted): Retry only calls `PUT snapshot`.
+
+**Estimated scope:** S — `ShowroomEditorPage.jsx`, `EditorErrorBanner`
+
+---
+
+### Checkpoint: After Phase 4
+
+- [ ] Fault-injection tests: no duplicate Product on retry; no snapshot reference to local ID
+- [ ] Human review before Phase 5
+
+---
+
+## Phase 5 — Performance Hardening
+
+### Task 5.1 — Command coalescing for high-frequency edits
+
+Slider/transform drag accumulates one undo entry per gesture, not per pixel. Detect
+continuous edits by comparing `commandType` and placement ID; merge into the last command.
+
+**Estimated scope:** S — `frontend/src/stores/showroomV2EditorStore.js`
+
+### Task 5.2 — Undo history cap at 50 commands
+
+After each `runCommand`, trim `undoStack` to the last 50 entries.
+
+**Estimated scope:** XS — `showroomV2EditorStore.js`
+
+### Task 5.3 — Performance profiling gate
+
+Measure: editor render, search/sort, selection change, transform end, remove-all + undo at
+50, 200, and 500 placements. Memoize sorted/filtered placement rows if the list is the
+bottleneck. Do not virtualize until profiling confirms it is needed.
+
+**Estimated scope:** M — `ProductPanel.jsx` (memoized selectors)
+
+---
+
+### Checkpoint: After Phase 5 (Final)
+
+- [ ] All tests pass — unit, integration, Playwright
+- [ ] Performance targets met at 200 placements: selection < 100 ms, sort/filter < 150 ms
+- [ ] No unbounded memory growth after repeated local file add/remove
+- [ ] Ready for production review
+
+---
+
+## Risks and Mitigations
+
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| Selection refactor breaks existing Playwright E2E | High | Run full E2E after Task 0.3 before merging |
+| IndexedDB quota exceeded for large GLBs | Medium | Enforce `maxBytesByKind.MODEL` client-side before persisting |
+| Promotion saga leaves orphaned Assets on failure | Medium | Partial success policy: keep successful promotions, block snapshot |
+| Floor clamp incorrect for models with unusual origins | Medium | Unit-test matrix with centered/offset/negative/empty Box3; manual QA |
+| Performance cap exceeded at 500 placements | Low | Gate added in Phase 5; virtualization deferred until profiling needed |
+
+---
+
+## Open Questions (requires PO confirmation before Phase 3+)
+
+1. Infinite Studio fallback change: does `100→50` affect any live showroom that never explicitly stored a radius? (Recommendation: only affects showrooms without explicit values — proceed)
+2. Can a showroom draft save while referencing a DRAFT Product? (Recommendation: yes; publish blocked)
+3. Is same-browser reload recovery sufficient for imported files, or is cross-device required?
+4. Should `Ctrl/Cmd+D` quick-duplicate bypass confirmation? (Recommendation: yes, show Undo toast)
+5. Is camera look sensitivity a real visitor requirement? (If no, do not add `lookSensitivity`)
+6. Do any supported use cases intentionally place products below the floor?
