@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdminError, ConfirmDialog, FormSkeleton, ValidationSummary, useNavigationGuard, useToast } from "./AdminCommon";
+import { AdminError, CollapsibleSection, ConfirmDialog, FormSkeleton, ValidationSummary, useNavigationGuard, useDraftRecovery, useToast } from "./AdminCommon";
 import {
   createProductWithConfig,
   deleteProduct,
@@ -32,6 +32,8 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const savedFormRef = useRef(mode === "create" ? createEmptyProductForm() : null);
   const toast = useToast();
+  const { save: saveDraft, clear: clearDraft, load: loadDraft } = useDraftRecovery(productId ?? "new");
+  const [draftPrompt, setDraftPrompt] = useState(null);
   const { fieldErrors, formErrors } = useMemo(() => validateProductForm(form), [form]);
   const hasErrors = Object.values(fieldErrors).some(Boolean) || formErrors.length > 0;
   const isDirty = useMemo(
@@ -63,6 +65,19 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
     return () => controller.abort();
   }, [adminApiKey]);
 
+  useEffect(() => {
+    const id = setInterval(() => saveDraft(form), 30_000);
+    return () => clearInterval(id);
+  }, [form, saveDraft]);
+
+  useEffect(() => {
+    if (state.loading) return;
+    const saved = loadDraft();
+    const AGE_24H = 24 * 60 * 60 * 1000;
+    if (saved && Date.now() - saved.ts < AGE_24H) setDraftPrompt(saved);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.loading]);
+
   async function inspectAsset(asset) {
     setValidatingAssetId(asset.id);
     try {
@@ -89,6 +104,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       setForm(newForm);
       savedFormRef.current = newForm;
       setState((current) => ({ ...current, saving: false }));
+      clearDraft();
       toast("Saved successfully.");
       if (mode === "create") onNavigate(`/admin/products/${saved.id}/edit?message=Created successfully.`);
     } catch (error) {
@@ -161,13 +177,30 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       {state.loading && <FormSkeleton rows={5} />}
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {state.error && <AdminError error={state.error} />}
+      {draftPrompt && (
+        <div className="admin-draft-recovery-bar">
+          <span>Unsaved draft from {new Date(draftPrompt.ts).toLocaleTimeString()} found.</span>
+          <button type="button" onClick={() => { setForm(draftPrompt.form); setDraftPrompt(null); }}>Restore</button>
+          <button type="button" onClick={() => { clearDraft(); setDraftPrompt(null); }}>Dismiss</button>
+        </div>
+      )}
       {!state.loading && (
         <form className="admin-form" noValidate onSubmit={submit}>
-          <BasicProductFields assets={assets} fieldErrors={fieldErrors} form={form} mode={mode} onValidateAsset={inspectAsset} update={update} validating={Boolean(validatingAssetId)} />
-          <ColorsEditor form={form} update={update} />
-          <MaterialsEditor form={form} update={update} />
-          <HotspotsEditor form={form} update={update} />
-          <TourStepsEditor form={form} update={update} />
+          <CollapsibleSection title="Basic Info" defaultOpen>
+            <BasicProductFields assets={assets} fieldErrors={fieldErrors} form={form} mode={mode} onValidateAsset={inspectAsset} update={update} validating={Boolean(validatingAssetId)} />
+          </CollapsibleSection>
+          <CollapsibleSection title="Colors" badge={form.colors.length}>
+            <ColorsEditor form={form} update={update} />
+          </CollapsibleSection>
+          <CollapsibleSection title="Materials" badge={form.materials.length}>
+            <MaterialsEditor form={form} update={update} />
+          </CollapsibleSection>
+          <CollapsibleSection title="Hotspots" badge={form.hotspots.length}>
+            <HotspotsEditor form={form} update={update} />
+          </CollapsibleSection>
+          <CollapsibleSection title="Tour Steps" badge={form.tourSteps.length}>
+            <TourStepsEditor form={form} update={update} />
+          </CollapsibleSection>
           {mode === "edit" && (
             <fieldset className="admin-fieldset">
               <legend>Replace Model Asset</legend>
