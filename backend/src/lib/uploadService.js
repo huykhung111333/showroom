@@ -6,9 +6,13 @@ import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 
 export function serializeUploadCapabilities() {
+  const { capabilities, name } = storageProvider;
+  const directUploadReason =
+    !capabilities.directUpload && name === "r2" ? "R2_READ_ONLY" : null;
   return {
-    provider: storageProvider.name,
-    directUpload: storageProvider.capabilities.directUpload,
+    provider: name,
+    directUpload: capabilities.directUpload,
+    directUploadReason,
     maxBytesByKind: storageConfig.maxBytesByKind,
     presignedUploadTtlSeconds: storageConfig.presignedUploadTtlSeconds,
   };
