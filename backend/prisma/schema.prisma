@@ -237,11 +237,12 @@ model ShowroomProduct {
 }
 
 model ShowroomDraft {
-  id           String   @id @default(cuid())
-  showroomId   String   @unique
-  showroom     Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
-  snapshot     Json
-  previewToken String   @unique @default(cuid())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                    String    @id @default(cuid())
+  showroomId            String    @unique
+  showroom              Showroom  @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  snapshot              Json
+  previewToken          String    @unique @default(cuid())
+  previewTokenExpiresAt DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 }

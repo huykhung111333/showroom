@@ -24,7 +24,7 @@ export const showroomAdminInclude = {
     },
     orderBy: { createdAt: "asc" },
   },
-  draft: { select: { id: true, previewToken: true, updatedAt: true, snapshot: true } },
+  draft: { select: { id: true, previewToken: true, previewTokenExpiresAt: true, updatedAt: true, snapshot: true } },
 };
 
 // Include shape dùng cho public viewer (chỉ PUBLISHED products)
