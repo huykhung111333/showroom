@@ -466,6 +466,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             snapSize={state.snapSize}
             frameRequest={state.frameRequest}
             isDirty={state.isDirty}
+            hasDraft={state.hasDraft}
             saving={saving}
             canUndo={state.undoStack.length > 0}
             canRedo={state.redoStack.length > 0}
