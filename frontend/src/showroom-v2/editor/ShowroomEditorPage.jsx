@@ -19,6 +19,7 @@ import { PropertyPanel } from "./PropertyPanel";
 import { thumbnailUploadUnavailableMessage } from "./thumbnailCapability.js";
 import { validateGlbFile } from "./localProductValidation.js";
 import { openLocalProductRepository, createLocalProductRecord } from "./localProductRepository.js";
+import { promoteAllWithApiKey } from "./promoteLocalProduct.js";
 
 const PLAYER_EYE_HEIGHT = 1.7;
 
@@ -113,6 +114,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [confirmState, setConfirmState] = useState(null);
   const [localProducts, setLocalProducts] = useState([]);
   const repoRef = useRef(null);
+  // promotionState: null | { phase: "promoting"|"done", total, succeeded, failed: [{localId, error, assetId}] }
+  const [promotionState, setPromotionState] = useState(null);
 
   function showConfirm(options) {
     return new Promise((resolve) => {
@@ -326,14 +329,66 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.updateSpawnPoint({ position, direction }, "Set spawn from camera");
   }
 
+  async function runPromotion(retryItems) {
+    const items = retryItems ?? state.placements
+      .filter((p) => p.productId?.startsWith("local-"))
+      .map((p) => {
+        const lp = localProducts.find((l) => l.id === p.productId);
+        return lp ? { localProduct: lp } : null;
+      })
+      .filter(Boolean);
+
+    if (items.length === 0) return { succeeded: [], failed: [] };
+
+    setPromotionState({ phase: "promoting", total: items.length, succeeded: 0, failed: [] });
+
+    const results = await promoteAllWithApiKey(items, adminApiKey);
+
+    const succeeded = results.filter((r) => !r.error);
+    const failed = results.filter((r) => r.error);
+    setPromotionState({ phase: "done", total: items.length, succeeded: succeeded.length, failed });
+
+    // Apply successful promotions: replace local-* IDs in the store placements
+    if (succeeded.length > 0) {
+      for (const s of succeeded) {
+        const { productId, productName } = s.result;
+        const lp = localProducts.find((l) => l.id === s.localId);
+        // Update all placements referencing this local product
+        state.placements
+          .filter((p) => p.productId === s.localId)
+          .forEach((p) => {
+            state.updatePlacement(p.id, {
+              productId,
+              product: {
+                id: productId,
+                name: productName,
+                status: "DRAFT",
+                modelAsset: { status: "READY" },
+              },
+            }, "Promote local product");
+          });
+        // Remove from localProducts list
+        if (lp) {
+          setLocalProducts((prev) => prev.filter((l) => l.id !== s.localId));
+          await repoRef.current?.delete(s.localId);
+        }
+      }
+    }
+
+    return { succeeded: succeeded.map((s) => s.localId), failed };
+  }
+
   async function handleSave() {
-    // Guard: reject if any placements reference a local (unuploaded) product
     const localPlacements = state.placements.filter((p) => p.productId?.startsWith("local-"));
+
     if (localPlacements.length > 0) {
-      setSaveError(new Error(
-        `${localPlacements.length} imported file${localPlacements.length === 1 ? "" : "s"} must be uploaded before saving. Remove them from the scene or use Promote & Save (coming in a future release).`,
-      ));
-      return false;
+      // Promote before saving
+      const { failed } = await runPromotion();
+      if (failed.length > 0) {
+        // Partial failure — user sees retry UI, don't proceed with save
+        return false;
+      }
+      setPromotionState(null);
     }
 
     setSaving(true);
@@ -352,6 +407,23 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       return false;
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRetryPromotion() {
+    if (!promotionState?.failed?.length) return;
+    // Rebuild retry items using saved assetId for resumable uploads
+    const retryItems = promotionState.failed.map((f) => {
+      const lp = localProducts.find((l) => l.id === f.localId);
+      if (!lp) return null;
+      return { localProduct: lp, previousAssetId: f.assetId };
+    }).filter(Boolean);
+
+    const { failed } = await runPromotion(retryItems);
+    if (failed.length === 0) {
+      setPromotionState(null);
+      // All retried — proceed with save
+      await handleSave();
     }
   }
 
@@ -579,6 +651,36 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               >
                 ×
               </button>
+            </div>
+          )}
+          {promotionState && (
+            <div className="v2-promotion-banner" role="status">
+              {promotionState.phase === "promoting" ? (
+                <span>Uploading {promotionState.total} imported file{promotionState.total === 1 ? "" : "s"}…</span>
+              ) : (
+                <>
+                  <span>
+                    {promotionState.succeeded}/{promotionState.total} uploaded.
+                    {promotionState.failed.length > 0 && ` ${promotionState.failed.length} failed.`}
+                  </span>
+                  {promotionState.failed.length > 0 && (
+                    <button
+                      type="button"
+                      className="v2-toolbar-btn"
+                      onClick={handleRetryPromotion}
+                      disabled={saving}
+                    >
+                      Retry failed
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="v2-save-error-dismiss"
+                    aria-label="Dismiss promotion status"
+                    onClick={() => setPromotionState(null)}
+                  >×</button>
+                </>
+              )}
             </div>
           )}
           {state.hasDraft && (
