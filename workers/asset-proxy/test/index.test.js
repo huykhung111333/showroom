@@ -4,14 +4,14 @@ import { handleRequest, parsePublicAssetKey } from "../src/index.js";
 
 test("serves a public asset with cache, CORS, and metadata headers", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", {
+    "products/chair/model.glb": createObject("glTF", {
       contentType: "model/gltf-binary",
       etag: '"asset-etag"',
     }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb"),
+    new Request("https://assets.example/products/chair/model.glb"),
     { ASSET_BUCKET: bucket },
   );
 
@@ -21,16 +21,16 @@ test("serves a public asset with cache, CORS, and metadata headers", async () =>
   assert.equal(response.headers.get("etag"), '"asset-etag"');
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.match(response.headers.get("cache-control"), /max-age=86400/);
-  assert.deepEqual(bucket.requests, [{ key: "models/product.glb", options: "GET" }]);
+  assert.deepEqual(bucket.requests, [{ key: "products/chair/model.glb", options: "GET" }]);
 });
 
 test("supports HEAD: returns 200 with full metadata, ignores Range header", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", { size: 4 }),
+    "products/chair/model.glb": createObject("glTF", { size: 4 }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb", {
+    new Request("https://assets.example/products/chair/model.glb", {
       method: "HEAD",
       headers: { Range: "bytes=1-2" },
     }),
@@ -43,21 +43,20 @@ test("supports HEAD: returns 200 with full metadata, ignores Range header", asyn
   assert.equal(await response.text(), "");
 });
 
-test("blocks private prefixes without reading the bucket", async () => {
-  const privatePaths = [
+test("blocks non-allowlisted prefixes without reading the bucket", async () => {
+  const blockedPaths = [
     "/uploads/file.glb",
-    "/uploads",
     "/private/file.glb",
-    "/private",
     "/temp/file.glb",
-    "/temp",
     "/backups/file.glb",
-    "/backups",
-    "/showroom-assets/private/file.glb",
-    "/showroom-assets/private",
+    "/internal/config.json",
+    "/models/product.glb",
+    "/environments/dawn/hdr.hdr",
+    "/showroom-assets/file.glb",
+    "/randomprefix/file.glb",
   ];
 
-  for (const path of privatePaths) {
+  for (const path of blockedPaths) {
     const bucket = createBucket({});
     const response = await handleRequest(
       new Request(`https://assets.example${path}`),
@@ -68,15 +67,12 @@ test("blocks private prefixes without reading the bucket", async () => {
   }
 });
 
-test("does not block look-alike public prefixes", async () => {
-  // Keys that merely start with a letter sequence matching a private prefix
-  // but are NOT the exact prefix or under it must still be served.
+test("serves only explicitly allowed prefixes: public/, products/, hdr/", async () => {
   const allowedPaths = [
-    { path: "/uploadsresult/file.glb", key: "uploadsresult/file.glb" },
-    { path: "/privately/file.glb",     key: "privately/file.glb"     },
-    { path: "/temporary/file.glb",     key: "temporary/file.glb"     },
-    { path: "/backupstorage/file.glb", key: "backupstorage/file.glb" },
-    { path: "/showroom-assets/public/file.glb", key: "showroom-assets/public/file.glb" },
+    { path: "/public/logo.png",                        key: "public/logo.png"                        },
+    { path: "/products/chair/model-v1.glb",            key: "products/chair/model-v1.glb"            },
+    { path: "/hdr/studio.hdr",                         key: "hdr/studio.hdr"                         },
+    { path: "/public/products/binh-hoa/model.glb",     key: "public/products/binh-hoa/model.glb"     },
   ];
 
   for (const { path, key } of allowedPaths) {
@@ -94,7 +90,7 @@ test("blocks write methods (PUT/POST) without reading the bucket", async () => {
 
   for (const method of ["PUT", "POST", "DELETE", "PATCH"]) {
     const response = await handleRequest(
-      new Request("https://assets.example/models/product.glb", { method }),
+      new Request("https://assets.example/products/chair/model.glb", { method }),
       { ASSET_BUCKET: bucket },
     );
     assert.equal(response.status, 405, `expected 405 for ${method}`);
@@ -109,10 +105,10 @@ test("returns safe health, preflight, missing, and invalid-path responses", asyn
     ASSET_BUCKET: bucket,
   });
   const preflight = await handleRequest(
-    new Request("https://assets.example/models/product.glb", { method: "OPTIONS" }),
+    new Request("https://assets.example/products/chair/model.glb", { method: "OPTIONS" }),
     { ASSET_BUCKET: bucket },
   );
-  const missing = await handleRequest(new Request("https://assets.example/models/missing.glb"), {
+  const missing = await handleRequest(new Request("https://assets.example/products/missing.glb"), {
     ASSET_BUCKET: bucket,
   });
   const invalid = await handleRequest(new Request("https://assets.example/models/%5Csecret"), {
@@ -128,16 +124,16 @@ test("returns safe health, preflight, missing, and invalid-path responses", asyn
 test("applies immutable cache header for versioned asset keys", async () => {
   const versionedPaths = [
     "products/chair/model-v1.glb",
-    "environments/dawn/hdr-v2.hdr",
+    "hdr/env-v2.hdr",
     "public/products/p1/model/asset-v10.glb",
   ];
   const unversionedPaths = [
     "public/products/p1/model/original.glb",
-    "environments/dawn/hdr/env-1k.hdr",
-    "models/product.glb",
-    "models/product-v1-final.glb",
-    "models/product-version1.glb",
-    "models/product-v1.glb.backup",
+    "hdr/env-1k.hdr",
+    "products/product.glb",
+    "products/product-v1-final.glb",
+    "products/product-version1.glb",
+    "products/product-v1.glb.backup",
   ];
 
   for (const key of versionedPaths) {
@@ -188,11 +184,11 @@ test("parses safe encoded keys and rejects unsafe segments", () => {
 // Status must be decided from request intent, not from object metadata.
 test("GET without Range header returns 200 even when R2 object has range property", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
+    "products/chair/model.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb"),
+    new Request("https://assets.example/products/chair/model.glb"),
     { ASSET_BUCKET: bucket },
   );
 
@@ -203,11 +199,11 @@ test("GET without Range header returns 200 even when R2 object has range propert
 
 test("HEAD without Range header returns 200 and no body even when R2 object has range property", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
+    "products/chair/model.glb": createObject("glTF", { range: { offset: 0, length: 4 }, size: 4 }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb", { method: "HEAD" }),
+    new Request("https://assets.example/products/chair/model.glb", { method: "HEAD" }),
     { ASSET_BUCKET: bucket },
   );
 
@@ -218,11 +214,11 @@ test("HEAD without Range header returns 200 and no body even when R2 object has 
 
 test("GET with valid Range header returns 206 Partial Content with Content-Range", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", { range: { offset: 1, length: 2 }, size: 4 }),
+    "products/chair/model.glb": createObject("glTF", { range: { offset: 1, length: 2 }, size: 4 }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb", {
+    new Request("https://assets.example/products/chair/model.glb", {
       headers: { Range: "bytes=1-2" },
     }),
     { ASSET_BUCKET: bucket },
@@ -235,11 +231,11 @@ test("GET with valid Range header returns 206 Partial Content with Content-Range
 
 test("HEAD with Range header is ignored: returns 200 with full metadata and no body", async () => {
   const bucket = createBucket({
-    "models/product.glb": createObject("glTF", { size: 4 }),
+    "products/chair/model.glb": createObject("glTF", { size: 4 }),
   });
 
   const response = await handleRequest(
-    new Request("https://assets.example/models/product.glb", {
+    new Request("https://assets.example/products/chair/model.glb", {
       method: "HEAD",
       headers: { Range: "bytes=1-2" },
     }),

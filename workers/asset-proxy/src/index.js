@@ -12,15 +12,12 @@ const ALLOWED_HEADERS = "Range, If-None-Match";
 const EXPOSED_HEADERS = "Accept-Ranges, Content-Length, Content-Range, ETag";
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-// Exact segment prefixes that must never be served publicly.
-// A key is blocked when it equals the prefix exactly or starts with "<prefix>/".
-const PRIVATE_PREFIXES = ["uploads", "private", "temp", "backups", "showroom-assets/private"];
+// Only keys under these explicit prefixes are served publicly.
+// Any key that does not start with one of these is rejected with 404.
+const ALLOWED_PREFIXES = ["public/", "products/", "hdr/"];
 
-function isPrivateKey(key) {
-  for (const prefix of PRIVATE_PREFIXES) {
-    if (key === prefix || key.startsWith(prefix + "/")) return true;
-  }
-  return false;
+function isAllowedKey(key) {
+  return ALLOWED_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 export default {
@@ -60,7 +57,7 @@ export async function handleRequest(request, env) {
     return jsonResponse({ message: "Asset path is required" }, 404);
   }
 
-  if (isPrivateKey(key)) {
+  if (!isAllowedKey(key)) {
     return jsonResponse({ message: "Not found" }, 404);
   }
 
