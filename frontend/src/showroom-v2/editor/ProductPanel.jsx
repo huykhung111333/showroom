@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../admin/AdminCommon";
 import {
   Box,
@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Focus,
+  HardDriveUpload,
   Library,
   Lock,
   MousePointerClick,
@@ -55,6 +56,7 @@ function sortedPlacements(placements, sort, lockedPlacementIds) {
 export function ProductPanel({
   products,
   placements,
+  localProducts,
   selectedPlacementId,
   selectedSpawn,
   selectedRoom,
@@ -72,12 +74,53 @@ export function ProductPanel({
   onDelete,
   onRemoveAll,
   onSetPlacementSort,
+  onDropGlb,
+  onPlaceLocalProduct,
+  onRemoveLocalProduct,
 }) {
   const [tab, setTab] = useState("scene");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("ALL");
   const [showRemoveAllConfirm, setShowRemoveAllConfirm] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [dropError, setDropError] = useState(null);
+  const fileInputRef = useRef(null);
   const normalizedQuery = query.trim().toLowerCase();
+
+  function handleDragOver(event) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsDragOver(true);
+  }
+
+  function handleDragLeave() {
+    setIsDragOver(false);
+  }
+
+  async function handleDrop(event) {
+    event.preventDefault();
+    setIsDragOver(false);
+    setDropError(null);
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    try {
+      await onDropGlb?.(file);
+    } catch (err) {
+      setDropError(err.message ?? String(err));
+    }
+  }
+
+  async function handleFileInput(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = "";
+    setDropError(null);
+    try {
+      await onDropGlb?.(file);
+    } catch (err) {
+      setDropError(err.message ?? String(err));
+    }
+  }
 
   const filteredPlacements = useMemo(() => {
     const filtered = placements.filter((placement) =>
@@ -251,6 +294,61 @@ export function ProductPanel({
               );
             })}
           </ul>
+
+          {/* Imported files section */}
+          <div className="v2-tree-heading" style={{ marginTop: "0.75rem" }}>
+            <span>Imported files ({(localProducts ?? []).length})</span>
+          </div>
+          <div
+            className={`v2-dropzone${isDragOver ? " v2-dropzone--over" : ""}`}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            role="button"
+            tabIndex={0}
+            aria-label="Drop a .glb file here to import"
+            onKeyDown={(e) => e.key === "Enter" && fileInputRef.current?.click()}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <HardDriveUpload size={20} aria-hidden="true" />
+            <span>Drop .glb file here</span>
+            <span className="v2-dropzone-sub">or click to browse</span>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".glb"
+            style={{ display: "none" }}
+            onChange={handleFileInput}
+          />
+          {dropError && <p className="v2-panel-msg v2-panel-msg--error">{dropError}</p>}
+          {(localProducts ?? []).map((lp) => (
+            <div key={lp.id} className="v2-library-item v2-library-item--local">
+              <div className="v2-library-thumb v2-library-thumb--local">
+                {lp.name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="v2-library-meta">
+                <strong>{lp.name}</strong>
+                <span className="v2-placement-badge v2-placement-badge--warn">Local — not uploaded</span>
+              </div>
+              <button
+                type="button"
+                className="v2-toolbar-btn"
+                title={`Place ${lp.name} in scene`}
+                onClick={() => onPlaceLocalProduct?.(lp)}
+              >
+                <Plus size={13} /> Place
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove imported file ${lp.name}`}
+                title="Remove imported file"
+                onClick={() => onRemoveLocalProduct?.(lp.id)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
         </>
       )}
     </div>

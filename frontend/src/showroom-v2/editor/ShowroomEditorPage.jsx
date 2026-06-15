@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { AdminError, ConfirmDialog, useToast } from "../../admin/AdminCommon";
 import { loadAdminProducts, loadAdminEnvironments, createUpload, completeUpload, uploadAssetFile, loadUploadCapabilities } from "../../admin/adminApi";
 import {
@@ -17,6 +17,8 @@ import { EditorCanvas } from "./EditorCanvas";
 import { ProductPanel } from "./ProductPanel";
 import { PropertyPanel } from "./PropertyPanel";
 import { thumbnailUploadUnavailableMessage } from "./thumbnailCapability.js";
+import { validateGlbFile } from "./localProductValidation.js";
+import { openLocalProductRepository, createLocalProductRecord } from "./localProductRepository.js";
 
 const PLAYER_EYE_HEIGHT = 1.7;
 
@@ -109,6 +111,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [publishValidation, setPublishValidation] = useState(null);
   const [environments, setEnvironments] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
+  const [localProducts, setLocalProducts] = useState([]);
+  const repoRef = useRef(null);
 
   function showConfirm(options) {
     return new Promise((resolve) => {
@@ -176,6 +180,77 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [state.isDirty]);
+
+  // Open IndexedDB repo once on mount; recover persisted local products; revoke URLs on unmount
+  useEffect(() => {
+    let cancelled = false;
+    openLocalProductRepository().then((repo) => {
+      if (cancelled) { repo.revokeAll(); return; }
+      repoRef.current = repo;
+      repo.loadAll().then((records) => {
+        if (cancelled) return;
+        if (records.length > 0) {
+          setLocalProducts(records);
+          toast?.(`${records.length} imported file${records.length === 1 ? "" : "s"} restored from previous session.`);
+        }
+      });
+    }).catch(() => {
+      // IndexedDB unavailable (private browsing, etc.) — silently degrade
+    });
+    return () => {
+      cancelled = true;
+      repoRef.current?.revokeAll();
+      repoRef.current = null;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleDropGlb = useCallback(async (file) => {
+    const capabilities = await loadUploadCapabilities(adminApiKey).catch(() => null);
+    const maxBytes = capabilities?.maxBytesByKind?.MODEL ?? null;
+    const error = await validateGlbFile(file, maxBytes);
+    if (error) throw new Error(error);
+
+    const repo = repoRef.current;
+    if (!repo) throw new Error("Local storage is not available. Try reloading the page.");
+
+    const id = `local-${crypto.randomUUID()}`;
+    const record = createLocalProductRecord(id, file, file.name);
+    const saved = await repo.save(record);
+    setLocalProducts((prev) => [...prev, saved]);
+    toast?.(`"${file.name}" imported.`);
+  }, [adminApiKey, toast]);
+
+  function handlePlaceLocalProduct(lp) {
+    const placement = {
+      id: localId(),
+      productId: lp.id,
+      product: {
+        id: lp.id,
+        name: lp.name,
+        status: "LOCAL",
+        resolvedModelUrl: lp.objectUrl,
+        modelAsset: { status: "LOCAL" },
+      },
+      instanceLabel: lp.name.replace(/\.glb$/i, ""),
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      isInteractive: true,
+      overrides: null,
+    };
+    state.addPlacement(placement);
+    state.requestFrame(placement.id);
+  }
+
+  async function handleRemoveLocalProduct(id) {
+    const repo = repoRef.current;
+    if (repo) await repo.delete(id);
+    setLocalProducts((prev) => prev.filter((lp) => lp.id !== id));
+    // Remove any placements that reference this local product
+    const dangling = state.placements.filter((p) => p.productId === id);
+    dangling.forEach((p) => state.removePlacement(p.id));
+  }
 
   async function handleAddProduct(product) {
     const duplicate = state.placements.some((placement) => placement.productId === product.id);
@@ -252,6 +327,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }
 
   async function handleSave() {
+    // Guard: reject if any placements reference a local (unuploaded) product
+    const localPlacements = state.placements.filter((p) => p.productId?.startsWith("local-"));
+    if (localPlacements.length > 0) {
+      setSaveError(new Error(
+        `${localPlacements.length} imported file${localPlacements.length === 1 ? "" : "s"} must be uploaded before saving. Remove them from the scene or use Promote & Save (coming in a future release).`,
+      ));
+      return false;
+    }
+
     setSaving(true);
     setSaveError(null);
     try {
@@ -456,6 +540,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           <ProductPanel
             products={state.productCatalog}
             placements={state.placements}
+            localProducts={localProducts}
             selectedPlacementId={state.selectedPlacementId}
             selectedSpawn={state.selectedSpawn}
             selectedRoom={state.selection?.type === "room"}
@@ -476,6 +561,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onDelete={handleDeletePlacement}
             onRemoveAll={state.removeAllPlacements}
             onSetPlacementSort={state.setPlacementSort}
+            onDropGlb={handleDropGlb}
+            onPlaceLocalProduct={handlePlaceLocalProduct}
+            onRemoveLocalProduct={handleRemoveLocalProduct}
           />
         </aside>
 

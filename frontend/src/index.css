@@ -4583,6 +4583,57 @@ label.v2-panel-search {
   font-size: 10px;
 }
 
+/* local imported-file rows: 4-column grid to fit the extra delete button */
+.v2-library-item--local {
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+}
+
+.v2-library-thumb--local {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.v2-panel-msg--error {
+  color: #f87171;
+}
+
+.v2-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 6px 8px;
+  padding: 14px 8px;
+  border: 2px dashed var(--v2-border);
+  border-radius: 8px;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+  user-select: none;
+}
+
+.v2-dropzone:hover,
+.v2-dropzone:focus-visible {
+  border-color: var(--v2-accent);
+  background: rgba(59, 130, 246, 0.06);
+  color: var(--v2-text);
+  outline: none;
+}
+
+.v2-dropzone--over {
+  border-color: var(--v2-accent);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--v2-text);
+}
+
+.v2-dropzone-sub {
+  color: var(--v2-muted);
+  font-size: 10px;
+}
+
 .v2-inspector-title {
   position: sticky;
   top: 0;
