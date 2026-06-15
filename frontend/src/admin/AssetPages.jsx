@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AdminError, ConfirmDialog, FormSkeleton, StatusBadge, useToast } from "./AdminCommon";
+import { AdminError, ConfirmDialog, FormSkeleton, ListToolbar, Pagination, StatusBadge, useListFilter, usePagination, useToast } from "./AdminCommon";
 import {
   createAsset,
   createUpload,
@@ -20,6 +20,18 @@ export function AssetStatus({ asset }) {
   return <StatusBadge status={asset.status} />;
 }
 
+const KIND_OPTIONS = [
+  { value: "MODEL", label: "Model" },
+  { value: "HDR",   label: "HDR" },
+  { value: "IMAGE", label: "Image" },
+  { value: "OTHER", label: "Other" },
+];
+const STATUS_OPTIONS = [
+  { value: "READY",      label: "Ready" },
+  { value: "PROCESSING", label: "Processing" },
+  { value: "FAILED",     label: "Failed" },
+];
+
 export function AssetListPage({ adminApiKey, onNavigate, search }) {
   const [state, setState] = useState({ items: [], loading: true, actionId: null, error: null });
   const load = useCallback(() => loadAdminAssets(adminApiKey).then((items) => setState((current) => ({ ...current, items, loading: false, actionId: null, error: null }))).catch((error) => setState((current) => ({ ...current, loading: false, actionId: null, error }))), [adminApiKey]);
@@ -27,13 +39,23 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
 
   const toast = useToast();
 
+  const { query, setQuery, filter: kindFilter, setFilter: setKindFilter, filtered: byKind } =
+    useListFilter(state.items, { searchFields: ["key", "mimeType"], filterField: "kind" });
+  const { filter: statusFilter, setFilter: setStatusFilter, filtered } =
+    useListFilter(byKind, { searchFields: [], filterField: "status" });
+  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+
   async function validateOne(asset) {
     setState((current) => ({ ...current, actionId: asset.id, error: null }));
+    // Optimistic: show PROCESSING while in-flight
+    setState((current) => ({ ...current, items: current.items.map((item) => item.id === asset.id ? { ...item, status: "PROCESSING" } : item) }));
     try {
       const updated = await validateAsset(asset.id, adminApiKey);
       setState((current) => ({ ...current, actionId: null, items: current.items.map((item) => item.id === updated.id ? updated : item) }));
       toast(`Validated ${asset.key}.`);
-    } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
+    } catch (error) {
+      setState((current) => ({ ...current, actionId: null, error, items: current.items.map((item) => item.id === asset.id ? { ...item, status: asset.status } : item) }));
+    }
   }
 
   async function validateAll() {
@@ -47,9 +69,22 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
 
   return <section className="admin-card">
     <div className="admin-card-header"><div><h2>Assets</h2><p>Inspect storage objects and manage their validation state.</p></div><div className="admin-row-actions"><button type="button" disabled={state.actionId === "all"} onClick={validateAll}>Validate all</button><button type="button" onClick={() => onNavigate("/admin/assets/upload")}>Upload Asset</button><button type="button" onClick={() => onNavigate("/admin/assets/new")}>New Asset</button></div></div>
-    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.loading && <p className="admin-muted">Loading assets...</p>}{state.error && <AdminError error={state.error} />}
-    {!state.loading && !state.error && state.items.length === 0 && <p className="admin-muted">No assets found.</p>}
-    {!state.loading && !state.error && state.items.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Key</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{state.items.map((asset) => <tr key={asset.id}><td className="admin-table-asset">{asset.key}</td><td><StatusBadge status={asset.kind} /></td><td><StatusBadge status={asset.status} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+    {state.loading && <p className="admin-muted">Loading assets...</p>}
+    {state.error && <AdminError error={state.error} />}
+    {!state.loading && !state.error && (
+      <>
+        <ListToolbar query={query} onQuery={setQuery} filter={kindFilter} onFilter={setKindFilter} filterOptions={KIND_OPTIONS} placeholder="Search by key or MIME type…">
+          <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="ALL">All statuses</option>
+            {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </ListToolbar>
+        {filtered.length === 0 && <p className="admin-muted">No assets found.</p>}
+        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Key</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{pageItems.map((asset) => <tr key={asset.id}><td className="admin-table-asset">{asset.key}</td><td><StatusBadge status={asset.kind} /></td><td><StatusBadge status={asset.status} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table>
+        <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
+      </>
+    )}
   </section>;
 }
 

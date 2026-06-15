@@ -17,7 +17,7 @@ export function ShowroomEditorPlaceholder({ showroomId, onNavigate }) {
 
 import { Plus } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError, StatusBadge, useToast } from "./AdminCommon";
+import { AdminError, ListToolbar, StatusBadge, useListFilter, useToast } from "./AdminCommon";
 import {
   loadAdminShowrooms,
   createShowroom,
@@ -50,6 +50,9 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
   const toast = useToast();
   const [statusFilter, setStatusFilter] = useState(
     new URLSearchParams(search).get("status") ?? "",
+  );
+  const { query, setQuery, filtered: filteredShowrooms } = useListFilter(
+    state.showrooms, { searchFields: ["id", "name"] }
   );
 
   useEffect(() => {
@@ -116,17 +119,14 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
         </Button>
       </div>
 
-      <div className="admin-filters">
-        <label>
-          <span>Filter by status</span>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">All</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ListToolbar query={query} onQuery={setQuery} placeholder="Search showrooms…">
+        <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </ListToolbar>
 
       {state.loading && <p className="admin-muted">Loading showrooms...</p>}
       {state.error && <AdminError error={state.error} />}
@@ -145,12 +145,12 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
               </tr>
             </thead>
             <tbody>
-              {state.showrooms.length === 0 && (
+              {filteredShowrooms.length === 0 && (
                 <tr>
                   <td colSpan={6} className="admin-muted">No showrooms found.</td>
                 </tr>
               )}
-              {state.showrooms.map((showroom) => (
+              {filteredShowrooms.map((showroom) => (
                 <ShowroomRow
                   key={showroom.id}
                   showroom={showroom}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdminError, ConfirmDialog, FieldError, FormSkeleton, ValidationSummary, Vector3Fields, useNavigationGuard, useToast } from "./AdminCommon";
+import { AdminError, ConfirmDialog, FieldError, FormSkeleton, ListToolbar, ValidationSummary, Vector3Fields, useListFilter, useNavigationGuard, useToast } from "./AdminCommon";
 import { AssetStatus } from "./AssetPages";
 import {
   createEnvironment,
@@ -31,14 +31,22 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       .catch((error) => { if (error.name !== "AbortError") setState({ items: [], loading: false, error }); });
     return () => controller.abort();
   }, [adminApiKey]);
+
+  const { query, setQuery, filtered } = useListFilter(state.items, { searchFields: ["id", "name"] });
+
   return (
     <section className="admin-card">
       <div className="admin-card-header"><div><h2>Environments</h2><p>Manage HDR asset keys and showroom lighting.</p></div><button type="button" onClick={() => onNavigate("/admin/environments/new")}>New Environment</button></div>
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {state.loading && <p className="admin-muted">Loading environments...</p>}
       {state.error && <AdminError error={state.error} />}
-      {!state.loading && !state.error && state.items.length === 0 && <p className="admin-muted">No environments found.</p>}
-      {!state.loading && !state.error && state.items.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>HDR key</th><th>Lighting</th><th /></tr></thead><tbody>{state.items.map((item) => <tr key={item.id}><td>{item.name} {item.isDefault && <span className="admin-status">DEFAULT</span>}</td><td><code>{item.id}</code></td><td className="admin-table-asset">{item.hdrKey}</td><td>{item.ambientIntensity} / {item.directionalIntensity}</td><td><button type="button" onClick={() => onNavigate(`/admin/environments/${encodeURIComponent(item.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+      {!state.loading && !state.error && (
+        <>
+          <ListToolbar query={query} onQuery={setQuery} placeholder="Search environments…" />
+          {filtered.length === 0 && <p className="admin-muted">No environments found.</p>}
+          {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>HDR key</th><th>Lighting</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td>{item.name} {item.isDefault && <span className="admin-badge badge--published">DEFAULT</span>}</td><td><code>{item.id}</code></td><td className="admin-table-asset">{item.hdrKey}</td><td>{item.ambientIntensity} / {item.directionalIntensity}</td><td><button type="button" onClick={() => onNavigate(`/admin/environments/${encodeURIComponent(item.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+        </>
+      )}
     </section>
   );
 }

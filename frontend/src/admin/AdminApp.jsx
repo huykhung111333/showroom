@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Box, ClipboardList, Layers, LogOut, Menu, Monitor, Package, Plus, Sun, X } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError, StatusBadge, ToastProvider } from "./AdminCommon";
+import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
 import {
   archiveProduct,
   loadAdminProducts,
@@ -144,6 +144,7 @@ export function AdminApp({ onNavigate }) {
             {sidebarOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
           <h1 className="admin-topbar-title">{PAGE_TITLES[route.kind] ?? "Admin"}</h1>
+          <ShortcutHelp />
         </header>
 
         <main className="admin-main">
@@ -169,28 +170,49 @@ export function AdminApp({ onNavigate }) {
   );
 }
 
+const PRODUCT_STATUS_OPTIONS = [
+  { value: "DRAFT",     label: "Draft" },
+  { value: "PUBLISHED", label: "Published" },
+  { value: "UNLISTED",  label: "Unlisted" },
+  { value: "ARCHIVED",  label: "Archived" },
+];
+
 function ProductListPage({ adminApiKey, search, onNavigate }) {
-  const [state, setState] = useState({ products: [], loading: true, actionId: null, error: null, success: null });
+  const [state, setState] = useState({ products: [], loading: true, actionId: null, error: null });
   useEffect(() => {
     const controller = new AbortController();
     loadAdminProducts(adminApiKey, { signal: controller.signal })
-      .then((products) => setState({ products, loading: false, actionId: null, error: null, success: null }))
-      .catch((error) => { if (error.name !== "AbortError") setState({ products: [], loading: false, actionId: null, error, success: null }); });
+      .then((products) => setState({ products, loading: false, actionId: null, error: null }))
+      .catch((error) => { if (error.name !== "AbortError") setState({ products: [], loading: false, actionId: null, error }); });
     return () => controller.abort();
   }, [adminApiKey]);
 
+  const { query, setQuery, filter, setFilter, filtered } = useListFilter(
+    state.products, { searchFields: ["id", "name"], filterField: "status" }
+  );
+  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+
   async function lifecycle(product, action) {
-    setState((current) => ({ ...current, actionId: product.id, error: null, success: null }));
+    setState((current) => ({ ...current, actionId: product.id, error: null }));
     try {
       const updated = await { publish: publishProduct, unpublish: unpublishProduct, archive: archiveProduct }[action](product.id, adminApiKey);
-      setState((current) => ({ ...current, products: current.products.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item), actionId: null, success: `${product.name} is now ${updated.status.toLowerCase()}.` }));
+      setState((current) => ({ ...current, products: current.products.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item), actionId: null }));
     } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
   }
 
   return <section className="admin-card">
     <div className="admin-card-header"><div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div><Button type="button" onClick={() => onNavigate("/admin/products/new")}><Plus aria-hidden="true" />New Product</Button></div>
-    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.success && <p className="admin-success">{state.success}</p>}{state.loading && <p className="admin-muted">Loading products...</p>}{state.error && <AdminError error={state.error} />}
-    {!state.loading && !state.error && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{state.products.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><StatusBadge status={product.status} /></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table></div>}
+    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+    {state.loading && <p className="admin-muted">Loading products...</p>}
+    {state.error && <AdminError error={state.error} />}
+    {!state.loading && !state.error && (
+      <>
+        <ListToolbar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} filterOptions={PRODUCT_STATUS_OPTIONS} placeholder="Search by name or ID…" />
+        {filtered.length === 0 && <p className="admin-muted">No products found.</p>}
+        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{pageItems.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><StatusBadge status={product.status} /></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table>
+        <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
+      </>
+    )}
   </section>;
 }
 

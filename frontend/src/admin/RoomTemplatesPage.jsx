@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError, ConfirmDialog, StatusBadge, useToast } from "./AdminCommon";
+import { AdminError, ConfirmDialog, ListToolbar, StatusBadge, useListFilter, useToast } from "./AdminCommon";
 import {
   loadRoomTemplates,
   createRoomTemplate,
@@ -54,8 +54,9 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
     setEditing(null);
   }
 
-  const builtIn = templates.filter((t) => t.isBuiltIn);
-  const custom = templates.filter((t) => !t.isBuiltIn);
+  const { query, setQuery, filtered } = useListFilter(templates, { searchFields: ["id", "name"] });
+  const builtIn = filtered.filter((t) => t.isBuiltIn);
+  const custom = filtered.filter((t) => !t.isBuiltIn);
 
   return (
     <section className="admin-card">
@@ -95,6 +96,10 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
       )}
 
       {loading && <p className="admin-muted">Loading templates...</p>}
+
+      {!loading && (
+        <ListToolbar query={query} onQuery={setQuery} placeholder="Search templates…" />
+      )}
 
       {!loading && (
         <>
