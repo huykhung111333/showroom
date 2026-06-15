@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AdminError, useToast } from "../../admin/AdminCommon";
+import { AdminError, ConfirmDialog, useToast } from "../../admin/AdminCommon";
 import { loadAdminProducts, loadAdminEnvironments, createUpload, completeUpload, uploadAssetFile, loadUploadCapabilities } from "../../admin/adminApi";
 import {
   createShowroomDraft,
@@ -108,6 +108,23 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [saveError, setSaveError] = useState(null);
   const [publishValidation, setPublishValidation] = useState(null);
   const [environments, setEnvironments] = useState([]);
+  const [confirmState, setConfirmState] = useState(null);
+
+  function showConfirm(options) {
+    return new Promise((resolve) => {
+      setConfirmState({ ...options, resolve });
+    });
+  }
+  function handleConfirmAccept() {
+    const { resolve } = confirmState;
+    setConfirmState(null);
+    resolve(true);
+  }
+  function handleConfirmCancel() {
+    const { resolve } = confirmState;
+    setConfirmState(null);
+    resolve(false);
+  }
 
   // Ref shared with EditorCanvas to read the current Three.js camera/gl for "Set from camera" and thumbnail capture
   const cameraStateRef = useRef(null);
@@ -160,9 +177,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     return () => window.removeEventListener("beforeunload", handler);
   }, [state.isDirty]);
 
-  function handleAddProduct(product) {
+  async function handleAddProduct(product) {
     const duplicate = state.placements.some((placement) => placement.productId === product.id);
-    if (duplicate && !window.confirm(`${product.name} is already in this showroom. Add another instance?`)) {
+    if (duplicate && !await showConfirm({ title: `Add another "${product.name}"?`, description: "This product is already in the showroom.", confirmLabel: "Add anyway" })) {
       return;
     }
     const placement = {
@@ -180,9 +197,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.requestFrame(placement.id);
   }
 
-  function handleDuplicatePlacement(id = state.selectedPlacementId) {
+  async function handleDuplicatePlacement(id = state.selectedPlacementId) {
     const source = state.placements.find((placement) => placement.id === id);
-    if (!source || !window.confirm(`Duplicate "${source.instanceLabel}"?`)) return;
+    if (!source) return;
+    if (!await showConfirm({ title: `Duplicate "${source.instanceLabel}"?`, confirmLabel: "Duplicate" })) return;
     const product = source.product ?? { id: source.productId, name: source.productId };
     const duplicate = {
       ...structuredClone(source),
@@ -198,9 +216,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.requestFrame(duplicate.id);
   }
 
-  function handleDeletePlacement(id = state.selectedPlacementId) {
+  async function handleDeletePlacement(id = state.selectedPlacementId) {
     const placement = state.placements.find((item) => item.id === id);
-    if (!placement || !window.confirm(`Remove "${placement.instanceLabel}" from this showroom?`)) return;
+    if (!placement) return;
+    if (!await showConfirm({ title: `Remove "${placement.instanceLabel}"?`, description: "This cannot be undone after saving.", confirmLabel: "Remove", confirmVariant: "danger" })) return;
     state.removePlacement(id);
   }
 
@@ -255,7 +274,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   async function handlePublish() {
     // Save unsaved changes first
     if (state.isDirty) {
-      if (!window.confirm("Save the complete snapshot and publish it?")) return;
+      if (!await showConfirm({ title: "Save and publish?", description: "Unsaved changes will be saved and the showroom will be published.", confirmLabel: "Save & Publish", confirmVariant: "danger" })) return;
       if (!(await handleSave())) return;
     }
 
@@ -296,7 +315,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }
 
   async function handleDiscardDraft() {
-    if (!window.confirm("Discard working copy? This will revert all unsaved changes to the live version.")) return;
+    if (!await showConfirm({ title: "Discard working copy?", description: "This will revert all unsaved changes to the live version.", confirmLabel: "Discard", confirmVariant: "danger" })) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -395,8 +414,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
   }
 
-  function handleBack() {
-    if (state.isDirty && !window.confirm("Discard unsaved changes?")) return;
+  async function handleBack() {
+    if (state.isDirty && !await showConfirm({ title: "Leave without saving?", description: "Unsaved changes will be lost.", confirmLabel: "Leave", confirmVariant: "danger" })) return;
     onNavigate("/admin/showrooms");
   }
 
@@ -415,6 +434,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
 
   return (
     <div className="v2-editor-shell">
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          description={confirmState.description}
+          confirmLabel={confirmState.confirmLabel ?? "Confirm"}
+          confirmVariant={confirmState.confirmVariant ?? "default"}
+          onConfirm={handleConfirmAccept}
+          onCancel={handleConfirmCancel}
+        />
+      )}
       {publishValidation && !publishValidation.valid && (
         <PublishValidationDialog
           issues={publishValidation.issues}
