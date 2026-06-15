@@ -310,17 +310,17 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
     await page.goto("/admin/products");
 
     const row = page.locator("tr", { hasText: productId });
-    await expect(row).toContainText("DRAFT");
+    await expect(row).toContainText("Draft");
 
     await row.getByRole("button", { name: "Publish" }).click();
-    await expect(row).toContainText("PUBLISHED");
+    await expect(row).toContainText("Published");
     await expect(row.getByRole("button", { name: "Unpublish" })).toBeVisible();
 
     await row.getByRole("button", { name: "Unpublish" }).click();
-    await expect(row).toContainText("DRAFT");
+    await expect(row).toContainText("Draft");
 
     await row.getByRole("button", { name: "Archive" }).click();
-    await expect(row).toContainText("ARCHIVED");
+    await expect(row).toContainText("Archived");
     await expect(row.getByRole("button", { name: "Publish" })).toBeVisible();
   } finally {
     await page.request.delete(`${API_BASE_URL}/api/products/${productId}`, {

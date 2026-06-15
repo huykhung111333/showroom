@@ -40,7 +40,7 @@ export default defineConfig({
   testDir: "./tests",
   timeout: 45_000,
   retries: env.CI ? 1 : 0,
-  workers: env.CI ? 1 : undefined,
+  workers: 1,
   reporter: env.CI ? [["line"], ["html", { open: "never" }]] : "list",
   globalTeardown: "./tests/playwright-teardown.js",
   use: {
