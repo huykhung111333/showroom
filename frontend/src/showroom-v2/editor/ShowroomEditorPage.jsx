@@ -16,8 +16,10 @@ import { captureThumbnailAtSpawn } from "./thumbnailCapture";
 import { EditorCanvas } from "./EditorCanvas";
 import { ProductPanel } from "./ProductPanel";
 import { PropertyPanel } from "./PropertyPanel";
+import { thumbnailUploadUnavailableMessage } from "./thumbnailCapability.js";
 
 const PLAYER_EYE_HEIGHT = 1.7;
+
 
 function localId() {
   return `local-${crypto.randomUUID()}`;
@@ -342,10 +344,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   async function uploadThumbnail(blob, contentType, filename) {
     const capabilities = await loadUploadCapabilities(adminApiKey);
     if (!capabilities.directUpload) {
-      throw new Error(
-        `Thumbnail upload requires R2 storage (current: ${capabilities.provider}). ` +
-        "Copy an IMAGE asset file to storage manually, then assign it via the Assets page.",
-      );
+      throw new Error(thumbnailUploadUnavailableMessage(capabilities));
     }
 
     const key = `showrooms/${showroomId}/thumbnails/${Date.now()}-${crypto.randomUUID()}.png`;
