@@ -304,7 +304,7 @@ function MobileGuard({ showroom }) {
 
 // ─── Main exported component ──────────────────────────────────────────────────
 
-export function ShowroomV2Viewer({ showroomId, previewToken }) {
+export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuffer = false }) {
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [isLocked, setIsLocked] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
@@ -405,7 +405,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken }) {
     <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "BOUNDED_ROOM"}>
       <Canvas
         shadows
-        gl={{ antialias: true, preserveDrawingBuffer: true }}
+        gl={{ antialias: true, preserveDrawingBuffer }}
         camera={{ fov: 75, near: 0.1, far: 200 }}
         style={{ width: "100%", height: "100%" }}
       >
