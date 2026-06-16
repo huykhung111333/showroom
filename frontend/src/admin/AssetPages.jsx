@@ -244,7 +244,7 @@ export function AssetEditorPage({ adminApiKey, mode, assetId, onNavigate, search
       {state.error && <AdminError error={state.error} />}
       {!state.loading && (
         <form className="admin-form" noValidate onSubmit={save}>
-          <fieldset className="admin-fieldset"><legend>Asset</legend><label><span>Storage key</span><input value={form.key} onChange={(event) => update({ key: event.target.value })} placeholder="models/product.glb" /></label><label><span>Kind</span><select value={form.kind} onChange={(event) => update({ kind: event.target.value })}>{["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}</select></label></fieldset>
+          <fieldset className="admin-fieldset"><legend>Asset</legend><label><span>Storage key</span><input value={form.key} onChange={(event) => update({ key: event.target.value })} placeholder="products/product.glb" /></label><label><span>Kind</span><select value={form.kind} onChange={(event) => update({ kind: event.target.value })}>{["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}</select></label></fieldset>
           {invalidKey && <p className="admin-error" role="alert">Storage key must be a safe relative path.</p>}
           {asset && <AssetDetails asset={asset} />}
           <div className="admin-form-actions">

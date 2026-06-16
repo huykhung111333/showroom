@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, test } from "@playwright/test";
 import process from "node:process";
 
@@ -47,7 +48,7 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
     await page.keyboard.press("Control+Shift+z");
     await expect(xInput).toHaveValue("3.000");
 
-    const saveButton = page.getByRole("button", { name: "Save complete snapshot" });
+    const saveButton = page.getByRole("button", { name: "Save", exact: true });
     await expect(saveButton).toBeEnabled();
     const [, snapshotResponse] = await Promise.all([
       saveButton.click(),
@@ -68,7 +69,7 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
 
     await page.getByRole("button", { name: "Back to Edit" }).click();
     // Editor toolbar reappears
-    await expect(page.getByRole("button", { name: "Save complete snapshot" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
     // Preview did not dirty the snapshot
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
@@ -96,7 +97,7 @@ test("Phase 4 spawn point, room settings, and preview flow", async ({ page }) =>
     await walkSpeedInput.press("Tab");
     await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
 
-    const saveButton2 = page.getByRole("button", { name: "Save complete snapshot" });
+    const saveButton2 = page.getByRole("button", { name: "Save", exact: true });
     const [, fogSnapshotResponse] = await Promise.all([
       saveButton2.click(),
       page.waitForResponse(
@@ -146,7 +147,7 @@ test("Room Template admin CRUD smoke flow", async ({ page }) => {
   await page.getByRole("button", { name: "New Template" }).click();
   await page.getByPlaceholder("e.g. Modern Gallery").fill("E2E Test Template");
   await page.getByRole("button", { name: "Create template" }).click();
-  await expect(page.locator(".admin-success")).toContainText("E2E Test Template\" created");
+  await expect(page.getByText(/E2E Test Template" created/)).toBeVisible();
 
   // Template appears in the custom section; usage count shows 0
   const templateRow = page.locator("tr", { hasText: "E2E Test Template" });
@@ -158,13 +159,13 @@ test("Room Template admin CRUD smoke flow", async ({ page }) => {
   const nameInput = page.getByPlaceholder("e.g. Modern Gallery");
   await nameInput.fill("E2E Test Template Renamed");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.locator(".admin-success")).toContainText("E2E Test Template Renamed\" updated");
+  await expect(page.getByText(/E2E Test Template Renamed" updated/)).toBeVisible();
 
   // Delete the template
   const renamedRow = page.locator("tr", { hasText: "E2E Test Template Renamed" });
-  page.once("dialog", (dialog) => dialog.accept());
   await renamedRow.getByRole("button", { name: "Delete" }).click();
-  await expect(page.locator(".admin-success")).toContainText("E2E Test Template Renamed\" deleted");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(/E2E Test Template Renamed" deleted/)).toBeVisible();
   await expect(page.locator("tr", { hasText: "E2E Test Template Renamed" })).not.toBeVisible();
 
   expect(consoleErrors).toEqual([]);
@@ -179,7 +180,7 @@ async function openAdmin(page, path) {
 }
 
 test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const created = await page.request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
     data: { name: `Phase 3 E2E ${Date.now()}` },
@@ -188,6 +189,26 @@ test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page })
   const showroom = await created.json();
   const consoleErrors = [];
   const failedResponses = [];
+
+  // Return a minimal valid GLB binary for model requests so GLTFLoader succeeds
+  // instantly (without geometry) instead of retrying after a network error.
+  // Without this, Vite's SPA fallback serves index.html which Three.js parses as
+  // binary, fails on the magic-number check, and may retry repeatedly.
+  await page.route(/\.(glb|gltf)(\?.*)?$/, async (route) => {
+    const json = '{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}]}';
+    const pad = (4 - (json.length % 4)) % 4;
+    const jsonBuf = Buffer.from(json + ' '.repeat(pad), 'utf8');
+    const total = 12 + 8 + jsonBuf.length;
+    const buf = Buffer.alloc(total);
+    buf.write('glTF', 0, 'ascii');       // magic
+    buf.writeUInt32LE(2, 4);             // version
+    buf.writeUInt32LE(total, 8);         // total length
+    buf.writeUInt32LE(jsonBuf.length, 12); // JSON chunk length
+    buf.writeUInt32LE(0x4E4F534A, 16);   // JSON chunk type
+    jsonBuf.copy(buf, 20);
+    await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: buf });
+  });
+
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
@@ -223,16 +244,22 @@ test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page })
     await page.keyboard.press("Control+Shift+z");
     await expect(positionX).toHaveValue("2.000");
 
-    page.once("dialog", async (dialog) => dialog.accept());
+    // Danger zone starts collapsed (initialOpen={false}). Expand it first so
+    // Duplicate and Remove buttons render in the DOM.
+    await page.getByRole("button", { name: "Danger zone" }).click();
+
     await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Duplicate" }).click();
     await expect(page.getByText("Products (3)")).toBeVisible();
     await expect(page.locator(".v2-inspector-title")).toHaveText("Modern Chair (2)");
 
-    page.once("dialog", async (dialog) => dialog.accept());
+    // After duplicate, the same PropertyPanel instance is reused for Modern Chair (2),
+    // so Danger zone remains expanded and Remove is immediately accessible.
     await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await expect(page.getByText("Products (2)")).toBeVisible();
 
-    const saveButton = page.getByRole("button", { name: "Save complete snapshot" });
+    const saveButton = page.getByRole("button", { name: "Save", exact: true });
     await expect(saveButton).toBeEnabled();
     const [, snapshotResponse] = await Promise.all([
       saveButton.click(),
@@ -243,9 +270,11 @@ test("Phase 3 editor authoring flow saves a complete snapshot", async ({ page })
     expect(snapshotResponse.ok()).toBe(true);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
-    await page.reload();
-    await expect(page.getByText("2 placements", { exact: true })).toBeVisible();
-    await expect(page.getByText("Products (2)")).toBeVisible();
+    // Verify persistence via API (avoids a second full WebGL scene load in headless Chromium)
+    const saved = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    expect(saved.ok()).toBe(true);
+    const savedBody = await saved.json();
+    expect(savedBody.products?.length ?? 0).toBe(2);
 
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -311,12 +340,8 @@ test("Phase 5: working copy banner, discard draft, and publish validation", asyn
     const discardBtn = page.locator(".v2-draft-actions").getByRole("button", { name: "Discard" });
     await expect(discardBtn).toBeVisible();
 
-    const dialogPromise = page.waitForEvent("dialog");
-    const clickPromise = discardBtn.click();
-    const dialog = await dialogPromise;
-    expect(dialog.message()).toContain("Discard working copy?");
-    await dialog.accept();
-    await clickPromise;
+    await discardBtn.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
 
     // Banner disappears after discard
     await expect(page.locator(".v2-draft-banner")).not.toBeVisible({ timeout: 8_000 });

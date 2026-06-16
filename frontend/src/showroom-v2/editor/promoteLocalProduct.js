@@ -41,7 +41,7 @@ export async function promoteLocalProduct(localProduct, adminApiKey, options = {
 
     const baseName = localProduct.name.replace(/\.glb$/i, "");
     const slugBase = baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "import";
-    const key = `models/${slugBase}-${crypto.randomUUID()}.glb`;
+    const key = `products/${slugBase}-${crypto.randomUUID()}.glb`;
 
     const result = await createUpload(
       {
