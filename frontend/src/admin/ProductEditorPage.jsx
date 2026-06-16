@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminError, CollapsibleSection, ConfirmDialog, FormSkeleton, ValidationSummary, useNavigationGuard, useDraftRecovery, useToast } from "./AdminCommon";
 import {
+  cancelUpload,
+  completeUpload,
+  createUpload,
   createProductWithConfig,
   deleteProduct,
   loadAdminAssets,
   loadAdminProductConfig,
+  loadUploadCapabilities,
   replaceProductModelAsset,
   updateProductConfig,
+  uploadAssetFile,
   validateAsset,
 } from "./adminApi";
 import {
@@ -28,9 +33,11 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null });
   const [assets, setAssets] = useState([]);
   const [validatingAssetId, setValidatingAssetId] = useState(null);
+  const [modelUpload, setModelUpload] = useState({ capabilities: null, file: null, phase: "idle", progress: 0, asset: null, error: null });
   const [replaceState, setReplaceState] = useState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const savedFormRef = useRef(mode === "create" ? createEmptyProductForm() : null);
+  const uploadControllerRef = useRef(null);
   const toast = useToast();
   const { save: saveDraft, clear: clearDraft, load: loadDraft } = useDraftRecovery(productId ?? "new");
   const [draftPrompt, setDraftPrompt] = useState(null);
@@ -42,6 +49,11 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   );
   const { pendingPath, confirmLeave, cancelLeave } = useNavigationGuard(isDirty, onNavigate);
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const modelUploadKey = useMemo(
+    () => suggestModelAssetKey(form.id || form.name, modelUpload.file?.name),
+    [form.id, form.name, modelUpload.file],
+  );
+  const modelUploadError = validateModelUpload(modelUpload.file, modelUploadKey, modelUpload.capabilities);
 
   useEffect(() => {
     if (mode !== "edit") return;
@@ -62,6 +74,16 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
     loadAdminAssets(adminApiKey, { kind: "MODEL", signal: controller.signal })
       .then(setAssets)
       .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, error })); });
+    return () => controller.abort();
+  }, [adminApiKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadUploadCapabilities(adminApiKey, { signal: controller.signal })
+      .then((capabilities) => setModelUpload((current) => ({ ...current, capabilities, error: null })))
+      .catch((error) => {
+        if (error.name !== "AbortError") setModelUpload((current) => ({ ...current, error }));
+      });
     return () => controller.abort();
   }, [adminApiKey]);
 
@@ -88,6 +110,63 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       setState((current) => ({ ...current, error: null }));
     } catch (error) { setState((current) => ({ ...current, error })); }
     finally { setValidatingAssetId(null); }
+  }
+
+  async function uploadModelAsset() {
+    if (modelUploadError || !modelUpload.file) return;
+    const file = modelUpload.file;
+    const extension = getExtension(modelUploadKey);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setModelUpload((current) => ({ ...current, phase: "creating", progress: 0, asset: null, error: null }));
+    try {
+      const prepared = await createUpload({
+        key: modelUploadKey,
+        kind: "MODEL",
+        filename: file.name,
+        declaredSizeBytes: file.size,
+        declaredContentType: resolveModelContentType(file, extension),
+      }, adminApiKey);
+      setModelUpload((current) => ({ ...current, phase: "uploading", progress: 0, asset: prepared.asset }));
+      await uploadAssetFile(prepared.upload, file, {
+        signal: controller.signal,
+        onProgress: (progress) => setModelUpload((current) => ({ ...current, progress })),
+      });
+      setModelUpload((current) => ({ ...current, phase: "validating", progress: 100 }));
+      const completed = await completeUpload(prepared.asset.id, adminApiKey);
+      setAssets((current) => upsertAsset(current, completed));
+      update({ modelKey: completed.key, modelAsset: completed });
+      setModelUpload((current) => ({
+        ...current,
+        phase: completed.status === "READY" ? "ready" : "invalid",
+        progress: 100,
+        asset: completed,
+        error: null,
+      }));
+      toast(completed.status === "READY" ? "Model uploaded and selected." : "Model uploaded but needs review.");
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setModelUpload((current) => ({ ...current, phase: "failed", error }));
+      }
+    } finally {
+      uploadControllerRef.current = null;
+    }
+  }
+
+  async function cancelModelUpload() {
+    uploadControllerRef.current?.abort();
+    const asset = modelUpload.asset;
+    if (!asset || !["creating", "uploading", "validating"].includes(modelUpload.phase)) {
+      setModelUpload((current) => ({ ...current, phase: "cancelled" }));
+      return;
+    }
+    try {
+      const cancelled = await cancelUpload(asset.id, adminApiKey);
+      setAssets((current) => upsertAsset(current, cancelled));
+      setModelUpload((current) => ({ ...current, phase: "cancelled", asset: cancelled, progress: 0, error: null }));
+    } catch (error) {
+      setModelUpload((current) => ({ ...current, phase: "failed", error }));
+    }
   }
 
   async function submit(event) {
@@ -187,7 +266,29 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       {!state.loading && (
         <form className="admin-form" noValidate onSubmit={submit}>
           <CollapsibleSection title="Basic Info" defaultOpen>
-            <BasicProductFields assets={assets} fieldErrors={fieldErrors} form={form} mode={mode} onValidateAsset={inspectAsset} update={update} validating={Boolean(validatingAssetId)} />
+            <BasicProductFields
+              assets={assets}
+              fieldErrors={fieldErrors}
+              form={form}
+              mode={mode}
+              modelUploadSlot={(
+                <ModelUploadField
+                  capabilities={modelUpload.capabilities}
+                  error={modelUpload.error}
+                  file={modelUpload.file}
+                  phase={modelUpload.phase}
+                  progress={modelUpload.progress}
+                  selectedKey={modelUploadKey}
+                  validationError={modelUploadError}
+                  onCancel={cancelModelUpload}
+                  onFile={(file) => setModelUpload((current) => ({ ...current, file, phase: "idle", progress: 0, asset: null, error: null }))}
+                  onUpload={uploadModelAsset}
+                />
+              )}
+              onValidateAsset={inspectAsset}
+              update={update}
+              validating={Boolean(validatingAssetId)}
+            />
           </CollapsibleSection>
           <CollapsibleSection title="Colors" badge={form.colors.length}>
             <ColorsEditor form={form} update={update} />
@@ -216,6 +317,9 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
             <button type="submit" disabled={state.saving || state.deleting || hasErrors}>
               {state.saving ? "Saving..." : mode === "create" ? "Create Product" : "Save Changes"}
             </button>
+            <button type="button" onClick={() => onNavigate("/admin/products")}>
+              {mode === "create" ? "Cancel" : "Back to list"}
+            </button>
             {mode === "edit" && (
               <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
                 {state.deleting ? "Deleting..." : "Delete Product"}
@@ -226,4 +330,79 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       )}
     </section>
   );
+}
+
+function ModelUploadField({ capabilities, error, file, phase, progress, selectedKey, validationError, onCancel, onFile, onUpload }) {
+  const busy = ["creating", "uploading", "validating"].includes(phase);
+  if (!capabilities && !error) return <p className="admin-muted">Checking upload support...</p>;
+  if (capabilities && !capabilities.directUpload) {
+    return <p className="admin-muted">Direct upload is not available for this storage provider. Use Assets &gt; Upload Asset, then select the MODEL asset here.</p>;
+  }
+  return (
+    <div className="admin-inline-upload">
+      <div className="admin-inline-upload-grid">
+        <label>
+          <span>Upload model file</span>
+          <input type="file" accept=".glb,.gltf" disabled={busy} onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+        </label>
+        <div className="admin-upload-status">
+          <span className="admin-muted">{file ? file.name : "No file selected"}</span>
+          <button type="button" disabled={busy || !file || Boolean(validationError)} onClick={onUpload}>
+            {busy ? "Uploading..." : "Upload and select"}
+          </button>
+          {phase === "uploading" && <button type="button" onClick={onCancel}>Cancel</button>}
+        </div>
+      </div>
+      {selectedKey && <p className="admin-muted">Will upload to <code>{selectedKey}</code></p>}
+      {busy && <div className="admin-upload-progress"><progress max="100" value={progress} /><span>{phase}: {progress}%</span></div>}
+      {phase === "ready" && <p className="admin-success">Model uploaded and selected for this product.</p>}
+      {phase === "invalid" && <p className="admin-error" role="alert">Upload completed, but validation did not mark this model READY.</p>}
+      {phase === "cancelled" && <p className="admin-muted">Upload cancelled.</p>}
+      {validationError && <p className="admin-field-error" role="alert">{validationError}</p>}
+      {error && <AdminError error={error} />}
+    </div>
+  );
+}
+
+function suggestModelAssetKey(slugSource, filename) {
+  if (!filename) return "";
+  const slug = (slugSource ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (!slug) return "";
+  return `products/${slug}/models/model-v1${getExtension(filename)}`;
+}
+
+function validateModelUpload(file, key, capabilities) {
+  if (!file) return null;
+  if (!key) return "Enter an ID / slug before uploading a model.";
+  if (!isSafeRelativeKey(key)) return "Model key must be a safe relative path.";
+  const extension = getExtension(key);
+  if (![".glb", ".gltf"].includes(extension)) return "Model file must be .glb or .gltf.";
+  if (getExtension(file.name) !== extension) return "Filename extension must match the generated model key.";
+  if (capabilities?.maxBytesByKind?.MODEL && file.size > capabilities.maxBytesByKind.MODEL) {
+    return "MODEL file exceeds the configured size limit.";
+  }
+  return null;
+}
+
+function isSafeRelativeKey(key) {
+  return !/^(?:https?:)?\/\//i.test(key)
+    && !key.includes("\\")
+    && key.split("/").every((part) => part && part !== "." && part !== "..");
+}
+
+function getExtension(filename) {
+  const index = filename?.lastIndexOf(".") ?? -1;
+  return index >= 0 ? filename.slice(index).toLowerCase() : "";
+}
+
+function resolveModelContentType(file, extension) {
+  if (extension === ".glb") return "model/gltf-binary";
+  if (extension === ".gltf") return "model/gltf+json";
+  return file.type || "application/octet-stream";
+}
+
+function upsertAsset(assets, asset) {
+  return assets.some((item) => item.id === asset.id)
+    ? assets.map((item) => item.id === asset.id ? asset : item)
+    : [asset, ...assets];
 }

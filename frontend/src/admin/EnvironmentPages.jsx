@@ -184,6 +184,9 @@ export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavi
           <ValidationSummary errors={formErrors} />
           <div className="admin-form-actions">
             <button type="submit" disabled={state.saving || state.deleting || hasErrors}>{state.saving ? "Saving..." : mode === "create" ? "Create Environment" : "Save Changes"}</button>
+            <button type="button" onClick={() => onNavigate("/admin/environments")}>
+              {mode === "create" ? "Cancel" : "Back to list"}
+            </button>
             {mode === "edit" && (
               <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting || form.isDefault} onClick={() => setShowDeleteConfirm(true)}>
                 {form.isDefault ? "Default cannot be deleted" : state.deleting ? "Deleting..." : "Delete Environment"}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Box } from "lucide-react";
+import { ArrowRight, Building2 } from "lucide-react";
+import { Badge } from "../components/ui/Badge";
 import { fetchPublishedShowrooms } from "../api/showroomsV2Api";
 
 function handleNav(event) {
@@ -23,11 +24,12 @@ export function ShowroomsListPage() {
   return (
     <section className="public-section public-page-intro">
       <div className="public-section-heading">
+        <Badge className="public-content-badge" variant="info">Published showrooms</Badge>
         <h1>Showrooms</h1>
         <p>Walk through multi-product 3D spaces in first-person.</p>
       </div>
 
-      {state.loading && <p className="public-status">Loading showrooms…</p>}
+      {state.loading && <ShowroomListSkeleton />}
       {state.error && (
         <p className="public-status public-status-error">Unable to load showrooms. Please try again shortly.</p>
       )}
@@ -37,32 +39,34 @@ export function ShowroomsListPage() {
       )}
 
       {!state.loading && !state.error && state.showrooms.length > 0 && (
-        <div className="product-grid">
+        <div className="public-catalog-list">
           {state.showrooms.map((showroom, i) => (
-            <article className="product-card" key={showroom.id}>
+            <article className="public-catalog-card" key={showroom.id}>
               <a
-                className="product-card-link"
+                className="public-catalog-link"
                 href={`/showrooms/${encodeURIComponent(showroom.id)}`}
                 onClick={handleNav}
               >
-                <div className="product-card-topline">
-                  <span className="product-card-number">{String(i + 1).padStart(2, "0")}</span>
-                </div>
-                {showroom.thumbnailUrl ? (
-                  <img
-                    className="product-card-thumbnail"
-                    src={showroom.thumbnailUrl}
-                    alt=""
-                    loading="lazy"
-                  />
-                ) : (
-                  <span className="product-card-visual" aria-hidden="true"><Box /></span>
-                )}
-                <div>
+                <span className="public-catalog-thumb public-catalog-thumb--wide" aria-hidden="true">
+                  {showroom.thumbnailUrl ? (
+                    <img src={showroom.thumbnailUrl} alt="" loading="lazy" />
+                  ) : (
+                    <Building2 />
+                  )}
+                </span>
+                <div className="public-catalog-main">
+                  <div className="public-catalog-meta">
+                    <span>{String(i + 1).padStart(2, "0")}</span>
+                    <Badge className="public-content-badge" size="sm" variant="info">
+                      {showroom.status ?? "Published"}
+                    </Badge>
+                    <span>{formatProductCount(showroom)}</span>
+                    {showroom.spaceType && <span>{formatSpaceType(showroom.spaceType)}</span>}
+                  </div>
                   <h2>{showroom.name}</h2>
-                  {showroom.description && <p>{showroom.description}</p>}
+                  <p>{showroom.description ?? "Enter this showroom to explore its published product layout."}</p>
                 </div>
-                <span className="product-card-action">
+                <span className="public-catalog-action">
                   Enter showroom <ArrowRight aria-hidden="true" />
                 </span>
               </a>
@@ -72,4 +76,36 @@ export function ShowroomsListPage() {
       )}
     </section>
   );
+}
+
+function ShowroomListSkeleton() {
+  return (
+    <div className="public-catalog-list" aria-busy="true" aria-label="Loading showrooms">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <article key={i} className="public-catalog-card" aria-hidden="true">
+          <span className="public-catalog-thumb public-catalog-thumb--wide skeleton" />
+          <div className="public-catalog-main">
+            <div className="public-catalog-meta">
+              <span className="skeleton" style={{ width: "2.4rem", height: "0.8rem" }} />
+              <span className="skeleton" style={{ width: "5rem", height: "1.1rem", borderRadius: "999px" }} />
+              <span className="skeleton" style={{ width: "6rem", height: "0.8rem" }} />
+            </div>
+            <span className="skeleton" style={{ width: "52%", height: "1.6rem" }} />
+            <span className="skeleton" style={{ width: "88%", height: "0.85rem" }} />
+            <span className="skeleton" style={{ width: "58%", height: "0.85rem" }} />
+          </div>
+          <span className="public-catalog-action skeleton" />
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function formatProductCount(showroom) {
+  const count = showroom._count?.products ?? showroom.products?.length ?? 0;
+  return `${count} ${count === 1 ? "product" : "products"}`;
+}
+
+function formatSpaceType(value) {
+  return String(value).toLowerCase().replace(/_/g, " ");
 }

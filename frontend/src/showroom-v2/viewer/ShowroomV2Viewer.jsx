@@ -378,6 +378,22 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
     canvas?.requestPointerLock();
   }
 
+  function handleViewerClick(event) {
+    if (!isLocked || activePlacementId || !hoveredPlacementId) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      target.closest(
+        ".v2-top-bar, .v2-collision-btn, .v2-modal-overlay, .v2-entry-gate, .v2-enter-hint, .v2-relock-hint, .v2-empty-hint",
+      )
+    ) {
+      return;
+    }
+
+    openProductModal(hoveredPlacementId);
+  }
+
   if (loadState.loading) {
     return (
       <div className="v2-viewer-status v2-viewer-status--loading">
@@ -402,7 +418,11 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
   }
 
   return (
-    <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "BOUNDED_ROOM"}>
+    <div
+      className="v2-viewer-shell"
+      data-space-type={showroom?.spaceType ?? "BOUNDED_ROOM"}
+      onClickCapture={handleViewerClick}
+    >
       <Canvas
         shadows
         gl={{ antialias: true, preserveDrawingBuffer }}

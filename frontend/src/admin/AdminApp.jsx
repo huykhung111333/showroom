@@ -53,6 +53,7 @@ export function AdminApp({ onNavigate }) {
   const [adminApiKey, setAdminApiKey] = useState(getStoredAdminApiKey);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
+  const routeKey = `${location.pathname}${location.search}`;
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function AdminApp({ onNavigate }) {
   if (route.kind === "showroom-edit") {
     return (
       <ToastProvider>
-        <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+        <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
       </ToastProvider>
     );
   }
@@ -152,20 +153,20 @@ export function AdminApp({ onNavigate }) {
         </header>
 
         <main className="admin-main">
-          {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-          {route.kind === "product-edit" && <ProductEditorPage adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-new" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-edit" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "assets-list" && <AssetListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "asset-new" && <AssetEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-          {route.kind === "asset-upload" && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "asset-edit" && <AssetEditorPage adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showrooms-list" && <ShowroomListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showroom-new" && <ShowroomCreatePage adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "room-templates" && <RoomTemplatesPage adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "product-new" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environments-list" && <EnvironmentListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-new" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-edit" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "assets-list" && <AssetListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-new" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-upload" && <AssetUploadPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "asset-edit" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showrooms-list" && <ShowroomListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showroom-new" && <ShowroomCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "room-templates" && <RoomTemplatesPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
         </main>
       </div>

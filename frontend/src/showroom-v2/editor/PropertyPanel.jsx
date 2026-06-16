@@ -17,7 +17,7 @@ function formatNumber(value, step) {
   return Number(value).toFixed(step >= 1 ? 1 : 3);
 }
 
-function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
+function NumberInput({ label, labelPosition = "end", value, onChange, step = 0.01, min, max }) {
   const [draft, setDraft] = useState(() => formatNumber(value, step));
   const focusedRef = useRef(false);
 
@@ -27,7 +27,7 @@ function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
 
   return (
     <label className="v2-prop-input">
-      <span className="v2-prop-label">{label}</span>
+      {label && labelPosition === "start" ? <span className="v2-prop-label v2-prop-label--inline">{label}</span> : null}
       <input
         type="number"
         step={step}
@@ -50,6 +50,7 @@ function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
           setDraft(formatNumber(value, step));
         }}
       />
+      {label && labelPosition === "end" ? <span className="v2-prop-label v2-prop-label--inline v2-prop-label--unit">{label}</span> : null}
     </label>
   );
 }
@@ -61,6 +62,7 @@ function Vec3Row({ value, onChange, step, min }) {
         <NumberInput
           key={axis}
           label={axis}
+          labelPosition="start"
           value={value[index]}
           step={step}
           min={min}

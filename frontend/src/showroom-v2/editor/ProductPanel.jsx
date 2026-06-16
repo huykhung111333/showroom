@@ -217,7 +217,15 @@ export function ProductPanel({
                 key={placement.id}
                 className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${locked ? " v2-tree-row--locked" : ""}`}
               >
-                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                <button
+                  type="button"
+                  className="v2-tree-select"
+                  disabled={locked}
+                  title={locked ? "Locked placement" : placement.instanceLabel}
+                  onClick={() => {
+                    if (!locked) onSelect(placement.id);
+                  }}
+                >
                   <span>{placement.instanceLabel}</span>
                   <span className="v2-tree-meta">
                     {locked && (

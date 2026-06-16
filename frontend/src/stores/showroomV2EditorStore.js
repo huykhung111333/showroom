@@ -144,7 +144,11 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     });
   },
 
-  selectPlacement: (id) => set({ selection: { type: "placement", id }, selectedPlacementId: id, selectedSpawn: false }),
+  selectPlacement: (id) =>
+    set((state) => {
+      if (state.lockedPlacementIds.has(id)) return state;
+      return { selection: { type: "placement", id }, selectedPlacementId: id, selectedSpawn: false };
+    }),
   clearSelection: () => set({ selection: { type: "room" }, selectedPlacementId: null, selectedSpawn: false }),
   selectSpawn: () => set({ selection: { type: "spawn" }, selectedSpawn: true, selectedPlacementId: null }),
   selectRoom: () => set({ selection: { type: "room" }, selectedPlacementId: null, selectedSpawn: false }),
@@ -159,7 +163,17 @@ export const useShowroomV2EditorStore = create((set, get) => ({
     set((state) => {
       const next = new Set(state.lockedPlacementIds);
       next.add(id);
-      return { lockedPlacementIds: next };
+      const wasSelected = state.selectedPlacementId === id;
+      return {
+        lockedPlacementIds: next,
+        ...(wasSelected
+          ? {
+            selection: { type: "room" },
+            selectedPlacementId: null,
+            selectedSpawn: false,
+          }
+          : {}),
+      };
     }),
 
   unlockPlacement: (id) =>

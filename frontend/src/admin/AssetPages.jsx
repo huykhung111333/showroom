@@ -176,6 +176,9 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
       {state.asset && ["ready", "invalid"].includes(state.phase) && <AssetDetails asset={state.asset} />}
       <div className="admin-form-actions">
         <button type="submit" disabled={Boolean(validationError) || ["creating", "uploading", "validating"].includes(state.phase)}>Upload Asset</button>
+        {!["uploading", "validating"].includes(state.phase) && (
+          <button type="button" onClick={() => onNavigate("/admin/assets")}>Cancel</button>
+        )}
         {["uploading", "validating"].includes(state.phase) && <button type="button" onClick={cancel}>Cancel</button>}
         {state.asset && ["invalid", "failed", "cancelled"].includes(state.phase) && <button type="button" onClick={(event) => startUpload(event, state.asset)}>Retry</button>}
         {state.asset && <button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(state.asset.id)}/edit`)}>Open Asset</button>}
@@ -249,6 +252,9 @@ export function AssetEditorPage({ adminApiKey, mode, assetId, onNavigate, search
           {asset && <AssetDetails asset={asset} />}
           <div className="admin-form-actions">
             <button type="submit" disabled={invalidKey || state.saving}>{state.saving ? "Saving..." : mode === "create" ? "Create Asset" : "Save Changes"}</button>
+            <button type="button" onClick={() => onNavigate("/admin/assets")}>
+              {mode === "create" ? "Cancel" : "Back to list"}
+            </button>
             {asset && <button type="button" disabled={state.validating} onClick={inspect}>{state.validating ? "Validating..." : "Validate Asset"}</button>}
             {asset && <button type="button" className="admin-danger-button" disabled={asset.referencedBy.length > 0 || state.deleting} onClick={() => setShowDeleteConfirm(true)}>{asset.referencedBy.length > 0 ? "Referenced asset cannot be deleted" : state.deleting ? "Deleting..." : "Delete Asset"}</button>}
           </div>

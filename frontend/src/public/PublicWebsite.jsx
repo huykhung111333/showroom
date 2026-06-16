@@ -341,21 +341,20 @@ function ProductDetailPage({ productId }) {
 
 function ProductGridSkeleton() {
   return (
-    <div className="product-grid" aria-busy="true" aria-label="Loading products">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <article key={i} className="product-card" aria-hidden="true">
-          <div className="product-card-link" style={{ pointerEvents: "none" }}>
-            <div className="product-card-topline">
-              <span className="skeleton" style={{ width: "2rem", height: "0.85rem" }} />
+    <div className="public-catalog-list" aria-busy="true" aria-label="Loading products">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <article key={i} className="public-catalog-card" aria-hidden="true">
+          <span className="public-catalog-thumb skeleton" />
+          <div className="public-catalog-main">
+            <div className="public-catalog-meta">
+              <span className="skeleton" style={{ width: "2.4rem", height: "0.8rem" }} />
               <span className="skeleton" style={{ width: "5rem", height: "1.1rem", borderRadius: "999px" }} />
             </div>
-            <span className="product-card-visual skeleton" style={{ border: "none", background: undefined }} />
-            <div style={{ display: "grid", gap: "0.5rem" }}>
-              <span className="skeleton" style={{ width: "70%", height: "1.6rem" }} />
-              <span className="skeleton" style={{ width: "90%", height: "0.85rem" }} />
-              <span className="skeleton" style={{ width: "75%", height: "0.85rem" }} />
-            </div>
+            <span className="skeleton" style={{ width: "48%", height: "1.6rem" }} />
+            <span className="skeleton" style={{ width: "90%", height: "0.85rem" }} />
+            <span className="skeleton" style={{ width: "62%", height: "0.85rem" }} />
           </div>
+          <span className="public-catalog-action skeleton" />
         </article>
       ))}
     </div>
@@ -377,26 +376,33 @@ function ProductState({ state, limit }) {
   }
 
   return (
-    <div className="product-grid">
+    <div className="public-catalog-list">
       {products.map((product, index) => (
-        <article className="product-card" key={product.id}>
+        <article className="public-catalog-card" key={product.id}>
           <a
-            className="product-card-link"
+            className="public-catalog-link"
             href={`/products/${encodeURIComponent(product.id)}`}
             onClick={handleInternalNavigation}
           >
-            <div className="product-card-topline">
-              <span className="product-card-number">{String(index + 1).padStart(2, "0")}</span>
-              <Badge className="public-content-badge" size="sm" variant="info">
-                Interactive 3D
-              </Badge>
-            </div>
-            <span className="product-card-visual" aria-hidden="true"><Box /></span>
-            <div>
+            <span className="public-catalog-thumb" aria-hidden="true">
+              {product.thumbnailUrl ? (
+                <img src={product.thumbnailUrl} alt="" loading="lazy" />
+              ) : (
+                <Box />
+              )}
+            </span>
+            <div className="public-catalog-main">
+              <div className="public-catalog-meta">
+                <span>{String(index + 1).padStart(2, "0")}</span>
+                <Badge className="public-content-badge" size="sm" variant="info">
+                  Published
+                </Badge>
+                <span>{product.id}</span>
+              </div>
               <h2>{product.name}</h2>
               <p>{product.description ?? "Explore this product in detail."}</p>
             </div>
-            <span className="product-card-action">
+            <span className="public-catalog-action">
               View details <ArrowRight aria-hidden="true" />
             </span>
           </a>

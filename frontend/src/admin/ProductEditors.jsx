@@ -6,7 +6,7 @@ import {
   validateCollection,
 } from "./productEditorModel";
 
-export function BasicProductFields({ assets, fieldErrors = {}, form, mode, onValidateAsset, update, validating }) {
+export function BasicProductFields({ assets, fieldErrors = {}, form, mode, modelUploadSlot, onValidateAsset, update, validating }) {
   const selectedAsset = assets.find((asset) => asset.key === form.modelKey) ?? form.modelAsset;
   return (
     <>
@@ -23,6 +23,7 @@ export function BasicProductFields({ assets, fieldErrors = {}, form, mode, onVal
         <label><span>Model Key</span><input value={form.modelKey} placeholder="models/chair/model.glb" onChange={(e) => update({ modelKey: e.target.value, modelAsset: null })} /></label>
         <FieldError error={fieldErrors.modelKey} />
         <label><span>Select MODEL asset</span><select aria-label="Select MODEL asset" value={assets.some((asset) => asset.key === form.modelKey) ? form.modelKey : ""} onChange={(event) => update({ modelKey: event.target.value, modelAsset: assets.find((asset) => asset.key === event.target.value) ?? null })}><option value="">Enter a key manually</option>{assets.map((asset) => <option key={asset.id} value={asset.key}>{asset.key} ({asset.status})</option>)}</select></label>
+        {modelUploadSlot}
         {selectedAsset && <div className="admin-asset-inline"><span className={`admin-status admin-status-${selectedAsset.status?.toLowerCase()}`}>{selectedAsset.status}</span><button type="button" disabled={validating} onClick={() => onValidateAsset(selectedAsset)}>{validating ? "Validating..." : "Validate model asset"}</button></div>}
         <p className="admin-hint">Use a relative storage key, never a full public URL.</p>
       </fieldset>
