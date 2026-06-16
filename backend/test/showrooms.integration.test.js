@@ -980,7 +980,7 @@ describe("Phase 4: roomConfig and spawn validation", () => {
     });
     createdShowroomIds.push(showroom.id);
 
-    const { response } = await adminReq(`/${showroom.id}/snapshot`, {
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
       method: "PUT",
       body: JSON.stringify({
         name: "Studio Config Test",
@@ -995,11 +995,36 @@ describe("Phase 4: roomConfig and spawn validation", () => {
           floorColor: "#f0f0f0",
           backgroundColor: "#ffffff",
           fogDistance: 60,
+          walkSpeed: 2.5,
           spawnPoint: { position: [0, 1.7, 8], direction: [0, 0, -1] },
         },
       }),
     });
     assert.equal(response.status, 200);
+    assert.equal(body.roomConfig.walkSpeed, 2.5);
+  });
+
+  test("snapshot rejects walkSpeed outside 1-20 m/s", async () => {
+    const { body: showroom } = await adminReq("", {
+      method: "POST",
+      body: JSON.stringify({ name: "Walk Speed Reject" }),
+    });
+    createdShowroomIds.push(showroom.id);
+
+    const { response, body } = await adminReq(`/${showroom.id}/snapshot`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "Walk Speed Reject",
+        description: null,
+        spaceType: "INFINITE_STUDIO",
+        roomTemplateId: null,
+        thumbnailAssetId: null,
+        products: [],
+        roomConfig: { walkSpeed: 0.5 },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.ok(body.details || body.message);
   });
 
   test("INFINITE_STUDIO snapshot rejects BOUNDED_ROOM-only fields", async () => {

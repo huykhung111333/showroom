@@ -19,9 +19,11 @@
  */
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
+import { createAdminClient } from "../../scripts/lib/adminClient.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 // Canonical key format: public/products/{productId}/model/original.glb
 // Files at legacy models/*.glb must be copied to canonical paths before running this script.
@@ -74,14 +76,17 @@ function stubConfig(pid) {
   };
 }
 
-async function api(method, path, body, { adminKey = ADMIN_API_KEY } = {}) {
-  const url = `${BACKEND_URL}${path}`;
-  const headers = { "Content-Type": "application/json", "x-admin-api-key": adminKey };
-  const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  const text = await res.text();
-  let json;
-  try { json = JSON.parse(text); } catch { json = { message: text }; }
-  return { ok: res.ok, status: res.status, json };
+let _adminFetch;
+function getAdminFetch() {
+  if (!_adminFetch) {
+    _adminFetch = createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD }).adminFetch;
+  }
+  return _adminFetch;
+}
+
+async function api(method, path, body) {
+  const res = await getAdminFetch()(path, { method, body: body ? JSON.stringify(body) : undefined });
+  return { ok: res.ok, status: res.status, json: res.body };
 }
 
 async function ensureAsset(key, dryRun) {
@@ -167,8 +172,8 @@ async function main(argv = process.argv.slice(2)) {
   const dryRun = argv.includes("--dry-run");
   const skipPublish = argv.includes("--skip-publish");
 
-  if (!ADMIN_API_KEY) {
-    console.error("Error: ADMIN_API_KEY env var is required");
+  if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+    console.error("Error: ADMIN_USERNAME and ADMIN_PASSWORD env vars are required");
     process.exitCode = 1;
     return;
   }

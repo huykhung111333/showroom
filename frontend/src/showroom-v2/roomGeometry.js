@@ -10,12 +10,27 @@ export const BLANK_ROOM_DEFAULTS = {
 };
 
 export const INFINITE_STUDIO_DEFAULTS = {
-  workspaceRadius: 100,
-  visitorRadius: 50,
+  workspaceRadius: 50,
+  visitorRadius: 25,
   floorColor: "#f7f7f7",
   backgroundColor: "#ffffff",
   fogDistance: 80,
 };
+
+export const DEFAULT_WALK_SPEED = 5;
+export const MIN_WALK_SPEED = 1;
+export const MAX_WALK_SPEED = 20;
+
+/** Return a validated visitor movement speed in world units per second. */
+export function getWalkSpeed(roomConfig) {
+  const value = roomConfig?.walkSpeed;
+  return typeof value === "number"
+    && Number.isFinite(value)
+    && value >= MIN_WALK_SPEED
+    && value <= MAX_WALK_SPEED
+    ? value
+    : DEFAULT_WALK_SPEED;
+}
 
 /** Extract normalised config from roomConfig for an INFINITE_STUDIO showroom. */
 export function getInfiniteStudioConfig(roomConfig) {
@@ -48,6 +63,35 @@ export function getRoomDimensions(roomConfig) {
     floorColor: cfg.floorColor ?? BLANK_ROOM_DEFAULTS.floorColor,
     wallColor: cfg.wallColor ?? BLANK_ROOM_DEFAULTS.wallColor,
   };
+}
+
+const MIN_ZOOM = 0.25;
+
+/**
+ * Compute OrbitControls zoom limits for the editor based on space type.
+ * Bounded/template: max = max(width, depth, height) * 4.
+ * Infinite Studio:  max = workspaceRadius * 2.
+ */
+export function computeEditorZoomLimits(spaceType, roomConfig) {
+  if (spaceType === "INFINITE_STUDIO") {
+    const { workspaceRadius } = getInfiniteStudioConfig(roomConfig);
+    return { minDistance: MIN_ZOOM, maxDistance: workspaceRadius * 2 };
+  }
+  const dims = getRoomDimensions(roomConfig);
+  const maxDim = Math.max(dims.width, dims.depth, dims.height);
+  return { minDistance: MIN_ZOOM, maxDistance: maxDim * 4 };
+}
+
+/**
+ * Given a Three.js Box3 of a placed model and its current world-space Y,
+ * returns the corrected Y that places the model's lowest point on the floor (Y=0).
+ * Returns null when no clamp is needed or the box is invalid/empty.
+ */
+export function computeFloorClamp(box3, currentY) {
+  if (!box3 || box3.isEmpty()) return null;
+  const minY = box3.min.y;
+  if (!Number.isFinite(minY) || minY >= 0) return null;
+  return currentY - minY;
 }
 
 const WALL_THICKNESS = 0.3;

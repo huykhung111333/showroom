@@ -58,6 +58,10 @@ router.get(
         where: { showroomId: id, previewToken: preview },
       });
       if (draft) {
+        if (draft.previewTokenExpiresAt && draft.previewTokenExpiresAt < new Date()) {
+          throw new ApiError(410, "Preview link has expired");
+        }
+        res.set("Referrer-Policy", "no-referrer");
         const snapshotShowroom = { ...showroom, ...draft.snapshot, id };
         return res.json(serializeShowroom(snapshotShowroom, req));
       }

@@ -1,7 +1,15 @@
-import { Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Copy, MapPin, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { hasChanged } from "./placementBaseline.js";
 import { loadAdminAssets } from "../../admin/adminApi";
-import { getInfiniteStudioConfig, getRoomDimensions } from "../roomGeometry";
+import {
+  DEFAULT_WALK_SPEED,
+  MAX_WALK_SPEED,
+  MIN_WALK_SPEED,
+  getInfiniteStudioConfig,
+  getRoomDimensions,
+  getWalkSpeed,
+} from "../roomGeometry";
 
 // ─── Primitive inputs ─────────────────────────────────────────────────────────
 
@@ -48,7 +56,7 @@ function NumberInput({ label, value, onChange, step = 0.01, min, max }) {
 
 function Vec3Row({ value, onChange, step, min }) {
   return (
-    <div className="v2-vec3-row">
+    <div className="v2-vec3-grid">
       {["X", "Y", "Z"].map((axis, index) => (
         <NumberInput
           key={axis}
@@ -94,11 +102,25 @@ function ColorInput({ label, value, onChange }) {
 const toDegrees = (radians) => radians * (180 / Math.PI);
 const toRadians = (degrees) => degrees * (Math.PI / 180);
 
-function Section({ title, action, children }) {
+function Section({ title, action, children, collapsible = false, initialOpen = true }) {
+  const [open, setOpen] = useState(initialOpen);
+  const isOpen = !collapsible || open;
   return (
-    <section className="v2-inspector-section">
-      <header><h3>{title}</h3>{action}</header>
-      {children}
+    <section className={`v2-inspector-section${collapsible ? " v2-inspector-section--collapsible" : ""}`}>
+      <header
+        onClick={collapsible ? () => setOpen((o) => !o) : undefined}
+        role={collapsible ? "button" : undefined}
+        aria-expanded={collapsible ? isOpen : undefined}
+        tabIndex={collapsible ? 0 : undefined}
+        onKeyDown={collapsible ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen((o) => !o); } } : undefined}
+      >
+        <h3>{title}</h3>
+        {action && !collapsible && action}
+        {collapsible && (
+          <span className={`v2-section-chevron${isOpen ? " v2-section-chevron--open" : ""}`} aria-hidden="true">›</span>
+        )}
+      </header>
+      {isOpen && children}
     </section>
   );
 }
@@ -189,6 +211,40 @@ function BoundedRoomSettings({ roomConfig, onUpdate }) {
 }
 
 // ─── Spawn Inspector ──────────────────────────────────────────────────────────
+
+function WalkSpeedSettings({ roomConfig, onUpdate }) {
+  const walkSpeed = getWalkSpeed(roomConfig);
+
+  return (
+    <div className="v2-prop-group">
+      <span>Walk speed (m/s)</span>
+      <input
+        type="range"
+        aria-label="Walk speed"
+        min={MIN_WALK_SPEED}
+        max={MAX_WALK_SPEED}
+        step={0.5}
+        value={walkSpeed}
+        onChange={(event) => onUpdate("walkSpeed", Number(event.target.value))}
+      />
+      <NumberInput
+        label="m/s"
+        value={walkSpeed}
+        step={0.5}
+        min={MIN_WALK_SPEED}
+        max={MAX_WALK_SPEED}
+        onChange={(value) => onUpdate("walkSpeed", value)}
+      />
+      <button
+        type="button"
+        className="v2-toolbar-btn"
+        onClick={() => onUpdate("walkSpeed", DEFAULT_WALK_SPEED)}
+      >
+        Reset to default
+      </button>
+    </div>
+  );
+}
 
 function SpawnInspector({ showroom, onUpdateSpawnPoint, onSelectSpawnInScene, onSetFromCamera, onResetSpawn }) {
   const roomConfig = showroom.roomConfig ?? {};
@@ -468,6 +524,8 @@ export function PropertyPanel({
   placement,
   selectedSpawn,
   environments,
+  placementBaseline,
+  skipResetConfirmation,
   onUpdateShowroom,
   onUpdatePlacement,
   onUpdateTransform,
@@ -476,6 +534,9 @@ export function PropertyPanel({
   onSelectSpawnInScene,
   onSetFromCamera,
   onResetSpawn,
+  onResetToBaseline,
+  onSetSkipResetConfirmation,
+  onSnapToFloor,
   onDuplicate,
   onDelete,
   onCaptureThumbnail,
@@ -484,6 +545,10 @@ export function PropertyPanel({
   thumbnailUploadRef,
   adminApiKey,
 }) {
+  // Reset-confirm state must be declared before any conditional return (Rules of Hooks)
+  const [pendingReset, setPendingReset] = useState(false);
+  const [skipConfirmNext, setSkipConfirmNext] = useState(false);
+
   function updateRoomConfigField(field, value) {
     const current = showroom.roomConfig ?? {};
     onUpdateRoomConfig({ ...current, [field]: value }, `Update ${field}`);
@@ -556,6 +621,10 @@ export function PropertyPanel({
           )}
         </Section>
 
+        <Section title="Visitor movement">
+          <WalkSpeedSettings roomConfig={roomConfig} onUpdate={updateRoomConfigField} />
+        </Section>
+
         <Section
           title="Spawn point"
           action={
@@ -582,20 +651,66 @@ export function PropertyPanel({
   const scale = placement.scale ?? [1, 1, 1];
   const rotationDegrees = rotation.map(toDegrees);
   const assetStatus = placement.product?.modelAsset?.status ?? "NO READY ASSET";
+  const changed = hasChanged(placement, placementBaseline);
+
+  function handleResetClick() {
+    if (!changed) return;
+    if (skipResetConfirmation) {
+      onResetToBaseline?.(placement.id);
+    } else {
+      setSkipConfirmNext(false);
+      setPendingReset(true);
+    }
+  }
+
+  function confirmReset() {
+    if (skipConfirmNext) onSetSkipResetConfirmation?.(true);
+    onResetToBaseline?.(placement.id);
+    setPendingReset(false);
+  }
 
   return (
     <div className="v2-inspector-scroll">
       <div className="v2-inspector-title">{placement.instanceLabel}</div>
+      {pendingReset && (
+        <div className="v2-reset-confirm">
+          <p>Reset all fields to session baseline?</p>
+          <label className="v2-toggle-field">
+            <input
+              type="checkbox"
+              checked={skipConfirmNext}
+              onChange={(e) => setSkipConfirmNext(e.target.checked)}
+            />
+            <span>Do not ask again this session</span>
+          </label>
+          <div className="v2-reset-confirm-actions">
+            <button type="button" className="v2-toolbar-btn v2-danger-btn" onClick={confirmReset}>Reset</button>
+            <button type="button" className="v2-toolbar-btn" onClick={() => setPendingReset(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <Section
+        collapsible
+        initialOpen
         title="Transform"
-        action={<button type="button" title="Reset transform" onClick={() => onUpdateTransform(placement.id, { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, "Reset transform")}><RotateCcw size={14} /></button>}
+        action={
+          <button
+            type="button"
+            title={changed ? "Reset all fields to session baseline" : "Already at session baseline"}
+            className={`v2-reset-btn${changed ? " v2-reset-btn--changed" : ""}`}
+            disabled={!changed}
+            onClick={handleResetClick}
+          >
+            <RotateCcw size={14} />
+          </button>
+        }
       >
         <div className="v2-prop-group"><span>Position (m)</span><Vec3Row value={position} step={0.1} onChange={(value) => onUpdateTransform(placement.id, { position: value }, "Move placement")} /></div>
         <div className="v2-prop-group"><span>Rotation (deg)</span><Vec3Row value={rotationDegrees} step={1} onChange={(value) => onUpdateTransform(placement.id, { rotation: value.map(toRadians) }, "Rotate placement")} /></div>
         <div className="v2-prop-group"><span>Scale</span><Vec3Row value={scale} step={0.05} min={0.001} onChange={(value) => onUpdateTransform(placement.id, { scale: value }, "Scale placement")} /></div>
       </Section>
 
-      <Section title="Identity">
+      <Section collapsible initialOpen title="Identity">
         <label className="v2-prop-field">
           <span>Instance label</span>
           <input
@@ -609,7 +724,7 @@ export function PropertyPanel({
         <div className="v2-info-row"><span>Asset status</span><strong>{assetStatus}</strong></div>
       </Section>
 
-      <Section title="Behavior">
+      <Section collapsible initialOpen title="Behavior">
         <label className="v2-toggle-field">
           <input
             type="checkbox"
@@ -621,7 +736,7 @@ export function PropertyPanel({
         <p className="v2-panel-msg">Background products remain selectable in the Editor but cannot be opened by visitors.</p>
       </Section>
 
-      <Section title="Overrides">
+      <Section collapsible initialOpen={false} title="Overrides">
         <OverrideInspector
           placement={placement}
           environments={environments}
@@ -629,8 +744,13 @@ export function PropertyPanel({
         />
       </Section>
 
-      <Section title="Danger zone">
+      <Section collapsible initialOpen={false} title="Danger zone">
         <div className="v2-danger-actions">
+          {onSnapToFloor && (
+            <button type="button" className="v2-toolbar-btn" title="Move model so its lowest point touches Y=0" onClick={() => onSnapToFloor(placement.id)}>
+              <ArrowDownToLine size={14} /> Snap to floor
+            </button>
+          )}
           <button type="button" className="v2-toolbar-btn" onClick={() => onDuplicate(placement.id)}><Copy size={14} /> Duplicate</button>
           <button type="button" className="v2-toolbar-btn v2-danger-btn" onClick={() => onDelete(placement.id)}><Trash2 size={14} /> Remove</button>
         </div>

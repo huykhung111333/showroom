@@ -86,8 +86,8 @@ test("environment admin create, edit, list, and delete flow", async ({ page }) =
   await expect(page.getByRole("cell", { name: "Updated E2E Environment" })).toBeVisible();
   await page.getByRole("row", { name: new RegExp(id) }).getByRole("button", { name: "Edit" }).click();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete Environment" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/environments\?message=/);
   await expect(page.getByText("Environment deleted.")).toBeVisible();
 });
@@ -152,11 +152,11 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page 
 
   await page.getByRole("button", { name: "Assets" }).click();
   await expect(page.getByRole("row", { name: new RegExp(key) })).toContainText("MISSING");
-  await expect(page.locator(".admin-status-ready").first()).toBeVisible();
+  await expect(page.locator(".badge--ready").first()).toBeVisible();
 
   await page.getByRole("row", { name: new RegExp(key) }).getByRole("button", { name: "Edit" }).click();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete Asset" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/assets\?message=/);
 });
 
@@ -205,7 +205,7 @@ test("asset upload validates files and completes READY with mocked progress", as
   await page.getByLabel("Product/environment slug").fill("binh hoa");
   await expect(page.getByLabel("Relative key")).toHaveValue("products/binh-hoa/models/model-v1.glb");
   await page.getByRole("button", { name: "Upload Asset" }).click();
-  await expect(page.getByText("READY", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
   await expect(page.getByText("Size: 12 B")).toBeVisible();
 });
 

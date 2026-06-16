@@ -2,11 +2,17 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
   BLANK_ROOM_DEFAULTS,
+  DEFAULT_WALK_SPEED,
   INFINITE_STUDIO_DEFAULTS,
+  MAX_WALK_SPEED,
+  MIN_WALK_SPEED,
+  computeEditorZoomLimits,
+  computeFloorClamp,
   getMovementBounds,
   getRoomBounds,
   getRoomDimensions,
   getInfiniteStudioConfig,
+  getWalkSpeed,
 } from "../src/showroom-v2/roomGeometry.js";
 
 const WALL_THICKNESS = 0.3;
@@ -47,6 +53,24 @@ describe("getInfiniteStudioConfig", () => {
   it("falls back to default when visitorRadius < 5", () => {
     const cfg = getInfiniteStudioConfig({ visitorRadius: 2 });
     assert.equal(cfg.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+  });
+});
+
+describe("getWalkSpeed", () => {
+  it("returns the default when roomConfig is null", () => {
+    assert.equal(getWalkSpeed(null), DEFAULT_WALK_SPEED);
+  });
+
+  it("uses a configured speed within the supported range", () => {
+    assert.equal(getWalkSpeed({ walkSpeed: 2.5 }), 2.5);
+    assert.equal(getWalkSpeed({ walkSpeed: MIN_WALK_SPEED }), MIN_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: MAX_WALK_SPEED }), MAX_WALK_SPEED);
+  });
+
+  it("falls back to the default for invalid or out-of-range speeds", () => {
+    assert.equal(getWalkSpeed({ walkSpeed: 0 }), DEFAULT_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: MAX_WALK_SPEED + 1 }), DEFAULT_WALK_SPEED);
+    assert.equal(getWalkSpeed({ walkSpeed: Number.POSITIVE_INFINITY }), DEFAULT_WALK_SPEED);
   });
 });
 
@@ -110,5 +134,80 @@ describe("getMovementBounds — the shared helper", () => {
     const infBounds = getMovementBounds("INFINITE_STUDIO", null, true);
     const roomBounds = getMovementBounds("BOUNDED_ROOM", null, true);
     assert.ok(infBounds.maxX > roomBounds.maxX);
+  });
+});
+
+describe("computeEditorZoomLimits", () => {
+  it("returns 0.25 as minDistance for bounded room", () => {
+    const { minDistance } = computeEditorZoomLimits("BOUNDED_ROOM", null);
+    assert.equal(minDistance, 0.25);
+  });
+
+  it("bounded room max = max(width,depth,height)*4 using defaults", () => {
+    const { maxDistance } = computeEditorZoomLimits("BOUNDED_ROOM", null);
+    const maxDim = Math.max(BLANK_ROOM_DEFAULTS.width, BLANK_ROOM_DEFAULTS.depth, BLANK_ROOM_DEFAULTS.height);
+    assert.equal(maxDistance, maxDim * 4);
+  });
+
+  it("bounded room uses provided dimensions", () => {
+    const { maxDistance } = computeEditorZoomLimits("BOUNDED_ROOM", { width: 30, depth: 15, height: 6 });
+    assert.equal(maxDistance, 30 * 4); // max(30,15,6)=30
+  });
+
+  it("infinite studio max = workspaceRadius*2 using defaults", () => {
+    const { maxDistance } = computeEditorZoomLimits("INFINITE_STUDIO", null);
+    assert.equal(maxDistance, INFINITE_STUDIO_DEFAULTS.workspaceRadius * 2);
+  });
+
+  it("infinite studio max uses provided workspaceRadius", () => {
+    const { maxDistance } = computeEditorZoomLimits("INFINITE_STUDIO", { workspaceRadius: 40 });
+    assert.equal(maxDistance, 80);
+  });
+
+  it("template room uses bounded room logic", () => {
+    const { minDistance, maxDistance } = computeEditorZoomLimits("TEMPLATE", null);
+    assert.equal(minDistance, 0.25);
+    assert.ok(maxDistance > 0);
+  });
+});
+
+// Minimal Box3 stub for floor-clamp unit tests (no Three.js dependency)
+function makeBox3(minY, empty = false) {
+  return { min: { y: minY }, isEmpty: () => empty };
+}
+
+describe("computeFloorClamp", () => {
+  it("returns null for empty box", () => {
+    assert.equal(computeFloorClamp(makeBox3(-1, true), 2), null);
+  });
+
+  it("returns null when null box passed", () => {
+    assert.equal(computeFloorClamp(null, 2), null);
+  });
+
+  it("returns null when min Y already at 0", () => {
+    assert.equal(computeFloorClamp(makeBox3(0), 2), null);
+  });
+
+  it("returns null when min Y above 0", () => {
+    assert.equal(computeFloorClamp(makeBox3(0.5), 2), null);
+  });
+
+  it("corrects negative min Y: centered model at origin", () => {
+    // e.g. model extends from -0.5 to 0.5 in Y, position.y=0
+    const result = computeFloorClamp(makeBox3(-0.5), 0);
+    assert.equal(result, 0.5);
+  });
+
+  it("corrects negative min Y: offset origin", () => {
+    // model at position.y=1, extends from 0.2 to 1.8 in world Y → min 0.2 above floor already
+    // now test model below: position.y=1, extends from -1 to 1 in world Y
+    const result = computeFloorClamp(makeBox3(-1), 1);
+    assert.equal(result, 2);
+  });
+
+  it("returns null for non-finite min Y", () => {
+    assert.equal(computeFloorClamp({ min: { y: NaN }, isEmpty: () => false }, 1), null);
+    assert.equal(computeFloorClamp({ min: { y: Infinity }, isEmpty: () => false }, 1), null);
   });
 });

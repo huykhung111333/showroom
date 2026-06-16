@@ -17,7 +17,7 @@ export function ShowroomEditorPlaceholder({ showroomId, onNavigate }) {
 
 import { Plus } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError } from "./AdminCommon";
+import { AdminError, ListToolbar, StatusBadge, useListFilter, useToast } from "./AdminCommon";
 import {
   loadAdminShowrooms,
   createShowroom,
@@ -46,10 +46,13 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
     loading: true,
     actionId: null,
     error: null,
-    success: null,
   });
+  const toast = useToast();
   const [statusFilter, setStatusFilter] = useState(
     new URLSearchParams(search).get("status") ?? "",
+  );
+  const { query, setQuery, filtered: filteredShowrooms } = useListFilter(
+    state.showrooms, { searchFields: ["id", "name"] }
   );
 
   useEffect(() => {
@@ -60,7 +63,7 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
       signal: controller.signal,
     })
       .then(({ data, total }) =>
-        setState({ showrooms: data, total, loading: false, actionId: null, error: null, success: null }),
+        setState({ showrooms: data, total, loading: false, actionId: null, error: null }),
       )
       .catch((error) => {
         if (error.name !== "AbortError")
@@ -70,7 +73,7 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
   }, [adminApiKey, statusFilter]);
 
   async function handleAction(showroom, action) {
-    setState((s) => ({ ...s, actionId: showroom.id, error: null, success: null }));
+    setState((s) => ({ ...s, actionId: showroom.id, error: null }));
     const actions = {
       publish: publishShowroom,
       unpublish: unpublishShowroom,
@@ -86,15 +89,15 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
           item.id === updated.id ? { ...item, status: updated.status } : item,
         ),
         actionId: null,
-        success: `"${showroom.name}" is now ${STATUS_LABELS[updated.status] ?? updated.status}.`,
       }));
+      toast(`"${showroom.name}" is now ${STATUS_LABELS[updated.status] ?? updated.status}.`);
     } catch (error) {
       setState((s) => ({ ...s, actionId: null, error }));
     }
   }
 
   async function handleClone(showroom) {
-    setState((s) => ({ ...s, actionId: showroom.id, error: null, success: null }));
+    setState((s) => ({ ...s, actionId: showroom.id, error: null }));
     try {
       const cloned = await cloneShowroom(showroom.id, adminApiKey);
       onNavigate(`/admin/showrooms/${encodeURIComponent(cloned.id)}/edit`);
@@ -116,19 +119,15 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
         </Button>
       </div>
 
-      <div className="admin-filters">
-        <label>
-          <span>Filter by status</span>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">All</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ListToolbar query={query} onQuery={setQuery} placeholder="Search showrooms…">
+        <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </ListToolbar>
 
-      {state.success && <p className="admin-success">{state.success}</p>}
       {state.loading && <p className="admin-muted">Loading showrooms...</p>}
       {state.error && <AdminError error={state.error} />}
 
@@ -146,12 +145,12 @@ export function ShowroomListPage({ adminApiKey, search, onNavigate }) {
               </tr>
             </thead>
             <tbody>
-              {state.showrooms.length === 0 && (
+              {filteredShowrooms.length === 0 && (
                 <tr>
                   <td colSpan={6} className="admin-muted">No showrooms found.</td>
                 </tr>
               )}
-              {state.showrooms.map((showroom) => (
+              {filteredShowrooms.map((showroom) => (
                 <ShowroomRow
                   key={showroom.id}
                   showroom={showroom}
@@ -187,13 +186,9 @@ function ShowroomRow({ showroom, isBusy, onNavigate, onAction, onClone }) {
           </div>
         )}
       </td>
-      <td>
-        <span className={`admin-status admin-status-${showroom.status?.toLowerCase()}`}>
-          {STATUS_LABELS[showroom.status] ?? showroom.status}
-        </span>
-      </td>
+      <td><StatusBadge status={showroom.status} /></td>
       <td>{productCount}</td>
-      <td>{hasDraft ? <span className="admin-status admin-status-draft">Has Draft</span> : <span className="admin-muted">—</span>}</td>
+      <td>{hasDraft ? <StatusBadge status="DRAFT" /> : <span className="admin-muted">—</span>}</td>
       <td>{updatedAt}</td>
       <td className="admin-row-actions">
         <button

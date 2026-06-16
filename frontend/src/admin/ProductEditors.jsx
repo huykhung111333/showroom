@@ -1,4 +1,4 @@
-import { AdvancedJsonEditor, Vector3Fields } from "./AdminCommon";
+import { AdvancedJsonEditor, FieldError, Vector3Fields, useDragReorder } from "./AdminCommon";
 import {
   createRecord,
   moveItem,
@@ -6,19 +6,22 @@ import {
   validateCollection,
 } from "./productEditorModel";
 
-export function BasicProductFields({ assets, form, mode, onValidateAsset, update, validating }) {
+export function BasicProductFields({ assets, fieldErrors = {}, form, mode, onValidateAsset, update, validating }) {
   const selectedAsset = assets.find((asset) => asset.key === form.modelKey) ?? form.modelAsset;
   return (
     <>
       <fieldset className="admin-fieldset">
         <legend>Basic Info</legend>
-        <TextField label="ID / Slug" value={form.id} disabled={mode === "edit"} onChange={(id) => update({ id })} />
-        <TextField label="Name" value={form.name} onChange={(name) => update({ name })} />
+        <label><span>ID / Slug</span><input value={form.id} disabled={mode === "edit"} onChange={(e) => update({ id: e.target.value })} /></label>
+        <FieldError error={fieldErrors.id} />
+        <label><span>Name</span><input value={form.name} onChange={(e) => update({ name: e.target.value })} /></label>
+        <FieldError error={fieldErrors.name} />
         <label><span>Description</span><textarea rows={3} value={form.description} onChange={(event) => update({ description: event.target.value })} /></label>
       </fieldset>
       <fieldset className="admin-fieldset">
         <legend>Asset</legend>
-        <TextField label="Model Key" value={form.modelKey} placeholder="models/chair/model.glb" onChange={(modelKey) => update({ modelKey, modelAsset: null })} />
+        <label><span>Model Key</span><input value={form.modelKey} placeholder="models/chair/model.glb" onChange={(e) => update({ modelKey: e.target.value, modelAsset: null })} /></label>
+        <FieldError error={fieldErrors.modelKey} />
         <label><span>Select MODEL asset</span><select aria-label="Select MODEL asset" value={assets.some((asset) => asset.key === form.modelKey) ? form.modelKey : ""} onChange={(event) => update({ modelKey: event.target.value, modelAsset: assets.find((asset) => asset.key === event.target.value) ?? null })}><option value="">Enter a key manually</option>{assets.map((asset) => <option key={asset.id} value={asset.key}>{asset.key} ({asset.status})</option>)}</select></label>
         {selectedAsset && <div className="admin-asset-inline"><span className={`admin-status admin-status-${selectedAsset.status?.toLowerCase()}`}>{selectedAsset.status}</span><button type="button" disabled={validating} onClick={() => onValidateAsset(selectedAsset)}>{validating ? "Validating..." : "Validate model asset"}</button></div>}
         <p className="admin-hint">Use a relative storage key, never a full public URL.</p>
@@ -29,10 +32,11 @@ export function BasicProductFields({ assets, form, mode, onValidateAsset, update
 
 export function ColorsEditor({ form, update }) {
   const setItems = (colors) => update({ colors });
+  const { dragHandleProps } = useDragReorder(form.colors, setItems);
   return (
     <EditorSection title="Colors" onAdd={() => setItems([...form.colors, createRecord("color")])} advanced={<Advanced form={form} name="colors" update={update} />}>
       {form.colors.map((item, index) => (
-        <RecordCard key={item.id || index} title={item.label || `Color ${index + 1}`} items={form.colors} index={index} setItems={setItems}>
+        <RecordCard key={item.id || index} title={item.label || `Color ${index + 1}`} items={form.colors} index={index} setItems={setItems} dragProps={dragHandleProps(index)}>
           <TextField label="ID" value={item.id} onChange={(id) => updateItem(form.colors, index, { id }, setItems)} />
           <TextField label="Label" value={item.label} onChange={(label) => updateItem(form.colors, index, { label }, setItems)} />
           <label><span>Hex value</span><div className="admin-color-input"><input type="color" value={validPickerValue(item.value)} onChange={(event) => updateItem(form.colors, index, { value: event.target.value }, setItems)} /><input aria-label={`Color ${index + 1} hex value`} value={item.value ?? ""} onChange={(event) => updateItem(form.colors, index, { value: event.target.value || null }, setItems)} /></div></label>
@@ -47,10 +51,11 @@ export function ColorsEditor({ form, update }) {
 
 export function MaterialsEditor({ form, update }) {
   const setItems = (materials) => update({ materials });
+  const { dragHandleProps } = useDragReorder(form.materials, setItems);
   return (
     <EditorSection title="Materials" onAdd={() => setItems([...form.materials, createRecord("material")])} advanced={<Advanced form={form} name="materials" update={update} />}>
       {form.materials.map((item, index) => (
-        <RecordCard key={item.id || index} title={item.label || `Material ${index + 1}`} items={form.materials} index={index} setItems={setItems}>
+        <RecordCard key={item.id || index} title={item.label || `Material ${index + 1}`} items={form.materials} index={index} setItems={setItems} dragProps={dragHandleProps(index)}>
           <TextField label="ID" value={item.id} onChange={(id) => updateItem(form.materials, index, { id }, setItems)} />
           <TextField label="Label" value={item.label} onChange={(label) => updateItem(form.materials, index, { label }, setItems)} />
           <OptionalUnitField label="Roughness" value={item.roughness} onChange={(roughness) => updateItem(form.materials, index, { roughness }, setItems)} />
@@ -66,6 +71,7 @@ export function MaterialsEditor({ form, update }) {
 
 export function HotspotsEditor({ form, update }) {
   const setItems = (hotspots) => update({ hotspots });
+  const { dragHandleProps } = useDragReorder(form.hotspots, setItems);
   function remove(index) {
     const item = form.hotspots[index];
     if (form.tourSteps.some((step) => step.hotspotId === item.id)) {
@@ -77,7 +83,7 @@ export function HotspotsEditor({ form, update }) {
   return (
     <EditorSection title="Hotspots" onAdd={() => setItems([...form.hotspots, createRecord("hotspot")])} advanced={<Advanced form={form} name="hotspots" update={update} />}>
       {form.hotspots.map((item, index) => (
-        <RecordCard key={item.id || index} title={item.title || `Hotspot ${index + 1}`} items={form.hotspots} index={index} setItems={setItems}>
+        <RecordCard key={item.id || index} title={item.title || `Hotspot ${index + 1}`} items={form.hotspots} index={index} setItems={setItems} dragProps={dragHandleProps(index)}>
           <TextField label="ID" value={item.id} onChange={(id) => updateItem(form.hotspots, index, { id }, setItems)} />
           <TextField label="Title" value={item.title} onChange={(title) => updateItem(form.hotspots, index, { title }, setItems)} />
           <TextArea label="Description" value={item.description} onChange={(description) => updateItem(form.hotspots, index, { description }, setItems)} />
@@ -92,10 +98,11 @@ export function HotspotsEditor({ form, update }) {
 
 export function TourStepsEditor({ form, update }) {
   const setItems = (tourSteps) => update({ tourSteps: normalizeTourOrder(tourSteps) });
+  const { dragHandleProps } = useDragReorder(form.tourSteps, setItems);
   return (
     <EditorSection title="Tour Steps" onAdd={() => setItems([...form.tourSteps, createRecord("step")])} advanced={<Advanced form={form} name="tourSteps" update={update} />}>
       {form.tourSteps.map((item, index) => (
-        <RecordCard key={item.id || index} title={`${index + 1}. ${item.title || "Tour step"}`} items={form.tourSteps} index={index} setItems={setItems}>
+        <RecordCard key={item.id || index} title={`${index + 1}. ${item.title || "Tour step"}`} items={form.tourSteps} index={index} setItems={setItems} dragProps={dragHandleProps(index)}>
           <TextField label="ID" value={item.id} onChange={(id) => updateItem(form.tourSteps, index, { id }, setItems)} />
           <label><span>Hotspot</span><select value={item.hotspotId ?? ""} onChange={(event) => updateItem(form.tourSteps, index, { hotspotId: event.target.value || null }, setItems)}><option value="">No hotspot</option>{form.hotspots.map((hotspot) => <option key={hotspot.id} value={hotspot.id}>{hotspot.title} ({hotspot.id})</option>)}</select></label>
           <TextField label="Title" value={item.title} onChange={(title) => updateItem(form.tourSteps, index, { title }, setItems)} />
@@ -119,8 +126,20 @@ function Advanced({ form, name, update }) {
 function EditorSection({ title, onAdd, advanced, children }) {
   return <fieldset className="admin-fieldset admin-editor-section"><legend>{title}</legend><div className="admin-section-actions"><button type="button" onClick={onAdd}>Add {title.slice(0, -1)}</button>{advanced}</div><div className="admin-record-list">{children}</div></fieldset>;
 }
-function RecordCard({ title, items, index, setItems, children }) {
-  return <article className="admin-record"><div className="admin-record-header"><strong>{title}</strong><div><button type="button" disabled={index === 0} onClick={() => setItems(moveItem(items, index, -1))}>Move up</button><button type="button" disabled={index === items.length - 1} onClick={() => setItems(moveItem(items, index, 1))}>Move down</button></div></div>{children}</article>;
+function RecordCard({ title, items, index, setItems, dragProps, children }) {
+  return (
+    <article className="admin-record" {...dragProps}>
+      <div className="admin-record-header">
+        <span className="admin-drag-handle" aria-hidden="true">⠿</span>
+        <strong>{title}</strong>
+        <div>
+          <button type="button" disabled={index === 0} onClick={() => setItems(moveItem(items, index, -1))}>Move up</button>
+          <button type="button" disabled={index === items.length - 1} onClick={() => setItems(moveItem(items, index, 1))}>Move down</button>
+        </div>
+      </div>
+      {children}
+    </article>
+  );
 }
 function TextField({ label, value, onChange, ...props }) { return <label><span>{label}</span><input value={value} onChange={(event) => onChange(event.target.value)} {...props} /></label>; }
 function TextArea({ label, value, onChange }) { return <label><span>{label}</span><textarea rows={2} value={value} onChange={(event) => onChange(event.target.value)} /></label>; }

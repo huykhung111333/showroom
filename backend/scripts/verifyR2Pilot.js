@@ -33,7 +33,8 @@ function info(msg) { console.log(`     ${YELLOW}→${RESET} ${msg}`); }
 
 // ── Checks ────────────────────────────────────────────────────────────────────
 
-const TEST_KEY = `pilot-verify/connectivity-check.txt`;
+// Must be under an allowed Worker prefix (public/, products/, hdr/)
+const TEST_KEY = `public/pilot-verify-connectivity-check.txt`;
 const TEST_CONTENT = `R2 pilot verification — written by verifyR2Pilot.js`;
 
 const results = [];
@@ -166,10 +167,20 @@ async function run() {
     return `HTTP ${response.status}${acao ? `, ACAO: ${acao}` : ""}`;
   });
 
-  // 7. Cleanup — delete test object
+  // 7. Cleanup — delete test object via S3Client directly
+  // (storageProvider may be read-only when R2_PUBLIC_READ_ONLY=true)
   await check("Delete test object (cleanup)", async () => {
     if (!writeOk) throw new Error("write failed earlier — nothing to clean up");
-    await storageProvider.deleteObject(TEST_KEY);
+    const { DeleteObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
+    const client = new S3Client({
+      region: "auto",
+      endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      credentials: {
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+      },
+    });
+    await client.send(new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: TEST_KEY }));
     return `deleted ${TEST_KEY}`;
   });
 

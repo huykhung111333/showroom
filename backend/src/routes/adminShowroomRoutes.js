@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { showroomAdminInclude, serializeShowroom } from "../lib/showroomService.js";
@@ -16,6 +17,11 @@ const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
 
 const VALID_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
+
+function previewTokenExpiry() {
+  const days = Number(process.env.PREVIEW_TOKEN_TTL_DAYS ?? 7);
+  return new Date(Date.now() + days * 86_400_000);
+}
 
 // ─── List ──────────────────────────────────────────────────────────────────────
 
@@ -435,7 +441,7 @@ router.post(
     };
 
     const draft = await prisma.showroomDraft.create({
-      data: { showroomId: showroom.id, snapshot },
+      data: { showroomId: showroom.id, snapshot, previewTokenExpiresAt: previewTokenExpiry() },
     });
 
     res.status(201).json(draft);
@@ -466,6 +472,24 @@ router.patch(
     });
 
     res.json(updatedDraft);
+  }),
+);
+
+router.post(
+  "/:id/draft/rotate-token",
+  asyncHandler(async (req, res) => {
+    const showroom = await requireShowroom(req.params.id);
+
+    if (!showroom.draft) {
+      throw new ApiError(404, "No draft exists for this showroom");
+    }
+
+    const updated = await prisma.showroomDraft.update({
+      where: { id: showroom.draft.id },
+      data: { previewToken: randomUUID(), previewTokenExpiresAt: previewTokenExpiry() },
+    });
+
+    res.json({ previewToken: updated.previewToken, expiresAt: updated.previewTokenExpiresAt });
   }),
 );
 

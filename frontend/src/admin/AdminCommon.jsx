@@ -1,3 +1,7 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+
+// ── Error / Validation ─────────────────────────────────────────────────────
+
 export function AdminError({ error }) {
   const validationErrors = error.details?.validationErrors;
   return (
@@ -12,14 +16,331 @@ export function AdminError({ error }) {
 }
 
 export function ValidationSummary({ errors }) {
-  if (errors.length === 0) return null;
+  if (!errors || errors.length === 0) return null;
   return (
     <div className="admin-error" role="alert">
-      <strong>Fix these validation issues before saving:</strong>
+      <strong>Fix these issues before saving:</strong>
       <ul>{errors.map((message) => <li key={message}>{message}</li>)}</ul>
     </div>
   );
 }
+
+export function FieldError({ error }) {
+  if (!error) return null;
+  return <p className="admin-field-error" role="alert" aria-live="polite">{error}</p>;
+}
+
+// ── Confirm Dialog ─────────────────────────────────────────────────────────
+
+export function ConfirmDialog({ title, description, confirmLabel = "Confirm", confirmVariant = "default", onConfirm, onCancel }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="admin-dialog" onCancel={onCancel}>
+      <div className="admin-dialog-inner">
+        <h3 className="admin-dialog-title">{title}</h3>
+        {description && <p className="admin-dialog-desc">{description}</p>}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel}>Cancel</button>
+          <button type="button" className={confirmVariant === "danger" ? "admin-danger-button" : ""} onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+// ── Form Skeleton ──────────────────────────────────────────────────────────
+
+export function FormSkeleton({ rows = 4 }) {
+  return (
+    <div className="admin-form-skeleton" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} style={{ display: "grid", gap: "0.35rem" }}>
+          <div className="skeleton" style={{ width: `${30 + (i % 3) * 10}%`, height: "11px" }} />
+          <div className="skeleton" style={{ height: "34px" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Toast Notification ─────────────────────────────────────────────────────
+
+const ToastContext = createContext(null);
+
+export function ToastProvider({ children }) {
+  const [toasts, setToasts] = useState([]);
+  const timers = useRef({});
+
+  const dismiss = useCallback((id) => {
+    clearTimeout(timers.current[id]);
+    delete timers.current[id];
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback((message, variant = "success") => {
+    const id = crypto.randomUUID();
+    setToasts((prev) => [...prev, { id, message, variant }]);
+    timers.current[id] = setTimeout(() => dismiss(id), 4000);
+  }, [dismiss]);
+
+  return (
+    <ToastContext.Provider value={addToast}>
+      {children}
+      <div className="admin-toast-stack" role="log" aria-live="polite" aria-atomic="false">
+        {toasts.map((t) => (
+          <div key={t.id} className={`admin-toast admin-toast--${t.variant}`} role="status">
+            <span>{t.message}</span>
+            <button
+              className="admin-toast-close"
+              aria-label="Dismiss"
+              onClick={() => dismiss(t.id)}
+            >×</button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useToast() { return useContext(ToastContext); }
+
+// ── Navigation Guard ───────────────────────────────────────────────────────
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useNavigationGuard(isDirty, onNavigate) {
+  const [pendingPath, setPendingPath] = useState(null);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
+  const navigate = useCallback((path) => {
+    if (isDirty) setPendingPath(path);
+    else onNavigate(path);
+  }, [isDirty, onNavigate]);
+
+  const confirmLeave = useCallback(() => {
+    if (pendingPath) { onNavigate(pendingPath); setPendingPath(null); }
+  }, [pendingPath, onNavigate]);
+
+  const cancelLeave = useCallback(() => setPendingPath(null), []);
+
+  return { navigate, pendingPath, confirmLeave, cancelLeave };
+}
+
+// ── List Filter ────────────────────────────────────────────────────────────
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useListFilter(items, { searchFields, filterField = null }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("ALL");
+  const filtered = useMemo(() => {
+    let result = items;
+    if (filter !== "ALL" && filterField)
+      result = result.filter((item) => item[filterField] === filter);
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      result = result.filter((item) =>
+        searchFields.some((f) => String(item[f] ?? "").toLowerCase().includes(q))
+      );
+    }
+    return result;
+  }, [items, query, filter, searchFields, filterField]);
+  return { query, setQuery, filter, setFilter, filtered };
+}
+
+export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, placeholder = "Search…", children }) {
+  return (
+    <div className="admin-list-toolbar">
+      <input
+        className="admin-list-search"
+        type="search"
+        placeholder={placeholder}
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+      />
+      {filterOptions && (
+        <select className="admin-select" value={filter} onChange={(e) => onFilter(e.target.value)}>
+          <option value="ALL">All</option>
+          {filterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      )}
+      {children}
+    </div>
+  );
+}
+
+// ── Pagination ─────────────────────────────────────────────────────────────
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function usePagination(items, pageSize = 20) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
+  const clampedPage = Math.min(page, pageCount - 1);
+  const pageItems = items.slice(clampedPage * pageSize, (clampedPage + 1) * pageSize);
+  const goTo = (p) => setPage(Math.max(0, Math.min(p, pageCount - 1)));
+  return { page: clampedPage, pageCount, pageItems, goTo };
+}
+
+export function Pagination({ page, pageCount, goTo }) {
+  if (pageCount <= 1) return null;
+  return (
+    <div className="admin-pagination">
+      <button type="button" disabled={page === 0} onClick={() => goTo(page - 1)}>← Prev</button>
+      <span>{page + 1} / {pageCount}</span>
+      <button type="button" disabled={page === pageCount - 1} onClick={() => goTo(page + 1)}>Next →</button>
+    </div>
+  );
+}
+
+// ── CollapsibleSection ─────────────────────────────────────────────────────
+
+export function CollapsibleSection({ title, badge, defaultOpen = true, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="admin-collapsible-section">
+      <button
+        type="button"
+        className="admin-collapsible-section-header"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <span className="admin-collapsible-chevron">{open ? "▾" : "▸"}</span>
+        <span className="admin-collapsible-title">{title}</span>
+        {badge != null && <span className="admin-collapsible-badge">{badge}</span>}
+      </button>
+      {open && <div className="admin-collapsible-body">{children}</div>}
+    </div>
+  );
+}
+
+// ── useDragReorder ─────────────────────────────────────────────────────────
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useDragReorder(items, setItems) {
+  const dragIndex = useRef(null);
+  const onDragStart = (i) => (e) => { dragIndex.current = i; e.dataTransfer.effectAllowed = "move"; };
+  const onDragOver  = () => (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; };
+  const onDrop = (i) => (e) => {
+    e.preventDefault();
+    const from = dragIndex.current;
+    if (from === null || from === i) return;
+    const next = [...items];
+    const [moved] = next.splice(from, 1);
+    next.splice(i, 0, moved);
+    setItems(next);
+    dragIndex.current = null;
+  };
+  const dragHandleProps = (i) => ({
+    draggable: true,
+    onDragStart: onDragStart(i),
+    onDragOver: onDragOver(),
+    onDrop: onDrop(i),
+  });
+  return { dragHandleProps };
+}
+
+// ── useDraftRecovery ───────────────────────────────────────────────────────
+
+const DRAFT_PREFIX = "admin_draft_";
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useDraftRecovery(key) {
+  const storageKey = `${DRAFT_PREFIX}${key}`;
+  const save = useCallback((form) => {
+    try { localStorage.setItem(storageKey, JSON.stringify({ ts: Date.now(), form })); }
+    catch { return; }
+  }, [storageKey]);
+  const clear = useCallback(() => {
+    try { localStorage.removeItem(storageKey); }
+    catch { return; }
+  }, [storageKey]);
+  const load = useCallback(() => {
+    try { const raw = localStorage.getItem(storageKey); return raw ? JSON.parse(raw) : null; }
+    catch { return null; }
+  }, [storageKey]);
+  return { save, clear, load };
+}
+
+// ── ShortcutHelp ───────────────────────────────────────────────────────────
+
+const SHORTCUTS = [
+  { key: "?",      desc: "Show/hide this shortcuts panel" },
+  { key: "Escape", desc: "Close dialog or modal" },
+];
+
+export function ShortcutHelp() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const handler = (e) => {
+      if (
+        e.key === "?" && !e.ctrlKey && !e.metaKey &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+      ) {
+        setOpen((o) => !o);
+      }
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+  return (
+    <>
+      <button
+        className="admin-shortcut-trigger"
+        aria-label="Keyboard shortcuts"
+        onClick={() => setOpen((o) => !o)}
+        type="button"
+      >?</button>
+      {open && (
+        <div className="admin-shortcut-overlay" role="dialog" aria-label="Keyboard shortcuts">
+          <div className="admin-shortcut-panel">
+            <div className="admin-shortcut-header">
+              <strong>Keyboard shortcuts</strong>
+              <button type="button" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+            </div>
+            <ul className="admin-shortcut-list">
+              {SHORTCUTS.map((s) => (
+                <li key={s.key}><kbd className="admin-kbd">{s.key}</kbd><span>{s.desc}</span></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── Status Badge ───────────────────────────────────────────────────────────
+
+const STATUS_BADGE_MAP = {
+  DRAFT:      { label: "Draft",      cls: "badge--draft" },
+  PUBLISHED:  { label: "Published",  cls: "badge--published" },
+  UNLISTED:   { label: "Unlisted",   cls: "badge--unlisted" },
+  ARCHIVED:   { label: "Archived",   cls: "badge--archived" },
+  READY:      { label: "Ready",      cls: "badge--ready" },
+  PROCESSING: { label: "Processing", cls: "badge--processing" },
+  PENDING:    { label: "Pending",    cls: "badge--processing" },
+  FAILED:     { label: "Failed",     cls: "badge--failed" },
+  MODEL:      { label: "Model",      cls: "badge--kind" },
+  HDR:        { label: "HDR",        cls: "badge--kind" },
+  IMAGE:      { label: "Image",      cls: "badge--kind" },
+  OTHER:      { label: "Other",      cls: "badge--kind" },
+};
+
+export function StatusBadge({ status }) {
+  const { label, cls } = STATUS_BADGE_MAP[status] ?? { label: status ?? "—", cls: "" };
+  return <span className={`admin-badge ${cls}`}>{label}</span>;
+}
+
+// ── Vector3 Fields ─────────────────────────────────────────────────────────
 
 export function Vector3Fields({ label, value, onChange }) {
   return (
@@ -45,10 +366,12 @@ export function Vector3Fields({ label, value, onChange }) {
   );
 }
 
+// ── Advanced JSON Editor ───────────────────────────────────────────────────
+
 export function AdvancedJsonEditor({ label, value, onApply }) {
-  const [open, setOpen] = React.useState(false);
-  const [draft, setDraft] = React.useState("");
-  const [error, setError] = React.useState(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState(null);
 
   function toggle() {
     if (!open) setDraft(JSON.stringify(value, null, 2));
@@ -83,5 +406,3 @@ export function AdvancedJsonEditor({ label, value, onApply }) {
     </div>
   );
 }
-
-import React from "react";

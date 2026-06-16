@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AdminError } from "./AdminCommon";
+import { AdminError, ConfirmDialog, FormSkeleton, ListToolbar, Pagination, StatusBadge, useListFilter, usePagination, useToast } from "./AdminCommon";
 import {
   createAsset,
   createUpload,
@@ -16,25 +16,46 @@ import {
 } from "./adminApi";
 
 export function AssetStatus({ asset }) {
-  if (!asset) return <span className="admin-status">UNLINKED</span>;
-  return (
-    <span className={`admin-status admin-status-${asset.status?.toLowerCase()}`}>
-      {asset.status}
-    </span>
-  );
+  if (!asset) return <span className="admin-muted">Unlinked</span>;
+  return <StatusBadge status={asset.status} />;
 }
 
+const KIND_OPTIONS = [
+  { value: "MODEL", label: "Model" },
+  { value: "HDR",   label: "HDR" },
+  { value: "IMAGE", label: "Image" },
+  { value: "OTHER", label: "Other" },
+];
+const STATUS_OPTIONS = [
+  { value: "READY",      label: "Ready" },
+  { value: "PROCESSING", label: "Processing" },
+  { value: "FAILED",     label: "Failed" },
+];
+
 export function AssetListPage({ adminApiKey, onNavigate, search }) {
-  const [state, setState] = useState({ items: [], loading: true, actionId: null, error: null, success: null });
+  const [state, setState] = useState({ items: [], loading: true, actionId: null, error: null });
   const load = useCallback(() => loadAdminAssets(adminApiKey).then((items) => setState((current) => ({ ...current, items, loading: false, actionId: null, error: null }))).catch((error) => setState((current) => ({ ...current, loading: false, actionId: null, error }))), [adminApiKey]);
   useEffect(() => { load(); }, [load]);
 
+  const toast = useToast();
+
+  const { query, setQuery, filter: kindFilter, setFilter: setKindFilter, filtered: byKind } =
+    useListFilter(state.items, { searchFields: ["key", "mimeType"], filterField: "kind" });
+  const { filter: statusFilter, setFilter: setStatusFilter, filtered } =
+    useListFilter(byKind, { searchFields: [], filterField: "status" });
+  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+
   async function validateOne(asset) {
     setState((current) => ({ ...current, actionId: asset.id, error: null }));
+    // Optimistic: show PROCESSING while in-flight
+    setState((current) => ({ ...current, items: current.items.map((item) => item.id === asset.id ? { ...item, status: "PROCESSING" } : item) }));
     try {
       const updated = await validateAsset(asset.id, adminApiKey);
-      setState((current) => ({ ...current, actionId: null, items: current.items.map((item) => item.id === updated.id ? updated : item), success: `Validated ${asset.key}.` }));
-    } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
+      setState((current) => ({ ...current, actionId: null, items: current.items.map((item) => item.id === updated.id ? updated : item) }));
+      toast(`Validated ${asset.key}.`);
+    } catch (error) {
+      setState((current) => ({ ...current, actionId: null, error, items: current.items.map((item) => item.id === asset.id ? { ...item, status: asset.status } : item) }));
+    }
   }
 
   async function validateAll() {
@@ -42,15 +63,28 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
     try {
       const result = await validateAllAssets(adminApiKey);
       await load();
-      setState((current) => ({ ...current, success: `Validated ${result.validated.length} assets.` }));
+      toast(`Validated ${result.validated.length} assets.`);
     } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
   }
 
   return <section className="admin-card">
     <div className="admin-card-header"><div><h2>Assets</h2><p>Inspect storage objects and manage their validation state.</p></div><div className="admin-row-actions"><button type="button" disabled={state.actionId === "all"} onClick={validateAll}>Validate all</button><button type="button" onClick={() => onNavigate("/admin/assets/upload")}>Upload Asset</button><button type="button" onClick={() => onNavigate("/admin/assets/new")}>New Asset</button></div></div>
-    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.success && <p className="admin-success">{state.success}</p>}{state.loading && <p className="admin-muted">Loading assets...</p>}{state.error && <AdminError error={state.error} />}
-    {!state.loading && !state.error && state.items.length === 0 && <p className="admin-muted">No assets found.</p>}
-    {!state.loading && !state.error && state.items.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Key</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{state.items.map((asset) => <tr key={asset.id}><td className="admin-table-asset">{asset.key}</td><td>{asset.kind}</td><td><AssetStatus asset={asset} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+    {state.loading && <p className="admin-muted">Loading assets...</p>}
+    {state.error && <AdminError error={state.error} />}
+    {!state.loading && !state.error && (
+      <>
+        <ListToolbar query={query} onQuery={setQuery} filter={kindFilter} onFilter={setKindFilter} filterOptions={KIND_OPTIONS} placeholder="Search by key or MIME type…">
+          <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="ALL">All statuses</option>
+            {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </ListToolbar>
+        {filtered.length === 0 && <p className="admin-muted">No assets found.</p>}
+        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Key</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{pageItems.map((asset) => <tr key={asset.id}><td className="admin-table-asset">{asset.key}</td><td><StatusBadge status={asset.kind} /></td><td><StatusBadge status={asset.status} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table>
+        <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
+      </>
+    )}
   </section>;
 }
 
@@ -153,42 +187,75 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
 export function AssetEditorPage({ adminApiKey, mode, assetId, onNavigate, search }) {
   const [form, setForm] = useState({ key: "", kind: "MODEL" });
   const [asset, setAsset] = useState(null);
-  const [state, setState] = useState({ loading: mode === "edit", saving: false, validating: false, deleting: false, error: null, success: null });
+  const [state, setState] = useState({ loading: mode === "edit", saving: false, validating: false, deleting: false, error: null });
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const toast = useToast();
+
   useEffect(() => {
     if (mode !== "edit") return;
     const controller = new AbortController();
     loadAdminAsset(assetId, adminApiKey, { signal: controller.signal }).then((item) => { setAsset(item); setForm({ key: item.key, kind: item.kind }); setState((current) => ({ ...current, loading: false })); }).catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, loading: false, error })); });
     return () => controller.abort();
   }, [adminApiKey, assetId, mode]);
+
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
   const invalidKey = !form.key.trim() || /^(?:https?:)?\/\//i.test(form.key) || form.key.includes("..") || form.key.includes("\\");
 
   async function save(event) {
     event.preventDefault();
     if (invalidKey) return;
-    setState((current) => ({ ...current, saving: true, error: null, success: null }));
+    setState((current) => ({ ...current, saving: true, error: null }));
     try {
       const saved = mode === "create" ? await createAsset(form, adminApiKey) : await updateAsset(assetId, form, adminApiKey);
-      setAsset(saved); setForm({ key: saved.key, kind: saved.kind }); setState((current) => ({ ...current, saving: false, success: "Saved successfully." }));
+      setAsset(saved); setForm({ key: saved.key, kind: saved.kind }); setState((current) => ({ ...current, saving: false }));
+      toast("Saved successfully.");
       if (mode === "create") onNavigate(`/admin/assets/${encodeURIComponent(saved.id)}/edit?message=Created successfully.`);
     } catch (error) { setState((current) => ({ ...current, saving: false, error })); }
   }
+
   async function inspect() {
     setState((current) => ({ ...current, validating: true, error: null }));
-    try { const updated = await validateAsset(asset.id, adminApiKey); setAsset(updated); setState((current) => ({ ...current, validating: false, success: "Validation completed." })); }
+    try { const updated = await validateAsset(asset.id, adminApiKey); setAsset(updated); setState((current) => ({ ...current, validating: false })); toast("Validation completed."); }
     catch (error) { setState((current) => ({ ...current, validating: false, error })); }
   }
+
   async function remove() {
-    if (!window.confirm(`Delete asset "${asset.key}"?`)) return;
+    setShowDeleteConfirm(false);
     setState((current) => ({ ...current, deleting: true, error: null }));
     try { await deleteAsset(asset.id, adminApiKey); onNavigate("/admin/assets?message=Asset deleted."); }
     catch (error) { setState((current) => ({ ...current, deleting: false, error })); }
   }
 
-  return <section className="admin-card"><div className="admin-card-header"><div><h2>{mode === "create" ? "Create Asset" : `Edit Asset: ${asset?.key ?? assetId}`}</h2><p>Asset records reference relative storage keys. Upload is intentionally out of scope.</p></div>{asset && <AssetStatus asset={asset} />}</div>
-    {state.loading && <p className="admin-muted">Loading asset...</p>}{new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.error && <AdminError error={state.error} />}{state.success && <p className="admin-success">{state.success}</p>}
-    {!state.loading && <form className="admin-form" noValidate onSubmit={save}><fieldset className="admin-fieldset"><legend>Asset</legend><label><span>Storage key</span><input value={form.key} onChange={(event) => update({ key: event.target.value })} placeholder="models/product.glb" /></label><label><span>Kind</span><select value={form.kind} onChange={(event) => update({ kind: event.target.value })}>{["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}</select></label></fieldset>{invalidKey && <p className="admin-error" role="alert">Storage key must be a safe relative path.</p>}{asset && <AssetDetails asset={asset} />}<div className="admin-form-actions"><button type="submit" disabled={invalidKey || state.saving}>{state.saving ? "Saving..." : mode === "create" ? "Create Asset" : "Save Changes"}</button>{asset && <button type="button" disabled={state.validating} onClick={inspect}>{state.validating ? "Validating..." : "Validate Asset"}</button>}{asset && <button type="button" className="admin-danger-button" disabled={asset.referencedBy.length > 0 || state.deleting} onClick={remove}>{asset.referencedBy.length > 0 ? "Referenced asset cannot be deleted" : state.deleting ? "Deleting..." : "Delete Asset"}</button>}</div></form>}
-  </section>;
+  return (
+    <section className="admin-card">
+      {showDeleteConfirm && (
+        <ConfirmDialog
+          title={`Delete asset "${asset?.key}"?`}
+          description="This cannot be undone."
+          confirmLabel="Delete"
+          confirmVariant="danger"
+          onConfirm={remove}
+          onCancel={() => setShowDeleteConfirm(false)}
+        />
+      )}
+      <div className="admin-card-header"><div><h2>{mode === "create" ? "Create Asset" : `Edit Asset: ${asset?.key ?? assetId}`}</h2><p>Asset records reference relative storage keys. Upload is intentionally out of scope.</p></div>{asset && <AssetStatus asset={asset} />}</div>
+      {state.loading && <FormSkeleton rows={4} />}
+      {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+      {state.error && <AdminError error={state.error} />}
+      {!state.loading && (
+        <form className="admin-form" noValidate onSubmit={save}>
+          <fieldset className="admin-fieldset"><legend>Asset</legend><label><span>Storage key</span><input value={form.key} onChange={(event) => update({ key: event.target.value })} placeholder="products/product.glb" /></label><label><span>Kind</span><select value={form.kind} onChange={(event) => update({ kind: event.target.value })}>{["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}</select></label></fieldset>
+          {invalidKey && <p className="admin-error" role="alert">Storage key must be a safe relative path.</p>}
+          {asset && <AssetDetails asset={asset} />}
+          <div className="admin-form-actions">
+            <button type="submit" disabled={invalidKey || state.saving}>{state.saving ? "Saving..." : mode === "create" ? "Create Asset" : "Save Changes"}</button>
+            {asset && <button type="button" disabled={state.validating} onClick={inspect}>{state.validating ? "Validating..." : "Validate Asset"}</button>}
+            {asset && <button type="button" className="admin-danger-button" disabled={asset.referencedBy.length > 0 || state.deleting} onClick={() => setShowDeleteConfirm(true)}>{asset.referencedBy.length > 0 ? "Referenced asset cannot be deleted" : state.deleting ? "Deleting..." : "Delete Asset"}</button>}
+          </div>
+        </form>
+      )}
+    </section>
+  );
 }
 
 function AssetDetails({ asset }) {

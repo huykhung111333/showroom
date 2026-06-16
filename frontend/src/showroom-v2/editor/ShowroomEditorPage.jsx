@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { AdminError } from "../../admin/AdminCommon";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { AdminError, ConfirmDialog, useToast } from "../../admin/AdminCommon";
 import { loadAdminProducts, loadAdminEnvironments, createUpload, completeUpload, uploadAssetFile, loadUploadCapabilities } from "../../admin/adminApi";
 import {
   createShowroomDraft,
@@ -16,8 +16,13 @@ import { captureThumbnailAtSpawn } from "./thumbnailCapture";
 import { EditorCanvas } from "./EditorCanvas";
 import { ProductPanel } from "./ProductPanel";
 import { PropertyPanel } from "./PropertyPanel";
+import { thumbnailUploadUnavailableMessage } from "./thumbnailCapability.js";
+import { validateGlbFile } from "./localProductValidation.js";
+import { openLocalProductRepository, createLocalProductRecord } from "./localProductRepository.js";
+import { promoteAllWithApiKey } from "./promoteLocalProduct.js";
 
 const PLAYER_EYE_HEIGHT = 1.7;
+
 
 function localId() {
   return `local-${crypto.randomUUID()}`;
@@ -101,10 +106,32 @@ function PublishValidationDialog({ issues, onClose }) {
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [publishValidation, setPublishValidation] = useState(null);
   const [environments, setEnvironments] = useState([]);
+  const [confirmState, setConfirmState] = useState(null);
+  const [localProducts, setLocalProducts] = useState([]);
+  const repoRef = useRef(null);
+  // promotionState: null | { phase: "promoting"|"done", total, succeeded, failed: [{localId, error, assetId}] }
+  const [promotionState, setPromotionState] = useState(null);
+
+  function showConfirm(options) {
+    return new Promise((resolve) => {
+      setConfirmState({ ...options, resolve });
+    });
+  }
+  function handleConfirmAccept() {
+    const { resolve } = confirmState;
+    setConfirmState(null);
+    resolve(true);
+  }
+  function handleConfirmCancel() {
+    const { resolve } = confirmState;
+    setConfirmState(null);
+    resolve(false);
+  }
 
   // Ref shared with EditorCanvas to read the current Three.js camera/gl for "Set from camera" and thumbnail capture
   const cameraStateRef = useRef(null);
@@ -157,9 +184,80 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     return () => window.removeEventListener("beforeunload", handler);
   }, [state.isDirty]);
 
-  function handleAddProduct(product) {
+  // Open IndexedDB repo once on mount; recover persisted local products; revoke URLs on unmount
+  useEffect(() => {
+    let cancelled = false;
+    openLocalProductRepository().then((repo) => {
+      if (cancelled) { repo.revokeAll(); return; }
+      repoRef.current = repo;
+      repo.loadAll().then((records) => {
+        if (cancelled) return;
+        if (records.length > 0) {
+          setLocalProducts(records);
+          toast?.(`${records.length} imported file${records.length === 1 ? "" : "s"} restored from previous session.`);
+        }
+      });
+    }).catch(() => {
+      // IndexedDB unavailable (private browsing, etc.) — silently degrade
+    });
+    return () => {
+      cancelled = true;
+      repoRef.current?.revokeAll();
+      repoRef.current = null;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleDropGlb = useCallback(async (file) => {
+    const capabilities = await loadUploadCapabilities(adminApiKey).catch(() => null);
+    const maxBytes = capabilities?.maxBytesByKind?.MODEL ?? null;
+    const error = await validateGlbFile(file, maxBytes);
+    if (error) throw new Error(error);
+
+    const repo = repoRef.current;
+    if (!repo) throw new Error("Local storage is not available. Try reloading the page.");
+
+    const id = `local-${crypto.randomUUID()}`;
+    const record = createLocalProductRecord(id, file, file.name);
+    const saved = await repo.save(record);
+    setLocalProducts((prev) => [...prev, saved]);
+    toast?.(`"${file.name}" imported.`);
+  }, [adminApiKey, toast]);
+
+  function handlePlaceLocalProduct(lp) {
+    const placement = {
+      id: localId(),
+      productId: lp.id,
+      product: {
+        id: lp.id,
+        name: lp.name,
+        status: "LOCAL",
+        resolvedModelUrl: lp.objectUrl,
+        modelAsset: { status: "LOCAL" },
+      },
+      instanceLabel: lp.name.replace(/\.glb$/i, ""),
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      isInteractive: true,
+      overrides: null,
+    };
+    state.addPlacement(placement);
+    state.requestFrame(placement.id);
+  }
+
+  async function handleRemoveLocalProduct(id) {
+    const repo = repoRef.current;
+    if (repo) await repo.delete(id);
+    setLocalProducts((prev) => prev.filter((lp) => lp.id !== id));
+    // Remove any placements that reference this local product
+    const dangling = state.placements.filter((p) => p.productId === id);
+    dangling.forEach((p) => state.removePlacement(p.id));
+  }
+
+  async function handleAddProduct(product) {
     const duplicate = state.placements.some((placement) => placement.productId === product.id);
-    if (duplicate && !window.confirm(`${product.name} is already in this showroom. Add another instance?`)) {
+    if (duplicate && !await showConfirm({ title: `Add another "${product.name}"?`, description: "This product is already in the showroom.", confirmLabel: "Add anyway" })) {
       return;
     }
     const placement = {
@@ -177,9 +275,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.requestFrame(placement.id);
   }
 
-  function handleDuplicatePlacement(id = state.selectedPlacementId) {
+  async function handleDuplicatePlacement(id = state.selectedPlacementId) {
     const source = state.placements.find((placement) => placement.id === id);
-    if (!source || !window.confirm(`Duplicate "${source.instanceLabel}"?`)) return;
+    if (!source) return;
+    if (!await showConfirm({ title: `Duplicate "${source.instanceLabel}"?`, confirmLabel: "Duplicate" })) return;
     const product = source.product ?? { id: source.productId, name: source.productId };
     const duplicate = {
       ...structuredClone(source),
@@ -195,9 +294,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.requestFrame(duplicate.id);
   }
 
-  function handleDeletePlacement(id = state.selectedPlacementId) {
+  async function handleDeletePlacement(id = state.selectedPlacementId) {
     const placement = state.placements.find((item) => item.id === id);
-    if (!placement || !window.confirm(`Remove "${placement.instanceLabel}" from this showroom?`)) return;
+    if (!placement) return;
+    if (!await showConfirm({ title: `Remove "${placement.instanceLabel}"?`, description: "This cannot be undone after saving.", confirmLabel: "Remove", confirmVariant: "danger" })) return;
     state.removePlacement(id);
   }
 
@@ -229,7 +329,68 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     state.updateSpawnPoint({ position, direction }, "Set spawn from camera");
   }
 
+  async function runPromotion(retryItems) {
+    const items = retryItems ?? state.placements
+      .filter((p) => p.productId?.startsWith("local-"))
+      .map((p) => {
+        const lp = localProducts.find((l) => l.id === p.productId);
+        return lp ? { localProduct: lp } : null;
+      })
+      .filter(Boolean);
+
+    if (items.length === 0) return { succeeded: [], failed: [] };
+
+    setPromotionState({ phase: "promoting", total: items.length, succeeded: 0, failed: [] });
+
+    const results = await promoteAllWithApiKey(items, adminApiKey);
+
+    const succeeded = results.filter((r) => !r.error);
+    const failed = results.filter((r) => r.error);
+    setPromotionState({ phase: "done", total: items.length, succeeded: succeeded.length, failed });
+
+    // Apply successful promotions: replace local-* IDs in the store placements
+    if (succeeded.length > 0) {
+      for (const s of succeeded) {
+        const { productId, productName } = s.result;
+        const lp = localProducts.find((l) => l.id === s.localId);
+        // Update all placements referencing this local product
+        state.placements
+          .filter((p) => p.productId === s.localId)
+          .forEach((p) => {
+            state.updatePlacement(p.id, {
+              productId,
+              product: {
+                id: productId,
+                name: productName,
+                status: "DRAFT",
+                modelAsset: { status: "READY" },
+              },
+            }, "Promote local product");
+          });
+        // Remove from localProducts list
+        if (lp) {
+          setLocalProducts((prev) => prev.filter((l) => l.id !== s.localId));
+          await repoRef.current?.delete(s.localId);
+        }
+      }
+    }
+
+    return { succeeded: succeeded.map((s) => s.localId), failed };
+  }
+
   async function handleSave() {
+    const localPlacements = state.placements.filter((p) => p.productId?.startsWith("local-"));
+
+    if (localPlacements.length > 0) {
+      // Promote before saving
+      const { failed } = await runPromotion();
+      if (failed.length > 0) {
+        // Partial failure — user sees retry UI, don't proceed with save
+        return false;
+      }
+      setPromotionState(null);
+    }
+
     setSaving(true);
     setSaveError(null);
     try {
@@ -239,6 +400,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         adminApiKey,
       );
       state.markSaved(updated);
+      toast?.("Saved successfully.");
       return true;
     } catch (error) {
       setSaveError(error);
@@ -248,10 +410,27 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
   }
 
+  async function handleRetryPromotion() {
+    if (!promotionState?.failed?.length) return;
+    // Rebuild retry items using saved assetId for resumable uploads
+    const retryItems = promotionState.failed.map((f) => {
+      const lp = localProducts.find((l) => l.id === f.localId);
+      if (!lp) return null;
+      return { localProduct: lp, previousAssetId: f.assetId };
+    }).filter(Boolean);
+
+    const { failed } = await runPromotion(retryItems);
+    if (failed.length === 0) {
+      setPromotionState(null);
+      // All retried — proceed with save
+      await handleSave();
+    }
+  }
+
   async function handlePublish() {
     // Save unsaved changes first
     if (state.isDirty) {
-      if (!window.confirm("Save the complete snapshot and publish it?")) return;
+      if (!await showConfirm({ title: "Save and publish?", description: "Unsaved changes will be saved and the showroom will be published.", confirmLabel: "Save & Publish", confirmVariant: "danger" })) return;
       if (!(await handleSave())) return;
     }
 
@@ -278,6 +457,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         ? await publishShowroomDraft(showroomId, adminApiKey)
         : await publishShowroom(showroomId, adminApiKey);
       state.init(updated, state.productCatalog);
+      toast?.("Published successfully.");
     } catch (error) {
       // If backend re-validates and returns issues, show them
       if (error.status === 422 && error.details?.issues) {
@@ -291,7 +471,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }
 
   async function handleDiscardDraft() {
-    if (!window.confirm("Discard working copy? This will revert all unsaved changes to the live version.")) return;
+    if (!await showConfirm({ title: "Discard working copy?", description: "This will revert all unsaved changes to the live version.", confirmLabel: "Discard", confirmVariant: "danger" })) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -342,10 +522,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   async function uploadThumbnail(blob, contentType, filename) {
     const capabilities = await loadUploadCapabilities(adminApiKey);
     if (!capabilities.directUpload) {
-      throw new Error(
-        `Thumbnail upload requires R2 storage (current: ${capabilities.provider}). ` +
-        "Copy an IMAGE asset file to storage manually, then assign it via the Assets page.",
-      );
+      throw new Error(thumbnailUploadUnavailableMessage(capabilities));
     }
 
     const key = `showrooms/${showroomId}/thumbnails/${Date.now()}-${crypto.randomUUID()}.png`;
@@ -393,8 +570,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
   }
 
-  function handleBack() {
-    if (state.isDirty && !window.confirm("Discard unsaved changes?")) return;
+  async function handleBack() {
+    if (state.isDirty && !await showConfirm({ title: "Leave without saving?", description: "Unsaved changes will be lost.", confirmLabel: "Leave", confirmVariant: "danger" })) return;
     onNavigate("/admin/showrooms");
   }
 
@@ -413,6 +590,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
 
   return (
     <div className="v2-editor-shell">
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          description={confirmState.description}
+          confirmLabel={confirmState.confirmLabel ?? "Confirm"}
+          confirmVariant={confirmState.confirmVariant ?? "default"}
+          onConfirm={handleConfirmAccept}
+          onCancel={handleConfirmCancel}
+        />
+      )}
       {publishValidation && !publishValidation.valid && (
         <PublishValidationDialog
           issues={publishValidation.issues}
@@ -425,23 +612,77 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           <ProductPanel
             products={state.productCatalog}
             placements={state.placements}
+            localProducts={localProducts}
             selectedPlacementId={state.selectedPlacementId}
             selectedSpawn={state.selectedSpawn}
+            selectedRoom={state.selection?.type === "room"}
             hiddenPlacementIds={state.hiddenPlacementIds}
+            lockedPlacementIds={state.lockedPlacementIds}
+            placementSort={state.placementSort}
             onAddProduct={handleAddProduct}
             onSelect={(id) => {
               state.selectPlacement(id);
               state.requestFrame(id);
             }}
             onSelectSpawn={handleSelectSpawn}
+            onSelectRoom={state.selectRoom}
             onToggleVisibility={state.togglePlacementVisibility}
+            onLock={state.lockPlacement}
+            onUnlock={state.unlockPlacement}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
+            onRemoveAll={state.removeAllPlacements}
+            onSetPlacementSort={state.setPlacementSort}
+            onDropGlb={handleDropGlb}
+            onPlaceLocalProduct={handlePlaceLocalProduct}
+            onRemoveLocalProduct={handleRemoveLocalProduct}
           />
         </aside>
 
         <main className="v2-viewport">
-          {saveError && <div className="v2-save-error"><AdminError error={saveError} /></div>}
+          {saveError && (
+            <div className="v2-save-error" role="alert">
+              <AdminError error={saveError} />
+              <button
+                type="button"
+                className="v2-save-error-dismiss"
+                aria-label="Dismiss error"
+                onClick={() => setSaveError(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
+          {promotionState && (
+            <div className="v2-promotion-banner" role="status">
+              {promotionState.phase === "promoting" ? (
+                <span>Uploading {promotionState.total} imported file{promotionState.total === 1 ? "" : "s"}…</span>
+              ) : (
+                <>
+                  <span>
+                    {promotionState.succeeded}/{promotionState.total} uploaded.
+                    {promotionState.failed.length > 0 && ` ${promotionState.failed.length} failed.`}
+                  </span>
+                  {promotionState.failed.length > 0 && (
+                    <button
+                      type="button"
+                      className="v2-toolbar-btn"
+                      onClick={handleRetryPromotion}
+                      disabled={saving}
+                    >
+                      Retry failed
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="v2-save-error-dismiss"
+                    aria-label="Dismiss promotion status"
+                    onClick={() => setPromotionState(null)}
+                  >×</button>
+                </>
+              )}
+            </div>
+          )}
           {state.hasDraft && (
             <div className="v2-draft-banner">
               <span>Editing working copy — live version unchanged</span>
@@ -458,13 +699,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               (placement) => !state.hiddenPlacementIds.includes(placement.id),
             )}
             selectedPlacementId={state.selectedPlacementId}
+            lockedPlacementIds={state.lockedPlacementIds}
             isSpawnSelected={state.selectedSpawn}
             gizmoMode={state.gizmoMode}
             transformSpace={state.transformSpace}
             snapEnabled={state.snapEnabled}
             snapSize={state.snapSize}
             frameRequest={state.frameRequest}
+            snapToFloorRequest={state.snapToFloorRequest}
             isDirty={state.isDirty}
+            hasDraft={state.hasDraft}
             saving={saving}
             canUndo={state.undoStack.length > 0}
             canRedo={state.redoStack.length > 0}
@@ -511,6 +755,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             placement={selectedPlacement}
             selectedSpawn={state.selectedSpawn}
             environments={environments}
+            placementBaseline={state.placementBaselines.get(state.selectedPlacementId) ?? null}
+            skipResetConfirmation={state.skipResetConfirmation}
             onUpdateShowroom={state.updateShowroomField}
             onUpdatePlacement={state.updatePlacement}
             onUpdateTransform={state.updatePlacementTransform}
@@ -519,6 +765,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onSelectSpawnInScene={handleSelectSpawn}
             onSetFromCamera={handleSetSpawnFromCamera}
             onResetSpawn={handleResetSpawn}
+            onResetToBaseline={state.resetPlacementToBaseline}
+            onSetSkipResetConfirmation={state.setSkipResetConfirmation}
+            onSnapToFloor={state.requestSnapToFloor}
             onDuplicate={handleDuplicatePlacement}
             onDelete={handleDeletePlacement}
             onCaptureThumbnail={handleCaptureThumbnail}

@@ -4,7 +4,7 @@ import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normal
 
 // ─── Blank Room ───────────────────────────────────────────────────────────────
 
-function BlankRoom({ roomConfig }) {
+function BlankRoom({ roomConfig, isEditor = false }) {
   const dims = useMemo(() => getRoomDimensions(roomConfig), [roomConfig]);
   const parts = useMemo(() => buildBlankRoomParts(dims), [dims]);
 
@@ -46,20 +46,22 @@ function BlankRoom({ roomConfig }) {
         <meshStandardMaterial color={parts.rightWall.color} roughness={0.9} />
       </mesh>
 
-      {/* Subtle floor grid — sits 1 mm above floor to avoid z-fighting with wall edges */}
-      <Grid
-        args={[dims.width, dims.depth]}
-        position={[0, 0.001, 0]}
-        cellSize={1}
-        cellThickness={0.3}
-        cellColor="#b0b0b0"
-        sectionSize={5}
-        sectionThickness={0.6}
-        sectionColor="#888888"
-        fadeDistance={18}
-        fadeStrength={1}
-        infiniteGrid={false}
-      />
+      {/* Subtle floor grid — viewer only; editor shows the EditorHelpers snap grid instead */}
+      {!isEditor && (
+        <Grid
+          args={[dims.width, dims.depth]}
+          position={[0, 0.001, 0]}
+          cellSize={1}
+          cellThickness={0.3}
+          cellColor="#b0b0b0"
+          sectionSize={5}
+          sectionThickness={0.6}
+          sectionColor="#888888"
+          fadeDistance={18}
+          fadeStrength={1}
+          infiniteGrid={false}
+        />
+      )}
     </group>
   );
 }
@@ -416,7 +418,7 @@ export function ShowroomV2Scene({
 
       {/* Room geometry: routed by spaceType */}
       {spaceType === "INFINITE_STUDIO" && <InfiniteStudio roomConfig={roomConfig} />}
-      {spaceType === "BOUNDED_ROOM" && <BlankRoom roomConfig={roomConfig} />}
+      {spaceType === "BOUNDED_ROOM" && <BlankRoom roomConfig={roomConfig} isEditor={isEditor} />}
       {spaceType === "TEMPLATE" && <RoomTemplateModel url={templateModelUrl} />}
 
       {/* Spawn marker — editor authoring mode only, hidden in preview/viewer */}

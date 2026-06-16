@@ -46,6 +46,7 @@ Backend:
 | `TRUST_PROXY` | Reverse proxy handling |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | Optional monitoring |
 | `PILOT_ADMIN_API_BASE_URL` | Explicit pilot import target |
+| `PREVIEW_TOKEN_TTL_DAYS` | Draft preview link TTL in days (default: 7) |
 
 Frontend:
 

@@ -217,3 +217,198 @@ npm run build
 node --test tests/viewerStyles.test.js
 node --test tests/viewerStore.test.js
 ```
+
+---
+
+# SPEC: Showroom Stabilisation & Hardening
+
+**Date:** 2026-06-15
+**Branch:** `codex/stabilise` → target `main`
+
+---
+
+## 1. Objective
+
+Restore the release gate to green and close the security gaps that opened during
+the JWT migration, before any new feature work begins.
+
+**Success criteria:**
+- `npm run release:verify` passes with 0 failed Playwright tests
+- Smoke scripts and R2 import scripts authenticate successfully against a staging
+  backend that has no `NODE_ENV=test` flag
+- Asset Worker only serves objects whose key starts with an explicit allowlist prefix
+- Preview tokens carry an expiry that is enforced server-side
+- Largest JS chunk stays under 500 KB gzip in CI; `preserveDrawingBuffer` is disabled
+  by default in the viewer
+
+---
+
+## 2. Problems & Scope
+
+### P1-A — Automation scripts still use `x-admin-api-key` (BREAKING)
+
+**Files affected:**
+- [scripts/smoke-write.js:100](scripts/smoke-write.js#L100)
+- [scripts/smoke-read.js:136](scripts/smoke-read.js#L136)
+- [backend/scripts/importR2Products.js:79](backend/scripts/importR2Products.js#L79)
+- [backend/scripts/verifyR2Assets.js:71](backend/scripts/verifyR2Assets.js#L71)
+
+**Root cause:** `verifyAdminAuth` in
+[backend/src/middleware/auth.js:31](backend/src/middleware/auth.js#L31)
+only accepts `x-admin-api-key` when `NODE_ENV=test`.
+All four scripts send this header unconditionally → 401 on staging/production.
+
+**Fix:** Add a shared `adminFetch` helper (e.g. `scripts/lib/adminClient.js`) that
+logs in via `POST /api/admin/auth` (username + password from env vars `ADMIN_USERNAME`
+/ `ADMIN_PASSWORD`), caches the JWT for the script run lifetime, and retries once on
+401 with a fresh token. All four scripts import this helper.
+
+**Acceptance criteria:**
+- `smoke-write.js` and `smoke-read.js` succeed against `NODE_ENV=production` with no
+  `ADMIN_API_KEY` set
+- `importR2Products.js` and `verifyR2Assets.js` likewise succeed
+- Helper retries with a fresh token on 401 (handles mid-run expiry)
+- No credentials logged to stdout
+
+---
+
+### P1-B — Release gate: Playwright E2E failing (BLOCKING)
+
+**Files affected:**
+- [frontend/tests/admin.smoke.spec.js](frontend/tests/admin.smoke.spec.js)
+- [frontend/tests/showroom.smoke.spec.js](frontend/tests/showroom.smoke.spec.js)
+- [frontend/playwright.config.js:43](frontend/playwright.config.js#L43)
+
+**Root cause — stale selectors (3 confirmed failures):**
+
+| Location | Test asserts | UI actually renders |
+|---|---|---|
+| admin.smoke.spec.js:155 | `.admin-status-ready` CSS class | `<StatusBadge>` component with `data-status` attr |
+| admin.smoke.spec.js:89 | Native `dialog` event (confirm) | `<ConfirmDialog>` modal component |
+| showroom.smoke.spec.js:313 | text `"DRAFT"` (uppercase) | text `"Draft"` (title-case) |
+
+**Root cause — database isolation:** 5 workers share one database → state bleed.
+
+**Fix:**
+1. Update stale selectors to match current DOM output.
+2. Set `fullyParallel: false` and `workers: 1` in `playwright.config.js` for local
+   runs (CI already sequential via `CI=1`).
+3. Audit remaining failures after selector fixes and resolve.
+
+**Acceptance criteria:**
+- `npm run release:verify` exits 0
+- `npx playwright test` passes all tests with default config
+- No test relies on native `dialog` events; deletes use `ConfirmDialog` selectors
+
+---
+
+### P2-A — Asset Worker uses denylist instead of allowlist
+
+**Files affected:**
+- [workers/asset-proxy/src/index.js:17](workers/asset-proxy/src/index.js#L17)
+- [backend/src/validation/uploadSchemas.js:9](backend/src/validation/uploadSchemas.js#L9)
+
+**Root cause:** `PRIVATE_PREFIXES` blocks known-bad prefixes; any object under an
+unknown prefix is served publicly.
+
+**Fix:**
+1. Replace `PRIVATE_PREFIXES` denylist with `ALLOWED_PREFIXES = ["public/", "products/", "hdr/"]`.
+2. `isAllowedKey(key)` returns `true` only when the key starts with one of those prefixes.
+3. Add the same prefix check to `uploadCreateSchema` so the backend rejects keys outside
+   the allowlist at write time.
+4. Update Worker unit tests to cover the allowlist boundary.
+
+**Acceptance criteria:**
+- GET `internal/config.json` → 404
+- GET `products/chair/model-v1.glb` → object or object-absent 404 (not policy 404)
+- POST upload with key `internal/config.json` → 400
+- All 12 existing Worker tests pass plus new boundary tests
+
+---
+
+### P2-B — Preview token has no expiry
+
+**Files affected:**
+- [backend/src/routes/showroomRoutes.js:56](backend/src/routes/showroomRoutes.js#L56)
+- [backend/prisma/schema.prisma:244](backend/prisma/schema.prisma#L244)
+
+**Root cause:** `ShowroomDraft.previewToken` is a bare cuid with no TTL. A leaked
+URL grants permanent draft access.
+
+**Fix:**
+1. Add `previewTokenExpiresAt DateTime?` to `ShowroomDraft` in schema.prisma.
+2. On draft create/token rotation: set `previewTokenExpiresAt = now() + 7 days`
+   (configurable via `PREVIEW_TOKEN_TTL_DAYS`, default 7).
+3. In `showroomRoutes.js`: check expiry before serving draft —
+   return 410 if `draft.previewTokenExpiresAt < new Date()`.
+4. Add `POST /api/admin/showrooms/:id/draft/rotate-token` that issues a fresh token
+   and invalidates the old one.
+5. Set `Referrer-Policy: no-referrer` on preview responses.
+6. Migration backfills existing drafts: `expiresAt = now() + 7 days`.
+
+**Acceptance criteria:**
+- Expired token → 410 Gone
+- Valid token within TTL → draft snapshot returned
+- Token rotation endpoint returns new token; old token returns 410
+- Migration runs cleanly on a populated DB
+
+---
+
+### P3 — Frontend 3D performance
+
+**Files affected:**
+- [frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx:408](frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx#L408)
+- [frontend/vite.config.js](frontend/vite.config.js)
+
+**Root cause:** `preserveDrawingBuffer: true` always on → GPU overhead every page
+load. Largest chunk ~965 KB minified / ~259 KB gzip; no CI size gate.
+
+**Fix:**
+1. Accept `preserveDrawingBuffer` prop in viewer; default `false`. Thumbnail capture
+   passes `true` explicitly.
+2. Split Three.js / R3F / Drei into a separate lazy chunk via
+   `build.rollupOptions.output.manualChunks` in `vite.config.js`.
+3. Add CI size check: build then assert no gzip chunk exceeds 500 KB.
+
+**Acceptance criteria:**
+- `preserveDrawingBuffer` is `false` in normal renders; thumbnail capture still works
+- Post-split largest chunk ≤ 500 KB gzip
+- CI fails if threshold is exceeded
+
+---
+
+## 3. Out of Scope
+
+- New product/showroom features
+- UI redesign beyond E2E selector fixes
+- Prisma moderate-vulnerability upgrade (tracked separately; no exploitable surface)
+- Worker R2 write paths
+
+---
+
+## 4. Boundaries
+
+| Category | Rule |
+|---|---|
+| **Always** | Run full test suite before marking any task done |
+| **Always** | Use `prisma migrate dev` for schema changes; never hand-edit migration SQL |
+| **Always** | Keep `NODE_ENV=test` escape hatch in auth only for the test suite |
+| **Ask first** | Any change to `ADMIN_API_KEY` / `JWT_SECRET` env var semantics |
+| **Ask first** | Extending the Worker allowlist with new prefixes |
+| **Never** | Merge while `npm run release:verify` is red |
+| **Never** | Commit credentials, tokens, or real API keys |
+
+---
+
+## 5. Implementation Order
+
+```
+Task 1  Fix E2E stale selectors + DB isolation        (P1-B)
+Task 2  Add JWT login helper to all scripts           (P1-A)
+Task 3  Switch Worker to allowlist + upload validation (P2-A)
+Task 4  Add preview token expiry + rotation           (P2-B)
+Task 5  preserveDrawingBuffer opt-in + chunk split    (P3)
+Task 6  Add CI chunk-size gate                        (P3)
+```
+
+Each task is independently deployable and must leave all existing tests green.

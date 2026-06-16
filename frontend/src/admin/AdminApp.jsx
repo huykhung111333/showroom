@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { Box, ClipboardList, Layers, LogOut, Menu, Monitor, Package, Plus, Sun, X } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError } from "./AdminCommon";
+import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
 import {
   archiveProduct,
   loadAdminProducts,
@@ -22,9 +22,36 @@ import { ShowroomCreatePage, ShowroomListPage } from "./ShowroomPages";
 import { ShowroomEditorPage } from "../showroom-v2/editor/ShowroomEditorPage";
 import { RoomTemplatesPage } from "./RoomTemplatesPage";
 
+const NAV_ITEMS = [
+  { kinds: ["products-list", "product-new", "product-edit"], label: "Products", href: "/admin/products", icon: Package },
+  { kinds: ["showrooms-list", "showroom-new"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
+  { kinds: ["room-templates"], label: "Room Templates", href: "/admin/room-templates", icon: Layers },
+  { kinds: ["environments-list", "environment-new", "environment-edit"], label: "Environments", href: "/admin/environments", icon: Sun },
+  { kinds: ["assets-list", "asset-new", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
+  { kinds: ["audit-events"], label: "Audit Log", href: "/admin/audit-events", icon: ClipboardList },
+];
+
+const PAGE_TITLES = {
+  "products-list": "Products",
+  "product-new": "New Product",
+  "product-edit": "Edit Product",
+  "environments-list": "Environments",
+  "environment-new": "New Environment",
+  "environment-edit": "Edit Environment",
+  "assets-list": "Assets",
+  "asset-new": "New Asset",
+  "asset-upload": "Upload Asset",
+  "asset-edit": "Edit Asset",
+  "audit-events": "Audit Log",
+  "showrooms-list": "Showrooms",
+  "showroom-new": "New Showroom",
+  "room-templates": "Room Templates",
+};
+
 export function AdminApp({ onNavigate }) {
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
   const [adminApiKey, setAdminApiKey] = useState(getStoredAdminApiKey);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
 
@@ -36,6 +63,7 @@ export function AdminApp({ onNavigate }) {
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
   }, [onNavigate, route.kind]);
+
   useEffect(() => {
     if (route.kind === "admin-root") {
       navigateTo("/admin/products", { onNavigate, setLocation, replace: true });
@@ -47,55 +75,148 @@ export function AdminApp({ onNavigate }) {
   }
 
   // The Showroom Editor needs a dedicated full-screen shell — it must not render
-  // inside the admin dashboard layout (header + scrollable main).
+  // inside the admin dashboard layout.
   if (route.kind === "showroom-edit") {
-    return <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />;
+    return (
+      <ToastProvider>
+        <ShowroomEditorPage showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+      </ToastProvider>
+    );
   }
 
-  return <div className="admin-shell">
-    <header className="admin-header"><div><div className="admin-kicker">Showroom Admin</div><h1>Content Dashboard</h1></div><div className="admin-header-actions"><button type="button" onClick={() => navigate("/admin/products")}>Products</button><button type="button" onClick={() => navigate("/admin/showrooms")}>Showrooms</button><button type="button" onClick={() => navigate("/admin/room-templates")}>Room Templates</button><button type="button" onClick={() => navigate("/admin/environments")}>Environments</button><button type="button" onClick={() => navigate("/admin/assets")}>Assets</button><button type="button" onClick={() => navigate("/admin/audit-events")}>Audit Log</button><button type="button" onClick={() => { clearStoredAdminApiKey(); setAdminApiKey(""); }}>Log out</button></div></header>
-    <main className="admin-main">
-      {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-      {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-      {route.kind === "product-edit" && <ProductEditorPage adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
-      {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-      {route.kind === "environment-new" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-      {route.kind === "environment-edit" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
-      {route.kind === "assets-list" && <AssetListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-      {route.kind === "asset-new" && <AssetEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-      {route.kind === "asset-upload" && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={navigate} />}
-      {route.kind === "asset-edit" && <AssetEditorPage adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
-      {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-      {route.kind === "showrooms-list" && <ShowroomListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-      {route.kind === "showroom-new" && <ShowroomCreatePage adminApiKey={adminApiKey} onNavigate={navigate} />}
-      {route.kind === "room-templates" && <RoomTemplatesPage adminApiKey={adminApiKey} onNavigate={navigate} />}
-      {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
-    </main>
-  </div>;
+  function logout() {
+    clearStoredAdminApiKey();
+    setAdminApiKey("");
+  }
+
+  function handleNavLink(href) {
+    navigate(href);
+    setSidebarOpen(false);
+  }
+
+  return (
+    <ToastProvider>
+    <div className="admin-shell">
+      {sidebarOpen && (
+        <div className="admin-sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
+      )}
+
+      <aside className={`admin-sidebar${sidebarOpen ? " admin-sidebar--open" : ""}`}>
+        <div className="admin-sidebar-brand">
+          <div className="admin-sidebar-logo" aria-hidden="true">SW</div>
+          <div>
+            <div className="admin-sidebar-name">Showroom</div>
+            <div className="admin-sidebar-sub">Admin Panel</div>
+          </div>
+        </div>
+
+        <nav className="admin-sidebar-nav" aria-label="Admin navigation">
+          {NAV_ITEMS.map(({ kinds, label, href, icon: Icon }) => {
+            const active = kinds.includes(route.kind);
+            return (
+              <button
+                key={href}
+                type="button"
+                className={`admin-sidebar-link${active ? " admin-sidebar-link--active" : ""}`}
+                onClick={() => handleNavLink(href)}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="admin-sidebar-footer">
+          <button type="button" className="admin-sidebar-link admin-sidebar-logout" onClick={logout}>
+            <LogOut aria-hidden="true" />
+            <span>Log out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="admin-content">
+        <header className="admin-topbar">
+          <button
+            type="button"
+            className="admin-topbar-menu"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={sidebarOpen}
+          >
+            {sidebarOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+          </button>
+          <h1 className="admin-topbar-title">{PAGE_TITLES[route.kind] ?? "Admin"}</h1>
+          <ShortcutHelp />
+        </header>
+
+        <main className="admin-main">
+          {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "product-new" && <ProductEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "product-edit" && <ProductEditorPage adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-new" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-edit" && <EnvironmentEditorPage adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "assets-list" && <AssetListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-new" && <AssetEditorPage adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-upload" && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "asset-edit" && <AssetEditorPage adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showrooms-list" && <ShowroomListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showroom-new" && <ShowroomCreatePage adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "room-templates" && <RoomTemplatesPage adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
+        </main>
+      </div>
+    </div>
+    </ToastProvider>
+  );
 }
 
+const PRODUCT_STATUS_OPTIONS = [
+  { value: "DRAFT",     label: "Draft" },
+  { value: "PUBLISHED", label: "Published" },
+  { value: "UNLISTED",  label: "Unlisted" },
+  { value: "ARCHIVED",  label: "Archived" },
+];
+
 function ProductListPage({ adminApiKey, search, onNavigate }) {
-  const [state, setState] = useState({ products: [], loading: true, actionId: null, error: null, success: null });
+  const [state, setState] = useState({ products: [], loading: true, actionId: null, error: null });
   useEffect(() => {
     const controller = new AbortController();
     loadAdminProducts(adminApiKey, { signal: controller.signal })
-      .then((products) => setState({ products, loading: false, actionId: null, error: null, success: null }))
-      .catch((error) => { if (error.name !== "AbortError") setState({ products: [], loading: false, actionId: null, error, success: null }); });
+      .then((products) => setState({ products, loading: false, actionId: null, error: null }))
+      .catch((error) => { if (error.name !== "AbortError") setState({ products: [], loading: false, actionId: null, error }); });
     return () => controller.abort();
   }, [adminApiKey]);
 
+  const { query, setQuery, filter, setFilter, filtered } = useListFilter(
+    state.products, { searchFields: ["id", "name"], filterField: "status" }
+  );
+  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+
   async function lifecycle(product, action) {
-    setState((current) => ({ ...current, actionId: product.id, error: null, success: null }));
+    setState((current) => ({ ...current, actionId: product.id, error: null }));
     try {
       const updated = await { publish: publishProduct, unpublish: unpublishProduct, archive: archiveProduct }[action](product.id, adminApiKey);
-      setState((current) => ({ ...current, products: current.products.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item), actionId: null, success: `${product.name} is now ${updated.status.toLowerCase()}.` }));
+      setState((current) => ({ ...current, products: current.products.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item), actionId: null }));
     } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
   }
 
   return <section className="admin-card">
     <div className="admin-card-header"><div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div><Button type="button" onClick={() => onNavigate("/admin/products/new")}><Plus aria-hidden="true" />New Product</Button></div>
-    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}{state.success && <p className="admin-success">{state.success}</p>}{state.loading && <p className="admin-muted">Loading products...</p>}{state.error && <AdminError error={state.error} />}
-    {!state.loading && !state.error && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{state.products.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><span className={`admin-status admin-status-${product.status?.toLowerCase()}`}>{product.status}</span></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table></div>}
+    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+    {state.loading && <p className="admin-muted">Loading products...</p>}
+    {state.error && <AdminError error={state.error} />}
+    {!state.loading && !state.error && (
+      <>
+        <ListToolbar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} filterOptions={PRODUCT_STATUS_OPTIONS} placeholder="Search by name or ID…" />
+        {filtered.length === 0 && <p className="admin-muted">No products found.</p>}
+        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{pageItems.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><StatusBadge status={product.status} /></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table>
+        <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
+      </>
+    )}
   </section>;
 }
 
@@ -121,18 +242,46 @@ function AdminLoginScreen({ onLogin }) {
   }
 
   return (
-    <main className="admin-key-screen">
-      <section className="admin-card admin-key-card">
-        <h1>Admin Login</h1>
-        <p>Enter your admin credentials to access the dashboard.</p>
-        <form onSubmit={handleSubmit}>
-          <label><span>Username</span><input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus /></label>
-          <label><span>Password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></label>
-          {error && <p className="admin-error">{error}</p>}
-          <button type="submit" disabled={loading || !username.trim() || !password}>{loading ? "Signing in…" : "Sign in"}</button>
+    <div className="admin-login-screen">
+      <div className="admin-login-card">
+        <div className="admin-login-brand">
+          <div className="admin-login-logo" aria-hidden="true">SW</div>
+          <h1>Admin Dashboard</h1>
+          <p>Sign in to manage your showroom content.</p>
+        </div>
+        <form className="admin-login-form" onSubmit={handleSubmit}>
+          <label className="admin-login-field">
+            <span>Username</span>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoFocus
+              placeholder="admin"
+            />
+          </label>
+          <label className="admin-login-field">
+            <span>Password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              placeholder="••••••••"
+            />
+          </label>
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          <button
+            type="submit"
+            className="admin-login-submit"
+            disabled={loading || !username.trim() || !password}
+          >
+            {loading ? "Signing in…" : "Sign in"}
+          </button>
         </form>
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
 

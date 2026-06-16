@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import { AdminError } from "./AdminCommon";
+import { AdminError, ConfirmDialog, ListToolbar, StatusBadge, useListFilter, useToast } from "./AdminCommon";
 import {
   loadRoomTemplates,
   createRoomTemplate,
@@ -16,9 +16,10 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
   const [editing, setEditing] = useState(null); // null | "new" | templateId
   const [actionId, setActionId] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null); // null | template
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -29,14 +30,13 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
   }, [adminApiKey]);
 
   async function handleDelete(template) {
-    if (!window.confirm(`Delete template "${template.name}"? This cannot be undone.`)) return;
+    setConfirmDelete(null);
     setActionId(template.id);
     setError(null);
-    setSuccess(null);
     try {
       await deleteRoomTemplate(template.id, adminApiKey);
       setTemplates((prev) => prev.filter((t) => t.id !== template.id));
-      setSuccess(`Template "${template.name}" deleted.`);
+      toast(`Template "${template.name}" deleted.`, "info");
     } catch (err) {
       setError(err);
     } finally {
@@ -50,15 +50,26 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
     } else {
       setTemplates((prev) => prev.map((t) => t.id === template.id ? template : t));
     }
-    setSuccess(`Template "${template.name}" ${isNew ? "created" : "updated"}.`);
+    toast(`Template "${template.name}" ${isNew ? "created" : "updated"}.`);
     setEditing(null);
   }
 
-  const builtIn = templates.filter((t) => t.isBuiltIn);
-  const custom = templates.filter((t) => !t.isBuiltIn);
+  const { query, setQuery, filtered } = useListFilter(templates, { searchFields: ["id", "name"] });
+  const builtIn = filtered.filter((t) => t.isBuiltIn);
+  const custom = filtered.filter((t) => !t.isBuiltIn);
 
   return (
     <section className="admin-card">
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Delete template "${confirmDelete.name}"?`}
+          description="This cannot be undone."
+          confirmLabel="Delete"
+          confirmVariant="danger"
+          onConfirm={() => handleDelete(confirmDelete)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
       <div className="admin-card-header">
         <div>
           <h2>Room Templates</h2>
@@ -74,7 +85,6 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
         </div>
       </div>
 
-      {success && <p className="admin-success">{success}</p>}
       {error && <AdminError error={error} />}
 
       {editing === "new" && (
@@ -86,6 +96,10 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
       )}
 
       {loading && <p className="admin-muted">Loading templates...</p>}
+
+      {!loading && (
+        <ListToolbar query={query} onQuery={setQuery} placeholder="Search templates…" />
+      )}
 
       {!loading && (
         <>
@@ -123,7 +137,7 @@ export function RoomTemplatesPage({ adminApiKey, onNavigate }) {
                       isBusy={actionId === t.id}
                       isEditing={editing === t.id}
                       onEdit={() => setEditing(t.id)}
-                      onDelete={handleDelete}
+                      onDelete={(t) => setConfirmDelete(t)}
                       onSave={(updated) => handleSaved(updated, false)}
                       onCancelEdit={() => setEditing(null)}
                       adminApiKey={adminApiKey}
@@ -180,11 +194,7 @@ function TemplateRow({ template, isBusy, isBuiltIn, isEditing, onEdit, onDelete,
         {isBuiltIn && <span className="admin-muted" style={{ marginLeft: "0.5rem" }}>(built-in)</span>}
       </td>
       <td className="admin-table-asset">{assetKey}</td>
-      <td>
-        <span className={`admin-status admin-status-${assetStatus.toLowerCase()}`}>
-          {assetStatus}
-        </span>
-      </td>
+      <td><StatusBadge status={assetStatus} /></td>
       <td>{usageCount}</td>
       <td className="admin-row-actions">
         {!isBuiltIn && (
@@ -224,7 +234,7 @@ function TemplateForm({ template, adminApiKey, onSave, onCancel }) {
     loadAdminAssets(adminApiKey)
       .then((data) => {
         // Only show MODEL assets that are READY
-        setAssets((data ?? []).filter((a) => a.type === "MODEL" && a.status === "READY"));
+        setAssets((data ?? []).filter((a) => a.kind === "MODEL" && a.status === "READY"));
       })
       .catch(() => setAssets([]));
   }, [adminApiKey]);

@@ -15,12 +15,11 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, PointerLockControls, T
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box3, Vector2, Vector3 } from "three";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
-import { getInfiniteStudioConfig, getMovementBounds, getRoomDimensions } from "../roomGeometry";
+import { computeEditorZoomLimits, computeFloorClamp, getInfiniteStudioConfig, getMovementBounds, getRoomDimensions, getWalkSpeed } from "../roomGeometry";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 
 const PLAYER_EYE_HEIGHT = 1.7;
-const MOVE_SPEED = 5;
 const INTERACTION_DISTANCE = 8;
 
 // ─── Frame helper ─────────────────────────────────────────────────────────────
@@ -118,6 +117,7 @@ function SceneControls({
         makeDefault
         enableDamping
         mouseButtons={{ LEFT: 2, MIDDLE: 1, RIGHT: 0 }}
+        {...computeEditorZoomLimits(showroom.spaceType, showroom.roomConfig)}
       />
       {selectedObject && (
         <TransformControls
@@ -136,10 +136,11 @@ function SceneControls({
             };
             if (orbitRef.current) orbitRef.current.enabled = false;
           }}
+          // eslint-disable-next-line react-hooks/immutability
           onMouseUp={() => {
             if (orbitRef.current) orbitRef.current.enabled = true;
             if (!dragStartRef.current) return;
-            const pos = selectedObject.position.toArray();
+            let pos = selectedObject.position.toArray();
             const rot = [selectedObject.rotation.x, selectedObject.rotation.y, selectedObject.rotation.z];
             const scl = selectedObject.scale.toArray().map((value) => Math.max(value, 0.001));
             dragStartRef.current = null;
@@ -150,6 +151,15 @@ function SceneControls({
               const direction = [-Math.sin(yaw), 0, -Math.cos(yaw)];
               onSpawnTransformChange?.({ position: pos, direction });
             } else {
+              // Auto-clamp: if model was dragged below the floor, snap it up
+              const box = new Box3().setFromObject(selectedObject, true);
+              const clampedY = computeFloorClamp(box, pos[1]);
+              if (clampedY !== null) {
+                pos = [pos[0], clampedY, pos[2]];
+                // eslint-disable-next-line react-hooks/immutability
+                selectedObject.position.y = clampedY;
+                selectedObject.updateMatrixWorld(true);
+              }
               onTransformChange(selectedId, { position: pos, rotation: rot, scale: scl }, `${gizmoMode} placement`);
             }
           }}
@@ -209,6 +219,7 @@ function PreviewFpsMovement({ spawnPosition, spawnDirection, collisionEnabled, r
     () => getMovementBounds(spaceType, roomConfig, collisionEnabled),
     [spaceType, roomConfig, collisionEnabled],
   );
+  const moveSpeed = getWalkSpeed(roomConfig);
 
   useFrame((_, delta) => {
     if (!movement.forward && !movement.backward && !movement.left && !movement.right) return;
@@ -230,7 +241,7 @@ function PreviewFpsMovement({ spawnPosition, spawnDirection, collisionEnabled, r
     if (movement.right) displacement.add(side);
 
     if (displacement.lengthSq() > 0) {
-      displacement.normalize().multiplyScalar(MOVE_SPEED * delta);
+      displacement.normalize().multiplyScalar(moveSpeed * delta);
       const nextX = camera.position.x + displacement.x;
       const nextZ = camera.position.z + displacement.z;
       const clampedX = roomBounds ? Math.max(roomBounds.minX, Math.min(roomBounds.maxX, nextX)) : nextX;
@@ -315,6 +326,9 @@ function CameraStateManager({ isPreviewMode, savedCameraRef }) {
 
 function EditorScene(props) {
   const [objects, setObjects] = useState(() => new Map());
+  const objectsRef = useRef(objects);
+  useEffect(() => { objectsRef.current = objects; });
+
   const registerObject = useCallback((id, object) => {
     setObjects((current) => {
       if (current.get(id) === object) return current;
@@ -325,10 +339,31 @@ function EditorScene(props) {
     });
   }, []);
 
-  // Selected object: placement or spawn marker
-  const selectedObject = props.isSpawnSelected
-    ? (objects.get("spawn") ?? null)
-    : (objects.get(props.selectedPlacementId) ?? null);
+  // Snap-to-floor: process store request (nonce-based, same pattern as frameRequest)
+  useEffect(() => {
+    const req = props.snapToFloorRequest;
+    if (!req?.nonce || !req?.id) return;
+    const object = objectsRef.current.get(req.id);
+    if (!object) return;
+    const box = new Box3().setFromObject(object, true);
+    const placement = props.placements?.find((p) => p.id === req.id);
+    const currentY = placement ? (placement.position?.[1] ?? object.position.y) : object.position.y;
+    const clampedY = computeFloorClamp(box, currentY);
+    if (clampedY === null) return;
+    object.position.y = clampedY;
+    object.updateMatrixWorld(true);
+    const pos = object.position.toArray();
+    props.onTransformChange(req.id, { position: pos }, "Snap to floor");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.snapToFloorRequest?.nonce]);
+
+  // Selected object: placement or spawn marker; suppress TransformControls when placement is locked
+  const isSelectedLocked = !props.isSpawnSelected && props.selectedPlacementId
+    && (props.lockedPlacementIds?.has(props.selectedPlacementId) ?? false);
+  const selectedObject = isSelectedLocked ? null
+    : props.isSpawnSelected
+      ? (objects.get("spawn") ?? null)
+      : (objects.get(props.selectedPlacementId) ?? null);
 
   const spawnPoint = props.showroom?.roomConfig?.spawnPoint ?? null;
   const collisionEnabled = props.showroom?.roomConfig?.collisionDefault ?? true;
@@ -431,8 +466,19 @@ function EditorToolbar(props) {
       </div>
       <div className="v2-toolbar-right">
         <ToolbarButton title="Preview as visitor" onClick={props.onPreview}>Preview</ToolbarButton>
-        <ToolbarButton title="Save complete snapshot" disabled={!props.isDirty || props.saving} onClick={() => props.onSave()}><Save size={14} />{props.saving ? "Saving..." : "Save"}</ToolbarButton>
-        {props.showroom.status === "DRAFT" && <button type="button" className="v2-toolbar-btn v2-toolbar-btn--publish" disabled={props.saving} onClick={props.onPublish}>Publish</button>}
+        <button
+          type="button"
+          className={`v2-toolbar-btn${props.saving ? " v2-toolbar-btn--loading" : ""}`}
+          disabled={!props.isDirty || props.saving}
+          aria-busy={props.saving}
+          onClick={() => props.onSave()}
+        >
+          <Save size={14} />{props.saving ? "Saving…" : "Save"}
+        </button>
+        {props.hasDraft
+          ? <button type="button" className={`v2-toolbar-btn v2-toolbar-btn--publish${props.saving ? " v2-toolbar-btn--loading" : ""}`} disabled={props.saving} aria-busy={props.saving} onClick={props.onPublish}>Publish changes</button>
+          : props.showroom.status === "DRAFT" && <button type="button" className={`v2-toolbar-btn v2-toolbar-btn--publish${props.saving ? " v2-toolbar-btn--loading" : ""}`} disabled={props.saving} aria-busy={props.saving} onClick={props.onPublish}>Publish</button>
+        }
       </div>
     </div>
   );

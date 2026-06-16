@@ -7,24 +7,21 @@
  * and cache headers.
  *
  * Requires:
- *   ADMIN_API_KEY   — the backend admin API key
+ *   ADMIN_USERNAME  — admin account username
+ *   ADMIN_PASSWORD  — admin account password
  *   BACKEND_URL     — (optional) defaults to the Render staging URL
  *
  * Usage:
- *   ADMIN_API_KEY=nguyenxuanhuy node scripts/verifyR2Assets.js
- *   ADMIN_API_KEY=xxx BACKEND_URL=http://localhost:4000 node scripts/verifyR2Assets.js
+ *   ADMIN_USERNAME=admin ADMIN_PASSWORD=xxx node scripts/verifyR2Assets.js
+ *   ADMIN_USERNAME=admin ADMIN_PASSWORD=xxx BACKEND_URL=http://localhost:4000 node scripts/verifyR2Assets.js
  */
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
+import { createAdminClient } from "../../scripts/lib/adminClient.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
-
-async function fetchJson(url, headers = {}) {
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`GET ${url} → ${res.status}`);
-  return res.json();
-}
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 async function checkUrl(publicUrl) {
   const start = Date.now();
@@ -60,19 +57,21 @@ function fmt(n) {
 }
 
 async function main() {
-  if (!ADMIN_API_KEY) {
-    console.error("Error: ADMIN_API_KEY env var is required");
+  if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+    console.error("Error: ADMIN_USERNAME and ADMIN_PASSWORD env vars are required");
     process.exitCode = 1;
     return;
   }
 
-  console.log(`Backend: ${BACKEND_URL}\n`);
+  const { adminFetch } = createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
 
-  const adminHeaders = { "x-admin-api-key": ADMIN_API_KEY };
+  console.log(`Backend: ${BACKEND_URL}\n`);
 
   let assets;
   try {
-    assets = await fetchJson(`${BACKEND_URL}/api/admin/assets?limit=100`, adminHeaders);
+    const res = await adminFetch("/api/admin/assets?limit=100");
+    if (!res.ok) throw new Error(`GET /api/admin/assets → ${res.status}`);
+    assets = res.body;
   } catch (err) {
     console.error(`Failed to fetch asset list: ${err.message}`);
     process.exitCode = 1;

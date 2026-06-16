@@ -3,6 +3,7 @@ import { z } from "zod";
 const name = z.string().trim().min(1).max(200);
 const vector3 = z.array(z.number().finite()).length(3);
 const positiveVector3 = z.array(z.number().finite().positive()).length(3);
+const walkSpeed = z.number().finite().min(1).max(20);
 
 const SPACE_TYPES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"];
 const spaceType = z.enum(SPACE_TYPES);
@@ -42,6 +43,7 @@ const boundedRoomConfig = z
     depth: z.number().positive().optional(),
     floorColor: z.string().optional(),
     wallColor: z.string().optional(),
+    walkSpeed: walkSpeed.optional(),
     spawnPoint: spawnPoint.optional(),
     introAnimation: z.boolean().optional(),
     collisionDefault: z.boolean().optional(),
@@ -58,6 +60,7 @@ const infiniteStudioConfig = z
     floorColor: z.string().optional(),
     backgroundColor: z.string().optional(),
     fogDistance: z.number().min(10).max(500).optional(),
+    walkSpeed: walkSpeed.optional(),
     spawnPoint: spawnPoint.optional(),
   })
   .strict()
@@ -75,6 +78,7 @@ const roomConfig = z
     visitorRadius: z.number().min(5).max(200).optional(),
     backgroundColor: z.string().optional(),
     fogDistance: z.number().min(10).max(500).optional(),
+    walkSpeed: walkSpeed.optional(),
     spawnPoint: spawnPoint.optional(),
     introAnimation: z.boolean().optional(),
     collisionDefault: z.boolean().optional(),
