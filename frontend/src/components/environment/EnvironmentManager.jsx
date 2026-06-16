@@ -6,37 +6,65 @@ import { useShowroomStore } from "../../stores/showroomStore";
 import { MainLights } from "../lighting/MainLights";
 
 const NEUTRAL_LIGHTING = {
-  ambientIntensity: 0.7,
-  directionalIntensity: 1,
+  ambientIntensity: 0.55,
+  directionalIntensity: 0.85,
   directionalPosition: [4, 6, 4],
+};
+
+const STUDIO_LIGHTING = {
+  ambientIntensity: 0.4,
+  directionalIntensity: 1.1,
+  directionalPosition: [3, 5, 3],
 };
 
 export function EnvironmentManager() {
   const selectedEnvironmentId = useShowroomStore(
     (state) => state.selectedEnvironmentId
   );
+  const cameraMode = useShowroomStore((state) => state.cameraMode);
   const environment = getEnvironmentById(selectedEnvironmentId);
+
+  if (cameraMode === "studio") {
+    return <StudioEnvironment />;
+  }
 
   if (!environment) {
     return <NeutralEnvironment />;
   }
 
   return (
-    <EnvironmentErrorBoundary
-      key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
-      environmentId={environment.id}
-      fallback={<NeutralEnvironment />}
-    >
-      <>
-        <Environment files={environment.hdrPath} background />
-        <MainLights environment={environment} />
-      </>
-    </EnvironmentErrorBoundary>
+    <>
+      <color attach="background" args={["#f2f0eb"]} />
+      <EnvironmentErrorBoundary
+        key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
+        environmentId={environment.id}
+        fallback={<NeutralEnvironment />}
+      >
+        <>
+          <Environment files={environment.hdrPath} />
+          <MainLights environment={environment} />
+        </>
+      </EnvironmentErrorBoundary>
+    </>
   );
 }
 
 function NeutralEnvironment() {
-  return <MainLights environment={NEUTRAL_LIGHTING} />;
+  return (
+    <>
+      <color attach="background" args={["#f2f0eb"]} />
+      <MainLights environment={NEUTRAL_LIGHTING} />
+    </>
+  );
+}
+
+function StudioEnvironment() {
+  return (
+    <>
+      <color attach="background" args={["#ffffff"]} />
+      <MainLights environment={STUDIO_LIGHTING} />
+    </>
+  );
 }
 
 class EnvironmentErrorBoundary extends Component {

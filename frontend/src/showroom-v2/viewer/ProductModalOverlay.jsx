@@ -42,7 +42,11 @@ export function ProductModalOverlay({ placement, onClose }) {
       aria-label="Product showroom"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="v2-modal-content">
+      <div
+        className="v2-modal-content"
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           className="v2-modal-close"

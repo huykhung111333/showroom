@@ -10,6 +10,7 @@ export const useShowroomStore = create((set) => ({
   showroomConfig: null,
   isProductConfigLoading: false,
   hasInitializedShowroom: false,
+  inModal: false,
   cameraMode: "orbit",
   hotspotsVisible: true,
   selectedHotspot: null,
@@ -31,6 +32,20 @@ export const useShowroomStore = create((set) => ({
       selectedProductId,
       isProductConfigLoading: true,
     }),
+  setUiContext: ({ inModal = false } = {}) =>
+    set((state) => ({
+      inModal,
+      ...(inModal && !state.inModal
+        ? {
+            // entering modal: isolated view, skip intro so finishIntro() can't reset to orbit
+            cameraMode: "studio",
+            isIntroActive: false,
+            hasIntroPlayed: true,
+          }
+        : !inModal && state.cameraMode === "walk"
+          ? { cameraMode: "orbit" }
+          : {}),
+    })),
   markShowroomInitialized: () => set({ hasInitializedShowroom: true }),
   setSelectedProduct: (selectedProductId) =>
     set((state) => ({

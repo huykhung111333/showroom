@@ -13,6 +13,7 @@ export function HotspotManager() {
 
   if (
     cameraMode === "walk" ||
+    cameraMode === "studio" ||
     isIntroActive ||
     !hotspotsVisible ||
     hotspots.length === 0

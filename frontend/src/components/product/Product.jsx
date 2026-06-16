@@ -9,6 +9,7 @@ const TARGET_PRODUCT_SIZE = 2;
 function ProductModel({ url }) {
   const { scene } = useGLTF(url);
   const pendingCleanupRef = useRef(new Map());
+  const cameraMode = useShowroomStore((state) => state.cameraMode);
   const selectedColorId = useShowroomStore((state) => state.selectedColorId);
   const selectedMaterialId = useShowroomStore(
     (state) => state.selectedMaterialId
@@ -19,22 +20,30 @@ function ProductModel({ url }) {
     () => collectProductMaterials(productScene),
     [productScene]
   );
-  const placement = useMemo(() => {
+
+  // Compute geometry metrics ONCE per product load, before productScene is
+  // attached to the Three.js scene graph. Box3.setFromObject uses world-space
+  // transforms, so recomputing after attachment would include the group's
+  // position offset and corrupt the result on every mode switch.
+  const { scale, cx, cy, cz, boxMinY } = useMemo(() => {
     const box = new Box3().setFromObject(productScene);
     const size = new Vector3();
     const center = new Vector3();
-
     box.getSize(size);
     box.getCenter(center);
-
     const largestSide = Math.max(size.x, size.y, size.z);
-    const scale = largestSide > 0 ? TARGET_PRODUCT_SIZE / largestSide : 1;
-
-    return {
-      scale,
-      position: [-center.x * scale, -box.min.y * scale, -center.z * scale],
-    };
+    const s = largestSide > 0 ? TARGET_PRODUCT_SIZE / largestSide : 1;
+    return { scale: s, cx: center.x, cy: center.y, cz: center.z, boxMinY: box.min.y };
   }, [productScene]);
+
+  // Recompute only the position when camera mode changes, using the cached
+  // primitive values so no world-space bounding box is needed.
+  const placement = useMemo(() => ({
+    scale,
+    position: cameraMode === "studio"
+      ? [-cx * scale, -cy * scale, -cz * scale]
+      : [-cx * scale, -boxMinY * scale, -cz * scale],
+  }), [cameraMode, scale, cx, cy, cz, boxMinY]);
 
   useEffect(() => {
     applyProductVariants(

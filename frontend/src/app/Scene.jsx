@@ -2,7 +2,7 @@ import { Canvas } from "@react-three/fiber";
 import { CAMERA_PRESETS } from "../config/cameraPresets";
 import { Experience } from "./Experience";
 
-export function Scene({ onCanvasReady }) {
+export function Scene({ inModal = false, onCanvasReady }) {
   return (
     <Canvas
       shadows="percentage"
@@ -11,7 +11,7 @@ export function Scene({ onCanvasReady }) {
       }}
       style={{
         width: "100%",
-        height: "100svh",
+        height: inModal ? "100%" : "100svh",
       }}
       gl={{
         antialias: true,

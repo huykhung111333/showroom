@@ -12,6 +12,8 @@ import { useShowroomStore } from "./stores/showroomStore";
 const ENVIRONMENT_TIMEOUT_MS = 4000;
 
 export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModal = false }) {
+  const hasSetModalModeRef = useRef(false);
+
   useEffect(() => {
     const observer = initLoadTimingObserver();
     return () => observer?.disconnect();
@@ -30,6 +32,13 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
     loading: true,
   });
   const defaultEnvironmentIdRef = useRef(null);
+
+  useEffect(() => {
+    useShowroomStore.getState().setUiContext({ inModal });
+    return () => {
+      useShowroomStore.getState().setUiContext({ inModal: false });
+    };
+  }, [inModal]);
 
   useEffect(() => {
     if (productsState.loading || productsState.products.length === 0) {
@@ -93,14 +102,24 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
       initializeProductShareUrl(initialSearch, defaultEnvironmentIdRef.current);
       useShowroomStore.getState().markShowroomInitialized();
       applyPlacementOverrides(configState.config);
+
+      if (inModal && !hasSetModalModeRef.current) {
+        hasSetModalModeRef.current = true;
+        useShowroomStore.getState().setCameraMode("studio");
+      }
       return;
     }
 
     useShowroomStore.getState().setShowroomConfig(configState.config);
     applyPlacementOverrides(configState.config);
 
+    if (inModal && !hasSetModalModeRef.current) {
+      hasSetModalModeRef.current = true;
+      useShowroomStore.getState().setCameraMode("studio");
+    }
+
     function applyPlacementOverrides(config) {
-      if (initialOverrides === undefined) return;
+      if (initialOverrides == null) return; // null means "no overrides" — skip to avoid resetting isIntroActive
       useShowroomStore.setState(
         buildRuntimeOverrideState(
           initialOverrides,
@@ -117,10 +136,13 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
     environmentState.loading ||
     !selectedProductId ||
     (!configState.config && !hasInitializedShowroom);
+  const configLoadingClass = `config-loading${inModal ? " config-loading--modal" : ""}`;
+  const productConfigLoadingClass = `config-loading product-config-loading${inModal ? " config-loading--modal product-config-loading--modal" : ""}`;
+  const configWarningClass = `config-warning${inModal ? " config-warning--modal" : ""}`;
 
   if (!productsState.loading && productsState.error) {
     return (
-      <div className="config-loading" role="alert">
+      <div className={configLoadingClass} role="alert">
         Product service is unavailable. The showroom cannot load without an R2-backed
         product.
       </div>
@@ -129,7 +151,7 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
 
   if (!productsState.loading && productsState.products.length === 0) {
     return (
-      <div className="config-loading" role="status">
+      <div className={configLoadingClass} role="status">
         No published products are currently available.
       </div>
     );
@@ -138,13 +160,13 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
   if (isInitialLoading) {
     if (configState.error && selectedProductId) {
       return (
-        <div className="config-loading" role="alert">
+        <div className={configLoadingClass} role="alert">
           This product configuration is unavailable. No local model fallback is used.
         </div>
       );
     }
     return (
-      <div className="config-loading" role="status">
+      <div className={configLoadingClass} role="status">
         Loading showroom configuration...
       </div>
     );
@@ -154,12 +176,12 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
     <>
       <App inModal={inModal} />
       {configState.loading && (
-        <div className="config-loading product-config-loading" role="status">
+        <div className={productConfigLoadingClass} role="status">
           Loading selected product...
         </div>
       )}
       {(productsState.error || configState.error || environmentState.error) && (
-        <div className="config-warning" role="alert">
+        <div className={configWarningClass} role="alert">
           {productsState.error &&
             "Product list API unavailable. "}
           {configState.error &&

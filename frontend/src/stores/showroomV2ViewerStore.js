@@ -46,15 +46,16 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
   clearHover: () => set({ hoveredPlacementId: null }),
 
   openProductModal: (id) => {
+    // Require active pointer lock — prevents R3F mesh click events from reopening the
+    // modal when the user clicks to re-enter pointer lock after closing it.
+    if (!document.pointerLockElement) return;
     const placement = get().placements.find((item) => item.id === id);
     if (!placement?.isInteractive) return;
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
-    }
+    document.exitPointerLock();
     set({ activePlacementId: id, isPointerLocked: false });
   },
 
-  closeProductModal: () => set({ activePlacementId: null, needsRelockPrompt: true }),
+  closeProductModal: () => set({ activePlacementId: null, hoveredPlacementId: null, needsRelockPrompt: true }),
 
   // ─── Pointer lock ─────────────────────────────────────────────────────────────
   setPointerLocked: (isPointerLocked) => set({ isPointerLocked }),

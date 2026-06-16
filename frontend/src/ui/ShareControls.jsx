@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { Camera, Link2 } from "lucide-react";
+import { IconButton } from "../components/ui/IconButton";
 
 const SCREENSHOT_FILENAME = "showroom-product.png";
 
-export function ShareControls({ canvasRef }) {
+export function ShareControls({ canvasRef, compact = false }) {
   const [shareStatus, setShareStatus] = useState("Share URL");
 
   useEffect(() => {
@@ -53,6 +55,33 @@ export function ShareControls({ canvasRef }) {
     } catch {
       setShareStatus("Copy failed");
     }
+  }
+
+  if (compact) {
+    return (
+      <div className="share-controls share-controls--compact" aria-label="Export and share">
+        <IconButton
+          type="button"
+          aria-label="Download screenshot"
+          tooltip="Download screenshot (S)"
+          data-shortcut="S"
+          variant="ghost"
+          onClick={captureScreenshot}
+        >
+          <Camera aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          type="button"
+          aria-label={shareStatus === "Share URL" ? "Copy share link" : shareStatus}
+          tooltip={shareStatus === "Share URL" ? "Copy share link (C)" : shareStatus}
+          data-shortcut="C"
+          variant="ghost"
+          onClick={copyShareUrl}
+        >
+          <Link2 aria-hidden="true" />
+        </IconButton>
+      </div>
+    );
   }
 
   return (

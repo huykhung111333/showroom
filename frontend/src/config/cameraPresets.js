@@ -10,6 +10,11 @@ export const CAMERA_PRESETS = {
     target: [0, 1, 0],
     fov: 50,
   },
+  studio: {
+    position: [0, 0, 4.2],
+    target: [0, 0, 0],
+    fov: 40,
+  },
   walk: {
     position: [0, 1.65, 4],
     rotation: [0, 0, 0],

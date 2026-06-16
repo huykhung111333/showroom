@@ -1,6 +1,6 @@
 import { OrbitControls, PointerLockControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Euler, Vector3 } from "three";
 import { CAMERA_PRESETS } from "../../config/cameraPresets";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
@@ -27,6 +27,10 @@ export function CameraController() {
     return <WalkCamera />;
   }
 
+  if (cameraMode === "studio") {
+    return <StudioCamera />;
+  }
+
   if (cameraMode === "focus") {
     return <FocusCamera />;
   }
@@ -37,10 +41,14 @@ export function CameraController() {
 function OrbitCamera() {
   const { camera } = useThree();
   const isAutoRotate = useShowroomStore((state) => state.isAutoRotate);
+  const initDoneRef = useRef(false);
 
-  useEffect(() => {
+  // Apply preset synchronously before OrbitControls reads camera position.
+  // Using a ref guard so this only runs once per mount, not on every render.
+  if (!initDoneRef.current) {
+    initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.orbit);
-  }, [camera]);
+  }
 
   return (
     <OrbitControls
@@ -52,6 +60,29 @@ function OrbitCamera() {
       maxPolarAngle={Math.PI / 2}
       autoRotate={isAutoRotate}
       autoRotateSpeed={0.7}
+    />
+  );
+}
+
+function StudioCamera() {
+  const { camera } = useThree();
+  const initDoneRef = useRef(false);
+
+  if (!initDoneRef.current) {
+    initDoneRef.current = true;
+    applyCameraPreset(camera, CAMERA_PRESETS.studio);
+  }
+
+  return (
+    <OrbitControls
+      makeDefault
+      target={CAMERA_PRESETS.studio.target}
+      enablePan={false}
+      minDistance={1.6}
+      maxDistance={7}
+      minPolarAngle={0.2}
+      maxPolarAngle={Math.PI - 0.2}
+      autoRotate={false}
     />
   );
 }
@@ -68,16 +99,20 @@ function WalkCamera() {
     }),
     []
   );
+  const initDoneRef = useRef(false);
+
+  if (!initDoneRef.current) {
+    initDoneRef.current = true;
+    applyCameraPreset(camera, CAMERA_PRESETS.walk);
+  }
 
   useEffect(() => {
-    applyCameraPreset(camera, CAMERA_PRESETS.walk);
-
     return () => {
       if (document.pointerLockElement) {
         document.exitPointerLock();
       }
     };
-  }, [camera]);
+  }, []);
 
   useFrame((_, delta) => {
     updateWalkingCamera(camera, movement, vectors, delta);
@@ -120,10 +155,12 @@ function IntroCamera() {
   const finishIntro = useShowroomStore((state) => state.finishIntro);
   const targetPosition = useMemo(() => new Vector3(), []);
   const targetLookAt = useMemo(() => new Vector3(), []);
+  const initDoneRef = useRef(false);
 
-  useEffect(() => {
+  if (!initDoneRef.current) {
+    initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.intro);
-  }, [camera]);
+  }
 
   useFrame((state, delta) => {
     updateIntroCamera(

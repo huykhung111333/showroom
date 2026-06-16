@@ -1,7 +1,9 @@
 import { useEffect } from "react";
+import { Maximize, Minimize } from "lucide-react";
+import { IconButton } from "../components/ui/IconButton";
 import { useShowroomStore } from "../stores/showroomStore";
 
-export function FullscreenButton() {
+export function FullscreenButton({ compact = false }) {
   const isFullscreen = useShowroomStore((state) => state.isFullscreen);
   const setFullscreen = useShowroomStore((state) => state.setFullscreen);
 
@@ -33,6 +35,24 @@ export function FullscreenButton() {
     } catch {
       setFullscreen(Boolean(document.fullscreenElement));
     }
+  }
+
+  if (compact) {
+    return (
+      <IconButton
+        className="fullscreen-button fullscreen-button--compact"
+        type="button"
+        aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+        aria-pressed={isFullscreen}
+        disabled={!document.fullscreenEnabled}
+        tooltip={isFullscreen ? "Exit fullscreen (F)" : "Enter fullscreen (F)"}
+        data-shortcut="F"
+        variant="ghost"
+        onClick={toggleFullscreen}
+      >
+        {isFullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+      </IconButton>
+    );
   }
 
   return (
