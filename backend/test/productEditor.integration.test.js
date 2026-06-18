@@ -424,6 +424,108 @@ test("PUT /:id/hotspots rejects invalid markerPosition with 400", async () => {
   }
 });
 
+test("PUT /:id/tour stores tour config and steps in draft", async () => {
+  const productId = `tour-put-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Product", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Tour Product" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  const tour = {
+    enabled: true,
+    autoPlay: false,
+    loopMode: "loop",
+    steps: [
+      {
+        localId: "ts-1",
+        order: 0,
+        title: "Front View",
+        description: "Shows the product from the front",
+        cameraPosition: [0, 1, 3],
+        cameraTarget: [0, 0, 0],
+        transitionPreset: "smooth_orbit",
+        duration: 2000,
+        dwellDuration: 3000,
+      },
+      {
+        localId: "ts-2",
+        order: 1,
+        title: "Side View",
+        description: "",
+        cameraPosition: [3, 1, 0],
+        cameraTarget: [0, 0, 0],
+        transitionPreset: "fly_in",
+        duration: 1500,
+        dwellDuration: 2500,
+      },
+    ],
+  };
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/tour`, {
+      method: "PUT",
+      body: JSON.stringify({ tour }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(body.tour.enabled, true);
+    assert.equal(body.tour.loopMode, "loop");
+    assert.equal(body.tour.steps.length, 2);
+    assert.equal(body.tour.steps[0].title, "Front View");
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.equal(draft.configSnapshot.tour?.steps?.length, 2);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PUT /:id/tour rejects invalid transitionPreset with 400", async () => {
+  const productId = `tour-invalid-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Invalid", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Tour Invalid" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/tour`, {
+      method: "PUT",
+      body: JSON.stringify({
+        tour: {
+          enabled: true,
+          autoPlay: false,
+          loopMode: "none",
+          steps: [{
+            localId: "ts-bad",
+            order: 0,
+            title: "Bad step",
+            description: "",
+            cameraPosition: [0, 1, 3],
+            cameraTarget: [0, 0, 0],
+            transitionPreset: "teleport",
+            duration: 2000,
+            dwellDuration: 3000,
+          }],
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
 test("POST /:id/duplicate creates new DRAFT product with cloned config", async () => {
   const productId = `dup-source-${randomUUID().slice(0, 8)}`;
   await prisma.product.create({ data: { id: productId, name: "Original", modelUrl: "" } });

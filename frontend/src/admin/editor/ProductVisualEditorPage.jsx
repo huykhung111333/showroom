@@ -9,6 +9,7 @@ import { RightPanel } from "./RightPanel";
 import { ProductEditorCanvas } from "./ProductEditorCanvas";
 import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
+import { TourPanel } from "./TourPanel";
 
 export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) {
   const [loading, setLoading] = useState(true);
@@ -94,12 +95,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
         {editorMode === "settings" && <SettingsPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
-        {editorMode === "tour" && (
-          <div className="pe-panel pe-panel--placeholder">
-            <h3 className="pe-panel-title">Tour Guide</h3>
-            <p className="pe-muted">Tour editor coming in Phase 4.</p>
-          </div>
-        )}
+        {editorMode === "tour" && <TourPanel />}
         {editorMode === "preview" && (
           <div className="pe-panel pe-panel--placeholder">
             <h3 className="pe-panel-title">Preview</h3>

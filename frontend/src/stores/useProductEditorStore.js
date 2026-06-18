@@ -296,6 +296,25 @@ export const useProductEditorStore = create((set, get) => ({
   selectTourStep(localId) {
     set({ selectedTourStepLocalId: localId });
   },
+
+  setCurrentCameraAsStep(localId, cameraState) {
+    const { cameraPosition, cameraTarget } = cameraState ?? {};
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        tour: {
+          ...state.draftConfig.tour,
+          steps: (state.draftConfig.tour?.steps ?? []).map((step) =>
+            step.localId === localId
+              ? { ...step, cameraPosition: cameraPosition ?? step.cameraPosition, cameraTarget: cameraTarget ?? step.cameraTarget }
+              : step,
+          ),
+        },
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
 }));
 
 function getAdminToken() {

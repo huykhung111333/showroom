@@ -1,8 +1,9 @@
-import { Suspense, lazy } from "react";
+import { Suspense } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
+import { TourPreviewCamera } from "./TourPreviewCamera";
 
 export function ProductEditorCanvas() {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
@@ -22,6 +23,7 @@ export function ProductEditorCanvas() {
       >
         <Suspense fallback={null}>
           <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} />
+          <TourPreviewCamera />
           <OrbitControls
             makeDefault
             minDistance={0.5}

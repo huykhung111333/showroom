@@ -46,6 +46,29 @@ const putHotspotsSchema = z
   .object({ hotspots: z.array(hotspotSchema).max(50) })
   .strict();
 
+const tourStepSchema = z.object({
+  localId: z.string().min(1).max(128),
+  order: z.number().int().min(0),
+  title: z.string().max(200).default(""),
+  description: z.string().max(2000).default(""),
+  cameraPosition: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  cameraTarget: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  transitionPreset: z.enum(["cut", "smooth_orbit", "fly_in", "pan_across"]).default("smooth_orbit"),
+  duration: z.number().int().min(0).max(30000).default(2000),
+  dwellDuration: z.number().int().min(0).max(60000).default(3000),
+});
+
+const putTourSchema = z
+  .object({
+    tour: z.object({
+      enabled: z.boolean().default(false),
+      autoPlay: z.boolean().default(false),
+      loopMode: z.enum(["none", "loop", "ping_pong"]).default("none"),
+      steps: z.array(tourStepSchema).max(50),
+    }),
+  })
+  .strict();
+
 router.post(
   "/",
   validateBody(createProductSchema),
@@ -153,6 +176,17 @@ router.put(
     await requireProductExists(req.params.id);
     const draft = await upsertDraft(req.params.id, { hotspots: body.hotspots });
     res.json({ hotspots: draft.configSnapshot?.hotspots ?? [], updatedAt: draft.updatedAt });
+  }),
+);
+
+router.put(
+  "/:id/tour",
+  validateBody(putTourSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.validatedBody;
+    await requireProductExists(req.params.id);
+    const draft = await upsertDraft(req.params.id, { tour: body.tour });
+    res.json({ tour: draft.configSnapshot?.tour ?? body.tour, updatedAt: draft.updatedAt });
   }),
 );
 
