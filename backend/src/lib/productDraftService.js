@@ -1,0 +1,209 @@
+import { randomUUID } from "node:crypto";
+import prisma from "./prisma.js";
+import { assertReadyAsset } from "./assetService.js";
+import { ApiError } from "../middleware/errors.js";
+
+const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
+const GLB_MAX_BYTES = 100_000_000;      // 100 MB
+
+export const productEditorInclude = {
+  modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
+  thumbnailAsset: { select: { id: true, key: true, kind: true, status: true } },
+  draft: true,
+  publishedConfig: true,
+};
+
+export async function upsertDraft(productId, configPatch, client = prisma) {
+  const existing = await client.productDraft.findUnique({ where: { productId } });
+
+  if (existing) {
+    const merged = {
+      ...(existing.configSnapshot && typeof existing.configSnapshot === "object"
+        ? existing.configSnapshot
+        : {}),
+      ...(configPatch && typeof configPatch === "object" ? configPatch : {}),
+    };
+    return client.productDraft.update({
+      where: { productId },
+      data: { configSnapshot: merged },
+    });
+  }
+
+  return client.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: configPatch && typeof configPatch === "object" ? configPatch : {},
+      previewToken: randomUUID(),
+    },
+  });
+}
+
+export async function validateProductDraftForPublish(productId, client = prisma) {
+  const product = await client.product.findUnique({
+    where: { id: productId },
+    include: { modelAsset: true, draft: true },
+  });
+  if (!product) throw new ApiError(404, "Product not found");
+
+  const config = (product.draft?.configSnapshot &&
+    typeof product.draft.configSnapshot === "object")
+    ? product.draft.configSnapshot
+    : {};
+
+  const errors = [];
+  const warnings = [];
+
+  const name = (config.name ?? product.name ?? "").trim();
+  if (!name) errors.push({ code: "MISSING_NAME", field: "name", message: "Product name is required" });
+
+  const slug = (config.slug ?? product.slug ?? "").trim();
+  if (!slug) errors.push({ code: "MISSING_SLUG", field: "slug", message: "Product slug is required" });
+
+  const modelAssetId = config.modelAssetId ?? product.modelAssetId;
+  if (!modelAssetId) {
+    errors.push({ code: "MISSING_MODEL", field: "modelAssetId", message: "A 3D model asset is required to publish" });
+  } else {
+    const asset = await client.asset.findUnique({ where: { id: modelAssetId } });
+    const assetError = assertReadyAsset(asset, "MODEL", "model asset");
+    if (assetError) {
+      errors.push({ code: "MODEL_NOT_READY", field: "modelAssetId", message: assetError });
+    } else if (asset?.sizeBytes) {
+      const bytes = Number(asset.sizeBytes);
+      if (bytes > GLB_MAX_BYTES) {
+        errors.push({ code: "MODEL_TOO_LARGE", field: "modelAssetId", message: `Model exceeds the 100 MB hard limit (${formatMb(bytes)} MB)` });
+      } else if (bytes > GLB_WARNING_BYTES) {
+        warnings.push({ code: "MODEL_LARGE", field: "modelAssetId", message: `Model is ${formatMb(bytes)} MB — consider optimising below 10 MB for faster loading` });
+      }
+    }
+  }
+
+  const thumbnailAssetId = config.thumbnailAssetId ?? product.thumbnailAssetId;
+  if (!thumbnailAssetId) warnings.push({ code: "MISSING_THUMBNAIL", field: "thumbnailAssetId", message: "A thumbnail image is recommended" });
+
+  const description = (config.description ?? product.description ?? "").trim();
+  if (!description) warnings.push({ code: "MISSING_DESCRIPTION", field: "description", message: "A description is recommended" });
+
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+export async function publishProductDraft(productId, client = prisma) {
+  const { valid, errors } = await validateProductDraftForPublish(productId, client);
+  if (!valid) {
+    throw new ApiError(400, "Product cannot be published", { validationErrors: errors });
+  }
+
+  const product = await client.product.findUnique({
+    where: { id: productId },
+    include: { draft: true },
+  });
+  if (!product) throw new ApiError(404, "Product not found");
+
+  const config = (product.draft?.configSnapshot &&
+    typeof product.draft.configSnapshot === "object")
+    ? product.draft.configSnapshot
+    : {};
+
+  return client.$transaction(async (tx) => {
+    const liveFields = extractLiveFields(config, product);
+
+    const updated = await tx.product.update({
+      where: { id: productId },
+      data: {
+        ...liveFields,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+      include: productEditorInclude,
+    });
+
+    await tx.productPublishedConfig.upsert({
+      where: { productId },
+      create: {
+        id: randomUUID(),
+        productId,
+        configSnapshot: product.draft?.configSnapshot ?? {},
+        publishedAt: new Date(),
+      },
+      update: {
+        configSnapshot: product.draft?.configSnapshot ?? {},
+        publishedAt: new Date(),
+      },
+    });
+
+    return updated;
+  });
+}
+
+export async function revertProductDraft(productId, client = prisma) {
+  const publishedConfig = await client.productPublishedConfig.findUnique({ where: { productId } });
+  if (!publishedConfig) throw new ApiError(404, "No published version to revert to");
+
+  return upsertDraft(productId, publishedConfig.configSnapshot, client);
+}
+
+export async function duplicateProduct(sourceProductId, newName, client = prisma) {
+  const source = await client.product.findUnique({
+    where: { id: sourceProductId },
+    include: { draft: true },
+  });
+  if (!source) throw new ApiError(404, "Source product not found");
+
+  const newId = randomUUID();
+  const baseConfig = source.draft?.configSnapshot ?? {};
+  const newConfig = {
+    ...baseConfig,
+    name: newName,
+    slug: undefined,
+  };
+
+  return client.$transaction(async (tx) => {
+    const newProduct = await tx.product.create({
+      data: {
+        id: newId,
+        name: newName,
+        modelUrl: source.modelUrl,
+        modelAssetId: source.modelAssetId,
+        status: "DRAFT",
+        environmentConfig: source.environmentConfig,
+        floorConfig: source.floorConfig,
+        lightingConfig: source.lightingConfig,
+        cameraConfig: source.cameraConfig,
+        introConfig: source.introConfig,
+      },
+    });
+
+    await tx.productDraft.create({
+      data: {
+        id: randomUUID(),
+        productId: newId,
+        configSnapshot: newConfig,
+        previewToken: randomUUID(),
+      },
+    });
+
+    return newProduct;
+  });
+}
+
+function extractLiveFields(config, product) {
+  const fields = {};
+  if (config.name) fields.name = config.name;
+  if (config.slug) fields.slug = config.slug;
+  if (config.description !== undefined) fields.description = config.description ?? null;
+  if (config.modelAssetId) {
+    fields.modelAssetId = config.modelAssetId;
+    fields.modelUrl = config.modelAssetId;
+  }
+  if (config.thumbnailAssetId !== undefined) fields.thumbnailAssetId = config.thumbnailAssetId ?? null;
+  if (config.environmentConfig !== undefined) fields.environmentConfig = config.environmentConfig ?? null;
+  if (config.floorConfig !== undefined) fields.floorConfig = config.floorConfig ?? null;
+  if (config.lightingConfig !== undefined) fields.lightingConfig = config.lightingConfig ?? null;
+  if (config.cameraConfig !== undefined) fields.cameraConfig = config.cameraConfig ?? null;
+  if (config.introConfig !== undefined) fields.introConfig = config.introConfig ?? null;
+  return fields;
+}
+
+function formatMb(bytes) {
+  return (bytes / 1_000_000).toFixed(1);
+}

@@ -11,6 +11,7 @@ import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
 import { storageConfig } from "./lib/storageProvider.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
+import adminProductEditorRoutes from "./routes/adminProductEditorRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
@@ -87,6 +88,7 @@ app.get("/", (req, res) => {
 });
 app.use("/api/products", productRoutes);
 app.use("/api/admin/products", adminProductRoutes);
+app.use("/api/admin/products", adminProductEditorRoutes);
 app.use("/api/admin/environments", adminEnvironmentRoutes);
 app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
