@@ -1,0 +1,5 @@
+ALTER TABLE "Environment"
+ADD COLUMN "environmentIntensity" DOUBLE PRECISION NOT NULL DEFAULT 1,
+ADD COLUMN "backgroundMode" TEXT NOT NULL DEFAULT 'color',
+ADD COLUMN "backgroundColor" TEXT NOT NULL DEFAULT '#f2f0eb',
+ADD COLUMN "backgroundBlurriness" DOUBLE PRECISION NOT NULL DEFAULT 0.35;

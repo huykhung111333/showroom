@@ -265,6 +265,10 @@ async function seed() {
           ambientIntensity: 0.8,
           directionalIntensity: 1.4,
           directionalPosition: [4, 6, 4],
+          environmentIntensity: 1,
+          backgroundMode: "color",
+          backgroundColor: "#f2f0eb",
+          backgroundBlurriness: 0.35,
           isDefault: true,
         },
         {
@@ -274,6 +278,10 @@ async function seed() {
           ambientIntensity: 0.45,
           directionalIntensity: 0.9,
           directionalPosition: [-4, 4, 3],
+          environmentIntensity: 1.35,
+          backgroundMode: "blurred-hdr",
+          backgroundColor: "#f2f0eb",
+          backgroundBlurriness: 0.45,
           isDefault: false,
         },
       ];

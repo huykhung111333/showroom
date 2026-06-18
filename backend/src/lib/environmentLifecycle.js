@@ -2,11 +2,26 @@ import { assertReadyAsset } from "./assetService.js";
 import { ApiError } from "../middleware/errors.js";
 import { storageProvider } from "./storageProvider.js";
 
+const DEFAULT_ENVIRONMENT_LOOK = {
+  environmentIntensity: 1,
+  backgroundMode: "color",
+  backgroundColor: "#f2f0eb",
+  backgroundBlurriness: 0.35,
+};
+
 export function serializeEnvironment(req, environment, { admin = false } = {}) {
   const { hdrAsset, ...environmentFields } = environment;
   const hdrKey = hdrAsset?.key ?? environment.hdrUrl;
   return {
     ...environmentFields,
+    environmentIntensity:
+      environment.environmentIntensity ?? DEFAULT_ENVIRONMENT_LOOK.environmentIntensity,
+    backgroundMode:
+      environment.backgroundMode ?? DEFAULT_ENVIRONMENT_LOOK.backgroundMode,
+    backgroundColor:
+      environment.backgroundColor ?? DEFAULT_ENVIRONMENT_LOOK.backgroundColor,
+    backgroundBlurriness:
+      environment.backgroundBlurriness ?? DEFAULT_ENVIRONMENT_LOOK.backgroundBlurriness,
     ...(admin
       ? {
           hdrKey,

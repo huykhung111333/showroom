@@ -98,8 +98,14 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
     if (!hasInitializedShowroom) {
       const initialSearch = window.location.search;
 
-      useShowroomStore.getState().setShowroomConfig(configState.config, true);
-      initializeProductShareUrl(initialSearch, defaultEnvironmentIdRef.current);
+      useShowroomStore.getState().setShowroomConfig(configState.config, !inModal);
+      if (inModal) {
+        useShowroomStore.setState({
+          selectedEnvironmentId: defaultEnvironmentIdRef.current,
+        });
+      } else {
+        initializeProductShareUrl(initialSearch, defaultEnvironmentIdRef.current);
+      }
       useShowroomStore.getState().markShowroomInitialized();
       applyPlacementOverrides(configState.config);
 
@@ -129,7 +135,7 @@ export function ShowroomBootstrap({ requestedProductId, initialOverrides, inModa
         ),
       );
     }
-  }, [configState.config, environmentState.loading, hasInitializedShowroom, initialOverrides]);
+  }, [configState.config, environmentState.loading, hasInitializedShowroom, initialOverrides, inModal]);
 
   const isInitialLoading =
     productsState.loading ||

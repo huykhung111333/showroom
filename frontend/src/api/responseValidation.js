@@ -170,6 +170,23 @@ export function validateEnvironmentsResponse(environments) {
         environment.directionalPosition,
         `environments[${index}].directionalPosition`,
       ),
+      environmentIntensity: normalizeOptionalNonNegativeNumber(
+        environment.environmentIntensity,
+        `environments[${index}].environmentIntensity`,
+        1,
+      ),
+      backgroundMode: normalizeOptionalBackgroundMode(
+        environment.backgroundMode,
+        `environments[${index}].backgroundMode`,
+      ),
+      backgroundColor: normalizeOptionalHex(
+        environment.backgroundColor,
+        `environments[${index}].backgroundColor`,
+      ) ?? "#f2f0eb",
+      backgroundBlurriness: normalizeOptionalUnitInterval(
+        environment.backgroundBlurriness,
+        `environments[${index}].backgroundBlurriness`,
+      ) ?? 0.35,
       isDefault: Boolean(environment.isDefault),
     };
   });
@@ -392,6 +409,34 @@ function normalizeOptionalUnitInterval(value, path) {
   }
 
   return number;
+}
+
+function normalizeOptionalNonNegativeNumber(value, path, fallback) {
+  if (value == null) {
+    return fallback;
+  }
+
+  const number = requireFiniteNumber(value, path);
+
+  if (number < 0) {
+    throw createMalformedApiError(`${path} must be non-negative`);
+  }
+
+  return number;
+}
+
+function normalizeOptionalBackgroundMode(value, path) {
+  if (value == null) {
+    return "color";
+  }
+
+  if (!["color", "hdr", "blurred-hdr"].includes(value)) {
+    throw createMalformedApiError(
+      `${path} must be one of color, hdr, or blurred-hdr`,
+    );
+  }
+
+  return value;
 }
 
 function resolveDefaultVariantId(defaultId, variants, path) {

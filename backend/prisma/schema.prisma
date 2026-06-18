@@ -94,6 +94,10 @@ model Environment {
   ambientIntensity     Float
   directionalIntensity Float
   directionalPosition  Json
+  environmentIntensity Float   @default(1)
+  backgroundMode       String  @default("color")
+  backgroundColor      String  @default("#f2f0eb")
+  backgroundBlurriness Float   @default(0.35)
   isDefault            Boolean @default(false)
 
   createdAt DateTime @default(now())

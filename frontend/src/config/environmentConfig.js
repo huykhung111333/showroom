@@ -1,6 +1,13 @@
 export let DEFAULT_ENVIRONMENT_ID = null;
 export const ENVIRONMENTS = [];
 
+const DEFAULT_ENVIRONMENT_LOOK = {
+  environmentIntensity: 1,
+  backgroundMode: "color",
+  backgroundColor: "#f2f0eb",
+  backgroundBlurriness: 0.35,
+};
+
 export function applyEnvironments(environments) {
   const sorted = (Array.isArray(environments) ? [...environments] : []).sort(
     (a, b) => {
@@ -18,6 +25,16 @@ export function applyEnvironments(environments) {
       ...environment,
       type: "r2-hdr",
       hdrPath: environment.hdrUrl ?? null,
+      environmentIntensity:
+        environment.environmentIntensity ??
+        DEFAULT_ENVIRONMENT_LOOK.environmentIntensity,
+      backgroundMode:
+        environment.backgroundMode ?? DEFAULT_ENVIRONMENT_LOOK.backgroundMode,
+      backgroundColor:
+        environment.backgroundColor ?? DEFAULT_ENVIRONMENT_LOOK.backgroundColor,
+      backgroundBlurriness:
+        environment.backgroundBlurriness ??
+        DEFAULT_ENVIRONMENT_LOOK.backgroundBlurriness,
     })),
   );
 

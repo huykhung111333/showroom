@@ -59,14 +59,7 @@ router.patch(
   "/:id/unpublish",
   asyncHandler(async (req, res) => {
     const product = await requireProduct(req.params.id);
-    const updated = await prisma.product.update({
-      where: { id: product.id },
-      data: {
-        status: "DRAFT",
-        publishedAt: null,
-      },
-      include: { modelAsset: true },
-    });
+    const updated = await updateProductStatus(product.id, "DRAFT", null);
 
     res.json(serializeProduct(req, updated));
   }),
@@ -76,14 +69,7 @@ router.patch(
   "/:id/archive",
   asyncHandler(async (req, res) => {
     const product = await requireProduct(req.params.id);
-    const updated = await prisma.product.update({
-      where: { id: product.id },
-      data: {
-        status: "ARCHIVED",
-        publishedAt: null,
-      },
-      include: { modelAsset: true },
-    });
+    const updated = await updateProductStatus(product.id, "ARCHIVED", null);
 
     res.json(serializeProduct(req, updated));
   }),
@@ -138,6 +124,14 @@ async function requireProduct(id) {
   }
 
   return product;
+}
+
+async function updateProductStatus(id, status, publishedAt) {
+  return prisma.product.update({
+    where: { id },
+    data: { status, publishedAt },
+    include: { modelAsset: true },
+  });
 }
 
 export default router;

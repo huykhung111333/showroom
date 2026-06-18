@@ -35,7 +35,11 @@ export function AppRoot() {
         <ShowroomBootstrap requestedProductId={route.productId} />
       )}
       {route.kind === "showroom-v2" && (
-        <ShowroomV2Viewer showroomId={route.id} previewToken={route.previewToken} />
+        <ShowroomV2Viewer
+          key={`${route.id}:${route.previewToken ?? ""}`}
+          showroomId={route.id}
+          previewToken={route.previewToken}
+        />
       )}
       {route.kind === "public" && <PublicWebsite />}
     </Suspense>

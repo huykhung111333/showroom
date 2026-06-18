@@ -18,9 +18,19 @@ const EMPTY_ENVIRONMENT = {
   ambientIntensity: 0.8,
   directionalIntensity: 1.4,
   directionalPosition: [4, 6, 4],
+  environmentIntensity: 1,
+  backgroundMode: "color",
+  backgroundColor: "#f2f0eb",
+  backgroundBlurriness: 0.35,
   isDefault: false,
   hdrAsset: null,
 };
+
+const BACKGROUND_MODES = [
+  { value: "color", label: "Color" },
+  { value: "hdr", label: "HDR" },
+  { value: "blurred-hdr", label: "Blurred HDR" },
+];
 
 export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   const [state, setState] = useState({ items: [], loading: true, error: null });
@@ -44,7 +54,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
         <>
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search environments…" />
           {filtered.length === 0 && <p className="admin-muted">No environments found.</p>}
-          {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>HDR key</th><th>Lighting</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td>{item.name} {item.isDefault && <span className="admin-badge badge--published">DEFAULT</span>}</td><td><code>{item.id}</code></td><td className="admin-table-asset">{item.hdrKey}</td><td>{item.ambientIntensity} / {item.directionalIntensity}</td><td><button type="button" onClick={() => onNavigate(`/admin/environments/${encodeURIComponent(item.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
+          {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>HDR key</th><th>Lighting</th><th>Background</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td>{item.name} {item.isDefault && <span className="admin-badge badge--published">DEFAULT</span>}</td><td><code>{item.id}</code></td><td className="admin-table-asset">{item.hdrKey}</td><td>{item.ambientIntensity} / {item.directionalIntensity} / IBL {item.environmentIntensity}</td><td>{item.backgroundMode === "color" ? item.backgroundColor : item.backgroundMode}</td><td><button type="button" onClick={() => onNavigate(`/admin/environments/${encodeURIComponent(item.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table></div>}
         </>
       )}
     </section>
@@ -117,6 +127,10 @@ export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavi
         ambientIntensity: form.ambientIntensity,
         directionalIntensity: form.directionalIntensity,
         directionalPosition: form.directionalPosition,
+        environmentIntensity: form.environmentIntensity,
+        backgroundMode: form.backgroundMode,
+        backgroundColor: form.backgroundColor.trim(),
+        backgroundBlurriness: form.backgroundBlurriness,
         isDefault: form.isDefault,
       };
       const saved = mode === "create"
@@ -161,7 +175,7 @@ export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavi
         />
       )}
       <div className="admin-card-header"><div><h2>{mode === "create" ? "Create Environment" : `Edit Environment: ${environmentId}`}</h2><p>HDR files remain external assets; enter their relative storage key.</p></div></div>
-      {state.loading && <FormSkeleton rows={5} />}
+      {state.loading && <FormSkeleton rows={9} />}
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {state.error && <AdminError error={state.error} />}
       {!state.loading && (
@@ -179,6 +193,17 @@ export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavi
             <NumberField label="Ambient intensity" value={form.ambientIntensity} onChange={(ambientIntensity) => update({ ambientIntensity })} />
             <NumberField label="Directional intensity" value={form.directionalIntensity} onChange={(directionalIntensity) => update({ directionalIntensity })} />
             <Vector3Fields label="Directional position" value={form.directionalPosition} onChange={(directionalPosition) => update({ directionalPosition })} />
+          </fieldset>
+          <fieldset className="admin-fieldset">
+            <legend>HDR lighting/reflection</legend>
+            <NumberField label="Environment intensity" value={form.environmentIntensity} onChange={(environmentIntensity) => update({ environmentIntensity })} />
+          </fieldset>
+          <fieldset className="admin-fieldset">
+            <legend>Visible background</legend>
+            <label><span>Background mode</span><select value={form.backgroundMode} onChange={(event) => update({ backgroundMode: event.target.value })}>{BACKGROUND_MODES.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}</select></label>
+            <label><span>Background color</span><input value={form.backgroundColor} onChange={(event) => update({ backgroundColor: event.target.value })} /></label>
+            <FieldError error={fieldErrors.backgroundColor} />
+            <NumberField label="Background blurriness" value={form.backgroundBlurriness} min={0} max={1} step={0.05} onChange={(backgroundBlurriness) => update({ backgroundBlurriness })} />
             <label className="admin-checkbox"><input type="checkbox" checked={form.isDefault} onChange={(event) => update({ isDefault: event.target.checked })} /><span>Default public showroom environment</span></label>
           </fieldset>
           <ValidationSummary errors={formErrors} />
@@ -200,11 +225,24 @@ export function EnvironmentEditorPage({ adminApiKey, mode, environmentId, onNavi
 }
 
 function mapEnvironment(item) {
-  return { id: item.id, name: item.name, hdrKey: item.hdrKey, hdrAsset: item.hdrAsset ?? null, ambientIntensity: item.ambientIntensity, directionalIntensity: item.directionalIntensity, directionalPosition: [...item.directionalPosition], isDefault: Boolean(item.isDefault) };
+  return {
+    id: item.id,
+    name: item.name,
+    hdrKey: item.hdrKey,
+    hdrAsset: item.hdrAsset ?? null,
+    ambientIntensity: item.ambientIntensity,
+    directionalIntensity: item.directionalIntensity,
+    directionalPosition: [...item.directionalPosition],
+    environmentIntensity: item.environmentIntensity ?? 1,
+    backgroundMode: item.backgroundMode ?? "color",
+    backgroundColor: item.backgroundColor ?? "#f2f0eb",
+    backgroundBlurriness: item.backgroundBlurriness ?? 0.35,
+    isDefault: Boolean(item.isDefault),
+  };
 }
 
 function validate(form) {
-  const fieldErrors = { id: null, name: null, hdrKey: null };
+  const fieldErrors = { id: null, name: null, hdrKey: null, backgroundColor: null };
   const formErrors = [];
   if (!form.id.trim()) fieldErrors.id = "Environment ID is required.";
   if (!form.name.trim()) fieldErrors.name = "Environment name is required.";
@@ -213,13 +251,16 @@ function validate(form) {
   } else if (/^(?:https?:)?\/\//i.test(form.hdrKey) || form.hdrKey.includes("..") || form.hdrKey.includes("\\")) {
     fieldErrors.hdrKey = "HDR asset key must be a safe relative path, not a public URL.";
   }
-  for (const [label, value] of [["Ambient intensity", form.ambientIntensity], ["Directional intensity", form.directionalIntensity]]) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(form.backgroundColor.trim())) fieldErrors.backgroundColor = "Background color must be a 6-digit hex color.";
+  if (!BACKGROUND_MODES.some((mode) => mode.value === form.backgroundMode)) formErrors.push("Background mode must be color, HDR, or blurred HDR.");
+  for (const [label, value] of [["Ambient intensity", form.ambientIntensity], ["Directional intensity", form.directionalIntensity], ["Environment intensity", form.environmentIntensity]]) {
     if (!Number.isFinite(value) || value < 0) formErrors.push(`${label} must be a non-negative finite number.`);
   }
+  if (!Number.isFinite(form.backgroundBlurriness) || form.backgroundBlurriness < 0 || form.backgroundBlurriness > 1) formErrors.push("Background blurriness must be between 0 and 1.");
   if (!Array.isArray(form.directionalPosition) || form.directionalPosition.length !== 3 || form.directionalPosition.some((value) => !Number.isFinite(value))) formErrors.push("Directional position must contain exactly 3 finite numbers.");
   return { fieldErrors, formErrors };
 }
 
-function NumberField({ label, value, onChange }) {
-  return <label><span>{label}</span><input type="number" min="0" step="0.1" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+function NumberField({ label, value, onChange, min = 0, max, step = 0.1 }) {
+  return <label><span>{label}</span><input type="number" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }

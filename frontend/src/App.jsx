@@ -4,13 +4,11 @@ import { useProductShareUrl } from "./hooks/useProductShareUrl";
 import { GuidedTourControls } from "./ui/GuidedTourControls";
 import { ShowroomToolbar } from "./ui/ShowroomToolbar";
 import { ShowroomLoadingOverlay } from "./ui/ShowroomLoadingOverlay";
-import { useShowroomStore } from "./stores/showroomStore";
 
 export default function App({ inModal = false }) {
   const canvasRef = useRef(null);
-  const cameraMode = useShowroomStore((state) => state.cameraMode);
 
-  useProductShareUrl();
+  useProductShareUrl({ enabled: !inModal });
 
   return (
     <main className={`showroom-app${inModal ? " showroom-app--modal" : ""}`}>

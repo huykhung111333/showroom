@@ -1,0 +1,169 @@
+# Known Issues And Documentation Migration Report
+
+Last consolidated: 2026-06-18.
+
+## Unresolved Knowledge Gaps
+
+Manual input required:
+
+- Production/staging frontend, backend, and asset domains are not fully
+  confirmed from provider dashboards.
+- Render service plan, database configuration, persistent disk policy, and
+  health-check settings require operator confirmation.
+- Vercel production branch and env vars require operator confirmation.
+- Cloudflare R2 CORS, lifecycle, custom-domain, bucket contents, and scoped
+  token policy require operator confirmation.
+- PostgreSQL backup retention, point-in-time recovery, and restore owner are
+  not documented as verified.
+- Sentry/alert destinations and incident ownership are not confirmed.
+- Expected traffic, performance SLOs, and supported browser/device matrix are
+  unknown.
+- Production identity provider, roles, revocation, and MFA requirements are
+  unknown.
+- Source asset backup and version retention location is unknown.
+- Manual V2 editor QA items listed in `04_ROADMAP.md` still require human
+  validation.
+
+## Product And Technical Risks
+
+| Risk | Status |
+| --- | --- |
+| Large GLB/HDR assets can dominate load time | Real production assets must be measured and optimized |
+| SPA social metadata requires JS | SSR/edge rendering needed for non-JS crawler support |
+| Admin auth lacks roles/revocation/MFA | JWT login is MVP/staging-grade, not full identity |
+| Legacy asset key columns remain | Keep until Asset rollout is production-proven |
+| READY thumbnail orphan cleanup is manual | Add reporting before automatic deletion |
+| Visual WebGL regression coverage is limited | Add stable screenshots/traces where possible |
+| R2/public asset state is external | Must be verified before relying on R2-only delivery |
+
+## Duplicate And Conflicting Information Found
+
+Resolved during consolidation:
+
+- Multiple AI context files repeated project summary, architecture, routes,
+  asset strategy, deployment commands, and roadmap.
+- Older reports said Admin used `x-admin-api-key`; code now uses JWT except in
+  tests.
+- Older reports said rate limiting was missing; code now has API/Admin limits.
+- Older Worker docs described private-prefix blocking; code now uses allowed
+  prefixes.
+- Older specs listed preview-token expiry as missing; code now has expiry and
+  rotation.
+- Historical V2 QA reports contained defects that were later fixed but still
+  appeared alarming when read in isolation.
+- `tasks/` contained completed implementation plans and sprint TODOs that
+  duplicated roadmap/status information.
+- `.claude/` contained generic skills/prompts that duplicated review guidance
+  and obscured the project-specific bootstrap path.
+
+## Single Source Of Truth Structure
+
+Kept as canonical:
+
+```text
+docs/
+  01_PROJECT_CONTEXT.md
+  02_ARCHITECTURE.md
+  03_CURRENT_STATE.md
+  04_ROADMAP.md
+  05_DECISIONS.md
+  06_DEPLOYMENT.md
+  07_KNOWN_ISSUES.md
+
+skills/
+  frontend-review.md
+  backend-review.md
+  r3f-review.md
+  deployment-review.md
+  security-review.md
+```
+
+## Documentation Inventory And Disposition
+
+| Path | Purpose / main topics | Unique or duplicate | Disposition |
+| --- | --- | --- | --- |
+| `CLAUDE.md` | AI bootstrap instructions | Unique entrypoint | Kept and updated |
+| `README.md` | Human repository overview | Duplicate of docs but useful for humans | Kept and shortened |
+| `SPEC.md` | Historical viewer/stabilisation specs | Duplicated roadmap/status; partly complete | Deleted after merge |
+| `docs/AI_ENTRYPOINT.md` | AI read order and current priorities | Duplicated `CLAUDE.md` and new docs | Deleted after merge |
+| `docs/AI_PROJECT_CONTEXT.md` | Product context, stack, roadmap, gaps | Merged into `01`, `04`, `07` | Deleted after merge |
+| `docs/AI_ARCHITECTURE.md` | Architecture and flows | Merged into `02` | Deleted after merge |
+| `docs/AI_DECISIONS.md` | Decision log | Merged into `05` | Deleted after merge |
+| `docs/AI_AGENT_RULES.md` | Agent operating rules | Merged into `CLAUDE.md` and skills | Deleted after merge |
+| `docs/AI_TODO.md` | Completed/in-progress/deferred items | Merged into `03`, `04`, `07` | Deleted after merge |
+| `docs/API_REFERENCE.md` | API tables and behavior | Merged into `02` | Deleted after merge |
+| `docs/DATABASE.md` | Schema overview and migration history | Merged into `02`, `03`, `07` | Deleted after merge |
+| `docs/ASSETS.md` | Asset inventory, validation, pipeline | Merged into `02`, `04`, `06`, `07` | Deleted after merge |
+| `docs/AUDIT_LOG.md` | Audit event coverage and limits | Merged into `02`, `03`, `07` | Deleted after merge |
+| `docs/DEPLOYMENT.md` | Deployment/env/rollback/R2 notes | Merged into `06` with JWT corrections | Deleted after merge |
+| `docs/OPERATIONS.md` | Runbook summary | Merged into `06`, `07` | Deleted after merge |
+| `docs/R2_PRODUCTION_SETUP.md` | R2 setup checklist | Merged into `06` | Deleted after merge |
+| `docs/STAGING_VALIDATION.md` | Smoke commands | Merged into `06` with JWT corrections | Deleted after merge |
+| `docs/LOCAL_DEV_RESOURCES.md` | Ignored local asset drop-zone map | Merged into `04`, `07` | Deleted after merge |
+| `docs/ADMIN_DASHBOARD.md` | Admin routes/features/gaps | Merged into `01`, `02`, `03`, `04` | Deleted after merge |
+| `docs/SHOWROOM_DOMAIN_KNOWLEDGE.md` | Domain model and business rules | Merged into `01`, `02`, `05` | Deleted after merge |
+| `docs/SHOWROOM_V2_PRODUCT_AND_UX_SPEC.md` | V2 product/UX contract | Merged into `01`, `02`, `04`, `05` | Deleted after merge |
+| `docs/SHOWROOM_V2_IMPLEMENTATION_STATUS.md` | Phase completion evidence | Merged into `03`, `04`, `07` | Deleted after merge |
+| `docs/SHOWROOM_EDITOR_UX_IMPLEMENTATION_SPEC.md` | Editor UX audit and phased plan | Merged into `04`, `05`, skills | Deleted after merge |
+| `docs/SHOWROOM_V2_REQUIREMENTS.md` | Older V2 requirements | Superseded by V2 product spec and current docs | Deleted |
+| `docs/SHOWROOM_V2_QA_REPORT.md` | Historical V2 QA defects | Many fixed/superseded | Deleted after extracting unresolved risks |
+| `docs/CURRENT_STATE_REPORT.md` | Historical audit snapshot | Conflicted with current code | Deleted after extracting still-valid risks |
+| `docs/PROJECT_AUDIT_REPORT.md` | Older project audit | Duplicate/historical | Deleted |
+| `docs/project-overview.txt` | Older project overview | Duplicate | Deleted |
+| `docs/DOCS_AUDIT_REPORT.md` | Prior docs audit | Superseded by this report | Deleted |
+| `docs/DOCUMENTATION_OPTIMIZATION_REPORT.md` | Prior docs optimization | Superseded by this report | Deleted |
+| `docs/asset-pipeline.md` | Asset pipeline notes | Merged into `02`, `06` | Deleted |
+| `docs/asset-optimization.md` | Asset optimization notes | Merged into `04`, `07` | Deleted |
+| `docs/PERFORMANCE_BASELINE.md` | Historical performance baseline | Merged as risk; needs remeasurement | Deleted |
+| `docs/PRODUCTION_ROLLOUT.md` | Rollout plan | Merged into `06` | Deleted |
+| `docs/production-next-steps.md` | Next steps | Merged into `04` | Deleted |
+| `docs/RELEASE_CHECKLIST.md` | Release checklist | Merged into `06` | Deleted |
+| `docs/RELEASE_READINESS.md` | Release readiness | Merged into `03`, `07` | Deleted |
+| `docs/deploy-staging.md` | Staging deploy notes | Merged into `06` | Deleted |
+| `docs/runbook-backup-restore.md` | Backup/restore runbook | Merged high-level into `06`; detailed ownership unknown | Deleted |
+| `docs/runbook-credential-rotation.md` | Credential rotation | Merged high-level into `06`, `07` | Deleted |
+| `docs/runbook-monitoring-alerts.md` | Monitoring/alerts | Merged as gap into `04`, `07` | Deleted |
+| `docs/archive/*` | Archived duplicates of prior docs | Dead duplicate content | Deleted |
+| `docs/showroom-v2-editor-actual.png` | Historical editor screenshot | Non-canonical visual evidence | Deleted |
+| `docs/showroom-v2-editor-after-add.png` | Historical editor screenshot | Non-canonical visual evidence | Deleted |
+| `tasks/SHOWROOM_V2_PLAN.md` | Completed V2 implementation plan | Duplicated current state | Deleted |
+| `tasks/plan.md` | Editor UX implementation plan | Merged into `04` | Deleted |
+| `tasks/todo.md` | Editor UX task status | Merged into `04`, `03` | Deleted |
+| `tasks/spec-phase2-3.md` | Admin UX spec | Merged into `04` | Deleted |
+| `tasks/plan-phase2-3.md` | Admin UX plan | Merged into `04` | Deleted |
+| `tasks/todo-phase2-3.md` | Admin UX task list | Merged into `04` | Deleted |
+| `tasks/plan-stabilise.md` | Stabilisation plan | Merged into `03`, `05` | Deleted |
+| `tasks/todo-stabilise.md` | Stabilisation completion list | Merged into `03`, `05` | Deleted |
+| `.claude/agents/*.md` | Generic Claude agent personas | Replaced by root `skills/*.md` | Deleted |
+| `.claude/commands/*.md` | Generic slash-command prompts | Not part of new bootstrap surface | Deleted |
+| `.claude/references/*.md` | Generic checklists | Merged into root skills where relevant | Deleted |
+| `.claude/skills/**/SKILL.md` and references | Generic agent-skills library | Duplicative, not project-specific | Deleted |
+| `workers/asset-proxy/README.md` | Component README for Worker users | Unique local component help | Kept and updated |
+| `backend/scripts/r3-baseline-migrations.txt` | Migration baseline support note | Script support artifact, not project knowledge base | Kept |
+| `local-storages-for-dev/**/README.md` | Ignored local asset staging guidance | Local-only, untracked | Left untouched |
+
+## Files Kept
+
+- `CLAUDE.md`
+- `README.md`
+- `docs/01_PROJECT_CONTEXT.md`
+- `docs/02_ARCHITECTURE.md`
+- `docs/03_CURRENT_STATE.md`
+- `docs/04_ROADMAP.md`
+- `docs/05_DECISIONS.md`
+- `docs/06_DEPLOYMENT.md`
+- `docs/07_KNOWN_ISSUES.md`
+- `skills/frontend-review.md`
+- `skills/backend-review.md`
+- `skills/r3f-review.md`
+- `skills/deployment-review.md`
+- `skills/security-review.md`
+- `workers/asset-proxy/README.md`
+- `backend/scripts/r3-baseline-migrations.txt`
+- Untracked local resource README files under `local-storages-for-dev/`
+
+## Files Deleted
+
+All tracked stale documentation files listed above with disposition `Deleted`.
+No application source or business logic files were modified.
+

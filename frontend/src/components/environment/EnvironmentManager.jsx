@@ -12,10 +12,14 @@ const NEUTRAL_LIGHTING = {
 };
 
 const STUDIO_LIGHTING = {
-  ambientIntensity: 0.4,
-  directionalIntensity: 1.1,
-  directionalPosition: [3, 5, 3],
+  ambientIntensity: 0.35,
+  directionalIntensity: 0.75,
+  directionalPosition: [3.5, 5, 4],
 };
+
+const DEFAULT_BACKGROUND_COLOR = "#f2f0eb";
+const STUDIO_BACKGROUND_BLURRINESS = 0.62;
+const STUDIO_ENVIRONMENT_INTENSITY = 1.35;
 
 export function EnvironmentManager() {
   const selectedEnvironmentId = useShowroomStore(
@@ -25,7 +29,7 @@ export function EnvironmentManager() {
   const environment = getEnvironmentById(selectedEnvironmentId);
 
   if (cameraMode === "studio") {
-    return <StudioEnvironment />;
+    return <StudioEnvironment environment={environment} />;
   }
 
   if (!environment) {
@@ -34,14 +38,23 @@ export function EnvironmentManager() {
 
   return (
     <>
-      <color attach="background" args={["#f2f0eb"]} />
+      <EnvironmentBackground environment={environment} />
       <EnvironmentErrorBoundary
         key={`${environment.id}:${environment.hdrPath ?? "no-hdr"}`}
         environmentId={environment.id}
         fallback={<NeutralEnvironment />}
       >
         <>
-          <Environment files={environment.hdrPath} />
+          <Environment
+            files={environment.hdrPath}
+            environmentIntensity={environment.environmentIntensity}
+            background={environment.backgroundMode !== "color"}
+            backgroundBlurriness={
+              environment.backgroundMode === "blurred-hdr"
+                ? environment.backgroundBlurriness
+                : 0
+            }
+          />
           <MainLights environment={environment} />
         </>
       </EnvironmentErrorBoundary>
@@ -52,18 +65,63 @@ export function EnvironmentManager() {
 function NeutralEnvironment() {
   return (
     <>
-      <color attach="background" args={["#f2f0eb"]} />
+      <color attach="background" args={[DEFAULT_BACKGROUND_COLOR]} />
       <MainLights environment={NEUTRAL_LIGHTING} />
     </>
   );
 }
 
-function StudioEnvironment() {
+function StudioEnvironment({ environment }) {
+  if (!environment?.hdrPath) {
+    return (
+      <>
+        <color attach="background" args={["#eef0f2"]} />
+        <MainLights environment={STUDIO_LIGHTING} />
+      </>
+    );
+  }
+
   return (
     <>
-      <color attach="background" args={["#ffffff"]} />
-      <MainLights environment={STUDIO_LIGHTING} />
+      <EnvironmentErrorBoundary
+        key={`studio:${environment.id}:${environment.hdrPath}`}
+        environmentId={environment.id}
+        fallback={
+          <>
+            <color attach="background" args={["#eef0f2"]} />
+            <MainLights environment={STUDIO_LIGHTING} />
+          </>
+        }
+      >
+        <>
+          <Environment
+            files={environment.hdrPath}
+            environmentIntensity={
+              Math.max(
+                environment.environmentIntensity ?? 1,
+                STUDIO_ENVIRONMENT_INTENSITY,
+              )
+            }
+            background
+            backgroundBlurriness={STUDIO_BACKGROUND_BLURRINESS}
+          />
+          <MainLights environment={STUDIO_LIGHTING} />
+        </>
+      </EnvironmentErrorBoundary>
     </>
+  );
+}
+
+function EnvironmentBackground({ environment }) {
+  if (environment.backgroundMode !== "color") {
+    return null;
+  }
+
+  return (
+    <color
+      attach="background"
+      args={[environment.backgroundColor ?? DEFAULT_BACKGROUND_COLOR]}
+    />
   );
 }
 

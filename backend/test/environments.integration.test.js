@@ -62,6 +62,10 @@ test("returns full public HDR URLs from stored asset keys", async () => {
     `Expected absolute public URL, got: ${defaultEnv.hdrUrl}`,
   );
   assert.equal("hdrKey" in defaultEnv, false);
+  assert.equal(defaultEnv.environmentIntensity, 1);
+  assert.equal(defaultEnv.backgroundMode, "color");
+  assert.equal(defaultEnv.backgroundColor, "#f2f0eb");
+  assert.equal(defaultEnv.backgroundBlurriness, 0.35);
 });
 
 test("requires an admin API key for all admin environment reads", async () => {
@@ -81,6 +85,8 @@ test("requires an admin API key for all admin environment reads", async () => {
     firstEnv.hdrUrl.startsWith("http://cdn.example/storage/"),
     `Expected absolute public URL, got: ${firstEnv.hdrUrl}`,
   );
+  assert.equal(typeof firstEnv.environmentIntensity, "number");
+  assert.equal(typeof firstEnv.backgroundMode, "string");
 });
 
 test("creates, updates, and deletes a valid environment", async () => {
@@ -94,6 +100,9 @@ test("creates, updates, and deletes a valid environment", async () => {
     });
     assert.equal(result.response.status, 201);
     assert.equal(result.body.hdrKey, "hdr/studio.hdr");
+    assert.equal(result.body.environmentIntensity, 1);
+    assert.equal(result.body.backgroundMode, "color");
+    assert.equal(result.body.backgroundColor, "#f2f0eb");
 
     result = await request(`/admin/environments/${id}`, {
       method: "PATCH",
@@ -102,11 +111,19 @@ test("creates, updates, and deletes a valid environment", async () => {
         name: "Updated Environment",
         ambientIntensity: 0.5,
         directionalPosition: [-2, 3, 1],
+        environmentIntensity: 1.25,
+        backgroundMode: "blurred-hdr",
+        backgroundColor: "#e8eef5",
+        backgroundBlurriness: 0.5,
       }),
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.body.name, "Updated Environment");
     assert.deepEqual(result.body.directionalPosition, [-2, 3, 1]);
+    assert.equal(result.body.environmentIntensity, 1.25);
+    assert.equal(result.body.backgroundMode, "blurred-hdr");
+    assert.equal(result.body.backgroundColor, "#e8eef5");
+    assert.equal(result.body.backgroundBlurriness, 0.5);
 
     result = await request(`/admin/environments/${id}`, {
       method: "DELETE",
@@ -124,6 +141,10 @@ test("rejects invalid environment payloads and duplicate IDs", async () => {
     validEnvironment(id, { hdrKey: "https://example.com/dawn.hdr" }),
     validEnvironment(id, { directionalPosition: [1, 2] }),
     validEnvironment(id, { ambientIntensity: -1 }),
+    validEnvironment(id, { environmentIntensity: -1 }),
+    validEnvironment(id, { backgroundMode: "wallpaper" }),
+    validEnvironment(id, { backgroundColor: "blue" }),
+    validEnvironment(id, { backgroundBlurriness: 1.5 }),
   ];
 
   for (const payload of invalidPayloads) {

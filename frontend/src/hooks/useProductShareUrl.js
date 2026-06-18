@@ -2,8 +2,12 @@ import { useEffect } from "react";
 import { isValidEnvironmentId } from "../config/environmentConfig";
 import { useShowroomStore } from "../stores/showroomStore";
 
-export function useProductShareUrl() {
+export function useProductShareUrl({ enabled = true } = {}) {
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+
     return useShowroomStore.subscribe((state, previousState) => {
       if (
         state.selectedProductId === previousState.selectedProductId &&
@@ -21,7 +25,7 @@ export function useProductShareUrl() {
         environmentId: state.selectedEnvironmentId,
       });
     });
-  }, []);
+  }, [enabled]);
 }
 
 export function initializeProductShareUrl(

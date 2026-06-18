@@ -1,414 +1,598 @@
-# Spec: Showroom V2 Viewer UX Improvements
+# SPEC: Product Visual Editor
 
-**Created:** 2026-06-14
-**Branch:** codex/showroom-v2-three-editor
-
-## Background
-
-User testing of the V2 FPS viewer revealed four usability issues:
-
-1. Movement speed is too fast (5 units/s hardcoded, no admin control).
-2. Crosshair dot is too small (4 px) and there is no 3D highlight when aiming at a product.
-3. The product detail modal is too narrow, triggers a vertical scrollbar, and the cursor
-   does not become freely usable immediately after the modal opens (pointer-lock
-   residue causes body scroll to stay locked).
-4. The full-screen loading overlay (`ShowroomLoadingOverlay`) renders inside the modal,
-   taking over the entire viewport during asset load — wrong visual context.
-
-This spec covers Issues 2–4. Issue 1 (admin-configurable walk speed) requires a DB
-migration and is deferred to the next sprint.
+**Version:** 1.0  
+**Date:** 2026-06-18  
+**Status:** Draft — awaiting approval before `/build auto`
 
 ---
 
-## Tasks
+## Objective
 
-### Task 1 — Crosshair visibility upgrade
+Replace the current form-based `ProductEditorPage` (at `/admin/products/:id/edit`) with a
+full-screen, 3-panel visual editor at `/admin/products/:id/editor`. Admin can create a
+product with one click, upload a 3D model, configure the scene visually, place hotspots
+on the live 3D preview, build a tour guide with camera steps, and publish — all without
+leaving the editor.
 
-**Files:** `frontend/src/index.css`
+**Core constraint:** A product cannot be published unless it has a READY MODEL asset.
+This gate is enforced server-side (the existing `assertProductCanBePublished` logic) and
+reflected client-side via a publish checklist.
 
-**Requirements:**
-- Default state: center dot is **8 × 8 px** (was 4 × 4 px), white, 0.85 opacity.
-- Active state (aiming at a product, `.v2-crosshair--active`):
-  - Dot fades out (as before).
-  - Crosshair lines appear (as before).
-  - A pulsing outer ring (12 px diameter, blue accent, `@keyframes v2-crosshair-ring-pulse`)
-    fades in around the dot area to reinforce "interactive target found."
-- Container size stays at 32 × 32 px (was 20 × 20 px) to accommodate the ring.
-- All existing viewerStyles tests must still pass:
-  - `.v2-crosshair::before` pseudo-element must exist.
-  - `.v2-crosshair span` must have `opacity: 0` in default state.
-
-**Acceptance criteria:**
-- `cd frontend && npm run lint` — 0 errors.
-- `cd frontend && npm run build` — pass.
-- `cd frontend && node --test tests/viewerStyles.test.js` — all pass.
+**Target user:** The single admin operator who currently manages products through the
+form-based editor at `/admin/products/:id/edit`. The form-based editor remains accessible;
+the new visual editor is an additive route, not a replacement of the existing one.
 
 ---
 
-### Task 2 — Product 3D hover highlight (viewer mode)
+## Background: Existing Code That Must Be Reused
 
-**Files:** `frontend/src/showroom-v2/ShowroomV2Scene.jsx`
-
-**Requirements:**
-- In **editor mode** (`isEditor === true`): keep the existing flat floor ring for `isSelected`
-  (unchanged — editor UX must not regress).
-- In **editor mode**: hovering a product shows no additional ring (editor hover is
-  indicated by cursor change only, which is already handled elsewhere).
-- In **viewer mode** (`isEditor === false`): when a product is hovered (`isHovered === true`),
-  render a **3D wireframe box outline** around the placement position instead of the flat ring.
-  - Box dimensions: `1.2 m × 1.8 m × 1.2 m` (W × H × D), centred at `[0, 0.9, 0]` relative
-    to the placement group origin (0.9 m = half height above floor).
-  - Use drei `<Edges>` component on an invisible `<mesh>` with `<boxGeometry>` to render
-    the outline cleanly.
-  - Outline color: `#3b82f6` (blue accent), opacity `0.85`.
-  - The flat floor ring is suppressed in viewer hover (only used for editor selection).
-
-**Acceptance criteria:**
-- `cd frontend && npm run lint` — 0 errors.
-- `cd frontend && npm run build` — pass.
+| Asset | Location | Used by |
+|---|---|---|
+| Model upload pipeline | `frontend/src/admin/ProductEditorPage.jsx` `uploadModelAsset()` | Phase 1 Asset panel |
+| `productEditorModel.js` | `frontend/src/admin/productEditorModel.js` | Phase 1 validation helpers |
+| `adminApi.js` upload functions | `frontend/src/admin/adminApi.js` | Phase 1 upload |
+| `adminProductRoutes.js` | `backend/src/routes/adminProductRoutes.js` | All phases |
+| `productLifecycle.js` | `backend/src/lib/productLifecycle.js` | Publish gate |
+| `ShowroomDraft` pattern | `backend/prisma/schema.prisma` | `ProductDraft` model |
+| `AdminCommon.jsx` | `frontend/src/admin/AdminCommon.jsx` | All shared UI atoms |
+| `AdminApp.jsx` route parser | `frontend/src/admin/AdminApp.jsx` | New route registration |
+| Asset upload flow | `backend/src/routes/adminUploadRoutes.js` | Asset panel |
+| V1 viewer R3F setup | `frontend/src/app/` | Center canvas |
 
 ---
 
-### Task 3 — Modal layout, cursor, and scrollbar fix
+## Phases
 
-**Files:** `frontend/src/index.css`, `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`
+### Phase 1 — Draft Creation + Editor Shell + Publish Gate
 
-**Requirements:**
-- `.v2-modal-content` layout:
-  - `max-width: min(1200px, 95vw)` (was 960 px).
-  - `max-height: 92vh` (was 90 vh).
-  - `display: flex; flex-direction: column; overflow: hidden` (was `overflow-y: auto`).
-  - Inner content (`ShowroomBootstrap`) should stretch to fill the remaining height.
-- Body scroll lock: `ProductModalOverlay` adds `document.body.style.overflow = 'hidden'`
-  when mounted and restores it (`''`) on unmount — prevents page scroll bleeding while
-  the modal is open.
-- Cursor: `.v2-modal-overlay` gets `cursor: default` so the cursor is immediately
-  visible and usable regardless of pointer-lock state at the moment of modal open.
+**Scope**
 
-**Acceptance criteria:**
-- `cd frontend && npm run lint` — 0 errors.
-- `cd frontend && npm run build` — pass.
+- "Create Product Draft" button on the products list creates a product instantly and
+  redirects to the new editor route.
+- New route `/admin/products/:id/editor` renders a full-screen 3-panel shell.
+- Admin can upload a 3D model via the existing upload pipeline.
+- Autosave writes to a new `ProductDraft` working copy (mirror of `ShowroomDraft`).
+- Publish is blocked server-side and shows clear client-side errors when requirements
+  are not met.
 
----
+**Database changes**
 
-### Task 4 — Compact loading indicator inside modal
+Add migration `add_product_draft_and_visual_config`:
 
-**Files:**
-- `frontend/src/ui/ShowroomLoadingOverlay.jsx`
-- `frontend/src/App.jsx`
-- `frontend/src/ShowroomBootstrap.jsx`
-- `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx`
-- `frontend/src/index.css`
+```sql
+-- New model: ProductDraft (working copy, mirrors ShowroomDraft pattern)
+-- Fields: id, productId (unique FK), configSnapshot (Json),
+--         previewToken (unique, cuid default),
+--         previewTokenExpiresAt (DateTime?), createdAt, updatedAt
 
-**Requirements:**
-- `ShowroomLoadingOverlay` accepts a new `compact` boolean prop (default `false`).
-  - `compact === false` (default): existing full-screen overlay — unchanged.
-  - `compact === true`: renders as `position: absolute; inset: 0` dark overlay
-    (contained within the nearest positioned ancestor = `.v2-modal-content`) with a
-    3 px progress bar at the very top of the content area. No large title text.
-    Fades out after load completes (same `HIDE_DELAY_MS = 300` logic).
-- Thread the prop:
-  - `ProductModalOverlay` passes `inModal={true}` to `ShowroomBootstrap`.
-  - `ShowroomBootstrap` accepts `inModal` and passes it to `<App inModal={inModal} />`.
-  - `App` accepts `inModal` and passes `compact={inModal}` to `<ShowroomLoadingOverlay>`.
-- CSS class `.showroom-loading-overlay--compact` added to index.css (separate from the
-  default overlay styles so existing rules do not change).
-- Existing `.showroom-loading-overlay` rule must still exist (viewerStyles test assertion).
+-- New model: ProductPublishedConfig (snapshot at publish time)
+-- Fields: id, productId (unique FK), configSnapshot (Json), publishedAt
 
-**Acceptance criteria:**
-- `cd frontend && npm run lint` — 0 errors.
-- `cd frontend && npm run build` — pass.
-- `cd frontend && node --test tests/viewerStyles.test.js` — all pass.
-
----
-
-## Out of scope
-
-- Admin-configurable walk speed (`walkSpeed` field on Showroom model) — requires DB
-  migration, API changes, and editor UI. Deferred to next sprint.
-- Auto-sizing the hover outline box from model bounds — deferred; fixed 1.2×1.8×1.2 m
-  box is acceptable for the MVP.
-
----
-
-## Sprint 2 — Follow-up fixes (2026-06-15)
-
-Reported after sprint 1 shipped. Root causes identified before coding.
-
-### Task 5 — Floor grid overlay
-
-**Files:** `frontend/src/showroom-v2/ShowroomV2Scene.jsx`
-
-**Root cause:** The floor `planeGeometry` at y=0 and the box wall bottom faces at y=0
-share the same depth value → GPU z-fighting produces visible banding bands when the
-camera tilts down. Additionally the large flat floor has no visual reference for scale
-or depth.
-
-**Requirements:**
-- Add `<Grid>` (from `@react-three/drei`) to `BlankRoom` at `position={[0, 0.001, 0]}`
-  (1 mm above floor, avoids z-fighting without moving floor geometry).
-- Grid covers full floor area: `args={[width, depth]}`.
-- Cell size: 1 m; section size: 5 m.
-- Subtle colors: cells `#b0b0b0`, sections `#888888`; line thickness 0.3 / 0.6.
-- `fadeDistance={18}` and `fadeStrength={1}` so the grid fades at room edges.
-- `infiniteGrid={false}` (contained to room bounds).
-- Only inside `BlankRoom` (BOUNDED_ROOM space type). Infinite studio keeps its fog.
-
-**Acceptance criteria:**
-- `npm run lint` — 0 errors.
-- `npm run build` — pass.
-
----
-
-### Task 6 — Disable pointer lock and WASD while modal is open
-
-**Files:** `frontend/src/hooks/useKeyboardMovement.js`,
-`frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`
-
-**Root cause A — PointerLockControls re-locks:**
-`PointerLockControls` is mounted unconditionally inside `ViewerScene`. When the modal
-opens and the user clicks inside it (e.g. drag-then-release on a 3D orbit), the click
-event bubbles to the canvas which re-requests pointer lock. Pointer lock then captures
-the cursor again while the modal is still visible.
-
-**Root cause B — WASD state gets stuck:**
-`useKeyboardMovement` always listens for keydown/keyup on `window`. When the modal
-opens, `openProductModal` calls `exitPointerLock()` synchronously, but a WASD key held
-at that moment never fires its keyup event (the new focus state absorbs it). The
-movement state remains `{ forward: true }` even after the modal is open, causing
-invisible camera drift.
-
-**Requirements:**
-- `useKeyboardMovement.js`: Accept `{ enabled = true }` option (default true, backward
-  compatible). When `enabled` flips to `false`: immediately reset movement state to all
-  false, remove event listeners. When it flips back to `true`: re-add listeners.
-- `ShowroomV2Viewer.jsx` — `FpsMovement`: Read `activePlacementId` from the viewer
-  store (`useShowroomV2ViewerStore`). Pass `enabled={activePlacementId === null}` to
-  `useKeyboardMovement`.
-- `ShowroomV2Viewer.jsx` — `ViewerScene`: Read `activePlacementId` from the viewer
-  store. Conditionally render `PointerLockControls` only when `activePlacementId === null`.
-
-**Acceptance criteria:**
-- `npm run lint` — 0 errors.
-- `npm run build` — pass.
-- `node --test tests/viewerStore.test.js` — all pass (store is unchanged).
-- Manual: opening the product modal → cursor is immediately free, no re-lock on drag.
-- Manual: WASD after modal close → no phantom movement until user re-clicks to lock.
-
----
-
-## Dependency graph (sprint 2)
-
-```
-Task 5  — independent
-Task 6  — independent
+-- Add to Product:
+--   slug         String?  @unique
+--   thumbnailAssetId String?  (FK → Asset, onDelete: SetNull)
+--   environmentConfig  Json?
+--   floorConfig        Json?
+--   lightingConfig     Json?
+--   cameraConfig       Json?
+--   introConfig        Json?
 ```
 
-Execute in order: 5 → 6.
+**Product.status extension**
+
+The existing `ProductStatus` enum (`DRAFT | PUBLISHED | ARCHIVED`) stays unchanged.
+`UNPUBLISH` action sets status back to `DRAFT` (current behaviour already does this).
+No new enum values in Phase 1.
+
+**Backend tasks**
+
+1. Prisma migration file and `prisma generate`.
+2. `POST /api/admin/products` — create Product with `status: DRAFT`, empty
+   `ProductDraft { configSnapshot: {} }`, return `{ id, name, status }`. Zod body:
+   `{ name: string (1–200 chars) }`.
+3. `GET /api/admin/products/:id/editor` — return product + draft `configSnapshot` +
+   `publishedConfig` (if exists) + publish checklist results. Auth: JWT Bearer.
+4. `PATCH /api/admin/products/:id/draft` — upsert `ProductDraft.configSnapshot` with
+   incoming partial config. Zod: `{ config: z.record(z.unknown()) }`. Returns
+   `{ updatedAt }`. Creates draft if missing.
+5. `POST /api/admin/products/:id/validate` — run publish checklist, return
+   `{ valid: boolean, errors: ValidationError[], warnings: Warning[] }`.
+   Blocking errors: missing name, missing slug, missing modelAssetId, model not READY.
+   Warnings: missing thumbnail, missing description.
+6. Extend `PATCH /api/admin/products/:id/publish` to call validate first and return
+   `400 { errors }` if invalid. On success: snapshot `ProductDraft.configSnapshot` into
+   `ProductPublishedConfig`, update `Product` live fields (name, slug, thumbnailAssetId,
+   environmentConfig, floorConfig, lightingConfig, cameraConfig, introConfig) from
+   snapshot, set `status: PUBLISHED`.
+7. `POST /api/admin/products/:id/revert` — copy `ProductPublishedConfig.configSnapshot`
+   → `ProductDraft.configSnapshot`. Returns 404 if no published config exists.
+8. `POST /api/admin/products/:id/duplicate` — Zod body `{ name: string }`. Clone
+   product + draft config, new cuid ID, status DRAFT. Return `{ id, name }`.
+
+**Frontend tasks**
+
+1. Add route kind `product-visual-editor` to `parseAdminRoute` in `AdminApp.jsx`:
+   pattern `/admin/products/:id/editor`.
+2. `ProductVisualEditorPage` — full-screen shell (no admin sidebar/topbar). Same
+   pattern as `ShowroomEditorPage` for the `showroom-edit` route kind.
+3. `EditorLayout` — 3-column CSS grid: left sidebar 280px, center flex-grow, right
+   panel 300px.
+4. `EditorHeader` — product name (editable inline), `StatusBadge`, `AutosaveIndicator`
+   ("Saved 2s ago" / "Saving…" / "Error"), `PreviewButton`, `PublishButton`.
+5. `PublishButton` — disabled with tooltip listing errors when checklist not passed.
+6. `useProductEditorStore` (Zustand) — holds `draftConfig`, `editorMode`,
+   `autosaveStatus`, `isDirty`, `checklist`. Autosave: debounced 1500 ms, calls
+   `PATCH /api/admin/products/:id/draft`.
+7. `RightPanel` — `PublishChecklist` component listing blocking errors and warnings.
+8. `AssetPanel` (left sidebar, mode=asset) — reuse upload flow from existing
+   `ProductEditorPage.jsx` `uploadModelAsset()` logic. On READY: call
+   `PATCH /api/admin/products/:id/draft` with `{ modelAssetId }`.
+9. `CenterPreview` — placeholder canvas (grey with "No model loaded" message) until
+   model is assigned. No R3F in Phase 1.
+10. Products list "Create Product Draft" button → `POST /api/admin/products` →
+    redirect `/admin/products/:id/editor`.
+
+**Validation / tests**
+
+- Backend integration tests:
+  - `POST /api/admin/products` → creates Product + ProductDraft.
+  - `PATCH /api/admin/products/:id/draft` → upserts configSnapshot.
+  - `POST /api/admin/products/:id/validate` returns errors when model missing.
+  - `PATCH /api/admin/products/:id/publish` returns 400 when no model.
+  - `PATCH /api/admin/products/:id/publish` succeeds and creates ProductPublishedConfig.
+  - `POST /api/admin/products/:id/revert` replaces draft configSnapshot.
+  - `POST /api/admin/products/:id/duplicate` creates new product with cloned config.
+- Frontend unit tests:
+  - `useProductEditorStore` autosave debounce fires after 1500 ms.
+  - `PublishButton` disabled state when checklist has errors.
+- E2E smoke: navigate `/admin/products` → Create → redirect to `/editor` → status badge
+  shows "Draft".
+
+**Acceptance criteria**
+
+- [ ] Clicking "Create Product Draft" on the products list redirects to
+      `/admin/products/:id/editor`.
+- [ ] Editor renders 3-panel layout (left sidebar / center / right panel).
+- [ ] Uploading a READY MODEL asset enables the Publish button.
+- [ ] Attempting to publish without a model returns validation errors.
+- [ ] Autosave indicator transitions idle → saving → saved.
+- [ ] Publish action sets status to PUBLISHED and creates ProductPublishedConfig.
+- [ ] Revert action restores draft from last published config.
+- [ ] Duplicate action creates new DRAFT product.
 
 ---
 
-## Verification (full gate — sprint 2)
+### Phase 2 — Visual Settings Editor + Live 3D Preview
+
+**Scope**
+
+Replace the `CenterPreview` placeholder with a real R3F canvas that reacts to settings
+changes. Add a `SettingsPanel` in the left sidebar for environment, floor, lighting,
+camera, intro, and view mode.
+
+**Backend tasks**
+
+- None required. Phase 1 `PATCH /api/admin/products/:id/draft` already accepts full
+  `configSnapshot`. Environment list is already served by `GET /api/environments`.
+
+**Frontend tasks**
+
+1. `ProductEditorCanvas` — R3F Canvas that reads `draftConfig` from
+   `useProductEditorStore`. Lazy-loaded chunk (same pattern as Showroom V2 viewer).
+2. `EditorScene` — renders `<Model>`, `<Environment>`, `<Floor>`, `<Lighting>` from
+   config. Uses Drei `<Environment>` and `<ContactShadows>`.
+3. `SettingsPanel` in left sidebar when `editorMode === 'settings'`. Sections:
+   - `EnvironmentSection` — dropdown of environments from API + background mode
+     toggle (color / skybox / transparent) + color picker.
+   - `FloorSection` — color picker, roughness slider, metalness slider, 4 preset
+     buttons (Studio, Marble, Concrete, Wood).
+   - `LightingSection` — preset dropdown (Studio, Outdoor, Sunset) + custom sliders
+     for ambient/directional intensity.
+   - `CameraSection` — FOV slider, min/max distance sliders, autoRotate toggle.
+   - `IntroSection` — enable toggle, style dropdown (Fade, Zoom In, Orbit Reveal).
+   - `ViewModeSection` — radio: Orbit / Turntable / Fixed.
+4. `EditorModeTabs` in left sidebar header — tabs: Settings / Asset / Hotspot / Tour /
+   Preview.
+5. Canvas reacts to `draftConfig` changes via Zustand selector with no reload.
+   All visual setting changes reflect within one render frame.
+
+**Validation / tests**
+
+- Frontend unit: each settings section emits correct `updateConfig` shape.
+- Frontend unit: `EditorScene` receives correct R3F props from store selectors.
+- E2E: change floor color → canvas background colour changes (screenshot assertion).
+
+**Acceptance criteria**
+
+- [ ] Changing environment dropdown updates the HDR environment in the canvas.
+- [ ] Changing floor color updates the floor mesh color immediately.
+- [ ] Changing lighting preset changes ambient/directional values.
+- [ ] All settings changes are autosaved within 1500 ms.
+- [ ] Canvas renders model at `/showroom/:id` parity (same environment, same floor).
+
+---
+
+### Phase 3 — Hotspot Editor
+
+**Scope**
+
+Admin can click directly on the 3D model surface to create a hotspot at the exact
+intersection point. Existing hotspots are shown as draggable markers. A form panel
+edits the selected hotspot.
+
+**Backend tasks**
+
+1. `PUT /api/admin/products/:id/hotspots` — replace-all hotspots in one batch. Zod
+   body: array of `{ id?, title, description?, markerPosition[3], cameraPosition[3],
+   target[3] }`. Returns `{ hotspots }`.
+2. Extend `POST /api/admin/products/:id/validate` — hotspot title required, positions
+   valid float arrays, no duplicate IDs.
+3. Autosave `PATCH /api/admin/products/:id/draft` already stores hotspots array in
+   configSnapshot. The `PUT /api/admin/products/:id/hotspots` endpoint syncs the
+   normalized `Hotspot` table and is called on publish.
+
+**Frontend tasks**
+
+1. `HotspotPanel` in left sidebar when `editorMode === 'hotspot'`.
+   - `HotspotList` — list of hotspot cards, click to select.
+   - `HotspotForm` — edit title, description, icon type (Info / Camera / Material /
+     Link / Media), action type (show_text / show_image / focus_camera /
+     change_material / open_product_info / open_external_link).
+2. `HotspotPlacer` R3F component — raycasts on pointer click against model mesh,
+   emits surface intersection point. Active only in `editorMode === 'hotspot'`.
+   Shows cursor crosshair when active.
+3. `HotspotMarker` R3F component — sphere mesh at `markerPosition`, highlight ring
+   on selected, drag-to-reposition via pointer events + raycast.
+4. `addHotspot(position)` action on store — appends new hotspot with `localId`,
+   default title "New Hotspot", triggers autosave.
+5. Undo/redo stack (local session state) for add / move / delete hotspot.
+
+**Validation / tests**
+
+- Backend: integration test `PUT /api/admin/products/:id/hotspots` — replaces existing
+  hotspots, rejects invalid position arrays.
+- Frontend unit: `HotspotPlacer` emits correct Vector3 from mock raycast intersection.
+- Frontend unit: `addHotspot` appends to draftConfig and marks isDirty.
+
+**Acceptance criteria**
+
+- [ ] Clicking the model surface in hotspot mode creates a marker at the click point.
+- [ ] Dragging a marker repositions it; position is autosaved.
+- [ ] Editing hotspot title/description autosaves within 1500 ms.
+- [ ] Deleting a hotspot removes the marker from canvas immediately.
+- [ ] Undo removes the last-added hotspot.
+- [ ] Hotspot with missing title fails `POST /api/admin/products/:id/validate`.
+
+---
+
+### Phase 4 — Tour Guide + Camera Animation Presets
+
+**Scope**
+
+Admin builds a tour guide as an ordered list of camera steps. Each step stores a camera
+position and target captured from the live canvas. A "Set current camera as step" button
+populates the position from the orbiting camera. Tour preview animates the camera through
+all steps.
+
+**Database changes**
+
+Add `transitionPreset String? @default("smooth_orbit")` to `TourStep`.
+Migration: `add_tour_step_transition_preset`.
+
+**Backend tasks**
+
+1. `PUT /api/admin/products/:id/tour` — replace-all tour steps in one batch. Zod body:
+   array of `{ id?, order, title, description?, cameraPosition[3], target[3],
+   duration (> 0), dwellDuration (≥ 0), transitionPreset?, hotspotId?, linkedMedia? }`.
+   Normalises order 0…N. Returns `{ tourSteps }`.
+2. Extend `POST /api/admin/products/:id/validate` — tour step title required, camera
+   positions valid, hotspotId references must exist in the product's hotspot list.
+3. Prisma migration: `transitionPreset` on `TourStep`.
+
+**Frontend tasks**
+
+1. `TourPanel` in left sidebar when `editorMode === 'tour'`.
+   - `TourStepList` — drag-reorder (HTML5 drag or pointer events), numbered rows.
+   - "Add Step from current camera" button — captures canvas camera state, appends new
+     step with `localId`.
+   - `TourStepForm` — title, description, transition preset dropdown, duration slider
+     (0.5 – 10 s), dwell duration slider (0 – 30 s), link-to-hotspot dropdown.
+2. `setCurrentCameraAsStep(localId)` store action — reads camera `position` and
+   `target` from a shared `editorCameraRef` (R3F imperative ref).
+3. "Preview step" button — animates canvas camera to the step position using `gsap`
+   (already a transitive dependency via Three.js ecosystem) or `useFrame` lerp.
+4. Camera animation presets implemented as named lerp configurations:
+   - `smooth_orbit` — spherical lerp, 1× speed multiplier.
+   - `zoom_in` — linear move along radial, 1.5× speed.
+   - `pan_left` — lateral translate, 1× speed.
+   - `pan_right` — lateral translate right.
+   - `overview_to_detail` — zoom + tilt.
+5. Tour autoplay toggle in `TourPanel` header — runs preview sequence on click.
+
+**Validation / tests**
+
+- Backend: `PUT /api/admin/products/:id/tour` normalises order, rejects missing title.
+- Backend: validate endpoint returns error when tour step hotspotId has no matching
+  hotspot.
+- Frontend unit: `setCurrentCameraAsStep` writes correct position from mock camera ref.
+- Frontend unit: drag-reorder updates step `.order` values correctly.
+
+**Acceptance criteria**
+
+- [ ] "Add Step from current camera" captures the live camera position into a new step.
+- [ ] Drag-reorder changes the step sequence; autosaved within 1500 ms.
+- [ ] "Preview step" animates camera to the step's recorded position.
+- [ ] Tour autoplay runs through all steps sequentially.
+- [ ] Tour step referencing a deleted hotspot fails publish validation.
+- [ ] `transitionPreset` is stored on `TourStep` in the database.
+
+---
+
+### Phase 5 — Presets / Duplicate / Revert / Version Panel / Polish
+
+**Scope**
+
+Built-in presets for environment + lighting + floor. Duplicate product action. Revert
+to last published from right panel. Right panel version info. Keyboard shortcuts. Polish.
+
+**Database changes**
+
+New model `ProductPreset`:
+```
+id, name (unique), category (environment|lighting|floor|camera_animation),
+isBuiltIn (default true), config Json, thumbnailAssetId String?,
+createdAt, updatedAt. Index on category, isBuiltIn.
+```
+
+**Backend tasks**
+
+1. Migration: `ProductPreset` model.
+2. Seed file: built-in presets (Studio Light, Outdoor Soft, Sunset Warm for lighting;
+   Studio White, Marble, Concrete, Wood for floor; 5 camera animation presets).
+3. `GET /api/admin/product-presets?category=lighting` — returns preset list.
+4. `POST /api/admin/products/:id/preset` — Zod body `{ presetId, mergeMode: 'replace'
+   | 'merge' }`. Merges preset.config into draft configSnapshot. Returns updated draft.
+5. `POST /api/admin/products/:id/duplicate` already in Phase 1.
+
+**Frontend tasks**
+
+1. `VersionPanel` in right panel — "Last published: 3 days ago" + "Revert to published"
+   button (confirms with dialog before calling `POST /api/admin/products/:id/revert`).
+2. Preset picker modal — browse presets by category with thumbnail. Triggered from
+   settings sections (e.g. "Browse lighting presets" link).
+3. Keyboard shortcuts: `Cmd/Ctrl+S` → immediate save; `H` toggle hotspot mode;
+   `T` toggle tour mode; `P` → preview mode; `Esc` → settings mode.
+4. `ShortcutHelp` overlay (reuse `AdminCommon` `ShortcutHelp` component).
+5. Right panel `ProductInfoForm` — name, tagline (new field, stored in configSnapshot),
+   CTA label + URL, specs list (label / value pairs).
+6. Loading skeletons for editor data load phase.
+7. Error boundary around `ProductEditorCanvas` with retry button.
+
+**Validation / tests**
+
+- Backend: `GET /api/admin/product-presets?category=lighting` returns seeded presets.
+- Backend: `POST /api/admin/products/:id/preset` merges config correctly.
+- Frontend unit: keyboard shortcut handler fires correct store action.
+- E2E: apply lighting preset → canvas ambient intensity changes.
+
+**Acceptance criteria**
+
+- [ ] "Revert to published" restores draft config to last published snapshot.
+- [ ] Preset picker shows built-in presets with thumbnails.
+- [ ] Applying a lighting preset updates canvas lighting immediately.
+- [ ] `Cmd+S` immediately triggers save without debounce.
+- [ ] `ProductInfoForm` fields are stored in configSnapshot and appear in checklist.
+
+---
+
+### Phase 6 — Performance Validation + QA
+
+**Scope**
+
+Bundle size gate for editor chunk, GLB size warning in publish checklist, E2E coverage
+for full create→configure→publish→revert flow, visual regression screenshots.
+
+**Backend tasks**
+
+1. Extend `POST /api/admin/products/:id/validate` — add warning when model
+   `sizeBytes > 10_000_000` (10 MB) and blocking error when `sizeBytes > 100_000_000`.
+2. No schema changes.
+
+**Frontend tasks**
+
+1. Bundle: editor canvas chunk must be separate (dynamic `import()`). Gate: gzip size
+   < 600 KB.
+2. `check:bundle` script already exists — verify editor chunk appears in output.
+3. E2E Playwright suite additions:
+   - Full flow: create draft → upload model → configure floor color → add hotspot →
+     add tour step → publish → verify status PUBLISHED.
+   - Revert flow: edit draft → revert → verify config restored.
+   - Validation flow: publish without model → checklist shows error.
+4. Visual regression: screenshot of editor shell with model loaded (stable bg colour).
+
+**Validation / tests**
+
+- `npm run check:bundle` must pass with editor chunk < 600 KB gzip.
+- All 3 E2E scenarios must pass on `npm run test:e2e:ci`.
+- Backend: validate endpoint returns warning for model > 10 MB.
+
+**Acceptance criteria**
+
+- [ ] Editor canvas chunk is code-split and < 600 KB gzip.
+- [ ] E2E full publish flow passes.
+- [ ] GLB > 10 MB shows warning in publish checklist (not blocking).
+- [ ] GLB > 100 MB is a blocking error in publish checklist.
+
+---
+
+## Commands
 
 ```powershell
-cd frontend
-npm run lint
-npm run build
-node --test tests/viewerStyles.test.js
-node --test tests/viewerStore.test.js
+# Full release gate (must pass after every phase)
+npm run release:verify
+
+# Backend
+cd backend && npm test
+
+# Frontend
+cd frontend && npm run test:unit
+cd frontend && npm run lint
+cd frontend && npm run build
+cd frontend && npm run check:bundle
+cd frontend && npm run test:e2e:ci
+
+# Apply Prisma migration
+cd backend && npx prisma migrate dev --name <migration_name>
+cd backend && npm run prisma:generate
 ```
 
 ---
 
-# SPEC: Showroom Stabilisation & Hardening
+## Project Structure
 
-**Date:** 2026-06-15
-**Branch:** `codex/stabilise` → target `main`
+New files introduced by this spec:
+
+```text
+backend/
+  prisma/migrations/
+    <ts>_add_product_draft_and_visual_config/  (Phase 1)
+    <ts>_add_tour_step_transition_preset/       (Phase 4)
+    <ts>_add_product_preset/                   (Phase 5)
+  src/
+    routes/
+      adminProductEditorRoutes.js   (Phase 1 — new editor-specific endpoints)
+    lib/
+      productDraftService.js        (Phase 1 — draft upsert, validate, publish snapshot)
+
+frontend/src/admin/
+  ProductVisualEditorPage.jsx       (Phase 1 — full-screen shell)
+  editor/
+    EditorLayout.jsx                (Phase 1)
+    EditorHeader.jsx                (Phase 1)
+    EditorModeTabs.jsx              (Phase 1)
+    AutosaveIndicator.jsx           (Phase 1)
+    PublishButton.jsx               (Phase 1)
+    PublishChecklist.jsx            (Phase 1)
+    AssetPanel.jsx                  (Phase 1)
+    RightPanel.jsx                  (Phase 1)
+    VersionPanel.jsx                (Phase 5)
+    ProductInfoForm.jsx             (Phase 5)
+    settings/
+      SettingsPanel.jsx             (Phase 2)
+      EnvironmentSection.jsx        (Phase 2)
+      FloorSection.jsx              (Phase 2)
+      LightingSection.jsx           (Phase 2)
+      CameraSection.jsx             (Phase 2)
+      IntroSection.jsx              (Phase 2)
+      ViewModeSection.jsx           (Phase 2)
+    canvas/
+      ProductEditorCanvas.jsx       (Phase 2)
+      EditorScene.jsx               (Phase 2)
+    hotspot/
+      HotspotPanel.jsx              (Phase 3)
+      HotspotList.jsx               (Phase 3)
+      HotspotForm.jsx               (Phase 3)
+      HotspotPlacer.jsx             (Phase 3)
+      HotspotMarker.jsx             (Phase 3)
+    tour/
+      TourPanel.jsx                 (Phase 4)
+      TourStepList.jsx              (Phase 4)
+      TourStepForm.jsx              (Phase 4)
+      TourPreviewCamera.jsx         (Phase 4)
+    presets/
+      PresetPickerModal.jsx         (Phase 5)
+
+frontend/src/stores/
+  useProductEditorStore.js          (Phase 1)
+```
 
 ---
 
-## 1. Objective
+## Code Style
 
-Restore the release gate to green and close the security gaps that opened during
-the JWT migration, before any new feature work begins.
-
-**Success criteria:**
-- `npm run release:verify` passes with 0 failed Playwright tests
-- Smoke scripts and R2 import scripts authenticate successfully against a staging
-  backend that has no `NODE_ENV=test` flag
-- Asset Worker only serves objects whose key starts with an explicit allowlist prefix
-- Preview tokens carry an expiry that is enforced server-side
-- Largest JS chunk stays under 500 KB gzip in CI; `preserveDrawingBuffer` is disabled
-  by default in the viewer
-
----
-
-## 2. Problems & Scope
-
-### P1-A — Automation scripts still use `x-admin-api-key` (BREAKING)
-
-**Files affected:**
-- [scripts/smoke-write.js:100](scripts/smoke-write.js#L100)
-- [scripts/smoke-read.js:136](scripts/smoke-read.js#L136)
-- [backend/scripts/importR2Products.js:79](backend/scripts/importR2Products.js#L79)
-- [backend/scripts/verifyR2Assets.js:71](backend/scripts/verifyR2Assets.js#L71)
-
-**Root cause:** `verifyAdminAuth` in
-[backend/src/middleware/auth.js:31](backend/src/middleware/auth.js#L31)
-only accepts `x-admin-api-key` when `NODE_ENV=test`.
-All four scripts send this header unconditionally → 401 on staging/production.
-
-**Fix:** Add a shared `adminFetch` helper (e.g. `scripts/lib/adminClient.js`) that
-logs in via `POST /api/admin/auth` (username + password from env vars `ADMIN_USERNAME`
-/ `ADMIN_PASSWORD`), caches the JWT for the script run lifetime, and retries once on
-401 with a fresh token. All four scripts import this helper.
-
-**Acceptance criteria:**
-- `smoke-write.js` and `smoke-read.js` succeed against `NODE_ENV=production` with no
-  `ADMIN_API_KEY` set
-- `importR2Products.js` and `verifyR2Assets.js` likewise succeed
-- Helper retries with a fresh token on 401 (handles mid-run expiry)
-- No credentials logged to stdout
+- All new backend files: Node.js ESM (`import`/`export`), same as existing routes.
+- Backend validation: Zod 4 schemas in `backend/src/validation/`. Unknown keys rejected
+  with `.strict()`.
+- Frontend: React 19, function components, hooks. No class components.
+- State: Zustand store in `frontend/src/stores/useProductEditorStore.js`.
+- No TypeScript — project is JS. JSDoc for complex function signatures only.
+- CSS: follow existing `admin-*` class naming convention from `AdminCommon.jsx`.
+- No new npm packages unless unavoidable. Prefer existing: Zustand, Drei, R3F, Lucide.
+- Editor canvas chunk must be in a separate dynamic `import()` to keep the main bundle
+  clean.
+- Follow `frontend-review.md` and `backend-review.md` skills for review criteria.
 
 ---
 
-### P1-B — Release gate: Playwright E2E failing (BLOCKING)
+## Testing Strategy
 
-**Files affected:**
-- [frontend/tests/admin.smoke.spec.js](frontend/tests/admin.smoke.spec.js)
-- [frontend/tests/showroom.smoke.spec.js](frontend/tests/showroom.smoke.spec.js)
-- [frontend/playwright.config.js:43](frontend/playwright.config.js#L43)
-
-**Root cause — stale selectors (3 confirmed failures):**
-
-| Location | Test asserts | UI actually renders |
+| Layer | Tool | Scope |
 |---|---|---|
-| admin.smoke.spec.js:155 | `.admin-status-ready` CSS class | `<StatusBadge>` component with `data-status` attr |
-| admin.smoke.spec.js:89 | Native `dialog` event (confirm) | `<ConfirmDialog>` modal component |
-| showroom.smoke.spec.js:313 | text `"DRAFT"` (uppercase) | text `"Draft"` (title-case) |
+| Backend integration | `node:test` | All new API endpoints |
+| Frontend unit | `node:test` or Vitest (existing setup) | Store actions, validation helpers, component props |
+| E2E | Playwright | Full publish flow, validation flow, revert flow |
+| Visual regression | Playwright screenshot | Editor shell with model loaded |
+| Bundle size | `check:bundle` script | Editor canvas chunk < 600 KB gzip |
 
-**Root cause — database isolation:** 5 workers share one database → state bleed.
-
-**Fix:**
-1. Update stale selectors to match current DOM output.
-2. Set `fullyParallel: false` and `workers: 1` in `playwright.config.js` for local
-   runs (CI already sequential via `CI=1`).
-3. Audit remaining failures after selector fixes and resolve.
-
-**Acceptance criteria:**
-- `npm run release:verify` exits 0
-- `npx playwright test` passes all tests with default config
-- No test relies on native `dialog` events; deletes use `ConfirmDialog` selectors
+Tests are written **before** the implementation (RED → GREEN) following the
+`/build` TDD loop. Backend integration tests use the `x-admin-api-key` test header
+(per architecture: test-only). Frontend tests use the existing unit test runner.
 
 ---
 
-### P2-A — Asset Worker uses denylist instead of allowlist
+## Boundaries
 
-**Files affected:**
-- [workers/asset-proxy/src/index.js:17](workers/asset-proxy/src/index.js#L17)
-- [backend/src/validation/uploadSchemas.js:9](backend/src/validation/uploadSchemas.js#L9)
+### Always do
 
-**Root cause:** `PRIVATE_PREFIXES` blocks known-bad prefixes; any object under an
-unknown prefix is served publicly.
+- Reuse existing upload pipeline (`createUpload`, `uploadAssetFile`, `completeUpload`
+  from `adminApi.js`) without modification.
+- Enforce publish gate server-side in `productDraftService.js`; never rely on
+  client-side gate alone.
+- Keep `Product.modelUrl` and `Product.status` backward-compatible (keep legacy column,
+  keep existing enum values).
+- Use JWT Bearer auth on all new admin endpoints (`requireAdminApiKeyForAllMethods`).
+- Return `x-request-id` on all responses (existing middleware handles this).
+- Add Prisma `@@index` for all new FK columns.
+- Run `npm run release:verify` after each phase before committing.
 
-**Fix:**
-1. Replace `PRIVATE_PREFIXES` denylist with `ALLOWED_PREFIXES = ["public/", "products/", "hdr/"]`.
-2. `isAllowedKey(key)` returns `true` only when the key starts with one of those prefixes.
-3. Add the same prefix check to `uploadCreateSchema` so the backend rejects keys outside
-   the allowlist at write time.
-4. Update Worker unit tests to cover the allowlist boundary.
+### Ask first about
 
-**Acceptance criteria:**
-- GET `internal/config.json` → 404
-- GET `products/chair/model-v1.glb` → object or object-absent 404 (not policy 404)
-- POST upload with key `internal/config.json` → 400
-- All 12 existing Worker tests pass plus new boundary tests
+- Adding a new npm dependency.
+- Changing existing API contracts that other admin pages consume
+  (e.g. modifying `GET /api/admin/products` response shape).
+- Modifying existing `adminProductRoutes.js` endpoints in ways that affect the
+  existing form-based `ProductEditorPage`.
+- Any destructive database migration (column drop, rename).
+- Changing `ProductStatus` enum values.
 
----
+### Never do
 
-### P2-B — Preview token has no expiry
-
-**Files affected:**
-- [backend/src/routes/showroomRoutes.js:56](backend/src/routes/showroomRoutes.js#L56)
-- [backend/prisma/schema.prisma:244](backend/prisma/schema.prisma#L244)
-
-**Root cause:** `ShowroomDraft.previewToken` is a bare cuid with no TTL. A leaked
-URL grants permanent draft access.
-
-**Fix:**
-1. Add `previewTokenExpiresAt DateTime?` to `ShowroomDraft` in schema.prisma.
-2. On draft create/token rotation: set `previewTokenExpiresAt = now() + 7 days`
-   (configurable via `PREVIEW_TOKEN_TTL_DAYS`, default 7).
-3. In `showroomRoutes.js`: check expiry before serving draft —
-   return 410 if `draft.previewTokenExpiresAt < new Date()`.
-4. Add `POST /api/admin/showrooms/:id/draft/rotate-token` that issues a fresh token
-   and invalidates the old one.
-5. Set `Referrer-Policy: no-referrer` on preview responses.
-6. Migration backfills existing drafts: `expiresAt = now() + 7 days`.
-
-**Acceptance criteria:**
-- Expired token → 410 Gone
-- Valid token within TTL → draft snapshot returned
-- Token rotation endpoint returns new token; old token returns 410
-- Migration runs cleanly on a populated DB
+- Remove or modify `Product.modelUrl` or `Product.status` existing enum values.
+- Expose R2 credentials or presigned URLs to the browser beyond the existing upload
+  pipeline pattern.
+- Skip backend validation before publish (even if client already validated).
+- Commit secrets or real environment values.
+- Use `x-admin-api-key` in non-test production code paths.
+- Add `console.log` to production code paths.
+- Store absolute URLs in database columns (asset keys are relative paths only).
 
 ---
 
-### P3 — Frontend 3D performance
+## Open Questions (decide before Phase 3)
 
-**Files affected:**
-- [frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx:408](frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx#L408)
-- [frontend/vite.config.js](frontend/vite.config.js)
+1. **Hotspot action types in scope for Phase 3:** The plan lists 6 action types
+   (`show_text`, `show_image`, `show_video`, `focus_camera`, `change_material`,
+   `open_external_link`). Should Phase 3 implement all 6 or only `show_text` +
+   `focus_camera` as MVP?
 
-**Root cause:** `preserveDrawingBuffer: true` always on → GPU overhead every page
-load. Largest chunk ~965 KB minified / ~259 KB gzip; no CI size gate.
+2. **Preview route for Product Draft:** Should `POST /api/admin/products/:id/preview-token`
+   be added in Phase 1 so the "Preview" button opens the public viewer with draft data,
+   or is preview-in-editor canvas sufficient for Phases 1–3?
 
-**Fix:**
-1. Accept `preserveDrawingBuffer` prop in viewer; default `false`. Thumbnail capture
-   passes `true` explicitly.
-2. Split Three.js / R3F / Drei into a separate lazy chunk via
-   `build.rollupOptions.output.manualChunks` in `vite.config.js`.
-3. Add CI size check: build then assert no gzip chunk exceeds 500 KB.
-
-**Acceptance criteria:**
-- `preserveDrawingBuffer` is `false` in normal renders; thumbnail capture still works
-- Post-split largest chunk ≤ 500 KB gzip
-- CI fails if threshold is exceeded
+3. **`READY_FOR_REVIEW` status:** The plan proposed adding this enum value. Decision:
+   skip for single-admin MVP (current DRAFT→PUBLISHED flow is sufficient)?
+   **Recommendation:** Skip — add if multi-role review is requested later.
 
 ---
 
-## 3. Out of Scope
-
-- New product/showroom features
-- UI redesign beyond E2E selector fixes
-- Prisma moderate-vulnerability upgrade (tracked separately; no exploitable surface)
-- Worker R2 write paths
-
----
-
-## 4. Boundaries
-
-| Category | Rule |
-|---|---|
-| **Always** | Run full test suite before marking any task done |
-| **Always** | Use `prisma migrate dev` for schema changes; never hand-edit migration SQL |
-| **Always** | Keep `NODE_ENV=test` escape hatch in auth only for the test suite |
-| **Ask first** | Any change to `ADMIN_API_KEY` / `JWT_SECRET` env var semantics |
-| **Ask first** | Extending the Worker allowlist with new prefixes |
-| **Never** | Merge while `npm run release:verify` is red |
-| **Never** | Commit credentials, tokens, or real API keys |
-
----
-
-## 5. Implementation Order
-
-```
-Task 1  Fix E2E stale selectors + DB isolation        (P1-B)
-Task 2  Add JWT login helper to all scripts           (P1-A)
-Task 3  Switch Worker to allowlist + upload validation (P2-A)
-Task 4  Add preview token expiry + rotation           (P2-B)
-Task 5  preserveDrawingBuffer opt-in + chunk split    (P3)
-Task 6  Add CI chunk-size gate                        (P3)
-```
-
-Each task is independently deployable and must leave all existing tests green.
+*Approve this spec to proceed to `/build auto`.*

@@ -11,15 +11,7 @@ function handleNav(event) {
 }
 
 export function ShowroomsListPage() {
-  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPublishedShowrooms({ signal: controller.signal })
-      .then((data) => setState({ showrooms: Array.isArray(data) ? data : (data.data ?? []), loading: false, error: null }))
-      .catch((err) => { if (err.name !== "AbortError") setState({ showrooms: [], loading: false, error: err }); });
-    return () => controller.abort();
-  }, []);
+  const state = usePublishedShowrooms();
 
   return (
     <section className="public-section public-page-intro">
@@ -29,52 +21,63 @@ export function ShowroomsListPage() {
         <p>Walk through multi-product 3D spaces in first-person.</p>
       </div>
 
-      {state.loading && <ShowroomListSkeleton />}
-      {state.error && (
-        <p className="public-status public-status-error">Unable to load showrooms. Please try again shortly.</p>
-      )}
-
-      {!state.loading && !state.error && state.showrooms.length === 0 && (
-        <p className="public-status">No showrooms are currently available.</p>
-      )}
-
-      {!state.loading && !state.error && state.showrooms.length > 0 && (
-        <div className="public-catalog-list">
-          {state.showrooms.map((showroom, i) => (
-            <article className="public-catalog-card" key={showroom.id}>
-              <a
-                className="public-catalog-link"
-                href={`/showrooms/${encodeURIComponent(showroom.id)}`}
-                onClick={handleNav}
-              >
-                <span className="public-catalog-thumb public-catalog-thumb--wide" aria-hidden="true">
-                  {showroom.thumbnailUrl ? (
-                    <img src={showroom.thumbnailUrl} alt="" loading="lazy" />
-                  ) : (
-                    <Building2 />
-                  )}
-                </span>
-                <div className="public-catalog-main">
-                  <div className="public-catalog-meta">
-                    <span>{String(i + 1).padStart(2, "0")}</span>
-                    <Badge className="public-content-badge" size="sm" variant="info">
-                      {showroom.status ?? "Published"}
-                    </Badge>
-                    <span>{formatProductCount(showroom)}</span>
-                    {showroom.spaceType && <span>{formatSpaceType(showroom.spaceType)}</span>}
-                  </div>
-                  <h2>{showroom.name}</h2>
-                  <p>{showroom.description ?? "Enter this showroom to explore its published product layout."}</p>
-                </div>
-                <span className="public-catalog-action">
-                  Enter showroom <ArrowRight aria-hidden="true" />
-                </span>
-              </a>
-            </article>
-          ))}
-        </div>
-      )}
+      <ShowroomCatalog state={state} />
     </section>
+  );
+}
+
+export function ShowroomCatalog({ state, limit }) {
+  if (state.loading) {
+    return <ShowroomListSkeleton />;
+  }
+
+  if (state.error) {
+    return (
+      <p className="public-status public-status-error">Unable to load showrooms. Please try again shortly.</p>
+    );
+  }
+
+  const showrooms = limit ? state.showrooms.slice(0, limit) : state.showrooms;
+
+  if (showrooms.length === 0) {
+    return <p className="public-status">No showrooms are currently available.</p>;
+  }
+
+  return (
+    <div className="public-catalog-list">
+      {showrooms.map((showroom, i) => (
+        <article className="public-catalog-card" key={showroom.id}>
+          <a
+            className="public-catalog-link"
+            href={`/showrooms/${encodeURIComponent(showroom.id)}`}
+            onClick={handleNav}
+          >
+            <span className="public-catalog-thumb public-catalog-thumb--wide" aria-hidden="true">
+              {showroom.thumbnailUrl ? (
+                <img src={showroom.thumbnailUrl} alt="" loading="lazy" />
+              ) : (
+                <Building2 />
+              )}
+            </span>
+            <div className="public-catalog-main">
+              <div className="public-catalog-meta">
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                <Badge className="public-content-badge" size="sm" variant="info">
+                  {showroom.status ?? "Published"}
+                </Badge>
+                <span>{formatProductCount(showroom)}</span>
+                {showroom.spaceType && <span>{formatSpaceType(showroom.spaceType)}</span>}
+              </div>
+              <h2>{showroom.name}</h2>
+              <p>{showroom.description ?? "Enter this showroom to explore its published product layout."}</p>
+            </div>
+            <span className="public-catalog-action">
+              View showroom <ArrowRight aria-hidden="true" />
+            </span>
+          </a>
+        </article>
+      ))}
+    </div>
   );
 }
 
@@ -108,4 +111,18 @@ function formatProductCount(showroom) {
 
 function formatSpaceType(value) {
   return String(value).toLowerCase().replace(/_/g, " ");
+}
+
+function usePublishedShowrooms() {
+  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedShowrooms({ signal: controller.signal })
+      .then((data) => setState({ showrooms: Array.isArray(data) ? data : (data.data ?? []), loading: false, error: null }))
+      .catch((err) => { if (err.name !== "AbortError") setState({ showrooms: [], loading: false, error: err }); });
+    return () => controller.abort();
+  }, []);
+
+  return state;
 }

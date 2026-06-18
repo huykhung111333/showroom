@@ -1,9 +1,15 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { PointerLockControls } from "@react-three/drei";
+import { PointerLockControls, useProgress } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Share2, Shield, ShieldOff } from "lucide-react";
 import { Vector2, Vector3 } from "three";
 
+import { isAbortError, loadEnvironments } from "../../api/showroomApi";
+import {
+  DEFAULT_ENVIRONMENT_ID,
+  ENVIRONMENTS,
+  isValidEnvironmentId,
+} from "../../config/environmentConfig";
 import { fetchShowroom } from "../../api/showroomsV2Api";
 import { useKeyboardMovement } from "../../hooks/useKeyboardMovement";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
@@ -13,6 +19,7 @@ import { ProductModalOverlay } from "./ProductModalOverlay";
 
 const PLAYER_EYE_HEIGHT = 1.7;
 const INTERACTION_DISTANCE = 8; // max raycast distance to interactive product
+const VIEWER_LOADING_HIDE_DELAY_MS = 250;
 
 // ─── FPS movement (inside Canvas) ─────────────────────────────────────────────
 
@@ -136,9 +143,21 @@ function FpsCrosshairRaycaster({ placements, isLocked }) {
   return null;
 }
 
+function SceneReadySignal({ onReady }) {
+  const hasReported = useRef(false);
+
+  useFrame(() => {
+    if (hasReported.current) return;
+    hasReported.current = true;
+    onReady();
+  });
+
+  return null;
+}
+
 // ─── Scene inside Canvas ──────────────────────────────────────────────────────
 
-function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract, onRelockClear }) {
+function ViewerScene({ showroom, placements, environmentId, spawnPosition, spawnDirection, isLocked, onLock, onUnlock, onClickInteract, onRelockClear }) {
   const hoveredPlacementId = useShowroomV2ViewerStore((s) => s.hoveredPlacementId);
   const collisionEnabled = useShowroomV2ViewerStore((s) => s.collisionEnabled);
   const activePlacementId = useShowroomV2ViewerStore((s) => s.activePlacementId);
@@ -160,6 +179,7 @@ function ViewerScene({ showroom, placements, spawnPosition, spawnDirection, isLo
       <ShowroomV2Scene
         showroom={showroom}
         placements={placements}
+        environmentId={environmentId}
         mode="viewer"
         hoveredPlacementId={hoveredPlacementId}
         onPlacementClick={onClickInteract}
@@ -211,9 +231,79 @@ function ViewerHud({ isLocked, hoveredPlacement, collisionEnabled, onToggleColli
   );
 }
 
+function ViewerLoadingOverlay({ sceneReady }) {
+  const { active, item, loaded, progress, total } = useProgress();
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    if (!sceneReady || active || hidden) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setHidden(true);
+    }, VIEWER_LOADING_HIDE_DELAY_MS);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [active, hidden, sceneReady]);
+
+  if (hidden) {
+    return null;
+  }
+
+  const displayProgress = active || progress > 0 ? progress : sceneReady ? 100 : 0;
+  const roundedProgress = Math.round(displayProgress);
+
+  return (
+    <div
+      className={`v2-viewer-loading-overlay${active ? " is-loading" : ""}`}
+      role="status"
+      aria-live="polite"
+      aria-label={`Loading showroom ${roundedProgress}%`}
+    >
+      <div className="v2-viewer-loading-content">
+        <span className="v2-loading-spinner" aria-hidden="true" />
+        <div className="v2-viewer-loading-title">Loading showroom</div>
+        <div className="v2-viewer-loading-percent">{roundedProgress}%</div>
+        <div
+          className="v2-viewer-loading-track"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={roundedProgress}
+        >
+          <div
+            className="v2-viewer-loading-bar"
+            style={{ transform: `scaleX(${displayProgress / 100})` }}
+          />
+        </div>
+        <div className="v2-viewer-loading-detail">
+          {active && total > 0
+            ? `${loaded} of ${total} assets`
+            : "Preparing 3D scene"}
+          {active && item ? (
+            <span className="v2-viewer-loading-item">{getAssetName(item)}</span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function getAssetName(item) {
+  const pathWithoutQuery = item.split("?")[0];
+  return pathWithoutQuery.split("/").pop() || "asset";
+}
+
 // ─── Persistent top bar ───────────────────────────────────────────────────────
 
-function ViewerTopBar({ showroomName, isLocked }) {
+function ViewerTopBar({
+  showroomName,
+  isLocked,
+  environments,
+  selectedEnvironmentId,
+  onEnvironmentChange,
+}) {
   const [copied, setCopied] = useState(false);
 
   function handleShare() {
@@ -238,6 +328,22 @@ function ViewerTopBar({ showroomName, isLocked }) {
       )}
 
       <div className="v2-top-bar-actions">
+        {environments.length > 0 && (
+          <label className="v2-environment-select">
+            <span>Environment</span>
+            <select
+              aria-label="Showroom environment"
+              value={selectedEnvironmentId ?? ""}
+              onChange={(event) => onEnvironmentChange(event.target.value)}
+            >
+              {environments.map((environment) => (
+                <option key={environment.id} value={environment.id}>
+                  {environment.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           type="button"
           className="v2-share-btn"
@@ -306,8 +412,11 @@ function MobileGuard({ showroom }) {
 
 export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuffer = false }) {
   const [loadState, setLoadState] = useState({ loading: true, error: null });
+  const [environmentState, setEnvironmentState] = useState({ loading: true, error: null });
   const [isLocked, setIsLocked] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(DEFAULT_ENVIRONMENT_ID);
   const isMobile = useMemo(() => window.matchMedia("(pointer: coarse)").matches, []);
 
   const init = useShowroomV2ViewerStore((s) => s.init);
@@ -329,6 +438,11 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
   const spawnPoint = showroom?.roomConfig?.spawnPoint;
   const spawnPosition = spawnPoint?.position ?? null;
   const spawnDirection = spawnPoint?.direction ?? null;
+  const assetLoadKey = `${showroomId}:${previewToken ?? ""}:${showroom?.updatedAt ?? ""}`;
+  const activeEnvironmentId = isValidEnvironmentId(selectedEnvironmentId)
+    ? selectedEnvironmentId
+    : DEFAULT_ENVIRONMENT_ID;
+  const availableEnvironments = ENVIRONMENTS;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -337,6 +451,29 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
       .catch((err) => { if (err.name !== "AbortError") setLoadState({ loading: false, error: err }); });
     return () => controller.abort();
   }, [showroomId, previewToken, init]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    loadEnvironments({ signal: controller.signal })
+      .then((defaultEnvironmentId) => {
+        setSelectedEnvironmentId((currentId) => {
+          if (isValidEnvironmentId(currentId)) {
+            return currentId;
+          }
+          return defaultEnvironmentId ?? DEFAULT_ENVIRONMENT_ID;
+        });
+        setEnvironmentState({ loading: false, error: null });
+      })
+      .catch((error) => {
+        if (isAbortError(error)) {
+          return;
+        }
+        setEnvironmentState({ loading: false, error });
+      });
+
+    return () => controller.abort();
+  }, []);
 
   // Inject OG/social meta tags for link preview (SPA-only; requires JS execution).
   // Note: crawlers that don't execute JS won't see these tags — SSR would be needed
@@ -432,6 +569,7 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
         <ViewerScene
           showroom={showroom}
           placements={placements}
+          environmentId={activeEnvironmentId}
           spawnPosition={spawnPosition}
           spawnDirection={spawnDirection}
           isLocked={isLocked}
@@ -440,9 +578,18 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
           onClickInteract={openProductModal}
           onRelockClear={() => setRelockPrompt(false)}
         />
+        <SceneReadySignal onReady={() => setSceneReady(true)} />
       </Canvas>
 
-      <ViewerTopBar showroomName={showroom?.name} isLocked={isLocked} />
+      <ViewerLoadingOverlay key={assetLoadKey} sceneReady={sceneReady} />
+
+      <ViewerTopBar
+        showroomName={showroom?.name}
+        isLocked={isLocked}
+        environments={availableEnvironments}
+        selectedEnvironmentId={activeEnvironmentId}
+        onEnvironmentChange={setSelectedEnvironmentId}
+      />
 
       <ViewerHud
         isLocked={isLocked}
@@ -470,6 +617,12 @@ export function ShowroomV2Viewer({ showroomId, previewToken, preserveDrawingBuff
         <div className="v2-empty-hint">
           <p>This showroom is currently empty.</p>
           <a href="/showrooms" className="v2-mobile-back">← Back to showrooms</a>
+        </div>
+      )}
+
+      {!isLocked && environmentState.error && (
+        <div className="v2-env-warning" role="status">
+          Environment presets unavailable. Using neutral viewer lighting.
         </div>
       )}
 

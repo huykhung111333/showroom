@@ -1,17 +1,21 @@
-import { ContactShadows, Edges, Grid, Html, useGLTF } from "@react-three/drei";
+import { ContactShadows, Edges, Environment, Grid, Html, useGLTF } from "@react-three/drei";
 import { Component, Suspense, useCallback, useMemo } from "react";
+import { getEnvironmentById } from "../config/environmentConfig";
+import { MainLights } from "../components/lighting/MainLights";
 import { buildBlankRoomParts, getInfiniteStudioConfig, getRoomDimensions, normalizePlacementTransform } from "./roomGeometry";
 
 // ─── Blank Room ───────────────────────────────────────────────────────────────
 
-function BlankRoom({ roomConfig, isEditor = false }) {
+function BlankRoom({ roomConfig, isEditor = false, showBackground = true }) {
   const dims = useMemo(() => getRoomDimensions(roomConfig), [roomConfig]);
   const parts = useMemo(() => buildBlankRoomParts(dims), [dims]);
 
   return (
     <group name="blank-room">
       {/* Match sky color to wall color so the area above walls doesn't appear black */}
-      <color attach="background" args={[dims.wallColor ?? "#f0ede8"]} />
+      {showBackground && (
+        <color attach="background" args={[dims.wallColor ?? "#f0ede8"]} />
+      )}
       {/* Floor */}
       <mesh
         receiveShadow={parts.floor.receiveShadow}
@@ -68,14 +72,18 @@ function BlankRoom({ roomConfig, isEditor = false }) {
 
 // ─── Infinite Studio ─────────────────────────────────────────────────────────
 
-function InfiniteStudio({ roomConfig }) {
+function InfiniteStudio({ roomConfig, showBackground = true }) {
   const cfg = useMemo(() => getInfiniteStudioConfig(roomConfig), [roomConfig]);
   const floorSize = cfg.workspaceRadius * 4;
 
   return (
     <group name="infinite-studio">
-      <color attach="background" args={[cfg.backgroundColor]} />
-      <fog attach="fog" color={cfg.backgroundColor} near={cfg.fogDistance * 0.6} far={cfg.fogDistance} />
+      {showBackground && (
+        <>
+          <color attach="background" args={[cfg.backgroundColor]} />
+          <fog attach="fog" color={cfg.backgroundColor} near={cfg.fogDistance * 0.6} far={cfg.fogDistance} />
+        </>
+      )}
 
       {/* Large white floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -93,19 +101,6 @@ function InfiniteStudio({ roomConfig }) {
         color="#000000"
       />
     </group>
-  );
-}
-
-function InfiniteStudioLights() {
-  return (
-    <>
-      {/* High-diffuse ambient for soft, shadowless fill */}
-      <ambientLight intensity={1.8} />
-      {/* Soft key from above-front */}
-      <directionalLight position={[5, 20, 8]} intensity={0.7} castShadow shadow-mapSize={[1024, 1024]} />
-      {/* Soft fill from opposite side */}
-      <directionalLight position={[-8, 14, -6]} intensity={0.4} />
-    </>
   );
 }
 
@@ -361,6 +356,66 @@ function SceneLights() {
   );
 }
 
+function ViewerEnvironment({ environmentId }) {
+  const environment = getEnvironmentById(environmentId);
+
+  if (!environment) {
+    return <SceneLights />;
+  }
+
+  return (
+    <>
+      <ViewerEnvironmentBackground environment={environment} />
+      <ViewerEnvironmentErrorBoundary fallback={<SceneLights />}>
+        <Suspense fallback={<MainLights environment={environment} />}>
+          {environment.hdrPath ? (
+            <Environment
+              files={environment.hdrPath}
+              environmentIntensity={environment.environmentIntensity}
+              background={environment.backgroundMode !== "color"}
+              backgroundBlurriness={
+                environment.backgroundMode === "blurred-hdr"
+                  ? environment.backgroundBlurriness
+                  : 0
+              }
+            />
+          ) : null}
+          <MainLights environment={environment} />
+        </Suspense>
+      </ViewerEnvironmentErrorBoundary>
+    </>
+  );
+}
+
+function ViewerEnvironmentBackground({ environment }) {
+  if (environment.backgroundMode !== "color") {
+    return null;
+  }
+
+  return (
+    <color attach="background" args={[environment.backgroundColor ?? "#f2f0eb"]} />
+  );
+}
+
+class ViewerEnvironmentErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+
+    return this.props.children;
+  }
+}
+
 // ─── Main Exported Component ─────────────────────────────────────────────────
 
 /**
@@ -385,6 +440,7 @@ export function ShowroomV2Scene({
   showroom,
   placements = [],
   mode = "viewer",
+  environmentId = null,
   selectedPlacementId = null,
   selectedSpawn = false,
   hoveredPlacementId = null,
@@ -398,6 +454,7 @@ export function ShowroomV2Scene({
   const isEditor = mode === "editor";
   const roomConfig = showroom?.roomConfig ?? null;
   const spaceType = showroom?.spaceType ?? "BOUNDED_ROOM";
+  const hasEnvironmentOverride = mode !== "editor" && Boolean(getEnvironmentById(environmentId));
   const templateModelUrl =
     spaceType === "TEMPLATE" && showroom?.roomTemplate?.modelAsset
       ? showroom.roomTemplate.modelAsset.resolvedUrl ?? null
@@ -410,15 +467,19 @@ export function ShowroomV2Scene({
 
   return (
     <group name="showroom-v2-scene">
-      {spaceType === "INFINITE_STUDIO" ? (
-        <InfiniteStudioLights />
-      ) : (
-        <SceneLights />
-      )}
+      {mode === "editor" ? <SceneLights /> : <ViewerEnvironment environmentId={environmentId} />}
 
       {/* Room geometry: routed by spaceType */}
-      {spaceType === "INFINITE_STUDIO" && <InfiniteStudio roomConfig={roomConfig} />}
-      {spaceType === "BOUNDED_ROOM" && <BlankRoom roomConfig={roomConfig} isEditor={isEditor} />}
+      {spaceType === "INFINITE_STUDIO" && (
+        <InfiniteStudio roomConfig={roomConfig} showBackground={!hasEnvironmentOverride} />
+      )}
+      {spaceType === "BOUNDED_ROOM" && (
+        <BlankRoom
+          roomConfig={roomConfig}
+          isEditor={isEditor}
+          showBackground={!hasEnvironmentOverride}
+        />
+      )}
       {spaceType === "TEMPLATE" && <RoomTemplateModel url={templateModelUrl} />}
 
       {/* Spawn marker — editor authoring mode only, hidden in preview/viewer */}

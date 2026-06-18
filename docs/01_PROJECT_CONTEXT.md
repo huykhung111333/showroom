@@ -1,0 +1,113 @@
+# Project Context
+
+Last consolidated: 2026-06-18.
+
+This folder is the canonical project knowledge base. A new AI agent should be
+able to bootstrap from `CLAUDE.md`, these seven `docs/*.md` files, and the
+project-specific `skills/*.md` review guides.
+
+## Product
+
+Showroom is a web-based 3D product showroom. Visitors browse public products,
+enter interactive Three.js experiences, change product variants, view hotspots,
+follow guided tours, and share configured URLs. Trusted operators manage
+products, environments, assets, and multi-product Showroom V2 spaces through an
+Admin UI.
+
+## Goals
+
+- Present products through a rich browser-based 3D experience.
+- Let non-developer operators manage content without code changes.
+- Keep publication state, product configuration, and binary assets validated.
+- Support local development while moving production assets to Cloudflare R2.
+- Keep the AI context compact, current, and owned by a small document set.
+
+## Users
+
+| Role | Access | Current auth model |
+| --- | --- | --- |
+| Visitor | Public site, `/showroom/:productId`, `/showrooms`, `/showrooms/:id` | None |
+| Operator | `/admin/*` | Username/password login that receives a 24h JWT Bearer token |
+
+The legacy `x-admin-api-key` path is available only in `NODE_ENV=test` for test
+fixtures and migration verification. Do not document or extend it as a real
+staging/production auth mechanism.
+
+## System Components
+
+| Unit | Purpose | Stack |
+| --- | --- | --- |
+| `frontend/` | Public site, V1 product showroom, Showroom V2 viewer, Admin UI | React 19, Vite 8, React Three Fiber, Drei, Three.js, Zustand |
+| `backend/` | JSON API, validation, lifecycle rules, auth, audit, storage orchestration | Node.js ESM, Express 4, Zod 4, Prisma 7, PostgreSQL |
+| `workers/asset-proxy/` | Read-only Cloudflare Worker for public R2 asset reads | Wrangler, Worker runtime, R2 binding |
+| PostgreSQL | Product/config/showroom/asset/audit data | Prisma schema and migrations |
+| Cloudflare R2 | Production binary asset storage | S3-compatible API plus Worker public reads |
+
+## Core Feature Set
+
+Visitor-facing:
+
+- Product listing and product detail pages.
+- Standalone V1 product showroom at `/showroom/:productId`.
+- Showroom V2 listing and FPS-style viewer at `/showrooms` and
+  `/showrooms/:id`.
+- Product colors/materials, HDR environments, hotspots, guided tour,
+  screenshot, fullscreen, and share URL.
+- V2 product hover/selection, V1 modal overlay, per-placement overrides,
+  dynamic social metadata after JS execution, empty-showroom state, and mobile
+  guard.
+
+Operator-facing:
+
+- Products, environments, assets, uploads, audit log, showrooms, and room
+  templates in Admin.
+- Product lifecycle: `DRAFT -> PUBLISHED -> ARCHIVED`, with unpublish support.
+- Showroom lifecycle: `DRAFT -> PUBLISHED <-> UNLISTED -> ARCHIVED`, with
+  restore to draft.
+- Complete Showroom V2 editor: full-screen shell, placements, transform tools,
+  undo/redo, room and spawn settings, working copies, publish validation,
+  thumbnail Asset workflow, local GLB import and promotion workflow.
+
+## Repository Map
+
+```text
+.github/workflows/        CI and smoke workflows
+backend/
+  prisma/                 schema, migrations, seed
+  scripts/                R2 verification, migrations, asset utilities
+  src/                    Express routes, middleware, services, validation
+  test/                   backend node:test suites
+frontend/
+  src/admin/              Admin dashboard and APIs
+  src/app/                V1 showroom runtime
+  src/showroom-v2/        V2 editor, viewer, geometry, local import helpers
+  src/stores/             Zustand stores
+  tests/                  node:test and Playwright suites
+workers/asset-proxy/      Cloudflare Worker source and tests
+scripts/                  root release/smoke/bundle tools
+docs/                     canonical project knowledge base
+skills/                   project-specific review checklists for AI agents
+```
+
+## Source Of Truth Ownership
+
+| Document | Owns |
+| --- | --- |
+| `01_PROJECT_CONTEXT.md` | Product purpose, users, stack, repo map, doc ownership |
+| `02_ARCHITECTURE.md` | Runtime architecture, data flows, API/auth/storage contracts |
+| `03_CURRENT_STATE.md` | What is done, what works, verification status, live maturity |
+| `04_ROADMAP.md` | Planned work and deferred work |
+| `05_DECISIONS.md` | Architectural/product decisions and rationale |
+| `06_DEPLOYMENT.md` | Environments, deployment, verification, rollback, ops commands |
+| `07_KNOWN_ISSUES.md` | Risks, unresolved gaps, documentation inventory, migration report |
+
+## Non-Goals Already Decided
+
+- No general-purpose 3D editor.
+- No arbitrary mesh/material editor in the first Showroom V2 release.
+- No PostgreSQL/R2 distributed transaction.
+- No automatic temporary server upload when a local GLB is merely dropped into
+  the editor.
+- No mobile Showroom V2 viewer controls yet.
+- No broad production operator access without a stronger identity/role model.
+

@@ -5369,6 +5369,77 @@ label.v2-panel-search {
 
 /* ── Persistent top bar ─────────────────────────────────────────────────── */
 
+.v2-viewer-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #f8fafc;
+  background: #0d1117;
+  transition: opacity 260ms ease;
+}
+
+.v2-viewer-loading-overlay:not(.is-loading) {
+  opacity: 0.98;
+}
+
+.v2-viewer-loading-content {
+  width: min(360px, 100%);
+  text-align: center;
+}
+
+.v2-viewer-loading-content .v2-loading-spinner {
+  margin: 0 auto 16px;
+}
+
+.v2-viewer-loading-title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.v2-viewer-loading-percent {
+  margin-top: 8px;
+  color: rgba(248, 250, 252, 0.68);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-viewer-loading-track {
+  height: 5px;
+  margin-top: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.v2-viewer-loading-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--v2-accent, #3b82f6);
+  transform-origin: left center;
+  transition: transform 180ms ease-out;
+}
+
+.v2-viewer-loading-detail {
+  min-height: 32px;
+  margin-top: 12px;
+  color: rgba(248, 250, 252, 0.5);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.v2-viewer-loading-item {
+  display: block;
+  max-width: 100%;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .v2-top-bar {
   position: fixed;
   top: 0;
@@ -5416,6 +5487,39 @@ label.v2-panel-search {
   align-items: center;
   gap: 6px;
   margin-left: auto;
+}
+
+.v2-environment-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.74rem;
+  pointer-events: auto;
+}
+
+.v2-environment-select span {
+  color: rgba(226, 232, 240, 0.62);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.v2-environment-select select {
+  min-width: 140px;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 0.78rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.v2-environment-select select option {
+  color: #0f172a;
 }
 
 /* ── Back-to-showrooms link (inside .v2-top-bar) ────────────────────────── */
@@ -5663,6 +5767,22 @@ label.v2-panel-search {
 .v2-collision-btn--on {
   color: #86efac;
   border-color: rgba(134, 239, 172, 0.4);
+}
+
+.v2-env-warning {
+  position: fixed;
+  right: 16px;
+  bottom: 60px;
+  max-width: 260px;
+  padding: 9px 11px;
+  border: 1px solid rgba(248, 113, 113, 0.24);
+  border-radius: 8px;
+  background: rgba(31, 41, 55, 0.9);
+  color: rgba(248, 250, 252, 0.86);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  z-index: 20;
+  backdrop-filter: blur(4px);
 }
 
 /* ── Share button + copy toast ───────────────────────────────────────────── */

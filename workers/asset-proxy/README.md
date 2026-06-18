@@ -6,10 +6,11 @@ Cloudflare Worker that exposes validated production assets from the
 Security behavior:
 
 - allows only `GET`, `HEAD`, and CORS preflight requests
-- blocks the private staging prefix `uploads/`
-- never lists bucket contents
+- serves only explicit public prefixes: `public/`, `products/`, and `hdr/`
 - rejects unsafe or malformed object paths
+- never lists bucket contents
 - exposes public read CORS headers for browser-based GLB/HDR loading
+- supports Range requests for large assets
 
 ## Local Commands
 
@@ -30,16 +31,15 @@ Use these settings when importing the repository:
 - Deploy command: `npx wrangler deploy`
 - Build watch path: `workers/asset-proxy/**`
 
-The Worker name must match the `name` in `wrangler.jsonc`.
-
-After the first deployment, verify:
+After deployment, verify:
 
 ```text
-GET  /healthz                  -> 200
-GET  /uploads/test.glb        -> 404
-PUT  /models/test.glb         -> 405
-GET  /models/existing.glb     -> 200
-HEAD /models/existing.glb     -> 200
+GET  /healthz                     -> 200
+GET  /internal/config.json        -> 404
+GET  /uploads/test.glb            -> 404
+PUT  /products/test/model.glb     -> 405
+GET  /products/<existing-key>.glb -> 200
+HEAD /products/<existing-key>.glb -> 200
 ```
 
 The resulting `https://<worker-name>.<account>.workers.dev` URL becomes the

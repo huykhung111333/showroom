@@ -1,0 +1,127 @@
+# Current State
+
+Last consolidated: 2026-06-18.
+
+## Maturity Snapshot
+
+The repository is a working production-oriented MVP with a substantial V2
+editor/viewer feature set. The codebase has backend integration tests,
+frontend unit tests, Playwright smoke/E2E tests, Worker tests, and a root
+release verification script.
+
+Production readiness is still blocked mostly by external operations and asset
+quality: confirmed production secrets/configuration, backup/restore ownership,
+monitoring, R2 state, asset optimization, and supported-device decisions.
+
+## Verified Implemented Capabilities
+
+Core platform:
+
+- Public website and product routes.
+- V1 product showroom with variants, HDR environments, hotspots, guided tour,
+  screenshot, fullscreen, share URL, loading/error fallback.
+- Admin dashboard for products, environments, assets, uploads, audit events,
+  showrooms, and room templates.
+- PostgreSQL schema and migrations via Prisma 7.
+- Asset table, local/R2 provider abstraction, validation lifecycle, and direct
+  R2 upload pipeline.
+- Cloudflare Worker with public allowlist prefixes and Range support.
+- Request IDs, safe error mapping, graceful shutdown, optional Sentry.
+- JWT + bcrypt Admin login.
+- API and Admin rate limiting.
+- Preview token expiry and rotation.
+- Frontend route/vendor chunk splitting and gzip chunk-size gate.
+
+Showroom V2:
+
+- Full-screen Admin editor route.
+- Scene hierarchy, product library, placement selection, TransformControls,
+  undo/redo, complete snapshot save.
+- Working-copy editing for published/unlisted showrooms.
+- Space types: `INFINITE_STUDIO`, `BOUNDED_ROOM`, `TEMPLATE`.
+- Room settings, spawn point editing, preview FPS parity, collision defaults.
+- Per-placement overrides for environment, color, material, hotspots, tour, and
+  intro behavior.
+- Backend publish validation and transactional draft publish.
+- Thumbnail capture/upload via IMAGE Assets.
+- Public V2 listing and viewer.
+- Pointer-lock flow, product hover/click, V1 modal handoff, share button, empty
+  showroom state, mobile guard.
+- Local GLB import foundation with IndexedDB repository, validation,
+  Object URL cleanup, promotion saga, save preflight, and retry state.
+- Editor UX hardening through Phase 5 of the editor UX task plan.
+
+## Current Verification Commands
+
+Root gate:
+
+```powershell
+npm run release:verify
+```
+
+Targeted gates:
+
+```powershell
+cd backend
+npm test
+
+cd ../frontend
+npm run test:unit
+npm run lint
+npm run build
+npm run check:bundle
+npm run test:e2e:ci
+
+cd ../workers/asset-proxy
+npm test
+```
+
+Release verification refuses unsafe database targets and uses local/test
+resources. It is not a deployment command.
+
+## Deployment Facts Known From The Repository
+
+Current documented hosting targets:
+
+| Service | Value |
+| --- | --- |
+| Frontend | `https://showroom-rho-inky.vercel.app/` |
+| Backend | `https://showroom-api-gzdy.onrender.com` |
+| Asset Worker | `https://showroom-production-assets.huykhug98.workers.dev` |
+| R2 bucket | `showroom-production-assets` |
+| Vercel project ID | `prj_jh97ouMhcrhLA5YxgfRMLYj5lggl` |
+
+External configuration values are not trusted merely because these names are in
+docs. Always verify provider dashboards and secrets before production work.
+
+## Known Important Corrections From The Audit
+
+These older statements were found in historical docs and are no longer
+canonical:
+
+- "Admin uses shared `x-admin-api-key` in localStorage" is outdated for
+  non-test environments. Current code uses JWT Bearer tokens.
+- "No rate limiting exists" is outdated. Backend has general and admin
+  `express-rate-limit` middleware.
+- "Worker blocks private prefixes with a denylist" is outdated. Worker now uses
+  explicit allowed prefixes.
+- "Preview tokens have no expiry" is outdated. Draft tokens have expiry and a
+  rotation endpoint.
+- "V2 viewer chunk is unsplit and preserveDrawingBuffer is always true" is
+  outdated for the normal V2 viewer. The V2 viewer defaults the flag to false,
+  while capture-specific flows can opt in.
+
+## Current Risks That Are Real
+
+- Production provider configuration, backups, restore owner, alerting, and
+  release ownership still require manual confirmation.
+- Large source assets remain a likely user-facing performance risk until real
+  production assets are verified and optimized.
+- Legacy `Product.modelUrl` and `Environment.hdrUrl` columns remain for rollout
+  safety and must not be removed without a fresh migration decision.
+- Admin auth is improved from shared API key, but still lacks roles, revocation,
+  MFA, and individual production identity management.
+- SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
+  or edge rendering to see it.
+- Visual regression and full WebGL CI coverage remain limited.
+

@@ -14,7 +14,7 @@ const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 // Only keys under these explicit prefixes are served publicly.
 // Any key that does not start with one of these is rejected with 404.
-const ALLOWED_PREFIXES = ["public/", "products/", "hdr/"];
+const ALLOWED_PREFIXES = ["public/", "products/", "hdr/", "environments/"];
 
 function isAllowedKey(key) {
   return ALLOWED_PREFIXES.some((prefix) => key.startsWith(prefix));
