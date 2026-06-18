@@ -41,11 +41,10 @@ export function CameraController() {
 function OrbitCamera() {
   const { camera } = useThree();
   const isAutoRotate = useShowroomStore((state) => state.isAutoRotate);
-  const initDoneRef = useRef(false);
+  const initDoneRef = useRef(null);
 
   // Apply preset synchronously before OrbitControls reads camera position.
-  // Using a ref guard so this only runs once per mount, not on every render.
-  if (!initDoneRef.current) {
+  if (initDoneRef.current == null) {
     initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.orbit);
   }
@@ -66,9 +65,9 @@ function OrbitCamera() {
 
 function StudioCamera() {
   const { camera } = useThree();
-  const initDoneRef = useRef(false);
+  const initDoneRef = useRef(null);
 
-  if (!initDoneRef.current) {
+  if (initDoneRef.current == null) {
     initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.studio);
   }
@@ -99,9 +98,9 @@ function WalkCamera() {
     }),
     []
   );
-  const initDoneRef = useRef(false);
+  const initDoneRef = useRef(null);
 
-  if (!initDoneRef.current) {
+  if (initDoneRef.current == null) {
     initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.walk);
   }
@@ -155,9 +154,9 @@ function IntroCamera() {
   const finishIntro = useShowroomStore((state) => state.finishIntro);
   const targetPosition = useMemo(() => new Vector3(), []);
   const targetLookAt = useMemo(() => new Vector3(), []);
-  const initDoneRef = useRef(false);
+  const initDoneRef = useRef(null);
 
-  if (!initDoneRef.current) {
+  if (initDoneRef.current == null) {
     initDoneRef.current = true;
     applyCameraPreset(camera, CAMERA_PRESETS.intro);
   }

@@ -20,23 +20,15 @@ test("landing and product list render published products", async ({ page }) => {
     "page",
   );
   await expect(page.getByLabel("Breadcrumb")).toContainText("Home");
-  await expect(page.locator(".product-card")).toHaveCount(2);
-  await expect(page.getByRole("link", { name: /View details/ })).toHaveCount(2);
+  await expect(page.locator(".public-catalog-card")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: /View product/ })).toHaveCount(2);
 });
 
-test("catalog leads to product detail and then to its 3D showroom", async ({ page }) => {
+test("catalog leads directly to the 3D showroom", async ({ page }) => {
   await page.goto("/products");
-  await page.getByRole("link", { name: /Modern Chair.*View details/ }).click();
-  await expect(page).toHaveURL(/\/products\/chair$/);
-
-  await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
-  await expect(page.locator(".product-detail-description")).not.toBeEmpty();
-  await expect(page.getByLabel("Breadcrumb")).toContainText("Products");
-  await expect(page.getByLabel("Breadcrumb")).toContainText("Modern Chair");
-  await expect(page.getByRole("link", { name: "Enter showroom" })).toHaveAttribute(
-    "href",
-    "/showroom/chair",
-  );
+  await page.getByRole("link", { name: /Modern Chair.*View product/ }).click();
+  await expect(page).toHaveURL(/\/showroom\/chair$/);
+  await expect(page.locator("main.showroom-app")).toBeVisible({ timeout: 30_000 });
 });
 
 test("legacy showroom URL redirects without losing configuration query params", async ({
