@@ -11,7 +11,7 @@ import {
   productEditorInclude,
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
-import { ApiError, asyncHandler } from "../middleware/errors.js";
+import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { storageProvider } from "../lib/storageProvider.js";
 
@@ -32,8 +32,9 @@ const duplicateSchema = z
 
 router.post(
   "/",
+  validateBody(createProductSchema),
   asyncHandler(async (req, res) => {
-    const body = createProductSchema.parse(req.body);
+    const body = req.validatedBody;
     const id = randomUUID();
 
     const product = await prisma.$transaction(async (tx) => {
@@ -93,8 +94,9 @@ router.get(
 
 router.patch(
   "/:id/draft",
+  validateBody(patchDraftSchema),
   asyncHandler(async (req, res) => {
-    const body = patchDraftSchema.parse(req.body);
+    const body = req.validatedBody;
     await requireProductExists(req.params.id);
     const draft = await upsertDraft(req.params.id, body.config);
     res.json({ updatedAt: draft.updatedAt });
@@ -129,8 +131,9 @@ router.post(
 
 router.post(
   "/:id/duplicate",
+  validateBody(duplicateSchema),
   asyncHandler(async (req, res) => {
-    const body = duplicateSchema.parse(req.body);
+    const body = req.validatedBody;
     const newProduct = await duplicateProduct(req.params.id, body.name);
     res.status(201).json({
       id: newProduct.id,
@@ -148,7 +151,30 @@ async function requireProductExists(id) {
 }
 
 function serializeProductForEditor(req, product) {
-  const base = serializeProduct(req, product);
+  const modelKey = product.modelAsset?.key ?? product.modelUrl ?? null;
+  const base = {
+    id: product.id,
+    name: product.name,
+    slug: product.slug ?? null,
+    description: product.description ?? null,
+    status: product.status,
+    publishedAt: product.publishedAt ?? null,
+    modelAssetId: product.modelAssetId ?? null,
+    modelKey,
+    modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
+    modelAsset: product.modelAsset
+      ? {
+          id: product.modelAsset.id,
+          key: product.modelAsset.key,
+          kind: product.modelAsset.kind,
+          status: product.modelAsset.status,
+          sizeBytes: product.modelAsset.sizeBytes != null ? Number(product.modelAsset.sizeBytes) : null,
+          validationErrors: product.modelAsset.validationErrors,
+        }
+      : null,
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
+  };
   return {
     ...base,
     thumbnailAssetId: product.thumbnailAssetId ?? null,

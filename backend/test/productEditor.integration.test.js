@@ -1,0 +1,355 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+
+process.env.ADMIN_API_KEY ??= "test-admin-key";
+process.env.PUBLIC_STORAGE_BASE_URL ??= "http://cdn.example/storage";
+
+const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all([
+  import("../src/lib/prisma.js"),
+  import("../src/server.js"),
+]);
+
+let server;
+let apiBaseUrl;
+
+before(async () => {
+  server = startServer(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  apiBaseUrl = `http://localhost:${server.address().port}/api`;
+});
+
+after(async () => {
+  await shutdownServer(server);
+});
+
+async function adminRequest(path, options = {}) {
+  const response = await fetch(`${apiBaseUrl}/admin/products${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "x-admin-api-key": process.env.ADMIN_API_KEY,
+      ...options.headers,
+    },
+  });
+  const body = response.status === 204 ? null : await response.json();
+  return { response, body };
+}
+
+test("POST / creates product + draft, returns 201 with id and editorUrl", async () => {
+  const { response, body } = await adminRequest("/", {
+    method: "POST",
+    body: JSON.stringify({ name: "Test Chair" }),
+  });
+
+  assert.equal(response.status, 201);
+  assert.ok(body.id, "id must be present");
+  assert.equal(body.name, "Test Chair");
+  assert.equal(body.status, "DRAFT");
+  assert.ok(body.editorUrl.includes(body.id));
+
+  const draft = await prisma.productDraft.findUnique({ where: { productId: body.id } });
+  assert.ok(draft, "ProductDraft must be created");
+  assert.deepEqual(draft.configSnapshot, { name: "Test Chair" });
+
+  await prisma.productDraft.deleteMany({ where: { productId: body.id } });
+  await prisma.product.delete({ where: { id: body.id } });
+});
+
+test("POST / rejects missing name with 400", async () => {
+  const { response } = await adminRequest("/", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  assert.equal(response.status, 400);
+});
+
+test("POST / requires auth", async () => {
+  const response = await fetch(`${apiBaseUrl}/admin/products/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Test" }),
+  });
+  assert.equal(response.status, 401);
+});
+
+test("GET /:id/editor returns product, draft, checklist", async () => {
+  const productId = `editor-test-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Editor Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Editor Test", slug: "editor-test" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/editor`);
+    assert.equal(response.status, 200);
+    assert.equal(body.product.id, productId);
+    assert.ok(body.draft, "draft must be present");
+    assert.ok(body.checklist, "checklist must be present");
+    assert.equal(typeof body.checklist.valid, "boolean");
+    assert.ok(Array.isArray(body.checklist.errors));
+    assert.ok(Array.isArray(body.checklist.warnings));
+    assert.equal(body.publishedConfig, null);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PATCH /:id/draft merges config into draft snapshot", async () => {
+  const productId = `draft-test-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Draft Merge Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Old Name" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: { name: "New Name", slug: "new-slug" } }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok(body.updatedAt);
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.equal(draft.configSnapshot.name, "New Name");
+    assert.equal(draft.configSnapshot.slug, "new-slug");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PATCH /:id/draft creates draft if none exists", async () => {
+  const productId = `draft-create-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "No Draft Yet", modelUrl: "" } });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: { name: "No Draft Yet", slug: "no-draft-yet" } }),
+    });
+    assert.equal(response.status, 200);
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.ok(draft, "draft must be created");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns blocking error when model is missing", async () => {
+  const productId = `validate-no-model-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "No Model", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "No Model", slug: "no-model" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.valid, false);
+    assert.ok(body.errors.some((e) => e.code === "MISSING_MODEL"));
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns blocking error when slug is missing", async () => {
+  const productId = `validate-no-slug-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "No Slug", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "No Slug" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.valid, false);
+    assert.ok(body.errors.some((e) => e.code === "MISSING_SLUG"));
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/publish returns 400 when validation fails", async () => {
+  const productId = `publish-fail-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Unpublishable", modelUrl: "" } });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 400);
+    assert.ok(body.details?.validationErrors?.length > 0);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/publish succeeds with valid draft, creates PublishedConfig, sets PUBLISHED", async () => {
+  const productId = `publish-ok-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Publishable", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Publishable",
+        slug: "publishable",
+        modelAssetId: asset.id,
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.status, "PUBLISHED");
+
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    assert.ok(published, "PublishedConfig must be created");
+    assert.equal(published.configSnapshot.slug, "publishable");
+
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    assert.equal(product.status, "PUBLISHED");
+    assert.equal(product.slug, "publishable");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("POST /:id/revert restores draft from published config", async () => {
+  const productId = `revert-test-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Revert Me", modelUrl: asset.key, modelAssetId: asset.id, slug: "revert-me", status: "PUBLISHED" },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Edited After Publish" },
+      previewToken: randomUUID(),
+    },
+  });
+  await prisma.productPublishedConfig.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Revert Me", slug: "revert-me", modelAssetId: asset.id },
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/revert`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.equal(draft.configSnapshot.name, "Revert Me");
+    assert.equal(draft.configSnapshot.slug, "revert-me");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("POST /:id/revert returns 404 when no published config exists", async () => {
+  const productId = `revert-404-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Never Published", modelUrl: "" } });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/revert`, { method: "POST" });
+    assert.equal(response.status, 404);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/duplicate creates new DRAFT product with cloned config", async () => {
+  const productId = `dup-source-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Original", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Original", slug: "original", floorConfig: { color: "#ffffff" } },
+      previewToken: randomUUID(),
+    },
+  });
+
+  let newId;
+  try {
+    const { response, body } = await adminRequest(`/${productId}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ name: "Original Copy" }),
+    });
+    assert.equal(response.status, 201);
+    assert.equal(body.name, "Original Copy");
+    assert.equal(body.status, "DRAFT");
+    newId = body.id;
+
+    const newDraft = await prisma.productDraft.findUnique({ where: { productId: newId } });
+    assert.ok(newDraft, "new product must have a draft");
+    assert.equal(newDraft.configSnapshot.name, "Original Copy");
+    assert.equal(newDraft.configSnapshot.floorConfig?.color, "#ffffff");
+    assert.equal(newDraft.configSnapshot.slug, undefined);
+  } finally {
+    if (newId) {
+      await prisma.productDraft.deleteMany({ where: { productId: newId } });
+      await prisma.product.delete({ where: { id: newId } });
+    }
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
