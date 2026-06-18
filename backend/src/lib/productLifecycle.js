@@ -12,11 +12,11 @@ export const productConfigInclude = {
 
 export function serializeProduct(req, product) {
   const { modelAsset, ...productFields } = product;
-  const modelKey = modelAsset?.key ?? product.modelUrl;
+  const modelKey = modelAsset?.key ?? (product.modelUrl || null);
   return {
     ...productFields,
     modelKey,
-    modelUrl: storageProvider.resolvePublicUrl(modelKey, req),
+    modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
     modelAsset: modelAsset
       ? {
           id: modelAsset.id,
