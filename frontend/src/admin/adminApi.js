@@ -215,6 +215,58 @@ export async function deleteProduct(productId, adminApiKey) {
   });
 }
 
+export function createProductDraft(name, adminApiKey) {
+  return fetchJson("/admin/products", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+    adminApiKey,
+  });
+}
+
+export function getProductEditorData(productId, adminApiKey, options = {}) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/editor`, {
+    ...options,
+    adminApiKey,
+  });
+}
+
+export function patchProductDraft(productId, configPatch, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config: configPatch }),
+    adminApiKey,
+  });
+}
+
+export function validateProductEditor(productId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/validate`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function publishProductEditor(productId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/publish`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function revertProductDraft(productId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/revert`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function duplicateProduct(productId, newName, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify({ name: newName }),
+    adminApiKey,
+  });
+}
+
 export function publishProduct(productId, adminApiKey) {
   return updateProductLifecycle(productId, "publish", adminApiKey);
 }

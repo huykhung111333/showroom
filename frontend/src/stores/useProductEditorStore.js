@@ -1,0 +1,303 @@
+import { create } from "zustand";
+
+const AUTOSAVE_DELAY_MS = 1500;
+const EDITOR_MODES = ["settings", "asset", "hotspot", "tour", "preview"];
+
+function createEmptyConfig(name = "") {
+  return {
+    name,
+    slug: "",
+    description: "",
+    modelAssetId: null,
+    thumbnailAssetId: null,
+    environmentConfig: null,
+    floorConfig: null,
+    lightingConfig: null,
+    cameraConfig: null,
+    introConfig: null,
+    viewMode: "orbit",
+    productInfo: {},
+    gallery: [],
+    hotspots: [],
+    tour: { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
+  };
+}
+
+export const useProductEditorStore = create((set, get) => ({
+  // Remote data
+  productId: null,
+  productMeta: null,
+  publishedConfigSnapshot: null,
+
+  // Working copy
+  draftConfig: createEmptyConfig(),
+
+  // UI state
+  editorMode: "settings",
+  selectedHotspotLocalId: null,
+  selectedTourStepLocalId: null,
+
+  // Autosave
+  isDirty: false,
+  autosaveStatus: "idle", // idle | saving | saved | error
+  lastSavedAt: null,
+  _autosaveTimer: null,
+
+  // Publish checklist
+  checklist: null,
+
+  // Undo stack for hotspot edits (session only)
+  _undoStack: [],
+  _redoStack: [],
+
+  // Actions
+
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist) {
+    set({
+      productId,
+      productMeta,
+      draftConfig: draftSnapshot && typeof draftSnapshot === "object"
+        ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
+        : createEmptyConfig(productMeta?.name),
+      publishedConfigSnapshot: publishedConfigSnapshot ?? null,
+      checklist: checklist ?? null,
+      isDirty: false,
+      autosaveStatus: "idle",
+      lastSavedAt: null,
+      _undoStack: [],
+      _redoStack: [],
+    });
+  },
+
+  setEditorMode(mode) {
+    if (EDITOR_MODES.includes(mode)) set({ editorMode: mode });
+  },
+
+  updateConfig(partial) {
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, ...partial },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  setChecklist(checklist) {
+    set({ checklist });
+  },
+
+  // Autosave internals
+
+  _scheduleAutosave() {
+    const state = get();
+    if (state._autosaveTimer) clearTimeout(state._autosaveTimer);
+    const timer = setTimeout(() => get()._doAutosave(), AUTOSAVE_DELAY_MS);
+    set({ _autosaveTimer: timer });
+  },
+
+  _triggerImmediateSave() {
+    const state = get();
+    if (state._autosaveTimer) {
+      clearTimeout(state._autosaveTimer);
+      set({ _autosaveTimer: null });
+    }
+    return get()._doAutosave();
+  },
+
+  async _doAutosave() {
+    const state = get();
+    if (!state.isDirty || !state.productId) return;
+    set({ autosaveStatus: "saving", _autosaveTimer: null });
+    try {
+      const response = await fetch(`/api/admin/products/${state.productId}/draft`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getAdminToken()}`,
+        },
+        body: JSON.stringify({ config: state.draftConfig }),
+      });
+      if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
+      set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
+    } catch {
+      set({ autosaveStatus: "error" });
+    }
+  },
+
+  // Hotspot actions
+
+  addHotspot(position) {
+    const localId = `hs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newHotspot = {
+      localId,
+      markerPosition: [position.x, position.y, position.z],
+      cameraPosition: [position.x, position.y + 0.5, position.z + 2],
+      target: [position.x, position.y, position.z],
+      title: "New Hotspot",
+      description: "",
+      iconType: "info",
+      actionType: "show_text",
+      visibilityRule: "always",
+    };
+    const state = get();
+    const before = state.draftConfig.hotspots;
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots: [...s.draftConfig.hotspots, newHotspot] },
+      selectedHotspotLocalId: localId,
+      isDirty: true,
+      _undoStack: [...s._undoStack, { type: "hotspot_add", before, localId }],
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+    return localId;
+  },
+
+  updateHotspot(localId, patch) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        hotspots: state.draftConfig.hotspots.map((hs) =>
+          hs.localId === localId ? { ...hs, ...patch } : hs,
+        ),
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  removeHotspot(localId) {
+    const state = get();
+    const before = state.draftConfig.hotspots;
+    set((s) => ({
+      draftConfig: {
+        ...s.draftConfig,
+        hotspots: s.draftConfig.hotspots.filter((hs) => hs.localId !== localId),
+      },
+      selectedHotspotLocalId:
+        s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
+      isDirty: true,
+      _undoStack: [...s._undoStack, { type: "hotspot_remove", before, localId }],
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  selectHotspot(localId) {
+    set({ selectedHotspotLocalId: localId });
+  },
+
+  undoHotspot() {
+    const state = get();
+    const last = state._undoStack.at(-1);
+    if (!last) return;
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots: last.before },
+      _undoStack: s._undoStack.slice(0, -1),
+      _redoStack: [{ ...last, current: s.draftConfig.hotspots }, ...s._redoStack],
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  redoHotspot() {
+    const state = get();
+    const next = state._redoStack[0];
+    if (!next) return;
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots: next.current ?? s.draftConfig.hotspots },
+      _undoStack: [...s._undoStack, next],
+      _redoStack: s._redoStack.slice(1),
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  // Tour actions
+
+  addTourStep(cameraState) {
+    const localId = `ts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const state = get();
+    const steps = state.draftConfig.tour?.steps ?? [];
+    const newStep = {
+      localId,
+      order: steps.length,
+      title: "New Step",
+      description: "",
+      cameraPosition: cameraState?.position ?? [0, 1, 3],
+      cameraTarget: cameraState?.target ?? [0, 0, 0],
+      transitionPreset: "smooth_orbit",
+      duration: 2000,
+      dwellDuration: 3000,
+    };
+    set((s) => ({
+      draftConfig: {
+        ...s.draftConfig,
+        tour: {
+          ...(s.draftConfig.tour ?? {}),
+          steps: [...(s.draftConfig.tour?.steps ?? []), newStep],
+        },
+      },
+      selectedTourStepLocalId: localId,
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+    return localId;
+  },
+
+  updateTourStep(localId, patch) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        tour: {
+          ...state.draftConfig.tour,
+          steps: (state.draftConfig.tour?.steps ?? []).map((step) =>
+            step.localId === localId ? { ...step, ...patch } : step,
+          ),
+        },
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  removeTourStep(localId) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        tour: {
+          ...state.draftConfig.tour,
+          steps: (state.draftConfig.tour?.steps ?? [])
+            .filter((s) => s.localId !== localId)
+            .map((s, i) => ({ ...s, order: i })),
+        },
+      },
+      selectedTourStepLocalId:
+        state.selectedTourStepLocalId === localId ? null : state.selectedTourStepLocalId,
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  reorderTourSteps(fromIndex, toIndex) {
+    set((state) => {
+      const steps = [...(state.draftConfig.tour?.steps ?? [])];
+      const [moved] = steps.splice(fromIndex, 1);
+      steps.splice(toIndex, 0, moved);
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          tour: { ...state.draftConfig.tour, steps: steps.map((s, i) => ({ ...s, order: i })) },
+        },
+        isDirty: true,
+      };
+    });
+    get()._scheduleAutosave();
+  },
+
+  selectTourStep(localId) {
+    set({ selectedTourStepLocalId: localId });
+  },
+}));
+
+function getAdminToken() {
+  return localStorage.getItem("adminApiKey") ?? "";
+}

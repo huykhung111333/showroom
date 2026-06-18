@@ -4,6 +4,7 @@ import { Button } from "../components/ui/Button";
 import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
 import {
   archiveProduct,
+  createProductDraft,
   loadAdminProducts,
   loginAdmin,
   publishProduct,
@@ -17,13 +18,14 @@ import {
 import { EnvironmentEditorPage, EnvironmentListPage } from "./EnvironmentPages";
 import { AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
 import { ProductEditorPage } from "./ProductEditorPage";
+import { ProductVisualEditorPage } from "./editor/ProductVisualEditorPage";
 import { AuditPage } from "./AuditPage";
 import { ShowroomCreatePage, ShowroomListPage } from "./ShowroomPages";
 import { ShowroomEditorPage } from "../showroom-v2/editor/ShowroomEditorPage";
 import { RoomTemplatesPage } from "./RoomTemplatesPage";
 
 const NAV_ITEMS = [
-  { kinds: ["products-list", "product-new", "product-edit"], label: "Products", href: "/admin/products", icon: Package },
+  { kinds: ["products-list", "product-new", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
   { kinds: ["showrooms-list", "showroom-new"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
   { kinds: ["room-templates"], label: "Room Templates", href: "/admin/room-templates", icon: Layers },
   { kinds: ["environments-list", "environment-new", "environment-edit"], label: "Environments", href: "/admin/environments", icon: Sun },
@@ -35,6 +37,7 @@ const PAGE_TITLES = {
   "products-list": "Products",
   "product-new": "New Product",
   "product-edit": "Edit Product",
+  "product-visual-editor": "Product Editor",
   "environments-list": "Environments",
   "environment-new": "New Environment",
   "environment-edit": "Edit Environment",
@@ -59,7 +62,7 @@ export function AdminApp({ onNavigate }) {
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     // Editor uses its own full-screen shell and must not scroll the body.
-    document.body.style.overflow = route.kind === "showroom-edit" ? "hidden" : "auto";
+    document.body.style.overflow = (route.kind === "showroom-edit" || route.kind === "product-visual-editor") ? "hidden" : "auto";
     const handlePopState = () => { setLocation({ pathname: window.location.pathname, search: window.location.search }); onNavigate(); };
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
@@ -75,12 +78,19 @@ export function AdminApp({ onNavigate }) {
     return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
   }
 
-  // The Showroom Editor needs a dedicated full-screen shell — it must not render
-  // inside the admin dashboard layout.
+  // Full-screen editors must not render inside the admin dashboard layout.
   if (route.kind === "showroom-edit") {
     return (
       <ToastProvider>
         <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+      </ToastProvider>
+    );
+  }
+
+  if (route.kind === "product-visual-editor") {
+    return (
+      <ToastProvider>
+        <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
       </ToastProvider>
     );
   }
@@ -205,8 +215,30 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
     } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
   }
 
+  async function handleCreateDraft() {
+    const name = prompt("Product name:");
+    if (!name?.trim()) return;
+    setState((current) => ({ ...current, actionId: "new", error: null }));
+    try {
+      const created = await createProductDraft(name.trim(), adminApiKey);
+      onNavigate(`/admin/products/${encodeURIComponent(created.id)}/editor`);
+    } catch (error) {
+      setState((current) => ({ ...current, actionId: null, error }));
+    }
+  }
+
   return <section className="admin-card">
-    <div className="admin-card-header"><div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div><Button type="button" onClick={() => onNavigate("/admin/products/new")}><Plus aria-hidden="true" />New Product</Button></div>
+    <div className="admin-card-header">
+      <div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div>
+      <div style={{ display: "flex", gap: "0.5rem" }}>
+        <Button type="button" onClick={handleCreateDraft} disabled={state.actionId === "new"}>
+          <Plus aria-hidden="true" />Create Product Draft
+        </Button>
+        <Button type="button" onClick={() => onNavigate("/admin/products/new")}>
+          <Plus aria-hidden="true" />New Product (legacy)
+        </Button>
+      </div>
+    </div>
     {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
     {state.loading && <p className="admin-muted">Loading products...</p>}
     {state.error && <AdminError error={state.error} />}
@@ -214,8 +246,32 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
       <>
         <ListToolbar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} filterOptions={PRODUCT_STATUS_OPTIONS} placeholder="Search by name or ID…" />
         {filtered.length === 0 && <p className="admin-muted">No products found.</p>}
-        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead><tbody>{pageItems.map((product) => <tr key={product.id}><td>{product.name}</td><td><code>{product.id}</code></td><td><StatusBadge status={product.status} /></td><td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td><td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td><td className="admin-row-actions"><button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>{product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}{product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}{product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}</td></tr>)}</tbody></table>
-        <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
+        {filtered.length > 0 && (
+          <div className="admin-table-wrapper">
+            <table className="admin-table">
+              <thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead>
+              <tbody>
+                {pageItems.map((product) => (
+                  <tr key={product.id}>
+                    <td>{product.name}</td>
+                    <td><code>{product.id}</code></td>
+                    <td><StatusBadge status={product.status} /></td>
+                    <td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td>
+                    <td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td>
+                    <td className="admin-row-actions">
+                      <button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/editor`)}>Visual Editor</button>
+                      <button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>
+                      {product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}
+                      {product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}
+                      {product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pagination page={page} pageCount={pageCount} goTo={goTo} />
+          </div>
+        )}
       </>
     )}
   </section>;
@@ -303,6 +359,8 @@ function parseAdminRoute(pathname) {
   if (showroom) return { kind: "showroom-edit", id: decodeURIComponent(showroom[1]) };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
+  const productEditor = pathname.match(/^\/admin\/products\/([^/]+)\/editor$/);
+  if (productEditor) return { kind: "product-visual-editor", id: decodeURIComponent(productEditor[1]) };
   const environment = pathname.match(/^\/admin\/environments\/([^/]+)\/edit$/);
   if (environment) return { kind: "environment-edit", id: decodeURIComponent(environment[1]) };
   const asset = pathname.match(/^\/admin\/assets\/([^/]+)\/edit$/);
