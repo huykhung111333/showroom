@@ -51,6 +51,7 @@ model Asset {
   validationErrors        Json?
   lastValidatedAt         DateTime?
   modelProducts           Product[]       @relation("ProductModelAsset")
+  productThumbnails       Product[]       @relation("ProductThumbnail")
   hdrEnvironments         Environment[]   @relation("EnvironmentHdrAsset")
   roomTemplateModels      RoomTemplate[]  @relation("RoomTemplateModel")
   roomTemplateThumbnails  RoomTemplate[]  @relation("RoomTemplateThumbnail")
@@ -65,24 +66,57 @@ model Asset {
 model Product {
   id                 String              @id
   name               String
+  slug               String?             @unique
   description        String?
   modelUrl           String
   modelAssetId       String?
   modelAsset         Asset?              @relation("ProductModelAsset", fields: [modelAssetId], references: [id], onDelete: Restrict)
+  thumbnailAssetId   String?
+  thumbnailAsset     Asset?              @relation("ProductThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
   status             ProductStatus       @default(DRAFT)
   publishedAt        DateTime?
   defaultColorId     String?
   defaultMaterialId  String?
+  environmentConfig  Json?
+  floorConfig        Json?
+  lightingConfig     Json?
+  cameraConfig       Json?
+  introConfig        Json?
   hotspots           Hotspot[]
   tourSteps          TourStep[]
   colors             ProductColor[]
   materials          ProductMaterial[]
   showroomPlacements ShowroomProduct[]
+  draft              ProductDraft?
+  publishedConfig    ProductPublishedConfig?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
   @@index([status])
   @@index([modelAssetId])
+  @@index([thumbnailAssetId])
+  @@index([slug])
+}
+
+model ProductDraft {
+  id                    String    @id @default(cuid())
+  productId             String    @unique
+  product               Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  configSnapshot        Json      @default("{}")
+  previewToken          String    @unique @default(cuid())
+  previewTokenExpiresAt DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model ProductPublishedConfig {
+  id             String   @id @default(cuid())
+  productId      String   @unique
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  configSnapshot Json
+  publishedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model Environment {
