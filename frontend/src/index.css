@@ -6599,3 +6599,66 @@ label.v2-panel-search {
 }
 
 .pe-publish-tooltip li { margin-bottom: 0.2rem; }
+
+/* Canvas */
+.pe-canvas-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.pe-canvas-root canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.pe-canvas-no-model {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #334155;
+  font-size: 13px;
+  text-align: center;
+  padding: 1rem;
+}
+
+/* Settings panel extras */
+.pe-settings-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.pe-label--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pe-label--inline input[type="checkbox"] {
+  width: auto;
+}
+
+.pe-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pe-color-row input[type="color"] {
+  width: 32px;
+  height: 28px;
+  padding: 1px;
+  border: 1px solid #2d3748;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.pe-panel input[type="range"] {
+  width: 100%;
+  accent-color: #3b82f6;
+}

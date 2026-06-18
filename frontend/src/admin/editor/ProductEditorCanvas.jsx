@@ -1,0 +1,49 @@
+import { Suspense, lazy } from "react";
+import { Canvas } from "@react-three/fiber";
+import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { EditorScene } from "./EditorScene";
+
+export function ProductEditorCanvas() {
+  const draftConfig = useProductEditorStore((s) => s.draftConfig);
+  const productMeta = useProductEditorStore((s) => s.productMeta);
+
+  // draftConfig.modelUrl is set when a new asset is assigned in this session.
+  // productMeta.modelUrl is the resolved URL from the initial load.
+  const modelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
+
+  return (
+    <div className="pe-canvas-root">
+      <Canvas
+        camera={{ position: [0, 2, 5], fov: 45 }}
+        shadows
+        gl={{ antialias: true, alpha: false }}
+        dpr={[1, 1.5]}
+      >
+        <Suspense fallback={null}>
+          <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} />
+          <OrbitControls
+            makeDefault
+            minDistance={0.5}
+            maxDistance={50}
+            enableDamping
+            dampingFactor={0.05}
+            minPolarAngle={0}
+            maxPolarAngle={Math.PI / 2}
+          />
+          <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
+            <GizmoViewport
+              axisColors={["#f87171", "#4ade80", "#60a5fa"]}
+              labelColor="white"
+            />
+          </GizmoHelper>
+        </Suspense>
+      </Canvas>
+      {!modelUrl && (
+        <div className="pe-canvas-no-model">
+          <p>No model assigned — select a 3D asset in the Assets tab</p>
+        </div>
+      )}
+    </div>
+  );
+}

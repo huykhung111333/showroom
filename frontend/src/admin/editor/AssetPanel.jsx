@@ -74,7 +74,7 @@ export function AssetPanel({ adminApiKey }) {
       const completed = await completeUpload(prepared.asset.id, adminApiKey);
       setAssets((prev) => upsert(prev, completed));
       if (completed.status === "READY") {
-        updateConfig({ modelAssetId: completed.id, modelKey: completed.key });
+        updateConfig({ modelAssetId: completed.id, modelKey: completed.key, modelUrl: completed.publicUrl ?? null });
       }
       setUpload((u) => ({ ...u, phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, asset: completed, error: null }));
     } catch (err) {
@@ -101,7 +101,7 @@ export function AssetPanel({ adminApiKey }) {
     if (!selectAssetId) return;
     const asset = assets.find((a) => a.id === selectAssetId);
     if (!asset) return;
-    updateConfig({ modelAssetId: asset.id, modelKey: asset.key });
+    updateConfig({ modelAssetId: asset.id, modelKey: asset.key, modelUrl: asset.publicUrl ?? null });
     setSelectAssetId("");
   }
 

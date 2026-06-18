@@ -6,6 +6,8 @@ import { EditorHeader } from "./EditorHeader";
 import { EditorModeTabs } from "./EditorModeTabs";
 import { AssetPanel } from "./AssetPanel";
 import { RightPanel } from "./RightPanel";
+import { ProductEditorCanvas } from "./ProductEditorCanvas";
+import { SettingsPanel } from "./SettingsPanel";
 
 export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) {
   const [loading, setLoading] = useState(true);
@@ -30,7 +32,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         const data = await response.json();
         init(
           data.product.id,
-          { name: data.product.name, status: data.product.status },
+          { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null },
           data.draft?.configSnapshot ?? null,
           data.publishedConfig ?? null,
           data.checklist ?? null,
@@ -89,12 +91,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
       <EditorModeTabs />
       <div className="pe-left-panels">
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
-        {editorMode === "settings" && (
-          <div className="pe-panel pe-panel--placeholder">
-            <h3 className="pe-panel-title">Scene Settings</h3>
-            <p className="pe-muted">Visual settings coming in Phase 2.</p>
-          </div>
-        )}
+        {editorMode === "settings" && <SettingsPanel />}
         {editorMode === "hotspot" && (
           <div className="pe-panel pe-panel--placeholder">
             <h3 className="pe-panel-title">Hotspots</h3>
@@ -117,11 +114,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     </div>
   );
 
-  const center = (
-    <div className="pe-canvas-placeholder">
-      <p className="pe-muted">3D Preview — Phase 2</p>
-    </div>
-  );
+  const center = <ProductEditorCanvas />;
 
   return (
     <EditorLayout
