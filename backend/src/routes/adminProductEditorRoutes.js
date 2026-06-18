@@ -30,6 +30,22 @@ const duplicateSchema = z
   .object({ name: z.string().trim().min(1).max(200) })
   .strict();
 
+const hotspotSchema = z.object({
+  localId: z.string().min(1).max(128),
+  markerPosition: z.tuple([z.number(), z.number(), z.number()]),
+  cameraPosition: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  target: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  title: z.string().max(200).default(""),
+  description: z.string().max(2000).default(""),
+  iconType: z.string().max(64).default("info"),
+  actionType: z.string().max(64).default("show_text"),
+  visibilityRule: z.string().max(64).default("always"),
+});
+
+const putHotspotsSchema = z
+  .object({ hotspots: z.array(hotspotSchema).max(50) })
+  .strict();
+
 router.post(
   "/",
   validateBody(createProductSchema),
@@ -126,6 +142,17 @@ router.post(
     await requireProductExists(req.params.id);
     const draft = await revertProductDraft(req.params.id);
     res.json({ configSnapshot: draft.configSnapshot, updatedAt: draft.updatedAt });
+  }),
+);
+
+router.put(
+  "/:id/hotspots",
+  validateBody(putHotspotsSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.validatedBody;
+    await requireProductExists(req.params.id);
+    const draft = await upsertDraft(req.params.id, { hotspots: body.hotspots });
+    res.json({ hotspots: draft.configSnapshot?.hotspots ?? [], updatedAt: draft.updatedAt });
   }),
 );
 

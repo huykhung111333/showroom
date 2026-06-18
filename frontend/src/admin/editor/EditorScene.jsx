@@ -1,6 +1,7 @@
 import { Suspense, useMemo } from "react";
 import { useGLTF, Grid, Environment, ContactShadows } from "@react-three/drei";
 import { Box3, Vector3 } from "three";
+import { HotspotPlacer } from "./HotspotPlacer";
 
 function ProductModel({ url }) {
   const { scene } = useGLTF(url);
@@ -106,6 +107,9 @@ export function EditorScene({ modelUrl, draftConfig }) {
       )}
 
       {!modelUrl && <ModelFallback />}
+
+      {/* Hotspot placer + markers (always rendered so markers show in all modes) */}
+      <HotspotPlacer />
     </>
   );
 }

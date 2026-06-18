@@ -316,6 +316,114 @@ test("POST /:id/revert returns 404 when no published config exists", async () =>
   }
 });
 
+test("PUT /:id/hotspots stores hotspot array in draft configSnapshot", async () => {
+  const productId = `hotspot-put-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Hotspot Product", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Hotspot Product" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  const hotspots = [
+    {
+      localId: "hs-1",
+      markerPosition: [0, 1, 0],
+      cameraPosition: [0, 1.5, 2],
+      target: [0, 1, 0],
+      title: "Detail A",
+      description: "Shows detail A",
+      iconType: "info",
+      actionType: "show_text",
+      visibilityRule: "always",
+    },
+    {
+      localId: "hs-2",
+      markerPosition: [1, 0.5, -0.5],
+      title: "Detail B",
+      description: "",
+      iconType: "zoom",
+      actionType: "zoom_in",
+      visibilityRule: "always",
+    },
+  ];
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/hotspots`, {
+      method: "PUT",
+      body: JSON.stringify({ hotspots }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(body.hotspots.length, 2);
+    assert.equal(body.hotspots[0].localId, "hs-1");
+    assert.equal(body.hotspots[0].title, "Detail A");
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.equal(draft.configSnapshot.hotspots?.length, 2);
+    assert.equal(draft.configSnapshot.name, "Hotspot Product");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PUT /:id/hotspots replaces existing hotspots", async () => {
+  const productId = `hotspot-replace-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Replace Hotspots", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Replace Hotspots",
+        hotspots: [{ localId: "old-hs", markerPosition: [0, 0, 0], title: "Old" }],
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/hotspots`, {
+      method: "PUT",
+      body: JSON.stringify({ hotspots: [] }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(body.hotspots.length, 0);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PUT /:id/hotspots rejects invalid markerPosition with 400", async () => {
+  const productId = `hotspot-invalid-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Invalid Hotspot", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Invalid Hotspot" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/hotspots`, {
+      method: "PUT",
+      body: JSON.stringify({
+        hotspots: [{ localId: "bad", markerPosition: "not-an-array", title: "Bad" }],
+      }),
+    });
+    assert.equal(response.status, 400);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
 test("POST /:id/duplicate creates new DRAFT product with cloned config", async () => {
   const productId = `dup-source-${randomUUID().slice(0, 8)}`;
   await prisma.product.create({ data: { id: productId, name: "Original", modelUrl: "" } });
