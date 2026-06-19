@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Component, Suspense, useEffect, useState } from "react";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -12,12 +12,55 @@ import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
 import { TourPanel } from "./TourPanel";
 
+// ── Canvas error boundary ─────────────────────────────────────────────────────
+
+class CanvasErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="pe-canvas-error">
+          <p className="pe-error">3D canvas crashed: {this.state.error.message}</p>
+          <button type="button" onClick={() => this.setState({ error: null })}>Retry</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ── Loading skeleton ──────────────────────────────────────────────────────────
+
+function EditorSkeleton() {
+  return (
+    <div className="pe-skeleton-shell">
+      <div className="pe-skeleton-header pe-shimmer" />
+      <div className="pe-skeleton-body">
+        <div className="pe-skeleton-left pe-shimmer" />
+        <div className="pe-skeleton-center pe-shimmer" />
+        <div className="pe-skeleton-right pe-shimmer" />
+      </div>
+    </div>
+  );
+}
+
+// ── Main page ─────────────────────────────────────────────────────────────────
+
 export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const init = useProductEditorStore((s) => s.init);
   const isDirty = useProductEditorStore((s) => s.isDirty);
   const editorMode = useProductEditorStore((s) => s.editorMode);
+  const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const triggerSave = useProductEditorStore((s) => s._triggerImmediateSave);
 
   useEffect(() => {
@@ -27,7 +70,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         const data = await getProductEditorData(productId, adminApiKey, { signal: controller.signal });
         init(
           data.product.id,
-          { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null },
+          { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null, publishedAt: data.product.publishedAt ?? null },
           data.draft?.configSnapshot ?? null,
           data.publishedConfig ?? null,
           data.checklist ?? null,
@@ -51,6 +94,29 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     return () => window.removeEventListener("beforeunload", handler);
   }, [isDirty]);
 
+  // Keyboard shortcuts
+  useEffect(() => {
+    function handleKeyDown(e) {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+      const isMeta = e.metaKey || e.ctrlKey;
+      if (isMeta && e.key === "s") {
+        e.preventDefault();
+        triggerSave();
+        return;
+      }
+      if (!isMeta) {
+        if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
+        if (e.key === "t" || e.key === "T") { setEditorMode("tour"); return; }
+        if (e.key === "p" || e.key === "P") { setEditorMode("preview"); return; }
+        if (e.key === "Escape") { setEditorMode("settings"); return; }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [triggerSave, setEditorMode]);
+
   async function handleNavigateAway(path) {
     if (isDirty) {
       await triggerSave();
@@ -58,18 +124,23 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     onNavigate(path);
   }
 
-  function handlePublished(updatedProduct) {
-    init(
-      updatedProduct.id,
-      { name: updatedProduct.name, status: updatedProduct.status },
-      updatedProduct.draft?.configSnapshot ?? null,
-      updatedProduct.publishedConfig ?? null,
-      null,
-    );
+  async function handlePublished() {
+    try {
+      const data = await getProductEditorData(productId, adminApiKey);
+      init(
+        data.product.id,
+        { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null, publishedAt: data.product.publishedAt ?? null },
+        data.draft?.configSnapshot ?? null,
+        data.publishedConfig ?? null,
+        data.checklist ?? null,
+      );
+    } catch {
+      // PublishButton already shows its own error; silently skip re-init on network failure
+    }
   }
 
   if (loading) {
-    return <div className="pe-loading"><p className="pe-muted">Loading editor…</p></div>;
+    return <EditorSkeleton />;
   }
 
   if (loadError) {
@@ -86,20 +157,26 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
       <EditorModeTabs />
       <div className="pe-left-panels">
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
-        {editorMode === "settings" && <SettingsPanel />}
+        {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
         {editorMode === "hotspot" && <HotspotPanel />}
         {editorMode === "tour" && <TourPanel />}
         {editorMode === "preview" && (
           <div className="pe-panel pe-panel--placeholder">
             <h3 className="pe-panel-title">Preview</h3>
-            <p className="pe-muted">Preview mode coming in Phase 2.</p>
+            <p className="pe-muted">Preview mode — use the canvas to view the product.</p>
           </div>
         )}
       </div>
     </div>
   );
 
-  const center = <ProductEditorCanvas />;
+  const center = (
+    <CanvasErrorBoundary>
+      <Suspense fallback={<div className="pe-canvas-loading pe-shimmer" />}>
+        <ProductEditorCanvas />
+      </Suspense>
+    </CanvasErrorBoundary>
+  );
 
   return (
     <EditorLayout

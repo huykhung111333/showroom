@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { PresetPickerModal } from "./PresetPickerModal";
 
 const ENVIRONMENT_PRESETS = [
   { value: "", label: "None" },
@@ -19,9 +21,10 @@ const VIEW_MODES = [
   { value: "fixed", label: "Fixed camera" },
 ];
 
-export function SettingsPanel() {
+export function SettingsPanel({ adminApiKey }) {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
+  const [presetModal, setPresetModal] = useState(null);
 
   function updateSection(section, patch) {
     updateConfig({ [section]: { ...(draftConfig[section] ?? {}), ...patch } });
@@ -35,6 +38,13 @@ export function SettingsPanel() {
 
   return (
     <div className="pe-settings-panel">
+      {presetModal && (
+        <PresetPickerModal
+          category={presetModal}
+          adminApiKey={adminApiKey}
+          onClose={() => setPresetModal(null)}
+        />
+      )}
 
       {/* Environment */}
       <section className="pe-panel">
@@ -62,7 +72,10 @@ export function SettingsPanel() {
 
       {/* Floor */}
       <section className="pe-panel">
-        <h3 className="pe-panel-title">Floor</h3>
+        <div className="pe-panel-header">
+          <h3 className="pe-panel-title">Floor</h3>
+          <button type="button" className="pe-btn pe-btn--link" onClick={() => setPresetModal("floor")}>Browse presets</button>
+        </div>
         <label className="pe-label pe-label--inline">
           <input
             type="checkbox"
@@ -98,7 +111,10 @@ export function SettingsPanel() {
 
       {/* Lighting */}
       <section className="pe-panel">
-        <h3 className="pe-panel-title">Lighting</h3>
+        <div className="pe-panel-header">
+          <h3 className="pe-panel-title">Lighting</h3>
+          <button type="button" className="pe-btn pe-btn--link" onClick={() => setPresetModal("lighting")}>Browse presets</button>
+        </div>
         <label className="pe-label">
           <span>Ambient intensity ({((lighting.ambientIntensity ?? 0.6) * 100).toFixed(0)}%)</span>
           <input

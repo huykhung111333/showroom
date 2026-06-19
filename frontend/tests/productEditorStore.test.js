@@ -243,6 +243,25 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  describe("keyboard shortcut actions (T5)", () => {
+    it("_triggerImmediateSave cancels pending timer and runs save", async () => {
+      getState().updateConfig({ name: "immediate-save-test" });
+      const timerBefore = getState()._autosaveTimer;
+      assert.ok(timerBefore !== null, "autosaveTimer should be set after updateConfig");
+      const savePromise = getState()._triggerImmediateSave();
+      assert.equal(getState()._autosaveTimer, null, "timer must be cleared immediately");
+      await savePromise;
+      assert.equal(_fetchCalls.length, 1, "one fetch call should have been made");
+    });
+
+    it("setEditorMode cycles through all modes correctly", () => {
+      for (const mode of ["settings", "asset", "hotspot", "tour", "preview"]) {
+        getState().setEditorMode(mode);
+        assert.equal(getState().editorMode, mode);
+      }
+    });
+  });
+
   describe("publish checklist gate", () => {
     it("checklist valid:false blocks publish (store state check)", () => {
       getState().setChecklist({ valid: false, errors: [{ code: "MISSING_MODEL", message: "No model" }], warnings: [] });
