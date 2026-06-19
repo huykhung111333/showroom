@@ -66,10 +66,13 @@ export const useProductEditorStore = create((set, get) => ({
         : createEmptyConfig(productMeta?.name),
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
       checklist: checklist ?? null,
+      editorMode: "asset",
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
       currentCameraState: null,
+      selectedHotspotLocalId: null,
+      selectedTourStepLocalId: null,
       _undoStack: [],
       _redoStack: [],
     });
