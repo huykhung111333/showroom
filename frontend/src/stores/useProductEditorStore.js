@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 const AUTOSAVE_DELAY_MS = 1500;
-const EDITOR_MODES = ["settings", "asset", "hotspot", "tour", "preview"];
+const EDITOR_MODES = ["settings", "asset", "variants", "hotspot", "tour", "preview"];
 
 function createEmptyConfig(name = "") {
   return {
@@ -20,6 +20,10 @@ function createEmptyConfig(name = "") {
     gallery: [],
     hotspots: [],
     tour: { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
+    colors: [],
+    materials: [],
+    defaultColorId: null,
+    defaultMaterialId: null,
   };
 }
 
@@ -318,6 +322,92 @@ export const useProductEditorStore = create((set, get) => ({
           ),
         },
       },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  // Variant actions
+
+  addColor() {
+    const id = `color-${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 8)}`;
+    const newColor = { id, label: "New color", value: "#ffffff", preserveOriginal: false };
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, colors: [...(state.draftConfig.colors ?? []), newColor] },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+    return id;
+  },
+
+  updateColor(id, patch) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        colors: (state.draftConfig.colors ?? []).map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  removeColor(id) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        colors: (state.draftConfig.colors ?? []).filter((c) => c.id !== id),
+        defaultColorId: state.draftConfig.defaultColorId === id ? null : state.draftConfig.defaultColorId,
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  setDefaultColor(id) {
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, defaultColorId: id ?? null },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  addMaterial() {
+    const id = `mat-${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 8)}`;
+    const newMaterial = { id, label: "New material", roughness: 0.5, metalness: 0, preserveOriginal: false };
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, materials: [...(state.draftConfig.materials ?? []), newMaterial] },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+    return id;
+  },
+
+  updateMaterial(id, patch) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        materials: (state.draftConfig.materials ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  removeMaterial(id) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        materials: (state.draftConfig.materials ?? []).filter((m) => m.id !== id),
+        defaultMaterialId: state.draftConfig.defaultMaterialId === id ? null : state.draftConfig.defaultMaterialId,
+      },
+      isDirty: true,
+    }));
+    get()._scheduleAutosave();
+  },
+
+  setDefaultMaterial(id) {
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, defaultMaterialId: id ?? null },
       isDirty: true,
     }));
     get()._scheduleAutosave();
