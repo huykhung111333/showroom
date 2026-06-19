@@ -157,19 +157,20 @@ model Hotspot {
 }
 
 model TourStep {
-  id             String   @id @default(cuid())
-  productId      String
-  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  order          Int
-  hotspotId      String?
-  hotspot        Hotspot? @relation(fields: [hotspotId], references: [id], onDelete: SetNull)
-  title          String
-  description    String
-  cameraPosition Json
-  target         Json
-  duration       Float
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String   @id @default(cuid())
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  order            Int
+  hotspotId        String?
+  hotspot          Hotspot? @relation(fields: [hotspotId], references: [id], onDelete: SetNull)
+  title            String
+  description      String
+  cameraPosition   Json
+  target           Json
+  duration         Float
+  transitionPreset String?  @default("smooth_orbit")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@unique([productId, order])
   @@index([productId])

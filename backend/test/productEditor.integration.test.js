@@ -526,6 +526,108 @@ test("PUT /:id/tour rejects invalid transitionPreset with 400", async () => {
   }
 });
 
+test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset", async () => {
+  const productId = `publish-tour-sync-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model-tour.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Tour Sync Product", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour Sync Product",
+        slug: "tour-sync-product",
+        modelAssetId: asset.id,
+        hotspots: [
+          {
+            localId: "hs-local-1",
+            markerPosition: [0, 1, 0],
+            cameraPosition: [0, 1.5, 2],
+            target: [0, 1, 0],
+            title: "Detail A",
+            description: "Hotspot one",
+            iconType: "info",
+            actionType: "show_text",
+            visibilityRule: "always",
+          },
+        ],
+        tour: {
+          enabled: true,
+          autoPlay: false,
+          loopMode: "none",
+          steps: [
+            {
+              localId: "ts-local-1",
+              order: 0,
+              title: "Front View",
+              description: "Front angle",
+              cameraPosition: [0, 1, 3],
+              cameraTarget: [0, 0, 0],
+              transitionPreset: "smooth_orbit",
+              duration: 2000,
+              dwellDuration: 3000,
+            },
+            {
+              localId: "ts-local-2",
+              order: 1,
+              title: "Side View",
+              description: "",
+              cameraPosition: [3, 1, 0],
+              cameraTarget: [0, 0, 0],
+              transitionPreset: "fly_in",
+              duration: 1500,
+              dwellDuration: 0,
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    // TourStep table must be populated
+    const tourSteps = await prisma.tourStep.findMany({
+      where: { productId },
+      orderBy: { order: "asc" },
+    });
+    assert.equal(tourSteps.length, 2, "two TourStep rows expected");
+    assert.equal(tourSteps[0].title, "Front View");
+    assert.equal(tourSteps[0].transitionPreset, "smooth_orbit");
+    assert.deepEqual(tourSteps[0].cameraPosition, [0, 1, 3]);
+    assert.deepEqual(tourSteps[0].target, [0, 0, 0]);
+    assert.equal(tourSteps[1].title, "Side View");
+    assert.equal(tourSteps[1].transitionPreset, "fly_in");
+
+    // Hotspot table must be populated
+    const hotspots = await prisma.hotspot.findMany({ where: { productId } });
+    assert.equal(hotspots.length, 1, "one Hotspot row expected");
+    assert.equal(hotspots[0].title, "Detail A");
+    assert.deepEqual(hotspots[0].markerPosition, [0, 1, 0]);
+  } finally {
+    await prisma.tourStep.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
 test("POST /:id/duplicate creates new DRAFT product with cloned config", async () => {
   const productId = `dup-source-${randomUUID().slice(0, 8)}`;
   await prisma.product.create({ data: { id: productId, name: "Original", modelUrl: "" } });

@@ -131,8 +131,52 @@ export async function publishProductDraft(productId, client = prisma) {
       },
     });
 
+    await syncHotspotsAndTourSteps(productId, config, tx);
+
     return updated;
   });
+}
+
+async function syncHotspotsAndTourSteps(productId, config, tx) {
+  await tx.tourStep.deleteMany({ where: { productId } });
+  await tx.hotspot.deleteMany({ where: { productId } });
+
+  const hotspotIdMap = new Map();
+  const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
+  for (const hs of hotspots) {
+    const dbId = randomUUID();
+    await tx.hotspot.create({
+      data: {
+        id: dbId,
+        productId,
+        title: String(hs.title || "Hotspot").slice(0, 200),
+        description: hs.description != null ? String(hs.description) : "",
+        markerPosition: Array.isArray(hs.markerPosition) ? hs.markerPosition : [0, 0, 0],
+        cameraPosition: Array.isArray(hs.cameraPosition) ? hs.cameraPosition : [0, 1, 3],
+        target: Array.isArray(hs.target) ? hs.target : [0, 0, 0],
+      },
+    });
+    if (hs.localId) hotspotIdMap.set(String(hs.localId), dbId);
+  }
+
+  const steps = Array.isArray(config.tour?.steps) ? config.tour.steps : [];
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    await tx.tourStep.create({
+      data: {
+        id: randomUUID(),
+        productId,
+        order: i,
+        title: String(step.title || "Step").slice(0, 200),
+        description: step.description != null ? String(step.description) : "",
+        cameraPosition: Array.isArray(step.cameraPosition) ? step.cameraPosition : [0, 1, 3],
+        target: Array.isArray(step.cameraTarget) ? step.cameraTarget : [0, 0, 0],
+        duration: typeof step.duration === "number" ? step.duration : 2000,
+        transitionPreset: step.transitionPreset ?? null,
+        hotspotId: step.hotspotId ? (hotspotIdMap.get(String(step.hotspotId)) ?? null) : null,
+      },
+    });
+  }
 }
 
 export async function revertProductDraft(productId, client = prisma) {
