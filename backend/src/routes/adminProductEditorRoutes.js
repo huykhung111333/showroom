@@ -30,6 +30,13 @@ const duplicateSchema = z
   .object({ name: z.string().trim().min(1).max(200) })
   .strict();
 
+const applyPresetSchema = z
+  .object({
+    presetId: z.string().min(1).max(128),
+    mergeMode: z.enum(["replace", "merge"]),
+  })
+  .strict();
+
 const hotspotSchema = z.object({
   localId: z.string().min(1).max(128),
   markerPosition: z.tuple([z.number(), z.number(), z.number()]),
@@ -202,6 +209,43 @@ router.post(
       status: newProduct.status,
       editorUrl: `/admin/products/${newProduct.id}/editor`,
     });
+  }),
+);
+
+const PRESET_CATEGORY_KEY = {
+  lighting: "lightingConfig",
+  floor: "floorConfig",
+  environment: "environmentConfig",
+  camera_animation: "cameraConfig",
+};
+
+router.post(
+  "/:id/preset",
+  validateBody(applyPresetSchema),
+  asyncHandler(async (req, res) => {
+    const { presetId, mergeMode } = req.validatedBody;
+    await requireProductExists(req.params.id);
+
+    const preset = await prisma.productPreset.findUnique({ where: { id: presetId } });
+    if (!preset) throw new ApiError(404, "Preset not found");
+
+    const configKey = PRESET_CATEGORY_KEY[preset.category] ?? preset.category;
+
+    const existing = await prisma.productDraft.findUnique({ where: { productId: req.params.id } });
+    const currentSnapshot = (existing?.configSnapshot && typeof existing.configSnapshot === "object")
+      ? existing.configSnapshot
+      : {};
+
+    const currentSection = (currentSnapshot[configKey] && typeof currentSnapshot[configKey] === "object")
+      ? currentSnapshot[configKey]
+      : {};
+
+    const updatedSection = mergeMode === "merge"
+      ? { ...currentSection, ...preset.config }
+      : preset.config;
+
+    const draft = await upsertDraft(req.params.id, { [configKey]: updatedSection });
+    res.json({ updatedAt: draft.updatedAt, configSnapshot: draft.configSnapshot });
   }),
 );
 

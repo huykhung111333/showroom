@@ -275,6 +275,19 @@ model ShowroomProduct {
   @@index([productId])
 }
 
+model ProductPreset {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  category         String
+  isBuiltIn        Boolean  @default(true)
+  config           Json
+  thumbnailAssetId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([category, isBuiltIn])
+}
+
 model ShowroomDraft {
   id                    String    @id @default(cuid())
   showroomId            String    @unique

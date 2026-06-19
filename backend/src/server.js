@@ -19,6 +19,7 @@ import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminAuthRoutes from "./routes/adminAuthRoutes.js";
 import adminRoomTemplateRoutes from "./routes/adminRoomTemplateRoutes.js";
+import adminPresetRoutes from "./routes/adminPresetRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import environmentRoutes from "./routes/environmentRoutes.js";
 import rateLimit from "express-rate-limit";
@@ -95,6 +96,7 @@ app.use("/api/admin/uploads", adminUploadRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/room-templates", adminRoomTemplateRoutes);
+app.use("/api/admin/product-presets", adminPresetRoutes);
 app.use("/api/showrooms", showroomRoutes);
 app.use("/api/environments", environmentRoutes);
 app.get("/api/health", async (req, res) => {
