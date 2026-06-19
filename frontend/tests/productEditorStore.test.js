@@ -297,4 +297,198 @@ describe("useProductEditorStore", () => {
       assert.equal(getState().checklist.valid, true);
     });
   });
+
+  describe("variant actions", () => {
+    it("createEmptyConfig initialises colors and materials as empty arrays", () => {
+      assert.deepEqual(getState().draftConfig.colors, []);
+      assert.deepEqual(getState().draftConfig.materials, []);
+      assert.equal(getState().draftConfig.defaultColorId, null);
+      assert.equal(getState().draftConfig.defaultMaterialId, null);
+    });
+
+    it("init seeds colors/materials from snapshot", () => {
+      const snapshot = {
+        name: "Widget",
+        colors: [{ id: "color-abc", label: "Red", value: "#ff0000", preserveOriginal: false }],
+        materials: [{ id: "mat-xyz", label: "Matte", roughness: 0.8, metalness: 0, preserveOriginal: false }],
+        defaultColorId: "color-abc",
+        defaultMaterialId: "mat-xyz",
+      };
+      getState().init("p-seed", { name: "Widget", status: "DRAFT" }, snapshot, null, null);
+      assert.equal(getState().draftConfig.colors.length, 1);
+      assert.equal(getState().draftConfig.colors[0].id, "color-abc");
+      assert.equal(getState().draftConfig.materials[0].id, "mat-xyz");
+      assert.equal(getState().draftConfig.defaultColorId, "color-abc");
+      assert.equal(getState().draftConfig.defaultMaterialId, "mat-xyz");
+    });
+
+    it("setEditorMode accepts variants", () => {
+      getState().setEditorMode("variants");
+      assert.equal(getState().editorMode, "variants");
+    });
+
+    // ── Color actions ─────────────────────────────────────────────────────────
+
+    it("addColor creates a color with correct shape and marks dirty", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      assert.ok(typeof id === "string" && id.startsWith("color-"));
+      const colors = getState().draftConfig.colors;
+      assert.equal(colors.length, 1);
+      assert.equal(colors[0].id, id);
+      assert.equal(colors[0].label, "New color");
+      assert.equal(colors[0].value, "#ffffff");
+      assert.equal(colors[0].preserveOriginal, false);
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("addColor appends multiple colors", () => {
+      getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 2);
+    });
+
+    it("updateColor patches a specific color by id", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateColor(id, { label: "Sky Blue", value: "#87ceeb" });
+      clearTimeout(getState()._autosaveTimer);
+      const color = getState().draftConfig.colors.find((c) => c.id === id);
+      assert.equal(color.label, "Sky Blue");
+      assert.equal(color.value, "#87ceeb");
+    });
+
+    it("updateColor ignores unknown id", () => {
+      getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateColor("color-nonexistent", { label: "Ghost" });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors[0].label, "New color");
+    });
+
+    it("removeColor deletes the color by id", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().removeColor(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 0);
+    });
+
+    it("removeColor clears defaultColorId when it matches", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultColor(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultColorId, id);
+      getState().removeColor(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultColorId, null);
+    });
+
+    it("setDefaultColor sets defaultColorId", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultColor(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultColorId, id);
+    });
+
+    it("setDefaultColor(null) clears defaultColorId", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultColor(id);
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultColor(null);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultColorId, null);
+    });
+
+    // ── Material actions ──────────────────────────────────────────────────────
+
+    it("addMaterial creates a material with correct shape and marks dirty", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      assert.ok(typeof id === "string" && id.startsWith("mat-"));
+      const materials = getState().draftConfig.materials;
+      assert.equal(materials.length, 1);
+      assert.equal(materials[0].id, id);
+      assert.equal(materials[0].label, "New material");
+      assert.equal(materials[0].roughness, 0.5);
+      assert.equal(materials[0].metalness, 0);
+      assert.equal(materials[0].preserveOriginal, false);
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("updateMaterial patches a specific material by id", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateMaterial(id, { label: "Polished Metal", roughness: 0.1, metalness: 0.9 });
+      clearTimeout(getState()._autosaveTimer);
+      const mat = getState().draftConfig.materials.find((m) => m.id === id);
+      assert.equal(mat.label, "Polished Metal");
+      assert.equal(mat.roughness, 0.1);
+      assert.equal(mat.metalness, 0.9);
+    });
+
+    it("removeMaterial deletes the material by id", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().removeMaterial(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.materials.length, 0);
+    });
+
+    it("removeMaterial clears defaultMaterialId when it matches", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultMaterial(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultMaterialId, id);
+      getState().removeMaterial(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultMaterialId, null);
+    });
+
+    it("setDefaultMaterial sets defaultMaterialId", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultMaterial(id);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultMaterialId, id);
+    });
+
+    it("setDefaultMaterial(null) clears defaultMaterialId", () => {
+      const id = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultMaterial(id);
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultMaterial(null);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultMaterialId, null);
+    });
+
+    it("variant mutations mark isDirty and schedule autosave", () => {
+      getState().addColor();
+      assert.equal(getState().isDirty, true);
+      assert.ok(getState()._autosaveTimer !== null);
+      clearTimeout(getState()._autosaveTimer);
+    });
+
+    it("autosave body includes colors and materials", async () => {
+      const cid = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateColor(cid, { label: "Ocean", value: "#006994" });
+      clearTimeout(getState()._autosaveTimer);
+      const mid = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      useProductEditorStore.setState({ _autosaveTimer: null });
+      await getState()._doAutosave();
+      assert.equal(_fetchCalls.length, 1);
+      const body = JSON.parse(_fetchCalls[0].options.body);
+      assert.equal(body.config.colors[0].label, "Ocean");
+      assert.ok(body.config.materials.some((m) => m.id === mid));
+    });
+  });
 });
