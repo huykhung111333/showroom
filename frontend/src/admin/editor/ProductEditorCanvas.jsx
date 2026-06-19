@@ -1,9 +1,22 @@
-import { Suspense, useState } from "react";
-import { Canvas } from "@react-three/fiber";
+import { Suspense, useEffect, useState } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { TourPreviewCamera } from "./TourPreviewCamera";
+
+function CameraController({ fov }) {
+  const { camera } = useThree();
+  useEffect(() => {
+    const target = typeof fov === "number" && fov > 0 ? fov : 45;
+    if (camera.fov !== target) {
+      /* eslint-disable-next-line react-hooks/immutability */
+      camera.fov = target;
+      camera.updateProjectionMatrix();
+    }
+  }, [fov, camera]);
+  return null;
+}
 
 export function ProductEditorCanvas() {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
@@ -30,6 +43,7 @@ export function ProductEditorCanvas() {
         dpr={[1, 1.5]}
       >
         <Suspense fallback={null}>
+          <CameraController fov={draftConfig.cameraConfig?.fov} />
           <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} onModelError={handleModelError} />
           <TourPreviewCamera />
           <OrbitControls

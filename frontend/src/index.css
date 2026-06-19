@@ -6286,7 +6286,7 @@ label.v2-panel-search {
 
 .pe-sidebar-left,
 .pe-sidebar-right {
-  overflow-y: auto;
+  overflow: hidden;
   border-right: 1px solid #1e2533;
   background: #141820;
 }
@@ -6396,7 +6396,13 @@ label.v2-panel-search {
   margin: 0 0 0.75rem;
 }
 
-.pe-left-sidebar,
+.pe-left-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
 .pe-right-panel {
   display: flex;
   flex-direction: column;
@@ -6407,6 +6413,7 @@ label.v2-panel-search {
 .pe-left-panels {
   flex: 1 1 0;
   overflow-y: auto;
+  min-height: 0;
 }
 
 /* Label / form controls */

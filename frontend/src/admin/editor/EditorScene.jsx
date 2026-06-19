@@ -92,27 +92,38 @@ export function EditorScene({ modelUrl, draftConfig, onModelError }) {
         <Environment preset={envId} background={false} />
       )}
 
-      {/* Floor grid */}
-      <Grid
-        args={[20, 20]}
-        position={[0, 0, 0]}
-        cellSize={0.5}
-        cellThickness={0.3}
-        cellColor="#1e2533"
-        sectionSize={2}
-        sectionThickness={0.6}
-        sectionColor="#2d3748"
-        fadeDistance={20}
-        fadeStrength={1}
-        followCamera={false}
-        infiniteGrid
-      />
+      {/* Floor grid — only when showGrid is not explicitly false */}
+      {floor.showGrid !== false && (
+        <Grid
+          args={[20, 20]}
+          position={[0, 0.001, 0]}
+          cellSize={0.5}
+          cellThickness={0.3}
+          cellColor="#1e2533"
+          sectionSize={2}
+          sectionThickness={0.6}
+          sectionColor="#2d3748"
+          fadeDistance={20}
+          fadeStrength={1}
+          followCamera={false}
+          infiniteGrid
+        />
+      )}
 
-      {/* Floor plane for shadows */}
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]}>
-        <planeGeometry args={[40, 40]} />
-        <meshStandardMaterial color={floor.color ?? "#0f1117"} roughness={0.9} metalness={0} />
-      </mesh>
+      {/* Floor plane for shadows — polygonOffset pushes it back in depth to kill Z-fighting with the grid */}
+      {floor.visible !== false && (
+        <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+          <planeGeometry args={[40, 40]} />
+          <meshStandardMaterial
+            color={floor.color ?? "#0f1117"}
+            roughness={0.9}
+            metalness={0}
+            polygonOffset
+            polygonOffsetFactor={1}
+            polygonOffsetUnits={1}
+          />
+        </mesh>
+      )}
 
       {/* Contact shadows for grounding */}
       {shadowEnabled && (
