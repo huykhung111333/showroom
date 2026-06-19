@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -8,10 +8,18 @@ import { TourPreviewCamera } from "./TourPreviewCamera";
 export function ProductEditorCanvas() {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const productMeta = useProductEditorStore((s) => s.productMeta);
+  const [modelLoadError, setModelLoadError] = useState(null);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
   // productMeta.modelUrl is the resolved URL from the initial load.
   const modelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
+
+  function handleModelError() {
+    setModelLoadError(modelUrl);
+  }
+
+  const showNoModel = !modelUrl;
+  const showLoadError = modelUrl && modelLoadError === modelUrl;
 
   return (
     <div className="pe-canvas-root">
@@ -22,7 +30,7 @@ export function ProductEditorCanvas() {
         dpr={[1, 1.5]}
       >
         <Suspense fallback={null}>
-          <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} />
+          <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} onModelError={handleModelError} />
           <TourPreviewCamera />
           <OrbitControls
             makeDefault
@@ -41,9 +49,14 @@ export function ProductEditorCanvas() {
           </GizmoHelper>
         </Suspense>
       </Canvas>
-      {!modelUrl && (
+      {showNoModel && (
         <div className="pe-canvas-no-model">
           <p>No model assigned — select a 3D asset in the Assets tab</p>
+        </div>
+      )}
+      {showLoadError && (
+        <div className="pe-canvas-no-model">
+          <p>Model file not found on storage — upload a new model in the Assets tab</p>
         </div>
       )}
     </div>

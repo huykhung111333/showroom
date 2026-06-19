@@ -1,4 +1,4 @@
-import { Suspense, useMemo } from "react";
+import { Component, Suspense, useMemo } from "react";
 import { useGLTF, Grid, Environment, ContactShadows } from "@react-three/drei";
 import { Box3, Vector3 } from "three";
 import { HotspotPlacer } from "./HotspotPlacer";
@@ -36,7 +36,33 @@ function ModelFallback() {
   );
 }
 
-export function EditorScene({ modelUrl, draftConfig }) {
+class ModelErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.url !== this.props.url) {
+      this.setState({ error: null });
+    }
+  }
+
+  componentDidCatch(error) {
+    this.props.onError?.(error);
+  }
+
+  render() {
+    if (this.state.error) return <ModelFallback />;
+    return this.props.children;
+  }
+}
+
+export function EditorScene({ modelUrl, draftConfig, onModelError }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const envId = draftConfig?.environmentConfig?.id ?? null;
@@ -101,9 +127,11 @@ export function EditorScene({ modelUrl, draftConfig }) {
 
       {/* Model */}
       {modelUrl && (
-        <Suspense fallback={<ModelFallback />}>
-          <ProductModel url={modelUrl} />
-        </Suspense>
+        <ModelErrorBoundary url={modelUrl} onError={onModelError}>
+          <Suspense fallback={<ModelFallback />}>
+            <ProductModel url={modelUrl} />
+          </Suspense>
+        </ModelErrorBoundary>
       )}
 
       {!modelUrl && <ModelFallback />}
