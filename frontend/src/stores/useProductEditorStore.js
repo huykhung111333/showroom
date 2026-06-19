@@ -37,7 +37,7 @@ export const useProductEditorStore = create((set, get) => ({
   draftConfig: createEmptyConfig(),
 
   // UI state
-  editorMode: "settings",
+  editorMode: "asset",
   selectedHotspotLocalId: null,
   selectedTourStepLocalId: null,
   currentCameraState: null,

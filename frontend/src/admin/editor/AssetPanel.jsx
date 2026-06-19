@@ -1,4 +1,5 @@
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useMemo, useCallback, useEffect, useRef, useState } from "react";
+import { Upload } from "lucide-react";
 import {
   cancelUpload,
   completeUpload,
@@ -10,6 +11,61 @@ import {
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { AdminError } from "../AdminCommon";
 
+function DropZone({ disabled, onFile }) {
+  const [isDragging, setIsDragging] = useState(false);
+  const inputRef = useRef(null);
+
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault();
+    if (!disabled) setIsDragging(true);
+  }, [disabled]);
+
+  const handleDragLeave = useCallback((e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (disabled) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) onFile(file);
+  }, [disabled, onFile]);
+
+  const handleKeyDown = useCallback((e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inputRef.current?.click(); }
+  }, []);
+
+  return (
+    <div
+      className={`pe-dropzone${isDragging ? " pe-dropzone--active" : ""}${disabled ? " pe-dropzone--disabled" : ""}`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      onClick={() => !disabled && inputRef.current?.click()}
+      onKeyDown={handleKeyDown}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-label="Drop model file or click to browse"
+      aria-disabled={disabled}
+    >
+      <Upload size={22} className="pe-dropzone-icon" strokeWidth={1.5} />
+      <p className="pe-dropzone-text">
+        Drag &amp; drop <code>.glb</code> / <code>.gltf</code><br />
+        or <span className="pe-dropzone-link">click to browse</span>
+      </p>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".glb,.gltf"
+        style={{ display: "none" }}
+        disabled={disabled}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }}
+      />
+    </div>
+  );
+}
+
 export function AssetPanel({ adminApiKey }) {
   const productId = useProductEditorStore((s) => s.productId);
   const draftModelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
@@ -20,6 +76,10 @@ export function AssetPanel({ adminApiKey }) {
   const [upload, setUpload] = useState({ file: null, phase: "idle", progress: 0, asset: null, error: null });
   const [selectAssetId, setSelectAssetId] = useState("");
   const controllerRef = useRef(null);
+
+  const handleFileSelected = useCallback((file) => {
+    setUpload((u) => ({ ...u, file, phase: "idle", progress: 0, asset: null, error: null }));
+  }, []);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -119,16 +179,20 @@ export function AssetPanel({ adminApiKey }) {
       )}
 
       <div className="pe-asset-upload">
-        <label className="pe-label">
-          <span>Upload new model (.glb / .gltf)</span>
-          <input
-            type="file"
-            accept=".glb,.gltf"
-            disabled={busy}
-            onChange={(e) => setUpload((u) => ({ ...u, file: e.target.files?.[0] ?? null, phase: "idle", progress: 0, asset: null, error: null }))}
-          />
-        </label>
-        {suggestedKey && <p className="pe-hint">Base key: <code>{suggestedKey}</code> (unique suffix added automatically)</p>}
+        {upload.file ? (
+          <div className="pe-dropzone-picked">
+            <span className="pe-dropzone-filename">{upload.file.name}</span>
+            <button
+              type="button"
+              className="pe-dropzone-clear"
+              aria-label="Clear file"
+              onClick={() => setUpload((u) => ({ ...u, file: null, phase: "idle", error: null }))}
+            >✕</button>
+          </div>
+        ) : (
+          <DropZone disabled={busy} onFile={handleFileSelected} />
+        )}
+        {suggestedKey && <p className="pe-hint">Key: <code>{suggestedKey}</code></p>}
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
         <div className="pe-row">
           <button type="button" disabled={busy || !upload.file || Boolean(uploadError)} onClick={doUpload}>

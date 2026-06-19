@@ -1,12 +1,13 @@
+import { Box, Eye, MapPin, Navigation, Palette, Settings } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const TABS = [
-  { mode: "settings", label: "Settings" },
-  { mode: "asset", label: "Assets" },
-  { mode: "variants", label: "Variants" },
-  { mode: "hotspot", label: "Hotspots" },
-  { mode: "tour", label: "Tour" },
-  { mode: "preview", label: "Preview" },
+  { mode: "settings", label: "Settings", Icon: Settings },
+  { mode: "asset",    label: "Assets",   Icon: Box },
+  { mode: "variants", label: "Variants", Icon: Palette },
+  { mode: "hotspot",  label: "Hotspots", Icon: MapPin },
+  { mode: "tour",     label: "Tour",     Icon: Navigation },
+  { mode: "preview",  label: "Preview",  Icon: Eye },
 ];
 
 export function EditorModeTabs() {
@@ -15,15 +16,17 @@ export function EditorModeTabs() {
 
   return (
     <nav className="pe-mode-tabs" aria-label="Editor modes">
-      {TABS.map(({ mode, label }) => (
+      {TABS.map(({ mode, label, Icon }) => (
         <button
           key={mode}
           type="button"
+          title={label}
           className={`pe-mode-tab${editorMode === mode ? " pe-mode-tab--active" : ""}`}
           onClick={() => setEditorMode(mode)}
+          aria-label={label}
           aria-current={editorMode === mode ? "page" : undefined}
         >
-          {label}
+          <Icon size={16} strokeWidth={1.75} />
         </button>
       ))}
     </nav>
