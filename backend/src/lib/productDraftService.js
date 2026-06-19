@@ -84,7 +84,46 @@ export async function validateProductDraftForPublish(productId, client = prisma)
   const description = (config.description ?? product.description ?? "").trim();
   if (!description) warnings.push({ code: "MISSING_DESCRIPTION", field: "description", message: "A description is recommended" });
 
+  // Hotspot validation
+  const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
+  const seenLocalIds = new Set();
+  for (const hs of hotspots) {
+    if (!hs.title || !String(hs.title).trim()) {
+      errors.push({ code: "HOTSPOT_MISSING_TITLE", field: "hotspots", message: `Hotspot "${hs.localId ?? "?"}" is missing a title` });
+    }
+    if (!isVec3(hs.markerPosition)) {
+      errors.push({ code: "HOTSPOT_INVALID_POSITION", field: "hotspots", message: `Hotspot "${hs.localId ?? "?"}" has an invalid markerPosition` });
+    }
+    if (hs.localId) {
+      if (seenLocalIds.has(hs.localId)) {
+        errors.push({ code: "HOTSPOT_DUPLICATE_ID", field: "hotspots", message: `Duplicate hotspot localId "${hs.localId}"` });
+      }
+      seenLocalIds.add(hs.localId);
+    }
+  }
+
+  // Tour step validation
+  const steps = Array.isArray(config.tour?.steps) ? config.tour.steps : [];
+  for (const step of steps) {
+    if (!step.title || !String(step.title).trim()) {
+      errors.push({ code: "TOUR_STEP_MISSING_TITLE", field: "tour", message: `Tour step "${step.localId ?? "?"}" is missing a title` });
+    }
+    if (!isVec3(step.cameraPosition)) {
+      errors.push({ code: "TOUR_STEP_INVALID_POSITION", field: "tour", message: `Tour step "${step.localId ?? "?"}" has an invalid cameraPosition` });
+    }
+    if (step.cameraTarget !== undefined && !isVec3(step.cameraTarget)) {
+      errors.push({ code: "TOUR_STEP_INVALID_POSITION", field: "tour", message: `Tour step "${step.localId ?? "?"}" has an invalid cameraTarget` });
+    }
+    if (step.hotspotId && !seenLocalIds.has(step.hotspotId)) {
+      errors.push({ code: "TOUR_STEP_INVALID_HOTSPOT_REF", field: "tour", message: `Tour step "${step.localId ?? "?"}" references unknown hotspot "${step.hotspotId}"` });
+    }
+  }
+
   return { valid: errors.length === 0, errors, warnings };
+}
+
+function isVec3(v) {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && isFinite(n));
 }
 
 export async function publishProductDraft(productId, client = prisma) {

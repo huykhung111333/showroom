@@ -526,6 +526,152 @@ test("PUT /:id/tour rejects invalid transitionPreset with 400", async () => {
   }
 });
 
+// ── T2: validate hotspot + tour rules ────────────────────────────────────────
+
+test("POST /:id/validate returns HOTSPOT_MISSING_TITLE when hotspot title is empty", async () => {
+  const productId = `val-hs-title-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "HS Title Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "HS Title Test", slug: "hs-title-test",
+        hotspots: [{ localId: "hs-1", title: "", markerPosition: [0, 1, 0] }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "HOTSPOT_MISSING_TITLE"), "expected HOTSPOT_MISSING_TITLE");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns HOTSPOT_INVALID_POSITION when markerPosition is not a 3-float array", async () => {
+  const productId = `val-hs-pos-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "HS Pos Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "HS Pos Test", slug: "hs-pos-test",
+        hotspots: [{ localId: "hs-1", title: "Good title", markerPosition: [0, 1] }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "HOTSPOT_INVALID_POSITION"), "expected HOTSPOT_INVALID_POSITION");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns HOTSPOT_DUPLICATE_ID when two hotspots share a localId", async () => {
+  const productId = `val-hs-dup-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "HS Dup Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "HS Dup Test", slug: "hs-dup-test",
+        hotspots: [
+          { localId: "hs-same", title: "First", markerPosition: [0, 1, 0] },
+          { localId: "hs-same", title: "Second", markerPosition: [1, 0, 0] },
+        ],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "HOTSPOT_DUPLICATE_ID"), "expected HOTSPOT_DUPLICATE_ID");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns TOUR_STEP_MISSING_TITLE when step title is empty", async () => {
+  const productId = `val-ts-title-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Title Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour Title Test", slug: "tour-title-test",
+        tour: { enabled: true, steps: [{ localId: "ts-1", order: 0, title: "", cameraPosition: [0,1,3], cameraTarget: [0,0,0] }] },
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "TOUR_STEP_MISSING_TITLE"), "expected TOUR_STEP_MISSING_TITLE");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns TOUR_STEP_INVALID_POSITION when cameraPosition is wrong", async () => {
+  const productId = `val-ts-pos-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Pos Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour Pos Test", slug: "tour-pos-test",
+        tour: { enabled: true, steps: [{ localId: "ts-1", order: 0, title: "Good", cameraPosition: "bad", cameraTarget: [0,0,0] }] },
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "TOUR_STEP_INVALID_POSITION"), "expected TOUR_STEP_INVALID_POSITION");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns TOUR_STEP_INVALID_HOTSPOT_REF when hotspotId does not match any hotspot localId", async () => {
+  const productId = `val-ts-hsref-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour HS Ref Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour HS Ref Test", slug: "tour-hs-ref-test",
+        hotspots: [{ localId: "hs-real", title: "Real", markerPosition: [0,1,0] }],
+        tour: {
+          enabled: true,
+          steps: [{
+            localId: "ts-1", order: 0, title: "Step", cameraPosition: [0,1,3], cameraTarget: [0,0,0],
+            hotspotId: "hs-ghost",
+          }],
+        },
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "TOUR_STEP_INVALID_HOTSPOT_REF"), "expected TOUR_STEP_INVALID_HOTSPOT_REF");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+// ── end T2 ───────────────────────────────────────────────────────────────────
+
 test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset", async () => {
   const productId = `publish-tour-sync-${randomUUID().slice(0, 8)}`;
 
