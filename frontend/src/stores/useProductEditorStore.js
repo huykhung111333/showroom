@@ -319,5 +319,5 @@ export const useProductEditorStore = create((set, get) => ({
 }));
 
 function getAdminToken() {
-  return localStorage.getItem("adminApiKey") ?? "";
+  return localStorage.getItem("showroom_admin_token") ?? "";
 }
