@@ -811,3 +811,328 @@ test("POST /:id/duplicate creates new DRAFT product with cloned config", async (
     await prisma.product.delete({ where: { id: productId } });
   }
 });
+
+// ── P7-T5: variant publish + validate ────────────────────────────────────────
+
+test("POST /:id/publish syncs colors/materials to DB and writes defaultColorId to Product", async () => {
+  const productId = `publish-variants-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model-variants.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Variant Product", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Variant Product",
+        slug: "variant-product",
+        modelAssetId: asset.id,
+        colors: [
+          { id: "color-aaa11111", label: "Midnight Blue", value: "#191970", preserveOriginal: false },
+          { id: "color-bbb22222", label: "Ivory", value: "#fffff0", preserveOriginal: false },
+        ],
+        materials: [
+          { id: "mat-ccc33333", label: "Matte", roughness: 0.9, metalness: 0.0, preserveOriginal: false },
+        ],
+        defaultColorId: "color-aaa11111",
+        defaultMaterialId: "mat-ccc33333",
+      },
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal(body.status, "PUBLISHED");
+
+    // ProductColor rows must exist with draft IDs
+    const colors = await prisma.productColor.findMany({ where: { productId }, orderBy: { label: "asc" } });
+    assert.equal(colors.length, 2, "two ProductColor rows expected");
+    const ivory = colors.find((c) => c.id === "color-bbb22222");
+    assert.ok(ivory, "Ivory color row must use draft id");
+    assert.equal(ivory.label, "Ivory");
+    assert.equal(ivory.value, "#fffff0");
+
+    // ProductMaterial rows
+    const materials = await prisma.productMaterial.findMany({ where: { productId } });
+    assert.equal(materials.length, 1, "one ProductMaterial row expected");
+    assert.equal(materials[0].id, "mat-ccc33333");
+    assert.equal(materials[0].label, "Matte");
+    assert.equal(materials[0].roughness, 0.9);
+
+    // Product.defaultColorId must be set
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    assert.equal(product.defaultColorId, "color-aaa11111");
+    assert.equal(product.defaultMaterialId, "mat-ccc33333");
+  } finally {
+    await prisma.productColor.deleteMany({ where: { productId } });
+    await prisma.productMaterial.deleteMany({ where: { productId } });
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("POST /:id/publish re-publish is idempotent — replaces color/material rows", async () => {
+  const productId = `publish-repub-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model-repub.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  const baseSnapshot = {
+    name: "Repub Product",
+    slug: "repub-product",
+    modelAssetId: asset.id,
+    colors: [{ id: "color-orig1111", label: "Original", value: "#aaaaaa", preserveOriginal: false }],
+    materials: [],
+    defaultColorId: "color-orig1111",
+    defaultMaterialId: null,
+  };
+
+  await prisma.product.create({
+    data: { id: productId, name: "Repub Product", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: { id: randomUUID(), productId, previewToken: randomUUID(), configSnapshot: baseSnapshot },
+  });
+
+  try {
+    // First publish
+    await adminRequest(`/${productId}/publish`, { method: "POST" });
+
+    // Update draft with different colors
+    await prisma.productDraft.update({
+      where: { productId },
+      data: {
+        configSnapshot: {
+          ...baseSnapshot,
+          colors: [{ id: "color-new22222", label: "Replaced", value: "#bbbbbb", preserveOriginal: false }],
+          defaultColorId: "color-new22222",
+        },
+      },
+    });
+
+    // Second publish
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    const colors = await prisma.productColor.findMany({ where: { productId } });
+    assert.equal(colors.length, 1, "only the replaced color should remain");
+    assert.equal(colors[0].id, "color-new22222");
+    assert.equal(colors[0].label, "Replaced");
+
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    assert.equal(product.defaultColorId, "color-new22222");
+  } finally {
+    await prisma.productColor.deleteMany({ where: { productId } });
+    await prisma.productMaterial.deleteMany({ where: { productId } });
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("POST /:id/validate returns COLOR_MISSING_LABEL when color label is empty", async () => {
+  const productId = `val-color-label-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Color Label Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Color Label Test", slug: "color-label-test",
+        colors: [{ id: "color-x", label: "", value: "#ff0000", preserveOriginal: false }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "COLOR_MISSING_LABEL"), "expected COLOR_MISSING_LABEL");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns COLOR_INVALID_HEX when color value is not a valid hex", async () => {
+  const productId = `val-color-hex-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Color Hex Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Color Hex Test", slug: "color-hex-test",
+        colors: [{ id: "color-y", label: "Bad Hex", value: "not-a-hex", preserveOriginal: false }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "COLOR_INVALID_HEX"), "expected COLOR_INVALID_HEX");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns COLOR_DUPLICATE_ID when two colors share an id", async () => {
+  const productId = `val-color-dup-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Color Dup Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Color Dup Test", slug: "color-dup-test",
+        colors: [
+          { id: "color-same", label: "Red", value: "#ff0000", preserveOriginal: false },
+          { id: "color-same", label: "Blue", value: "#0000ff", preserveOriginal: false },
+        ],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "COLOR_DUPLICATE_ID"), "expected COLOR_DUPLICATE_ID");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns COLOR_INVALID_DEFAULT when defaultColorId does not reference any color", async () => {
+  const productId = `val-color-default-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Color Default Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Color Default Test", slug: "color-default-test",
+        colors: [{ id: "color-real", label: "Real", value: "#aabbcc", preserveOriginal: false }],
+        defaultColorId: "color-ghost",
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "COLOR_INVALID_DEFAULT"), "expected COLOR_INVALID_DEFAULT");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns MATERIAL_MISSING_LABEL when material label is empty", async () => {
+  const productId = `val-mat-label-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Mat Label Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Mat Label Test", slug: "mat-label-test",
+        materials: [{ id: "mat-z", label: "", roughness: 0.5, metalness: 0, preserveOriginal: false }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "MATERIAL_MISSING_LABEL"), "expected MATERIAL_MISSING_LABEL");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns MATERIAL_INVALID_VALUE when roughness is out of range", async () => {
+  const productId = `val-mat-val-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Mat Value Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Mat Value Test", slug: "mat-value-test",
+        materials: [{ id: "mat-w", label: "Bad Roughness", roughness: 1.5, metalness: 0, preserveOriginal: false }],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "MATERIAL_INVALID_VALUE"), "expected MATERIAL_INVALID_VALUE");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns MATERIAL_DUPLICATE_ID when two materials share an id", async () => {
+  const productId = `val-mat-dup-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Mat Dup Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Mat Dup Test", slug: "mat-dup-test",
+        materials: [
+          { id: "mat-same", label: "Matte", roughness: 0.8, metalness: 0, preserveOriginal: false },
+          { id: "mat-same", label: "Shiny", roughness: 0.1, metalness: 0.9, preserveOriginal: false },
+        ],
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "MATERIAL_DUPLICATE_ID"), "expected MATERIAL_DUPLICATE_ID");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns MATERIAL_INVALID_DEFAULT when defaultMaterialId does not reference any material", async () => {
+  const productId = `val-mat-default-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Mat Default Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Mat Default Test", slug: "mat-default-test",
+        materials: [{ id: "mat-real", label: "Real Mat", roughness: 0.5, metalness: 0, preserveOriginal: false }],
+        defaultMaterialId: "mat-ghost",
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "MATERIAL_INVALID_DEFAULT"), "expected MATERIAL_INVALID_DEFAULT");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+// ── end P7-T5 ─────────────────────────────────────────────────────────────────
