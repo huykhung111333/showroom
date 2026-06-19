@@ -218,6 +218,31 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  describe("productInfo (T4)", () => {
+    it("updateConfig stores tagline inside productInfo", () => {
+      getState().updateConfig({ productInfo: { tagline: "Best chair ever" } });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.productInfo.tagline, "Best chair ever");
+    });
+
+    it("updateConfig preserves other productInfo keys when updating tagline", () => {
+      getState().updateConfig({ productInfo: { tagline: "First", cta: { label: "Buy Now", url: "https://example.com" } } });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateConfig({ productInfo: { ...getState().draftConfig.productInfo, tagline: "Updated" } });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.productInfo.tagline, "Updated");
+      assert.equal(getState().draftConfig.productInfo.cta.label, "Buy Now");
+    });
+
+    it("updateConfig stores specs array in productInfo", () => {
+      const specs = [{ label: "Weight", value: "5kg" }, { label: "Color", value: "Black" }];
+      getState().updateConfig({ productInfo: { specs } });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.productInfo.specs.length, 2);
+      assert.equal(getState().draftConfig.productInfo.specs[0].label, "Weight");
+    });
+  });
+
   describe("publish checklist gate", () => {
     it("checklist valid:false blocks publish (store state check)", () => {
       getState().setChecklist({ valid: false, errors: [{ code: "MISSING_MODEL", message: "No model" }], warnings: [] });

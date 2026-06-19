@@ -267,6 +267,19 @@ export function duplicateProduct(productId, newName, adminApiKey) {
   });
 }
 
+export function getProductPresets(adminApiKey, category) {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+  return fetchJson(`/admin/product-presets${qs}`, { adminApiKey });
+}
+
+export function applyProductPreset(productId, presetId, mergeMode, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/preset`, {
+    method: "POST",
+    body: JSON.stringify({ presetId, mergeMode }),
+    adminApiKey,
+  });
+}
+
 export function publishProduct(productId, adminApiKey) {
   return updateProductLifecycle(productId, "publish", adminApiKey);
 }
