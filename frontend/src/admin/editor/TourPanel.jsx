@@ -9,6 +9,7 @@ export function TourPanel() {
   const addTourStep = useProductEditorStore((s) => s.addTourStep);
   const reorderTourSteps = useProductEditorStore((s) => s.reorderTourSteps);
   const selectTourStep = useProductEditorStore((s) => s.selectTourStep);
+  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
 
   const steps = tour.steps ?? [];
   const dragIndexRef = useRef(null);
@@ -18,8 +19,7 @@ export function TourPanel() {
   }
 
   function handleCaptureCurrent() {
-    // In Phase 4, we call addTourStep with null camera state; Phase P4-T3 wires actual camera state
-    addTourStep(null);
+    addTourStep(currentCameraState);
   }
 
   function handleDragStart(index) {

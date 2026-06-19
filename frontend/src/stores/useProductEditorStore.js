@@ -36,6 +36,7 @@ export const useProductEditorStore = create((set, get) => ({
   editorMode: "settings",
   selectedHotspotLocalId: null,
   selectedTourStepLocalId: null,
+  currentCameraState: null,
 
   // Autosave
   isDirty: false,
@@ -64,6 +65,7 @@ export const useProductEditorStore = create((set, get) => ({
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
+      currentCameraState: null,
       _undoStack: [],
       _redoStack: [],
     });
@@ -83,6 +85,10 @@ export const useProductEditorStore = create((set, get) => ({
 
   setChecklist(checklist) {
     set({ checklist });
+  },
+
+  setCurrentCameraState(cameraState) {
+    set({ currentCameraState: cameraState ?? null });
   },
 
   // Autosave internals

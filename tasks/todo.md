@@ -3,11 +3,11 @@
 Last updated: 2026-06-19
 
 Phases 1, 2, 3, and most of 4 are complete.
-Six tasks remain before the feature ships.
+Phase 7 (Variants Panel) added as the next feature block.
 
 ---
 
-## Remaining Tasks
+## Remaining Tasks — Pre-existing (T1–T6)
 
 - [ ] **T1** — Phase 4 gap: add `transitionPreset` migration on `TourStep`, sync
   tour steps to `TourStep` table on publish
@@ -40,6 +40,47 @@ Six tasks remain before the feature ships.
 
 ---
 
+## Remaining Tasks — Phase 7: Variants Panel
+
+- [ ] **P7-T1** — Extend `useProductEditorStore`: add `colors`, `materials`,
+  `defaultColorId`, `defaultMaterialId` to `createEmptyConfig()`; register `"variants"`
+  in `EDITOR_MODES`; add actions `addColor`, `updateColor`, `removeColor`,
+  `setDefaultColor`, `addMaterial`, `updateMaterial`, `removeMaterial`,
+  `setDefaultMaterial` — each marks dirty and schedules autosave.
+  `frontend/src/stores/useProductEditorStore.js`
+  _No dependencies_
+
+- [ ] **P7-T2** — New `VariantsPanel.jsx` with Colors and Materials sections (inline
+  edit form, hex picker, roughness/metalness number inputs, drag-to-reorder,
+  default-variant checkbox); add "Variants" tab to `EditorModeTabs` between Assets and
+  Hotspots; wire panel into `ProductVisualEditorPage`; add keyboard shortcut `V`.
+  `frontend/src/admin/editor/VariantsPanel.jsx` (new)
+  · `EditorModeTabs.jsx` · `ProductVisualEditorPage.jsx`
+  _Depends on P7-T1_
+
+- [ ] **P7-T3** — Backend publish + validate for variants: add
+  `syncColorsAndMaterials(productId, config, tx)` called inside `publishProductDraft`
+  transaction; extend `extractLiveFields` to write `defaultColorId` /
+  `defaultMaterialId` to the `Product` row; extend `validateProductDraftForPublish`
+  with color/material validation rules (label required, hex format, unique IDs,
+  defaultColorId references existing id).
+  `backend/src/lib/productDraftService.js`
+  _No dependencies — parallel with P7-T1_
+
+- [ ] **P7-T4** — Frontend unit tests: `describe("variant actions")` block in
+  `productEditorStore.test.js` covering all six color actions, all six material
+  actions, and `init()` with a snapshot that contains variants.
+  `frontend/tests/productEditorStore.test.js`
+  _Depends on P7-T1_
+
+- [ ] **P7-T5** — Backend integration tests: publish with colors/materials in draft
+  verifies DB rows and `defaultColorId` on Product; re-publish is idempotent; validate
+  returns correct error codes for malformed hex, duplicate IDs, and bad defaultColorId.
+  `backend/test/productEditor.integration.test.js`
+  _Depends on P7-T3_
+
+---
+
 ## Checkpoints
 
 | After | Gate |
@@ -48,6 +89,23 @@ Six tasks remain before the feature ships.
 | T4 | `cd frontend && npm run test:unit && npm run lint` |
 | T5 | `cd frontend && npm run build && npm run check:bundle` |
 | T6 | `npm run release:verify` (root) |
+| P7-T5 | `npm run release:verify` (root) |
+
+---
+
+## Execution Order
+
+```
+T1 → T2 → T3 → T4 (‖ T3) → T5 → T6
+                                    │
+                            (start Phase 7 after T6, or interleave after T2)
+                                    │
+P7-T1 ──────────────────────────────┤
+P7-T3 (‖ P7-T1)                     │
+P7-T2 (after P7-T1) ────────────────┤
+P7-T4 (after P7-T1)                 │
+P7-T5 (after P7-T3) ────────────────┘
+```
 
 ---
 
@@ -56,5 +114,6 @@ Six tasks remain before the feature ships.
 - [x] P1 — Draft creation, editor shell, publish gate (backend + frontend + tests)
 - [x] P2 — Visual settings panel + live R3F canvas
 - [x] P3 — Hotspot editor (panel, placer, marker, store actions, undo/redo)
-- [x] P4 (partial) — Tour panel, TourStepForm, TourPreviewCamera, store actions, `PUT /:id/tour` endpoint
+- [x] P4 (partial) — Tour panel, TourStepForm, TourPreviewCamera, store actions,
+  `PUT /:id/tour` endpoint, live camera capture for tour steps
 - [x] P6 (partial) — GLB size warning/blocking-error in validate endpoint

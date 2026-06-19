@@ -5,6 +5,10 @@ import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { TourPreviewCamera } from "./TourPreviewCamera";
 
+function toVectorArray(vector) {
+  return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
+}
+
 function CameraController({ fov }) {
   const { camera } = useThree();
   useEffect(() => {
@@ -15,6 +19,26 @@ function CameraController({ fov }) {
       camera.updateProjectionMatrix();
     }
   }, [fov, camera]);
+  return null;
+}
+
+function CameraStateTracker() {
+  const { camera, controls } = useThree();
+  const setCurrentCameraState = useProductEditorStore((s) => s.setCurrentCameraState);
+
+  useEffect(() => {
+    function syncCameraState() {
+      setCurrentCameraState({
+        position: toVectorArray(camera.position),
+        target: controls?.target ? toVectorArray(controls.target) : [0, 0, 0],
+      });
+    }
+
+    syncCameraState();
+    controls?.addEventListener?.("change", syncCameraState);
+    return () => controls?.removeEventListener?.("change", syncCameraState);
+  }, [camera, controls, setCurrentCameraState]);
+
   return null;
 }
 
@@ -55,6 +79,7 @@ export function ProductEditorCanvas() {
             minPolarAngle={0}
             maxPolarAngle={Math.PI / 2}
           />
+          <CameraStateTracker />
           <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
             <GizmoViewport
               axisColors={["#f87171", "#4ade80", "#60a5fa"]}

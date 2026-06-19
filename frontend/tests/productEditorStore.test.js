@@ -69,6 +69,12 @@ describe("useProductEditorStore", () => {
       assert.equal(getState().isDirty, false);
       assert.equal(getState().autosaveStatus, "idle");
     });
+
+    it("resets transient camera state", () => {
+      getState().setCurrentCameraState({ position: [1, 2, 3], target: [0, 0, 0] });
+      getState().init("p5", { name: "Y", status: "DRAFT" }, null, null, null);
+      assert.equal(getState().currentCameraState, null);
+    });
   });
 
   describe("updateConfig", () => {
@@ -203,6 +209,23 @@ describe("useProductEditorStore", () => {
       assert.ok(typeof localId === "string" && localId.startsWith("ts-"));
       const steps = getState().draftConfig.tour.steps;
       assert.equal(steps.length, 1);
+    });
+
+    it("setCurrentCameraState stores the live editor camera without marking the draft dirty", () => {
+      const timerBefore = getState()._autosaveTimer;
+      getState().setCurrentCameraState({ position: [2, 3, 4], target: [0.5, 0, -1] });
+      assert.deepEqual(getState().currentCameraState, { position: [2, 3, 4], target: [0.5, 0, -1] });
+      assert.equal(getState().isDirty, false);
+      assert.equal(getState()._autosaveTimer, timerBefore);
+    });
+
+    it("addTourStep can capture the current editor camera state", () => {
+      getState().setCurrentCameraState({ position: [2, 3, 4], target: [0.5, 0, -1] });
+      const localId = getState().addTourStep(getState().currentCameraState);
+      clearTimeout(getState()._autosaveTimer);
+      const step = getState().draftConfig.tour.steps.find((s) => s.localId === localId);
+      assert.deepEqual(step.cameraPosition, [2, 3, 4]);
+      assert.deepEqual(step.cameraTarget, [0.5, 0, -1]);
     });
 
     it("reorderTourSteps moves steps correctly", () => {
