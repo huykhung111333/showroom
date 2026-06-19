@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { revertProductDraft } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { PublishChecklist } from "./PublishChecklist";
 
@@ -18,12 +19,7 @@ export function RightPanel({ adminApiKey }) {
     setReverting(true);
     setRevertError(null);
     try {
-      const response = await fetch(`/api/admin/products/${productId}/revert`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${adminApiKey}` },
-      });
-      const body = await response.json();
-      if (!response.ok) { setRevertError(body.message); return; }
+      const body = await revertProductDraft(productId, adminApiKey);
       init(productId, productMeta, body.configSnapshot, publishedConfigSnapshot, null);
     } catch (err) {
       setRevertError(err.message);

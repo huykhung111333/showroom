@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AdminError } from "../AdminCommon";
+import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorLayout } from "./EditorLayout";
 import { EditorHeader } from "./EditorHeader";
@@ -23,15 +24,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(`/api/admin/products/${productId}/editor`, {
-          headers: { Authorization: `Bearer ${adminApiKey}` },
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
-          throw Object.assign(new Error(body.message ?? `Load failed: ${response.status}`), { status: response.status });
-        }
-        const data = await response.json();
+        const data = await getProductEditorData(productId, adminApiKey, { signal: controller.signal });
         init(
           data.product.id,
           { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null },

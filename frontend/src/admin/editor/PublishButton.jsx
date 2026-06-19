@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { publishProductEditor } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function PublishButton({ adminApiKey, onPublished }) {
@@ -18,23 +19,16 @@ export function PublishButton({ adminApiKey, onPublished }) {
     setPublishing(true);
     setError(null);
     try {
-      const response = await fetch(`/api/admin/products/${productId}/publish`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${adminApiKey}`,
-        },
-      });
-      const body = await response.json();
-      if (!response.ok) {
-        const msgs = body.details?.validationErrors?.map((e) => e.message) ?? [body.message];
-        setError(msgs.join("; "));
-        setChecklist({ valid: false, errors: body.details?.validationErrors ?? [], warnings: checklist?.warnings ?? [] });
-        return;
-      }
+      const body = await publishProductEditor(productId, adminApiKey);
       onPublished?.(body);
     } catch (err) {
-      setError(err.message);
+      const validationErrors = err.details?.validationErrors;
+      if (validationErrors) {
+        setError(validationErrors.map((e) => e.message).join("; "));
+        setChecklist({ valid: false, errors: validationErrors, warnings: checklist?.warnings ?? [] });
+      } else {
+        setError(err.message);
+      }
     } finally {
       setPublishing(false);
     }

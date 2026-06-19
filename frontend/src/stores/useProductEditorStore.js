@@ -107,8 +107,9 @@ export const useProductEditorStore = create((set, get) => ({
     const state = get();
     if (!state.isDirty || !state.productId) return;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
+    const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     try {
-      const response = await fetch(`/api/admin/products/${state.productId}/draft`, {
+      const response = await fetch(`${apiBase}/api/admin/products/${state.productId}/draft`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
