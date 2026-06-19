@@ -5,6 +5,7 @@ import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
+const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export const productEditorInclude = {
   modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
@@ -119,6 +120,51 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     }
   }
 
+  // Color validation
+  const colors = Array.isArray(config.colors) ? config.colors : [];
+  const colorIds = new Set();
+  for (const color of colors) {
+    if (!color.label || !String(color.label).trim()) {
+      errors.push({ code: "COLOR_MISSING_LABEL", field: "colors", message: `Color "${color.id ?? "?"}" is missing a label` });
+    }
+    if (color.value && !HEX_RE.test(color.value)) {
+      errors.push({ code: "COLOR_INVALID_HEX", field: "colors", message: `Color "${color.id ?? "?"}" value must be a valid hex color (e.g. #fff or #ffffff)` });
+    }
+    if (color.id) {
+      if (colorIds.has(color.id)) {
+        errors.push({ code: "COLOR_DUPLICATE_ID", field: "colors", message: `Duplicate color id "${color.id}"` });
+      }
+      colorIds.add(color.id);
+    }
+  }
+  if (config.defaultColorId && !colorIds.has(config.defaultColorId)) {
+    errors.push({ code: "COLOR_INVALID_DEFAULT", field: "defaultColorId", message: `defaultColorId "${config.defaultColorId}" does not reference any color in this draft` });
+  }
+
+  // Material validation
+  const materials = Array.isArray(config.materials) ? config.materials : [];
+  const materialIds = new Set();
+  for (const mat of materials) {
+    if (!mat.label || !String(mat.label).trim()) {
+      errors.push({ code: "MATERIAL_MISSING_LABEL", field: "materials", message: `Material "${mat.id ?? "?"}" is missing a label` });
+    }
+    if (mat.roughness != null && (!Number.isFinite(mat.roughness) || mat.roughness < 0 || mat.roughness > 1)) {
+      errors.push({ code: "MATERIAL_INVALID_VALUE", field: "materials", message: `Material "${mat.id ?? "?"}" roughness must be null or between 0 and 1` });
+    }
+    if (mat.metalness != null && (!Number.isFinite(mat.metalness) || mat.metalness < 0 || mat.metalness > 1)) {
+      errors.push({ code: "MATERIAL_INVALID_VALUE", field: "materials", message: `Material "${mat.id ?? "?"}" metalness must be null or between 0 and 1` });
+    }
+    if (mat.id) {
+      if (materialIds.has(mat.id)) {
+        errors.push({ code: "MATERIAL_DUPLICATE_ID", field: "materials", message: `Duplicate material id "${mat.id}"` });
+      }
+      materialIds.add(mat.id);
+    }
+  }
+  if (config.defaultMaterialId && !materialIds.has(config.defaultMaterialId)) {
+    errors.push({ code: "MATERIAL_INVALID_DEFAULT", field: "defaultMaterialId", message: `defaultMaterialId "${config.defaultMaterialId}" does not reference any material in this draft` });
+  }
+
   return { valid: errors.length === 0, errors, warnings };
 }
 
@@ -171,6 +217,7 @@ export async function publishProductDraft(productId, client = prisma) {
     });
 
     await syncHotspotsAndTourSteps(productId, config, tx);
+    await syncColorsAndMaterials(productId, config, tx);
 
     return updated;
   });
@@ -213,6 +260,39 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
         duration: typeof step.duration === "number" ? step.duration : 2000,
         transitionPreset: step.transitionPreset ?? null,
         hotspotId: step.hotspotId ? (hotspotIdMap.get(String(step.hotspotId)) ?? null) : null,
+      },
+    });
+  }
+}
+
+async function syncColorsAndMaterials(productId, config, tx) {
+  await tx.productColor.deleteMany({ where: { productId } });
+  const colors = Array.isArray(config.colors) ? config.colors : [];
+  for (const color of colors) {
+    if (!color.id) continue;
+    await tx.productColor.create({
+      data: {
+        id: color.id,
+        productId,
+        label: String(color.label || "Color").slice(0, 200),
+        value: color.value ?? null,
+        preserveOriginal: Boolean(color.preserveOriginal),
+      },
+    });
+  }
+
+  await tx.productMaterial.deleteMany({ where: { productId } });
+  const materials = Array.isArray(config.materials) ? config.materials : [];
+  for (const mat of materials) {
+    if (!mat.id) continue;
+    await tx.productMaterial.create({
+      data: {
+        id: mat.id,
+        productId,
+        label: String(mat.label || "Material").slice(0, 200),
+        roughness: mat.roughness ?? null,
+        metalness: mat.metalness ?? null,
+        preserveOriginal: Boolean(mat.preserveOriginal),
       },
     });
   }
@@ -284,6 +364,8 @@ function extractLiveFields(config, product) {
   if (config.lightingConfig !== undefined) fields.lightingConfig = config.lightingConfig ?? null;
   if (config.cameraConfig !== undefined) fields.cameraConfig = config.cameraConfig ?? null;
   if (config.introConfig !== undefined) fields.introConfig = config.introConfig ?? null;
+  fields.defaultColorId = config.defaultColorId ?? null;
+  fields.defaultMaterialId = config.defaultMaterialId ?? null;
   return fields;
 }
 
