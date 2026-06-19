@@ -128,7 +128,7 @@ export function AssetPanel({ adminApiKey }) {
             onChange={(e) => setUpload((u) => ({ ...u, file: e.target.files?.[0] ?? null, phase: "idle", progress: 0, asset: null, error: null }))}
           />
         </label>
-        {suggestedKey && <p className="pe-hint">Key: <code>{suggestedKey}</code></p>}
+        {suggestedKey && <p className="pe-hint">Base key: <code>{suggestedKey}</code> (unique suffix added automatically)</p>}
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
         <div className="pe-row">
           <button type="button" disabled={busy || !upload.file || Boolean(uploadError)} onClick={doUpload}>

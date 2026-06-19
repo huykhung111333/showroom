@@ -20,7 +20,8 @@ export function serializeUploadCapabilities() {
 
 export async function createUpload(req, input) {
   assertDirectUpload();
-  const key = storageProvider.validateKey(input.key);
+  const requestedKey = storageProvider.validateKey(input.key);
+  const key = input.assetId ? requestedKey : uniquifyKey(requestedKey);
   validateUploadDeclaration({
     ...input,
     key,
@@ -45,9 +46,6 @@ export async function createUpload(req, input) {
       include: assetReferenceInclude,
     });
   } else {
-    if (await storageProvider.exists(key)) {
-      throw new ApiError(409, "Asset key already exists in storage");
-    }
     asset = await prisma.asset.create({
       data: {
         key,
@@ -253,4 +251,14 @@ function mergeUploadState(metadata, state) {
       updatedAt: new Date().toISOString(),
     },
   };
+}
+
+function uniquifyKey(key) {
+  const lastSlash = key.lastIndexOf("/");
+  const dir = lastSlash >= 0 ? key.slice(0, lastSlash + 1) : "";
+  const filename = lastSlash >= 0 ? key.slice(lastSlash + 1) : key;
+  const lastDot = filename.lastIndexOf(".");
+  const stem = lastDot >= 0 ? filename.slice(0, lastDot) : filename;
+  const ext = lastDot >= 0 ? filename.slice(lastDot) : "";
+  return `${dir}${stem}-${randomUUID().slice(0, 8)}${ext}`;
 }

@@ -73,7 +73,7 @@ test("upload capabilities and mutations require auth", async () => {
   assert.equal(result.body.provider, "r2");
 });
 
-test("create validates unsafe keys, kind/extension, size, reservation, and concurrency", async () => {
+test("create validates unsafe keys, kind/extension, size, and auto-uniquifies the key", async () => {
   let result = await create({ key: "../unsafe.glb" });
   assert.equal(result.response.status, 400);
   result = await create({ key: "products/unsafe//model.glb" });
@@ -85,17 +85,16 @@ test("create validates unsafe keys, kind/extension, size, reservation, and concu
   result = await create({ declaredSizeBytes: 104857601 });
   assert.equal(result.response.status, 413);
 
-  const existingKey = uniqueKey();
-  objects.set(existingKey, validObject());
-  result = await create({ key: existingKey });
-  assert.equal(result.response.status, 409);
-
-  const key = uniqueKey();
-  const [first, second] = await Promise.all([create({ key }), create({ key })]);
-  assert.deepEqual([first.response.status, second.response.status].sort(), [201, 409]);
-  const created = first.response.status === 201 ? first.body : second.body;
-  assert.equal(created.asset.status, "PENDING");
-  assert.equal(created.upload.headers["If-None-Match"], "*");
+  // Key is auto-uniquified: two uploads with the same input key get different stored keys
+  const baseKey = uniqueKey();
+  const [first, second] = await Promise.all([create({ key: baseKey }), create({ key: baseKey })]);
+  assert.equal(first.response.status, 201);
+  assert.equal(second.response.status, 201);
+  assert.notEqual(first.body.asset.key, second.body.asset.key, "each upload must get a unique key");
+  assert.notEqual(first.body.asset.key, baseKey, "stored key must differ from the requested key");
+  assert.ok(first.body.asset.key.endsWith(".glb"), "extension must be preserved");
+  assert.equal(first.body.asset.status, "PENDING");
+  assert.equal(first.body.upload.headers["If-None-Match"], "*");
 });
 
 test("complete uses actual metadata, is idempotent, and invalid objects are removed", async () => {
