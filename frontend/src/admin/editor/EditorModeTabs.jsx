@@ -3,6 +3,7 @@ import { useProductEditorStore } from "../../stores/useProductEditorStore";
 const TABS = [
   { mode: "settings", label: "Settings" },
   { mode: "asset", label: "Assets" },
+  { mode: "variants", label: "Variants" },
   { mode: "hotspot", label: "Hotspots" },
   { mode: "tour", label: "Tour" },
   { mode: "preview", label: "Preview" },

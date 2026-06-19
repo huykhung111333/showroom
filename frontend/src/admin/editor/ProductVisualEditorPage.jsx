@@ -10,6 +10,7 @@ import { RightPanel } from "./RightPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
 import { TourPanel } from "./TourPanel";
+import { VariantsPanel } from "./VariantsPanel";
 
 const ProductEditorCanvas = lazy(() =>
   import("./ProductEditorCanvas").then((m) => ({ default: m.ProductEditorCanvas }))
@@ -113,6 +114,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
         if (e.key === "t" || e.key === "T") { setEditorMode("tour"); return; }
         if (e.key === "p" || e.key === "P") { setEditorMode("preview"); return; }
+        if (e.key === "v" || e.key === "V") { setEditorMode("variants"); return; }
         if (e.key === "Escape") { setEditorMode("settings"); return; }
       }
     }
@@ -161,6 +163,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
       <div className="pe-left-panels">
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
         {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
+        {editorMode === "variants" && <VariantsPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
         {editorMode === "tour" && <TourPanel />}
         {editorMode === "preview" && (
