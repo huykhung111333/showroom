@@ -40,44 +40,26 @@ Phase 7 (Variants Panel) added as the next feature block.
 
 ---
 
-## Remaining Tasks — Phase 7: Variants Panel
+## Completed Tasks — Phase 7: Variants Panel
 
-- [ ] **P7-T1** — Extend `useProductEditorStore`: add `colors`, `materials`,
+- [x] **P7-T1** — Extend `useProductEditorStore`: add `colors`, `materials`,
   `defaultColorId`, `defaultMaterialId` to `createEmptyConfig()`; register `"variants"`
-  in `EDITOR_MODES`; add actions `addColor`, `updateColor`, `removeColor`,
-  `setDefaultColor`, `addMaterial`, `updateMaterial`, `removeMaterial`,
-  `setDefaultMaterial` — each marks dirty and schedules autosave.
-  `frontend/src/stores/useProductEditorStore.js`
-  _No dependencies_
+  in `EDITOR_MODES`; add 8 variant CRUD actions.
+  `frontend/src/stores/useProductEditorStore.js` (commit b873ad4)
 
-- [ ] **P7-T2** — New `VariantsPanel.jsx` with Colors and Materials sections (inline
-  edit form, hex picker, roughness/metalness number inputs, drag-to-reorder,
-  default-variant checkbox); add "Variants" tab to `EditorModeTabs` between Assets and
-  Hotspots; wire panel into `ProductVisualEditorPage`; add keyboard shortcut `V`.
-  `frontend/src/admin/editor/VariantsPanel.jsx` (new)
-  · `EditorModeTabs.jsx` · `ProductVisualEditorPage.jsx`
-  _Depends on P7-T1_
+- [x] **P7-T2** — New `VariantsPanel.jsx` with Colors and Materials sections; Variants
+  tab in `EditorModeTabs`; panel wired into `ProductVisualEditorPage`; `V` shortcut.
+  (commit 4891e05)
 
-- [ ] **P7-T3** — Backend publish + validate for variants: add
-  `syncColorsAndMaterials(productId, config, tx)` called inside `publishProductDraft`
-  transaction; extend `extractLiveFields` to write `defaultColorId` /
-  `defaultMaterialId` to the `Product` row; extend `validateProductDraftForPublish`
-  with color/material validation rules (label required, hex format, unique IDs,
-  defaultColorId references existing id).
-  `backend/src/lib/productDraftService.js`
-  _No dependencies — parallel with P7-T1_
+- [x] **P7-T3** — Backend publish + validate for variants: `syncColorsAndMaterials`,
+  extended `extractLiveFields`, extended `validateProductDraftForPublish`.
+  `backend/src/lib/productDraftService.js` (commit ecbe3a2)
 
-- [ ] **P7-T4** — Frontend unit tests: `describe("variant actions")` block in
-  `productEditorStore.test.js` covering all six color actions, all six material
-  actions, and `init()` with a snapshot that contains variants.
-  `frontend/tests/productEditorStore.test.js`
-  _Depends on P7-T1_
+- [x] **P7-T4** — 19 frontend unit tests for variant store actions.
+  `frontend/tests/productEditorStore.test.js` (commit c06cc49)
 
-- [ ] **P7-T5** — Backend integration tests: publish with colors/materials in draft
-  verifies DB rows and `defaultColorId` on Product; re-publish is idempotent; validate
-  returns correct error codes for malformed hex, duplicate IDs, and bad defaultColorId.
-  `backend/test/productEditor.integration.test.js`
-  _Depends on P7-T3_
+- [x] **P7-T5** — 11 backend integration tests for variant publish and validate.
+  `backend/test/productEditor.integration.test.js` (commit 589a910)
 
 ---
 
