@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -7,10 +7,13 @@ import { EditorHeader } from "./EditorHeader";
 import { EditorModeTabs } from "./EditorModeTabs";
 import { AssetPanel } from "./AssetPanel";
 import { RightPanel } from "./RightPanel";
-import { ProductEditorCanvas } from "./ProductEditorCanvas";
 import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
 import { TourPanel } from "./TourPanel";
+
+const ProductEditorCanvas = lazy(() =>
+  import("./ProductEditorCanvas").then((m) => ({ default: m.ProductEditorCanvas }))
+);
 
 // ── Canvas error boundary ─────────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "showroom",
   "private": true,
   "version": "0.0.0",
@@ -12,8 +12,9 @@
     "preview:staging": "vite preview --host 0.0.0.0 --port 4173",
     "test:unit": "node --test tests/roomGeometry.test.js tests/phase5Helpers.test.js tests/viewerStore.test.js tests/viewerStyles.test.js tests/adminProductModel.test.js tests/adminListHelpers.test.js tests/environmentConfig.test.js tests/productEditorStore.test.js",
     "test:e2e": "playwright test",
-    "test:e2e:ci": "playwright test tests/public-routes.smoke.spec.js tests/admin.smoke.spec.js tests/showroom.smoke.spec.js tests/showroom-v2-editor.spec.js tests/showroom-v2-viewer.spec.js",
-    "test:perf": "playwright test tests/performance.debug.spec.js --reporter=line"
+    "test:e2e:ci": "playwright test tests/public-routes.smoke.spec.js tests/admin.smoke.spec.js tests/showroom.smoke.spec.js tests/showroom-v2-editor.spec.js tests/showroom-v2-viewer.spec.js tests/productEditor.e2e.spec.js",
+    "test:perf": "playwright test tests/performance.debug.spec.js --reporter=line",
+    "check:bundle": "node scripts/check-bundle.js"
   },
   "dependencies": {
     "@radix-ui/react-tooltip": "^1.2.9",
