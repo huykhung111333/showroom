@@ -95,18 +95,18 @@ P7-T5 (after P7-T3) ────────────────┘
 
 Sequence: P8-T1 → P8-T2 → P8-T4 → P8-T5 → P8-T3 → P8-T6 → Checkpoint
 
-- [ ] **P8-T1** — Store foundation + schema migration
+- [x] **P8-T1** — Store foundation + schema migration
   Add `_introReplayCounter: 0` + `replayIntro()` action; add `"intro"` to `EDITOR_MODES`;
   migrate old `{ durationMs, startDistanceMultiplier }` → `{ enabled, presetId: "dolly_in" }` in `init()`.
   `frontend/src/stores/useProductEditorStore.js`
 
-- [ ] **P8-T2** — Icon-only tab bar + Intro tab
+- [x] **P8-T2** — Icon-only tab bar + Intro tab
   Remove `<span>` labels from tabs, add `title` tooltip, add Intro tab (`Clapperboard` icon).
   Adjust `.pe-mode-tab` CSS for icon-only layout at 280px sidebar.
   `frontend/src/admin/editor/EditorModeTabs.jsx` · `frontend/src/index.css`
   _Depends on P8-T1_
 
-- [ ] **P8-T4** — `IntroAnimController` canvas component
+- [x] **P8-T4** — `IntroAnimController` canvas component
   New file + new `frontend/src/canvas/` directory. Define `INTRO_PRESETS` (4 presets:
   `dolly_in`, `arc_reveal`, `rise`, `zoom_burst`). Implement animation logic:
   `useEffect(replayCounter)` snaps camera to start; `useFrame` lerps to end; OrbitControls
@@ -114,14 +114,14 @@ Sequence: P8-T1 → P8-T2 → P8-T4 → P8-T5 → P8-T3 → P8-T6 → Checkpoint
   `frontend/src/canvas/IntroAnimController.jsx` (new)
   _Depends on P8-T1_
 
-- [ ] **P8-T5** — Canvas wiring + SmoothZoom coordination
+- [x] **P8-T5** — Canvas wiring + SmoothZoom coordination
   Import `IntroAnimController`; add `introActiveRef = useRef(false)`; subscribe to
   `draftConfig.introConfig` + `_introReplayCounter`; pass `introActiveRef` to both
   `SmoothZoomController` (guard in `useFrame`) and `IntroAnimController`.
   `frontend/src/admin/editor/ProductEditorCanvas.jsx`
   _Depends on P8-T4_
 
-- [ ] **P8-T3** — IntroPanel UI + sidebar wiring
+- [x] **P8-T3** — IntroPanel UI + sidebar wiring
   New `IntroPanel.jsx`: enable toggle + 2×2 preset card grid + Play button.
   Wire into `ProductVisualEditorPage` (`editorMode === "intro"`).
   Remove old Intro section from `SettingsPanel.jsx`. Add `.pe-intro-*` CSS.
@@ -129,13 +129,13 @@ Sequence: P8-T1 → P8-T2 → P8-T4 → P8-T5 → P8-T3 → P8-T6 → Checkpoint
   · `SettingsPanel.jsx` · `frontend/src/index.css`
   _Depends on P8-T1, P8-T2, P8-T4_
 
-- [ ] **P8-T6** — Preview mode replay trigger
+- [x] **P8-T6** — Preview mode replay trigger
   One `useEffect` in `ProductVisualEditorPage`: call `replayIntro()` when
   `editorMode` transitions to `"preview"`.
   `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
   _Depends on P8-T1_
 
-- [ ] **P8-CHECKPOINT** — End-to-end smoke test
+- [x] **P8-CHECKPOINT** — End-to-end smoke test (lint ✓ build ✓ 58 unit tests ✓)
   6 icon tabs no-overflow · Intro tab opens IntroPanel · 4 presets each play distinct
   animation · toggle on/off · Preview mode triggers replay · drag interrupts · zoom
   blocked during animation · SettingsPanel has no old Intro section · `npm run lint` +
