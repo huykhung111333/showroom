@@ -6487,6 +6487,32 @@ label.v2-panel-search {
 .pe-left-panels::-webkit-scrollbar-thumb { background: var(--pe-border2); border-radius: 4px; }
 .pe-left-panels::-webkit-scrollbar-thumb:hover { background: var(--pe-border3); }
 
+/* ── Intro panel ── */
+.pe-intro-disabled { opacity: 0.4; pointer-events: none; }
+.pe-intro-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pe-intro-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: var(--pe-surface2);
+  border: 1px solid var(--pe-border);
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+.pe-intro-card:hover:not(:disabled) { border-color: var(--pe-indigo-border); }
+.pe-intro-card--active { border-color: var(--pe-indigo); background: var(--pe-indigo-dim); }
+.pe-intro-card__icon { font-size: 18px; margin-bottom: 4px; }
+.pe-intro-card__name { font-size: 12px; font-weight: 600; color: var(--pe-text); }
+.pe-intro-card__desc { font-size: 11px; color: var(--pe-text3); margin-top: 1px; }
+
 /* ── Right panel ── */
 .pe-right-panel {
   display: flex;

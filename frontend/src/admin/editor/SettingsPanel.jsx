@@ -34,7 +34,6 @@ export function SettingsPanel({ adminApiKey }) {
   const floor = draftConfig.floorConfig ?? {};
   const lighting = draftConfig.lightingConfig ?? {};
   const camera = draftConfig.cameraConfig ?? {};
-  const intro = draftConfig.introConfig ?? {};
 
   return (
     <div className="pe-settings-panel">
@@ -166,41 +165,6 @@ export function SettingsPanel({ adminApiKey }) {
             ))}
           </select>
         </label>
-      </section>
-
-      {/* Intro */}
-      <section className="pe-panel">
-        <h3 className="pe-panel-title">Intro Animation</h3>
-        <label className="pe-label pe-label--inline">
-          <input
-            type="checkbox"
-            checked={intro.enabled === true}
-            onChange={(e) => updateSection("introConfig", { enabled: e.target.checked })}
-          />
-          <span>Enable intro animation</span>
-        </label>
-        {intro.enabled && (
-          <>
-            <label className="pe-label">
-              <span>Duration (ms)</span>
-              <input
-                type="number"
-                min="500" max="5000" step="100"
-                value={intro.durationMs ?? 1500}
-                onChange={(e) => updateSection("introConfig", { durationMs: parseInt(e.target.value, 10) })}
-              />
-            </label>
-            <label className="pe-label">
-              <span>Start distance multiplier</span>
-              <input
-                type="range"
-                min="1" max="5" step="0.1"
-                value={intro.startDistanceMultiplier ?? 2.5}
-                onChange={(e) => updateSection("introConfig", { startDistanceMultiplier: parseFloat(e.target.value) })}
-              />
-            </label>
-          </>
-        )}
       </section>
 
     </div>

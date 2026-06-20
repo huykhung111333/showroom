@@ -11,6 +11,7 @@ import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
 import { TourPanel } from "./TourPanel";
 import { VariantsPanel } from "./VariantsPanel";
+import { IntroPanel } from "./IntroPanel";
 import { CanvasToolbar } from "./CanvasToolbar";
 
 const ProductEditorCanvas = lazy(() =>
@@ -167,6 +168,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
         {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
         {editorMode === "variants" && <VariantsPanel />}
+        {editorMode === "intro" && <IntroPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
         {editorMode === "tour" && <TourPanel />}
         {editorMode === "preview" && (
