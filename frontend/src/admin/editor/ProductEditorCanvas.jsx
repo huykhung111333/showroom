@@ -4,6 +4,7 @@ import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { TourPreviewCamera } from "./TourPreviewCamera";
+import { IntroAnimController } from "../../canvas/IntroAnimController";
 
 function toVectorArray(vector) {
   return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
@@ -75,7 +76,7 @@ function TurntableController() {
 const ZOOM_LERP = 0.08;
 const ZOOM_SENSITIVITY = 0.0012; // radius changes ~12% per 100px deltaY
 
-function SmoothZoomController() {
+function SmoothZoomController({ introActiveRef }) {
   const { camera, controls, gl } = useThree();
   const targetR = useRef(null);
 
@@ -96,6 +97,7 @@ function SmoothZoomController() {
   // Priority 1: run after OrbitControls (priority 0) so rotation is already applied.
   // We then adjust only the radial component of camera position.
   useFrame(() => {
+    if (introActiveRef?.current) return; // blocked while intro animation is playing
     if (!controls) return;
     const actualR = camera.position.distanceTo(controls.target);
     if (targetR.current === null) { targetR.current = actualR; return; }
@@ -131,8 +133,11 @@ function CameraStateTracker() {
 }
 
 export function ProductEditorCanvas() {
-  const draftConfig = useProductEditorStore((s) => s.draftConfig);
-  const productMeta = useProductEditorStore((s) => s.productMeta);
+  const draftConfig    = useProductEditorStore((s) => s.draftConfig);
+  const productMeta    = useProductEditorStore((s) => s.productMeta);
+  const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
+  const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
+  const introActiveRef = useRef(false);
   const [modelLoadError, setModelLoadError] = useState(null);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
@@ -172,8 +177,13 @@ export function ProductEditorCanvas() {
             enablePan={!isTurntable && !isCinematic}
             enableZoom={false}
           />
-          <SmoothZoomController />
+          <SmoothZoomController introActiveRef={introActiveRef} />
           {isTurntable && <TurntableController />}
+          <IntroAnimController
+            config={introConfig}
+            replayCounter={replayCounter}
+            introActiveRef={introActiveRef}
+          />
           <CameraResetController />
           <CameraStateTracker />
           <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
