@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -67,7 +67,8 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
   const isDirty = useProductEditorStore((s) => s.isDirty);
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
-  const triggerSave = useProductEditorStore((s) => s._triggerImmediateSave);
+  const triggerSave  = useProductEditorStore((s) => s._triggerImmediateSave);
+  const replayIntro  = useProductEditorStore((s) => s.replayIntro);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,6 +101,13 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [isDirty]);
+
+  // Replay intro animation when entering Preview mode (not on initial mount)
+  const didMountRef = useRef(false);
+  useEffect(() => {
+    if (!didMountRef.current) { didMountRef.current = true; return; }
+    if (editorMode === "preview") replayIntro();
+  }, [editorMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keyboard shortcuts
   useEffect(() => {
