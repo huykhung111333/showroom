@@ -123,13 +123,7 @@ export async function cancelUpload(req, assetId) {
   const asset = await requireUploadAsset(assetId);
   const upload = asset.metadata?.upload;
   if (upload.state === "CANCELLED") return serializeAsset(req, asset);
-  if (
-    asset.modelProducts.length > 0 ||
-    asset.hdrEnvironments.length > 0 ||
-    asset.roomTemplateModels.length > 0 ||
-    asset.roomTemplateThumbnails.length > 0 ||
-    asset.showroomThumbnails.length > 0
-  ) {
+  if (asset.modelProducts.length > 0 || asset.productThumbnails.length > 0) {
     throw new ApiError(409, "Referenced assets cannot be cancelled");
   }
   if (asset.status === "READY") throw new ApiError(409, "Ready assets cannot be cancelled");
@@ -183,13 +177,7 @@ async function requireRetryableAsset(assetId, key, kind) {
   if (!["INVALID", "MISSING"].includes(asset.status)) {
     throw new ApiError(409, "Only INVALID or MISSING uploads can be retried");
   }
-  if (
-    asset.modelProducts.length > 0 ||
-    asset.hdrEnvironments.length > 0 ||
-    asset.roomTemplateModels.length > 0 ||
-    asset.roomTemplateThumbnails.length > 0 ||
-    asset.showroomThumbnails.length > 0
-  ) {
+  if (asset.modelProducts.length > 0 || asset.productThumbnails.length > 0) {
     throw new ApiError(409, "Referenced assets cannot be retried");
   }
   return asset;
@@ -203,6 +191,7 @@ function uploadMetadata(input, state, uploadKey = null) {
       filename: input.filename,
       declaredSizeBytes: input.declaredSizeBytes,
       declaredContentType: input.declaredContentType,
+      ...(input.description ? { description: input.description } : {}),
       updatedAt: new Date().toISOString(),
     },
   };

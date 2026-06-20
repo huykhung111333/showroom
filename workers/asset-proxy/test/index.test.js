@@ -50,8 +50,6 @@ test("blocks non-allowlisted prefixes without reading the bucket", async () => {
     "/temp/file.glb",
     "/backups/file.glb",
     "/internal/config.json",
-    "/models/product.glb",
-    "/environments/dawn/hdr.hdr",
     "/showroom-assets/file.glb",
     "/randomprefix/file.glb",
   ];
@@ -67,12 +65,15 @@ test("blocks non-allowlisted prefixes without reading the bucket", async () => {
   }
 });
 
-test("serves only explicitly allowed prefixes: public/, products/, hdr/", async () => {
+test("serves only explicitly allowed prefixes: public/, products/, hdr/, environments/, models/", async () => {
   const allowedPaths = [
     { path: "/public/logo.png",                        key: "public/logo.png"                        },
     { path: "/products/chair/model-v1.glb",            key: "products/chair/model-v1.glb"            },
     { path: "/hdr/studio.hdr",                         key: "hdr/studio.hdr"                         },
     { path: "/public/products/binh-hoa/model.glb",     key: "public/products/binh-hoa/model.glb"     },
+    { path: "/environments/soft-studio.hdr",           key: "environments/soft-studio.hdr"           },
+    { path: "/environments/dusk/env-1k.hdr",           key: "environments/dusk/env-1k.hdr"           },
+    { path: "/models/binh-hoa.glb",                    key: "models/binh-hoa.glb"                    },
   ];
 
   for (const { path, key } of allowedPaths) {

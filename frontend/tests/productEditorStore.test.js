@@ -140,10 +140,11 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       useProductEditorStore.setState({ _autosaveTimer: null });
       await getState()._doAutosave();
-      assert.equal(_fetchCalls.length, 1);
-      const call = _fetchCalls[0];
+      // _doAutosave makes 2 calls: PATCH /draft + POST /validate (checklist refresh)
+      assert.equal(_fetchCalls.length, 2);
+      const call = _fetchCalls.find((c) => c.options?.method === "PATCH");
+      assert.ok(call, "PATCH draft call should exist");
       assert.ok(call.url.includes("/products/prod-1/draft"));
-      assert.equal(call.options.method, "PATCH");
       const body = JSON.parse(call.options.body);
       assert.equal(body.config.slug, "autosaved");
     });
@@ -274,7 +275,8 @@ describe("useProductEditorStore", () => {
       const savePromise = getState()._triggerImmediateSave();
       assert.equal(getState()._autosaveTimer, null, "timer must be cleared immediately");
       await savePromise;
-      assert.equal(_fetchCalls.length, 1, "one fetch call should have been made");
+      // _doAutosave makes 2 calls: PATCH /draft + POST /validate (checklist refresh)
+      assert.equal(_fetchCalls.length, 2, "PATCH /draft + POST /validate calls should have been made");
     });
 
     it("setEditorMode cycles through all modes correctly", () => {
@@ -485,8 +487,11 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       useProductEditorStore.setState({ _autosaveTimer: null });
       await getState()._doAutosave();
-      assert.equal(_fetchCalls.length, 1);
-      const body = JSON.parse(_fetchCalls[0].options.body);
+      // _doAutosave makes 2 calls: PATCH /draft + POST /validate (checklist refresh)
+      assert.equal(_fetchCalls.length, 2);
+      const draftCall = _fetchCalls.find((c) => c.options?.method === "PATCH");
+      assert.ok(draftCall, "PATCH draft call should exist");
+      const body = JSON.parse(draftCall.options.body);
       assert.equal(body.config.colors[0].label, "Ocean");
       assert.ok(body.config.materials.some((m) => m.id === mid));
     });

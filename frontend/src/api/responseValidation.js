@@ -140,58 +140,6 @@ export function validateProductConfigResponse(product) {
   };
 }
 
-export function validateEnvironmentsResponse(environments) {
-  if (!Array.isArray(environments) || environments.length === 0) {
-    throw createMalformedApiError("Environment API returned no environments");
-  }
-
-  return environments.map((environment, index) => {
-    assertObject(environment, `environments[${index}]`);
-
-    return {
-      id: requireNonEmptyString(environment.id, `environments[${index}].id`),
-      name: requireNonEmptyString(
-        environment.name,
-        `environments[${index}].name`,
-      ),
-      hdrUrl: normalizeOptionalString(
-        environment.hdrUrl,
-        `environments[${index}].hdrUrl`,
-      ),
-      ambientIntensity: requireFiniteNumber(
-        environment.ambientIntensity,
-        `environments[${index}].ambientIntensity`,
-      ),
-      directionalIntensity: requireFiniteNumber(
-        environment.directionalIntensity,
-        `environments[${index}].directionalIntensity`,
-      ),
-      directionalPosition: requireVector3(
-        environment.directionalPosition,
-        `environments[${index}].directionalPosition`,
-      ),
-      environmentIntensity: normalizeOptionalNonNegativeNumber(
-        environment.environmentIntensity,
-        `environments[${index}].environmentIntensity`,
-        1,
-      ),
-      backgroundMode: normalizeOptionalBackgroundMode(
-        environment.backgroundMode,
-        `environments[${index}].backgroundMode`,
-      ),
-      backgroundColor: normalizeOptionalHex(
-        environment.backgroundColor,
-        `environments[${index}].backgroundColor`,
-      ) ?? "#f2f0eb",
-      backgroundBlurriness: normalizeOptionalUnitInterval(
-        environment.backgroundBlurriness,
-        `environments[${index}].backgroundBlurriness`,
-      ) ?? 0.35,
-      isDefault: Boolean(environment.isDefault),
-    };
-  });
-}
-
 function validateColor(color, index) {
   assertObject(color, `product config.colors[${index}]`);
 
@@ -409,34 +357,6 @@ function normalizeOptionalUnitInterval(value, path) {
   }
 
   return number;
-}
-
-function normalizeOptionalNonNegativeNumber(value, path, fallback) {
-  if (value == null) {
-    return fallback;
-  }
-
-  const number = requireFiniteNumber(value, path);
-
-  if (number < 0) {
-    throw createMalformedApiError(`${path} must be non-negative`);
-  }
-
-  return number;
-}
-
-function normalizeOptionalBackgroundMode(value, path) {
-  if (value == null) {
-    return "color";
-  }
-
-  if (!["color", "hdr", "blurred-hdr"].includes(value)) {
-    throw createMalformedApiError(
-      `${path} must be one of color, hdr, or blurred-hdr`,
-    );
-  }
-
-  return value;
 }
 
 function resolveDefaultVariantId(defaultId, variants, path) {

@@ -6,6 +6,7 @@ import prisma from "../src/lib/prisma.js";
 
 const PRODUCT_PATTERN =
   /^public\/products\/([a-z0-9]+(?:-[a-z0-9]+)*)\/model\/original\.glb$/;
+const PRODUCT_FLAT_PATTERN = /^models\/([a-z0-9]+(?:-[a-z0-9]+)*)\.glb$/;
 const HDR_PATTERN = /^environments\/(.+)\.hdr$/;
 
 export async function main(argv = process.argv.slice(2), dependencies = {}) {
@@ -69,7 +70,8 @@ export function discoverObjects(objects) {
   const environmentIds = new Set();
 
   for (const object of [...objects].sort((a, b) => a.key.localeCompare(b.key))) {
-    const productMatch = object.key.match(PRODUCT_PATTERN);
+    const productMatch =
+      object.key.match(PRODUCT_PATTERN) ?? object.key.match(PRODUCT_FLAT_PATTERN);
     if (productMatch) {
       products.push({ ...object, id: productMatch[1], kind: "MODEL" });
       continue;

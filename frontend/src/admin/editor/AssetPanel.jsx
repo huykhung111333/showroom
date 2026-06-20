@@ -198,7 +198,9 @@ export function AssetPanel({ adminApiKey }) {
           <button type="button" disabled={busy || !upload.file || Boolean(uploadError)} onClick={doUpload}>
             {busy ? "Uploading…" : "Upload and select"}
           </button>
-          {upload.phase === "uploading" && <button type="button" onClick={doCancel}>Cancel</button>}
+          {(upload.phase === "creating" || upload.phase === "uploading") && (
+            <button type="button" onClick={doCancel}>Cancel</button>
+          )}
         </div>
         {busy && <progress max="100" value={upload.progress} />}
         {upload.phase === "ready" && <p className="pe-success">Model uploaded and selected.</p>}

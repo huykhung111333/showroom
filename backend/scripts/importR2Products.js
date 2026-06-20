@@ -25,16 +25,16 @@ const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onren
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
-// Canonical key format: public/products/{productId}/model/original.glb
-// Files at legacy models/*.glb must be copied to canonical paths before running this script.
+// Canonical key format: models/{productId}.glb
+// Files must exist in R2 at these paths before running this script.
 const PRODUCTS = [
-  { id: "binh-hoa",     name: "Bình Hoa",      key: "public/products/binh-hoa/model/original.glb"     },
-  { id: "bo-ban-ghe-5", name: "Bộ Bàn Ghế 5",  key: "public/products/bo-ban-ghe-5/model/original.glb" },
-  { id: "chau-cay",     name: "Chậu Cây",       key: "public/products/chau-cay/model/original.glb"     },
-  { id: "decol-1",      name: "Décol 1",         key: "public/products/decol-1/model/original.glb"      },
-  { id: "ghe-ne-1",     name: "Ghế Nệ 1",       key: "public/products/ghe-ne-1/model/original.glb"     },
-  { id: "studio-2",     name: "Studio 2",        key: "public/products/studio-2/model/original.glb"     },
-  { id: "tu-nhac",      name: "Tủ Nhạc",         key: "public/products/tu-nhac/model/original.glb"      },
+  { id: "binh-hoa",     name: "Bình Hoa",      key: "models/binh-hoa.glb"     },
+  { id: "bo-ban-ghe-5", name: "Bộ Bàn Ghế 5",  key: "models/bo-ban-ghe-5.glb" },
+  { id: "chau-cay",     name: "Chậu Cây",       key: "models/chau-cay.glb"     },
+  { id: "decol-1",      name: "Décol 1",         key: "models/decol-1.glb"      },
+  { id: "ghe-ne-1",     name: "Ghế Nệ 1",       key: "models/ghe-ne-1.glb"     },
+  { id: "studio-2",     name: "Studio 2",        key: "models/studio-2.glb"     },
+  { id: "tu-nhac",      name: "Tủ Nhạc",         key: "models/tu-nhac.glb"      },
 ];
 
 function stubConfig(pid) {

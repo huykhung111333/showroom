@@ -24,7 +24,6 @@ before(async () => {
 
 after(async () => {
   await prisma.product.deleteMany({ where: { id: { startsWith: PREFIX } } });
-  await prisma.environment.deleteMany({ where: { id: { startsWith: PREFIX } } });
   await prisma.asset.deleteMany({ where: { key: { startsWith: `assets/${PREFIX}` } } });
   await shutdownServer(server);
 });
@@ -64,21 +63,6 @@ async function createProduct(id, assetId, modelUrl) {
       name: `Test product ${id}`,
       modelUrl,
       modelAssetId: assetId,
-    },
-  });
-}
-
-async function createEnvironment(id, assetId, hdrUrl) {
-  return prisma.environment.create({
-    data: {
-      id,
-      name: `Test env ${id}`,
-      hdrUrl,
-      hdrAssetId: assetId,
-      ambientIntensity: 0.5,
-      directionalIntensity: 1.0,
-      directionalPosition: { x: 1, y: 1, z: 1 },
-      isDefault: false,
     },
   });
 }
@@ -199,83 +183,3 @@ describe("PATCH /admin/products/:id/model-asset", () => {
   });
 });
 
-// ── PATCH /api/admin/environments/:id/hdr-asset ───────────────────────────────
-
-describe("PATCH /admin/environments/:id/hdr-asset", () => {
-  test("requires admin auth", async () => {
-    const { response } = await req(`/admin/environments/unknown/hdr-asset`, {
-      method: "PATCH",
-      body: JSON.stringify({ assetId: randomUUID() }),
-    });
-    assert.equal(response.status, 401);
-  });
-
-  test("returns 404 for unknown environment", async () => {
-    const asset = await createAsset(`assets/${PREFIX}/404-hdr.hdr`, "HDR");
-    const { response } = await req(`/admin/environments/${PREFIX}-no-such/hdr-asset`, {
-      method: "PATCH",
-      body: JSON.stringify({ assetId: asset.id }),
-      headers: withAdmin(),
-    });
-    assert.equal(response.status, 404);
-    await prisma.asset.delete({ where: { id: asset.id } });
-  });
-
-  test("returns 400 when asset is wrong kind (MODEL instead of HDR)", async () => {
-    const modelAsset = await createAsset(`assets/${PREFIX}/wrong-env-kind.glb`, "MODEL");
-    const hdrAsset = await createAsset(`assets/${PREFIX}/setup-hdr.hdr`, "HDR");
-    const env = await createEnvironment(`${PREFIX}-hdr-wrong-kind`, hdrAsset.id, hdrAsset.key);
-
-    const { response, body } = await req(`/admin/environments/${env.id}/hdr-asset`, {
-      method: "PATCH",
-      body: JSON.stringify({ assetId: modelAsset.id }),
-      headers: withAdmin(),
-    });
-    assert.equal(response.status, 400);
-    assert.match(body.message ?? "", /HDR/i);
-
-    await prisma.environment.delete({ where: { id: env.id } });
-    await prisma.asset.deleteMany({ where: { id: { in: [modelAsset.id, hdrAsset.id] } } });
-  });
-
-  test("returns 400 when HDR asset is not READY", async () => {
-    const setupHdr = await createAsset(`assets/${PREFIX}/setup-hdr2.hdr`, "HDR");
-    const pendingHdr = await createAsset(`assets/${PREFIX}/pending-hdr.hdr`, "HDR", "PENDING");
-    const env = await createEnvironment(`${PREFIX}-hdr-not-ready`, setupHdr.id, setupHdr.key);
-
-    const { response } = await req(`/admin/environments/${env.id}/hdr-asset`, {
-      method: "PATCH",
-      body: JSON.stringify({ assetId: pendingHdr.id }),
-      headers: withAdmin(),
-    });
-    assert.equal(response.status, 400);
-
-    await prisma.environment.delete({ where: { id: env.id } });
-    await prisma.asset.deleteMany({ where: { id: { in: [setupHdr.id, pendingHdr.id] } } });
-  });
-
-  test("atomically replaces HDR asset and returns previousAsset", async () => {
-    const hdr1 = await createAsset(`assets/${PREFIX}/hdr-v1.hdr`, "HDR");
-    const hdr2 = await createAsset(`assets/${PREFIX}/hdr-v2.hdr`, "HDR");
-    const env = await createEnvironment(`${PREFIX}-hdr-replace-ok`, hdr1.id, hdr1.key);
-
-    const { response, body } = await req(`/admin/environments/${env.id}/hdr-asset`, {
-      method: "PATCH",
-      body: JSON.stringify({ assetId: hdr2.id }),
-      headers: withAdmin(),
-    });
-
-    assert.equal(response.status, 200);
-    assert.equal(body.environment.id, env.id);
-    assert.equal(body.environment.hdrKey, hdr2.key);
-    assert.deepEqual(body.previousAsset, { id: hdr1.id, key: hdr1.key });
-
-    // Verify DB state
-    const updated = await prisma.environment.findUnique({ where: { id: env.id } });
-    assert.equal(updated.hdrAssetId, hdr2.id);
-    assert.equal(updated.hdrUrl, hdr2.key);
-
-    await prisma.environment.delete({ where: { id: env.id } });
-    await prisma.asset.deleteMany({ where: { id: { in: [hdr1.id, hdr2.id] } } });
-  });
-});

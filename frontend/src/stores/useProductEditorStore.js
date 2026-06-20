@@ -55,18 +55,35 @@ export const useProductEditorStore = create((set, get) => ({
   _undoStack: [],
   _redoStack: [],
 
+  // Camera reset trigger (increment to request a reset in the canvas)
+  _cameraResetCounter: 0,
+
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug) {
+    const base = draftSnapshot && typeof draftSnapshot === "object"
+      ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
+      : createEmptyConfig(productMeta?.name);
+    // Fall back to the DB slug when draft doesn't carry one yet
+    if (!base.slug && productSlug) base.slug = productSlug;
+
+    // Determine editorMode:
+    //   First load of this product  → no model: "asset"; has model: "settings"
+    //   Re-init (publish / revert)  → preserve current tab so context is not lost
+    const state = get();
+    const isFirstLoad = state.productId !== productId;
+    const hasModel = Boolean(base.modelAssetId);
+    const newMode = isFirstLoad
+      ? (hasModel ? "settings" : "asset")
+      : state.editorMode;
+
     set({
       productId,
       productMeta,
-      draftConfig: draftSnapshot && typeof draftSnapshot === "object"
-        ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
-        : createEmptyConfig(productMeta?.name),
+      draftConfig: base,
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
       checklist: checklist ?? null,
-      editorMode: "asset",
+      editorMode: newMode,
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
@@ -132,8 +149,26 @@ export const useProductEditorStore = create((set, get) => ({
       });
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
       set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
+      get()._validateChecklist();
     } catch {
       set({ autosaveStatus: "error" });
+    }
+  },
+
+  async _validateChecklist() {
+    const state = get();
+    if (!state.productId) return;
+    const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+    try {
+      const res = await fetch(`${apiBase}/api/admin/products/${state.productId}/validate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getAdminToken()}` },
+      });
+      if (!res.ok) return;
+      const result = await res.json();
+      set({ checklist: result });
+    } catch {
+      // silently ignore — checklist stays stale until next save or publish
     }
   },
 
@@ -414,6 +449,14 @@ export const useProductEditorStore = create((set, get) => ({
       isDirty: true,
     }));
     get()._scheduleAutosave();
+  },
+
+  triggerValidate() {
+    return get()._validateChecklist();
+  },
+
+  resetCamera() {
+    set((s) => ({ _cameraResetCounter: s._cameraResetCounter + 1 }));
   },
 }));
 

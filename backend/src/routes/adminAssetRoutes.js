@@ -2,6 +2,7 @@ import express from "express";
 import {
   assertAssetCanBeDeleted,
   assetReferenceInclude,
+  deleteInvalidAssets,
   serializeAsset,
   validateAllAssets,
   validateAsset,
@@ -52,6 +53,14 @@ router.post(
   }),
 );
 
+router.post(
+  "/delete-invalid",
+  asyncHandler(async (req, res) => {
+    const result = await deleteInvalidAssets();
+    res.json(result);
+  }),
+);
+
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
@@ -77,40 +86,39 @@ router.patch(
   validateBody(assetUpdateSchema),
   asyncHandler(async (req, res) => {
     const existing = await requireAsset(req.params.id);
-    const nextKey =
-      req.validatedBody.key === undefined
-        ? existing.key
-        : storageProvider.validateKey(req.validatedBody.key);
-    const nextKind = req.validatedBody.kind ?? existing.kind;
+    const { key, kind, name, description, status } = req.validatedBody;
+    const nextKey = key === undefined ? existing.key : storageProvider.validateKey(key);
+    const nextKind = kind ?? existing.kind;
+    const keyOrKindChanged = nextKey !== existing.key || nextKind !== existing.kind;
+
     const anyReferenced =
-      existing.modelProducts.length > 0 ||
-      existing.hdrEnvironments.length > 0 ||
-      existing.roomTemplateModels.length > 0 ||
-      existing.roomTemplateThumbnails.length > 0 ||
-      existing.showroomThumbnails.length > 0;
+      existing.modelProducts.length > 0 || existing.productThumbnails.length > 0;
     if (nextKey !== existing.key && anyReferenced) {
       throw new ApiError(409, "Asset key cannot change while referenced");
     }
-    if (
-      (existing.modelProducts.length > 0 && nextKind !== "MODEL") ||
-      (existing.hdrEnvironments.length > 0 && nextKind !== "HDR") ||
-      (existing.roomTemplateModels.length > 0 && nextKind !== "MODEL")
-    ) {
+    if (existing.modelProducts.length > 0 && nextKind !== "MODEL") {
       throw new ApiError(409, "Asset kind cannot change while referenced");
     }
+
+    const existingMeta = existing.metadata && typeof existing.metadata === "object" ? existing.metadata : {};
+    const nextMeta = keyOrKindChanged
+      ? (name !== undefined || description !== undefined
+          ? { name: name ?? existingMeta.name, description: description ?? existingMeta.description }
+          : null)
+      : {
+          ...existingMeta,
+          ...(name !== undefined ? { name } : {}),
+          ...(description !== undefined ? { description } : {}),
+        };
+
     const asset = await prisma.asset.update({
       where: { id: existing.id },
       data: {
         key: nextKey,
         kind: nextKind,
-        status: nextKey !== existing.key || nextKind !== existing.kind ? "PENDING" : undefined,
-        validationErrors:
-          nextKey !== existing.key || nextKind !== existing.kind ? null : undefined,
-        mimeType: nextKey !== existing.key || nextKind !== existing.kind ? null : undefined,
-        sizeBytes: nextKey !== existing.key || nextKind !== existing.kind ? null : undefined,
-        metadata: nextKey !== existing.key || nextKind !== existing.kind ? null : undefined,
-        lastValidatedAt:
-          nextKey !== existing.key || nextKind !== existing.kind ? null : undefined,
+        ...(status !== undefined && !keyOrKindChanged ? { status } : {}),
+        ...(keyOrKindChanged ? { status: "PENDING", validationErrors: null, mimeType: null, sizeBytes: null, lastValidatedAt: null } : {}),
+        metadata: nextMeta,
       },
       include: assetReferenceInclude,
     });

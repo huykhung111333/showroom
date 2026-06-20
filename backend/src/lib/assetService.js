@@ -11,10 +11,7 @@ import { ASSET_RULES, expectedContentTypes } from "./assetRules.js";
 const VALIDATE_ALL_LIMIT = 50;
 export const assetReferenceInclude = {
   modelProducts: { select: { id: true, name: true } },
-  hdrEnvironments: { select: { id: true, name: true } },
-  roomTemplateModels: { select: { id: true, name: true } },
-  roomTemplateThumbnails: { select: { id: true, name: true } },
-  showroomThumbnails: { select: { id: true, name: true } },
+  productThumbnails: { select: { id: true, name: true } },
 };
 
 export function serializeAsset(req, asset) {
@@ -28,32 +25,14 @@ export function serializeAsset(req, asset) {
         id: item.id,
         name: item.name,
       })),
-      ...(asset.hdrEnvironments ?? []).map((item) => ({
-        type: "ENVIRONMENT_HDR",
-        id: item.id,
-        name: item.name,
-      })),
-      ...(asset.roomTemplateModels ?? []).map((item) => ({
-        type: "ROOM_TEMPLATE_MODEL",
-        id: item.id,
-        name: item.name,
-      })),
-      ...(asset.roomTemplateThumbnails ?? []).map((item) => ({
-        type: "ROOM_TEMPLATE_THUMBNAIL",
-        id: item.id,
-        name: item.name,
-      })),
-      ...(asset.showroomThumbnails ?? []).map((item) => ({
-        type: "SHOWROOM_THUMBNAIL",
+      ...(asset.productThumbnails ?? []).map((item) => ({
+        type: "PRODUCT_THUMBNAIL",
         id: item.id,
         name: item.name,
       })),
     ],
     modelProducts: undefined,
-    hdrEnvironments: undefined,
-    roomTemplateModels: undefined,
-    roomTemplateThumbnails: undefined,
-    showroomThumbnails: undefined,
+    productThumbnails: undefined,
   };
 }
 
@@ -137,16 +116,35 @@ export async function assertAssetCanBeDeleted(assetId) {
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  const isReferenced =
-    asset.modelProducts.length > 0 ||
-    asset.hdrEnvironments.length > 0 ||
-    asset.roomTemplateModels.length > 0 ||
-    asset.roomTemplateThumbnails.length > 0 ||
-    asset.showroomThumbnails.length > 0;
+  const isReferenced = asset.modelProducts.length > 0 || asset.productThumbnails.length > 0;
   if (isReferenced) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
   return asset;
+}
+
+export async function deleteInvalidAssets(client = prisma) {
+  const candidates = await client.asset.findMany({
+    where: { status: { in: ["INVALID", "MISSING"] } },
+    include: assetReferenceInclude,
+  });
+
+  const deletable = candidates.filter(
+    (a) => a.modelProducts.length === 0 && a.productThumbnails.length === 0,
+  );
+
+  for (const asset of deletable) {
+    if (storageProvider.deleteObject) {
+      const uploadKey = asset.metadata?.upload?.uploadKey;
+      if (uploadKey) {
+        try { await storageProvider.deleteObject(uploadKey); } catch {}
+      }
+      try { await storageProvider.deleteObject(asset.key); } catch {}
+    }
+    await client.asset.delete({ where: { id: asset.id } });
+  }
+
+  return { deleted: deletable.length, skipped: candidates.length - deletable.length };
 }
 
 export function assertReadyAsset(asset, kind, label) {

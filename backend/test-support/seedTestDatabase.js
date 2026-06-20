@@ -254,86 +254,11 @@ async function seed() {
       })),
     });
 
-    // Demo environments are only seeded for local development.
-    // In production (STORAGE_PROVIDER=r2) environments are managed via hdr-sync.
-    if (process.env.STORAGE_PROVIDER !== "r2") {
-      const environments = [
-        {
-          id: "studio",
-          name: "Studio",
-          hdrUrl: "hdr/studio.hdr",
-          ambientIntensity: 0.8,
-          directionalIntensity: 1.4,
-          directionalPosition: [4, 6, 4],
-          environmentIntensity: 1,
-          backgroundMode: "color",
-          backgroundColor: "#f2f0eb",
-          backgroundBlurriness: 0.35,
-          isDefault: true,
-        },
-        {
-          id: "garden",
-          name: "Garden",
-          hdrUrl: "hdr/garden.hdr",
-          ambientIntensity: 0.45,
-          directionalIntensity: 0.9,
-          directionalPosition: [-4, 4, 3],
-          environmentIntensity: 1.35,
-          backgroundMode: "blurred-hdr",
-          backgroundColor: "#f2f0eb",
-          backgroundBlurriness: 0.45,
-          isDefault: false,
-        },
-      ];
-
-      for (const environment of environments) {
-        const hdrAsset = await tx.asset.upsert({
-          where: { key: environment.hdrUrl },
-          update: { kind: "HDR" },
-          create: { key: environment.hdrUrl, kind: "HDR" },
-        });
-        await tx.environment.upsert({
-          where: { id: environment.id },
-          update: { ...environment, hdrAssetId: hdrAsset.id },
-          create: { ...environment, hdrAssetId: hdrAsset.id },
-        });
-      }
-    }
   });
 
   const assets = await prisma.asset.findMany({ select: { id: true } });
   for (const asset of assets) {
     await validateAsset(asset.id);
-  }
-
-  await seedBuiltInPresets();
-}
-
-async function seedBuiltInPresets() {
-  const presets = [
-    // Lighting presets
-    { name: "Studio Light", category: "lighting", config: { ambientIntensity: 0.8, directionalIntensity: 1.4, preset: "studio" } },
-    { name: "Outdoor Soft", category: "lighting", config: { ambientIntensity: 0.6, directionalIntensity: 0.9, preset: "outdoor" } },
-    { name: "Sunset Warm", category: "lighting", config: { ambientIntensity: 0.4, directionalIntensity: 1.1, preset: "sunset" } },
-    // Floor presets
-    { name: "Studio White", category: "floor", config: { color: "#f2f0eb", roughness: 0.8, metalness: 0 } },
-    { name: "Marble", category: "floor", config: { color: "#e8e4df", roughness: 0.2, metalness: 0.05 } },
-    { name: "Concrete", category: "floor", config: { color: "#9e9e9e", roughness: 0.9, metalness: 0 } },
-    { name: "Dark Wood", category: "floor", config: { color: "#5c3825", roughness: 0.7, metalness: 0 } },
-    // Camera animation presets
-    { name: "Smooth Orbit", category: "camera_animation", config: { preset: "smooth_orbit", speedMultiplier: 1 } },
-    { name: "Zoom In", category: "camera_animation", config: { preset: "zoom_in", speedMultiplier: 1.5 } },
-    { name: "Pan Left", category: "camera_animation", config: { preset: "pan_left", speedMultiplier: 1 } },
-    { name: "Pan Right", category: "camera_animation", config: { preset: "pan_right", speedMultiplier: 1 } },
-    { name: "Overview to Detail", category: "camera_animation", config: { preset: "overview_to_detail", speedMultiplier: 1 } },
-  ];
-
-  for (const preset of presets) {
-    await prisma.productPreset.upsert({
-      where: { name: preset.name },
-      update: { config: preset.config },
-      create: { name: preset.name, category: preset.category, isBuiltIn: true, config: preset.config },
-    });
   }
 }
 

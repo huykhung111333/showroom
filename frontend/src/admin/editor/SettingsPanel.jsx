@@ -18,7 +18,7 @@ const ENVIRONMENT_PRESETS = [
 const VIEW_MODES = [
   { value: "orbit", label: "Orbit (360°)" },
   { value: "turntable", label: "Turntable" },
-  { value: "fixed", label: "Fixed camera" },
+  { value: "cinematic", label: "Cinematic" },
 ];
 
 export function SettingsPanel({ adminApiKey }) {

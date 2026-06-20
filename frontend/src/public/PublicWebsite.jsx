@@ -10,8 +10,6 @@ import {
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { fetchPublishedProducts } from "./publicApi";
-import { fetchPublishedShowrooms } from "../api/showroomsV2Api";
-import { ShowroomCatalog, ShowroomsListPage } from "../showroom-v2/ShowroomsListPage";
 
 export default function PublicWebsite() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
@@ -38,7 +36,6 @@ export default function PublicWebsite() {
       <main>
         {route.kind === "landing" && <LandingPage />}
         {route.kind === "products" && <ProductsPage />}
-        {route.kind === "showrooms" && <ShowroomsListPage />}
         {route.kind === "not-found" && <NotFoundPage />}
       </main>
       <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
@@ -69,13 +66,6 @@ function PublicHeader({ route }) {
         >
           Products
         </a>
-        <a
-          aria-current={route.kind === "showrooms" ? "page" : undefined}
-          href="/showrooms"
-          onClick={handleInternalNavigation}
-        >
-          Showrooms
-        </a>
       </nav>
     </header>
   );
@@ -83,11 +73,6 @@ function PublicHeader({ route }) {
 
 function LandingPage() {
   const productsState = usePublishedProducts();
-  const showroomsState = usePublishedShowrooms();
-  const firstProduct = productsState.products[0];
-  const demoHref = firstProduct
-    ? `/showroom/${encodeURIComponent(firstProduct.id)}`
-    : "/products";
 
   return (
     <div className="public-landing">
@@ -98,7 +83,7 @@ function LandingPage() {
           </Badge>
           <h1>Interactive 3D Product Experiences</h1>
           <p>
-            Present products in immersive showrooms with guided tours, hotspots,
+            Present products in immersive 3D with guided tours, hotspots,
             configurable materials, screenshots, and shareable views.
           </p>
           <div className="public-landing-actions">
@@ -110,13 +95,6 @@ function LandingPage() {
               Explore products
               <ArrowRight aria-hidden="true" />
             </a>
-            <a
-              className="public-landing-button public-landing-button--secondary"
-              href={demoHref}
-              onClick={firstProduct ? undefined : handleInternalNavigation}
-            >
-              {firstProduct ? "Open live showroom" : "View products"}
-            </a>
           </div>
           <div className="public-landing-status" aria-label="Platform capabilities">
             <span><Check aria-hidden="true" /> Browser-based 3D</span>
@@ -124,7 +102,7 @@ function LandingPage() {
             <span><Check aria-hidden="true" /> Guided product stories</span>
           </div>
         </div>
-        <ShowroomPreview productsState={productsState} />
+        <ProductsPreview productsState={productsState} />
       </section>
 
       <section className="public-landing-section" aria-labelledby="landing-features">
@@ -140,7 +118,7 @@ function LandingPage() {
           <FeatureCard
             icon={Box}
             title="Immersive 3D viewing"
-            description="Inspect products from every angle in a responsive browser-based showroom."
+            description="Inspect products from every angle in a responsive browser-based viewer."
           />
           <FeatureCard
             icon={MapPinned}
@@ -169,7 +147,6 @@ function LandingPage() {
           <li><Check aria-hidden="true" /> Consistent product presentation</li>
           <li><Check aria-hidden="true" /> Faster visual review</li>
           <li><Check aria-hidden="true" /> Fewer manual links</li>
-          <li><Check aria-hidden="true" /> Clear public-to-showroom flow</li>
         </ul>
       </section>
 
@@ -177,27 +154,14 @@ function LandingPage() {
         <div className="public-landing-section-heading">
           <p>Products</p>
           <h2 id="landing-products">Jump straight into product viewing.</h2>
-          <span>
-            Open a published product directly in `/showroom/:id` without the extra detail screen.
-          </span>
+          <span>Browse the published product catalog.</span>
         </div>
         <ProductState state={productsState} limit={3} />
       </section>
 
-      <section className="public-landing-section" aria-labelledby="landing-showrooms">
-        <div className="public-landing-section-heading">
-          <p>Showrooms</p>
-          <h2 id="landing-showrooms">Browse published showroom spaces.</h2>
-          <span>
-            Enter multi-product walkthroughs through `/showrooms/:id`.
-          </span>
-        </div>
-        <ShowroomCatalog state={showroomsState} limit={3} />
-      </section>
-
       <section className="public-landing-cta">
         <p>Ready to explore?</p>
-        <h2>See products in a showroom built for interaction.</h2>
+        <h2>See products in a viewer built for interaction.</h2>
         <a
           className="public-landing-button public-landing-button--primary"
           href="/products"
@@ -211,14 +175,14 @@ function LandingPage() {
   );
 }
 
-function ShowroomPreview({ productsState }) {
+function ProductsPreview({ productsState }) {
   const featuredProducts = productsState.products.slice(0, 3);
 
   return (
-    <div className="public-landing-preview" aria-label="Published showroom preview">
+    <div className="public-landing-preview" aria-label="Published products preview">
       <div className="public-landing-preview-bar">
-        <span>Live showroom preview</span>
-        <span className="public-landing-preview-status">Published</span>
+        <span>Published products</span>
+        <span className="public-landing-preview-status">Live</span>
       </div>
       <div className="public-landing-preview-stage" aria-hidden="true">
         <div className="public-landing-preview-orbit" />
@@ -237,7 +201,7 @@ function ShowroomPreview({ productsState }) {
         {featuredProducts.map((product) => (
           <a
             className="public-landing-product-card"
-            href={`/showroom/${encodeURIComponent(product.id)}`}
+            href={`/products/${encodeURIComponent(product.id)}`}
             key={product.id}
           >
             <span>
@@ -271,9 +235,7 @@ function ProductsPage() {
       <div className="public-section-heading">
         <Badge className="public-content-badge" variant="info">Published catalog</Badge>
         <h1>Explore our products</h1>
-        <p>
-          Discover published products and open each one directly in its interactive showroom.
-        </p>
+        <p>Discover published products in the interactive 3D viewer.</p>
       </div>
       <ProductState state={productsState} />
     </section>
@@ -322,7 +284,7 @@ function ProductState({ state, limit }) {
         <article className="public-catalog-card" key={product.id}>
           <a
             className="public-catalog-link"
-            href={`/showroom/${encodeURIComponent(product.id)}`}
+            href={`/products/${encodeURIComponent(product.id)}`}
           >
             <span className="public-catalog-thumb" aria-hidden="true">
               {product.thumbnailUrl ? (
@@ -408,28 +370,9 @@ function usePublishedProducts() {
   return state;
 }
 
-function usePublishedShowrooms() {
-  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPublishedShowrooms({ signal: controller.signal })
-      .then((data) => setState({ showrooms: Array.isArray(data) ? data : (data.data ?? []), loading: false, error: null }))
-      .catch((error) => {
-        if (error.name !== "AbortError") {
-          setState({ showrooms: [], loading: false, error });
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
-  return state;
-}
-
 function parsePublicRoute(pathname) {
   if (pathname === "/") return { kind: "landing" };
   if (pathname === "/products" || pathname === "/products/") return { kind: "products" };
-  if (pathname === "/showrooms" || pathname === "/showrooms/") return { kind: "showrooms" };
   return { kind: "not-found" };
 }
 

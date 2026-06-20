@@ -131,6 +131,10 @@ export async function deleteAsset(assetId, adminApiKey) {
   });
 }
 
+export function deleteInvalidAssets(adminApiKey) {
+  return fetchJson("/admin/assets/delete-invalid", { method: "POST", adminApiKey });
+}
+
 export function loadAdminEnvironments(adminApiKey, options = {}) {
   return fetchJson("/admin/environments", { ...options, adminApiKey });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, ClipboardList, Layers, LogOut, Menu, Monitor, Package, Plus, Sun, X } from "lucide-react";
+import { Box, ClipboardList, LogOut, Menu, Monitor, Package, Plus, X } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
 import {
@@ -15,40 +15,28 @@ import {
   getStoredAdminApiKey,
   storeAdminApiKey,
 } from "./adminAuth";
-import { EnvironmentEditorPage, EnvironmentListPage } from "./EnvironmentPages";
 import { AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
+import { ShowroomsPage } from "./ShowroomsPage";
 import { ProductEditorPage } from "./ProductEditorPage";
 import { ProductVisualEditorPage } from "./editor/ProductVisualEditorPage";
 import { AuditPage } from "./AuditPage";
-import { ShowroomCreatePage, ShowroomListPage } from "./ShowroomPages";
-import { ShowroomEditorPage } from "../showroom-v2/editor/ShowroomEditorPage";
-import { RoomTemplatesPage } from "./RoomTemplatesPage";
 
 const NAV_ITEMS = [
-  { kinds: ["products-list", "product-new", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
-  { kinds: ["showrooms-list", "showroom-new"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
-  { kinds: ["room-templates"], label: "Room Templates", href: "/admin/room-templates", icon: Layers },
-  { kinds: ["environments-list", "environment-new", "environment-edit"], label: "Environments", href: "/admin/environments", icon: Sun },
-  { kinds: ["assets-list", "asset-new", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
+  { kinds: ["products-list", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
+  { kinds: ["showrooms-list"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
+  { kinds: ["assets-list", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
   { kinds: ["audit-events"], label: "Audit Log", href: "/admin/audit-events", icon: ClipboardList },
 ];
 
 const PAGE_TITLES = {
   "products-list": "Products",
-  "product-new": "New Product",
   "product-edit": "Edit Product",
   "product-visual-editor": "Product Editor",
-  "environments-list": "Environments",
-  "environment-new": "New Environment",
-  "environment-edit": "Edit Environment",
+  "showrooms-list": "Showrooms",
   "assets-list": "Assets",
-  "asset-new": "New Asset",
   "asset-upload": "Upload Asset",
   "asset-edit": "Edit Asset",
   "audit-events": "Audit Log",
-  "showrooms-list": "Showrooms",
-  "showroom-new": "New Showroom",
-  "room-templates": "Room Templates",
 };
 
 export function AdminApp({ onNavigate }) {
@@ -61,8 +49,7 @@ export function AdminApp({ onNavigate }) {
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
-    // Editor uses its own full-screen shell and must not scroll the body.
-    document.body.style.overflow = (route.kind === "showroom-edit" || route.kind === "product-visual-editor") ? "hidden" : "auto";
+    document.body.style.overflow = route.kind === "product-visual-editor" ? "hidden" : "auto";
     const handlePopState = () => { setLocation({ pathname: window.location.pathname, search: window.location.search }); onNavigate(); };
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
@@ -76,15 +63,6 @@ export function AdminApp({ onNavigate }) {
 
   if (!adminApiKey) {
     return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
-  }
-
-  // Full-screen editors must not render inside the admin dashboard layout.
-  if (route.kind === "showroom-edit") {
-    return (
-      <ToastProvider>
-        <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
-      </ToastProvider>
-    );
   }
 
   if (route.kind === "product-visual-editor") {
@@ -164,19 +142,12 @@ export function AdminApp({ onNavigate }) {
 
         <main className="admin-main">
           {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "product-new" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environments-list" && <EnvironmentListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-new" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-edit" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} />}
           {route.kind === "assets-list" && <AssetListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "asset-new" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
           {route.kind === "asset-upload" && <AssetUploadPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "asset-edit" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" assetId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-edit" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} assetId={route.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showrooms-list" && <ShowroomListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showroom-new" && <ShowroomCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "room-templates" && <RoomTemplatesPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
         </main>
       </div>
@@ -230,14 +201,9 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   return <section className="admin-card">
     <div className="admin-card-header">
       <div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div>
-      <div style={{ display: "flex", gap: "0.5rem" }}>
-        <Button type="button" onClick={handleCreateDraft} disabled={state.actionId === "new"}>
-          <Plus aria-hidden="true" />Create Product Draft
-        </Button>
-        <Button type="button" onClick={() => onNavigate("/admin/products/new")}>
-          <Plus aria-hidden="true" />New Product (legacy)
-        </Button>
-      </div>
+      <Button type="button" onClick={handleCreateDraft} disabled={state.actionId === "new"}>
+        <Plus aria-hidden="true" />Create Product Draft
+      </Button>
     </div>
     {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
     {state.loading && <p className="admin-muted">Loading products...</p>}
@@ -345,24 +311,14 @@ function AdminLoginScreen({ onLogin }) {
 function parseAdminRoute(pathname) {
   if (pathname === "/admin") return { kind: "admin-root" };
   if (pathname === "/admin/products") return { kind: "products-list" };
-  if (pathname === "/admin/products/new") return { kind: "product-new" };
-  if (pathname === "/admin/environments") return { kind: "environments-list" };
-  if (pathname === "/admin/environments/new") return { kind: "environment-new" };
+  if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
   if (pathname === "/admin/assets") return { kind: "assets-list" };
-  if (pathname === "/admin/assets/new") return { kind: "asset-new" };
   if (pathname === "/admin/assets/upload") return { kind: "asset-upload" };
   if (pathname === "/admin/audit-events") return { kind: "audit-events" };
-  if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
-  if (pathname === "/admin/showrooms/new") return { kind: "showroom-new" };
-  if (pathname === "/admin/room-templates") return { kind: "room-templates" };
-  const showroom = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);
-  if (showroom) return { kind: "showroom-edit", id: decodeURIComponent(showroom[1]) };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
   const productEditor = pathname.match(/^\/admin\/products\/([^/]+)\/editor$/);
   if (productEditor) return { kind: "product-visual-editor", id: decodeURIComponent(productEditor[1]) };
-  const environment = pathname.match(/^\/admin\/environments\/([^/]+)\/edit$/);
-  if (environment) return { kind: "environment-edit", id: decodeURIComponent(environment[1]) };
   const asset = pathname.match(/^\/admin\/assets\/([^/]+)\/edit$/);
   if (asset) return { kind: "asset-edit", id: decodeURIComponent(asset[1]) };
   return { kind: "not-found" };

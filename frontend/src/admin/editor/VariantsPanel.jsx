@@ -49,7 +49,8 @@ function ColorRow({ color, isDefault, onUpdate, onRemove, onSetDefault, onDragSt
           type="radio"
           name="defaultColor"
           checked={isDefault}
-          onChange={() => onSetDefault(isDefault ? null : color.id)}
+          onChange={() => onSetDefault(color.id)}
+          onClick={() => isDefault && onSetDefault(null)}
         />
         <span>Default</span>
       </label>
@@ -124,7 +125,8 @@ function MaterialRow({ material, isDefault, onUpdate, onRemove, onSetDefault, on
           type="radio"
           name="defaultMaterial"
           checked={isDefault}
-          onChange={() => onSetDefault(isDefault ? null : material.id)}
+          onChange={() => onSetDefault(material.id)}
+          onClick={() => isDefault && onSetDefault(null)}
         />
         <span>Default</span>
       </label>

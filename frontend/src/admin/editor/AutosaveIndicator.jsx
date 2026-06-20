@@ -1,8 +1,16 @@
+import { useEffect, useState } from "react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function AutosaveIndicator() {
   const autosaveStatus = useProductEditorStore((s) => s.autosaveStatus);
   const lastSavedAt = useProductEditorStore((s) => s.lastSavedAt);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (autosaveStatus !== "saved") return;
+    const id = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, [autosaveStatus, lastSavedAt]);
 
   if (autosaveStatus === "saving") {
     return <span className="pe-autosave pe-autosave--saving">Saving…</span>;

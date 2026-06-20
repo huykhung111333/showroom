@@ -29,12 +29,13 @@ export function PresetPickerModal({ category, onClose, adminApiKey }) {
           updateConfig({ [categoryKey]: data.configSnapshot[categoryKey] });
         }
       }
-      onClose();
     } catch (e) {
       setError(e.message);
-    } finally {
       setApplying(null);
+      return;
     }
+    setApplying(null);
+    onClose();
   }
 
   return (

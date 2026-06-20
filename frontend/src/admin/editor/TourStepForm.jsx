@@ -13,6 +13,8 @@ export function TourStepForm({ localId }) {
   );
   const updateTourStep = useProductEditorStore((s) => s.updateTourStep);
   const removeTourStep = useProductEditorStore((s) => s.removeTourStep);
+  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
+  const setCurrentCameraAsStep = useProductEditorStore((s) => s.setCurrentCameraAsStep);
 
   if (!step) return null;
 
@@ -81,6 +83,20 @@ export function TourStepForm({ localId }) {
           onChange={(e) => field("dwellDuration")(parseInt(e.target.value, 10))}
         />
       </label>
+
+      <div className="pe-capture-row">
+        <button
+          type="button"
+          disabled={!currentCameraState}
+          title={currentCameraState ? "Set this step's camera to the current canvas view" : "Move the camera in the canvas first"}
+          onClick={() => setCurrentCameraAsStep(localId, {
+            cameraPosition: currentCameraState?.position,
+            cameraTarget: currentCameraState?.target,
+          })}
+        >
+          ↺ Capture current view
+        </button>
+      </div>
 
       {step.cameraPosition && (
         <div className="pe-pos-display">

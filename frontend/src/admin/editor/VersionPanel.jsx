@@ -7,6 +7,7 @@ export function VersionPanel({ adminApiKey }) {
   const productMeta = useProductEditorStore((s) => s.productMeta);
   const publishedConfigSnapshot = useProductEditorStore((s) => s.publishedConfigSnapshot);
   const init = useProductEditorStore((s) => s.init);
+  const triggerValidate = useProductEditorStore((s) => s.triggerValidate);
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState(null);
 
@@ -19,7 +20,8 @@ export function VersionPanel({ adminApiKey }) {
     setRevertError(null);
     try {
       const body = await revertProductDraft(productId, adminApiKey);
-      init(productId, productMeta, body.configSnapshot, publishedConfigSnapshot, null);
+      init(productId, productMeta, body.configSnapshot, publishedConfigSnapshot, null, body.configSnapshot?.slug ?? null);
+      triggerValidate();
     } catch (err) {
       setRevertError(err.message);
     } finally {

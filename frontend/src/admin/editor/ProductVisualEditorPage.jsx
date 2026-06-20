@@ -11,6 +11,7 @@ import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
 import { TourPanel } from "./TourPanel";
 import { VariantsPanel } from "./VariantsPanel";
+import { CanvasToolbar } from "./CanvasToolbar";
 
 const ProductEditorCanvas = lazy(() =>
   import("./ProductEditorCanvas").then((m) => ({ default: m.ProductEditorCanvas }))
@@ -78,6 +79,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
           data.draft?.configSnapshot ?? null,
           data.publishedConfig ?? null,
           data.checklist ?? null,
+          data.product.slug ?? null,
         );
         setLoadError(null);
       } catch (err) {
@@ -138,6 +140,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         data.draft?.configSnapshot ?? null,
         data.publishedConfig ?? null,
         data.checklist ?? null,
+        data.product.slug ?? null,
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure
@@ -177,11 +180,14 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
   );
 
   const center = (
-    <CanvasErrorBoundary>
-      <Suspense fallback={<div className="pe-canvas-loading pe-shimmer" />}>
-        <ProductEditorCanvas />
-      </Suspense>
-    </CanvasErrorBoundary>
+    <>
+      <CanvasErrorBoundary>
+        <Suspense fallback={<div className="pe-canvas-loading pe-shimmer" />}>
+          <ProductEditorCanvas />
+        </Suspense>
+      </CanvasErrorBoundary>
+      <CanvasToolbar />
+    </>
   );
 
   return (

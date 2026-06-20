@@ -87,26 +87,26 @@ describe("JWT Bearer token auth", () => {
   });
 
   test("JWT token authenticates a protected GET route", async () => {
-    const res = await fetch(`${apiUrl}/admin/showrooms`, {
+    const res = await fetch(`${apiUrl}/admin/assets`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.ok(res.status < 400, `Expected 2xx, got ${res.status}`);
   });
 
   test("invalid JWT token returns 401 on protected route", async () => {
-    const res = await fetch(`${apiUrl}/admin/showrooms`, {
+    const res = await fetch(`${apiUrl}/admin/assets`, {
       headers: { Authorization: "Bearer invalid.jwt.token" },
     });
     assert.equal(res.status, 401);
   });
 
   test("no auth header returns 401 on protected route", async () => {
-    const res = await fetch(`${apiUrl}/admin/showrooms`);
+    const res = await fetch(`${apiUrl}/admin/assets`);
     assert.equal(res.status, 401);
   });
 
   test("legacy x-admin-api-key still works when NODE_ENV=test", async () => {
-    const res = await fetch(`${apiUrl}/admin/showrooms`, {
+    const res = await fetch(`${apiUrl}/admin/assets`, {
       headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
     });
     assert.ok(res.status < 400, `Expected 2xx with legacy key in test mode, got ${res.status}`);

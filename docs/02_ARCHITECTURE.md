@@ -133,6 +133,8 @@ Allowed public/upload prefixes are:
 - `public/`
 - `products/`
 - `hdr/`
+- `environments/` — HDR files mirroring the current R2 bucket layout
+- `models/` — GLB files mirroring the current R2 bucket layout
 
 The Worker serves only safe keys under those prefixes. It accepts only
 `GET`, `HEAD`, and `OPTIONS`, supports Range/ETag/CORS headers, never lists the

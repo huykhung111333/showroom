@@ -155,7 +155,7 @@ T2 depends on T1; T4 and T5 can run in parallel after T3 (T4 is backend, T5 is f
 
 #### P7-T1 — Extend `useProductEditorStore` with variant state and actions
 
-**Description.** Add `colors`, `materials`, `defaultColorId`, and `defaultMaterialId` to
+**Description.** Add `colors`, `materials`, `defaultColorId`, and `defaultMaterialId` to['']
 `createEmptyConfig()`. Register `"variants"` in `EDITOR_MODES`. Add six store actions:
 `addColor`, `updateColor`, `removeColor`, `setDefaultColor`, `addMaterial`,
 `updateMaterial`, `removeMaterial`, `setDefaultMaterial`. Each mutates `draftConfig`,
@@ -428,3 +428,421 @@ After P7-T5: `npm run release:verify` root gate must pass.
 
 Each task commit contains: implementation + test + todo status update.
 All tasks must pass `npm run release:verify` before the phase is considered shipped.
+
+---
+
+## Phase 8 — Intro Animation
+
+Source spec: `intro-animation-spec.html` (artifact, 2026-06-20)
+Design decisions: icon-only tab bar (6 tabs at 280px), preset-based config, shared
+`IntroAnimController` canvas component usable in public viewer.
+
+### Architecture decisions
+
+- **Preset-based, not slider-based.** Old `introConfig` had `durationMs` +
+  `startDistanceMultiplier`. New schema: `{ enabled: boolean, presetId: string }`.
+  4 presets defined as constants in code — admin picks, never tweaks raw numbers.
+
+- **Schema migration in-memory.** `init()` detects old format (`durationMs` present,
+  `presetId` absent) and maps to `{ enabled, presetId: "dolly_in" }`. No DB migration.
+
+- **Shared canvas component.** `frontend/src/canvas/IntroAnimController.jsx` — new
+  directory for Canvas components used in both admin editor and public viewer.
+  Admin passes `replayCounter` from store; viewer passes constant `1` for auto-play.
+
+- **`introActiveRef` coordination.** A plain `useRef(false)` created in
+  `ProductEditorCanvas` and passed to both `IntroAnimController` and
+  `SmoothZoomController`. When intro is playing, `SmoothZoomController` skips its
+  `useFrame`. No Zustand needed — purely Canvas-internal.
+
+- **Icon-only tabs.** Sidebar is 280px. 6 tabs × icon+text would overflow "Hotspots".
+  Solution: remove `<span>` labels, add `title` (native tooltip). Each tab ~42px.
+  Permanent fix — no future overflow regardless of tab count.
+
+- **Intro tab position.** Between "Variants" and "Hotspots" (natural flow: model → variants → intro → hotspots → tour).
+
+### Dependency graph
+
+```
+P8-T1: Store foundation
+│   useProductEditorStore.js
+│   – _introReplayCounter: 0
+│   – replayIntro() action
+│   – "intro" added to EDITOR_MODES
+│   – init() migration: old durationMs/startDistanceMultiplier → presetId
+│
+├─► P8-T2: Icon-only tab bar + Intro tab  [no other deps after T1]
+│       EditorModeTabs.jsx + index.css
+│
+├─► P8-T4: IntroAnimController canvas component  [no other deps after T1]
+│       frontend/src/canvas/IntroAnimController.jsx  (new dir + file)
+│       │
+│       └─► P8-T5: Canvas wiring + SmoothZoom coordination
+│               ProductEditorCanvas.jsx
+│
+├─► P8-T3: IntroPanel UI  [after T1 + T2 so tab is visible]
+│       IntroPanel.jsx (new) + ProductVisualEditorPage.jsx
+│       + SettingsPanel.jsx (remove old section) + index.css
+│
+└─► P8-T6: Preview mode replay trigger  [after T1]
+        ProductVisualEditorPage.jsx
+
+CHECKPOINT: end-to-end smoke test
+```
+
+Recommended sequence: **P8-T1 → P8-T2 → P8-T4 → P8-T5 → P8-T3 → P8-T6 → CHECKPOINT**
+
+### Tasks
+
+---
+
+#### P8-T1 — Store foundation + schema migration
+
+**Files:** `frontend/src/stores/useProductEditorStore.js`
+
+**Changes:**
+
+1. Add `"intro"` to `EDITOR_MODES` (after `"variants"`, before `"hotspot"`):
+   ```js
+   const EDITOR_MODES = ["settings", "asset", "variants", "intro", "hotspot", "tour", "preview"];
+   ```
+
+2. Add to initial state:
+   ```js
+   _introReplayCounter: 0,
+   ```
+
+3. Add `replayIntro` action after `resetCamera`:
+   ```js
+   replayIntro() {
+     set((s) => ({ _introReplayCounter: s._introReplayCounter + 1 }));
+   },
+   ```
+
+4. In `init()`, after building `base`, add migration guard before the `set(...)` call:
+   ```js
+   if (base.introConfig?.durationMs !== undefined && !base.introConfig?.presetId) {
+     base.introConfig = { enabled: base.introConfig.enabled ?? false, presetId: "dolly_in" };
+   }
+   ```
+
+**Acceptance criteria:**
+- `EDITOR_MODES.includes("intro")` true; `setEditorMode("intro")` accepted
+- `_introReplayCounter` starts at 0; each `replayIntro()` call increments by 1
+- `init()` with old `{ enabled, durationMs, startDistanceMultiplier }` → `introConfig` becomes `{ enabled, presetId: "dolly_in" }`
+- `init()` with new `{ enabled, presetId }` → passes through unchanged
+- `init()` with `introConfig: null` → remains `null`
+
+**Verification:** Browser console on editor page:
+```js
+useProductEditorStore.getState()._introReplayCounter // 0
+useProductEditorStore.getState().replayIntro()
+useProductEditorStore.getState()._introReplayCounter // 1
+```
+
+**Dependencies:** None
+**Files touched:** `frontend/src/stores/useProductEditorStore.js`
+**Scope:** XS
+
+---
+
+#### P8-T2 — Icon-only tab bar + Intro tab
+
+**Files:** `frontend/src/admin/editor/EditorModeTabs.jsx`, `frontend/src/index.css`
+
+**Changes in EditorModeTabs.jsx:**
+
+1. Add `Clapperboard` to lucide import.
+2. Add Intro entry between Variants and Hotspots in `TABS`:
+   ```js
+   { mode: "intro", label: "Intro", Icon: Clapperboard },
+   ```
+3. Remove `<span>{label}</span>` from button render.
+4. Add `title={label}` to each `<button>`.
+
+Result button shape:
+```jsx
+<button
+  key={mode}
+  type="button"
+  className={`pe-mode-tab${editorMode === mode ? " pe-mode-tab--active" : ""}`}
+  onClick={() => setEditorMode(mode)}
+  aria-label={label}
+  title={label}
+  aria-current={editorMode === mode ? "page" : undefined}
+>
+  <Icon size={15} strokeWidth={1.75} />
+</button>
+```
+
+**Changes in index.css:**
+Find `.pe-mode-tab` rule and adjust to icon-only:
+- Remove `flex-direction: column` (or set to `row` / remove)
+- Set `padding: 10px 0` (no side padding needed without text)
+- Gap between icon and nonexistent text: remove `gap`
+
+**Acceptance criteria:**
+- 6 tabs render at 280px sidebar with no text overflow or clipping
+- Each tab shows only the icon
+- Hovering any tab shows a native tooltip with the label
+- `editorMode` updates correctly when each tab is clicked
+- Active tab still shows the highlight style
+
+**Verification:** Open editor → count 6 icon tabs → hover each → tooltip → click Intro tab → `editorMode === "intro"`.
+
+**Dependencies:** P8-T1 (for `"intro"` in `EDITOR_MODES`)
+**Files touched:** `frontend/src/admin/editor/EditorModeTabs.jsx`, `frontend/src/index.css`
+**Scope:** S
+
+---
+
+#### P8-T4 — IntroAnimController canvas component
+
+**Files:** `frontend/src/canvas/IntroAnimController.jsx` (new file + new directory)
+
+Create `frontend/src/canvas/` directory and the file. Full implementation below.
+
+**`INTRO_PRESETS` catalog:**
+```js
+const INTRO_PRESETS = {
+  dolly_in: {
+    label: "Dolly In",
+    description: "Camera lướt vào từ xa",
+    durationMs: 2000,
+    easing: (t) => 1 - Math.pow(1 - t, 3),
+    getStartPos(endPos, target) {
+      const dir = endPos.clone().sub(target).normalize();
+      const r   = endPos.distanceTo(target);
+      return target.clone().addScaledVector(dir, r * 2.8);
+    },
+  },
+  arc_reveal: {
+    label: "Arc Reveal",
+    description: "Quét từ bên hông vào",
+    durationMs: 2200,
+    easing: (t) => 1 - Math.pow(1 - t, 3),
+    getStartPos(endPos, target) {
+      const r  = endPos.distanceTo(target) * 2.0;
+      const dx = endPos.x - target.x, dz = endPos.z - target.z;
+      const a  = Math.atan2(dx, dz) + Math.PI * 0.6;
+      return new THREE.Vector3(
+        target.x + Math.sin(a) * r,
+        endPos.y,
+        target.z + Math.cos(a) * r,
+      );
+    },
+  },
+  rise: {
+    label: "Rise",
+    description: "Nâng từ dưới lên tầm mắt",
+    durationMs: 1800,
+    easing: (t) => 1 - Math.pow(1 - t, 3),
+    getStartPos(endPos, target) {
+      const dir = endPos.clone().sub(target);
+      dir.y -= 1.8;
+      dir.multiplyScalar(1.4);
+      return target.clone().add(dir);
+    },
+  },
+  zoom_burst: {
+    label: "Zoom Burst",
+    description: "Kéo xa từ cực gần",
+    durationMs: 1600,
+    easing: (t) => t < 0.5
+      ? 4 * t * t * t
+      : 1 - Math.pow(-2 * t + 2, 3) / 2,
+    getStartPos(endPos, target) {
+      const dir = endPos.clone().sub(target).normalize();
+      const r   = endPos.distanceTo(target);
+      return target.clone().addScaledVector(dir, r * 0.25);
+    },
+  },
+};
+export { INTRO_PRESETS };
+```
+
+**`IntroAnimController` component:** Props: `{ config, replayCounter, introActiveRef }`.
+Internal `anim` ref tracks `{ active, elapsed, startPos, endPos, durationSec, easing }`.
+
+- `useEffect([replayCounter])`: if config enabled + preset exists + controls present →
+  compute `endPos` (camera.position), `startPos` (preset.getStartPos), snap camera to
+  start, set `anim.current = { active: true, ... }`, set `introActiveRef.current = true`
+- `useEffect([controls])`: add `"start"` listener to OrbitControls — sets
+  `anim.current.active = false` and `introActiveRef.current = false` on user drag
+- `useFrame(_, delta)`: if `anim.active`, increment `elapsed`, compute `t` + eased value,
+  `camera.position.lerpVectors(startPos, endPos, ease)`. When `t >= 1`, mark inactive.
+
+**Acceptance criteria:**
+- File exports `IntroAnimController` and `INTRO_PRESETS`
+- 4 preset keys present: `dolly_in`, `arc_reveal`, `rise`, `zoom_burst`
+- Each preset: `easing(0) === 0`, `easing(1) === 1`
+- `getStartPos` for `dolly_in` returns a point 2.8× further from target than endPos
+- `getStartPos` for `zoom_burst` returns a point 0.25× distance from target
+- When `replayCounter` increments with valid config: camera snaps, `introActiveRef.current = true`
+- When OrbitControls emits `"start"`: `active` becomes false, `introActiveRef.current` becomes false
+
+**Verification:** Wire into canvas (P8-T5), observe animation on canvas.
+
+**Dependencies:** P8-T1
+**Files touched:** `frontend/src/canvas/IntroAnimController.jsx` (new)
+**Scope:** M
+
+---
+
+#### P8-T5 — Canvas wiring + SmoothZoom coordination
+
+**Files:** `frontend/src/admin/editor/ProductEditorCanvas.jsx`
+
+**Changes:**
+
+1. Add import:
+   ```js
+   import { IntroAnimController } from "../../canvas/IntroAnimController";
+   ```
+
+2. Add `introActiveRef` prop to `SmoothZoomController` and guard in `useFrame`:
+   ```js
+   function SmoothZoomController({ introActiveRef }) {
+     // ... existing state/effects ...
+     useFrame(() => {
+       if (introActiveRef?.current) return;  // blocked during intro
+       // ... existing zoom logic ...
+     }, 1);
+   }
+   ```
+
+3. In `ProductEditorCanvas`, add store subscriptions and ref:
+   ```js
+   const introConfig   = useProductEditorStore((s) => s.draftConfig.introConfig);
+   const replayCounter = useProductEditorStore((s) => s._introReplayCounter);
+   const introActiveRef = useRef(false);
+   ```
+
+4. Update JSX to pass ref and add controller:
+   ```jsx
+   <SmoothZoomController introActiveRef={introActiveRef} />
+   <IntroAnimController
+     config={introConfig}
+     replayCounter={replayCounter}
+     introActiveRef={introActiveRef}
+   />
+   ```
+
+**Acceptance criteria:**
+- `SmoothZoomController` skips zoom logic while `introActiveRef.current === true`
+- `IntroAnimController` receives live `introConfig` and `replayCounter` from store
+- No additional React renders caused by `introActiveRef` (it's a ref, not state)
+- Console: no errors when intro is enabled and Intro tab is opened
+
+**Verification:**
+1. Open editor with model loaded
+2. Open Intro tab → animation plays on canvas
+3. Scroll wheel during animation: no position jump
+4. After animation ends: zoom works normally
+5. Click-drag during animation: stops immediately
+
+**Dependencies:** P8-T4 (IntroAnimController must exist to import)
+**Files touched:** `frontend/src/admin/editor/ProductEditorCanvas.jsx`
+**Scope:** S
+
+---
+
+#### P8-T3 — IntroPanel UI + sidebar wiring
+
+**Files:**
+- `frontend/src/admin/editor/IntroPanel.jsx` (new)
+- `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
+- `frontend/src/admin/editor/SettingsPanel.jsx`
+- `frontend/src/index.css`
+
+**IntroPanel.jsx** — uses `INTRO_PRESETS` from `IntroAnimController.jsx`:
+- Enable toggle → `updateConfig({ introConfig: { ...intro, enabled } })` + `replayIntro()` when enabling
+- 4 preset cards in 2-column grid, disabled when `!enabled`
+- Selecting a preset → `updateConfig(...)` + `replayIntro()`
+- "Play Preview" button, disabled when `!enabled`
+- `useEffect([], () => { if (enabled) replayIntro(); })` — auto-preview on mount
+
+**ProductVisualEditorPage.jsx:**
+- Import `IntroPanel`
+- Add to left sidebar switch: `{editorMode === "intro" && <IntroPanel />}`
+
+**SettingsPanel.jsx:**
+- Remove the entire `{/* Intro */}` section (lines 171–204 in current file)
+- Remove `const intro = draftConfig.introConfig ?? {};` (line 37)
+
+**index.css — new classes:**
+```css
+.pe-intro-panel--disabled { opacity: 0.45; pointer-events: none; }
+.pe-intro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pe-intro-card { display: flex; flex-direction: column; align-items: flex-start;
+  padding: 10px 12px; background: var(--pe-surface-2); border: 1px solid var(--pe-border);
+  border-radius: 7px; cursor: pointer; text-align: left; transition: border-color 0.15s; }
+.pe-intro-card:hover:not(:disabled) { border-color: var(--pe-accent-dim); }
+.pe-intro-card--active { border-color: var(--pe-accent); background: var(--pe-accent-subtle); }
+.pe-intro-card__icon { font-size: 18px; margin-bottom: 4px; }
+.pe-intro-card__name { font-size: 12px; font-weight: 600; color: var(--pe-text); }
+.pe-intro-card__desc { font-size: 11px; color: var(--pe-text-muted); margin-top: 1px; }
+```
+
+**Acceptance criteria:**
+- `editorMode === "intro"` renders IntroPanel (not placeholder)
+- Enabling intro → preset grid becomes interactive, auto-plays animation
+- Clicking a preset card → `draftConfig.introConfig.presetId` updates + counter increments
+- "Play Preview" disabled when toggle is off
+- SettingsPanel: no Intro section, no `durationMs`/`startDistanceMultiplier` controls
+
+**Verification:**
+1. Open Intro tab → IntroPanel renders with toggle + 4 cards
+2. Toggle on → animation plays; click "Arc Reveal" → arc animation plays
+3. Toggle off → cards and Play button dimmed/disabled
+4. Open Scene tab → no Intro section visible
+
+**Dependencies:** P8-T1 (store), P8-T2 (tab visible), P8-T4 (INTRO_PRESETS export)
+**Files touched:** `IntroPanel.jsx` (new), `ProductVisualEditorPage.jsx`, `SettingsPanel.jsx`, `index.css`
+**Scope:** M
+
+---
+
+#### P8-T6 — Preview mode replay trigger
+
+**Files:** `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
+
+**Change:** Add one `useEffect` after the keyboard shortcuts effect:
+```js
+const replayIntro = useProductEditorStore((s) => s.replayIntro);
+
+useEffect(() => {
+  if (editorMode === "preview") replayIntro();
+}, [editorMode]); // eslint-disable-line react-hooks/exhaustive-deps
+```
+
+**Acceptance criteria:**
+- Switching `editorMode` to `"preview"` triggers intro animation
+- Switching from `"preview"` to other modes does NOT replay
+- Initial load in preview mode does NOT auto-play (only tab switch triggers)
+
+**Verification:**
+1. Open editor
+2. Navigate away from Preview tab
+3. Click Preview (Eye icon in CanvasToolbar) → intro animation plays on canvas
+
+**Dependencies:** P8-T1 (replayIntro action)
+**Files touched:** `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
+**Scope:** XS
+
+---
+
+### Phase 8 — Checkpoint
+
+After P8-T6, verify end-to-end:
+
+1. **Tab bar** — 6 icon-only tabs at 280px, no overflow, hover tooltip on each
+2. **Intro tab** — opens IntroPanel; if enabled, animation auto-plays on canvas
+3. **Preset grid** — all 4 cards visible; selecting each plays a visually distinct animation
+4. **Toggle** — disabling dims grid + Play button; re-enabling auto-plays
+5. **Preview mode** — switching to Preview replays the intro animation
+6. **Interrupt** — click-dragging canvas during animation stops it immediately
+7. **Zoom block** — scroll wheel during animation has no effect; normal after
+8. **SettingsPanel** — no `durationMs`/`startDistanceMultiplier` inputs
+9. **Schema migration** — old `draftConfig.introConfig` with `durationMs` migrates cleanly
+10. **Lint + build** — `npm run lint` and `npm run build` pass (no new errors)
