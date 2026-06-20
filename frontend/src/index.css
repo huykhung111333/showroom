@@ -6495,6 +6495,7 @@ label.v2-panel-search {
   gap: 8px;
 }
 .pe-intro-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -6505,12 +6506,28 @@ label.v2-panel-search {
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 .pe-intro-card:hover:not(:disabled) { border-color: var(--pe-indigo-border); }
-.pe-intro-card--active { border-color: var(--pe-indigo); background: var(--pe-indigo-dim); }
+.pe-intro-card--active {
+  border-color: var(--pe-indigo);
+  background: rgba(108,99,255,0.12);
+  box-shadow: inset 0 0 0 1px var(--pe-indigo);
+}
+/* Checkmark badge on selected card */
+.pe-intro-card--active::after {
+  content: "✓";
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--pe-indigo);
+  line-height: 1;
+}
 .pe-intro-card__icon { font-size: 18px; margin-bottom: 4px; }
 .pe-intro-card__name { font-size: 12px; font-weight: 600; color: var(--pe-text); }
+.pe-intro-card--active .pe-intro-card__name { color: var(--pe-indigo); }
 .pe-intro-card__desc { font-size: 11px; color: var(--pe-text3); margin-top: 1px; }
 
 /* ── Right panel ── */
