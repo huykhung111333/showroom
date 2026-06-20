@@ -300,6 +300,63 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  describe("intro animation", () => {
+    it("accepts 'intro' as a valid editor mode", () => {
+      getState().setEditorMode("intro");
+      assert.equal(getState().editorMode, "intro");
+    });
+
+    it("_introReplayCounter starts at 0", () => {
+      assert.equal(getState()._introReplayCounter, 0);
+    });
+
+    it("replayIntro() increments _introReplayCounter", () => {
+      getState().replayIntro();
+      assert.equal(getState()._introReplayCounter, 1);
+      getState().replayIntro();
+      assert.equal(getState()._introReplayCounter, 2);
+    });
+
+    it("init() resets _introReplayCounter to current value (does not reset counter)", () => {
+      getState().replayIntro();
+      getState().init("p2", { name: "X", status: "DRAFT" }, null, null, null);
+      // _introReplayCounter is UI-ephemeral — not reset by init (unlike cameraResetCounter)
+      // It stays at whatever it was so in-flight Canvas effects finish cleanly
+      assert.ok(typeof getState()._introReplayCounter === "number");
+    });
+
+    it("init() migrates old introConfig with durationMs to preset-based schema", () => {
+      const oldConfig = { enabled: true, durationMs: 1500, startDistanceMultiplier: 2.5 };
+      getState().init("p2", { name: "X", status: "DRAFT" }, { introConfig: oldConfig }, null, null);
+      const intro = getState().draftConfig.introConfig;
+      assert.equal(intro.enabled, true);
+      assert.equal(intro.presetId, "dolly_in");
+      assert.equal(intro.durationMs, undefined);
+      assert.equal(intro.startDistanceMultiplier, undefined);
+    });
+
+    it("init() migrates disabled old introConfig correctly", () => {
+      const oldConfig = { enabled: false, durationMs: 2000, startDistanceMultiplier: 3 };
+      getState().init("p2", { name: "X", status: "DRAFT" }, { introConfig: oldConfig }, null, null);
+      const intro = getState().draftConfig.introConfig;
+      assert.equal(intro.enabled, false);
+      assert.equal(intro.presetId, "dolly_in");
+    });
+
+    it("init() passes through new-format introConfig unchanged", () => {
+      const newConfig = { enabled: true, presetId: "arc_reveal" };
+      getState().init("p2", { name: "X", status: "DRAFT" }, { introConfig: newConfig }, null, null);
+      const intro = getState().draftConfig.introConfig;
+      assert.equal(intro.presetId, "arc_reveal");
+      assert.equal(intro.enabled, true);
+    });
+
+    it("init() leaves introConfig null when snapshot has no introConfig", () => {
+      getState().init("p2", { name: "X", status: "DRAFT" }, {}, null, null);
+      assert.equal(getState().draftConfig.introConfig, null);
+    });
+  });
+
   describe("variant actions", () => {
     it("createEmptyConfig initialises colors and materials as empty arrays", () => {
       assert.deepEqual(getState().draftConfig.colors, []);

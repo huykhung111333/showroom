@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 const AUTOSAVE_DELAY_MS = 1500;
-const EDITOR_MODES = ["settings", "asset", "variants", "hotspot", "tour", "preview"];
+const EDITOR_MODES = ["settings", "asset", "variants", "intro", "hotspot", "tour", "preview"];
 
 function createEmptyConfig(name = "") {
   return {
@@ -58,6 +58,9 @@ export const useProductEditorStore = create((set, get) => ({
   // Camera reset trigger (increment to request a reset in the canvas)
   _cameraResetCounter: 0,
 
+  // Intro animation replay trigger (increment to replay intro in the canvas)
+  _introReplayCounter: 0,
+
   // Actions
 
   init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug) {
@@ -66,6 +69,11 @@ export const useProductEditorStore = create((set, get) => ({
       : createEmptyConfig(productMeta?.name);
     // Fall back to the DB slug when draft doesn't carry one yet
     if (!base.slug && productSlug) base.slug = productSlug;
+
+    // Migrate old introConfig { durationMs, startDistanceMultiplier } → { enabled, presetId }
+    if (base.introConfig?.durationMs !== undefined && !base.introConfig?.presetId) {
+      base.introConfig = { enabled: base.introConfig.enabled ?? false, presetId: "dolly_in" };
+    }
 
     // Determine editorMode:
     //   First load of this product  → no model: "asset"; has model: "settings"
@@ -457,6 +465,10 @@ export const useProductEditorStore = create((set, get) => ({
 
   resetCamera() {
     set((s) => ({ _cameraResetCounter: s._cameraResetCounter + 1 }));
+  },
+
+  replayIntro() {
+    set((s) => ({ _introReplayCounter: s._introReplayCounter + 1 }));
   },
 }));
 
