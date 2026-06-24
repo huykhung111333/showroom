@@ -71,43 +71,38 @@ function normalizeProductStatus(value, path) {
 export function validateProductConfigResponse(product) {
   assertObject(product, "product config");
 
-  const colors = requireArray(product.colors, "product config.colors").map(
+  const snapshot =
+    product.publishedConfig?.configSnapshot &&
+    typeof product.publishedConfig.configSnapshot === "object"
+      ? product.publishedConfig.configSnapshot
+      : {};
+  const source = { ...snapshot };
+
+  const colors = optionalArray(
+    source.colors ?? product.colors,
+    "product config.colors",
+  ).map(
     (color, index) => validateColor(color, index),
   );
-  const materials = requireArray(
-    product.materials,
+  const materials = optionalArray(
+    source.materials ?? product.materials,
     "product config.materials",
   ).map((material, index) => validateMaterial(material, index));
-  const hotspots = requireArray(
-    product.hotspots,
+  const hotspots = optionalArray(
+    source.hotspots ?? product.hotspots,
     "product config.hotspots",
   ).map((hotspot, index) => validateHotspot(hotspot, index));
-  const tourSteps = requireArray(
-    product.tourSteps,
+  const legacyTourSteps = optionalArray(
+    source.tourSteps ?? product.tourSteps,
     "product config.tourSteps",
   )
     .map((tourStep, index) => validateTourStep(tourStep, index))
     .sort((left, right) => left.order - right.order);
-
-  if (colors.length === 0) {
-    throw createMalformedApiError("product config.colors must not be empty");
-  }
-
-  if (materials.length === 0) {
-    throw createMalformedApiError("product config.materials must not be empty");
-  }
-
-  if (hotspots.length === 0) {
-    throw createMalformedApiError("product config.hotspots must not be empty");
-  }
-
-  if (tourSteps.length === 0) {
-    throw createMalformedApiError("product config.tourSteps must not be empty");
-  }
+  const tour = validateTour(source.tour, legacyTourSteps);
 
   const hotspotIds = new Set(hotspots.map((hotspot) => hotspot.id));
 
-  for (const tourStep of tourSteps) {
+  for (const tourStep of tour.steps) {
     if (tourStep.hotspotId && !hotspotIds.has(tourStep.hotspotId)) {
       throw createMalformedApiError(
         `tour step "${tourStep.id}" references missing hotspot "${tourStep.hotspotId}"`,
@@ -117,58 +112,162 @@ export function validateProductConfigResponse(product) {
 
   return {
     id: requireNonEmptyString(product.id, "product config.id"),
-    name: requireNonEmptyString(product.name, "product config.name"),
+    name: requireNonEmptyString(product.name ?? source.name, "product config.name"),
     description: normalizeOptionalString(
-      product.description,
+      product.description ?? source.description,
       "product config.description",
     ),
-    modelUrl: requireNonEmptyString(product.modelUrl, "product config.modelUrl"),
+    modelUrl: requireNonEmptyString(
+      product.modelUrl ?? source.modelUrl,
+      "product config.modelUrl",
+    ),
+    thumbnailUrl: normalizeOptionalString(
+      product.thumbnailUrl ?? source.thumbnailUrl,
+      "product config.thumbnailUrl",
+    ),
+    modelAsset: normalizeModelAsset(
+      product.modelAsset ?? source.modelAsset,
+      "product config.modelAsset",
+    ),
+    publishedAt: normalizeOptionalString(
+      product.publishedConfig?.publishedAt ?? product.publishedAt ?? source.publishedAt,
+      "product config.publishedAt",
+    ),
+    environmentConfig: normalizeOptionalObject(
+      source.environmentConfig ?? product.environmentConfig,
+      "product config.environmentConfig",
+    ),
+    floorConfig: normalizeOptionalObject(
+      source.floorConfig ?? product.floorConfig,
+      "product config.floorConfig",
+    ),
+    lightingConfig: normalizeOptionalObject(
+      source.lightingConfig ?? product.lightingConfig,
+      "product config.lightingConfig",
+    ),
+    cameraConfig: normalizeOptionalObject(
+      source.cameraConfig ?? product.cameraConfig,
+      "product config.cameraConfig",
+    ),
+    introConfig: normalizeOptionalObject(
+      source.introConfig ?? product.introConfig,
+      "product config.introConfig",
+    ),
+    viewMode: normalizeOptionalString(source.viewMode ?? product.viewMode, "product config.viewMode") ?? "orbit",
+    gallery: optionalArray(source.gallery ?? product.gallery, "product config.gallery"),
+    productInfo: normalizeOptionalObject(
+      source.productInfo ?? product.productInfo,
+      "product config.productInfo",
+    ),
     defaultColorId: resolveDefaultVariantId(
-      product.defaultColorId,
+      source.defaultColorId ?? product.defaultColorId,
       colors,
       "product config.defaultColorId",
     ),
     defaultMaterialId: resolveDefaultVariantId(
-      product.defaultMaterialId,
+      source.defaultMaterialId ?? product.defaultMaterialId,
       materials,
       "product config.defaultMaterialId",
     ),
     colors,
     materials,
     hotspots,
-    tourSteps,
+    tour,
+    tourSteps: legacyTourSteps.length > 0 ? legacyTourSteps : tour.steps,
   };
+}
+
+export function validateEnvironmentsResponse(environments) {
+  if (!Array.isArray(environments)) {
+    throw createMalformedApiError("Environments API must return an array");
+  }
+
+  return environments.map((environment, index) => {
+    assertObject(environment, `environments[${index}]`);
+
+    const backgroundMode = normalizeOptionalString(
+      environment.backgroundMode,
+      `environments[${index}].backgroundMode`,
+    ) ?? "color";
+    if (!["color", "hdr", "blurred-hdr"].includes(backgroundMode)) {
+      throw createMalformedApiError(`environments[${index}].backgroundMode must be a valid background mode`);
+    }
+
+    return {
+      id: requireNonEmptyString(environment.id, `environments[${index}].id`),
+      name: requireNonEmptyString(environment.name, `environments[${index}].name`),
+      hdrUrl: requireNonEmptyString(environment.hdrUrl, `environments[${index}].hdrUrl`),
+      ambientIntensity: requireFiniteNumber(
+        environment.ambientIntensity,
+        `environments[${index}].ambientIntensity`,
+      ),
+      directionalIntensity: requireFiniteNumber(
+        environment.directionalIntensity,
+        `environments[${index}].directionalIntensity`,
+      ),
+      directionalPosition: requireVector3(
+        environment.directionalPosition,
+        `environments[${index}].directionalPosition`,
+      ),
+      environmentIntensity: optionalPositiveNumber(
+        environment.environmentIntensity,
+        `environments[${index}].environmentIntensity`,
+      ) ?? 1,
+      backgroundMode,
+      backgroundColor: normalizeOptionalHex(
+        environment.backgroundColor,
+        `environments[${index}].backgroundColor`,
+      ) ?? "#f2f0eb",
+      backgroundBlurriness: normalizeOptionalUnitInterval(
+        environment.backgroundBlurriness,
+        `environments[${index}].backgroundBlurriness`,
+      ) ?? 0.35,
+      isDefault: Boolean(environment.isDefault),
+    };
+  });
 }
 
 function validateColor(color, index) {
   assertObject(color, `product config.colors[${index}]`);
 
+  const label = requireNonEmptyString(
+    color.label,
+    `product config.colors[${index}].label`,
+  );
+  const value = normalizeOptionalHex(
+    color.value,
+    `product config.colors[${index}].value`,
+  );
+
   return {
     id: requireNonEmptyString(color.id, `product config.colors[${index}].id`),
-    name: requireNonEmptyString(
-      color.label,
-      `product config.colors[${index}].label`,
-    ),
-    color: normalizeOptionalHex(
-      color.value,
-      `product config.colors[${index}].value`,
-    ),
+    name: label,
+    label,
+    color: value,
+    value,
     preserveOriginal: Boolean(color.preserveOriginal),
+    targetMaterialNames: normalizeTargetMaterialNames(
+      color.targetMaterialNames,
+      `product config.colors[${index}].targetMaterialNames`,
+    ),
   };
 }
 
 function validateMaterial(material, index) {
   assertObject(material, `product config.materials[${index}]`);
 
+  const label = requireNonEmptyString(
+    material.label,
+    `product config.materials[${index}].label`,
+  );
+
   return {
     id: requireNonEmptyString(
       material.id,
       `product config.materials[${index}].id`,
     ),
-    name: requireNonEmptyString(
-      material.label,
-      `product config.materials[${index}].label`,
-    ),
+    name: label,
+    label,
     roughness: normalizeOptionalUnitInterval(
       material.roughness,
       `product config.materials[${index}].roughness`,
@@ -178,23 +277,31 @@ function validateMaterial(material, index) {
       `product config.materials[${index}].metalness`,
     ),
     preserveOriginal: Boolean(material.preserveOriginal),
+    targetMaterialNames: normalizeTargetMaterialNames(
+      material.targetMaterialNames,
+      `product config.materials[${index}].targetMaterialNames`,
+    ),
   };
 }
 
 function validateHotspot(hotspot, index) {
   assertObject(hotspot, `product config.hotspots[${index}]`);
 
-  const position = requireVector3(
-    hotspot.markerPosition,
+  const position = optionalVector3(
+    hotspot.marker?.position ?? hotspot.markerPosition ?? hotspot.position,
     `product config.hotspots[${index}].markerPosition`,
-  );
+  ) ?? [0, 0, 0];
 
   return {
     id: requireNonEmptyString(
-      hotspot.id,
+      hotspot.id ?? hotspot.localId,
       `product config.hotspots[${index}].id`,
     ),
-    title: requireNonEmptyString(
+    localId: normalizeOptionalString(
+      hotspot.localId,
+      `product config.hotspots[${index}].localId`,
+    ),
+    title: normalizeRequiredString(
       hotspot.title,
       `product config.hotspots[${index}].title`,
     ),
@@ -202,55 +309,75 @@ function validateHotspot(hotspot, index) {
       hotspot.description,
       `product config.hotspots[${index}].description`,
     ),
+    marker: normalizeOptionalObject(
+      hotspot.marker,
+      `product config.hotspots[${index}].marker`,
+    ),
+    focus: normalizeOptionalObject(
+      hotspot.focus,
+      `product config.hotspots[${index}].focus`,
+    ),
+    action: normalizeOptionalObject(
+      hotspot.action,
+      `product config.hotspots[${index}].action`,
+    ),
     markerPosition: position,
     position,
-    cameraPosition: requireVector3(
+    cameraPosition: optionalVector3(
       hotspot.cameraPosition,
       `product config.hotspots[${index}].cameraPosition`,
-    ),
-    target: requireVector3(
-      hotspot.target,
+    ) ?? hotspot.focus?.cameraPosition ?? null,
+    target: optionalVector3(
+      hotspot.target ?? hotspot.cameraTarget,
       `product config.hotspots[${index}].target`,
-    ),
+    ) ?? hotspot.focus?.target ?? hotspot.focus?.cameraTarget ?? null,
   };
 }
 
-function validateTourStep(tourStep, index) {
-  assertObject(tourStep, `product config.tourSteps[${index}]`);
+function validateTourStep(tourStep, index, path = "product config.tourSteps") {
+  assertObject(tourStep, `${path}[${index}]`);
 
   return {
     id: requireNonEmptyString(
-      tourStep.id,
-      `product config.tourSteps[${index}].id`,
+      tourStep.id ?? tourStep.localId,
+      `${path}[${index}].id`,
     ),
-    order: requireNonNegativeInteger(
+    localId: normalizeOptionalString(
+      tourStep.localId,
+      `${path}[${index}].localId`,
+    ),
+    order: optionalNonNegativeInteger(
       tourStep.order,
-      `product config.tourSteps[${index}].order`,
-    ),
+      `${path}[${index}].order`,
+    ) ?? index,
     hotspotId: normalizeOptionalString(
       tourStep.hotspotId,
-      `product config.tourSteps[${index}].hotspotId`,
+      `${path}[${index}].hotspotId`,
     ),
-    title: requireNonEmptyString(
+    title: normalizeRequiredString(
       tourStep.title,
-      `product config.tourSteps[${index}].title`,
+      `${path}[${index}].title`,
     ),
     description: normalizeRequiredString(
       tourStep.description,
-      `product config.tourSteps[${index}].description`,
+      `${path}[${index}].description`,
     ),
-    cameraPosition: requireVector3(
+    cameraPosition: optionalVector3(
       tourStep.cameraPosition,
-      `product config.tourSteps[${index}].cameraPosition`,
+      `${path}[${index}].cameraPosition`,
     ),
-    target: requireVector3(
-      tourStep.target,
-      `product config.tourSteps[${index}].target`,
+    cameraTarget: optionalVector3(
+      tourStep.cameraTarget ?? tourStep.target,
+      `${path}[${index}].cameraTarget`,
     ),
-    duration: requirePositiveNumber(
+    target: optionalVector3(
+      tourStep.target ?? tourStep.cameraTarget,
+      `${path}[${index}].target`,
+    ),
+    duration: optionalPositiveNumber(
       tourStep.duration,
-      `product config.tourSteps[${index}].duration`,
-    ),
+      `${path}[${index}].duration`,
+    ) ?? 2,
   };
 }
 
@@ -260,6 +387,11 @@ function requireArray(value, path) {
   }
 
   return value;
+}
+
+function optionalArray(value, path) {
+  if (value == null) return [];
+  return requireArray(value, path);
 }
 
 function assertObject(value, path) {
@@ -277,10 +409,17 @@ function requireNonEmptyString(value, path) {
 }
 
 function normalizeRequiredString(value, path) {
+  if (value == null) return "";
   if (typeof value !== "string") {
     throw createMalformedApiError(`${path} must be a string`);
   }
 
+  return value;
+}
+
+function normalizeOptionalObject(value, path) {
+  if (value == null) return null;
+  assertObject(value, path);
   return value;
 }
 
@@ -315,12 +454,22 @@ function requirePositiveNumber(value, path) {
   return number;
 }
 
+function optionalPositiveNumber(value, path) {
+  if (value == null) return null;
+  return requirePositiveNumber(value, path);
+}
+
 function requireNonNegativeInteger(value, path) {
   if (!Number.isInteger(value) || value < 0) {
     throw createMalformedApiError(`${path} must be a non-negative integer`);
   }
 
   return value;
+}
+
+function optionalNonNegativeInteger(value, path) {
+  if (value == null) return null;
+  return requireNonNegativeInteger(value, path);
 }
 
 function requireVector3(value, path) {
@@ -331,6 +480,11 @@ function requireVector3(value, path) {
   return value.map((entry, index) =>
     requireFiniteNumber(entry, `${path}[${index}]`),
   );
+}
+
+function optionalVector3(value, path) {
+  if (value == null) return null;
+  return requireVector3(value, path);
 }
 
 function normalizeOptionalHex(value, path) {
@@ -359,6 +513,15 @@ function normalizeOptionalUnitInterval(value, path) {
   return number;
 }
 
+function normalizeTargetMaterialNames(value, path) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw createMalformedApiError(`${path} must be an array when provided`);
+  }
+
+  return [...new Set(value.map((entry, index) => requireNonEmptyString(entry, `${path}[${index}]`)))];
+}
+
 function resolveDefaultVariantId(defaultId, variants, path) {
   if (defaultId == null) {
     return variants[0]?.id ?? null;
@@ -373,6 +536,30 @@ function resolveDefaultVariantId(defaultId, variants, path) {
   }
 
   return normalizedDefaultId;
+}
+
+function validateTour(tour, fallbackSteps) {
+  if (tour == null) {
+    return {
+      enabled: fallbackSteps.length > 0,
+      autoPlay: false,
+      loopMode: "none",
+      steps: fallbackSteps,
+    };
+  }
+
+  assertObject(tour, "product config.tour");
+  const steps = optionalArray(tour.steps, "product config.tour.steps")
+    .map((tourStep, index) => validateTourStep(tourStep, index, "product config.tour.steps"))
+    .sort((left, right) => left.order - right.order);
+
+  return {
+    ...tour,
+    enabled: Boolean(tour.enabled),
+    autoPlay: Boolean(tour.autoPlay),
+    loopMode: normalizeOptionalString(tour.loopMode, "product config.tour.loopMode") ?? "none",
+    steps,
+  };
 }
 
 function createMalformedApiError(message) {

@@ -121,6 +121,14 @@ function describeAuditedMutation(req) {
       metadata: { thumbnailChanged: req.body?.thumbnailAssetId != null },
     });
   }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft$/))) {
+    return (body) => ({
+      action: "showroom.save",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { version: body?.version },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft$/))) {
     return () => ({
       action: "showroom.working-copy.create",
@@ -135,7 +143,7 @@ function describeAuditedMutation(req) {
       targetId: decode(result[1]),
     });
   }
-  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/publish$/))) {
+  if ((req.method === "PATCH" || req.method === "POST") && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/publish$/))) {
     return (body) => ({
       action: "showroom.publish",
       targetType: "Showroom",

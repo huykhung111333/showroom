@@ -10,6 +10,10 @@ const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 export const productEditorInclude = {
   modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
   thumbnailAsset: { select: { id: true, key: true, kind: true, status: true } },
+  hotspots: true,
+  tourSteps: true,
+  colors: true,
+  materials: true,
   draft: true,
   publishedConfig: true,
 };
@@ -136,6 +140,7 @@ export async function validateProductDraftForPublish(productId, client = prisma)
       }
       colorIds.add(color.id);
     }
+    validateTargetMaterialNames(color.targetMaterialNames, "colors", `Color "${color.id ?? "?"}"`, errors);
   }
   if (config.defaultColorId && !colorIds.has(config.defaultColorId)) {
     errors.push({ code: "COLOR_INVALID_DEFAULT", field: "defaultColorId", message: `defaultColorId "${config.defaultColorId}" does not reference any color in this draft` });
@@ -160,6 +165,7 @@ export async function validateProductDraftForPublish(productId, client = prisma)
       }
       materialIds.add(mat.id);
     }
+    validateTargetMaterialNames(mat.targetMaterialNames, "materials", `Material "${mat.id ?? "?"}"`, errors);
   }
   if (config.defaultMaterialId && !materialIds.has(config.defaultMaterialId)) {
     errors.push({ code: "MATERIAL_INVALID_DEFAULT", field: "defaultMaterialId", message: `defaultMaterialId "${config.defaultMaterialId}" does not reference any material in this draft` });
@@ -170,6 +176,20 @@ export async function validateProductDraftForPublish(productId, client = prisma)
 
 function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && isFinite(n));
+}
+
+function validateTargetMaterialNames(value, field, label, errors) {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    errors.push({ code: "VARIANT_INVALID_TARGETS", field, message: `${label} targetMaterialNames must be an array` });
+    return;
+  }
+  for (const target of value) {
+    if (typeof target !== "string" || !target.trim() || target.length > 200) {
+      errors.push({ code: "VARIANT_INVALID_TARGET", field, message: `${label} targetMaterialNames entries must be non-empty strings` });
+      return;
+    }
+  }
 }
 
 export async function publishProductDraft(productId, client = prisma) {
@@ -300,9 +320,76 @@ async function syncColorsAndMaterials(productId, config, tx) {
 
 export async function revertProductDraft(productId, client = prisma) {
   const publishedConfig = await client.productPublishedConfig.findUnique({ where: { productId } });
-  if (!publishedConfig) throw new ApiError(404, "No published version to revert to");
+  if (!publishedConfig) {
+    const product = await client.product.findUnique({
+      where: { id: productId },
+      include: productEditorInclude,
+    });
+    if (!product?.publishedAt) throw new ApiError(404, "No published version to revert to");
+    return upsertDraft(productId, buildConfigSnapshotFromProduct(product), client);
+  }
 
   return upsertDraft(productId, publishedConfig.configSnapshot, client);
+}
+
+function buildConfigSnapshotFromProduct(product) {
+  return {
+    name: product.name,
+    slug: product.slug ?? "",
+    description: product.description ?? "",
+    modelAssetId: product.modelAssetId ?? null,
+    thumbnailAssetId: product.thumbnailAssetId ?? null,
+    environmentConfig: product.environmentConfig ?? null,
+    floorConfig: product.floorConfig ?? null,
+    lightingConfig: product.lightingConfig ?? null,
+    cameraConfig: product.cameraConfig ?? null,
+    introConfig: product.introConfig ?? null,
+    viewMode: "orbit",
+    productInfo: {},
+    gallery: [],
+    hotspots: (product.hotspots ?? []).map((hotspot) => ({
+      id: hotspot.id,
+      title: hotspot.title,
+      description: hotspot.description,
+      markerPosition: hotspot.markerPosition,
+      cameraPosition: hotspot.cameraPosition,
+      target: hotspot.target,
+    })),
+    tour: {
+      enabled: (product.tourSteps ?? []).length > 0,
+      autoPlay: false,
+      loopMode: "none",
+      steps: (product.tourSteps ?? [])
+        .slice()
+        .sort((a, b) => a.order - b.order)
+        .map((step) => ({
+          id: step.id,
+          order: step.order,
+          hotspotId: step.hotspotId,
+          title: step.title,
+          description: step.description,
+          cameraPosition: step.cameraPosition,
+          cameraTarget: step.target,
+          duration: step.duration,
+          transitionPreset: step.transitionPreset,
+        })),
+    },
+    colors: (product.colors ?? []).map((color) => ({
+      id: color.id,
+      label: color.label,
+      value: color.value,
+      preserveOriginal: color.preserveOriginal,
+    })),
+    materials: (product.materials ?? []).map((material) => ({
+      id: material.id,
+      label: material.label,
+      roughness: material.roughness,
+      metalness: material.metalness,
+      preserveOriginal: material.preserveOriginal,
+    })),
+    defaultColorId: product.defaultColorId ?? null,
+    defaultMaterialId: product.defaultMaterialId ?? null,
+  };
 }
 
 export async function duplicateProduct(sourceProductId, newName, client = prisma) {

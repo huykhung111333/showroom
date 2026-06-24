@@ -1,11 +1,80 @@
-import { Component, Suspense, useMemo } from "react";
-import { useGLTF, Grid, Environment, ContactShadows } from "@react-three/drei";
-import { Box3, Vector3 } from "three";
+import { Component, Suspense, useEffect, useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { useGLTF, Environment, ContactShadows } from "@react-three/drei";
+import { Box3, CanvasTexture, Vector3 } from "three";
 import { HotspotPlacer } from "./HotspotPlacer";
+import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import {
+  applyMaterialTargetHighlight,
+  applyVariantOverrides,
+  collectModelMaterialOptions,
+  prepareVariantMaterials,
+} from "../../canvas/variantMaterials";
 
-function ProductModel({ url }) {
+function ShowcaseBackground() {
+  const { scene } = useThree();
+  useEffect(() => {
+    const c = document.createElement("canvas");
+    c.width = 1; c.height = 256;
+    const ctx = c.getContext("2d");
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, "#383844");
+    g.addColorStop(1, "#13131a");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1, 256);
+    const tex = new CanvasTexture(c);
+    /* eslint-disable-next-line react-hooks/immutability */
+    scene.background = tex;
+    return () => {
+      tex.dispose();
+      scene.background = null;
+    };
+  }, [scene]);
+  return null;
+}
+
+function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selectedMaterialTargetName, url }) {
   const { scene } = useGLTF(url);
-  const cloned = useMemo(() => scene.clone(true), [scene]);
+  const editorMode = useProductEditorStore((s) => s.editorMode);
+  const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const addHotspot = useProductEditorStore((s) => s.addHotspot);
+  const cloned = useMemo(() => {
+    const next = scene.clone(true);
+    prepareVariantMaterials(next);
+    return next;
+  }, [scene]);
+
+  useEffect(() => {
+    onMaterialOptions?.(collectModelMaterialOptions(cloned));
+  }, [cloned, onMaterialOptions]);
+
+  useEffect(() => {
+    applyVariantOverrides(cloned, { color: activeColor, material: activeMaterial });
+    applyMaterialTargetHighlight(cloned, selectedMaterialTargetName);
+  }, [cloned, activeColor, activeMaterial, selectedMaterialTargetName]);
+
+  function handleSurfaceClick(event) {
+    if (editorMode !== "hotspot" || placementMode !== "surface") return;
+    event.stopPropagation();
+    const point = event.point;
+    if (!point) return;
+    const normal = event.face?.normal?.clone?.();
+    if (normal && event.object?.matrixWorld) normal.transformDirection(event.object.matrixWorld);
+    const materials = Array.isArray(event.object?.material)
+      ? event.object.material
+      : [event.object?.material].filter(Boolean);
+    const materialName = materials[0]?.name ?? null;
+    addHotspot({
+      x: point.x,
+      y: point.y,
+      z: point.z,
+      normal: normal ? [normal.x, normal.y, normal.z] : [0, 1, 0],
+      anchorMode: "surface",
+      objectName: event.object?.name ?? null,
+      materialName,
+    });
+  }
+
   const { scale, offset } = useMemo(() => {
     const box = new Box3().setFromObject(cloned);
     const size = new Vector3();
@@ -21,7 +90,7 @@ function ProductModel({ url }) {
   }, [cloned]);
 
   return (
-    <group position={offset} scale={[scale, scale, scale]}>
+    <group position={offset} scale={[scale, scale, scale]} onClick={handleSurfaceClick}>
       <primitive object={cloned} />
     </group>
   );
@@ -62,14 +131,17 @@ class ModelErrorBoundary extends Component {
   }
 }
 
-export function EditorScene({ modelUrl, draftConfig, onModelError }) {
+export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onMaterialOptions, onModelError }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const envId = draftConfig?.environmentConfig?.id ?? null;
 
+  const isShowcase = viewMode === "showcase";
   const ambientIntensity = lighting.ambientIntensity ?? 0.6;
   const dirIntensity = lighting.dirIntensity ?? 1.0;
   const shadowEnabled = lighting.shadowEnabled !== false;
+  const showFloor = !isShowcase && floor.visible !== false;
+  const showGrid  = !isShowcase && floor.showGrid !== false;
 
   return (
     <>
@@ -87,31 +159,18 @@ export function EditorScene({ modelUrl, draftConfig, onModelError }) {
       {/* Fill light */}
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
 
-      {/* Environment preset */}
-      {envId && (
-        <Environment preset={envId} background={false} />
+      {/* Environment */}
+      {isShowcase && envId && <Environment preset={envId} background />}
+      {isShowcase && !envId && <ShowcaseBackground />}
+      {!isShowcase && envId && <Environment preset={envId} background={false} />}
+
+      {/* Floor grid */}
+      {showGrid && (
+        <gridHelper args={[20, 40, "#2d3748", "#1e2533"]} position={[0, 0.001, 0]} />
       )}
 
-      {/* Floor grid — only when showGrid is not explicitly false */}
-      {floor.showGrid !== false && (
-        <Grid
-          args={[20, 20]}
-          position={[0, 0.001, 0]}
-          cellSize={0.5}
-          cellThickness={0.3}
-          cellColor="#1e2533"
-          sectionSize={2}
-          sectionThickness={0.6}
-          sectionColor="#2d3748"
-          fadeDistance={20}
-          fadeStrength={1}
-          followCamera={false}
-          infiniteGrid
-        />
-      )}
-
-      {/* Floor plane for shadows — polygonOffset pushes it back in depth to kill Z-fighting with the grid */}
-      {floor.visible !== false && (
+      {/* Floor plane for shadows */}
+      {showFloor && (
         <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
           <planeGeometry args={[40, 40]} />
           <meshStandardMaterial
@@ -125,8 +184,8 @@ export function EditorScene({ modelUrl, draftConfig, onModelError }) {
         </mesh>
       )}
 
-      {/* Contact shadows for grounding */}
-      {shadowEnabled && (
+      {/* Contact shadows — not in showcase (no floor) */}
+      {shadowEnabled && !isShowcase && (
         <ContactShadows
           position={[0, 0, 0]}
           opacity={0.4}
@@ -140,7 +199,13 @@ export function EditorScene({ modelUrl, draftConfig, onModelError }) {
       {modelUrl && (
         <ModelErrorBoundary url={modelUrl} onError={onModelError}>
           <Suspense fallback={<ModelFallback />}>
-            <ProductModel url={modelUrl} />
+            <ProductModel
+              activeColor={activeColor}
+              activeMaterial={activeMaterial}
+              onMaterialOptions={onMaterialOptions}
+              selectedMaterialTargetName={selectedMaterialTargetName}
+              url={modelUrl}
+            />
           </Suspense>
         </ModelErrorBoundary>
       )}

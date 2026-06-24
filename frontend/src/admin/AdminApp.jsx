@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, ClipboardList, LogOut, Menu, Monitor, Package, Plus, X } from "lucide-react";
+import { Box, ClipboardList, Globe2, LogOut, Menu, Monitor, Package, Plus, X } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
 import {
@@ -15,16 +15,19 @@ import {
   getStoredAdminApiKey,
   storeAdminApiKey,
 } from "./adminAuth";
-import { AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
+import { AssetCreatePage, AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
+import { EnvironmentEditorPage, EnvironmentListPage } from "./EnvironmentPages";
 import { ShowroomsPage } from "./ShowroomsPage";
+import { ShowroomEditorPage } from "./ShowroomEditorPage";
 import { ProductEditorPage } from "./ProductEditorPage";
 import { ProductVisualEditorPage } from "./editor/ProductVisualEditorPage";
 import { AuditPage } from "./AuditPage";
 
 const NAV_ITEMS = [
   { kinds: ["products-list", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
-  { kinds: ["showrooms-list"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
-  { kinds: ["assets-list", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
+  { kinds: ["showrooms-list", "showroom-editor"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
+  { kinds: ["environments-list", "environment-create", "environment-edit"], label: "Environments", href: "/admin/environments", icon: Globe2 },
+  { kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
   { kinds: ["audit-events"], label: "Audit Log", href: "/admin/audit-events", icon: ClipboardList },
 ];
 
@@ -33,7 +36,12 @@ const PAGE_TITLES = {
   "product-edit": "Edit Product",
   "product-visual-editor": "Product Editor",
   "showrooms-list": "Showrooms",
+  "showroom-editor": "Showroom Editor",
+  "environments-list": "Environments",
+  "environment-create": "Create Environment",
+  "environment-edit": "Edit Environment",
   "assets-list": "Assets",
+  "asset-create": "Create Asset",
   "asset-upload": "Upload Asset",
   "asset-edit": "Edit Asset",
   "audit-events": "Audit Log",
@@ -49,7 +57,7 @@ export function AdminApp({ onNavigate }) {
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = route.kind === "product-visual-editor" ? "hidden" : "auto";
+    document.body.style.overflow = ["product-visual-editor", "showroom-editor"].includes(route.kind) ? "hidden" : "auto";
     const handlePopState = () => { setLocation({ pathname: window.location.pathname, search: window.location.search }); onNavigate(); };
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
@@ -68,7 +76,15 @@ export function AdminApp({ onNavigate }) {
   if (route.kind === "product-visual-editor") {
     return (
       <ToastProvider>
-        <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+        <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} />
+      </ToastProvider>
+    );
+  }
+
+  if (route.kind === "showroom-editor") {
+    return (
+      <ToastProvider>
+        <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
       </ToastProvider>
     );
   }
@@ -143,8 +159,12 @@ export function AdminApp({ onNavigate }) {
         <main className="admin-main">
           {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} />}
+          {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "environments-list" && <EnvironmentListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-create" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
+          {route.kind === "environment-edit" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "assets-list" && <AssetListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-create" && <AssetCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "asset-upload" && <AssetUploadPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "asset-edit" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} assetId={route.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
@@ -312,7 +332,12 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin") return { kind: "admin-root" };
   if (pathname === "/admin/products") return { kind: "products-list" };
   if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
+  const showroomEditor = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);
+  if (showroomEditor) return { kind: "showroom-editor", id: decodeURIComponent(showroomEditor[1]) };
+  if (pathname === "/admin/environments") return { kind: "environments-list" };
+  if (pathname === "/admin/environments/new") return { kind: "environment-create" };
   if (pathname === "/admin/assets") return { kind: "assets-list" };
+  if (pathname === "/admin/assets/new") return { kind: "asset-create" };
   if (pathname === "/admin/assets/upload") return { kind: "asset-upload" };
   if (pathname === "/admin/audit-events") return { kind: "audit-events" };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
@@ -321,6 +346,8 @@ function parseAdminRoute(pathname) {
   if (productEditor) return { kind: "product-visual-editor", id: decodeURIComponent(productEditor[1]) };
   const asset = pathname.match(/^\/admin\/assets\/([^/]+)\/edit$/);
   if (asset) return { kind: "asset-edit", id: decodeURIComponent(asset[1]) };
+  const environment = pathname.match(/^\/admin\/environments\/([^/]+)\/edit$/);
+  if (environment) return { kind: "environment-edit", id: decodeURIComponent(environment[1]) };
   return { kind: "not-found" };
 }
 

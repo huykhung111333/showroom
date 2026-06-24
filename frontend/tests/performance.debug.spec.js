@@ -43,10 +43,11 @@ test("reports a reliable showroom performance baseline", async ({ page }, testIn
   await page.waitForTimeout(STABILIZE_MS);
   const productViewFps = await sampleFps(page);
 
-  await page.getByRole("button", { name: "WASD Walk" }).click({ force: true });
-  await page.keyboard.down("w");
-  const wasdFps = await sampleFps(page);
-  await page.keyboard.up("w");
+  await page.mouse.move(420, 360);
+  await page.mouse.down();
+  await page.mouse.move(560, 360, { steps: 8 });
+  await page.mouse.up();
+  const orbitInteractionFps = await sampleFps(page);
 
   const networkSummary = summarizeNetwork(network);
   const baseline = {
@@ -59,7 +60,7 @@ test("reports a reliable showroom performance baseline", async ({ page }, testIn
     },
     fps: {
       productView: productViewFps,
-      wasd: wasdFps,
+      orbitInteraction: orbitInteractionFps,
       productionSuitable: environment.hardwareAccelerated && env.PERF_HEADED === "1",
     },
     assets: {

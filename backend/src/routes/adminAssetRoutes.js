@@ -20,7 +20,6 @@ router.use(requireAdminApiKeyForAllMethods);
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset } = parsePagination(req.query);
     if (req.query.kind && !["MODEL", "HDR", "IMAGE", "OTHER"].includes(req.query.kind)) {
       throw new ApiError(400, "Invalid asset kind filter");
     }
@@ -31,11 +30,15 @@ router.get(
       ...(req.query.kind ? { kind: req.query.kind } : {}),
       ...(req.query.status ? { status: req.query.status } : {}),
     };
+    // Apply pagination only when the caller explicitly requests it.
+    // The admin list page fetches everything and filters client-side, so
+    // a hard default of 50 would silently hide older assets.
+    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
+    const { limit, offset } = parsePagination(req.query);
     const assets = await prisma.asset.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
+      ...(paginate ? { take: limit, skip: offset } : {}),
       include: assetReferenceInclude,
     });
     res.json(assets.map((asset) => serializeAsset(req, asset)));
@@ -92,7 +95,11 @@ router.patch(
     const keyOrKindChanged = nextKey !== existing.key || nextKind !== existing.kind;
 
     const anyReferenced =
-      existing.modelProducts.length > 0 || existing.productThumbnails.length > 0;
+      existing.modelProducts.length > 0 ||
+      existing.productThumbnails.length > 0 ||
+      existing.showroomPlacements.length > 0 ||
+      existing.showroomTemplates.length > 0 ||
+      existing.showroomTemplateThumbnails.length > 0;
     if (nextKey !== existing.key && anyReferenced) {
       throw new ApiError(409, "Asset key cannot change while referenced");
     }

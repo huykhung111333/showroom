@@ -11,6 +11,8 @@ import {
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { AdminError } from "../AdminCommon";
 
+const PAGE_SIZE = 5;
+
 function DropZone({ disabled, onFile }) {
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef(null);
@@ -51,7 +53,10 @@ function DropZone({ disabled, onFile }) {
     >
       <Upload size={22} className="pe-dropzone-icon" strokeWidth={1.5} />
       <p className="pe-dropzone-text">
-        Drag &amp; drop <code>.glb</code> / <code>.gltf</code><br />
+        Drag &amp; drop{" "}
+        <span className="pe-ext-badge">.glb</span>{" "}
+        <span className="pe-ext-badge">.gltf</span>
+        <br />
         or <span className="pe-dropzone-link">click to browse</span>
       </p>
       <input
@@ -66,15 +71,85 @@ function DropZone({ disabled, onFile }) {
   );
 }
 
+function AssetSearchList({ assets, currentAssetId, onAssign }) {
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return assets.filter((a) => {
+      if (!q) return true;
+      const name = (a.metadata?.name ?? "").toLowerCase();
+      return name.includes(q) || a.key.toLowerCase().includes(q);
+    });
+  }, [assets, search]);
+
+  function handleSearch(e) {
+    setSearch(e.target.value);
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  const visible = filtered.slice(0, visibleCount);
+  const hasMore = filtered.length > visibleCount;
+
+  if (assets.length === 0) return null;
+
+  return (
+    <div className="pe-asset-list-section">
+      <p className="pe-field-label">Or select existing asset</p>
+      <input
+        type="search"
+        className="pe-asset-search"
+        placeholder="Search by key…"
+        value={search}
+        onChange={handleSearch}
+      />
+      {filtered.length === 0 ? (
+        <p className="pe-muted" style={{ padding: "0.4rem 0" }}>No results</p>
+      ) : (
+        <ul className="pe-asset-list" role="listbox">
+          {visible.map((a) => {
+            const isActive = a.id === currentAssetId;
+            return (
+              <li
+                key={a.id}
+                className={`pe-asset-list-item${isActive ? " pe-asset-list-item--active" : ""}`}
+                role="option"
+                aria-selected={isActive}
+              >
+                <span className="pe-asset-list-key" title={a.key}>{a.metadata?.name ?? a.key}</span>
+                {isActive ? (
+                  <span className="pe-asset-list-assigned">✓ Assigned</span>
+                ) : (
+                  <button type="button" className="pe-btn pe-btn--link pe-asset-list-assign" onClick={() => onAssign(a)}>
+                    Assign
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {hasMore && (
+        <button
+          type="button"
+          className="pe-asset-list-more"
+          onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+        >
+          Load more ({filtered.length - visibleCount} remaining)
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AssetPanel({ adminApiKey }) {
-  const productId = useProductEditorStore((s) => s.productId);
   const draftModelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
 
   const [assets, setAssets] = useState([]);
   const [capabilities, setCapabilities] = useState(null);
   const [upload, setUpload] = useState({ file: null, phase: "idle", progress: 0, asset: null, error: null });
-  const [selectAssetId, setSelectAssetId] = useState("");
   const controllerRef = useRef(null);
 
   const handleFileSelected = useCallback((file) => {
@@ -84,7 +159,7 @@ export function AssetPanel({ adminApiKey }) {
   useEffect(() => {
     const ctrl = new AbortController();
     loadAdminAssets(adminApiKey, { kind: "MODEL", signal: ctrl.signal })
-      .then(setAssets)
+      .then((items) => setAssets(items.filter((a) => a.key.startsWith("models/"))))
       .catch(() => {});
     loadUploadCapabilities(adminApiKey, { signal: ctrl.signal })
       .then(setCapabilities)
@@ -93,14 +168,15 @@ export function AssetPanel({ adminApiKey }) {
   }, [adminApiKey]);
 
   const suggestedKey = useMemo(() => {
-    if (!upload.file || !productId) return "";
+    if (!upload.file) return "";
     const ext = getExt(upload.file.name);
-    return `products/${productId}/models/model-v1${ext}`;
-  }, [upload.file, productId]);
+    const stem = sanitizeStem(upload.file.name);
+    return stem ? `models/${stem}${ext}` : "";
+  }, [upload.file]);
 
   const uploadError = useMemo(() => {
     if (!upload.file) return null;
-    if (!suggestedKey) return "Product must be saved before uploading.";
+    if (!suggestedKey) return "Invalid file name — cannot generate storage key.";
     const ext = getExt(suggestedKey);
     if (![".glb", ".gltf"].includes(ext)) return "File must be .glb or .gltf";
     if (capabilities?.maxBytesByKind?.MODEL && upload.file.size > capabilities.maxBytesByKind.MODEL) {
@@ -124,6 +200,7 @@ export function AssetPanel({ adminApiKey }) {
         filename: file.name,
         declaredSizeBytes: file.size,
         declaredContentType: resolveContentType(file, getExt(suggestedKey)),
+        name: sanitizeStem(file.name),
       }, adminApiKey);
       setUpload((u) => ({ ...u, phase: "uploading", progress: 0, asset: prepared.asset }));
       await uploadAssetFile(prepared.upload, file, {
@@ -157,15 +234,12 @@ export function AssetPanel({ adminApiKey }) {
     }
   }
 
-  function assignExistingAsset() {
-    if (!selectAssetId) return;
-    const asset = assets.find((a) => a.id === selectAssetId);
-    if (!asset) return;
+  function handleAssign(asset) {
     updateConfig({ modelAssetId: asset.id, modelKey: asset.key, modelUrl: asset.publicUrl ?? null });
-    setSelectAssetId("");
   }
 
   const currentAsset = assets.find((a) => a.id === draftModelAssetId);
+  const readyAssets = assets.filter((a) => a.status === "READY");
 
   return (
     <div className="pe-panel">
@@ -173,7 +247,6 @@ export function AssetPanel({ adminApiKey }) {
 
       {currentAsset && (
         <div className="pe-asset-current">
-          <span className="pe-asset-badge pe-asset-badge--ready">READY</span>
           <code className="pe-asset-key">{currentAsset.key}</code>
         </div>
       )}
@@ -209,20 +282,11 @@ export function AssetPanel({ adminApiKey }) {
         {upload.error && <AdminError error={upload.error} />}
       </div>
 
-      {assets.filter((a) => a.status === "READY").length > 0 && (
-        <div className="pe-asset-select">
-          <label className="pe-label">
-            <span>Or select existing READY asset</span>
-            <select value={selectAssetId} onChange={(e) => setSelectAssetId(e.target.value)}>
-              <option value="">Choose…</option>
-              {assets.filter((a) => a.status === "READY").map((a) => (
-                <option key={a.id} value={a.id}>{a.key}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" disabled={!selectAssetId} onClick={assignExistingAsset}>Assign</button>
-        </div>
-      )}
+      <AssetSearchList
+        assets={readyAssets}
+        currentAssetId={draftModelAssetId}
+        onAssign={handleAssign}
+      />
     </div>
   );
 }
@@ -230,6 +294,12 @@ export function AssetPanel({ adminApiKey }) {
 function getExt(filename) {
   const i = filename?.lastIndexOf(".") ?? -1;
   return i >= 0 ? filename.slice(i).toLowerCase() : "";
+}
+
+function sanitizeStem(filename) {
+  const dot = filename?.lastIndexOf(".");
+  const name = dot > 0 ? filename.slice(0, dot) : (filename ?? "");
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function resolveContentType(file, ext) {

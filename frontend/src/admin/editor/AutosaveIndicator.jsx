@@ -25,7 +25,7 @@ export function AutosaveIndicator() {
       </span>
     );
   }
-  return <span className="pe-autosave" />;
+  return <span className="pe-autosave">Saved</span>;
 }
 
 function formatRelative(date) {

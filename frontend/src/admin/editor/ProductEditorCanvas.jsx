@@ -4,10 +4,29 @@ import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { TourPreviewCamera } from "./TourPreviewCamera";
+import { HotspotPreviewCamera } from "./HotspotPreviewCamera";
+import { FpsCounter } from "../../canvas/FpsCounter";
 import { IntroAnimController } from "../../canvas/IntroAnimController";
+import { resolveActiveVariant } from "../../canvas/variantMaterials";
+
+const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
 
 function toVectorArray(vector) {
   return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
+}
+
+function resolveZoomLimits(cameraConfig) {
+  const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
+  const maxDistance = Math.max(
+    minDistance + 0.1,
+    normalizePositiveNumber(cameraConfig?.maxDistance, 50),
+  );
+  return { minDistance, maxDistance };
+}
+
+function normalizePositiveNumber(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : fallback;
 }
 
 function CameraController({ fov }) {
@@ -38,38 +57,6 @@ function CameraResetController() {
 // Fixed camera height above orbit target — matches initial camera.y=2 with target.y=0.
 // phi = acos(H/r) naturally gives: far → near eye level, close → from above.
 // This replicates the reference's fixed-height orbit behavior.
-const TURNTABLE_H = 2.0;
-const TURNTABLE_PHI_MIN = 35 * Math.PI / 180; // steepest: 35° from top (55° above horizon)
-const TURNTABLE_PHI_MAX = 82 * Math.PI / 180; // flattest: 82° from top (8° above horizon)
-
-function TurntableController() {
-  const { camera, controls } = useThree();
-
-  useEffect(() => {
-    return () => {
-      if (!controls) return;
-      controls.minPolarAngle = 0;
-      controls.maxPolarAngle = Math.PI / 2;
-    };
-  }, [controls]);
-
-  // Priority -1 so this runs before OrbitControls (priority 0),
-  // meaning constraints are applied in the same frame they're computed.
-  useFrame(() => {
-    if (!controls) return;
-    const r = camera.position.distanceTo(controls.target);
-    const phi = r > TURNTABLE_H
-      ? Math.acos(TURNTABLE_H / r)
-      : TURNTABLE_PHI_MIN;
-    const phiClamped = Math.max(TURNTABLE_PHI_MIN, Math.min(TURNTABLE_PHI_MAX, phi));
-    /* eslint-disable-next-line react-hooks/immutability */
-    controls.minPolarAngle = phiClamped;
-    controls.maxPolarAngle = phiClamped;
-  }, -1);
-
-  return null;
-}
-
 // Replicates the reference demo's smooth zoom: targetR accumulates on wheel events,
 // and the camera radius lerps toward it each frame (exponential decay, factor 0.08).
 // OrbitControls applies zoom immediately — this replaces it with a smooth version.
@@ -99,8 +86,11 @@ function SmoothZoomController({ introActiveRef }) {
   useFrame(() => {
     if (introActiveRef?.current) return; // blocked while intro animation is playing
     if (!controls) return;
+    const minDistance = controls.minDistance ?? 0.5;
+    const maxDistance = controls.maxDistance ?? 50;
     const actualR = camera.position.distanceTo(controls.target);
-    if (targetR.current === null) { targetR.current = actualR; return; }
+    if (targetR.current === null) { targetR.current = Math.max(minDistance, Math.min(maxDistance, actualR)); return; }
+    targetR.current = Math.max(minDistance, Math.min(maxDistance, targetR.current));
 
     const lerpedR = actualR + (targetR.current - actualR) * ZOOM_LERP;
     if (Math.abs(lerpedR - actualR) < 0.0001) return;
@@ -136,6 +126,10 @@ export function ProductEditorCanvas() {
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
   const productMeta    = useProductEditorStore((s) => s.productMeta);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
+  const previewColorId = useProductEditorStore((s) => s.previewColorId);
+  const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
+  const selectedMaterialTargetName = useProductEditorStore((s) => s.selectedMaterialTargetName);
+  const setModelMaterialOptions = useProductEditorStore((s) => s.setModelMaterialOptions);
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const introActiveRef = useRef(false);
   const [modelLoadError, setModelLoadError] = useState(null);
@@ -149,8 +143,9 @@ export function ProductEditorCanvas() {
   }
 
   const viewMode = draftConfig.viewMode ?? "orbit";
-  const isTurntable = viewMode === "turntable";
-  const isCinematic = viewMode === "cinematic" || viewMode === "fixed";
+  const isShowcase  = viewMode === "showcase";
+  const activeVariant = resolveActiveVariant(draftConfig, previewColorId, previewMaterialId);
+  const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig);
 
   const showNoModel = !modelUrl;
   const showLoadError = modelUrl && modelLoadError === modelUrl;
@@ -161,24 +156,35 @@ export function ProductEditorCanvas() {
         camera={{ position: [0, 2, 5], fov: 45 }}
         shadows
         gl={{ antialias: true, alpha: false }}
-        dpr={[1, 1.5]}
+        dpr={1}
       >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />
-          <EditorScene modelUrl={modelUrl} draftConfig={draftConfig} onModelError={handleModelError} />
+          <EditorScene
+            activeColor={activeVariant.color}
+            activeMaterial={activeVariant.material}
+            draftConfig={draftConfig}
+            modelUrl={modelUrl}
+            onMaterialOptions={setModelMaterialOptions}
+            onModelError={handleModelError}
+            selectedMaterialTargetName={selectedMaterialTargetName}
+            viewMode={viewMode}
+          />
           <TourPreviewCamera />
+          <HotspotPreviewCamera />
           <OrbitControls
             makeDefault
-            minDistance={0.5}
-            maxDistance={50}
+            minDistance={zoomLimits.minDistance}
+            maxDistance={zoomLimits.maxDistance}
             enableDamping
-            dampingFactor={0.08}
-            enableRotate={!isCinematic}
-            enablePan={!isTurntable && !isCinematic}
+            dampingFactor={0.15}
+            rotateSpeed={0.8}
+            minPolarAngle={isShowcase ? 0 : undefined}
+            maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
+            enablePan={!isShowcase}
             enableZoom={false}
           />
           <SmoothZoomController introActiveRef={introActiveRef} />
-          {isTurntable && <TurntableController />}
           <IntroAnimController
             config={introConfig}
             replayCounter={replayCounter}
@@ -194,6 +200,7 @@ export function ProductEditorCanvas() {
           </GizmoHelper>
         </Suspense>
       </Canvas>
+      <FpsCounter />
       {showNoModel && (
         <div className="pe-canvas-no-model">
           <p>No model assigned — select a 3D asset in the Assets tab</p>

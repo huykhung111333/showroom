@@ -26,6 +26,18 @@ enum AssetStatus {
   MISSING
 }
 
+enum ShowroomStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ShowroomSpaceType {
+  INFINITE_STUDIO
+  BOUNDED_ROOM
+  TEMPLATE
+}
+
 model Asset {
   id               String     @id @default(cuid())
   key              String     @unique
@@ -39,6 +51,9 @@ model Asset {
   lastValidatedAt  DateTime?
   modelProducts    Product[]  @relation("ProductModelAsset")
   productThumbnails Product[] @relation("ProductThumbnail")
+  showroomTemplates ShowroomTemplate[] @relation("ShowroomTemplateModelAsset")
+  showroomTemplateThumbnails ShowroomTemplate[] @relation("ShowroomTemplateThumbnail")
+  showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -71,6 +86,7 @@ model Product {
   materials         ProductMaterial[]
   draft             ProductDraft?
   publishedConfig   ProductPublishedConfig?
+  showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementLinkedProduct")
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -115,6 +131,103 @@ model Hotspot {
   updatedAt      DateTime   @updatedAt
 
   @@index([productId])
+}
+
+model ShowroomTemplate {
+  id               String   @id @default(cuid())
+  name             String
+  isBuiltIn        Boolean  @default(false)
+  modelAssetId     String?
+  modelAsset       Asset?   @relation("ShowroomTemplateModelAsset", fields: [modelAssetId], references: [id], onDelete: Restrict)
+  thumbnailAssetId String?
+  thumbnailAsset   Asset?   @relation("ShowroomTemplateThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  metadata         Json?
+  showrooms        Showroom[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([isBuiltIn])
+  @@index([modelAssetId])
+  @@index([thumbnailAssetId])
+}
+
+model Showroom {
+  id              String             @id @default(cuid())
+  name            String
+  slug            String?            @unique
+  description     String?
+  status          ShowroomStatus     @default(DRAFT)
+  spaceType       ShowroomSpaceType  @default(INFINITE_STUDIO)
+  templateId      String?
+  template        ShowroomTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  roomConfig      Json?
+  lightingConfig  Json?
+  backgroundConfig Json?
+  floorConfig     Json?
+  wallConfig      Json?
+  startCamera     Json?
+  introConfig     Json?
+  uiConfig        Json?
+  publishedAt     DateTime?
+  placements      ShowroomPlacement[]
+  draft           ShowroomDraft?
+  publishedConfig ShowroomPublishedConfig?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([status])
+  @@index([spaceType])
+  @@index([templateId])
+  @@index([slug])
+}
+
+model ShowroomPlacement {
+  id              String    @id @default(cuid())
+  showroomId      String
+  showroom        Showroom  @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  assetId         String
+  asset           Asset     @relation("ShowroomPlacementAsset", fields: [assetId], references: [id], onDelete: Restrict)
+  linkedProductId String?
+  linkedProduct   Product?  @relation("ShowroomPlacementLinkedProduct", fields: [linkedProductId], references: [id], onDelete: SetNull)
+  instanceLabel   String?
+  position        Json
+  rotation        Json
+  scale           Json
+  visible         Boolean   @default(true)
+  isInteractive   Boolean   @default(true)
+  displayOrder    Int       @default(0)
+  focusCamera     Json?
+  labelConfig     Json?
+  overrides       Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([showroomId])
+  @@index([assetId])
+  @@index([linkedProductId])
+  @@index([showroomId, displayOrder])
+}
+
+model ShowroomDraft {
+  id             String   @id @default(cuid())
+  showroomId     String   @unique
+  showroom       Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  configSnapshot Json     @default("{}")
+  previewToken   String   @unique @default(cuid())
+  previewTokenExpiresAt DateTime?
+  version        Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model ShowroomPublishedConfig {
+  id             String   @id @default(cuid())
+  showroomId     String   @unique
+  showroom       Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  configSnapshot Json
+  publishedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model TourStep {

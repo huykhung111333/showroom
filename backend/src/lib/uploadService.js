@@ -185,6 +185,7 @@ async function requireRetryableAsset(assetId, key, kind) {
 
 function uploadMetadata(input, state, uploadKey = null) {
   return {
+    ...(input.name ? { name: input.name } : {}),
     upload: {
       state,
       ...(uploadKey ? { uploadKey } : {}),

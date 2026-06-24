@@ -4,6 +4,7 @@ import { storageProvider } from "./storageProvider.js";
 
 export const productConfigInclude = {
   modelAsset: true,
+  publishedConfig: true,
   hotspots: { orderBy: { createdAt: "asc" } },
   tourSteps: { orderBy: { order: "asc" } },
   colors: { orderBy: { createdAt: "asc" } },
@@ -11,10 +12,18 @@ export const productConfigInclude = {
 };
 
 export function serializeProduct(req, product) {
-  const { modelAsset, ...productFields } = product;
+  const { modelAsset, publishedConfig, ...productFields } = product;
   const modelKey = modelAsset?.key ?? (product.modelUrl || null);
+  const snapshot = publishedConfig?.configSnapshot && typeof publishedConfig.configSnapshot === "object"
+    ? publishedConfig.configSnapshot
+    : null;
   return {
     ...productFields,
+    colors: mergeVariantTargets(productFields.colors, snapshot?.colors),
+    materials: mergeVariantTargets(productFields.materials, snapshot?.materials),
+    publishedConfig: publishedConfig
+      ? { configSnapshot: publishedConfig.configSnapshot, publishedAt: publishedConfig.publishedAt }
+      : undefined,
     modelKey,
     modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
     modelAsset: modelAsset
@@ -28,6 +37,21 @@ export function serializeProduct(req, product) {
         }
       : null,
   };
+}
+
+function mergeVariantTargets(records, snapshotRecords) {
+  if (!Array.isArray(records)) return records;
+  if (!Array.isArray(snapshotRecords)) return records;
+  const snapshotById = new Map(snapshotRecords.map((entry) => [entry?.id, entry]));
+  return records.map((record) => {
+    const snapshot = snapshotById.get(record.id);
+    return {
+      ...record,
+      targetMaterialNames: Array.isArray(snapshot?.targetMaterialNames)
+        ? snapshot.targetMaterialNames
+        : [],
+    };
+  });
 }
 
 export function assertProductCanBePublished(product) {

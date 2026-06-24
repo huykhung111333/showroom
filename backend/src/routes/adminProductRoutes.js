@@ -17,11 +17,16 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
+    const where = {
+      ...(req.query.status ? { status: req.query.status } : {}),
+      ...(req.query.assetId ? { modelAssetId: req.query.assetId } : {}),
+    };
     const products = await prisma.product.findMany({
+      where,
       orderBy: { createdAt: "desc" },
       take: limit,
       skip: offset,
-      include: { modelAsset: true },
+      include: { modelAsset: true, publishedConfig: true },
     });
 
     res.json(products.map((product) => serializeProduct(req, product)));

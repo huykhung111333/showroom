@@ -17,6 +17,7 @@ export const uploadCreateSchema = z
     filename: z.string().trim().min(1).max(255),
     declaredSizeBytes: z.number().int().positive(),
     declaredContentType: z.string().trim().min(1).max(255),
+    name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
   })
   .strict();

@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -13,6 +13,7 @@ import { TourPanel } from "./TourPanel";
 import { VariantsPanel } from "./VariantsPanel";
 import { IntroPanel } from "./IntroPanel";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { ProductViewerExperience } from "../../viewer/ProductViewerExperience";
 
 const ProductEditorCanvas = lazy(() =>
   import("./ProductEditorCanvas").then((m) => ({ default: m.ProductEditorCanvas }))
@@ -60,15 +61,25 @@ function EditorSkeleton() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) {
+export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "" }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const init = useProductEditorStore((s) => s.init);
   const isDirty = useProductEditorStore((s) => s.isDirty);
   const editorMode = useProductEditorStore((s) => s.editorMode);
+  const draftConfig = useProductEditorStore((s) => s.draftConfig);
+  const productMeta = useProductEditorStore((s) => s.productMeta);
+  const storeProductId = useProductEditorStore((s) => s.productId);
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const triggerSave  = useProductEditorStore((s) => s._triggerImmediateSave);
   const replayIntro  = useProductEditorStore((s) => s.replayIntro);
+  const previewMode = editorMode === "preview";
+  const previewModelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
+  const previewProductMeta = useMemo(() => ({
+    id: storeProductId,
+    name: productMeta?.name,
+    modelUrl: productMeta?.modelUrl ?? null,
+  }), [productMeta?.modelUrl, productMeta?.name, storeProductId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,6 +152,11 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
   }
 
   async function handlePublished() {
+    const closeOnPublish = new URLSearchParams(search).get("closeOnPublish") === "1";
+    if (closeOnPublish && window.opener) {
+      window.close();
+      return;
+    }
     try {
       const data = await getProductEditorData(productId, adminApiKey);
       init(
@@ -179,7 +195,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
         {editorMode === "intro" && <IntroPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
         {editorMode === "tour" && <TourPanel />}
-        {editorMode === "preview" && (
+        {previewMode && (
           <div className="pe-panel pe-panel--placeholder">
             <h3 className="pe-panel-title">Preview</h3>
             <p className="pe-muted">Preview mode — use the canvas to view the product.</p>
@@ -193,10 +209,19 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
     <>
       <CanvasErrorBoundary>
         <Suspense fallback={<div className="pe-canvas-loading pe-shimmer" />}>
-          <ProductEditorCanvas />
+          {previewMode ? (
+            <ProductViewerExperience
+              mode="admin-preview"
+              modelUrl={previewModelUrl}
+              productMeta={previewProductMeta}
+              sourceConfig={draftConfig}
+            />
+          ) : (
+            <ProductEditorCanvas />
+          )}
         </Suspense>
       </CanvasErrorBoundary>
-      <CanvasToolbar />
+      {!previewMode && <CanvasToolbar />}
     </>
   );
 
@@ -211,6 +236,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate }) 
       }
       leftSidebar={leftSidebar}
       center={center}
+      preview={previewMode}
       rightPanel={<RightPanel adminApiKey={adminApiKey} />}
     />
   );

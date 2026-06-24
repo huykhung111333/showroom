@@ -1,0 +1,440 @@
+import { randomUUID } from "node:crypto";
+import prisma from "./prisma.js";
+import { assertReadyAsset } from "./assetService.js";
+import { storageProvider } from "./storageProvider.js";
+import { ApiError } from "../middleware/errors.js";
+
+const MODEL_WARNING_BYTES = 10_000_000;
+const MANY_PLACEMENTS_WARNING = 20;
+
+export const showroomInclude = {
+  template: {
+    include: {
+      modelAsset: true,
+      thumbnailAsset: true,
+    },
+  },
+  placements: {
+    orderBy: { displayOrder: "asc" },
+    include: {
+      asset: true,
+      linkedProduct: {
+        include: { modelAsset: true },
+      },
+    },
+  },
+  draft: true,
+  publishedConfig: true,
+};
+
+export function createDefaultShowroomConfig(showroom) {
+  return {
+    name: showroom.name ?? "",
+    slug: showroom.slug ?? "",
+    description: showroom.description ?? "",
+    status: showroom.status ?? "DRAFT",
+    spaceType: showroom.spaceType ?? "INFINITE_STUDIO",
+    templateId: showroom.templateId ?? null,
+    roomConfig: showroom.roomConfig ?? defaultRoomConfig(),
+    lightingConfig: showroom.lightingConfig ?? defaultLightingConfig(),
+    backgroundConfig: showroom.backgroundConfig ?? null,
+    floorConfig: showroom.floorConfig ?? null,
+    wallConfig: showroom.wallConfig ?? null,
+    startCamera: showroom.startCamera ?? defaultStartCamera(),
+    introConfig: showroom.introConfig ?? null,
+    uiConfig: showroom.uiConfig ?? defaultUiConfig(),
+    placements: (showroom.placements ?? []).map(snapshotPlacement),
+  };
+}
+
+export async function createShowroomDraft(showroomId, configPatch = {}, client = prisma) {
+  const existing = await client.showroomDraft.findUnique({ where: { showroomId } });
+  if (existing) {
+    const current = objectOrEmpty(existing.configSnapshot);
+    return client.showroomDraft.update({
+      where: { showroomId },
+      data: {
+        configSnapshot: { ...current, ...configPatch },
+        version: { increment: 1 },
+      },
+    });
+  }
+
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    include: showroomInclude,
+  });
+  if (!showroom) throw new ApiError(404, "Showroom not found");
+  return client.showroomDraft.create({
+    data: {
+      id: randomUUID(),
+      showroomId,
+      configSnapshot: { ...createDefaultShowroomConfig(showroom), ...configPatch },
+      previewToken: randomUUID(),
+    },
+  });
+}
+
+export async function patchShowroomDraft(showroomId, configPatch, expectedVersion, client = prisma) {
+  const draft = await client.showroomDraft.findUnique({ where: { showroomId } });
+  if (!draft) throw new ApiError(404, "Showroom draft not found");
+  if (expectedVersion != null && Number(expectedVersion) !== draft.version) {
+    throw new ApiError(409, "Showroom draft has changed", {
+      currentVersion: draft.version,
+    });
+  }
+  const current = objectOrEmpty(draft.configSnapshot);
+  return client.showroomDraft.update({
+    where: { showroomId },
+    data: {
+      configSnapshot: { ...current, ...objectOrEmpty(configPatch) },
+      version: { increment: 1 },
+    },
+  });
+}
+
+export async function validateShowroomDraftForPublish(showroomId, client = prisma) {
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    include: showroomInclude,
+  });
+  if (!showroom) throw new ApiError(404, "Showroom not found");
+
+  const config = showroom.draft?.configSnapshot
+    ? objectOrEmpty(showroom.draft.configSnapshot)
+    : createDefaultShowroomConfig(showroom);
+
+  const errors = [];
+  const warnings = [];
+
+  const name = String(config.name ?? "").trim();
+  if (!name) errors.push(issue("MISSING_NAME", "name", "Showroom name is required"));
+
+  const slug = String(config.slug ?? "").trim();
+  if (!slug) errors.push(issue("MISSING_SLUG", "slug", "Showroom slug is required"));
+
+  if (config.spaceType === "TEMPLATE") {
+    if (!config.templateId) {
+      errors.push(issue("MISSING_TEMPLATE", "templateId", "Template showrooms require a template"));
+    } else {
+      const template = await client.showroomTemplate.findUnique({
+        where: { id: config.templateId },
+        include: { modelAsset: true },
+      });
+      if (!template) {
+        errors.push(issue("TEMPLATE_NOT_FOUND", "templateId", "Showroom template was not found"));
+      } else if (template.modelAssetId) {
+        const templateAssetError = assertReadyAsset(template.modelAsset, "MODEL", "template model");
+        if (templateAssetError) errors.push(issue("TEMPLATE_MODEL_NOT_READY", "templateId", templateAssetError));
+      }
+    }
+  }
+
+  const placements = Array.isArray(config.placements) ? config.placements : [];
+  if (placements.length === 0) {
+    errors.push(issue("MISSING_PLACEMENTS", "placements", "At least one placement is required"));
+  }
+  if (placements.length > MANY_PLACEMENTS_WARNING) {
+    warnings.push(issue("MANY_PLACEMENTS", "placements", `Showroom has ${placements.length} placements; optimize assets for FPS`));
+  }
+
+  const assetIds = [...new Set(placements.map((p) => p?.assetId).filter(Boolean))];
+  const productIds = [...new Set(placements.map((p) => p?.linkedProductId).filter(Boolean))];
+  const assets = assetIds.length > 0
+    ? await client.asset.findMany({ where: { id: { in: assetIds } } })
+    : [];
+  const products = productIds.length > 0
+    ? await client.product.findMany({
+        where: { id: { in: productIds } },
+        include: { modelAsset: true },
+      })
+    : [];
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+  const productById = new Map(products.map((product) => [product.id, product]));
+
+  placements.forEach((placement, index) => {
+    const prefix = `placements.${index}`;
+    if (!placement?.assetId) {
+      errors.push(issue("PLACEMENT_MISSING_ASSET", `${prefix}.assetId`, "Placement must reference a model asset"));
+    } else {
+      const asset = assetById.get(placement.assetId);
+      const assetError = assertReadyAsset(asset, "MODEL", "placement asset");
+      if (assetError) {
+        errors.push(issue("PLACEMENT_ASSET_NOT_READY", `${prefix}.assetId`, assetError));
+      } else if (asset?.sizeBytes && Number(asset.sizeBytes) > MODEL_WARNING_BYTES) {
+        warnings.push(issue("MODEL_LARGE", `${prefix}.assetId`, `Model is ${(Number(asset.sizeBytes) / 1_000_000).toFixed(1)} MB; consider optimizing below 10 MB`));
+      }
+    }
+
+    if (!isVec3(placement?.position)) errors.push(issue("PLACEMENT_INVALID_POSITION", `${prefix}.position`, "Placement position must be [x,y,z]"));
+    if (!isVec3(placement?.rotation)) errors.push(issue("PLACEMENT_INVALID_ROTATION", `${prefix}.rotation`, "Placement rotation must be [x,y,z]"));
+    if (!isVec3(placement?.scale)) errors.push(issue("PLACEMENT_INVALID_SCALE", `${prefix}.scale`, "Placement scale must be [x,y,z]"));
+
+    if (placement?.isInteractive === false) {
+      // Decorative placements intentionally do not open a product modal.
+    } else if (!placement?.linkedProductId) {
+      warnings.push(issue("PLACEMENT_NO_LINKED_PRODUCT", `${prefix}.linkedProductId`, "Placement will render but will not open a product modal"));
+    } else {
+      const product = productById.get(placement.linkedProductId);
+      if (!product) {
+        errors.push(issue("LINKED_PRODUCT_NOT_FOUND", `${prefix}.linkedProductId`, "Linked product was not found"));
+      } else if (product.status !== "PUBLISHED") {
+        errors.push(issue("LINKED_PRODUCT_NOT_PUBLISHED", `${prefix}.linkedProductId`, `Linked product "${product.name}" must be PUBLISHED`));
+      } else if (product.modelAssetId !== placement.assetId) {
+        errors.push(issue("LINKED_PRODUCT_ASSET_MISMATCH", `${prefix}.linkedProductId`, `Linked product "${product.name}" uses a different model asset`));
+      }
+    }
+
+    if (!placement?.focusCamera) {
+      warnings.push(issue("PLACEMENT_NO_FOCUS_CAMERA", `${prefix}.focusCamera`, "Focus camera will be calculated automatically"));
+    }
+  });
+
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+export async function publishShowroomDraft(showroomId, client = prisma) {
+  const result = await validateShowroomDraftForPublish(showroomId, client);
+  if (!result.valid) {
+    throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
+  }
+
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    include: showroomInclude,
+  });
+  if (!showroom) throw new ApiError(404, "Showroom not found");
+  const config = showroom.draft?.configSnapshot
+    ? objectOrEmpty(showroom.draft.configSnapshot)
+    : createDefaultShowroomConfig(showroom);
+
+  return client.$transaction(async (tx) => {
+    const liveFields = extractShowroomLiveFields(config);
+    await tx.showroomPlacement.deleteMany({ where: { showroomId } });
+    const placements = normalizePlacements(config.placements);
+    if (placements.length > 0) {
+      await tx.showroomPlacement.createMany({
+        data: placements.map((placement, index) => ({
+          ...placement,
+          showroomId,
+          displayOrder: placement.displayOrder ?? index,
+        })),
+      });
+    }
+    const updated = await tx.showroom.update({
+      where: { id: showroomId },
+      data: {
+        ...liveFields,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+      include: showroomInclude,
+    });
+    await tx.showroomPublishedConfig.upsert({
+      where: { showroomId },
+      create: {
+        id: randomUUID(),
+        showroomId,
+        configSnapshot: config,
+        publishedAt: new Date(),
+      },
+      update: {
+        configSnapshot: config,
+        publishedAt: new Date(),
+      },
+    });
+    return updated;
+  });
+}
+
+export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
+  const draftConfig = showroom.draft?.configSnapshot ? objectOrEmpty(showroom.draft.configSnapshot) : null;
+  const baseConfig = draftConfig ?? createDefaultShowroomConfig(showroom);
+  return {
+    id: showroom.id,
+    name: showroom.name,
+    slug: showroom.slug,
+    description: showroom.description,
+    status: showroom.status,
+    spaceType: showroom.spaceType,
+    templateId: showroom.templateId,
+    template: serializeTemplate(req, showroom.template),
+    roomConfig: showroom.roomConfig,
+    lightingConfig: showroom.lightingConfig,
+    backgroundConfig: showroom.backgroundConfig,
+    floorConfig: showroom.floorConfig,
+    wallConfig: showroom.wallConfig,
+    startCamera: showroom.startCamera,
+    introConfig: showroom.introConfig,
+    uiConfig: showroom.uiConfig,
+    placements: (showroom.placements ?? []).map((placement) => serializePlacement(req, placement)),
+    products: (showroom.placements ?? []).map((placement) => serializePlacement(req, placement)),
+    publishedAt: showroom.publishedAt,
+    createdAt: showroom.createdAt,
+    updatedAt: showroom.updatedAt,
+    draft: includeDraft && showroom.draft
+      ? {
+          configSnapshot: baseConfig,
+          version: showroom.draft.version,
+          previewToken: showroom.draft.previewToken,
+          updatedAt: showroom.draft.updatedAt,
+        }
+      : null,
+    publishedConfig: showroom.publishedConfig
+      ? {
+          configSnapshot: showroom.publishedConfig.configSnapshot,
+          publishedAt: showroom.publishedConfig.publishedAt,
+        }
+      : null,
+  };
+}
+
+export function serializeTemplate(req, template) {
+  if (!template) return null;
+  return {
+    id: template.id,
+    name: template.name,
+    isBuiltIn: template.isBuiltIn,
+    modelAssetId: template.modelAssetId,
+    modelUrl: template.modelAsset?.key ? storageProvider.resolvePublicUrl(template.modelAsset.key, req) : null,
+    thumbnailAssetId: template.thumbnailAssetId,
+    thumbnailUrl: template.thumbnailAsset?.key ? storageProvider.resolvePublicUrl(template.thumbnailAsset.key, req) : null,
+    metadata: template.metadata,
+    createdAt: template.createdAt,
+    updatedAt: template.updatedAt,
+  };
+}
+
+export function serializePlacement(req, placement) {
+  const asset = placement.asset;
+  return {
+    id: placement.id,
+    localId: placement.localId ?? placement.id,
+    assetId: placement.assetId,
+    asset: asset ? {
+      id: asset.id,
+      key: asset.key,
+      kind: asset.kind,
+      status: asset.status,
+      sizeBytes: asset.sizeBytes != null ? Number(asset.sizeBytes) : null,
+      publicUrl: storageProvider.resolvePublicUrl(asset.key, req),
+    } : null,
+    modelUrl: asset?.key ? storageProvider.resolvePublicUrl(asset.key, req) : null,
+    linkedProductId: placement.linkedProductId,
+    productId: placement.linkedProductId,
+    linkedProduct: placement.linkedProduct ? {
+      id: placement.linkedProduct.id,
+      name: placement.linkedProduct.name,
+      status: placement.linkedProduct.status,
+      modelAssetId: placement.linkedProduct.modelAssetId,
+    } : null,
+    product: placement.linkedProduct ? {
+      id: placement.linkedProduct.id,
+      name: placement.linkedProduct.name,
+      status: placement.linkedProduct.status,
+      modelAssetId: placement.linkedProduct.modelAssetId,
+    } : null,
+    instanceLabel: placement.instanceLabel,
+    position: placement.position,
+    rotation: placement.rotation,
+    scale: placement.scale,
+    visible: placement.visible,
+    isInteractive: placement.isInteractive,
+    displayOrder: placement.displayOrder,
+    focusCamera: placement.focusCamera,
+    labelConfig: placement.labelConfig,
+    overrides: placement.overrides,
+  };
+}
+
+export function normalizePlacements(placements) {
+  return (Array.isArray(placements) ? placements : []).map((placement, index) => ({
+    id: placement.id?.startsWith?.("c") ? placement.id : randomUUID(),
+    assetId: placement.assetId,
+    linkedProductId: placement.linkedProductId || null,
+    instanceLabel: placement.instanceLabel ?? placement.label ?? null,
+    position: isVec3(placement.position) ? placement.position : [0, 0, 0],
+    rotation: isVec3(placement.rotation) ? placement.rotation : [0, 0, 0],
+    scale: isVec3(placement.scale) ? placement.scale : [1, 1, 1],
+    visible: placement.visible !== false,
+    isInteractive: placement.isInteractive !== false,
+    displayOrder: Number.isInteger(placement.displayOrder) ? placement.displayOrder : index,
+    focusCamera: placement.focusCamera ?? null,
+    labelConfig: placement.labelConfig ?? null,
+    overrides: placement.overrides ?? null,
+  }));
+}
+
+function extractShowroomLiveFields(config) {
+  return {
+    name: String(config.name ?? "").trim(),
+    slug: String(config.slug ?? "").trim(),
+    description: config.description ?? null,
+    spaceType: config.spaceType ?? "INFINITE_STUDIO",
+    templateId: config.templateId ?? null,
+    roomConfig: config.roomConfig ?? null,
+    lightingConfig: config.lightingConfig ?? null,
+    backgroundConfig: config.backgroundConfig ?? null,
+    floorConfig: config.floorConfig ?? null,
+    wallConfig: config.wallConfig ?? null,
+    startCamera: config.startCamera ?? null,
+    introConfig: config.introConfig ?? null,
+    uiConfig: config.uiConfig ?? null,
+  };
+}
+
+function snapshotPlacement(placement) {
+  return {
+    id: placement.id,
+    localId: placement.id,
+    assetId: placement.assetId,
+    linkedProductId: placement.linkedProductId ?? null,
+    instanceLabel: placement.instanceLabel ?? placement.linkedProduct?.name ?? null,
+    position: placement.position ?? [0, 0, 0],
+    rotation: placement.rotation ?? [0, 0, 0],
+    scale: placement.scale ?? [1, 1, 1],
+    visible: placement.visible !== false,
+    isInteractive: placement.isInteractive !== false,
+    displayOrder: placement.displayOrder ?? 0,
+    focusCamera: placement.focusCamera ?? null,
+    labelConfig: placement.labelConfig ?? null,
+    overrides: placement.overrides ?? null,
+  };
+}
+
+function defaultRoomConfig() {
+  return {
+    width: 12,
+    depth: 12,
+    height: 4,
+    wallColor: "#f3f4f6",
+    floorColor: "#ffffff",
+    walkSpeed: 3,
+    collisionDefault: true,
+    spawnPoint: { position: [0, 1.7, 6], direction: [0, 0, -1] },
+  };
+}
+
+function defaultLightingConfig() {
+  return { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true };
+}
+
+function defaultStartCamera() {
+  return { position: [0, 2, 8], target: [0, 1, 0], fov: 60 };
+}
+
+function defaultUiConfig() {
+  return { showProductList: true, allowScreenshot: true, allowFullscreen: true, allowHideUi: true };
+}
+
+function objectOrEmpty(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function isVec3(value) {
+  return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+function issue(code, field, message) {
+  return { code, field, message };
+}

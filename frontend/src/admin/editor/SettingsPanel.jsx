@@ -16,10 +16,15 @@ const ENVIRONMENT_PRESETS = [
 ];
 
 const VIEW_MODES = [
-  { value: "orbit", label: "Orbit (360°)" },
-  { value: "turntable", label: "Turntable" },
-  { value: "cinematic", label: "Cinematic" },
+  { value: "orbit",      label: "Orbit",      desc: "Free 360° rotation" },
+  { value: "showcase",   label: "Showcase",   desc: "Full sphere, blur background" },
 ];
+
+const DEFAULT_MIN_ZOOM = 0.5;
+const DEFAULT_MAX_ZOOM = 50;
+const MIN_ZOOM_LIMIT = 0.1;
+const MAX_ZOOM_LIMIT = 100;
+const ZOOM_GAP = 0.1;
 
 export function SettingsPanel({ adminApiKey }) {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
@@ -34,6 +39,22 @@ export function SettingsPanel({ adminApiKey }) {
   const floor = draftConfig.floorConfig ?? {};
   const lighting = draftConfig.lightingConfig ?? {};
   const camera = draftConfig.cameraConfig ?? {};
+  const minZoom = normalizeZoom(camera.minDistance, DEFAULT_MIN_ZOOM);
+  const maxZoom = normalizeZoom(camera.maxDistance, DEFAULT_MAX_ZOOM);
+
+  function updateZoomLimit(key, rawValue) {
+    const value = normalizeZoom(rawValue, key === "minDistance" ? DEFAULT_MIN_ZOOM : DEFAULT_MAX_ZOOM);
+    if (key === "minDistance") {
+      const nextMin = clamp(value, MIN_ZOOM_LIMIT, Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP));
+      const nextMax = Math.max(maxZoom, nextMin + ZOOM_GAP);
+      updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax) });
+      return;
+    }
+
+    const nextMax = clamp(value, Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP), MAX_ZOOM_LIMIT);
+    const nextMin = Math.min(minZoom, nextMax - ZOOM_GAP);
+    updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax) });
+  }
 
   return (
     <div className="pe-settings-panel">
@@ -154,19 +175,87 @@ export function SettingsPanel({ adminApiKey }) {
             onChange={(e) => updateSection("cameraConfig", { fov: parseInt(e.target.value, 10) })}
           />
         </label>
-        <label className="pe-label">
-          <span>View mode</span>
-          <select
-            value={draftConfig.viewMode ?? "orbit"}
-            onChange={(e) => updateConfig({ viewMode: e.target.value })}
-          >
+        <div className="pe-camera-zoom-limits">
+          <label className="pe-range-field">
+            <span>Min zoom distance<strong>{minZoom.toFixed(1)}</strong></span>
+            <input
+              type="range"
+              min={MIN_ZOOM_LIMIT}
+              max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
+              step="0.1"
+              value={minZoom}
+              onChange={(e) => updateZoomLimit("minDistance", e.target.value)}
+            />
+          </label>
+          <label className="pe-range-field">
+            <span>Max zoom distance<strong>{maxZoom.toFixed(1)}</strong></span>
+            <input
+              type="range"
+              min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
+              max={MAX_ZOOM_LIMIT}
+              step="0.5"
+              value={maxZoom}
+              onChange={(e) => updateZoomLimit("maxDistance", e.target.value)}
+            />
+          </label>
+          <div className="pe-zoom-number-row">
+            <label>
+              <span>Min</span>
+              <input
+                type="number"
+                min={MIN_ZOOM_LIMIT}
+                max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
+                step="0.1"
+                value={minZoom}
+                onChange={(e) => updateZoomLimit("minDistance", e.target.value)}
+              />
+            </label>
+            <label>
+              <span>Max</span>
+              <input
+                type="number"
+                min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
+                max={MAX_ZOOM_LIMIT}
+                step="0.5"
+                value={maxZoom}
+                onChange={(e) => updateZoomLimit("maxDistance", e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+        <div className="pe-field-group">
+          <span className="pe-field-label">Default view mode</span>
+          <div className="pe-radio-group">
             {VIEW_MODES.map((m) => (
-              <option key={m.value} value={m.value}>{m.label}</option>
+              <label key={m.value} className={`pe-radio-option${(draftConfig.viewMode ?? "orbit") === m.value ? " pe-radio-option--active" : ""}`}>
+                <input
+                  type="radio"
+                  name="viewMode"
+                  value={m.value}
+                  checked={(draftConfig.viewMode ?? "orbit") === m.value}
+                  onChange={() => updateConfig({ viewMode: m.value })}
+                />
+                <span className="pe-radio-title">{m.label}</span>
+                <span className="pe-radio-desc">{m.desc}</span>
+              </label>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
       </section>
 
     </div>
   );
+}
+
+function normalizeZoom(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : fallback;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function roundZoom(value) {
+  return Number(value.toFixed(2));
 }

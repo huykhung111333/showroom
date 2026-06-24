@@ -3,23 +3,24 @@ import { HotspotMarker } from "./HotspotMarker";
 
 export function HotspotPlacer() {
   const editorMode = useProductEditorStore((s) => s.editorMode);
+  const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
   const addHotspot = useProductEditorStore((s) => s.addHotspot);
 
-  const isHotspotMode = editorMode === "hotspot";
+  const isFloorPlacement = editorMode === "hotspot" && placementMode === "floor";
 
   function handleClick(e) {
-    if (!isHotspotMode) return;
+    if (!isFloorPlacement) return;
     e.stopPropagation();
     if (!e.point) return;
     const { x, y, z } = e.point;
-    addHotspot({ x, y, z });
+    addHotspot({ x, y, z, normal: [0, 1, 0], anchorMode: "floor" });
   }
 
   return (
     <>
-      {/* Invisible large click plane for placing hotspots in empty space */}
-      {isHotspotMode && (
+      {/* Invisible large click plane only while explicit floor placement is active. */}
+      {isFloorPlacement && (
         <mesh
           visible={false}
           onClick={handleClick}

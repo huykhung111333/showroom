@@ -19,7 +19,10 @@ const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
 
 const createProductSchema = z
-  .object({ name: z.string().trim().min(1).max(200) })
+  .object({
+    name: z.string().trim().min(1).max(200),
+    modelAssetId: z.string().min(1).optional(),
+  })
   .strict();
 
 const patchDraftSchema = z
@@ -82,13 +85,21 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
     const id = randomUUID();
+    let modelAsset = null;
+    if (body.modelAssetId) {
+      modelAsset = await prisma.asset.findUnique({ where: { id: body.modelAssetId } });
+      if (!modelAsset) throw new ApiError(404, "Model asset not found");
+      if (modelAsset.kind !== "MODEL") throw new ApiError(409, "Asset must be a MODEL");
+      if (modelAsset.status !== "READY") throw new ApiError(409, "Model asset must be READY");
+    }
 
     const product = await prisma.$transaction(async (tx) => {
       const created = await tx.product.create({
         data: {
           id,
           name: body.name,
-          modelUrl: "",
+          modelUrl: modelAsset?.key ?? "",
+          modelAssetId: modelAsset?.id ?? null,
           status: "DRAFT",
         },
       });
@@ -97,7 +108,14 @@ router.post(
         data: {
           id: randomUUID(),
           productId: id,
-          configSnapshot: { name: body.name },
+          configSnapshot: {
+            name: body.name,
+            ...(modelAsset ? {
+              modelAssetId: modelAsset.id,
+              modelKey: modelAsset.key,
+              modelUrl: storageProvider.resolvePublicUrl(modelAsset.key, req),
+            } : {}),
+          },
           previewToken: randomUUID(),
         },
       });
@@ -125,14 +143,18 @@ router.get(
 
     const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id);
 
+    const publishedConfig = product.publishedConfig
+      ? { configSnapshot: product.publishedConfig.configSnapshot, publishedAt: product.publishedConfig.publishedAt }
+      : product.publishedAt
+        ? { configSnapshot: buildPublishedSnapshotFromProduct(product), publishedAt: product.publishedAt }
+        : null;
+
     res.json({
       product: serializeProductForEditor(req, product),
       draft: product.draft
         ? { configSnapshot: product.draft.configSnapshot, updatedAt: product.draft.updatedAt }
         : null,
-      publishedConfig: product.publishedConfig
-        ? { configSnapshot: product.publishedConfig.configSnapshot, publishedAt: product.publishedConfig.publishedAt }
-        : null,
+      publishedConfig,
       checklist: { valid, errors, warnings },
     });
   }),
@@ -291,6 +313,66 @@ function serializeProductForEditor(req, product) {
     lightingConfig: product.lightingConfig ?? null,
     cameraConfig: product.cameraConfig ?? null,
     introConfig: product.introConfig ?? null,
+  };
+}
+
+function buildPublishedSnapshotFromProduct(product) {
+  return {
+    name: product.name,
+    slug: product.slug ?? "",
+    description: product.description ?? "",
+    modelAssetId: product.modelAssetId ?? null,
+    thumbnailAssetId: product.thumbnailAssetId ?? null,
+    environmentConfig: product.environmentConfig ?? null,
+    floorConfig: product.floorConfig ?? null,
+    lightingConfig: product.lightingConfig ?? null,
+    cameraConfig: product.cameraConfig ?? null,
+    introConfig: product.introConfig ?? null,
+    viewMode: "orbit",
+    productInfo: {},
+    gallery: [],
+    hotspots: (product.hotspots ?? []).map((hotspot) => ({
+      id: hotspot.id,
+      title: hotspot.title,
+      description: hotspot.description,
+      markerPosition: hotspot.markerPosition,
+      cameraPosition: hotspot.cameraPosition,
+      target: hotspot.target,
+    })),
+    tour: {
+      enabled: (product.tourSteps ?? []).length > 0,
+      autoPlay: false,
+      loopMode: "none",
+      steps: (product.tourSteps ?? [])
+        .slice()
+        .sort((a, b) => a.order - b.order)
+        .map((step) => ({
+          id: step.id,
+          order: step.order,
+          hotspotId: step.hotspotId,
+          title: step.title,
+          description: step.description,
+          cameraPosition: step.cameraPosition,
+          cameraTarget: step.target,
+          duration: step.duration,
+          transitionPreset: step.transitionPreset,
+        })),
+    },
+    colors: (product.colors ?? []).map((color) => ({
+      id: color.id,
+      label: color.label,
+      value: color.value,
+      preserveOriginal: color.preserveOriginal,
+    })),
+    materials: (product.materials ?? []).map((material) => ({
+      id: material.id,
+      label: material.label,
+      roughness: material.roughness,
+      metalness: material.metalness,
+      preserveOriginal: material.preserveOriginal,
+    })),
+    defaultColorId: product.defaultColorId ?? null,
+    defaultMaterialId: product.defaultMaterialId ?? null,
   };
 }
 

@@ -1,46 +1,36 @@
-import { useRef, useState } from "react";
-import { Html } from "@react-three/drei";
+import { HotspotPin3D } from "../../canvas/HotspotPin3D";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
-const MARKER_RADIUS = 0.04;
-const SELECTED_COLOR = "#3b82f6";
-const DEFAULT_COLOR = "#f59e0b";
-const HOVER_COLOR = "#60a5fa";
+const MARKER_OFFSET = 0.075;
 
 export function HotspotMarker({ hotspot }) {
-  const [hovered, setHovered] = useState(false);
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
-  const meshRef = useRef();
 
   const isSelected = selectedId === hotspot.localId;
-  const [px, py, pz] = hotspot.markerPosition;
-  const color = isSelected ? SELECTED_COLOR : hovered ? HOVER_COLOR : DEFAULT_COLOR;
+  const [px, py, pz] = hotspot.marker?.position ?? hotspot.markerPosition;
+  const markerPosition = offsetHotspotPosition([px, py, pz], hotspot);
+  const label = hotspot.title ? `Select ${hotspot.title}` : "Select hotspot";
 
   return (
-    <group position={[px, py, pz]}>
-      <mesh
-        ref={meshRef}
-        onClick={(e) => { e.stopPropagation(); selectHotspot(hotspot.localId); }}
-        onPointerOver={(e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = "pointer"; }}
-        onPointerOut={() => { setHovered(false); document.body.style.cursor = ""; }}
-      >
-        <sphereGeometry args={[MARKER_RADIUS, 16, 16]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={isSelected ? 0.6 : 0.2} />
-      </mesh>
-
-      {/* Outer ring */}
-      <mesh>
-        <torusGeometry args={[MARKER_RADIUS * 1.4, MARKER_RADIUS * 0.15, 8, 32]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.3} />
-      </mesh>
-
-      {/* Label on hover or when selected */}
-      {(hovered || isSelected) && hotspot.title && (
-        <Html distanceFactor={10} position={[0, MARKER_RADIUS * 3, 0]} center>
-          <div className="pe-hotspot-label">{hotspot.title}</div>
-        </Html>
-      )}
-    </group>
+    <HotspotPin3D
+      active={isSelected}
+      label={label}
+      onClick={() => selectHotspot(hotspot.localId)}
+      position={markerPosition}
+    />
   );
+}
+
+function offsetHotspotPosition(position, hotspot) {
+  const normal = hotspot?.marker?.normal;
+  if (!Array.isArray(normal) || normal.length !== 3) return position;
+  const [nx, ny, nz] = normal.map(Number);
+  const length = Math.hypot(nx, ny, nz);
+  if (!Number.isFinite(length) || length <= 0.0001) return position;
+  return [
+    position[0] + (nx / length) * MARKER_OFFSET,
+    position[1] + (ny / length) * MARKER_OFFSET,
+    position[2] + (nz / length) * MARKER_OFFSET,
+  ];
 }

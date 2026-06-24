@@ -1,5 +1,5 @@
 import { captureApiError, captureFrontendException } from "../monitoring";
-import { validateProductsResponse } from "../api/responseValidation";
+import { validateProductConfigResponse, validateProductsResponse } from "../api/responseValidation";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -23,6 +23,21 @@ export async function fetchPublishedProduct(productId, options = {}) {
   }
 
   return product;
+}
+
+export async function fetchPublishedProductConfig(productId, options = {}) {
+  const path = `/products/${encodeURIComponent(productId)}/config`;
+  return validateProductConfigResponse(await fetchPublicJson(path, options));
+}
+
+export async function fetchPublishedShowroom(slugOrId, previewToken, options = {}) {
+  const query = previewToken ? `?preview=${encodeURIComponent(previewToken)}` : "";
+  return fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options);
+}
+
+export async function fetchPublishedShowrooms(options = {}) {
+  const body = await fetchPublicJson("/showrooms", options);
+  return body.data ?? [];
 }
 
 async function fetchPublicJson(path, options = {}) {

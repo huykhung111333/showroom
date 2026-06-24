@@ -56,6 +56,29 @@ test("POST / creates product + draft, returns 201 with id and editorUrl", async 
   await prisma.product.delete({ where: { id: body.id } });
 });
 
+test("POST / creates a product draft prefilled with a READY model asset", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({
+    where: { kind: "MODEL", status: "READY" },
+  });
+  const { response, body } = await adminRequest("/", {
+    method: "POST",
+    body: JSON.stringify({ name: "Showroom Product", modelAssetId: asset.id }),
+  });
+
+  assert.equal(response.status, 201);
+  const product = await prisma.product.findUniqueOrThrow({
+    where: { id: body.id },
+    include: { draft: true },
+  });
+  assert.equal(product.modelAssetId, asset.id);
+  assert.equal(product.modelUrl, asset.key);
+  assert.equal(product.draft.configSnapshot.modelAssetId, asset.id);
+  assert.equal(product.draft.configSnapshot.modelKey, asset.key);
+  assert.match(product.draft.configSnapshot.modelUrl, /models\//);
+
+  await prisma.product.delete({ where: { id: body.id } });
+});
+
 test("POST / rejects missing name with 400", async () => {
   const { response } = await adminRequest("/", {
     method: "POST",

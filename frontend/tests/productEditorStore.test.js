@@ -331,7 +331,10 @@ describe("useProductEditorStore", () => {
       const intro = getState().draftConfig.introConfig;
       assert.equal(intro.enabled, true);
       assert.equal(intro.presetId, "dolly_in");
-      assert.equal(intro.durationMs, undefined);
+      assert.equal(intro.durationMs, 1500);
+      assert.equal(intro.intensity, 1);
+      assert.equal(intro.easingId, "smooth");
+      assert.equal(intro.directionId, "front");
       assert.equal(intro.startDistanceMultiplier, undefined);
     });
 
@@ -349,6 +352,8 @@ describe("useProductEditorStore", () => {
       const intro = getState().draftConfig.introConfig;
       assert.equal(intro.presetId, "arc_reveal");
       assert.equal(intro.enabled, true);
+      assert.equal(intro.durationMs, 2200);
+      assert.equal(intro.directionId, "right");
     });
 
     it("init() leaves introConfig null when snapshot has no introConfig", () => {

@@ -12,7 +12,11 @@ export async function loginAdmin(username, password) {
 }
 
 export async function loadAdminProducts(adminApiKey, options = {}) {
-  const products = await fetchJson("/admin/products", {
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  if (options.assetId) params.set("assetId", options.assetId);
+  const query = params.size > 0 ? `?${params}` : "";
+  const products = await fetchJson(`/admin/products${query}`, {
     ...options,
     adminApiKey,
   });
@@ -157,6 +161,71 @@ export function loadAuditEvents(adminApiKey, options = {}) {
   return fetchJson(`/admin/audit-events${query}`, { ...options, adminApiKey });
 }
 
+export function loadAdminShowrooms(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  if (options.limit) params.set("limit", options.limit);
+  if (options.offset) params.set("offset", options.offset);
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/showrooms${query}`, { ...options, adminApiKey });
+}
+
+export function createShowroom(payload, adminApiKey) {
+  return fetchJson("/admin/showrooms", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function getShowroomEditorData(showroomId, adminApiKey, options = {}) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/editor`, {
+    ...options,
+    adminApiKey,
+  });
+}
+
+export function patchShowroomDraft(showroomId, configPatch, version, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config: configPatch, version }),
+    adminApiKey,
+  });
+}
+
+export function validateShowroomEditor(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/validate`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function publishShowroomEditor(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/publish`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function duplicateShowroom(showroomId, name, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+    adminApiKey,
+  });
+}
+
+export async function deleteShowroom(showroomId, adminApiKey) {
+  await fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}`, {
+    method: "DELETE",
+    adminApiKey,
+  });
+}
+
+export function loadShowroomTemplates(adminApiKey, options = {}) {
+  return fetchJson("/admin/showroom-templates", { ...options, adminApiKey });
+}
+
 export function createEnvironment(payload, adminApiKey) {
   return fetchJson("/admin/environments", {
     method: "POST",
@@ -219,10 +288,10 @@ export async function deleteProduct(productId, adminApiKey) {
   });
 }
 
-export function createProductDraft(name, adminApiKey) {
+export function createProductDraft(name, adminApiKey, options = {}) {
   return fetchJson("/admin/products", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...(options.modelAssetId ? { modelAssetId: options.modelAssetId } : {}) }),
     adminApiKey,
   });
 }

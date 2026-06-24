@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AdminError, ConfirmDialog, FormSkeleton, ListToolbar, Pagination, StatusBadge, useListFilter, usePagination, useToast } from "./AdminCommon";
 import {
+  createAsset,
   createUpload,
   completeUpload,
   cancelUpload,
@@ -24,7 +25,6 @@ const KIND_OPTIONS = [
   { value: "MODEL", label: "Model" },
   { value: "HDR",   label: "HDR" },
   { value: "IMAGE", label: "Image" },
-  { value: "OTHER", label: "Other" },
 ];
 const STATUS_OPTIONS = [
   { value: "READY",      label: "Ready" },
@@ -35,13 +35,18 @@ const STATUS_OPTIONS = [
 export function AssetListPage({ adminApiKey, onNavigate, search }) {
   const [state, setState] = useState({ items: [], loading: true, actionId: null, error: null });
   const [showDeleteInvalidConfirm, setShowDeleteInvalidConfirm] = useState(false);
-  const load = useCallback(() => loadAdminAssets(adminApiKey).then((items) => setState((current) => ({ ...current, items, loading: false, actionId: null, error: null }))).catch((error) => setState((current) => ({ ...current, loading: false, actionId: null, error }))), [adminApiKey]);
+  const load = useCallback(() => loadAdminAssets(adminApiKey).then((items) => {
+    const standaloneItems = items
+      .filter((item) => !item.key.startsWith("products/") && item.kind !== "OTHER")
+      .map(withDisplayName);
+    setState((current) => ({ ...current, items: standaloneItems, loading: false, actionId: null, error: null }));
+  }).catch((error) => setState((current) => ({ ...current, loading: false, actionId: null, error }))), [adminApiKey]);
   useEffect(() => { load(); }, [load]);
 
   const toast = useToast();
 
   const { query, setQuery, filter: kindFilter, setFilter: setKindFilter, filtered: byKind } =
-    useListFilter(state.items, { searchFields: ["key", "mimeType"], filterField: "kind" });
+    useListFilter(state.items, { searchFields: ["_displayName", "key", "mimeType"], filterField: "kind" });
   const { filter: statusFilter, setFilter: setStatusFilter, filtered } =
     useListFilter(byKind, { searchFields: [], filterField: "status" });
   const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
@@ -52,7 +57,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
     setState((current) => ({ ...current, items: current.items.map((item) => item.id === asset.id ? { ...item, status: "PROCESSING" } : item) }));
     try {
       const updated = await validateAsset(asset.id, adminApiKey);
-      setState((current) => ({ ...current, actionId: null, items: current.items.map((item) => item.id === updated.id ? updated : item) }));
+      setState((current) => ({ ...current, actionId: null, items: current.items.map((item) => item.id === updated.id ? withDisplayName(updated) : item) }));
       toast(`Validated ${asset.key}.`);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error, items: current.items.map((item) => item.id === asset.id ? { ...item, status: asset.status } : item) }));
@@ -98,14 +103,14 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
     {state.error && <AdminError error={state.error} />}
     {!state.loading && !state.error && (
       <>
-        <ListToolbar query={query} onQuery={setQuery} filter={kindFilter} onFilter={setKindFilter} filterOptions={KIND_OPTIONS} placeholder="Search by key or MIME type…">
+        <ListToolbar query={query} onQuery={setQuery} filter={kindFilter} onFilter={setKindFilter} filterOptions={KIND_OPTIONS} placeholder="Search by name, key or MIME type…">
           <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="ALL">All statuses</option>
             {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </ListToolbar>
         {filtered.length === 0 && <p className="admin-muted">No assets found.</p>}
-        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Key</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{pageItems.map((asset) => <tr key={asset.id}><td className="admin-table-asset">{asset.key}</td><td><StatusBadge status={asset.kind} /></td><td><StatusBadge status={asset.status} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table>
+        {filtered.length > 0 && <div className="admin-table-wrapper"><table className="admin-table"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Size</th><th>MIME</th><th>Last validated</th><th>Referenced by</th><th /></tr></thead><tbody>{pageItems.map((asset) => <tr key={asset.id}><td className="admin-table-asset"><span>{asset._displayName}</span>{asset.metadata?.name && <small className="admin-muted" style={{display:"block"}}>{asset.key}</small>}</td><td><StatusBadge status={asset.kind} /></td><td><StatusBadge status={asset.status} /></td><td>{formatSize(asset.sizeBytes)}</td><td>{asset.mimeType ?? "-"}</td><td>{formatDate(asset.lastValidatedAt)}</td><td>{asset.referencedBy.length ? asset.referencedBy.map((ref) => `${ref.type}: ${ref.name}`).join(", ") : "None"}</td><td className="admin-row-actions"><button type="button" disabled={state.actionId === asset.id} onClick={() => validateOne(asset)}>Validate</button><button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>Edit</button></td></tr>)}</tbody></table>
         <Pagination page={page} pageCount={pageCount} goTo={goTo} /></div>}
       </>
     )}
@@ -115,6 +120,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search }) {
 export function AssetUploadPage({ adminApiKey, onNavigate }) {
   const [capabilities, setCapabilities] = useState(null);
   const [file, setFile] = useState(null);
+  const [slug, setSlug] = useState("");
   const [isDragOver, setIsDragOver] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", status: "READY" });
   const [state, setState] = useState({ phase: "idle", progress: 0, asset: null, error: null });
@@ -128,10 +134,12 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
 
   const ext = file ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
   const kind = detectKindFromExt(ext);
-  const safeName = (form.name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const key = safeName ? `${kindToPrefix(kind)}/${safeName}${ext}` : "";
+  const normalizedSlug = sanitizeFileStem(slug);
+  const key = file && normalizedSlug ? buildRelativeKey(kind, normalizedSlug, ext) : "";
   const isUploading = ["creating", "uploading", "validating"].includes(state.phase);
-  const canSubmit = !!file && !!safeName && capabilities?.directUpload && !isUploading && !["ready", "pending"].includes(state.phase);
+  const maxSizeBytes = capabilities?.maxBytesByKind?.[kind] ?? Number.POSITIVE_INFINITY;
+  const sizeTooLarge = !!file && file.size > maxSizeBytes;
+  const canSubmit = !!file && !!key && !sizeTooLarge && capabilities?.directUpload && !isUploading && !["ready", "pending"].includes(state.phase);
 
   function pickFile(f) {
     if (!f) return;
@@ -154,6 +162,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
         filename: file.name,
         declaredSizeBytes: file.size,
         declaredContentType: resolveContentType(file, ext),
+        ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
       }, adminApiKey);
       setState({ phase: "uploading", progress: 0, asset: prepared.asset, error: null });
@@ -194,7 +203,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
       </div>
       {!capabilities && !state.error && <p className="admin-muted">Loading...</p>}
       {capabilities && !capabilities.directUpload && (
-        <p className="admin-muted">Direct upload is not available with the {capabilities.provider} provider.</p>
+        <p className="admin-muted">Direct upload is not available with the {capabilities.provider} storage provider.</p>
       )}
       {capabilities?.directUpload && (
         <form className="admin-form" onSubmit={startUpload}>
@@ -208,6 +217,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
             <input
               id="asset-file-input"
               type="file"
+              aria-label="File"
               style={{ display: "none" }}
               accept=".glb,.gltf,.hdr,.png,.jpg,.jpeg,.webp"
               onChange={(e) => pickFile(e.target.files?.[0])}
@@ -229,6 +239,16 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
 
           {file && (
             <fieldset className="admin-fieldset">
+              {!normalizedSlug && <p className="admin-error" role="alert">Enter a slug before uploading.</p>}
+              {sizeTooLarge && <p className="admin-error" role="alert">File exceeds the configured size limit.</p>}
+              <label>
+                <span>Product/environment slug</span>
+                <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="binh hoa" />
+              </label>
+              <label>
+                <span>Relative key</span>
+                <input readOnly value={key} />
+              </label>
               <label>
                 <span>Asset name</span>
                 <input value={form.name} onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))} placeholder="binh-hoa" />
@@ -255,7 +275,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate }) {
           {state.asset && ["ready", "invalid"].includes(state.phase) && <AssetDetails asset={state.asset} />}
 
           <div className="admin-form-actions">
-            <button type="submit" disabled={!canSubmit}>Upload</button>
+            <button type="submit" disabled={!canSubmit}>Upload Asset</button>
             {!isUploading && <button type="button" onClick={() => onNavigate("/admin/assets")}>Cancel</button>}
             {isUploading && <button type="button" onClick={abort}>Abort</button>}
             {state.asset && ["invalid", "failed", "pending"].includes(state.phase) && (
@@ -404,16 +424,73 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search }) {
           <div className="admin-form-actions">
             <button type="submit" disabled={invalidKey || state.saving}>{state.saving ? "Saving…" : "Save Changes"}</button>
             <button type="button" onClick={() => onNavigate("/admin/assets")}>Back to list</button>
-            <button type="button" disabled={state.validating} onClick={inspect}>{state.validating ? "Validating…" : "Validate"}</button>
+            <button type="button" disabled={state.validating} onClick={inspect}>{state.validating ? "Validating…" : "Validate Asset"}</button>
             {hasStagedUpload && (
               <button type="button" disabled={state.completing} onClick={complete}>{state.completing ? "Completing…" : "Complete upload"}</button>
             )}
             <button type="button" className="admin-danger-button" disabled={asset.referencedBy.length > 0 || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
-              {asset.referencedBy.length > 0 ? "Referenced — cannot delete" : state.deleting ? "Deleting…" : "Delete"}
+              {asset.referencedBy.length > 0 ? "Referenced — cannot delete" : state.deleting ? "Deleting…" : "Delete Asset"}
             </button>
           </div>
         </form>
       )}
+    </section>
+  );
+}
+
+export function AssetCreatePage({ adminApiKey, onNavigate }) {
+  const [form, setForm] = useState({ key: "", kind: "MODEL", status: "READY", name: "", description: "" });
+  const [state, setState] = useState({ saving: false, error: null });
+
+  async function save(event) {
+    event.preventDefault();
+    setState({ saving: true, error: null });
+    try {
+      const asset = await createAsset({ key: form.key.trim(), kind: form.kind }, adminApiKey);
+      onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit?message=Created successfully.`);
+    } catch (error) {
+      setState({ saving: false, error });
+    }
+  }
+
+  return (
+    <section className="admin-card">
+      <div className="admin-card-header">
+        <div><h2>Create Asset</h2><p>Register an existing storage object.</p></div>
+      </div>
+      {state.error && <AdminError error={state.error} />}
+      <form className="admin-form" onSubmit={save}>
+        <fieldset className="admin-fieldset">
+          <label>
+            <span>Storage key</span>
+            <input value={form.key} onChange={(e) => setForm((s) => ({ ...s, key: e.target.value }))} placeholder="models/product.glb" />
+          </label>
+          <label>
+            <span>Kind</span>
+            <select value={form.kind} onChange={(e) => setForm((s) => ({ ...s, kind: e.target.value }))}>
+              {["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Status</span>
+            <select value={form.status} onChange={(e) => setForm((s) => ({ ...s, status: e.target.value }))}>
+              {["READY", "PENDING", "INVALID", "MISSING"].map((status) => <option key={status}>{status}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Asset name</span>
+            <input value={form.name} onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))} />
+          </label>
+          <label>
+            <span>Description</span>
+            <textarea value={form.description} onChange={(e) => setForm((s) => ({ ...s, description: e.target.value }))} rows={2} />
+          </label>
+        </fieldset>
+        <div className="admin-form-actions">
+          <button type="submit" disabled={state.saving || !form.key.trim()}>{state.saving ? "Creating..." : "Create Asset"}</button>
+          <button type="button" onClick={() => onNavigate("/admin/assets")}>Cancel</button>
+        </div>
+      </form>
     </section>
   );
 }
@@ -437,13 +514,23 @@ function detectKindFromExt(ext) {
   return "OTHER";
 }
 
-function kindToPrefix(kind) {
-  if (kind === "MODEL") return "models";
-  if (kind === "HDR") return "environments";
-  if (kind === "IMAGE") return "public/images";
-  return "public";
+function buildRelativeKey(kind, slug, extension) {
+  if (kind === "MODEL") return `products/${slug}/models/model-v1${extension || ".glb"}`;
+  if (kind === "HDR") return `environments/${slug}/environment${extension || ".hdr"}`;
+  if (kind === "IMAGE") return `public/images/${slug}${extension || ""}`;
+  return `public/${slug}${extension || ""}`;
 }
 
 function resolveContentType(file, extension) {
   return CONTENT_TYPE_BY_EXTENSION[extension] ?? file.type ?? "application/octet-stream";
+}
+
+function sanitizeFileStem(filename) {
+  const dot = filename?.lastIndexOf(".");
+  const name = dot > 0 ? filename.slice(0, dot) : (filename ?? "");
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function withDisplayName(item) {
+  return { ...item, _displayName: item.metadata?.name || item.key };
 }

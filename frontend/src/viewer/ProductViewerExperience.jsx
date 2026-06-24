@@ -1,0 +1,684 @@
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  ImageDown,
+  Maximize2,
+  Minimize2,
+  Navigation,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+} from "lucide-react";
+import { Badge } from "../components/ui/Badge";
+import { FpsCounter } from "../canvas/FpsCounter";
+import { IntroAnimController } from "../canvas/IntroAnimController";
+import { resolveActiveVariant } from "../canvas/variantMaterials";
+import { ProductViewerScene } from "./ProductViewerScene";
+import {
+  CameraFocusController,
+  CameraFovController,
+  CameraHomeController,
+  SmoothZoomController,
+} from "./ViewerCameraControllers";
+import {
+  ENVIRONMENT_PRESETS,
+  getTourSteps,
+  normalizeFocusTarget,
+  normalizePositiveNumber,
+  resolveHotspotAction,
+  resolveZoomLimits,
+  VIEW_MODES,
+} from "./viewerConfig";
+import {
+  buildViewerRuntimeConfig,
+  createViewerInitialState,
+} from "./viewerRuntimeConfig";
+
+const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
+
+export function ProductViewerExperience({
+  modelUrl,
+  mode = "public",
+  productMeta,
+  sourceConfig,
+}) {
+  const product = useMemo(
+    () => buildViewerRuntimeConfig(sourceConfig, { ...productMeta, modelUrl }),
+    [modelUrl, productMeta, sourceConfig],
+  );
+  const viewerKey = useMemo(() => JSON.stringify(product), [product]);
+
+  return <ProductViewerSession key={viewerKey} mode={mode} product={product} />;
+}
+
+function ProductViewerSession({ mode, product }) {
+  const [viewerState, setViewerState] = useState(() => createViewerInitialState(product));
+  const [activeHotspotId, setActiveHotspotId] = useState(null);
+  const [revealedHotspotId, setRevealedHotspotId] = useState(null);
+  const [focusRequest, setFocusRequest] = useState(null);
+  const [tourState, setTourState] = useState({ active: false, index: 0 });
+  const [uiHidden, setUiHidden] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const [introReplayCounter, setIntroReplayCounter] = useState(
+    product.introConfig?.enabled && product.introConfig?.autoPlay ? 1 : 0,
+  );
+  const [modelLoadError, setModelLoadError] = useState(null);
+  const [modelReady, setModelReady] = useState(!product.modelUrl);
+  const introActiveRef = useRef(false);
+  const focusActiveRef = useRef(false);
+  const captureFrameRef = useRef(null);
+  const shellRef = useRef(null);
+  const canvasRef = useRef(null);
+  const pendingHotspotActionRef = useRef(null);
+  const embedded = mode === "admin-preview";
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  const activeVariant = resolveActiveVariant(
+    product,
+    viewerState.activeColorId,
+    viewerState.activeMaterialId,
+  );
+  const zoomLimits = resolveZoomLimits(viewerState.cameraConfig ?? product.cameraConfig);
+  const fov = normalizePositiveNumber(viewerState.cameraConfig?.fov ?? product.cameraConfig?.fov, 45);
+  const homeTarget = normalizeVector3(
+    viewerState.cameraConfig?.target ?? viewerState.cameraConfig?.cameraTarget ?? product.cameraConfig?.target,
+    [0, 0.25, 0],
+  );
+  const cameraPosition = normalizeVector3(
+    viewerState.cameraConfig?.position ?? viewerState.cameraConfig?.cameraPosition ?? product.cameraConfig?.position,
+    [0, 1.2, 4],
+  );
+  const isShowcase = viewerState.viewMode === "showcase";
+  const tourSteps = getTourSteps(product);
+  const tourEnabled = product.tour?.enabled && tourSteps.length > 0;
+  const currentTourStep = tourState.active ? tourSteps[tourState.index] : null;
+  const activeHotspot = product.hotspots.find(
+    (hotspot) => hotspot.id === revealedHotspotId || hotspot.localId === revealedHotspotId,
+  ) ?? null;
+
+  function updateViewerState(patch) {
+    setViewerState((current) => ({ ...current, ...patch }));
+  }
+
+  function updateConfigSection(section, patch) {
+    setViewerState((current) => ({
+      ...current,
+      [section]: { ...(current[section] ?? {}), ...patch },
+    }));
+  }
+
+  function resetToAdminDefaults() {
+    setViewerState(createViewerInitialState(product));
+    setActiveHotspotId(null);
+    setRevealedHotspotId(null);
+    setTourState({ active: false, index: 0 });
+    setFocusRequest(null);
+    pendingHotspotActionRef.current = null;
+    setUiHidden(false);
+    setModelLoadError(null);
+    setModelReady(true);
+    setIntroReplayCounter((value) => value + 1);
+  }
+
+  function requestFocus(entry) {
+    const focus = normalizeFocusTarget(entry, product.hotspots);
+    if (focus) {
+      setFocusRequest({ ...focus, id: `${entry?.id ?? entry?.localId ?? "focus"}-${Date.now()}` });
+      return true;
+    }
+    return false;
+  }
+
+  function runHotspotAction(action, hotspot) {
+    if (action.type === "open_url" && action.url) {
+      window.open(action.url, "_blank", "noopener,noreferrer");
+    }
+    if (action.type === "toggle_variant") {
+      setViewerState((current) => ({
+        ...current,
+        activeColorId: action.variantColorId ?? action.colorId ?? current.activeColorId,
+        activeMaterialId: action.variantMaterialId ?? action.materialId ?? current.activeMaterialId,
+      }));
+    }
+    if (action.type === "play_tour_step" && action.tourStepId) {
+      const nextIndex = tourSteps.findIndex(
+        (step) => step.id === action.tourStepId || step.localId === action.tourStepId,
+      );
+      if (nextIndex >= 0) {
+        setTourState({ active: true, index: nextIndex });
+        requestFocus(tourSteps[nextIndex]);
+      }
+    }
+    if (["info", "show_panel", "show_callout", "show_text"].includes(action.type)) {
+      setRevealedHotspotId(hotspot.id ?? hotspot.localId);
+    }
+  }
+
+  function completePendingHotspotAction() {
+    const pending = pendingHotspotActionRef.current;
+    pendingHotspotActionRef.current = null;
+    if (!pending) return;
+    runHotspotAction(pending.action, pending.hotspot);
+  }
+
+  function handleHotspotClick(hotspot) {
+    setActiveHotspotId(hotspot.id ?? hotspot.localId);
+    setRevealedHotspotId(null);
+    const action = resolveHotspotAction(hotspot);
+    pendingHotspotActionRef.current = { action, hotspot };
+    if (!requestFocus(hotspot)) {
+      completePendingHotspotAction();
+    }
+  }
+
+  function startTour() {
+    if (!tourEnabled) return;
+    setTourState({ active: true, index: 0 });
+    const step = tourSteps[0];
+    setActiveHotspotId(step.hotspotId ?? null);
+    setRevealedHotspotId(null);
+    requestFocus(step);
+  }
+
+  function moveTour(delta) {
+    if (!tourEnabled) return;
+    setTourState((current) => {
+      const nextIndex = Math.max(0, Math.min(tourSteps.length - 1, current.index + delta));
+      const step = tourSteps[nextIndex];
+      setActiveHotspotId(step.hotspotId ?? null);
+      setRevealedHotspotId(null);
+      requestFocus(step);
+      return { active: true, index: nextIndex };
+    });
+  }
+
+  function stopTour() {
+    setTourState({ active: false, index: 0 });
+  }
+
+  function closeHotspotDetail() {
+    setRevealedHotspotId(null);
+  }
+
+  function handleCameraInteractionStart() {
+    pendingHotspotActionRef.current = null;
+    setRevealedHotspotId(null);
+    setActiveHotspotId(null);
+  }
+
+  function copyLink() {
+    navigator.clipboard?.writeText(window.location.href);
+  }
+
+  function downloadScreenshot() {
+    const dataUrl = captureFrameRef.current?.();
+    if (!dataUrl) return;
+    const link = document.createElement("a");
+    link.download = `${product.id}-viewer.png`;
+    link.href = dataUrl;
+    link.click();
+  }
+
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    await shellRef.current?.requestFullscreen?.();
+  }
+
+  return (
+    <section
+      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
+      data-model-ready={modelReady ? "true" : "false"}
+      ref={shellRef}
+    >
+      <div className="pv-canvas" ref={canvasRef}>
+        <Canvas
+          camera={{ position: cameraPosition, fov }}
+          dpr={[1, 1.25]}
+          gl={{ antialias: true, alpha: false }}
+          shadows
+        >
+          <Suspense fallback={<CanvasLoadingScene />}>
+            <CanvasCaptureController captureRef={captureFrameRef} />
+            <CameraFovController fov={fov} />
+            <CameraHomeController target={homeTarget} />
+            <ProductViewerScene
+              activeColor={activeVariant.color}
+              activeHotspotId={activeHotspotId}
+              activeMaterial={activeVariant.material}
+              config={product}
+              environmentConfig={viewerState.environmentConfig}
+              floorConfig={viewerState.floorConfig}
+              hotspotsVisible={viewerState.hotspotsVisible && !activeHotspot}
+              lightingConfig={viewerState.lightingConfig}
+              modelUrl={product.modelUrl}
+              onHotspotClick={handleHotspotClick}
+              onModelError={() => {
+                setModelLoadError(product.modelUrl);
+                setModelReady(true);
+              }}
+              onModelReady={() => setModelReady(true)}
+              viewMode={viewerState.viewMode}
+            />
+            <CameraFocusController
+              focusActiveRef={focusActiveRef}
+              onComplete={completePendingHotspotAction}
+              request={focusRequest}
+            />
+            <OrbitControls
+              dampingFactor={0.15}
+              enableDamping
+              enablePan={!isShowcase}
+              enableZoom={false}
+              makeDefault
+              maxDistance={zoomLimits.maxDistance}
+              maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
+              minDistance={zoomLimits.minDistance}
+              minPolarAngle={isShowcase ? 0 : undefined}
+              onStart={handleCameraInteractionStart}
+              rotateSpeed={0.8}
+            />
+            <SmoothZoomController
+              focusActiveRef={focusActiveRef}
+              introActiveRef={introActiveRef}
+              onUserZoomStart={handleCameraInteractionStart}
+              resetKey={focusRequest?.id}
+            />
+            <IntroAnimController
+              config={viewerState.introConfig ?? product.introConfig}
+              introActiveRef={introActiveRef}
+              replayCounter={introReplayCounter}
+            />
+          </Suspense>
+        </Canvas>
+        <FpsCounter />
+        {!modelReady && (
+          <div className="pv-loading-overlay" role="status" aria-live="polite">
+            <div className="pv-loading-card">
+              <div className="pv-loading-spinner" aria-hidden="true" />
+              <div>
+                <div className="pv-loading-title">Loading model</div>
+                <div className="pv-loading-detail">Preparing the 3D preview...</div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {modelReady && uiHidden ? (
+        <button className="pv-restore-ui" type="button" onClick={() => setUiHidden(false)} title="Show UI">
+          <PanelRightOpen aria-hidden="true" />
+        </button>
+      ) : modelReady ? (
+        <>
+          <ViewerLeftControls
+            activeColorId={activeVariant.activeColorId}
+            activeMaterialId={activeVariant.activeMaterialId}
+            environmentConfig={viewerState.environmentConfig}
+            floorConfig={viewerState.floorConfig}
+            lightingConfig={viewerState.lightingConfig}
+            collapsed={leftPanelCollapsed}
+            onConfigSection={updateConfigSection}
+            onToggleCollapsed={() => setLeftPanelCollapsed((value) => !value)}
+            onState={updateViewerState}
+            product={product}
+            viewMode={viewerState.viewMode}
+          />
+          <ViewerInfoPanel
+            currentTourStep={currentTourStep}
+            hotspotsVisible={viewerState.hotspotsVisible}
+            isFullscreen={isFullscreen}
+            modelLoadError={modelLoadError}
+            onCopyLink={copyLink}
+            onFullscreen={toggleFullscreen}
+            onHideUi={() => setUiHidden(true)}
+            onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
+            onReplayIntro={() => setIntroReplayCounter((value) => value + 1)}
+            onReset={resetToAdminDefaults}
+            onScreenshot={downloadScreenshot}
+            onStartTour={startTour}
+            onStopTour={stopTour}
+            onTourMove={moveTour}
+            product={product}
+            tourEnabled={tourEnabled}
+            tourState={tourState}
+            tourSteps={tourSteps}
+          />
+          {activeHotspot && (
+            <HotspotDetailPanel
+              hotspot={activeHotspot}
+              onClose={closeHotspotDetail}
+            />
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function CanvasCaptureController({ captureRef }) {
+  const { camera, gl, scene } = useThree();
+
+  useEffect(() => {
+    captureRef.current = () => {
+      gl.render(scene, camera);
+      return gl.domElement.toDataURL("image/png");
+    };
+    return () => {
+      captureRef.current = null;
+    };
+  }, [camera, captureRef, gl, scene]);
+
+  return null;
+}
+
+function CanvasLoadingScene() {
+  return (
+    <>
+      <color attach="background" args={["#080a0f"]} />
+      <ambientLight intensity={0.9} />
+      <directionalLight intensity={1.2} position={[3, 5, 4]} />
+      <mesh position={[0, 1, 0]}>
+        <boxGeometry args={[1.2, 1.2, 1.2]} />
+        <meshStandardMaterial color="#38bdf8" wireframe />
+      </mesh>
+      <mesh position={[0, 0, 0]} receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[12, 12]} />
+        <meshStandardMaterial color="#111827" roughness={0.9} />
+      </mesh>
+    </>
+  );
+}
+
+function ViewerLeftControls({
+  activeColorId,
+  activeMaterialId,
+  environmentConfig,
+  floorConfig,
+  lightingConfig,
+  collapsed,
+  onConfigSection,
+  onToggleCollapsed,
+  onState,
+  product,
+  viewMode,
+}) {
+  return (
+    <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label="Viewer controls">
+      <div className="pv-left-panel__header">
+        {!collapsed && <span>Controls</span>}
+        <button
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand viewer controls" : "Collapse viewer controls"}
+          onClick={onToggleCollapsed}
+          title={collapsed ? "Expand controls" : "Collapse controls"}
+          type="button"
+        >
+          {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+        </button>
+      </div>
+
+      {!collapsed && (
+        <>
+      <section className="pv-control-group">
+        <h2>View</h2>
+        <div className="pv-segmented" role="group" aria-label="View mode">
+          {VIEW_MODES.map((mode) => (
+            <button
+              className={viewMode === mode.value ? "is-active" : ""}
+              key={mode.value}
+              onClick={() => onState({ viewMode: mode.value })}
+              type="button"
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {floorConfig && (
+        <section className="pv-control-group">
+          <h2>Floor</h2>
+          <label className="pv-toggle">
+            <input
+              checked={floorConfig.visible !== false}
+              onChange={(event) => onConfigSection("floorConfig", { visible: event.target.checked })}
+              type="checkbox"
+            />
+            <span>Visible</span>
+          </label>
+          <label className="pv-toggle">
+            <input
+              checked={floorConfig.showGrid !== false}
+              onChange={(event) => onConfigSection("floorConfig", { showGrid: event.target.checked })}
+              type="checkbox"
+            />
+            <span>Grid</span>
+          </label>
+          <label className="pv-field pv-field--inline">
+            <span>Color</span>
+            <input
+              onChange={(event) => onConfigSection("floorConfig", { color: event.target.value })}
+              type="color"
+              value={floorConfig.color ?? "#0f1117"}
+            />
+          </label>
+        </section>
+      )}
+
+      {lightingConfig && (
+        <section className="pv-control-group">
+          <h2>Lighting</h2>
+          <label className="pv-field">
+            <span>Ambient {Math.round((lightingConfig.ambientIntensity ?? 0.6) * 100)}%</span>
+            <input
+              max="2"
+              min="0"
+              onChange={(event) => onConfigSection("lightingConfig", { ambientIntensity: parseFloat(event.target.value) })}
+              step="0.05"
+              type="range"
+              value={lightingConfig.ambientIntensity ?? 0.6}
+            />
+          </label>
+          <label className="pv-field">
+            <span>Key {Math.round((lightingConfig.dirIntensity ?? 1) * 100)}%</span>
+            <input
+              max="3"
+              min="0"
+              onChange={(event) => onConfigSection("lightingConfig", { dirIntensity: parseFloat(event.target.value) })}
+              step="0.05"
+              type="range"
+              value={lightingConfig.dirIntensity ?? 1}
+            />
+          </label>
+        </section>
+      )}
+
+      {environmentConfig && (
+        <section className="pv-control-group">
+          <h2>Environment</h2>
+          <select
+            onChange={(event) => onConfigSection("environmentConfig", { id: event.target.value || null })}
+            value={environmentConfig.id ?? ""}
+          >
+            {ENVIRONMENT_PRESETS.map((preset) => (
+              <option key={preset.value} value={preset.value}>{preset.label}</option>
+            ))}
+          </select>
+        </section>
+      )}
+
+      {product.colors.length > 0 && (
+        <section className="pv-control-group">
+          <h2>Colors</h2>
+          <div className="pv-swatch-grid">
+            {product.colors.map((color) => (
+              <button
+                className={activeColorId === color.id ? "is-active" : ""}
+                key={color.id}
+                onClick={() => onState({ activeColorId: color.id })}
+                title={color.label}
+                type="button"
+              >
+                <span style={{ background: color.value ?? "#ffffff" }} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {product.materials.length > 0 && (
+        <section className="pv-control-group">
+          <h2>Materials</h2>
+          <div className="pv-material-grid">
+            {product.materials.map((material) => (
+              <button
+                className={activeMaterialId === material.id ? "is-active" : ""}
+                key={material.id}
+                onClick={() => onState({ activeMaterialId: material.id })}
+                type="button"
+              >
+                {material.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+        </>
+      )}
+    </aside>
+  );
+}
+
+function ViewerInfoPanel({
+  currentTourStep,
+  hotspotsVisible,
+  isFullscreen,
+  modelLoadError,
+  onCopyLink,
+  onFullscreen,
+  onHideUi,
+  onHotspots,
+  onReplayIntro,
+  onReset,
+  onScreenshot,
+  onStartTour,
+  onStopTour,
+  onTourMove,
+  product,
+  tourEnabled,
+  tourState,
+  tourSteps,
+}) {
+  return (
+    <aside className="pv-info-panel" aria-label="Product information">
+      <div className="pv-info-heading">
+        <Badge className="public-content-badge" variant="info">Published product</Badge>
+        <h1>{product.name}</h1>
+        <p>{product.description || "Explore this product in 3D."}</p>
+        {modelLoadError && <p className="pv-warning">Model file could not be loaded.</p>}
+      </div>
+
+      <div className="pv-gallery" aria-label="Product gallery">
+        {product.gallery.length > 0 ? (
+          product.gallery.slice(0, 4).map((item, index) => (
+            <img alt="" key={item.id ?? item.url ?? index} src={item.url ?? item.thumbnailUrl} />
+          ))
+        ) : (
+          <div className="pv-gallery-empty">No gallery media</div>
+        )}
+      </div>
+
+      <div className="pv-toolbar" aria-label="Viewer actions">
+        <IconButton disabled={!tourEnabled} label="Start tour" onClick={onStartTour}>
+          <Navigation aria-hidden="true" />
+        </IconButton>
+        <IconButton label={hotspotsVisible ? "Hide hotspots" : "Show hotspots"} onClick={onHotspots}>
+          {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+        </IconButton>
+        <IconButton label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={onFullscreen}>
+          {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </IconButton>
+        <IconButton label="Copy link" onClick={onCopyLink}>
+          <Copy aria-hidden="true" />
+        </IconButton>
+        <IconButton label="Screenshot" onClick={onScreenshot}>
+          <ImageDown aria-hidden="true" />
+        </IconButton>
+        <IconButton label="Replay intro" onClick={onReplayIntro}>
+          <RotateCcw aria-hidden="true" />
+        </IconButton>
+        <IconButton label="Reset" onClick={onReset}>
+          <RotateCcw aria-hidden="true" />
+        </IconButton>
+        <IconButton label="Hide UI" onClick={onHideUi}>
+          <PanelRightClose aria-hidden="true" />
+        </IconButton>
+      </div>
+
+      {tourState.active && currentTourStep && (
+        <div className="pv-tour-panel">
+          <span>{tourState.index + 1} / {tourSteps.length}</span>
+          <h2>{currentTourStep.title || "Tour stop"}</h2>
+          <p>{currentTourStep.description}</p>
+          <div className="pv-tour-actions">
+            <button disabled={tourState.index === 0} onClick={() => onTourMove(-1)} type="button">Previous</button>
+            <button disabled={tourState.index === tourSteps.length - 1} onClick={() => onTourMove(1)} type="button">Next</button>
+            <button onClick={onStopTour} type="button">Stop</button>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function HotspotDetailPanel({ hotspot, onClose }) {
+  const title = hotspot.action?.title || hotspot.title || "Hotspot";
+  const body = hotspot.action?.body || hotspot.description || "";
+
+  return (
+    <aside className="pv-hotspot-detail" aria-label="Hotspot details" aria-live="polite">
+      <div className="pv-hotspot-detail__meta">Hotspot</div>
+      <button
+        aria-label="Close hotspot details"
+        className="pv-hotspot-detail__close"
+        onClick={onClose}
+        type="button"
+      >
+        x
+      </button>
+      <h2>{title}</h2>
+      {body && <p>{body}</p>}
+    </aside>
+  );
+}
+
+function IconButton({ children, disabled = false, label, onClick }) {
+  return (
+    <button aria-label={label} disabled={disabled} onClick={onClick} title={label} type="button">
+      {children}
+    </button>
+  );
+}
+
+function normalizeVector3(value, fallback) {
+  return Array.isArray(value) && value.length === 3 && value.every((entry) => Number.isFinite(Number(entry)))
+    ? value.map(Number)
+    : fallback;
+}

@@ -9,36 +9,47 @@ import {
   Share2,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
-import { fetchPublishedProducts } from "./publicApi";
+import { ProductViewerExperience } from "../viewer/ProductViewerExperience";
+import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
+import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const route = parsePublicRoute(pathname);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "auto";
-
     const handleLocationChange = () => setPathname(window.location.pathname);
     window.addEventListener("popstate", handleLocationChange);
     window.addEventListener("app:navigate", handleLocationChange);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener("popstate", handleLocationChange);
       window.removeEventListener("app:navigate", handleLocationChange);
     };
   }, []);
 
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = ["product", "showroom"].includes(route.kind) ? "hidden" : "auto";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [route.kind]);
+
   return (
-    <div className={`public-site public-site--${route.kind === "landing" ? "landing" : "content"}`}>
-      <PublicHeader route={route} />
+    <div className={`public-site public-site--${route.kind === "landing" ? "landing" : ["product", "showroom"].includes(route.kind) ? "viewer" : "content"}`}>
+      {!["product", "showroom"].includes(route.kind) && <PublicHeader route={route} />}
       <main>
         {route.kind === "landing" && <LandingPage />}
         {route.kind === "products" && <ProductsPage />}
+        {route.kind === "showrooms" && <ShowroomsPage />}
+        {route.kind === "product" && <PublicProductViewerPage key={route.id} productId={route.id} />}
+        {route.kind === "showroom" && <ShowroomV2Viewer key={route.id} slugOrId={route.id} previewToken={route.previewToken} />}
         {route.kind === "not-found" && <NotFoundPage />}
       </main>
-      <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
+      {!["product", "showroom"].includes(route.kind) && (
+        <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
+      )}
     </div>
   );
 }
@@ -242,6 +253,88 @@ function ProductsPage() {
   );
 }
 
+function ShowroomsPage() {
+  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedShowrooms({ signal: controller.signal })
+      .then((showrooms) => setState({ showrooms, loading: false, error: null }))
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ showrooms: [], loading: false, error });
+      });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <section className="public-section public-page-intro">
+      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Showrooms" }]} />
+      <div className="public-section-heading">
+        <Badge className="public-content-badge" variant="info">Published spaces</Badge>
+        <h1>Explore showrooms</h1>
+        <p>Walk through multi-product 3D spaces.</p>
+      </div>
+      {state.loading && <PublicStatus>Loading showrooms...</PublicStatus>}
+      {state.error && <PublicStatus error>Unable to load showrooms.</PublicStatus>}
+      {!state.loading && !state.error && state.showrooms.length === 0 && <PublicStatus>No published showrooms are currently available.</PublicStatus>}
+      {!state.loading && state.showrooms.length > 0 && (
+        <div className="public-catalog-list">
+          {state.showrooms.map((showroom) => (
+            <article className="public-catalog-card" key={showroom.id}>
+              <a className="public-catalog-link" href={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
+                <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
+                <div className="public-catalog-main">
+                  <div className="public-catalog-meta">
+                    <Badge className="public-content-badge" size="sm" variant="info">Published</Badge>
+                    <span>{showroom.placements?.length ?? 0} placements</span>
+                  </div>
+                  <h2>{showroom.name}</h2>
+                  <p>{showroom.description ?? "Walk through this showroom."}</p>
+                </div>
+                <span className="public-catalog-action">Enter showroom <ArrowRight aria-hidden="true" /></span>
+              </a>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PublicProductViewerPage({ productId }) {
+  const [state, setState] = useState({ product: null, loading: true, error: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedProductConfig(productId, { signal: controller.signal })
+      .then((product) => {
+        setState({ product, loading: false, error: null });
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ product: null, loading: false, error });
+      });
+    return () => controller.abort();
+  }, [productId]);
+
+  if (state.loading) {
+    return <ViewerStatus>Loading product...</ViewerStatus>;
+  }
+
+  if (state.error || !state.product) {
+    return <ViewerStatus error>Product not found.</ViewerStatus>;
+  }
+
+  return <ProductViewerExperience sourceConfig={state.product} />;
+}
+
+function ViewerStatus({ children, error = false }) {
+  return (
+    <section className="public-product-viewer public-product-viewer--status">
+      <PublicStatus error={error}>{children}</PublicStatus>
+    </section>
+  );
+}
+
 function ProductGridSkeleton() {
   return (
     <div className="public-catalog-list" aria-busy="true" aria-label="Loading products">
@@ -373,6 +466,11 @@ function usePublishedProducts() {
 function parsePublicRoute(pathname) {
   if (pathname === "/") return { kind: "landing" };
   if (pathname === "/products" || pathname === "/products/") return { kind: "products" };
+  if (pathname === "/showrooms" || pathname === "/showrooms/") return { kind: "showrooms" };
+  const showroom = pathname.match(/^\/showrooms\/([^/]+)$/);
+  if (showroom) return { kind: "showroom", id: decodeURIComponent(showroom[1]), previewToken: new URLSearchParams(window.location.search).get("preview") };
+  const product = pathname.match(/^\/products\/([^/]+)$/) ?? pathname.match(/^\/showroom\/([^/]+)$/);
+  if (product) return { kind: "product", id: decodeURIComponent(product[1]) };
   return { kind: "not-found" };
 }
 

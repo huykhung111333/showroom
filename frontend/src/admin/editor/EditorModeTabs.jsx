@@ -2,7 +2,7 @@ import { Box, Clapperboard, MapPin, Navigation, Palette, Settings } from "lucide
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const TABS = [
-  { mode: "settings", label: "Scene",    Icon: Settings },
+  { mode: "settings", label: "Settings", Icon: Settings },
   { mode: "asset",    label: "Assets",   Icon: Box },
   { mode: "variants", label: "Variants", Icon: Palette },
   { mode: "intro",    label: "Intro",    Icon: Clapperboard },
@@ -27,6 +27,7 @@ export function EditorModeTabs() {
           aria-current={editorMode === mode ? "page" : undefined}
         >
           <Icon size={15} strokeWidth={1.75} />
+          <span className="sr-only">{label}</span>
         </button>
       ))}
     </nav>

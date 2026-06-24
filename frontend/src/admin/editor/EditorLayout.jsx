@@ -1,11 +1,11 @@
-export function EditorLayout({ header, leftSidebar, center, rightPanel }) {
+export function EditorLayout({ center, header, leftSidebar, preview = false, rightPanel }) {
   return (
     <div className="pe-shell">
       <div className="pe-header">{header}</div>
-      <div className="pe-body">
+      <div className={`pe-body${preview ? " pe-body--preview" : ""}`}>
         <aside className="pe-sidebar-left">{leftSidebar}</aside>
         <main className="pe-center">{center}</main>
-        <aside className="pe-sidebar-right">{rightPanel}</aside>
+        {!preview && <aside className="pe-sidebar-right">{rightPanel}</aside>}
       </div>
     </div>
   );

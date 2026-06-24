@@ -16,6 +16,10 @@ import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import adminAuthRoutes from "./routes/adminAuthRoutes.js";
+import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
+import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
+import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
+import showroomRoutes from "./routes/showroomRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
@@ -82,10 +86,14 @@ app.get("/", (req, res) => {
   res.send("Showroom Backend Running");
 });
 app.use("/api/products", productRoutes);
+app.use("/api/showrooms", showroomRoutes);
 app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/admin/products", adminProductEditorRoutes);
 app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
+app.use("/api/admin/environments", adminEnvironmentRoutes);
+app.use("/api/admin/showrooms", adminShowroomRoutes);
+app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();

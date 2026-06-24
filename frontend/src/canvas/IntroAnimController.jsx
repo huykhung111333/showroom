@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { INTRO_PRESETS } from "./introPresets";
+import { resolveIntroConfig } from "./introPresets";
 
 export function IntroAnimController({ config, replayCounter, introActiveRef }) {
   const { camera, controls } = useThree();
   const anim = useRef({
     active: false,
+    delayRemaining: 0,
     elapsed: 0,
     startPos: null,
     endPos: null,
@@ -17,23 +18,24 @@ export function IntroAnimController({ config, replayCounter, introActiveRef }) {
   useEffect(() => {
     if (!config?.enabled || !config?.presetId) return;
     if (!controls || !camera) return;
-    const preset = INTRO_PRESETS[config.presetId];
-    if (!preset) return;
+    const resolved = resolveIntroConfig(config);
+    if (!resolved.enabled) return;
 
     const endPos   = camera.position.clone();
     const target   = controls.target.clone();
-    const startPos = preset.getStartPos(endPos, target);
+    const startPos = resolved.getStartPos(endPos, target, resolved);
 
     // Snap camera to start position immediately — no interpolation
     camera.position.copy(startPos);
 
     anim.current = {
       active: true,
+      delayRemaining: resolved.delayMs / 1000,
       elapsed: 0,
       startPos,
       endPos,
-      durationSec: preset.durationMs / 1000,
-      easing: preset.easing,
+      durationSec: resolved.durationMs / 1000,
+      easing: resolved.easing,
     };
     introActiveRef.current = true;
   }, [replayCounter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,6 +57,11 @@ export function IntroAnimController({ config, replayCounter, introActiveRef }) {
   useFrame((_, delta) => {
     const a = anim.current;
     if (!a.active) return;
+
+    if (a.delayRemaining > 0) {
+      a.delayRemaining = Math.max(0, a.delayRemaining - delta);
+      return;
+    }
 
     a.elapsed += delta;
     const t    = Math.min(a.elapsed / a.durationSec, 1);
