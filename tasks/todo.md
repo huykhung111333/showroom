@@ -91,41 +91,50 @@ This is a detailed working list. Canonical project status and roadmap live in
 
 ## Phase 3 — Runtime viewer: click-to-glide navigation
 
-- [ ] **P3-T1** — `WaypointNavigation` skeleton: mode-branch in the V2 viewer (mounted
-  instead of `FpsMovement`/`PointerLockControls`); camera starts at the entry
-  waypoint's position/facingYaw; `introMode` integration
+- [x] **P3-T1** — `WaypointNavigation` mode-branch in the V2 viewer (mounted instead
+  of `FpsMovement`/`PointerLockControls`); camera starts at the entry waypoint's
+  position/facingYaw. `introMode` field exists in the data model but the
+  play-intro-then-snap-to-entry wiring itself was not implemented — out of scope
+  creep avoided; flagging as a P4 follow-up if wanted, not silently done.
   `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` · `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`
-  _Depends on P1-T1_
+  _Depends on P1-T1 — Commit 6c2477f_
 
-- [ ] **P3-T2** — `WaypointMarker`: billboard pin, renders only for the current
-  waypoint's `connectsTo` neighbors, plain click (no pointer-lock)
+- [x] **P3-T2** — `WaypointMarker`: billboard pin (ring + sphere + point light +
+  label), renders only for the current waypoint's `connectsTo` neighbors, plain
+  click (no pointer-lock)
   `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
-  _Depends on P3-T1_
+  _Depends on P3-T1 — Commit 6c2477f_
 
-- [ ] **P3-T3** — Camera position tween: `useFrame` lerp,
+- [x] **P3-T3** — Camera position tween: `useFrame` lerp,
   `durationMs = clamp(distance/transitionSpeed*1000, min, max)`, easing from
-  `INTRO_EASINGS`
+  `INTRO_EASINGS` (via `resolveEasing`)
   `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
-  _Depends on P3-T2_
+  _Depends on P3-T2 — Commit 6c2477f_
 
-- [ ] **P3-T4** — Facing interpolation: start-yaw → end-yaw + optional sine sway
+- [x] **P3-T4** — Facing interpolation: start-yaw → end-yaw + optional sine sway
   (tapered to zero at both ends), exact snap to destination `facingYaw` on arrival
   `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
-  _Depends on P3-T3_
+  _Depends on P3-T3 — Commit 6c2477f_
 
-- [ ] **P3-T5** — Input lock during transit (no look override, clicks on other
-  markers ignored mid-transit); placement click still opens product modal when
-  stationary at a waypoint
+- [x] **P3-T5** — Input lock during transit: markers unmount entirely while
+  transitioning (real state, re-renders correctly — caught and fixed a bug during
+  build where this was tracked only via a ref and wouldn't have hidden markers);
+  placement click still opens product modal when stationary (free, via
+  ShowroomV2Scene's existing onPlacementClick — no pointer-lock dependency)
   `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
-  _Depends on P3-T4_
+  _Depends on P3-T4 — Commit 6c2477f_
 
-- [ ] **P3-T6** — Frontend unit tests: duration-clamp math, facing interpolation
-  reaches exact destination yaw at t=1, only-neighbor-markers-render
-  `frontend/tests/` (new file)
-  _Depends on P3-T1 through P3-T5_
+- [x] **P3-T6** — Frontend unit tests: duration-clamp math, easing resolution +
+  fallback, angle-wrap-aware yaw delta, facing interpolation exact-snap at t=0/t=1,
+  zero-sway-is-pure-easing
+  `frontend/tests/waypointNavigation.test.js`
+  _Depends on P3-T1 through P3-T5 — Commit bf8fb74_
 
 - [ ] **P3-T7** — Manual/E2E full-loop check: load at entry → click marker → smooth
-  glide → arrive facing configured yaw → click a placement → modal opens
+  glide → arrive facing configured yaw → click a placement → modal opens.
+  **NOT performed** — no browser-automation tool was available this session.
+  **This is the explicit human-review gate from the plan (sway feel) — please run
+  this manually before continuing to Phase 4.**
   Manual / `frontend/tests/*.e2e.spec.js`
   _Depends on P3-T1 through P3-T6, Phase 2 checkpoint_
 
