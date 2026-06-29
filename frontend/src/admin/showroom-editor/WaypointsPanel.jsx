@@ -14,6 +14,7 @@ export function WaypointsPanel({
   onSelect,
   onSetEntry,
   onUpdate,
+  onUpdateSettings,
   placing,
   selectedWaypointId,
 }) {
@@ -125,7 +126,53 @@ export function WaypointsPanel({
           onCancel={() => setPendingDeleteId(null)}
         />
       )}
+      <DisplaySettings navigation={navigation} onUpdateSettings={onUpdateSettings} />
     </div>
+  );
+}
+
+function DisplaySettings({ navigation, onUpdateSettings }) {
+  const fadeEnabled = Boolean(navigation?.markerDistanceFadeEnabled);
+  return (
+    <>
+      <div className="v2-tree-heading"><span>Display</span></div>
+      <div className="v2-inspector-group-body">
+        <label className="v2-toggle">
+          <input
+            type="checkbox"
+            checked={navigation?.markerLabelsEnabled !== false}
+            onChange={(event) => onUpdateSettings({ markerLabelsEnabled: event.target.checked })}
+          />
+          Show labels
+        </label>
+        <label className="v2-toggle">
+          <input
+            type="checkbox"
+            checked={fadeEnabled}
+            onChange={(event) => onUpdateSettings({ markerDistanceFadeEnabled: event.target.checked })}
+          />
+          Fade out at distance
+        </label>
+        {fadeEnabled && (
+          <NumberInput
+            label="Fade radius (m)"
+            value={navigation?.markerDistanceFadeRadius ?? 15}
+            step={1}
+            onChange={(value) => onUpdateSettings({ markerDistanceFadeRadius: value })}
+          />
+        )}
+        <label className="v2-prop-group">
+          <span>When blocked by an object</span>
+          <select
+            value={navigation?.markerOcclusionBehavior ?? "always_visible"}
+            onChange={(event) => onUpdateSettings({ markerOcclusionBehavior: event.target.value })}
+          >
+            <option value="always_visible">Always visible</option>
+            <option value="hide_when_occluded">Hide when occluded</option>
+          </select>
+        </label>
+      </div>
+    </>
   );
 }
 

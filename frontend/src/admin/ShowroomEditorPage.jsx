@@ -572,6 +572,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) });
   }, [navigation, updateRoomConfig]);
 
+  const handleUpdateNavigationSettings = useCallback((patch) => {
+    updateRoomConfig({ navigation: { ...navigation, ...patch } });
+  }, [navigation, updateRoomConfig]);
+
   const handleSetEntryWaypoint = useCallback((waypointId) => {
     updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) });
   }, [navigation, updateRoomConfig]);
@@ -734,6 +738,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onRemoveWaypoint={handleRemoveWaypoint}
             getWaypointReferences={waypointReferences}
             onPreviewFromWaypoint={previewFromWaypoint}
+            onUpdateNavigationSettings={handleUpdateNavigationSettings}
           />
         </aside>
         <main className="v2-viewport" ref={viewportRef}>
@@ -1290,6 +1295,7 @@ const ScenePanel = memo(function ScenePanel({
   onRemoveWaypoint,
   getWaypointReferences,
   onPreviewFromWaypoint,
+  onUpdateNavigationSettings,
 }) {
   const [query, setQuery] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
@@ -1363,6 +1369,7 @@ const ScenePanel = memo(function ScenePanel({
           onRemove={onRemoveWaypoint}
           getReferences={getWaypointReferences}
           onPreview={onPreviewFromWaypoint}
+          onUpdateSettings={onUpdateNavigationSettings}
         />
       ) : tab === "scene" ? (
         <div className="v2-outliner">
