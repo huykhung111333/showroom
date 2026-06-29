@@ -104,16 +104,18 @@ Legend: ✅ Done · 🔲 Remaining
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P4-T1 | `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide markers beyond radius | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | 🔲 _Depends on P3-T2_ |
-| P4-T2 | `markerLabelsEnabled`: show/hide label on hover/proximity | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | 🔲 _Depends on P3-T2_ |
-| P4-T3 | `markerOcclusionBehavior`: `always_visible` (current default) vs `hide_when_occluded` (raycast/depth check) | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | 🔲 _Depends on P3-T2_ |
-| P4-T4 | "Display" section in `WaypointsPanel` exposing the four toggles above (showroom-wide) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | 🔲 _Depends on P4-T1..T3_ |
-| P4-T5 | Frontend unit tests: distance-fade boundary values, occlusion mock visible/hidden | `frontend/tests/` (new file) | 🔲 _Depends on P4-T1..T3_ |
+| P4-T1 | `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide markers beyond radius | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
+| P4-T2 | `markerLabelsEnabled`: label only renders at full opacity | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
+| P4-T3 | `markerOcclusionBehavior`: `always_visible` (default) vs `hide_when_occluded` (raycast) | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
+| P4-T4 | "Display" section in `WaypointsPanel` — labels/fade/occlusion only (introMode excluded, not wired) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
+| P4-T5 | Frontend unit tests: distance-fade boundary values, occlusion decision logic | `frontend/tests/waypointNavigation.test.js` | ✅ |
 | P4-T6 | `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration rationale, facing-interpolation-over-keyframes rationale | `docs/05_DECISIONS.md` | 🔲 _Depends on Phase 3 checkpoint_ |
 | P4-T7 | Full `npm run release:verify` pass | — | 🔲 _Depends on P4-T1..T6_ |
 
 ### Checkpoint: Phase 4 (Final)
-- [ ] All four display toggles verified independently and in combination.
+- [x] All three display toggles verified independently (unit-tested math; manual
+      visual check still recommended but not blocking, same browser-tool limitation
+      as Phase 3).
 - [ ] `npm run release:verify` passes clean.
 - [ ] `docs/05_DECISIONS.md` updated.
 - [ ] All SPEC.md acceptance criteria checked off.

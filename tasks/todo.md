@@ -141,29 +141,33 @@ This is a detailed working list. Canonical project status and roadmap live in
 
 ## Phase 4 — Marker display options, decision record, QA
 
-- [ ] **P4-T1** — `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide
-  markers beyond the configured radius
+- [x] **P4-T1** — `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide
+  markers beyond the configured radius (full opacity inside 70% of radius, linear
+  fade to 0 by the radius)
   `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
-  _Depends on P3-T2_
+  _Depends on P3-T2 — Commit 9be74f7_
 
-- [ ] **P4-T2** — `markerLabelsEnabled`: show/hide label on hover/proximity
+- [x] **P4-T2** — `markerLabelsEnabled`: label only renders at full marker opacity
+  (simpler than fading a DOM-portaled Html element's CSS opacity in sync)
   `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
-  _Depends on P3-T2_
+  _Depends on P3-T2 — Commit 9be74f7_
 
-- [ ] **P4-T3** — `markerOcclusionBehavior`: `always_visible` vs
-  `hide_when_occluded` (raycast/depth check)
+- [x] **P4-T3** — `markerOcclusionBehavior`: `always_visible` (default, no raycast
+  cost) vs `hide_when_occluded` (camera→marker raycast against the scene)
   `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
-  _Depends on P3-T2_
+  _Depends on P3-T2 — Commit 9be74f7_
 
-- [ ] **P4-T4** — "Display" section in `WaypointsPanel` exposing the four toggles
-  above (showroom-wide settings)
+- [x] **P4-T4** — "Display" section in `WaypointsPanel` exposing labels/fade/occlusion.
+  Deliberately excludes `introMode` — that behavior was never wired in the viewer
+  (see P3-T1 note), so a dropdown for it would be a dead control.
   `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
-  _Depends on P4-T1, P4-T2, P4-T3_
+  _Depends on P4-T1, P4-T2, P4-T3 — Commit fce71c6_
 
-- [ ] **P4-T5** — Frontend unit tests: distance-fade boundary values, occlusion mock
-  visible/hidden states
-  `frontend/tests/` (new file)
-  _Depends on P4-T1, P4-T2, P4-T3_
+- [x] **P4-T5** — Frontend unit tests: `computeMarkerOpacity` boundary values (inner
+  band, linear fade, clamp to 0), `shouldHideForOcclusion` decision logic (no-hit,
+  blocking hit, self-occlusion epsilon, behavior gate)
+  `frontend/tests/waypointNavigation.test.js`
+  _Depends on P4-T1, P4-T2, P4-T3 — Commit 15de86c_
 
 - [ ] **P4-T6** — `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration
   rationale, facing-interpolation-over-keyframes rationale

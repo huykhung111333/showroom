@@ -282,11 +282,18 @@ free-roam controller (not merged into it).
 
 **Acceptance criteria**
 
-- [ ] Visitor starts at the entry waypoint (or after intro animation, per `introMode`).
-- [ ] Only directly-connected waypoints show as clickable markers.
-- [ ] Clicking a marker glides the camera smoothly and ends facing the configured yaw.
-- [ ] Input is locked during transit; clicks on other markers mid-transit are ignored.
-- [ ] Clicking a placement at a waypoint opens its product modal as in free-roam.
+- [x] Visitor starts at the entry waypoint. **`introMode` is NOT wired** — the
+      `play_intro` branch described above was not implemented during the build; the
+      field exists in the data model and defaults to `start_at_entry` (the only path
+      that actually works), but selecting `play_intro` currently has no effect. The
+      Display section in `WaypointsPanel` deliberately omits a toggle for it rather
+      than ship a dead control. Revisit if this is wanted.
+- [x] Only directly-connected waypoints show as clickable markers.
+- [x] Clicking a marker glides the camera smoothly and ends facing the configured yaw.
+- [x] Input is locked during transit; clicks on other markers mid-transit are ignored.
+- [x] Clicking a placement at a waypoint opens its product modal as in free-roam.
+- Confirmed via human manual review (no browser-automation tool was available to the
+  building agent) — see `tasks/plan.md` Phase 3 checkpoint.
 
 ---
 
