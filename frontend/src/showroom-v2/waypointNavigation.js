@@ -133,3 +133,29 @@ export function interpolateFacingYawDeg(fromYawDeg, toYawDeg, t, navigation) {
   const sway = config.headSwayIntensityDeg * Math.sin(config.headSwayFrequency * Math.PI * clampedT) * taper;
   return base + sway;
 }
+
+const MARKER_FADE_INNER_BAND = 0.7;
+
+// Markers stay fully opaque out to 70% of the configured radius, then fade
+// linearly to 0 by the radius itself — avoids a hard pop in/out at the edge.
+export function computeMarkerOpacity(distance, navigation) {
+  const config = normalizeNavigationConfig(navigation);
+  if (!config.markerDistanceFadeEnabled) return 1;
+  const radius = config.markerDistanceFadeRadius;
+  const fadeStart = radius * MARKER_FADE_INNER_BAND;
+  if (distance <= fadeStart) return 1;
+  if (distance >= radius) return 0;
+  return 1 - (distance - fadeStart) / (radius - fadeStart);
+}
+
+const OCCLUSION_EPSILON = 0.05;
+
+// closestBlockingDistance is the distance to the nearest scene-geometry hit
+// along the camera->marker ray (excluding the marker itself), or null if
+// nothing was hit before reaching the marker. A small epsilon avoids treating
+// a hit essentially at the marker's own distance as occlusion (flicker guard).
+export function shouldHideForOcclusion(distanceToMarker, closestBlockingDistance, behavior) {
+  if (behavior !== "hide_when_occluded") return false;
+  if (closestBlockingDistance == null) return false;
+  return closestBlockingDistance < distanceToMarker - OCCLUSION_EPSILON;
+}

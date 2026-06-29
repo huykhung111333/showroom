@@ -17,6 +17,8 @@ const {
   computeTransitionDurationMs,
   shortestAngleDeltaDeg,
   interpolateFacingYawDeg,
+  computeMarkerOpacity,
+  shouldHideForOcclusion,
 } = await import("../src/showroom-v2/waypointNavigation.js");
 
 describe("waypoint navigation config helpers", () => {
@@ -227,5 +229,47 @@ describe("waypoint transition math", () => {
     const midpoint = interpolateFacingYawDeg(0, 90, 0.5, navigation);
     const expectedDelta = 90 * resolveEasing("smooth")(0.5);
     assert.ok(Math.abs(midpoint - expectedDelta) < 0.0001);
+  });
+});
+
+describe("marker display option helpers", () => {
+  it("computeMarkerOpacity is fully opaque when distance fade is disabled, regardless of distance", () => {
+    const navigation = normalizeNavigationConfig({ markerDistanceFadeEnabled: false, markerDistanceFadeRadius: 10 });
+    assert.equal(computeMarkerOpacity(0, navigation), 1);
+    assert.equal(computeMarkerOpacity(1000, navigation), 1);
+  });
+
+  it("computeMarkerOpacity is fully opaque within the inner band of the fade radius", () => {
+    const navigation = normalizeNavigationConfig({ markerDistanceFadeEnabled: true, markerDistanceFadeRadius: 10 });
+    assert.equal(computeMarkerOpacity(0, navigation), 1);
+    assert.equal(computeMarkerOpacity(6, navigation), 1);
+  });
+
+  it("computeMarkerOpacity reaches exactly 0 at and beyond the fade radius", () => {
+    const navigation = normalizeNavigationConfig({ markerDistanceFadeEnabled: true, markerDistanceFadeRadius: 10 });
+    assert.equal(computeMarkerOpacity(10, navigation), 0);
+    assert.equal(computeMarkerOpacity(50, navigation), 0);
+  });
+
+  it("computeMarkerOpacity fades linearly between the inner band and the radius", () => {
+    const navigation = normalizeNavigationConfig({ markerDistanceFadeEnabled: true, markerDistanceFadeRadius: 10 });
+    const midFade = computeMarkerOpacity(8.5, navigation);
+    assert.ok(midFade > 0 && midFade < 1);
+  });
+
+  it("shouldHideForOcclusion never hides when behavior is always_visible", () => {
+    assert.equal(shouldHideForOcclusion(10, 2, "always_visible"), false);
+  });
+
+  it("shouldHideForOcclusion hides when something closer than the marker blocks the view", () => {
+    assert.equal(shouldHideForOcclusion(10, 4, "hide_when_occluded"), true);
+  });
+
+  it("shouldHideForOcclusion does not hide when nothing blocks the view (no hit)", () => {
+    assert.equal(shouldHideForOcclusion(10, null, "hide_when_occluded"), false);
+  });
+
+  it("shouldHideForOcclusion does not hide for a hit at essentially the marker's own distance", () => {
+    assert.equal(shouldHideForOcclusion(10, 9.98, "hide_when_occluded"), false);
   });
 });
