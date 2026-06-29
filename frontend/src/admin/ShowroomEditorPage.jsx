@@ -36,7 +36,18 @@ import {
   uniqueVisibleModelUrls,
   visibleEditorPlacements,
 } from "../showroom-v2/scenePerformance";
-import { normalizeNavigationConfig, setNavigationMode } from "../showroom-v2/waypointNavigation";
+import {
+  addWaypoint,
+  connectWaypoints,
+  disconnectWaypoints,
+  findReferencingWaypoints,
+  normalizeNavigationConfig,
+  removeWaypoint,
+  setEntryWaypoint,
+  setNavigationMode,
+  updateWaypoint,
+} from "../showroom-v2/waypointNavigation";
+import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
 import { FpsCounter } from "../canvas/FpsCounter";
 
@@ -65,6 +76,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [loadedModelUrls, setLoadedModelUrls] = useState([]);
   const [boundsByPlacementId, setBoundsByPlacementId] = useState({});
   const [spawnObject, setSpawnObject] = useState(null);
+  const [placingWaypoint, setPlacingWaypoint] = useState(false);
+  const [selectedWaypointId, setSelectedWaypointId] = useState(null);
   const autosaveRef = useRef(null);
   const checklistRefreshRef = useRef(null);
   const invalidateCanvasRef = useRef(null);
@@ -141,6 +154,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     () => readyEnvironments.find((environment) => environment.id === config.environmentConfig?.id) ?? null,
     [config.environmentConfig?.id, readyEnvironments],
   );
+  const navigation = useMemo(() => normalizeNavigationConfig(config.roomConfig?.navigation), [config.roomConfig?.navigation]);
   const sceneConfig = useMemo(() => ({
     ...config,
     environmentConfig: {
@@ -519,6 +533,61 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     invalidateCanvas();
   }, [eyeHeight, invalidateCanvas, spawnPoint]);
 
+  const previewFromWaypoint = useCallback((waypointId) => {
+    if (!orbitRef.current) return;
+    const waypoint = navigation.waypoints.find((w) => w.id === waypointId);
+    if (!waypoint) return;
+    const direction = yawDegreesToDirection(waypoint.facingYaw ?? 0);
+    const controls = orbitRef.current;
+    const position = [waypoint.position[0], waypoint.position[1] + eyeHeight, waypoint.position[2]];
+    const target = [position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]];
+    controls.object.position.fromArray(position);
+    controls.target.fromArray(target);
+    controls.update();
+    invalidateCanvas();
+  }, [eyeHeight, invalidateCanvas, navigation.waypoints]);
+
+  const armWaypointPlacement = useCallback(() => {
+    setPlacingWaypoint(true);
+  }, []);
+
+  const cancelWaypointPlacement = useCallback(() => {
+    setPlacingWaypoint(false);
+  }, []);
+
+  const handlePlaceWaypointAt = useCallback((position) => {
+    updateRoomConfig({
+      navigation: addWaypoint(navigation, {
+        position,
+        facingYaw: 0,
+        label: `Waypoint ${navigation.waypoints.length + 1}`,
+      }),
+    });
+    setPlacingWaypoint(false);
+  }, [navigation, updateRoomConfig]);
+
+  const handleUpdateWaypoint = useCallback((waypointId, patch) => {
+    updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) });
+  }, [navigation, updateRoomConfig]);
+
+  const handleSetEntryWaypoint = useCallback((waypointId) => {
+    updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) });
+  }, [navigation, updateRoomConfig]);
+
+  const handleConnectWaypoints = useCallback((fromId, toId, options) => {
+    updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) });
+  }, [navigation, updateRoomConfig]);
+
+  const handleDisconnectWaypoints = useCallback((fromId, toId) => {
+    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId) });
+  }, [navigation, updateRoomConfig]);
+
+  const waypointReferences = useCallback((waypointId) => findReferencingWaypoints(navigation, waypointId), [navigation]);
+
+  const handleRemoveWaypoint = useCallback((waypointId) => {
+    updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) });
+  }, [navigation, updateRoomConfig]);
+
   const setSpawnFromCamera = useCallback(() => {
     if (!orbitRef.current) return;
     const camera = orbitRef.current.object;
@@ -650,6 +719,19 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onSelect={selectPlacement}
             onToggleLock={handleToggleLock}
             onToggleVisible={handleToggleVisible}
+            navigation={navigation}
+            placingWaypoint={placingWaypoint}
+            selectedWaypointId={selectedWaypointId}
+            onArmWaypointPlacement={armWaypointPlacement}
+            onCancelWaypointPlacement={cancelWaypointPlacement}
+            onSelectWaypoint={setSelectedWaypointId}
+            onUpdateWaypoint={handleUpdateWaypoint}
+            onSetEntryWaypoint={handleSetEntryWaypoint}
+            onConnectWaypoints={handleConnectWaypoints}
+            onDisconnectWaypoints={handleDisconnectWaypoints}
+            onRemoveWaypoint={handleRemoveWaypoint}
+            getWaypointReferences={waypointReferences}
+            onPreviewFromWaypoint={previewFromWaypoint}
           />
         </aside>
         <main className="v2-viewport" ref={viewportRef}>
@@ -750,6 +832,28 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                     invalidateCanvas();
                   }}
                 />
+              )}
+              {navigation.mode === "guided_waypoints" && navigation.waypoints.map((waypoint) => (
+                <EditorWaypointMarker
+                  key={waypoint.id}
+                  waypoint={waypoint}
+                  selected={waypoint.id === selectedWaypointId}
+                  onSelect={() => setSelectedWaypointId(waypoint.id)}
+                />
+              ))}
+              {placingWaypoint && (
+                <mesh
+                  name="waypoint-floor-catcher"
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  position={[0, 0.01, 0]}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handlePlaceWaypointAt([roundTransform(event.point.x), 0, roundTransform(event.point.z)]);
+                  }}
+                >
+                  <planeGeometry args={[400, 400]} />
+                  <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                </mesh>
               )}
             </ShowroomV2Scene>
             <OrbitControls ref={orbitRef} makeDefault onChange={invalidateCanvas} />
@@ -916,6 +1020,34 @@ function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position
       </mesh>
       <Html center position={[0, eyeHeight + 0.35, 0]} distanceFactor={10}>
         <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">Spawn</span>
+      </Html>
+    </group>
+  );
+}
+
+function EditorWaypointMarker({ onSelect, selected, waypoint }) {
+  const color = waypoint.isEntry ? "#22c55e" : selected ? "#facc15" : "#38bdf8";
+  return (
+    <group
+      name={`showroom-waypoint-${waypoint.id}`}
+      position={[waypoint.position[0], 0, waypoint.position[2]]}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect?.();
+      }}
+    >
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+        <ringGeometry args={[0.22, 0.3, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={selected ? 1 : 0.75} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 0.3, 0]}>
+        <sphereGeometry args={[0.07, 16, 10]} />
+        <meshBasicMaterial color={color} />
+      </mesh>
+      <Html center position={[0, 0.55, 0]} distanceFactor={10}>
+        <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">
+          {waypoint.label || "Waypoint"}{waypoint.isEntry ? " · Entry" : ""}
+        </span>
       </Html>
     </group>
   );
@@ -1143,6 +1275,19 @@ const ScenePanel = memo(function ScenePanel({
   onSelect,
   onToggleLock,
   onToggleVisible,
+  navigation,
+  placingWaypoint,
+  selectedWaypointId,
+  onArmWaypointPlacement,
+  onCancelWaypointPlacement,
+  onSelectWaypoint,
+  onUpdateWaypoint,
+  onSetEntryWaypoint,
+  onConnectWaypoints,
+  onDisconnectWaypoints,
+  onRemoveWaypoint,
+  getWaypointReferences,
+  onPreviewFromWaypoint,
 }) {
   const [query, setQuery] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
@@ -1199,8 +1344,25 @@ const ScenePanel = memo(function ScenePanel({
           <Box size={14} /> Scene
         </button>
         <button type="button" className={tab === "assets" ? "active" : ""} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={14} /> Assets</button>
+        <button type="button" className={tab === "waypoints" ? "active" : ""} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={14} /> Waypoints</button>
       </div>
-      {tab === "scene" ? (
+      {tab === "waypoints" ? (
+        <WaypointsPanel
+          navigation={navigation}
+          placing={placingWaypoint}
+          selectedWaypointId={selectedWaypointId}
+          onArmPlacement={onArmWaypointPlacement}
+          onCancelPlacement={onCancelWaypointPlacement}
+          onSelect={onSelectWaypoint}
+          onUpdate={onUpdateWaypoint}
+          onSetEntry={onSetEntryWaypoint}
+          onConnect={onConnectWaypoints}
+          onDisconnect={onDisconnectWaypoints}
+          onRemove={onRemoveWaypoint}
+          getReferences={getWaypointReferences}
+          onPreview={onPreviewFromWaypoint}
+        />
+      ) : tab === "scene" ? (
         <div className="v2-outliner">
           <button
             type="button"
