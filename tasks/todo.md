@@ -1,153 +1,165 @@
-# Product Visual Editor — Todo
+# Guided Waypoints — Todo
 
-Last updated: 2026-06-19
+Last updated: 2026-06-29
 
-Phases 1, 2, 3, and most of 4 are complete.
-Phase 7 (Variants Panel) added as the next feature block.
-
----
-
-## Remaining Tasks — Pre-existing (T1–T6)
-
-- [ ] **T1** — Phase 4 gap: add `transitionPreset` migration on `TourStep`, sync
-  tour steps to `TourStep` table on publish
-  `backend/prisma/schema.prisma` · `productDraftService.js`
-
-- [ ] **T2** — Extend validate endpoint with hotspot rules (title, positions,
-  duplicate IDs) and tour rules (title, positions, hotspotId refs)
-  `backend/src/lib/productDraftService.js` · `backend/test/productEditor.integration.test.js`
-  _Depends on T1_
-
-- [ ] **T3** — Phase 5 backend: `ProductPreset` migration + seed + `GET /product-presets`
-  + `POST /:id/preset` endpoints
-  `backend/prisma/schema.prisma` · `backend/prisma/seed.js` · `backend/src/routes/adminPresetRoutes.js`
-
-- [ ] **T4** — Phase 5 frontend: `VersionPanel` (revert dialog) + `ProductInfoForm`
-  (name, tagline, CTA, specs), wired into `RightPanel`
-  `frontend/src/admin/editor/VersionPanel.jsx` · `ProductInfoForm.jsx` · `RightPanel.jsx`
-  _Parallel with T3_
-
-- [ ] **T5** — Phase 5 frontend: `PresetPickerModal` + keyboard shortcuts (Cmd+S, H,
-  T, P, Esc) + loading skeletons + error boundary around canvas
-  `frontend/src/admin/editor/PresetPickerModal.jsx` · `ProductVisualEditorPage.jsx`
-  _Depends on T3_
-
-- [ ] **T6** — Phase 6: lazy-load canvas chunk (dynamic import), E2E Playwright
-  suite (full publish, revert, validation flows), visual regression screenshot,
-  bundle gate < 600 KB
-  `frontend/src/admin/editor/ProductVisualEditorPage.jsx` · `frontend/tests/productEditor.e2e.spec.js`
-  _Depends on T2, T4, T5_
+This is a detailed working list. Canonical project status and roadmap live in
+`docs/03_CURRENT_STATE.md` and `docs/04_ROADMAP.md`. Full design rationale lives in
+`SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ---
 
-## Completed Tasks — Phase 7: Variants Panel
+## Phase 1 — Data defaults, Inspector mode switch, publish validation
 
-- [x] **P7-T1** — Extend `useProductEditorStore`: add `colors`, `materials`,
-  `defaultColorId`, `defaultMaterialId` to `createEmptyConfig()`; register `"variants"`
-  in `EDITOR_MODES`; add 8 variant CRUD actions.
-  `frontend/src/stores/useProductEditorStore.js` (commit b873ad4)
+- [ ] **P1-T1** — `defaultRoomConfig()`: add `navigation` block (mode, waypoints: [],
+  transitionSpeed, min/maxTransitionMs, easingId, headSway*, marker*, introMode) with
+  the documented defaults
+  `backend/src/lib/showroomService.js`
 
-- [x] **P7-T2** — New `VariantsPanel.jsx` with Colors and Materials sections; Variants
-  tab in `EditorModeTabs`; panel wired into `ProductVisualEditorPage`; `V` shortcut.
-  (commit 4891e05)
+- [ ] **P1-T2** — Extend `validateShowroomDraftForPublish` with the 6 new waypoint
+  rules (`MISSING_WAYPOINTS`, `INVALID_ENTRY_WAYPOINT`, `INVALID_WAYPOINT_POSITION`,
+  `INVALID_WAYPOINT_EDGE`, `UNREACHABLE_WAYPOINT` warning, `MANY_WAYPOINTS` warning).
+  Extract a shared bounds-check helper rather than duplicating the spawn-point check.
+  `backend/src/lib/showroomService.js`
+  _Depends on P1-T1_
 
-- [x] **P7-T3** — Backend publish + validate for variants: `syncColorsAndMaterials`,
-  extended `extractLiveFields`, extended `validateProductDraftForPublish`.
-  `backend/src/lib/productDraftService.js` (commit ecbe3a2)
+- [ ] **P1-T3** — Backend integration tests for all 6 new validation codes, plus a
+  regression test confirming existing `free_roam` showrooms with no `navigation` key
+  still publish unaffected
+  `backend/test/` (new or existing showroom integration test file)
+  _Depends on P1-T2_
 
-- [x] **P7-T4** — 19 frontend unit tests for variant store actions.
-  `frontend/tests/productEditorStore.test.js` (commit c06cc49)
-
-- [x] **P7-T5** — 11 backend integration tests for variant publish and validate.
-  `backend/test/productEditor.integration.test.js` (commit 589a910)
-
----
-
-## Checkpoints
-
-| After | Gate |
-|---|---|
-| T2 | `cd backend && npm test` |
-| T4 | `cd frontend && npm run test:unit && npm run lint` |
-| T5 | `cd frontend && npm run build && npm run check:bundle` |
-| T6 | `npm run release:verify` (root) |
-| P7-T5 | `npm run release:verify` (root) |
+- [ ] **P1-T4** — Inspector mode switch ("Free roam" / "Guided waypoints") in the
+  Visitor start section, writes `roomConfig.navigation.mode` via existing autosave
+  `frontend/src/admin/ShowroomEditorPage.jsx`
+  _Depends on P1-T1_
 
 ---
 
-## Execution Order
+## Phase 2 — Admin "Waypoints" tab
 
-```
-T1 → T2 → T3 → T4 (‖ T3) → T5 → T6
-                                    │
-                            (start Phase 7 after T6, or interleave after T2)
-                                    │
-P7-T1 ──────────────────────────────┤
-P7-T3 (‖ P7-T1)                     │
-P7-T2 (after P7-T1) ────────────────┤
-P7-T4 (after P7-T1)                 │
-P7-T5 (after P7-T3) ────────────────┘
-```
+- [ ] **P2-T1** — `WaypointGizmo`: click-floor-to-place + drag (mirrors
+  `SpawnPointGizmo`), numeric fields for position/facingYaw/label
+  `frontend/src/admin/showroom-editor/WaypointGizmo.jsx`
+  _Depends on P1-T1_
 
----
+- [ ] **P2-T2** — `WaypointsPanel`: list view — label, outgoing-connection count,
+  Entry star toggle (exactly one true at a time, like `Environment.isDefault`)
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T1_
 
-## Phase 8 — Intro Animation
+- [ ] **P2-T3** — Connection editor: multi-select connect, bidirectional by default,
+  one-way toggle per connection
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T2_
 
-Sequence: P8-T1 → P8-T2 → P8-T4 → P8-T5 → P8-T3 → P8-T6 → Checkpoint
+- [ ] **P2-T4** — Delete waypoint: warn if referenced by other waypoints'
+  `connectsTo`, prune those edges on confirm
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T3_
 
-- [x] **P8-T1** — Store foundation + schema migration
-  Add `_introReplayCounter: 0` + `replayIntro()` action; add `"intro"` to `EDITOR_MODES`;
-  migrate old `{ durationMs, startDistanceMultiplier }` → `{ enabled, presetId: "dolly_in" }` in `init()`.
-  `frontend/src/stores/useProductEditorStore.js`
+- [ ] **P2-T5** — "Preview from waypoint" button per row, reusing the existing
+  preview-token URL pattern ("Preview from spawn")
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` · `frontend/src/admin/ShowroomEditorPage.jsx`
+  _Depends on P2-T2_
 
-- [x] **P8-T2** — Icon-only tab bar + Intro tab
-  Remove `<span>` labels from tabs, add `title` tooltip, add Intro tab (`Clapperboard` icon).
-  Adjust `.pe-mode-tab` CSS for icon-only layout at 280px sidebar.
-  `frontend/src/admin/editor/EditorModeTabs.jsx` · `frontend/src/index.css`
-  _Depends on P8-T1_
+- [ ] **P2-T6** — Wire "Waypoints" tab into `ScenePanel`'s tab bar; disabled/hint
+  state when showroom mode is `free_roam`
+  `frontend/src/admin/ShowroomEditorPage.jsx`
+  _Depends on P1-T4, P2-T1_
 
-- [x] **P8-T4** — `IntroAnimController` canvas component
-  New file + new `frontend/src/canvas/` directory. Define `INTRO_PRESETS` (4 presets:
-  `dolly_in`, `arc_reveal`, `rise`, `zoom_burst`). Implement animation logic:
-  `useEffect(replayCounter)` snaps camera to start; `useFrame` lerps to end; OrbitControls
-  `"start"` event interrupts animation. Export both `IntroAnimController` and `INTRO_PRESETS`.
-  `frontend/src/canvas/IntroAnimController.jsx` (new)
-  _Depends on P8-T1_
-
-- [x] **P8-T5** — Canvas wiring + SmoothZoom coordination
-  Import `IntroAnimController`; add `introActiveRef = useRef(false)`; subscribe to
-  `draftConfig.introConfig` + `_introReplayCounter`; pass `introActiveRef` to both
-  `SmoothZoomController` (guard in `useFrame`) and `IntroAnimController`.
-  `frontend/src/admin/editor/ProductEditorCanvas.jsx`
-  _Depends on P8-T4_
-
-- [x] **P8-T3** — IntroPanel UI + sidebar wiring
-  New `IntroPanel.jsx`: enable toggle + 2×2 preset card grid + Play button.
-  Wire into `ProductVisualEditorPage` (`editorMode === "intro"`).
-  Remove old Intro section from `SettingsPanel.jsx`. Add `.pe-intro-*` CSS.
-  `frontend/src/admin/editor/IntroPanel.jsx` (new) · `ProductVisualEditorPage.jsx`
-  · `SettingsPanel.jsx` · `frontend/src/index.css`
-  _Depends on P8-T1, P8-T2, P8-T4_
-
-- [x] **P8-T6** — Preview mode replay trigger
-  One `useEffect` in `ProductVisualEditorPage`: call `replayIntro()` when
-  `editorMode` transitions to `"preview"`.
-  `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
-  _Depends on P8-T1_
-
-- [x] **P8-CHECKPOINT** — End-to-end smoke test (lint ✓ build ✓ 58 unit tests ✓)
-  6 icon tabs no-overflow · Intro tab opens IntroPanel · 4 presets each play distinct
-  animation · toggle on/off · Preview mode triggers replay · drag interrupts · zoom
-  blocked during animation · SettingsPanel has no old Intro section · `npm run lint` +
-  `npm run build` pass
+- [ ] **P2-T7** — Frontend unit tests: place/connect/disconnect/delete-with-warning/
+  entry-invariant
+  `frontend/tests/` (new file)
+  _Depends on P2-T1 through P2-T6_
 
 ---
 
-## Completed
+## Phase 3 — Runtime viewer: click-to-glide navigation
 
-- [x] P1 — Draft creation, editor shell, publish gate (backend + frontend + tests)
-- [x] P2 — Visual settings panel + live R3F canvas
-- [x] P3 — Hotspot editor (panel, placer, marker, store actions, undo/redo)
-- [x] P4 (partial) — Tour panel, TourStepForm, TourPreviewCamera, store actions,
-  `PUT /:id/tour` endpoint, live camera capture for tour steps
-- [x] P6 (partial) — GLB size warning/blocking-error in validate endpoint
+- [ ] **P3-T1** — `WaypointNavigation` skeleton: mode-branch in the V2 viewer (mounted
+  instead of `FpsMovement`/`PointerLockControls`); camera starts at the entry
+  waypoint's position/facingYaw; `introMode` integration
+  `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` · `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`
+  _Depends on P1-T1_
+
+- [ ] **P3-T2** — `WaypointMarker`: billboard pin, renders only for the current
+  waypoint's `connectsTo` neighbors, plain click (no pointer-lock)
+  `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
+  _Depends on P3-T1_
+
+- [ ] **P3-T3** — Camera position tween: `useFrame` lerp,
+  `durationMs = clamp(distance/transitionSpeed*1000, min, max)`, easing from
+  `INTRO_EASINGS`
+  `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
+  _Depends on P3-T2_
+
+- [ ] **P3-T4** — Facing interpolation: start-yaw → end-yaw + optional sine sway
+  (tapered to zero at both ends), exact snap to destination `facingYaw` on arrival
+  `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
+  _Depends on P3-T3_
+
+- [ ] **P3-T5** — Input lock during transit (no look override, clicks on other
+  markers ignored mid-transit); placement click still opens product modal when
+  stationary at a waypoint
+  `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`
+  _Depends on P3-T4_
+
+- [ ] **P3-T6** — Frontend unit tests: duration-clamp math, facing interpolation
+  reaches exact destination yaw at t=1, only-neighbor-markers-render
+  `frontend/tests/` (new file)
+  _Depends on P3-T1 through P3-T5_
+
+- [ ] **P3-T7** — Manual/E2E full-loop check: load at entry → click marker → smooth
+  glide → arrive facing configured yaw → click a placement → modal opens
+  Manual / `frontend/tests/*.e2e.spec.js`
+  _Depends on P3-T1 through P3-T6, Phase 2 checkpoint_
+
+---
+
+## Phase 4 — Marker display options, decision record, QA
+
+- [ ] **P4-T1** — `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide
+  markers beyond the configured radius
+  `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
+  _Depends on P3-T2_
+
+- [ ] **P4-T2** — `markerLabelsEnabled`: show/hide label on hover/proximity
+  `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
+  _Depends on P3-T2_
+
+- [ ] **P4-T3** — `markerOcclusionBehavior`: `always_visible` vs
+  `hide_when_occluded` (raycast/depth check)
+  `frontend/src/showroom-v2/viewer/WaypointMarker.jsx`
+  _Depends on P3-T2_
+
+- [ ] **P4-T4** — "Display" section in `WaypointsPanel` exposing the four toggles
+  above (showroom-wide settings)
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P4-T1, P4-T2, P4-T3_
+
+- [ ] **P4-T5** — Frontend unit tests: distance-fade boundary values, occlusion mock
+  visible/hidden states
+  `frontend/tests/` (new file)
+  _Depends on P4-T1, P4-T2, P4-T3_
+
+- [ ] **P4-T6** — `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration
+  rationale, facing-interpolation-over-keyframes rationale
+  `docs/05_DECISIONS.md`
+  _Depends on Phase 3 checkpoint_
+
+- [ ] **P4-T7** — Full `npm run release:verify` pass
+  — (repo root)
+  _Depends on P4-T1 through P4-T6_
+
+---
+
+## Checkpoints (see `tasks/plan.md` for full detail)
+
+- **After Phase 1:** backend tests pass; publish gating verified for both blocked and
+  valid minimal graphs; existing `free_roam` showrooms unaffected.
+- **After Phase 2:** full authoring loop verified manually (place → connect → entry →
+  delete-with-warning → preview).
+- **After Phase 3:** full click-to-glide loop verified manually; **explicit human
+  review of the head-sway feel** before starting Phase 4 polish.
+- **After Phase 4 (final):** `npm run release:verify` clean; all SPEC.md acceptance
+  criteria checked off; ready for sign-off.

@@ -1,26 +1,34 @@
-# SPEC: Product Visual Editor
+# SPEC: Guided Waypoints Navigation Mode
 
-**Version:** 1.0  
-**Date:** 2026-06-18  
-**Status:** Draft — awaiting approval before `/build auto`
+**Version:** 1.0
+**Date:** 2026-06-29
+**Status:** Draft — awaiting approval before `/plan`
 
 ---
 
 ## Objective
 
-Replace the current form-based `ProductEditorPage` (at `/admin/products/:id/edit`) with a
-full-screen, 3-panel visual editor at `/admin/products/:id/editor`. Admin can create a
-product with one click, upload a 3D model, configure the scene visually, place hotspots
-on the live 3D preview, build a tour guide with camera steps, and publish — all without
-leaving the editor.
+Add a second navigation mode to Showroom V2, **Guided Waypoints**, as an alternative to
+the existing free-roam (WASD + pointer-lock) movement. Admin defines a directed graph of
+floor positions ("waypoints") in the editor; when a showroom is published in this mode,
+visitors navigate only by clicking lit markers that glide the camera to the next waypoint,
+turning to face it along the way. This replaces ad-hoc free exploration with a curated,
+professional "virtual tour" feel for showrooms where the admin wants to control the path.
 
-**Core constraint:** A product cannot be published unless it has a READY MODEL asset.
-This gate is enforced server-side (the existing `assertProductCanBePublished` logic) and
-reflected client-side via a publish checklist.
+**Core constraint:** A showroom cannot be published in `guided_waypoints` mode unless it
+has at least one waypoint and exactly one of them is marked as the entry point. This is
+enforced server-side in `validateShowroomDraftForPublish` (same function and pattern that
+already gates placements/spawn point) and reflected in the existing publish checklist UI.
 
-**Target user:** The single admin operator who currently manages products through the
-form-based editor at `/admin/products/:id/edit`. The form-based editor remains accessible;
-the new visual editor is an additive route, not a replacement of the existing one.
+**Target user:** The admin operator using the existing full-screen Showroom V2 editor at
+`/admin/showrooms/:id/edit`. Mode is **optional and per-showroom** — existing published
+showrooms are unaffected and default to `free_roam`. The two modes are mutually exclusive;
+admin locks one at publish time. (Hybrid free-roam-with-suggested-points is explicitly out
+of scope — see Not Doing.)
+
+**MVP success criterion:** a visitor on a `guided_waypoints` showroom can click a lit point
+and watch the camera glide smoothly to it, ending facing the direction the admin configured
+for that waypoint.
 
 ---
 
@@ -28,400 +36,294 @@ the new visual editor is an additive route, not a replacement of the existing on
 
 | Asset | Location | Used by |
 |---|---|---|
-| Model upload pipeline | `frontend/src/admin/ProductEditorPage.jsx` `uploadModelAsset()` | Phase 1 Asset panel |
-| `productEditorModel.js` | `frontend/src/admin/productEditorModel.js` | Phase 1 validation helpers |
-| `adminApi.js` upload functions | `frontend/src/admin/adminApi.js` | Phase 1 upload |
-| `adminProductRoutes.js` | `backend/src/routes/adminProductRoutes.js` | All phases |
-| `productLifecycle.js` | `backend/src/lib/productLifecycle.js` | Publish gate |
-| `ShowroomDraft` pattern | `backend/prisma/schema.prisma` | `ProductDraft` model |
-| `AdminCommon.jsx` | `frontend/src/admin/AdminCommon.jsx` | All shared UI atoms |
-| `AdminApp.jsx` route parser | `frontend/src/admin/AdminApp.jsx` | New route registration |
-| Asset upload flow | `backend/src/routes/adminUploadRoutes.js` | Asset panel |
-| V1 viewer R3F setup | `frontend/src/app/` | Center canvas |
+| `roomConfig` draft patch (untyped passthrough) | `backend/src/routes/adminShowroomRoutes.js:30-33` (`patchDraftSchema`, `config: z.record(z.unknown())`) | Storing `roomConfig.navigation` with zero schema/migration changes |
+| `validateShowroomDraftForPublish` | `backend/src/lib/showroomService.js:98` | New waypoint publish-validation rules (mirrors existing `spawnPoint`/`placements` checks in the same function) |
+| `publishShowroomDraft` / `extractShowroomLiveFields` | `backend/src/lib/showroomService.js:214-266, ~413` | Confirms `roomConfig` (and our new `navigation` key) already copies draft → live `Showroom.roomConfig` column and into `ShowroomPublishedConfig.configSnapshot` with no extra wiring |
+| `defaultRoomConfig()` | `backend/src/lib/showroomService.js:444` | Add `navigation` defaults alongside existing `spawnPoint`/`walkSpeed` defaults |
+| `MANY_PLACEMENTS_WARNING` pattern | `backend/src/lib/showroomService.js:9,155` | Template for a `MANY_WAYPOINTS_WARNING` threshold/message |
+| `getMovementBounds`, `clampSpawnToMovementBounds` | `frontend/src/showroom-v2/roomGeometry.js` | Validating/clamping waypoint positions to the walkable area (same bounds used for spawn point and free-roam clamping) |
+| `INTRO_EASINGS` (`smooth`, `ease_in_out`, `cinematic`, `snappy`) | `frontend/src/canvas/introPresets.js:3-22` | Reused as the easing choices for waypoint camera transitions — no new easing math |
+| `IntroAnimController` | `frontend/src/canvas/IntroAnimController.jsx` | Reference implementation for a `useFrame`-driven camera lerp with delay/duration — the waypoint glide controller follows the same shape |
+| `FpsMovement` / `PointerLockControls` | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | The existing free-roam controller this feature runs *instead of* (mode-branched, not combined) |
+| `SpawnPointGizmo` | `frontend/src/admin/ShowroomEditorPage.jsx:874-921` | Visual/interaction pattern for click-to-place-on-floor, reused for placing waypoints |
+| `ScenePanel` / Placements list (search, filter, list rows, delete-with-warning) | `frontend/src/admin/ShowroomEditorPage.jsx:1131-1420` | UI pattern for the new Waypoints tab list (minus search/filter — not needed per decision below) |
+| `normalizeEditorDisplay` / `EDITOR_VIEW_MODES` | `frontend/src/showroom-v2/scenePerformance.js` | Pattern reference for normalizing a small enum-like mode setting with a safe fallback |
+
+**Explicitly NOT reused:** Hotspot/Tour system (`Hotspot`, `TourStep` Prisma models, `CameraFocusController`). Those are V1 product-viewer features scoped to a single product's local camera views; Guided Waypoints is a room-level navigation layer independent of any one placement/product. No code sharing between the two beyond the easing constants.
+
+---
+
+## Data Model
+
+**No Prisma migration.** Unlike `ShowroomPlacement` (which needs FK relations to `Asset`/
+`Product` and is queried independently by the public API), waypoints only ever reference
+*each other*, and counts are expected to stay small (per decision, no search/filter needed
+in the admin list). This matches the existing precedent of `roomConfig.spawnPoint` —
+small, self-contained, JSON. Storing waypoints as a relational table was the original
+idea-refine recommendation, but is unnecessary once the draft→publish flow above is
+confirmed: `roomConfig` already free-flows through draft autosave, publish snapshotting,
+and live-field copying with no schema involved.
+
+New shape inside `roomConfig.navigation` (all fields optional with the defaults below;
+absent `navigation` ⇒ `mode: "free_roam"`, unchanged current behavior):
+
+```js
+roomConfig.navigation = {
+  mode: "free_roam" | "guided_waypoints",      // default "free_roam"
+
+  waypoints: [
+    {
+      id: string,            // crypto.randomUUID(), assigned client-side like placement localId
+      position: [x, y, z],
+      facingYaw: number,     // degrees, facing when a visitor arrives here
+      label: string,
+      isEntry: boolean,      // exactly one waypoint must be true when mode is guided_waypoints
+      connectsTo: string[],  // ids of other waypoints in this array (outgoing edges)
+    },
+  ],
+
+  // Transition behavior (showroom-wide, not per-edge — keeps authoring to a few sliders)
+  transitionSpeed: number,        // m/s, default 2.5
+  minTransitionMs: number,        // default 600
+  maxTransitionMs: number,        // default 4000
+  easingId: "smooth" | "ease_in_out" | "cinematic" | "snappy",  // default "cinematic"
+  headSwayIntensityDeg: number,   // default 8, range 0-30, 0 disables the look-around sway
+  headSwayFrequency: number,      // default 1 (oscillation cycles over one transition)
+
+  // Marker / viewer display options (Phase 4)
+  markerDistanceFadeEnabled: boolean,    // default false
+  markerDistanceFadeRadius: number,      // meters, default 15
+  markerLabelsEnabled: boolean,          // default true
+  markerOcclusionBehavior: "always_visible" | "hide_when_occluded",  // default "always_visible"
+  introMode: "play_intro" | "start_at_entry",  // default "start_at_entry"
+}
+```
+
+Edges are directed (`connectsTo` = outgoing). The admin UI authors connections in pairs by
+default (selecting "connect A ↔ B" writes both `A.connectsTo += B` and `B.connectsTo += A`)
+with an explicit "one-way" toggle to skip the reciprocal write.
+
+`transitionSpeed`/duration are showroom-wide, not per-edge: `durationMs = clamp(distance /
+transitionSpeed * 1000, minTransitionMs, maxTransitionMs)`. One slider per showroom, not one
+per edge — keeps authoring effort flat regardless of graph size.
 
 ---
 
 ## Phases
 
-### Phase 1 — Draft Creation + Editor Shell + Publish Gate
+### Phase 1 — Data defaults, Inspector mode switch, publish validation
 
 **Scope**
 
-- "Create Product Draft" button on the products list creates a product instantly and
-  redirects to the new editor route.
-- New route `/admin/products/:id/editor` renders a full-screen 3-panel shell.
-- Admin can upload a 3D model via the existing upload pipeline.
-- Autosave writes to a new `ProductDraft` working copy (mirror of `ShowroomDraft`).
-- Publish is blocked server-side and shows clear client-side errors when requirements
-  are not met.
-
-**Database changes**
-
-Add migration `add_product_draft_and_visual_config`:
-
-```sql
--- New model: ProductDraft (working copy, mirrors ShowroomDraft pattern)
--- Fields: id, productId (unique FK), configSnapshot (Json),
---         previewToken (unique, cuid default),
---         previewTokenExpiresAt (DateTime?), createdAt, updatedAt
-
--- New model: ProductPublishedConfig (snapshot at publish time)
--- Fields: id, productId (unique FK), configSnapshot (Json), publishedAt
-
--- Add to Product:
---   slug         String?  @unique
---   thumbnailAssetId String?  (FK → Asset, onDelete: SetNull)
---   environmentConfig  Json?
---   floorConfig        Json?
---   lightingConfig     Json?
---   cameraConfig       Json?
---   introConfig        Json?
-```
-
-**Product.status extension**
-
-The existing `ProductStatus` enum (`DRAFT | PUBLISHED | ARCHIVED`) stays unchanged.
-`UNPUBLISH` action sets status back to `DRAFT` (current behaviour already does this).
-No new enum values in Phase 1.
+- `roomConfig.navigation` defaults wired into `defaultRoomConfig()`.
+- Showroom Inspector: a mode switch ("Free roam" / "Guided waypoints") in the same
+  group as Visitor start.
+- Publish blocked with a clear checklist message when `mode: "guided_waypoints"` and
+  requirements aren't met. No viewport UI yet — this phase is data + gating only.
 
 **Backend tasks**
 
-1. Prisma migration file and `prisma generate`.
-2. `POST /api/admin/products` — create Product with `status: DRAFT`, empty
-   `ProductDraft { configSnapshot: {} }`, return `{ id, name, status }`. Zod body:
-   `{ name: string (1–200 chars) }`.
-3. `GET /api/admin/products/:id/editor` — return product + draft `configSnapshot` +
-   `publishedConfig` (if exists) + publish checklist results. Auth: JWT Bearer.
-4. `PATCH /api/admin/products/:id/draft` — upsert `ProductDraft.configSnapshot` with
-   incoming partial config. Zod: `{ config: z.record(z.unknown()) }`. Returns
-   `{ updatedAt }`. Creates draft if missing.
-5. `POST /api/admin/products/:id/validate` — run publish checklist, return
-   `{ valid: boolean, errors: ValidationError[], warnings: Warning[] }`.
-   Blocking errors: missing name, missing slug, missing modelAssetId, model not READY.
-   Warnings: missing thumbnail, missing description.
-6. Extend `PATCH /api/admin/products/:id/publish` to call validate first and return
-   `400 { errors }` if invalid. On success: snapshot `ProductDraft.configSnapshot` into
-   `ProductPublishedConfig`, update `Product` live fields (name, slug, thumbnailAssetId,
-   environmentConfig, floorConfig, lightingConfig, cameraConfig, introConfig) from
-   snapshot, set `status: PUBLISHED`.
-7. `POST /api/admin/products/:id/revert` — copy `ProductPublishedConfig.configSnapshot`
-   → `ProductDraft.configSnapshot`. Returns 404 if no published config exists.
-8. `POST /api/admin/products/:id/duplicate` — Zod body `{ name: string }`. Clone
-   product + draft config, new cuid ID, status DRAFT. Return `{ id, name }`.
+1. `defaultRoomConfig()` in `showroomService.js` — add `navigation: { mode: "free_roam",
+   waypoints: [], transitionSpeed: 2.5, minTransitionMs: 600, maxTransitionMs: 4000,
+   easingId: "cinematic", headSwayIntensityDeg: 8, headSwayFrequency: 1,
+   markerDistanceFadeEnabled: false, markerDistanceFadeRadius: 15,
+   markerLabelsEnabled: true, markerOcclusionBehavior: "always_visible",
+   introMode: "start_at_entry" }`.
+2. Extend `validateShowroomDraftForPublish` (same function, new block guarded by
+   `roomConfig.navigation?.mode === "guided_waypoints"`):
+   - `waypoints.length === 0` → error `MISSING_WAYPOINTS`.
+   - `waypoints.filter(w => w.isEntry).length !== 1` → error `INVALID_ENTRY_WAYPOINT`
+     (covers both zero and more-than-one cases; message states which).
+   - Each waypoint's `position` fails the existing movement-bounds check (reuse/port the
+     same bounds logic used for `spawnPoint`) → error `INVALID_WAYPOINT_POSITION`,
+     field `roomConfig.navigation.waypoints[i].position`.
+   - Any `connectsTo` id not present among `waypoints` → error `INVALID_WAYPOINT_EDGE`
+     (defensive; should not occur if the editor manages edges correctly).
+   - BFS/DFS from the entry waypoint over `connectsTo`; any unvisited waypoint → warning
+     `UNREACHABLE_WAYPOINT` (not blocking — admin may be mid-authoring or want isolated
+     waypoints deliberately).
+   - `waypoints.length > 20` → warning `MANY_WAYPOINTS` (mirrors `MANY_PLACEMENTS_WARNING`
+     threshold and message style).
+3. No route/schema changes — `patchDraftSchema`'s `z.record(z.unknown())` already accepts
+   the new key.
 
 **Frontend tasks**
 
-1. Add route kind `product-visual-editor` to `parseAdminRoute` in `AdminApp.jsx`:
-   pattern `/admin/products/:id/editor`.
-2. `ProductVisualEditorPage` — full-screen shell (no admin sidebar/topbar). Same
-   pattern as `ShowroomEditorPage` for the `showroom-edit` route kind.
-3. `EditorLayout` — 3-column CSS grid: left sidebar 280px, center flex-grow, right
-   panel 300px.
-4. `EditorHeader` — product name (editable inline), `StatusBadge`, `AutosaveIndicator`
-   ("Saved 2s ago" / "Saving…" / "Error"), `PreviewButton`, `PublishButton`.
-5. `PublishButton` — disabled with tooltip listing errors when checklist not passed.
-6. `useProductEditorStore` (Zustand) — holds `draftConfig`, `editorMode`,
-   `autosaveStatus`, `isDirty`, `checklist`. Autosave: debounced 1500 ms, calls
-   `PATCH /api/admin/products/:id/draft`.
-7. `RightPanel` — `PublishChecklist` component listing blocking errors and warnings.
-8. `AssetPanel` (left sidebar, mode=asset) — reuse upload flow from existing
-   `ProductEditorPage.jsx` `uploadModelAsset()` logic. On READY: call
-   `PATCH /api/admin/products/:id/draft` with `{ modelAssetId }`.
-9. `CenterPreview` — placeholder canvas (grey with "No model loaded" message) until
-   model is assigned. No R3F in Phase 1.
-10. Products list "Create Product Draft" button → `POST /api/admin/products` →
-    redirect `/admin/products/:id/editor`.
+1. `roomConfig.navigation.mode` read/write in `ShowroomEditorPage.jsx` Inspector,
+   "Visitor start" section — segmented control or select, default `free_roam`.
+2. Checklist panel already renders `errors`/`warnings` generically — confirm new issue
+   codes render with readable messages (likely already true; verify, no new component
+   needed).
 
 **Validation / tests**
 
-- Backend integration tests:
-  - `POST /api/admin/products` → creates Product + ProductDraft.
-  - `PATCH /api/admin/products/:id/draft` → upserts configSnapshot.
-  - `POST /api/admin/products/:id/validate` returns errors when model missing.
-  - `PATCH /api/admin/products/:id/publish` returns 400 when no model.
-  - `PATCH /api/admin/products/:id/publish` succeeds and creates ProductPublishedConfig.
-  - `POST /api/admin/products/:id/revert` replaces draft configSnapshot.
-  - `POST /api/admin/products/:id/duplicate` creates new product with cloned config.
-- Frontend unit tests:
-  - `useProductEditorStore` autosave debounce fires after 1500 ms.
-  - `PublishButton` disabled state when checklist has errors.
-- E2E smoke: navigate `/admin/products` → Create → redirect to `/editor` → status badge
-  shows "Draft".
+- Backend integration: publishing with `mode: "guided_waypoints"` and 0 waypoints → 400
+  with `MISSING_WAYPOINTS`.
+- Backend integration: 2 waypoints, 0 marked `isEntry` → `INVALID_ENTRY_WAYPOINT`.
+- Backend integration: waypoint position outside bounds → `INVALID_WAYPOINT_POSITION`.
+- Backend integration: waypoint with no path from entry → publish succeeds with
+  `UNREACHABLE_WAYPOINT` warning (not blocking).
+- Backend integration: existing `free_roam` showrooms with no `navigation` key publish
+  unaffected (regression guard).
 
 **Acceptance criteria**
 
-- [ ] Clicking "Create Product Draft" on the products list redirects to
-      `/admin/products/:id/editor`.
-- [ ] Editor renders 3-panel layout (left sidebar / center / right panel).
-- [ ] Uploading a READY MODEL asset enables the Publish button.
-- [ ] Attempting to publish without a model returns validation errors.
-- [ ] Autosave indicator transitions idle → saving → saved.
-- [ ] Publish action sets status to PUBLISHED and creates ProductPublishedConfig.
-- [ ] Revert action restores draft from last published config.
-- [ ] Duplicate action creates new DRAFT product.
+- [ ] Mode switch in Inspector persists to draft via existing autosave.
+- [ ] Publishing `guided_waypoints` with no waypoints is blocked with a specific error.
+- [ ] Publishing `guided_waypoints` with a valid graph (≥1 waypoint, 1 entry, in bounds)
+      succeeds.
+- [ ] Existing `free_roam` showrooms are unaffected (no migration, no behavior change).
 
 ---
 
-### Phase 2 — Visual Settings Editor + Live 3D Preview
+### Phase 2 — Admin "Waypoints" tab
 
 **Scope**
 
-Replace the `CenterPreview` placeholder with a real R3F canvas that reacts to settings
-changes. Add a `SettingsPanel` in the left sidebar for environment, floor, lighting,
-camera, intro, and view mode.
-
-**Backend tasks**
-
-- None required. Phase 1 `PATCH /api/admin/products/:id/draft` already accepts full
-  `configSnapshot`. Environment list is already served by `GET /api/environments`.
+A new tab, "Waypoints", alongside Scene/Assets in the left panel. Active authoring only
+makes sense in `guided_waypoints` mode; show a hint and disable authoring when the
+showroom is in `free_roam` (don't hide the tab outright — admin should be able to author
+ahead of switching modes).
 
 **Frontend tasks**
 
-1. `ProductEditorCanvas` — R3F Canvas that reads `draftConfig` from
-   `useProductEditorStore`. Lazy-loaded chunk (same pattern as Showroom V2 viewer).
-2. `EditorScene` — renders `<Model>`, `<Environment>`, `<Floor>`, `<Lighting>` from
-   config. Uses Drei `<Environment>` and `<ContactShadows>`.
-3. `SettingsPanel` in left sidebar when `editorMode === 'settings'`. Sections:
-   - `EnvironmentSection` — dropdown of environments from API + background mode
-     toggle (color / skybox / transparent) + color picker.
-   - `FloorSection` — color picker, roughness slider, metalness slider, 4 preset
-     buttons (Studio, Marble, Concrete, Wood).
-   - `LightingSection` — preset dropdown (Studio, Outdoor, Sunset) + custom sliders
-     for ambient/directional intensity.
-   - `CameraSection` — FOV slider, min/max distance sliders, autoRotate toggle.
-   - `IntroSection` — enable toggle, style dropdown (Fade, Zoom In, Orbit Reveal).
-   - `ViewModeSection` — radio: Orbit / Turntable / Fixed.
-4. `EditorModeTabs` in left sidebar header — tabs: Settings / Asset / Hotspot / Tour /
-   Preview.
-5. Canvas reacts to `draftConfig` changes via Zustand selector with no reload.
-   All visual setting changes reflect within one render frame.
+1. New tab "Waypoints" in `ScenePanel`'s tab bar (`ShowroomEditorPage.jsx`), alongside
+   existing Scene/Assets tabs.
+2. Click-floor-to-place, reusing the `SpawnPointGizmo` interaction pattern: click in the
+   3D viewport places a new waypoint at that point; numeric fields (position x/y/z,
+   facing yaw, label) for fine-tuning afterward.
+3. List of waypoints (no search/filter — counts expected to stay small per decision):
+   each row shows label, outgoing-connection count (surfaces isolated waypoints before
+   publish), and an "Entry" star toggle. Setting a new entry point unsets the previous
+   one (exactly one `isEntry: true` at all times — mirrors how `Environment.isDefault`
+   is a single-flag-among-many pattern elsewhere in this codebase).
+4. Connection editor: select a waypoint, then multi-select target waypoints to connect;
+   bidirectional by default, one-way toggle per connection.
+5. Delete waypoint: if any other waypoint's `connectsTo` references it, show a
+   confirmation warning naming which waypoints would lose that edge before deleting (and
+   prune those `connectsTo` entries on confirm).
+6. "Preview from waypoint" button per row (same `previewToken` URL pattern as the
+   existing "Preview from spawn" button, with `?fromWaypoint=<id>` or equivalent param
+   for the viewer to consume in Phase 3).
 
 **Validation / tests**
 
-- Frontend unit: each settings section emits correct `updateConfig` shape.
-- Frontend unit: `EditorScene` receives correct R3F props from store selectors.
-- E2E: change floor color → canvas background colour changes (screenshot assertion).
+- Frontend unit: placing a waypoint generates a unique id and appends to
+  `roomConfig.navigation.waypoints`.
+- Frontend unit: connecting A↔B writes both directions; one-way connect writes only one.
+- Frontend unit: deleting a waypoint referenced elsewhere prompts the warning and, on
+  confirm, removes it from other waypoints' `connectsTo`.
+- Frontend unit: setting a new entry unsets the previous one (invariant: exactly one).
 
 **Acceptance criteria**
 
-- [ ] Changing environment dropdown updates the HDR environment in the canvas.
-- [ ] Changing floor color updates the floor mesh color immediately.
-- [ ] Changing lighting preset changes ambient/directional values.
-- [ ] All settings changes are autosaved within 1500 ms.
-- [ ] Canvas renders model at `/showroom/:id` parity (same environment, same floor).
+- [ ] Admin can place, label, and fine-tune a waypoint entirely from the Waypoints tab.
+- [ ] Admin can connect/disconnect waypoints and see live connection counts per row.
+- [ ] Exactly one waypoint can be marked Entry at any time.
+- [ ] Deleting a referenced waypoint warns before removing it.
+- [ ] "Preview from waypoint" opens the public preview starting at that waypoint.
 
 ---
 
-### Phase 3 — Hotspot Editor
+### Phase 3 — Runtime viewer: click-to-glide navigation
 
 **Scope**
 
-Admin can click directly on the 3D model surface to create a hotspot at the exact
-intersection point. Existing hotspots are shown as draggable markers. A form panel
-edits the selected hotspot.
-
-**Backend tasks**
-
-1. `PUT /api/admin/products/:id/hotspots` — replace-all hotspots in one batch. Zod
-   body: array of `{ id?, title, description?, markerPosition[3], cameraPosition[3],
-   target[3] }`. Returns `{ hotspots }`.
-2. Extend `POST /api/admin/products/:id/validate` — hotspot title required, positions
-   valid float arrays, no duplicate IDs.
-3. Autosave `PATCH /api/admin/products/:id/draft` already stores hotspots array in
-   configSnapshot. The `PUT /api/admin/products/:id/hotspots` endpoint syncs the
-   normalized `Hotspot` table and is called on publish.
+The actual visitor-facing mechanic. New controller, mode-branched against the existing
+free-roam controller (not merged into it).
 
 **Frontend tasks**
 
-1. `HotspotPanel` in left sidebar when `editorMode === 'hotspot'`.
-   - `HotspotList` — list of hotspot cards, click to select.
-   - `HotspotForm` — edit title, description, icon type (Info / Camera / Material /
-     Link / Media), action type (show_text / show_image / focus_camera /
-     change_material / open_product_info / open_external_link).
-2. `HotspotPlacer` R3F component — raycasts on pointer click against model mesh,
-   emits surface intersection point. Active only in `editorMode === 'hotspot'`.
-   Shows cursor crosshair when active.
-3. `HotspotMarker` R3F component — sphere mesh at `markerPosition`, highlight ring
-   on selected, drag-to-reposition via pointer events + raycast.
-4. `addHotspot(position)` action on store — appends new hotspot with `localId`,
-   default title "New Hotspot", triggers autosave.
-5. Undo/redo stack (local session state) for add / move / delete hotspot.
+1. New `WaypointNavigation` component in `frontend/src/showroom-v2/viewer/` (parallel
+   file to where `FpsMovement` lives), mounted instead of `FpsMovement`/
+   `PointerLockControls` when `roomConfig.navigation?.mode === "guided_waypoints"`.
+2. On load: camera starts at the entry waypoint's `position`/`facingYaw`. If
+   `introMode === "play_intro"`, the existing intro animation plays first and ends at
+   the entry waypoint instead of at `spawnPoint` (spawn point is unused in this mode,
+   per decision).
+3. Render a lit marker for every waypoint reachable from the current waypoint (i.e. in
+   `currentWaypoint.connectsTo`) — not the full graph, only the next hop. Markers use a
+   billboard-style 3D pin (new lightweight component; `HotspotPin3D` is V1-viewer-coupled
+   and not reused directly, but its billboard/raycast-click approach is the reference).
+4. Click marker → lock all camera input; tween position via `useFrame` lerp over
+   `clamp(distance / transitionSpeed * 1000, minTransitionMs, maxTransitionMs)` ms,
+   using the selected `easingId` from `INTRO_EASINGS`; facing yaw interpolates from the
+   current waypoint's facing to the destination's facing over the same duration, with an
+   optional sine-wave sway (`headSwayIntensityDeg`/`headSwayFrequency`) layered on top —
+   exact sway curve to be tuned visually during implementation (flagged in Open
+   Questions/Assumptions below; this is the most novel, least-proven part of the spec).
+   No user input (mouse-look, click) is accepted while a transition is in flight; clicks
+   on other markers during transit are ignored, matching the decided behavior (no
+   mid-transit interruption).
+5. On arrival: facing snaps exactly to the destination waypoint's declared `facingYaw`
+   (removing any sway residual), input unlocks, markers for the new waypoint's
+   `connectsTo` render.
+6. Movement bounds/collision stay active conceptually (waypoints are pre-validated
+   in-bounds at publish time; no live re-clamping needed during the tween itself since
+   it's a scripted path between two already-validated points, not free movement).
+7. Clicking a placement (product) while stationary at a waypoint still opens its modal
+   exactly as in free-roam — Guided Waypoints only replaces *locomotion*, not placement
+   interaction.
+8. No pointer-lock in this mode — plain click handling (per decision; this also sidesteps
+   the free-roam mode's existing mobile/pointer-lock limitations, though mobile support
+   for this mode is explicitly out of scope for v1 — see Not Doing).
 
 **Validation / tests**
 
-- Backend: integration test `PUT /api/admin/products/:id/hotspots` — replaces existing
-  hotspots, rejects invalid position arrays.
-- Frontend unit: `HotspotPlacer` emits correct Vector3 from mock raycast intersection.
-- Frontend unit: `addHotspot` appends to draftConfig and marks isDirty.
+- Frontend unit: duration-clamp math (`clamp(distance/speed*1000, min, max)`) for a range
+  of distances.
+- Frontend unit: facing interpolation reaches exactly the destination's `facingYaw` at
+  t=1 regardless of sway parameters.
+- Frontend unit: only `connectsTo` neighbors of the current waypoint render as clickable
+  markers (not the full graph).
+- E2E/manual: full click-to-glide loop in the public preview — load at entry, click a
+  marker, observe smooth camera glide, arrive facing the configured direction, click a
+  placement to open its modal.
 
 **Acceptance criteria**
 
-- [ ] Clicking the model surface in hotspot mode creates a marker at the click point.
-- [ ] Dragging a marker repositions it; position is autosaved.
-- [ ] Editing hotspot title/description autosaves within 1500 ms.
-- [ ] Deleting a hotspot removes the marker from canvas immediately.
-- [ ] Undo removes the last-added hotspot.
-- [ ] Hotspot with missing title fails `POST /api/admin/products/:id/validate`.
+- [ ] Visitor starts at the entry waypoint (or after intro animation, per `introMode`).
+- [ ] Only directly-connected waypoints show as clickable markers.
+- [ ] Clicking a marker glides the camera smoothly and ends facing the configured yaw.
+- [ ] Input is locked during transit; clicks on other markers mid-transit are ignored.
+- [ ] Clicking a placement at a waypoint opens its product modal as in free-roam.
 
 ---
 
-### Phase 4 — Tour Guide + Camera Animation Presets
+### Phase 4 — Marker display options, decision record, QA
 
 **Scope**
 
-Admin builds a tour guide as an ordered list of camera steps. Each step stores a camera
-position and target captured from the live canvas. A "Set current camera as step" button
-populates the position from the orbiting camera. Tour preview animates the camera through
-all steps.
-
-**Database changes**
-
-Add `transitionPreset String? @default("smooth_orbit")` to `TourStep`.
-Migration: `add_tour_step_transition_preset`.
-
-**Backend tasks**
-
-1. `PUT /api/admin/products/:id/tour` — replace-all tour steps in one batch. Zod body:
-   array of `{ id?, order, title, description?, cameraPosition[3], target[3],
-   duration (> 0), dwellDuration (≥ 0), transitionPreset?, hotspotId?, linkedMedia? }`.
-   Normalises order 0…N. Returns `{ tourSteps }`.
-2. Extend `POST /api/admin/products/:id/validate` — tour step title required, camera
-   positions valid, hotspotId references must exist in the product's hotspot list.
-3. Prisma migration: `transitionPreset` on `TourStep`.
+The remaining viewer-polish toggles already decided in the data model, plus the
+project's decision-log convention and final test/QA pass.
 
 **Frontend tasks**
 
-1. `TourPanel` in left sidebar when `editorMode === 'tour'`.
-   - `TourStepList` — drag-reorder (HTML5 drag or pointer events), numbered rows.
-   - "Add Step from current camera" button — captures canvas camera state, appends new
-     step with `localId`.
-   - `TourStepForm` — title, description, transition preset dropdown, duration slider
-     (0.5 – 10 s), dwell duration slider (0 – 30 s), link-to-hotspot dropdown.
-2. `setCurrentCameraAsStep(localId)` store action — reads camera `position` and
-   `target` from a shared `editorCameraRef` (R3F imperative ref).
-3. "Preview step" button — animates canvas camera to the step position using `gsap`
-   (already a transitive dependency via Three.js ecosystem) or `useFrame` lerp.
-4. Camera animation presets implemented as named lerp configurations:
-   - `smooth_orbit` — spherical lerp, 1× speed multiplier.
-   - `zoom_in` — linear move along radial, 1.5× speed.
-   - `pan_left` — lateral translate, 1× speed.
-   - `pan_right` — lateral translate right.
-   - `overview_to_detail` — zoom + tilt.
-5. Tour autoplay toggle in `TourPanel` header — runs preview sequence on click.
+1. `markerDistanceFadeEnabled`/`markerDistanceFadeRadius` — fade/hide markers beyond
+   the configured radius.
+2. `markerLabelsEnabled` — show/hide the small label near a marker on hover/proximity.
+3. `markerOcclusionBehavior` — `always_visible` (current Phase 3 default, renders
+   through geometry) vs `hide_when_occluded` (raycast/depth check against scene
+   geometry before rendering the marker).
+4. Expose these four toggles in the Waypoints tab as a small "Display" section (showroom-
+   wide, not per-waypoint).
+5. Write `docs/05_DECISIONS.md` entry recording: mode is exclusive (no hybrid), no
+   migration (JSON-only), facing-interpolation instead of per-edge authored keyframes,
+   and why (see Background + Not Doing).
 
 **Validation / tests**
 
-- Backend: `PUT /api/admin/products/:id/tour` normalises order, rejects missing title.
-- Backend: validate endpoint returns error when tour step hotspotId has no matching
-  hotspot.
-- Frontend unit: `setCurrentCameraAsStep` writes correct position from mock camera ref.
-- Frontend unit: drag-reorder updates step `.order` values correctly.
+- Frontend unit: distance-fade opacity calculation at boundary values (just inside/
+  outside radius).
+- Frontend unit: occlusion check returns expected visible/hidden state for a trivial
+  blocked/unblocked raycast mock.
+- Full `npm run release:verify` pass.
 
 **Acceptance criteria**
 
-- [ ] "Add Step from current camera" captures the live camera position into a new step.
-- [ ] Drag-reorder changes the step sequence; autosaved within 1500 ms.
-- [ ] "Preview step" animates camera to the step's recorded position.
-- [ ] Tour autoplay runs through all steps sequentially.
-- [ ] Tour step referencing a deleted hotspot fails publish validation.
-- [ ] `transitionPreset` is stored on `TourStep` in the database.
-
----
-
-### Phase 5 — Presets / Duplicate / Revert / Version Panel / Polish
-
-**Scope**
-
-Built-in presets for environment + lighting + floor. Duplicate product action. Revert
-to last published from right panel. Right panel version info. Keyboard shortcuts. Polish.
-
-**Database changes**
-
-New model `ProductPreset`:
-```
-id, name (unique), category (environment|lighting|floor|camera_animation),
-isBuiltIn (default true), config Json, thumbnailAssetId String?,
-createdAt, updatedAt. Index on category, isBuiltIn.
-```
-
-**Backend tasks**
-
-1. Migration: `ProductPreset` model.
-2. Seed file: built-in presets (Studio Light, Outdoor Soft, Sunset Warm for lighting;
-   Studio White, Marble, Concrete, Wood for floor; 5 camera animation presets).
-3. `GET /api/admin/product-presets?category=lighting` — returns preset list.
-4. `POST /api/admin/products/:id/preset` — Zod body `{ presetId, mergeMode: 'replace'
-   | 'merge' }`. Merges preset.config into draft configSnapshot. Returns updated draft.
-5. `POST /api/admin/products/:id/duplicate` already in Phase 1.
-
-**Frontend tasks**
-
-1. `VersionPanel` in right panel — "Last published: 3 days ago" + "Revert to published"
-   button (confirms with dialog before calling `POST /api/admin/products/:id/revert`).
-2. Preset picker modal — browse presets by category with thumbnail. Triggered from
-   settings sections (e.g. "Browse lighting presets" link).
-3. Keyboard shortcuts: `Cmd/Ctrl+S` → immediate save; `H` toggle hotspot mode;
-   `T` toggle tour mode; `P` → preview mode; `Esc` → settings mode.
-4. `ShortcutHelp` overlay (reuse `AdminCommon` `ShortcutHelp` component).
-5. Right panel `ProductInfoForm` — name, tagline (new field, stored in configSnapshot),
-   CTA label + URL, specs list (label / value pairs).
-6. Loading skeletons for editor data load phase.
-7. Error boundary around `ProductEditorCanvas` with retry button.
-
-**Validation / tests**
-
-- Backend: `GET /api/admin/product-presets?category=lighting` returns seeded presets.
-- Backend: `POST /api/admin/products/:id/preset` merges config correctly.
-- Frontend unit: keyboard shortcut handler fires correct store action.
-- E2E: apply lighting preset → canvas ambient intensity changes.
-
-**Acceptance criteria**
-
-- [ ] "Revert to published" restores draft config to last published snapshot.
-- [ ] Preset picker shows built-in presets with thumbnails.
-- [ ] Applying a lighting preset updates canvas lighting immediately.
-- [ ] `Cmd+S` immediately triggers save without debounce.
-- [ ] `ProductInfoForm` fields are stored in configSnapshot and appear in checklist.
-
----
-
-### Phase 6 — Performance Validation + QA
-
-**Scope**
-
-Bundle size gate for editor chunk, GLB size warning in publish checklist, E2E coverage
-for full create→configure→publish→revert flow, visual regression screenshots.
-
-**Backend tasks**
-
-1. Extend `POST /api/admin/products/:id/validate` — add warning when model
-   `sizeBytes > 10_000_000` (10 MB) and blocking error when `sizeBytes > 100_000_000`.
-2. No schema changes.
-
-**Frontend tasks**
-
-1. Bundle: editor canvas chunk must be separate (dynamic `import()`). Gate: gzip size
-   < 600 KB.
-2. `check:bundle` script already exists — verify editor chunk appears in output.
-3. E2E Playwright suite additions:
-   - Full flow: create draft → upload model → configure floor color → add hotspot →
-     add tour step → publish → verify status PUBLISHED.
-   - Revert flow: edit draft → revert → verify config restored.
-   - Validation flow: publish without model → checklist shows error.
-4. Visual regression: screenshot of editor shell with model loaded (stable bg colour).
-
-**Validation / tests**
-
-- `npm run check:bundle` must pass with editor chunk < 600 KB gzip.
-- All 3 E2E scenarios must pass on `npm run test:e2e:ci`.
-- Backend: validate endpoint returns warning for model > 10 MB.
-
-**Acceptance criteria**
-
-- [ ] Editor canvas chunk is code-split and < 600 KB gzip.
-- [ ] E2E full publish flow passes.
-- [ ] GLB > 10 MB shows warning in publish checklist (not blocking).
-- [ ] GLB > 100 MB is a blocking error in publish checklist.
+- [ ] All four display toggles work independently and combine correctly.
+- [ ] Decision recorded in `docs/05_DECISIONS.md`.
+- [ ] `npm run release:verify` passes.
 
 ---
 
@@ -440,11 +342,9 @@ cd frontend && npm run lint
 cd frontend && npm run build
 cd frontend && npm run check:bundle
 cd frontend && npm run test:e2e:ci
-
-# Apply Prisma migration
-cd backend && npx prisma migrate dev --name <migration_name>
-cd backend && npm run prisma:generate
 ```
+
+No `prisma migrate` step — this feature introduces no schema migration (see Data Model).
 
 ---
 
@@ -453,74 +353,43 @@ cd backend && npm run prisma:generate
 New files introduced by this spec:
 
 ```text
-backend/
-  prisma/migrations/
-    <ts>_add_product_draft_and_visual_config/  (Phase 1)
-    <ts>_add_tour_step_transition_preset/       (Phase 4)
-    <ts>_add_product_preset/                   (Phase 5)
-  src/
-    routes/
-      adminProductEditorRoutes.js   (Phase 1 — new editor-specific endpoints)
-    lib/
-      productDraftService.js        (Phase 1 — draft upsert, validate, publish snapshot)
+backend/src/lib/
+  showroomService.js          (modified — defaultRoomConfig, validateShowroomDraftForPublish)
 
 frontend/src/admin/
-  ProductVisualEditorPage.jsx       (Phase 1 — full-screen shell)
-  editor/
-    EditorLayout.jsx                (Phase 1)
-    EditorHeader.jsx                (Phase 1)
-    EditorModeTabs.jsx              (Phase 1)
-    AutosaveIndicator.jsx           (Phase 1)
-    PublishButton.jsx               (Phase 1)
-    PublishChecklist.jsx            (Phase 1)
-    AssetPanel.jsx                  (Phase 1)
-    RightPanel.jsx                  (Phase 1)
-    VersionPanel.jsx                (Phase 5)
-    ProductInfoForm.jsx             (Phase 5)
-    settings/
-      SettingsPanel.jsx             (Phase 2)
-      EnvironmentSection.jsx        (Phase 2)
-      FloorSection.jsx              (Phase 2)
-      LightingSection.jsx           (Phase 2)
-      CameraSection.jsx             (Phase 2)
-      IntroSection.jsx              (Phase 2)
-      ViewModeSection.jsx           (Phase 2)
-    canvas/
-      ProductEditorCanvas.jsx       (Phase 2)
-      EditorScene.jsx               (Phase 2)
-    hotspot/
-      HotspotPanel.jsx              (Phase 3)
-      HotspotList.jsx               (Phase 3)
-      HotspotForm.jsx               (Phase 3)
-      HotspotPlacer.jsx             (Phase 3)
-      HotspotMarker.jsx             (Phase 3)
-    tour/
-      TourPanel.jsx                 (Phase 4)
-      TourStepList.jsx              (Phase 4)
-      TourStepForm.jsx              (Phase 4)
-      TourPreviewCamera.jsx         (Phase 4)
-    presets/
-      PresetPickerModal.jsx         (Phase 5)
+  ShowroomEditorPage.jsx       (modified — Inspector mode switch, Waypoints tab entry point)
+  showroom-editor/
+    WaypointsPanel.jsx         (Phase 2 — list, connection editor, display-options section)
+    WaypointGizmo.jsx          (Phase 2 — click-to-place + drag, mirrors SpawnPointGizmo)
 
-frontend/src/stores/
-  useProductEditorStore.js          (Phase 1)
+frontend/src/showroom-v2/viewer/
+  WaypointNavigation.jsx       (Phase 3 — controller: marker rendering, click, camera tween)
+  WaypointMarker.jsx           (Phase 3 — billboard pin, click target)
 ```
+
+`ShowroomEditorPage.jsx` is already a large, monolithic file (Inspector, ScenePanel, and
+their sub-components all defined inline). Rather than growing it further, Waypoints-tab
+components go in a new `frontend/src/admin/showroom-editor/` directory — mirroring the
+`frontend/src/admin/editor/` pattern already used for the (separate, unrelated) Product
+Visual Editor. This is a deliberate deviation from "keep it inline" for this one feature,
+not a repo-wide refactor of the existing file.
 
 ---
 
 ## Code Style
 
-- All new backend files: Node.js ESM (`import`/`export`), same as existing routes.
-- Backend validation: Zod 4 schemas in `backend/src/validation/`. Unknown keys rejected
-  with `.strict()`.
-- Frontend: React 19, function components, hooks. No class components.
-- State: Zustand store in `frontend/src/stores/useProductEditorStore.js`.
-- No TypeScript — project is JS. JSDoc for complex function signatures only.
-- CSS: follow existing `admin-*` class naming convention from `AdminCommon.jsx`.
-- No new npm packages unless unavoidable. Prefer existing: Zustand, Drei, R3F, Lucide.
-- Editor canvas chunk must be in a separate dynamic `import()` to keep the main bundle
-  clean.
-- Follow `frontend-review.md` and `backend-review.md` skills for review criteria.
+- Backend: Node.js ESM, same as existing routes/lib files. New validation issues use the
+  existing `issue(code, field, message)` helper already used throughout
+  `validateShowroomDraftForPublish` — same shape, same array-push pattern.
+- Frontend: React 19 function components/hooks, Zustand store
+  (`useShowroomEditorStore.js`) for state — no new store; waypoints live under
+  `config.roomConfig.navigation` in the existing store shape.
+- No TypeScript. No new npm dependencies — camera tweening uses the existing `useFrame` +
+  `Vector3.lerpVectors` approach already established in `IntroAnimController.jsx`, not a
+  new animation library.
+- CSS: follow existing `v2-*` class naming convention used throughout
+  `ShowroomEditorPage.jsx`/`index.css` (e.g. `v2-tree-row`, `v2-panel-search-row`) for the
+  new Waypoints tab UI.
 
 ---
 
@@ -528,15 +397,12 @@ frontend/src/stores/
 
 | Layer | Tool | Scope |
 |---|---|---|
-| Backend integration | `node:test` | All new API endpoints |
-| Frontend unit | `node:test` or Vitest (existing setup) | Store actions, validation helpers, component props |
-| E2E | Playwright | Full publish flow, validation flow, revert flow |
-| Visual regression | Playwright screenshot | Editor shell with model loaded |
-| Bundle size | `check:bundle` script | Editor canvas chunk < 600 KB gzip |
+| Backend integration | `node:test` | `validateShowroomDraftForPublish` new waypoint rules, publish/draft round-trip with `navigation` key |
+| Frontend unit | existing `node:test`-based runner | Connection-graph helpers (BFS reachability, entry invariant), duration-clamp math, facing-interpolation math, Waypoints tab CRUD actions |
+| Manual/E2E | Playwright (existing `test:e2e:ci`) or manual preview check | Full click-to-glide loop in public preview (Phase 3 acceptance) |
 
-Tests are written **before** the implementation (RED → GREEN) following the
-`/build` TDD loop. Backend integration tests use the `x-admin-api-key` test header
-(per architecture: test-only). Frontend tests use the existing unit test runner.
+No new test infrastructure — reuses the same backend integration test harness
+(`backend/test/`) and frontend unit runner already configured.
 
 ---
 
@@ -544,55 +410,79 @@ Tests are written **before** the implementation (RED → GREEN) following the
 
 ### Always do
 
-- Reuse existing upload pipeline (`createUpload`, `uploadAssetFile`, `completeUpload`
-  from `adminApi.js`) without modification.
-- Enforce publish gate server-side in `productDraftService.js`; never rely on
-  client-side gate alone.
-- Keep `Product.modelUrl` and `Product.status` backward-compatible (keep legacy column,
-  keep existing enum values).
-- Use JWT Bearer auth on all new admin endpoints (`requireAdminApiKeyForAllMethods`).
-- Return `x-request-id` on all responses (existing middleware handles this).
-- Add Prisma `@@index` for all new FK columns.
+- Extend `validateShowroomDraftForPublish` in place — do not create a parallel
+  validation path for waypoints.
+- Keep `roomConfig.navigation` additive and optional; absence must mean unchanged
+  `free_roam` behavior (no migration, no backfill needed for existing showrooms).
+- Reuse `INTRO_EASINGS` for transition easing; do not introduce a second easing library.
+- Keep free-roam (`FpsMovement`) and Guided Waypoints (`WaypointNavigation`) as separate,
+  mode-branched components — do not merge their logic.
 - Run `npm run release:verify` after each phase before committing.
 
 ### Ask first about
 
-- Adding a new npm dependency.
-- Changing existing API contracts that other admin pages consume
-  (e.g. modifying `GET /api/admin/products` response shape).
-- Modifying existing `adminProductRoutes.js` endpoints in ways that affect the
-  existing form-based `ProductEditorPage`.
-- Any destructive database migration (column drop, rename).
-- Changing `ProductStatus` enum values.
+- Any change to `patchDraftSchema`/`createShowroomSchema` (currently untyped passthrough
+  for `config`; tightening it would be a deliberate, separate decision).
+- Adding a new npm dependency for camera animation (default assumption is none needed).
+- Reusing/touching `Hotspot`/`TourStep` models or `CameraFocusController` — this spec
+  assumes zero shared code with the V1 hotspot/tour system; if implementation reveals a
+  reason to share code, confirm first.
+- Any change to the existing free-roam `FpsMovement` controller's behavior or props.
 
 ### Never do
 
-- Remove or modify `Product.modelUrl` or `Product.status` existing enum values.
-- Expose R2 credentials or presigned URLs to the browser beyond the existing upload
-  pipeline pattern.
-- Skip backend validation before publish (even if client already validated).
-- Commit secrets or real environment values.
-- Use `x-admin-api-key` in non-test production code paths.
-- Add `console.log` to production code paths.
-- Store absolute URLs in database columns (asset keys are relative paths only).
+- Add a Prisma migration for this feature without first re-confirming the JSON-only
+  design is insufficient (see Data Model rationale).
+- Make Guided Waypoints mode the default for new or existing showrooms — it must stay
+  opt-in (`free_roam` is and remains the default).
+- Re-introduce `spawnPoint` as the entry point for `guided_waypoints` mode — the decision
+  is a dedicated `isEntry` waypoint, independent of spawn point.
+- Build the "hybrid" free-roam-with-suggested-points mode as part of this spec.
 
 ---
 
-## Open Questions (decide before Phase 3)
+## Not Doing (and why)
 
-1. **Hotspot action types in scope for Phase 3:** The plan lists 6 action types
-   (`show_text`, `show_image`, `show_video`, `focus_camera`, `change_material`,
-   `open_external_link`). Should Phase 3 implement all 6 or only `show_text` +
-   `focus_camera` as MVP?
-
-2. **Preview route for Product Draft:** Should `POST /api/admin/products/:id/preview-token`
-   be added in Phase 1 so the "Preview" button opens the public viewer with draft data,
-   or is preview-in-editor canvas sufficient for Phases 1–3?
-
-3. **`READY_FOR_REVIEW` status:** The plan proposed adding this enum value. Decision:
-   skip for single-admin MVP (current DRAFT→PUBLISHED flow is sufficient)?
-   **Recommendation:** Skip — add if multi-role review is requested later.
+- **Hybrid mode (free-roam + suggested waypoints).** Deferred indefinitely past v1 —
+  would double the design/test surface before the core mechanic has shipped or been
+  validated with real usage.
+- **Per-edge authored look-around keyframes.** MVP uses automatic facing interpolation
+  (start-yaw → end-yaw + sway) instead, reusing data already required (`facingYaw` per
+  waypoint) rather than asking the admin to hand-author a keyframe per edge.
+- **Per-edge transition duration/speed.** One showroom-wide speed setting instead —
+  keeps authoring effort flat regardless of graph size.
+- **Waypoint thumbnail previews in the admin list.** Rendering a real preview image from
+  a waypoint's camera angle needs render-to-texture infrastructure this codebase doesn't
+  have (asset preview images are pre-rendered offline, not runtime scene renders) —
+  disproportionate cost for the stated benefit.
+- **Search/filter in the Waypoints tab.** Expected waypoint counts are small per
+  decision; the connection-count-per-row already surfaces problems without it.
+- **Mobile/touch-specific handling for this mode.** Out of scope for v1.
+- **Auto-inferred connections (line-of-sight/distance).** All edges are admin-authored;
+  no path-inference logic, consistent with how every other admin-facing feature in this
+  codebase (hotspots, tour steps, spawn point) is manually placed, not inferred.
+- **Relational `ShowroomWaypoint`/`ShowroomWaypointEdge` Prisma tables.** This was the
+  original idea-refine-stage recommendation; superseded once the draft→publish flow was
+  confirmed (see Data Model) — JSON inside `roomConfig` is simpler and sufficient at the
+  expected scale.
 
 ---
 
-*Approve this spec to proceed to `/build auto`.*
+## Open Questions / Assumptions to Validate
+
+1. **Facing-sway formula.** The spec commits to "interpolate facing yaw start→end, plus
+   an optional sine sway" but not an exact curve. **Recommendation:** implement the
+   simplest version first (linear or eased yaw interpolation, sway as
+   `sin(headSwayFrequency * π * t) * headSwayIntensityDeg * windowFn(t)` where
+   `windowFn` tapers the sway to zero at both ends so the snap-to-final-yaw is seamless)
+   and tune by feel during Phase 3 implementation rather than over-specifying now.
+2. **Exact UI copy** for the mode switch ("Free roam" / "Guided waypoints") — confirmed
+   in the prior ideation round; flagging here only as the final naming checkpoint before
+   Phase 1 ships.
+3. **`docs/05_DECISIONS.md` timing** — write the decision entry in Phase 4 (after the
+   design has proven out in implementation) rather than Phase 1, since a couple of
+   Phase 3 specifics (sway formula) may still shift slightly during build.
+
+---
+
+*Approve this spec to proceed to `/plan`.*
