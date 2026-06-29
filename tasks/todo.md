@@ -10,28 +10,32 @@ This is a detailed working list. Canonical project status and roadmap live in
 
 ## Phase 1 — Data defaults, Inspector mode switch, publish validation
 
-- [ ] **P1-T1** — `defaultRoomConfig()`: add `navigation` block (mode, waypoints: [],
+- [x] **P1-T1** — `defaultRoomConfig()`: add `navigation` block (mode, waypoints: [],
   transitionSpeed, min/maxTransitionMs, easingId, headSway*, marker*, introMode) with
   the documented defaults
   `backend/src/lib/showroomService.js`
+  _Commit 486d5e2_
 
-- [ ] **P1-T2** — Extend `validateShowroomDraftForPublish` with the 6 new waypoint
+- [x] **P1-T2** — Extend `validateShowroomDraftForPublish` with the 6 new waypoint
   rules (`MISSING_WAYPOINTS`, `INVALID_ENTRY_WAYPOINT`, `INVALID_WAYPOINT_POSITION`,
   `INVALID_WAYPOINT_EDGE`, `UNREACHABLE_WAYPOINT` warning, `MANY_WAYPOINTS` warning).
-  Extract a shared bounds-check helper rather than duplicating the spawn-point check.
+  Bounds-check ported from `roomGeometry.js` `getMovementBounds` (duplicated, not
+  cross-imported — backend/frontend are separate packages).
   `backend/src/lib/showroomService.js`
-  _Depends on P1-T1_
+  _Depends on P1-T1 — Commit df96676_
 
-- [ ] **P1-T3** — Backend integration tests for all 6 new validation codes, plus a
+- [x] **P1-T3** — Backend integration tests for all 6 new validation codes, plus a
   regression test confirming existing `free_roam` showrooms with no `navigation` key
   still publish unaffected
-  `backend/test/` (new or existing showroom integration test file)
-  _Depends on P1-T2_
+  `backend/test/showroomWaypoints.integration.test.js`
+  _Depends on P1-T2 — Commit df96676 (folded into P1-T2's commit, same test file)_
 
-- [ ] **P1-T4** — Inspector mode switch ("Free roam" / "Guided waypoints") in the
-  Visitor start section, writes `roomConfig.navigation.mode` via existing autosave
-  `frontend/src/admin/ShowroomEditorPage.jsx`
-  _Depends on P1-T1_
+- [x] **P1-T4** — Inspector mode switch ("Free roam" / "Guided waypoints") in the
+  Visitor start section, writes `roomConfig.navigation.mode` via existing autosave.
+  Added `frontend/src/showroom-v2/waypointNavigation.js` (defaults +
+  normalizeNavigationConfig + setNavigationMode) for testability.
+  `frontend/src/admin/ShowroomEditorPage.jsx`, `frontend/src/showroom-v2/waypointNavigation.js`
+  _Depends on P1-T1 — Commit 7b41ab9_
 
 ---
 
