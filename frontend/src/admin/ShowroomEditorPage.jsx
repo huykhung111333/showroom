@@ -835,7 +835,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                   }}
                 />
               )}
-              {navigation.mode === "guided_waypoints" && navigation.waypoints.map((waypoint) => (
+              {navigation.waypoints.map((waypoint) => (
                 <EditorWaypointMarker
                   key={waypoint.id}
                   waypoint={waypoint}
