@@ -88,11 +88,15 @@ Legend: ✅ Done · 🔲 Remaining
 - [x] `cd frontend && npm run test:unit` passes. (215/215)
 - [x] `cd frontend && npm run lint` passes.
 - [x] `cd frontend && npm run build` succeeds.
-- [ ] Full click-to-glide loop verified manually end to end (P3-T7) — **NOT performed**.
-- [ ] **Human review of the sway feel** — this is the least-proven part of the spec
-      (see SPEC.md Open Questions); confirm the look-around effect reads as intended
-      before moving to Phase 4 polish. **This gate is not satisfied — autonomous build
-      paused here pending your manual verification.**
+- [x] Full click-to-glide loop verified manually end to end (P3-T7) — confirmed by
+      human review ("cơ bản là hài lòng").
+- [x] **Human review of the sway feel** — confirmed satisfactory.
+- [x] Bug found during review and fixed: `EditorWaypointMarker` in
+      `ShowroomEditorPage.jsx` was gated on `navigation.mode === "guided_waypoints"`,
+      making waypoints invisible in the editor viewport while the showroom was still
+      in the default `free_roam` mode (contradicting the Waypoints tab's own "author
+      ahead of switching modes" design). Fixed by removing the mode gate — markers
+      now render whenever waypoints exist, regardless of mode. Commit d3dbcd1.
 
 ---
 

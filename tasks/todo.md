@@ -130,12 +130,11 @@ This is a detailed working list. Canonical project status and roadmap live in
   `frontend/tests/waypointNavigation.test.js`
   _Depends on P3-T1 through P3-T5 — Commit bf8fb74_
 
-- [ ] **P3-T7** — Manual/E2E full-loop check: load at entry → click marker → smooth
-  glide → arrive facing configured yaw → click a placement → modal opens.
-  **NOT performed** — no browser-automation tool was available this session.
-  **This is the explicit human-review gate from the plan (sway feel) — please run
-  this manually before continuing to Phase 4.**
-  Manual / `frontend/tests/*.e2e.spec.js`
+- [x] **P3-T7** — Manual full-loop check, confirmed satisfactory by human review.
+  One bug found and fixed: editor waypoint markers were invisible while the
+  showroom was still in `free_roam` mode (mode-gated rendering contradicted the
+  "author ahead of switching modes" design).
+  Manual / Commit d3dbcd1
   _Depends on P3-T1 through P3-T6, Phase 2 checkpoint_
 
 ---
