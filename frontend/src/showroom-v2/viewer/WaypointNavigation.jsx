@@ -90,7 +90,7 @@ export function WaypointNavigation({ navigation, showroom }) {
       {currentWaypoint.connectsTo.map((targetId) => {
         const target = waypointsById.get(targetId);
         if (!target) return null;
-        return <WaypointMarker key={targetId} waypoint={target} onClick={startTransition} />;
+        return <WaypointMarker key={targetId} navigation={config} waypoint={target} onClick={startTransition} />;
       })}
     </>
   );
