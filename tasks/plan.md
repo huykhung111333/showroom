@@ -52,20 +52,23 @@ Legend: ✅ Done · 🔲 Remaining
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P2-T1 | `WaypointGizmo`: click-floor-to-place + drag, mirrors `SpawnPointGizmo`; numeric fields for position/facingYaw/label | `frontend/src/admin/showroom-editor/WaypointGizmo.jsx` | 🔲 |
-| P2-T2 | `WaypointsPanel`: list (label, outgoing-connection count, Entry star toggle — exactly one true at a time) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | 🔲 |
-| P2-T3 | Connection editor: multi-select connect, bidirectional default, one-way toggle | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | 🔲 _Depends on P2-T2_ |
-| P2-T4 | Delete waypoint: warn if referenced by other waypoints' `connectsTo`; prune those edges on confirm | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | 🔲 _Depends on P2-T3_ |
-| P2-T5 | "Preview from waypoint" button per row, reusing existing preview-token URL pattern | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 _Depends on P2-T2_ |
-| P2-T6 | Wire "Waypoints" tab into `ScenePanel` tab bar, with disabled/hint state when mode is `free_roam` | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 _Depends on P1-T4, P2-T1_ |
-| P2-T7 | Frontend unit tests: place/connect/disconnect/delete-with-warning/entry-invariant | `frontend/tests/` (new file) | 🔲 _Depends on P2-T1..T6_ |
+| P2-T1 | Click-floor-to-place via invisible catcher plane + `EditorWaypointMarker` viewport rendering (no draggable gizmo — numeric fields cover fine-tuning; spawn point itself uses drag, not click, so there was no gizmo pattern to literally mirror) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| P2-T2 | `WaypointsPanel`: list (label, outgoing-connection count, Entry star toggle — exactly one true at a time) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
+| P2-T3 | Connection editor: checkbox-per-waypoint connect, bidirectional default, one-way/two-way toggle | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
+| P2-T4 | Delete waypoint: `ConfirmDialog` names referencing waypoints; prunes those edges on confirm | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
+| P2-T5 | "Preview from waypoint" — jumps the editor's own orbit camera (mirrors what "Preview from spawn" actually does; not a public preview-token URL as originally assumed) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| P2-T6 | Wire "Waypoints" tab into `ScenePanel` tab bar — always visible with a hint banner (not disabled) when mode is `free_roam`, so authoring can happen ahead of switching modes | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| P2-T7 | Pure-logic unit tests (15 total) + entry-removal regression test | `frontend/tests/waypointNavigation.test.js` | ✅ |
 
 ### Checkpoint: Phase 2
-- [ ] `cd frontend && npm run test:unit` passes.
-- [ ] `cd frontend && npm run lint` passes.
-- [ ] Manual: in the editor, place 3 waypoints, connect them in a line, mark one entry,
-      delete the middle one and see the broken-link warning, confirm and see edges pruned.
-- [ ] Manual: "Preview from waypoint" opens the public preview at the right position.
+- [x] `cd frontend && npm run test:unit` passes. (206/206)
+- [x] `cd frontend && npm run lint` passes.
+- [x] `cd frontend && npx vite build` passes.
+- [ ] **Manual click-through NOT performed** — no browser-automation tool was available
+      in this session. Please verify interactively: place 3 waypoints, connect them in a
+      line, mark one entry, delete the middle one and confirm the broken-link warning
+      names it correctly, confirm and see edges pruned; try "Preview from waypoint" and
+      confirm the editor camera jumps to the right vantage point.
 
 ---
 

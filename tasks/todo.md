@@ -41,40 +41,51 @@ This is a detailed working list. Canonical project status and roadmap live in
 
 ## Phase 2 — Admin "Waypoints" tab
 
-- [ ] **P2-T1** — `WaypointGizmo`: click-floor-to-place + drag (mirrors
-  `SpawnPointGizmo`), numeric fields for position/facingYaw/label
-  `frontend/src/admin/showroom-editor/WaypointGizmo.jsx`
-  _Depends on P1-T1_
-
-- [ ] **P2-T2** — `WaypointsPanel`: list view — label, outgoing-connection count,
-  Entry star toggle (exactly one true at a time, like `Environment.isDefault`)
-  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
-  _Depends on P2-T1_
-
-- [ ] **P2-T3** — Connection editor: multi-select connect, bidirectional by default,
-  one-way toggle per connection
-  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
-  _Depends on P2-T2_
-
-- [ ] **P2-T4** — Delete waypoint: warn if referenced by other waypoints'
-  `connectsTo`, prune those edges on confirm
-  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
-  _Depends on P2-T3_
-
-- [ ] **P2-T5** — "Preview from waypoint" button per row, reusing the existing
-  preview-token URL pattern ("Preview from spawn")
-  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` · `frontend/src/admin/ShowroomEditorPage.jsx`
-  _Depends on P2-T2_
-
-- [ ] **P2-T6** — Wire "Waypoints" tab into `ScenePanel`'s tab bar; disabled/hint
-  state when showroom mode is `free_roam`
+- [x] **P2-T1** — Click-floor-to-place via an invisible catcher plane (R3F pointer
+  events carry world-space `.point`, no manual raycasting needed) + `EditorWaypointMarker`
+  for in-viewport rendering. (Spec assumed a draggable `WaypointGizmo`/`SpawnPointGizmo`
+  clone; actual spawn point is repositioned via `TransformControls` drag, not click —
+  numeric fields cover fine-tuning instead, matching "click sàn và có thể tinh chỉnh".)
   `frontend/src/admin/ShowroomEditorPage.jsx`
-  _Depends on P1-T4, P2-T1_
+  _Depends on P1-T1 — Commit 64d3a8b_
 
-- [ ] **P2-T7** — Frontend unit tests: place/connect/disconnect/delete-with-warning/
-  entry-invariant
-  `frontend/tests/` (new file)
-  _Depends on P2-T1 through P2-T6_
+- [x] **P2-T2** — `WaypointsPanel`: list view — label, outgoing-connection count,
+  Entry star toggle (exactly one true at a time)
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T1 — Commit 64d3a8b_
+
+- [x] **P2-T3** — Connection editor: checkbox-per-waypoint connect, bidirectional by
+  default, one-way/two-way toggle per connection
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T2 — Commit 64d3a8b_
+
+- [x] **P2-T4** — Delete waypoint: `ConfirmDialog` names referencing waypoints, prunes
+  those edges on confirm
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`
+  _Depends on P2-T3 — Commit 64d3a8b_
+
+- [x] **P2-T5** — "Preview from waypoint" button. Turned out simpler than spec assumed:
+  mirrors "Preview from spawn" (jumps the editor's own orbit camera to that vantage
+  point) rather than a public preview-token URL — that's what the existing spawn
+  button actually does.
+  `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` · `frontend/src/admin/ShowroomEditorPage.jsx`
+  _Depends on P2-T2 — Commit 64d3a8b_
+
+- [x] **P2-T6** — Wire "Waypoints" tab into `ScenePanel`'s tab bar. Tab is always
+  visible (so admins can author ahead of switching modes) with a hint banner when not
+  in `guided_waypoints` mode, rather than disabled outright.
+  `frontend/src/admin/ShowroomEditorPage.jsx`
+  _Depends on P1-T4, P2-T1 — Commit 64d3a8b_
+
+- [x] **P2-T7** — Pure-logic unit tests (create/add/setEntry/connect/disconnect/
+  findReferencing/remove/update) plus a regression test for the no-auto-promote-entry
+  behavior. UI itself is not unit-tested (no React Testing Library in this repo's
+  conventions — consistent with how the rest of ShowroomEditorPage.jsx is tested).
+  **Manual click-through in a running browser was NOT performed in this session** (no
+  browser-automation tool available) — please verify interactively before relying on
+  this tab.
+  `frontend/tests/waypointNavigation.test.js`
+  _Depends on P2-T1 through P2-T6 — Commits f69bf5e, b7059c0_
 
 ---
 
