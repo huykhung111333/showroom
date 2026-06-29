@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
+import { normalizeEnvironmentHdrKey } from "./environmentAssets.js";
 import { storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 
@@ -36,6 +37,7 @@ export function createDefaultShowroomConfig(showroom) {
     spaceType: showroom.spaceType ?? "INFINITE_STUDIO",
     templateId: showroom.templateId ?? null,
     roomConfig: showroom.roomConfig ?? defaultRoomConfig(),
+    environmentConfig: showroom.environmentConfig ?? defaultEnvironmentConfig(),
     lightingConfig: showroom.lightingConfig ?? defaultLightingConfig(),
     backgroundConfig: showroom.backgroundConfig ?? null,
     floorConfig: showroom.floorConfig ?? null,
@@ -112,6 +114,22 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
 
   const slug = String(config.slug ?? "").trim();
   if (!slug) errors.push(issue("MISSING_SLUG", "slug", "Showroom slug is required"));
+
+  const roomConfig = objectOrEmpty(config.roomConfig);
+  if (roomConfig.eyeHeight !== undefined && !isNumberInRange(roomConfig.eyeHeight, 1, 2.2)) {
+    errors.push(issue("INVALID_EYE_HEIGHT", "roomConfig.eyeHeight", "Eye height must be between 1.0 and 2.2 meters"));
+  }
+  if (roomConfig.walkSpeed !== undefined && !isNumberInRange(roomConfig.walkSpeed, 0.5, 8)) {
+    errors.push(issue("INVALID_WALK_SPEED", "roomConfig.walkSpeed", "Walk speed must be between 0.5 and 8"));
+  }
+  if (roomConfig.spawnPoint !== undefined) {
+    if (!isVec3(roomConfig.spawnPoint?.position)) {
+      errors.push(issue("INVALID_SPAWN_POSITION", "roomConfig.spawnPoint.position", "Spawn position must be [x,y,z]"));
+    }
+    if (!isVec3(roomConfig.spawnPoint?.direction) || horizontalLength(roomConfig.spawnPoint.direction) < 0.0001) {
+      errors.push(issue("INVALID_SPAWN_DIRECTION", "roomConfig.spawnPoint.direction", "Spawn direction must be a non-zero [x,y,z] vector"));
+    }
+  }
 
   if (config.spaceType === "TEMPLATE") {
     if (!config.templateId) {
@@ -249,7 +267,7 @@ export async function publishShowroomDraft(showroomId, client = prisma) {
 
 export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
   const draftConfig = showroom.draft?.configSnapshot ? objectOrEmpty(showroom.draft.configSnapshot) : null;
-  const baseConfig = draftConfig ?? createDefaultShowroomConfig(showroom);
+  const baseConfig = serializeShowroomConfig(req, draftConfig ?? createDefaultShowroomConfig(showroom));
   return {
     id: showroom.id,
     name: showroom.name,
@@ -260,6 +278,7 @@ export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
     templateId: showroom.templateId,
     template: serializeTemplate(req, showroom.template),
     roomConfig: showroom.roomConfig,
+    environmentConfig: serializeEnvironmentConfig(req, showroom.environmentConfig),
     lightingConfig: showroom.lightingConfig,
     backgroundConfig: showroom.backgroundConfig,
     floorConfig: showroom.floorConfig,
@@ -282,10 +301,18 @@ export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
       : null,
     publishedConfig: showroom.publishedConfig
       ? {
-          configSnapshot: showroom.publishedConfig.configSnapshot,
+          configSnapshot: serializeShowroomConfig(req, showroom.publishedConfig.configSnapshot),
           publishedAt: showroom.publishedConfig.publishedAt,
         }
       : null,
+  };
+}
+
+export function serializeShowroomConfig(req, config) {
+  const snapshot = objectOrEmpty(config);
+  return {
+    ...snapshot,
+    environmentConfig: serializeEnvironmentConfig(req, snapshot.environmentConfig),
   };
 }
 
@@ -302,6 +329,17 @@ export function serializeTemplate(req, template) {
     metadata: template.metadata,
     createdAt: template.createdAt,
     updatedAt: template.updatedAt,
+  };
+}
+
+function serializeEnvironmentConfig(req, environmentConfig) {
+  const config = objectOrEmpty(environmentConfig);
+  if (!config.id && !config.hdrUrl) return environmentConfig ?? null;
+  const hdrUrl = config.hdrUrl ? normalizeEnvironmentHdrKey(config.hdrUrl) : null;
+  return {
+    ...config,
+    hdrUrl: hdrUrl ?? config.hdrUrl,
+    hdrPublicUrl: hdrUrl ? storageProvider.resolvePublicUrl(hdrUrl, req) : config.hdrPublicUrl ?? null,
   };
 }
 
@@ -373,6 +411,7 @@ function extractShowroomLiveFields(config) {
     spaceType: config.spaceType ?? "INFINITE_STUDIO",
     templateId: config.templateId ?? null,
     roomConfig: config.roomConfig ?? null,
+    environmentConfig: config.environmentConfig ?? null,
     lightingConfig: config.lightingConfig ?? null,
     backgroundConfig: config.backgroundConfig ?? null,
     floorConfig: config.floorConfig ?? null,
@@ -410,13 +449,37 @@ function defaultRoomConfig() {
     wallColor: "#f3f4f6",
     floorColor: "#ffffff",
     walkSpeed: 3,
+    eyeHeight: 1.7,
     collisionDefault: true,
-    spawnPoint: { position: [0, 1.7, 6], direction: [0, 0, -1] },
+    spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
+    navigation: defaultNavigationConfig(),
+  };
+}
+
+function defaultNavigationConfig() {
+  return {
+    mode: "free_roam",
+    waypoints: [],
+    transitionSpeed: 2.5,
+    minTransitionMs: 600,
+    maxTransitionMs: 4000,
+    easingId: "cinematic",
+    headSwayIntensityDeg: 8,
+    headSwayFrequency: 1,
+    markerDistanceFadeEnabled: false,
+    markerDistanceFadeRadius: 15,
+    markerLabelsEnabled: true,
+    markerOcclusionBehavior: "always_visible",
+    introMode: "start_at_entry",
   };
 }
 
 function defaultLightingConfig() {
   return { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true };
+}
+
+function defaultEnvironmentConfig() {
+  return { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 };
 }
 
 function defaultStartCamera() {
@@ -433,6 +496,16 @@ function objectOrEmpty(value) {
 
 function isVec3(value) {
   return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+function isNumberInRange(value, min, max) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && number <= max;
+}
+
+function horizontalLength(value) {
+  if (!isVec3(value)) return 0;
+  return Math.hypot(value[0], value[2]);
 }
 
 function issue(code, field, message) {
