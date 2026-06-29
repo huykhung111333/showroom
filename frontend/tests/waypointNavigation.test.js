@@ -13,6 +13,10 @@ const {
   findReferencingWaypoints,
   removeWaypoint,
   updateWaypoint,
+  resolveEasing,
+  computeTransitionDurationMs,
+  shortestAngleDeltaDeg,
+  interpolateFacingYawDeg,
 } = await import("../src/showroom-v2/waypointNavigation.js");
 
 describe("waypoint navigation config helpers", () => {
@@ -182,5 +186,46 @@ describe("waypoint graph editing helpers", () => {
     assert.equal(navigation.waypoints.find((w) => w.id === "a").label, "New");
     assert.deepEqual(navigation.waypoints.find((w) => w.id === "a").position, [0, 0, 0]);
     assert.equal(navigation.waypoints.find((w) => w.id === "b").label, "Other");
+  });
+});
+
+describe("waypoint transition math", () => {
+  it("resolveEasing returns a function for every known easing id and falls back to cinematic for unknown ids", () => {
+    for (const id of ["smooth", "ease_in_out", "cinematic", "snappy"]) {
+      assert.equal(typeof resolveEasing(id), "function");
+    }
+    assert.equal(resolveEasing("not-a-real-easing")(0.5), resolveEasing("cinematic")(0.5));
+  });
+
+  it("computeTransitionDurationMs scales with distance but clamps to min/maxTransitionMs", () => {
+    const navigation = normalizeNavigationConfig({ transitionSpeed: 2, minTransitionMs: 500, maxTransitionMs: 3000 });
+    assert.equal(computeTransitionDurationMs(0.1, navigation), 500);
+    assert.equal(computeTransitionDurationMs(2, navigation), 1000);
+    assert.equal(computeTransitionDurationMs(100, navigation), 3000);
+  });
+
+  it("shortestAngleDeltaDeg takes the short way around the circle", () => {
+    assert.equal(shortestAngleDeltaDeg(0, 90), 90);
+    assert.equal(shortestAngleDeltaDeg(350, 10), 20);
+    assert.equal(shortestAngleDeltaDeg(10, 350), -20);
+    assert.equal(Math.abs(shortestAngleDeltaDeg(0, 180)), 180);
+  });
+
+  it("interpolateFacingYawDeg reaches exactly the destination yaw at t=1 regardless of sway", () => {
+    const navigation = normalizeNavigationConfig({ headSwayIntensityDeg: 8, headSwayFrequency: 1 });
+    assert.equal(interpolateFacingYawDeg(0, 90, 1, navigation), 90);
+    assert.equal(interpolateFacingYawDeg(350, 10, 1, navigation), 10);
+  });
+
+  it("interpolateFacingYawDeg starts exactly at the source yaw at t=0", () => {
+    const navigation = normalizeNavigationConfig({ headSwayIntensityDeg: 8, headSwayFrequency: 1 });
+    assert.equal(interpolateFacingYawDeg(0, 90, 0, navigation), 0);
+  });
+
+  it("interpolateFacingYawDeg with zero sway intensity is a pure eased interpolation", () => {
+    const navigation = normalizeNavigationConfig({ headSwayIntensityDeg: 0, easingId: "smooth" });
+    const midpoint = interpolateFacingYawDeg(0, 90, 0.5, navigation);
+    const expectedDelta = 90 * resolveEasing("smooth")(0.5);
+    assert.ok(Math.abs(midpoint - expectedDelta) < 0.0001);
   });
 });

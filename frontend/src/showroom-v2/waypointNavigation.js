@@ -1,3 +1,5 @@
+import { INTRO_EASINGS } from "../canvas/introPresets.js";
+
 export const DEFAULT_NAVIGATION_CONFIG = {
   mode: "free_roam",
   waypoints: [],
@@ -97,4 +99,37 @@ export function removeWaypoint(navigation, waypointId) {
       .filter((w) => w.id !== waypointId)
       .map((w) => ({ ...w, connectsTo: w.connectsTo.filter((id) => id !== waypointId) })),
   };
+}
+
+export function resolveEasing(easingId) {
+  return (INTRO_EASINGS[easingId] ?? INTRO_EASINGS.cinematic).fn;
+}
+
+export function computeTransitionDurationMs(distance, navigation) {
+  const config = normalizeNavigationConfig(navigation);
+  const raw = (distance / config.transitionSpeed) * 1000;
+  return Math.min(config.maxTransitionMs, Math.max(config.minTransitionMs, raw));
+}
+
+export function shortestAngleDeltaDeg(fromDeg, toDeg) {
+  return (((toDeg - fromDeg) % 360) + 540) % 360 - 180;
+}
+
+// Interpolates facing yaw from fromYawDeg to toYawDeg over t in [0, 1], using the
+// navigation's easing for the base motion and a sine sway (tapered to zero at both
+// ends via a triangular window) layered on top for the "head turning" look-around
+// feel. Always returns exactly toYawDeg at t=1 so the snap on arrival is seamless.
+export function interpolateFacingYawDeg(fromYawDeg, toYawDeg, t, navigation) {
+  const config = normalizeNavigationConfig(navigation);
+  const clampedT = Math.min(1, Math.max(0, t));
+  if (clampedT >= 1) return toYawDeg;
+  if (clampedT <= 0) return fromYawDeg;
+  const easing = resolveEasing(config.easingId);
+  const easedT = easing(clampedT);
+  const delta = shortestAngleDeltaDeg(fromYawDeg, toYawDeg);
+  const base = fromYawDeg + delta * easedT;
+  if (config.headSwayIntensityDeg <= 0) return base;
+  const taper = 1 - Math.abs(2 * clampedT - 1);
+  const sway = config.headSwayIntensityDeg * Math.sin(config.headSwayFrequency * Math.PI * clampedT) * taper;
+  return base + sway;
 }
