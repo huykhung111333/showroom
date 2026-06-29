@@ -2,12 +2,17 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PointerLockControls } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Share2 } from "lucide-react";
-import { Vector2, Vector3 } from "three";
+import { Vector2, Vector3, PCFShadowMap } from "three";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { getMovementBounds, getWalkSpeed } from "../roomGeometry";
+import { getEyeHeight, getMovementBounds, getSpawnPoint, getWalkSpeed } from "../roomGeometry";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ProductModalOverlay } from "./ProductModalOverlay";
+import { WaypointNavigation } from "./WaypointNavigation";
+
+function isGuidedWaypointsMode(showroom) {
+  return showroom?.roomConfig?.navigation?.mode === "guided_waypoints";
+}
 
 function useMovementKeys(enabled) {
   const keys = useRef({ forward: false, backward: false, left: false, right: false });
@@ -40,9 +45,14 @@ function FpsMovement({ showroom, enabled }) {
   const move = useRef(new Vector3());
 
   useEffect(() => {
-    const start = showroom?.startCamera ?? {};
-    const position = start.position ?? showroom?.roomConfig?.spawnPoint?.position ?? [0, 1.7, 6];
-    const target = start.target ?? [0, 1, 0];
+    const spawn = getSpawnPoint(showroom?.roomConfig);
+    const eyeHeight = getEyeHeight(showroom?.roomConfig);
+    const position = [spawn.position[0], spawn.position[1] + eyeHeight, spawn.position[2]];
+    const target = [
+      position[0] + spawn.direction[0],
+      position[1] + spawn.direction[1],
+      position[2] + spawn.direction[2],
+    ];
     camera.position.set(position[0], position[1], position[2]);
     camera.lookAt(target[0], target[1], target[2]);
   }, [camera, showroom]);
@@ -100,11 +110,18 @@ function ViewerScene({ showroom, placements, locked, setLocked }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const openProductModal = useShowroomV2ViewerStore((state) => state.openProductModal);
+  const guided = isGuidedWaypointsMode(showroom);
   return (
     <>
-      {!activePlacementId && <PointerLockControls onLock={() => setLocked(true)} onUnlock={() => setLocked(false)} />}
-      <FpsMovement showroom={showroom} enabled={locked && !activePlacementId} />
-      <CenterRaycaster placements={placements} enabled={locked && !activePlacementId} />
+      {guided ? (
+        <WaypointNavigation showroom={showroom} navigation={showroom?.roomConfig?.navigation} />
+      ) : (
+        <>
+          {!activePlacementId && <PointerLockControls onLock={() => setLocked(true)} onUnlock={() => setLocked(false)} />}
+          <FpsMovement showroom={showroom} enabled={locked && !activePlacementId} />
+          <CenterRaycaster placements={placements} enabled={locked && !activePlacementId} />
+        </>
+      )}
       <ShowroomV2Scene
         showroom={showroom}
         placements={placements}
@@ -144,13 +161,15 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     return () => controller.abort();
   }, [slugOrId, previewToken, init]);
 
+  const guided = isGuidedWaypointsMode(showroom);
+
   function enter() {
     setEntered(true);
-    document.querySelector(".v2-viewer-shell canvas")?.requestPointerLock?.();
+    if (!guided) document.querySelector(".v2-viewer-shell canvas")?.requestPointerLock?.();
   }
 
   function clickViewer(event) {
-    if (!locked || !hoveredPlacementId) return;
+    if (guided || !locked || !hoveredPlacementId) return;
     if (event.target.closest(".v2-top-bar, .v2-entry-gate, .v2-modal-overlay, .v2-collision-btn")) return;
     useShowroomV2ViewerStore.getState().openProductModal(hoveredPlacementId);
   }
@@ -160,7 +179,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   return (
     <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer}>
-      <Canvas shadows camera={{ fov: 75, near: 0.1, far: 200 }}>
+      <Canvas shadows={{ type: PCFShadowMap }} camera={{ fov: 75, near: 0.1, far: 200 }}>
         <ViewerScene showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} />
       </Canvas>
       <div className={`v2-top-bar${locked ? " v2-top-bar--locked" : ""}`}>
@@ -180,9 +199,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           </div>
         </div>
       )}
-      {locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
-      {locked && hovered && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
-      {!locked && entered && !activePlacement && <div className="v2-enter-hint">Click to resume exploring</div>}
+      {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
+      {!guided && locked && hovered && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
+      {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">Click to resume exploring</div>}
+      {guided && entered && hovered && !activePlacement && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
       {placements.length === 0 && <div className="v2-empty-hint">This showroom is currently empty.</div>}
       {activePlacement && <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />}
     </div>
