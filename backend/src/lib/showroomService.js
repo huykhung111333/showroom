@@ -7,6 +7,11 @@ import { ApiError } from "../middleware/errors.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
+const MANY_WAYPOINTS_WARNING = 20;
+const WALL_THICKNESS = 0.3;
+const DEFAULT_VISITOR_RADIUS = 50;
+const DEFAULT_ROOM_WIDTH = 20;
+const DEFAULT_ROOM_DEPTH = 20;
 
 export const showroomInclude = {
   template: {
@@ -129,6 +134,10 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
     if (!isVec3(roomConfig.spawnPoint?.direction) || horizontalLength(roomConfig.spawnPoint.direction) < 0.0001) {
       errors.push(issue("INVALID_SPAWN_DIRECTION", "roomConfig.spawnPoint.direction", "Spawn direction must be a non-zero [x,y,z] vector"));
     }
+  }
+
+  if (objectOrEmpty(roomConfig.navigation).mode === "guided_waypoints") {
+    validateWaypointGraph(roomConfig.navigation, config.spaceType, roomConfig, errors, warnings);
   }
 
   if (config.spaceType === "TEMPLATE") {
@@ -510,4 +519,94 @@ function horizontalLength(value) {
 
 function issue(code, field, message) {
   return { code, field, message };
+}
+
+// Mirrors frontend/src/showroom-v2/roomGeometry.js getMovementBounds — duplicated
+// rather than cross-imported because backend and frontend are separate packages.
+// Keep the constants (WALL_THICKNESS, visitor radius, room defaults) in sync if
+// either side changes its movement-bounds rules.
+function getWaypointMovementBounds(spaceType, roomConfig) {
+  if (spaceType === "INFINITE_STUDIO") {
+    const radius = isNumberInRange(roomConfig?.visitorRadius, 5, Infinity)
+      ? Number(roomConfig.visitorRadius)
+      : DEFAULT_VISITOR_RADIUS;
+    return { minX: -radius, maxX: radius, minZ: -radius, maxZ: radius };
+  }
+  const width = isNumberInRange(roomConfig?.width, 0.1, Infinity) ? Number(roomConfig.width) : DEFAULT_ROOM_WIDTH;
+  const depth = isNumberInRange(roomConfig?.depth, 0.1, Infinity) ? Number(roomConfig.depth) : DEFAULT_ROOM_DEPTH;
+  return {
+    minX: -(width / 2) + WALL_THICKNESS,
+    maxX: width / 2 - WALL_THICKNESS,
+    minZ: -(depth / 2) + WALL_THICKNESS,
+    maxZ: depth / 2 - WALL_THICKNESS,
+  };
+}
+
+function validateWaypointGraph(navigation, spaceType, roomConfig, errors, warnings) {
+  const waypoints = Array.isArray(navigation?.waypoints) ? navigation.waypoints : [];
+  if (waypoints.length === 0) {
+    errors.push(issue("MISSING_WAYPOINTS", "roomConfig.navigation.waypoints", "At least one waypoint is required in Guided waypoints mode"));
+    return;
+  }
+
+  const entryWaypoints = waypoints.filter((w) => w?.isEntry === true);
+  if (entryWaypoints.length !== 1) {
+    errors.push(issue(
+      "INVALID_ENTRY_WAYPOINT",
+      "roomConfig.navigation.waypoints",
+      entryWaypoints.length === 0
+        ? "Exactly one waypoint must be marked as the entry point (none found)"
+        : `Exactly one waypoint must be marked as the entry point (found ${entryWaypoints.length})`,
+    ));
+  }
+
+  const idSet = new Set(waypoints.map((w) => w?.id));
+  const bounds = getWaypointMovementBounds(spaceType, roomConfig);
+
+  waypoints.forEach((waypoint, index) => {
+    const prefix = `roomConfig.navigation.waypoints[${index}]`;
+    if (!isVec3(waypoint?.position)) {
+      errors.push(issue("INVALID_WAYPOINT_POSITION", `${prefix}.position`, "Waypoint position must be [x,y,z]"));
+    } else {
+      const [x, , z] = waypoint.position;
+      if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
+        errors.push(issue("INVALID_WAYPOINT_POSITION", `${prefix}.position`, "Waypoint position is outside the walkable area"));
+      }
+    }
+
+    const connectsTo = Array.isArray(waypoint?.connectsTo) ? waypoint.connectsTo : [];
+    connectsTo.forEach((targetId) => {
+      if (!idSet.has(targetId)) {
+        errors.push(issue("INVALID_WAYPOINT_EDGE", `${prefix}.connectsTo`, `Waypoint connects to unknown waypoint id "${targetId}"`));
+      }
+    });
+  });
+
+  if (waypoints.length > MANY_WAYPOINTS_WARNING) {
+    warnings.push(issue("MANY_WAYPOINTS", "roomConfig.navigation.waypoints", `Showroom has ${waypoints.length} waypoints; consider simplifying the navigation graph`));
+  }
+
+  if (entryWaypoints.length === 1) {
+    const reachable = new Set([entryWaypoints[0].id]);
+    const queue = [entryWaypoints[0].id];
+    const byId = new Map(waypoints.map((w) => [w.id, w]));
+    while (queue.length > 0) {
+      const current = byId.get(queue.shift());
+      const connectsTo = Array.isArray(current?.connectsTo) ? current.connectsTo : [];
+      connectsTo.forEach((targetId) => {
+        if (!reachable.has(targetId)) {
+          reachable.add(targetId);
+          queue.push(targetId);
+        }
+      });
+    }
+    const unreachable = waypoints.filter((w) => !reachable.has(w?.id));
+    if (unreachable.length > 0) {
+      warnings.push(issue(
+        "UNREACHABLE_WAYPOINT",
+        "roomConfig.navigation.waypoints",
+        `${unreachable.length} waypoint(s) are not reachable from the entry point: ${unreachable.map((w) => w.label || w.id).join(", ")}`,
+      ));
+    }
+  }
 }
