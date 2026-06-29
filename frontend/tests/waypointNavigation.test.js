@@ -159,6 +159,18 @@ describe("waypoint graph editing helpers", () => {
     assert.deepEqual(navigation.waypoints.find((w) => w.id === "c").connectsTo, []);
   });
 
+  it("removeWaypoint does not auto-promote a new entry when the removed waypoint was the entry", () => {
+    let navigation = normalizeNavigationConfig({
+      waypoints: [
+        { id: "a", isEntry: true, connectsTo: ["b"] },
+        { id: "b", isEntry: false, connectsTo: [] },
+      ],
+    });
+    navigation = removeWaypoint(navigation, "a");
+    assert.equal(navigation.waypoints.length, 1);
+    assert.equal(navigation.waypoints[0].isEntry, false);
+  });
+
   it("updateWaypoint shallow-merges a patch into the matching waypoint only", () => {
     let navigation = normalizeNavigationConfig({
       waypoints: [
