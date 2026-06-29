@@ -1,8 +1,8 @@
-import { Canvas } from "@react-three/fiber";
-import { OrbitControls, TransformControls } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Box, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Image, Lock, Maximize2, Minimize2, Package, Plus, Redo2, RefreshCw, Save, Send, Trash2, Undo2, Unlock, Upload } from "lucide-react";
-import { Box3 } from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Box, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Grid3X3, Image, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
+import { Box3, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, useToast } from "./AdminCommon";
 import {
   cancelUpload,
@@ -11,6 +11,7 @@ import {
   createUpload,
   getShowroomEditorData,
   loadAdminAssets,
+  loadAdminEnvironments,
   loadAdminProducts,
   loadUploadCapabilities,
   patchShowroomDraft,
@@ -18,16 +19,35 @@ import {
   uploadAssetFile,
   validateShowroomEditor,
 } from "./adminApi";
+import { buildAssetStorageKey, fileExtension, resolveContentType } from "./assetUploadHelpers";
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
+import {
+  clampSpawnToMovementBounds,
+  getEyeHeight,
+  getSpawnPoint,
+  normalizeSpawnDirection,
+} from "../showroom-v2/roomGeometry";
+import {
+  classifySceneHealth,
+  createDefaultEditorDisplay,
+  formatMetric,
+  nextEditorViewMode,
+  normalizeEditorDisplay,
+  uniqueVisibleModelUrls,
+  visibleEditorPlacements,
+} from "../showroom-v2/scenePerformance";
+import { normalizeNavigationConfig, setNavigationMode } from "../showroom-v2/waypointNavigation";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
 import { FpsCounter } from "../canvas/FpsCounter";
 
 const AUTOSAVE_MS = 1200;
+const CHECKLIST_REFRESH_MS = 2000;
 
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const toast = useToast();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [assets, setAssets] = useState([]);
+  const [environments, setEnvironments] = useState([]);
   const [linkedProducts, setLinkedProducts] = useState([]);
   const [linkedProductsAssetId, setLinkedProductsAssetId] = useState(null);
   const [productsLoading, setProductsLoading] = useState(false);
@@ -36,18 +56,141 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [leftPanelTab, setLeftPanelTab] = useState("scene");
+  const [checklistLoading, setChecklistLoading] = useState(false);
+  const [editorDisplay, setEditorDisplay] = useState(createDefaultEditorDisplay);
+  const [viewportOptions, setViewportOptions] = useState({ hideUnselected: false, isolateSelected: false });
+  const [transformMode, setTransformMode] = useState("translate");
+  const [sceneMetrics, setSceneMetrics] = useState({ fps: null, p95FrameTimeMs: null, drawCalls: 0, triangles: 0, textures: 0, geometries: 0, renderer: "unknown" });
+  const [resourceProgress, setResourceProgress] = useState({ active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 });
+  const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  const [boundsByPlacementId, setBoundsByPlacementId] = useState({});
+  const [spawnObject, setSpawnObject] = useState(null);
   const autosaveRef = useRef(null);
+  const checklistRefreshRef = useRef(null);
+  const invalidateCanvasRef = useRef(null);
   const objectRefs = useRef(new Map());
   const modelRefs = useRef(new Map());
   const orbitRef = useRef(null);
+  const spawnRef = useRef(null);
   const viewportRef = useRef(null);
 
-  const store = useShowroomEditorStore();
-  const config = store.draftConfig;
-  const placements = config.placements ?? [];
-  const selectedPlacement = placements.find((placement) => placement.id === store.selectedPlacementId) ?? null;
+  const config = useShowroomEditorStore((state) => state.draftConfig);
+  const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
+  const checklist = useShowroomEditorStore((state) => state.checklist);
+  const selectedPlacementId = useShowroomEditorStore((state) => state.selectedPlacementId);
+  const hoveredPlacementId = useShowroomEditorStore((state) => state.hoveredPlacementId);
+  // Ref used to detect selection changes during render (avoids useEffect + setState cascade).
+  const prevSelectionRef = useRef(selectedPlacementId);
+  const isDirty = useShowroomEditorStore((state) => state.isDirty);
+  const autosaveStatus = useShowroomEditorStore((state) => state.autosaveStatus);
+  const showroomStoreId = useShowroomEditorStore((state) => state.showroomId);
+  const showroomMeta = useShowroomEditorStore((state) => state.showroomMeta);
+  const undoCount = useShowroomEditorStore((state) => state.undoStack.length);
+  const redoCount = useShowroomEditorStore((state) => state.redoStack.length);
+  const initEditor = useShowroomEditorStore((state) => state.init);
+  const markSaved = useShowroomEditorStore((state) => state.markSaved);
+  const setChecklist = useShowroomEditorStore((state) => state.setChecklist);
+  const setAutosaveStatus = useShowroomEditorStore((state) => state.setAutosaveStatus);
+  const updateConfig = useShowroomEditorStore((state) => state.updateConfig);
+  const updateRoomConfig = useShowroomEditorStore((state) => state.updateRoomConfig);
+  const updateEnvironmentConfig = useShowroomEditorStore((state) => state.updateEnvironmentConfig);
+  const updateLightingConfig = useShowroomEditorStore((state) => state.updateLightingConfig);
+  const addPlacement = useShowroomEditorStore((state) => state.addPlacement);
+  const duplicatePlacement = useShowroomEditorStore((state) => state.duplicatePlacement);
+  const removePlacement = useShowroomEditorStore((state) => state.removePlacement);
+  const selectPlacement = useShowroomEditorStore((state) => state.selectPlacement);
+  const setHoveredPlacement = useShowroomEditorStore((state) => state.setHoveredPlacement);
+  const updatePlacement = useShowroomEditorStore((state) => state.updatePlacement);
+  const undo = useShowroomEditorStore((state) => state.undo);
+  const redo = useShowroomEditorStore((state) => state.redo);
+  const placements = useMemo(() => config.placements ?? [], [config.placements]);
+  const canvasPlacements = useMemo(
+    () => visibleEditorPlacements(placements, {
+      hideUnselected: viewportOptions.hideUnselected,
+      isolateSelected: viewportOptions.isolateSelected,
+      selectedPlacementId,
+    }),
+    [placements, selectedPlacementId, viewportOptions.hideUnselected, viewportOptions.isolateSelected],
+  );
+  const selectedPlacement = useMemo(
+    () => placements.find((placement) => placement.id === selectedPlacementId) ?? null,
+    [placements, selectedPlacementId],
+  );
+  // Reset to translate mode when selection changes (synchronous during render
+  // via ref comparison — avoids cascading renders from useEffect + setState).
+  if (prevSelectionRef.current !== selectedPlacementId) {
+    prevSelectionRef.current = selectedPlacementId;
+    if (transformMode !== "translate") setTransformMode("translate");
+  }
   const selectedObject = selectedPlacement ? objectRefs.current.get(selectedPlacement.id) : null;
   const selectedModel = selectedPlacement ? modelRefs.current.get(selectedPlacement.id) : null;
+  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(canvasPlacements), [canvasPlacements]);
+  const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
+  const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
+  const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
+  const combinedLoading = assetLoading || resourceProgress.active;
+  const loadingPercent = expectedModelUrls.length > 0
+    ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
+    : Math.round(resourceProgress.progress ?? 100);
+  const display = useMemo(() => normalizeEditorDisplay(editorDisplay), [editorDisplay]);
+  const readyEnvironments = useMemo(
+    () => environments.filter((environment) => environment.status === "PUBLIC" && environment.hdrReady === true && environment.hdrPublicUrl),
+    [environments],
+  );
+  const selectedEnvironment = useMemo(
+    () => readyEnvironments.find((environment) => environment.id === config.environmentConfig?.id) ?? null,
+    [config.environmentConfig?.id, readyEnvironments],
+  );
+  const sceneConfig = useMemo(() => ({
+    ...config,
+    environmentConfig: {
+      ...(config.environmentConfig ?? {}),
+      hdrUrl: selectedEnvironment?.hdrUrl ?? config.environmentConfig?.hdrUrl ?? null,
+      hdrPublicUrl: selectedEnvironment?.hdrPublicUrl ?? null,
+      hdrReady: Boolean(selectedEnvironment),
+      name: selectedEnvironment?.name ?? config.environmentConfig?.name ?? null,
+    },
+  }), [config, selectedEnvironment]);
+  const spawnPoint = useMemo(() => getSpawnPoint(config.roomConfig), [config.roomConfig]);
+  const eyeHeight = getEyeHeight(config.roomConfig);
+  const sceneHealth = useMemo(
+    () => classifySceneHealth({
+      drawCalls: sceneMetrics.drawCalls,
+      placements: placements.filter((placement) => placement.visible !== false).length,
+      textures: sceneMetrics.textures,
+      triangles: sceneMetrics.triangles,
+    }),
+    [placements, sceneMetrics.drawCalls, sceneMetrics.textures, sceneMetrics.triangles],
+  );
+  const canvasVersionKey = useMemo(
+    () => JSON.stringify({
+      hoveredPlacementId,
+      placements: canvasPlacements.map((placement) => [
+        placement.id,
+        placement.visible,
+        placement.position,
+        placement.rotation,
+        placement.scale,
+        placement.editorLocked,
+        placementModelKey(placement),
+      ]),
+      environmentConfig: sceneConfig.environmentConfig,
+      roomConfig: config.roomConfig,
+      selectedPlacementId,
+      spaceType: config.spaceType,
+      editorDisplay: display,
+      viewportOptions,
+    }),
+    [canvasPlacements, config.roomConfig, config.spaceType, display, hoveredPlacementId, sceneConfig.environmentConfig, selectedPlacementId, viewportOptions],
+  );
+
+  const invalidateCanvas = useCallback(() => {
+    invalidateCanvasRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    invalidateCanvas();
+  }, [canvasVersionKey, invalidateCanvas]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -57,24 +200,55 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
 
+  const refreshChecklist = useCallback(async ({ showLoading = true } = {}) => {
+    if (!showroomId) return null;
+    if (showLoading) setChecklistLoading(true);
+    try {
+      const nextChecklist = await validateShowroomEditor(showroomId, adminApiKey);
+      setChecklist(nextChecklist);
+      return nextChecklist;
+    } catch (error) {
+      setSaveError(error);
+      return null;
+    } finally {
+      if (showLoading) setChecklistLoading(false);
+    }
+  }, [adminApiKey, setChecklist, showroomId]);
+
+  const scheduleChecklistRefresh = useCallback(() => {
+    if (checklistRefreshRef.current) window.clearTimeout(checklistRefreshRef.current);
+    checklistRefreshRef.current = window.setTimeout(() => {
+      void refreshChecklist({ showLoading: false });
+    }, CHECKLIST_REFRESH_MS);
+  }, [refreshChecklist]);
+
+  useEffect(() => {
+    return () => {
+      if (checklistRefreshRef.current) window.clearTimeout(checklistRefreshRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
-        const [editorData, modelAssets] = await Promise.all([
+        const [editorData, modelAssets, environmentItems] = await Promise.all([
           getShowroomEditorData(showroomId, adminApiKey, { signal: controller.signal }),
           loadAdminAssets(adminApiKey, { kind: "MODEL", status: "READY", signal: controller.signal }),
+          loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch(() => []),
         ]);
-        store.init(showroomId, editorData.showroom, editorData.draft, editorData.checklist);
+        initEditor(showroomId, editorData.showroom, editorData.draft, editorData.checklist);
         setAssets(modelAssets);
+        setEnvironments(environmentItems);
         setLoadState({ loading: false, error: null });
+        void refreshChecklist();
       } catch (error) {
         if (error.name !== "AbortError") setLoadState({ loading: false, error });
       }
     }
     load();
     return () => controller.abort();
-  }, [adminApiKey, showroomId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [adminApiKey, initEditor, refreshChecklist, showroomId]);
 
   useEffect(() => {
     if (!selectedPlacement?.assetId) return;
@@ -100,32 +274,33 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       if (event.key !== "Escape") return;
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
-      store.selectPlacement(null);
+      selectPlacement(null);
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [store]);
+  }, [selectPlacement]);
 
   useEffect(() => {
-    if (!store.isDirty) return;
+    if (!isDirty) return;
     if (autosaveRef.current) window.clearTimeout(autosaveRef.current);
     autosaveRef.current = window.setTimeout(() => {
       void saveDraft(false);
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(autosaveRef.current);
-  }, [store.isDirty, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDirty, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveDraft(showToast = true) {
-    if (!store.showroomId) return false;
-    store.setAutosaveStatus("saving");
+    if (!showroomStoreId) return false;
+    setAutosaveStatus("saving");
     setSaveError(null);
     try {
-      const body = await patchShowroomDraft(store.showroomId, config, store.draftVersion, adminApiKey);
-      store.markSaved(body);
+      const body = await patchShowroomDraft(showroomStoreId, config, draftVersion, adminApiKey);
+      markSaved(body);
+      scheduleChecklistRefresh();
       if (showToast) toast?.("Showroom saved.");
       return true;
     } catch (error) {
-      store.setAutosaveStatus(error.status === 409 ? "conflict" : "error");
+      setAutosaveStatus(error.status === 409 ? "conflict" : "error");
       setSaveError(error);
       return false;
     }
@@ -135,15 +310,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     setPublishing(true);
     setSaveError(null);
     try {
-      if (store.isDirty && !(await saveDraft(false))) return;
+      if (isDirty && !(await saveDraft(false))) return;
       const checklist = await validateShowroomEditor(showroomId, adminApiKey);
-      store.setChecklist(checklist);
+      setChecklist(checklist);
       if (!checklist.valid) {
         setSaveError(new Error(checklist.errors.map((item) => item.message).join("; ")));
         return;
       }
       const updated = await publishShowroomEditor(showroomId, adminApiKey);
-      store.init(showroomId, updated, updated.draft, checklist);
+      initEditor(showroomId, updated, updated.draft, checklist);
       toast?.("Showroom published.");
     } catch (error) {
       setSaveError(error);
@@ -152,54 +327,65 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
   }
 
-  function setTransformFromObject() {
+  const setTransformFromObject = useCallback(() => {
     if (!selectedPlacement || selectedPlacement.editorLocked) return;
     const object = objectRefs.current.get(selectedPlacement.id);
     if (!object) return;
-    store.updatePlacement(selectedPlacement.id, {
+    updatePlacement(selectedPlacement.id, {
       position: object.position.toArray(),
       rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
       scale: object.scale.toArray(),
     }, "Transform placement");
-  }
+  }, [selectedPlacement, updatePlacement]);
 
-  function placeSelectedOnFloor() {
+  const setSpawnFromObject = useCallback(() => {
+    const object = spawnRef.current;
+    if (!object) return;
+    const nextSpawn = clampSpawnToMovementBounds({
+      ...spawnPoint,
+      position: [roundTransform(object.position.x), 0, roundTransform(object.position.z)],
+    }, config.spaceType, config.roomConfig, true);
+    object.position.set(nextSpawn.position[0], 0, nextSpawn.position[2]);
+    updateRoomConfig({ spawnPoint: nextSpawn });
+  }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
+
+  const placeSelectedOnFloor = useCallback(() => {
     if (!selectedPlacement || selectedPlacement.editorLocked || !selectedObject || !selectedModel) return;
     const box = computeObjectBox(selectedModel);
     if (!box) return;
     const nextY = selectedObject.position.y - box.min.y;
-    store.updatePlacement(selectedPlacement.id, {
+    updatePlacement(selectedPlacement.id, {
       position: [
         selectedObject.position.x,
         roundTransform(nextY),
         selectedObject.position.z,
       ],
     }, "Place placement on floor");
-  }
+  }, [selectedModel, selectedObject, selectedPlacement, updatePlacement]);
 
-  async function toggleFullscreen() {
+  const toggleFullscreen = useCallback(async () => {
     if (document.fullscreenElement) {
       await document.exitFullscreen();
       return;
     }
     await viewportRef.current?.requestFullscreen?.();
-  }
+  }, []);
 
   function previewUrl() {
-    const token = store.showroomMeta?.draft?.previewToken;
+    const token = showroomMeta?.draft?.previewToken;
     const slug = token ? showroomId : (config.slug || showroomId);
     return `/showrooms/${encodeURIComponent(slug)}${token ? `?preview=${encodeURIComponent(token)}` : ""}`;
   }
 
-  function back() {
-    if (store.isDirty) {
+  const back = useCallback(() => {
+    if (isDirty) {
       setConfirmLeave(true);
       return;
     }
     onNavigate("/admin/showrooms");
-  }
+  }, [isDirty, onNavigate]);
 
-  async function refreshLinkedProducts() {
+  const refreshLinkedProducts = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
     setProductsLoading(true);
     try {
@@ -213,9 +399,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     } finally {
       setProductsLoading(false);
     }
-  }
+  }, [adminApiKey, selectedPlacement]);
 
-  async function createProductForPlacement() {
+  const createProductForPlacement = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
     const suggestedName = selectedPlacement.instanceLabel || selectedPlacement.asset?.metadata?.name || "New product";
     const name = window.prompt("Product name:", suggestedName);
@@ -238,7 +424,168 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       popup.close();
       setSaveError(error);
     }
-  }
+  }, [adminApiKey, selectedPlacement]);
+
+  const handleToggleLock = useCallback((id, editorLocked) => {
+    updatePlacement(id, { editorLocked }, editorLocked ? "Lock placement" : "Unlock placement");
+  }, [updatePlacement]);
+
+  const handleToggleVisible = useCallback((id, visible) => {
+    updatePlacement(id, { visible }, "Toggle placement");
+  }, [updatePlacement]);
+
+  const handlePlacementPatch = useCallback((patch) => {
+    if (selectedPlacement) updatePlacement(selectedPlacement.id, patch);
+  }, [selectedPlacement, updatePlacement]);
+
+  const handleUnlockPlacement = useCallback(() => {
+    if (selectedPlacement) updatePlacement(selectedPlacement.id, { editorLocked: false }, "Unlock placement");
+  }, [selectedPlacement, updatePlacement]);
+
+  const handlePointerMissed = useCallback(() => selectPlacement(null), [selectPlacement]);
+
+  const handleBrowseAssets = useCallback(() => setLeftPanelTab("assets"), []);
+
+  const handleCanvasInvalidateReady = useCallback((invalidate) => {
+    invalidateCanvasRef.current = invalidate;
+  }, []);
+
+  const handleSceneMetrics = useCallback((metrics) => {
+    setSceneMetrics(metrics);
+  }, []);
+
+  const handleResourceProgress = useCallback((progress) => {
+    setResourceProgress(progress);
+  }, []);
+
+  const focusSelectedPlacement = useCallback(() => {
+    if (!selectedObject || !orbitRef.current) return;
+    const controls = orbitRef.current;
+    const camera = controls.object;
+    const box = computeObjectBox(selectedModel || selectedObject);
+    const center = box ? box.getCenter(new Vector3()) : selectedObject.getWorldPosition(new Vector3());
+    const size = box ? Math.max(1, box.getSize(new Vector3()).length()) : 3;
+    const direction = camera.position.clone().sub(controls.target || new Vector3()).normalize();
+    if (!Number.isFinite(direction.length()) || direction.length() === 0) direction.set(1, 0.7, 1).normalize();
+    controls.target.copy(center);
+    camera.position.copy(center).add(direction.multiplyScalar(Math.max(4, size * 1.4)));
+    controls.update();
+    invalidateCanvas();
+  }, [invalidateCanvas, selectedModel, selectedObject]);
+
+  const resetCameraView = useCallback(() => {
+    if (!orbitRef.current) return;
+    const controls = orbitRef.current;
+    controls.target.set(0, 0, 0);
+    controls.object.position.fromArray(config.startCamera?.position ?? [5, 4, 7]);
+    controls.object.fov = config.startCamera?.fov ?? 50;
+    controls.object.updateProjectionMatrix();
+    controls.update();
+    invalidateCanvas();
+  }, [config.startCamera?.fov, config.startCamera?.position, invalidateCanvas]);
+
+  const setCameraView = useCallback((view) => {
+    if (!orbitRef.current) return;
+    const controls = orbitRef.current;
+    const distance = Math.max(8, (config.roomConfig?.visitorRadius ?? config.roomConfig?.width ?? 8) * 1.1);
+    const positions = {
+      front: [0, Math.max(2.5, distance * 0.35), distance],
+      right: [distance, Math.max(2.5, distance * 0.35), 0],
+      top: [0.001, distance, 0.001],
+    };
+    controls.target.set(0, 0, 0);
+    controls.object.position.fromArray(positions[view] ?? positions.front);
+    controls.object.lookAt(controls.target);
+    controls.update();
+    invalidateCanvas();
+  }, [config.roomConfig?.visitorRadius, config.roomConfig?.width, invalidateCanvas]);
+
+  const previewFromSpawn = useCallback(() => {
+    if (!orbitRef.current) return;
+    const controls = orbitRef.current;
+    const position = [
+      spawnPoint.position[0],
+      spawnPoint.position[1] + eyeHeight,
+      spawnPoint.position[2],
+    ];
+    const target = [
+      position[0] + spawnPoint.direction[0],
+      position[1] + spawnPoint.direction[1],
+      position[2] + spawnPoint.direction[2],
+    ];
+    controls.object.position.fromArray(position);
+    controls.target.fromArray(target);
+    controls.update();
+    invalidateCanvas();
+  }, [eyeHeight, invalidateCanvas, spawnPoint]);
+
+  const setSpawnFromCamera = useCallback(() => {
+    if (!orbitRef.current) return;
+    const camera = orbitRef.current.object;
+    const direction = new Vector3();
+    camera.getWorldDirection(direction);
+    direction.y = 0;
+    if (direction.lengthSq() < 0.0001) direction.set(0, 0, -1);
+    direction.normalize();
+    const nextSpawn = clampSpawnToMovementBounds({
+      position: [roundTransform(camera.position.x), 0, roundTransform(camera.position.z)],
+      direction: [roundTransform(direction.x), 0, roundTransform(direction.z)],
+    }, config.spaceType, config.roomConfig, true);
+    updateRoomConfig({ spawnPoint: nextSpawn });
+    invalidateCanvas();
+  }, [config.roomConfig, config.spaceType, invalidateCanvas, updateRoomConfig]);
+
+  const handleSpawnPatch = useCallback((patch) => {
+    const nextSpawn = clampSpawnToMovementBounds({
+      ...spawnPoint,
+      ...patch,
+      direction: patch.direction ? normalizeSpawnDirection(patch.direction) : spawnPoint.direction,
+    }, config.spaceType, config.roomConfig, true);
+    updateRoomConfig({ spawnPoint: nextSpawn });
+  }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
+
+  const handleEyeHeightChange = useCallback((eyeHeightValue) => {
+    const next = Math.max(1, Math.min(2.2, Number(eyeHeightValue) || 1.7));
+    updateRoomConfig({ eyeHeight: roundTransform(next) });
+  }, [updateRoomConfig]);
+
+  const toggleHideUnselected = useCallback(() => {
+    setViewportOptions((current) => ({ ...current, hideUnselected: !current.hideUnselected, isolateSelected: false }));
+  }, []);
+
+  const toggleIsolateSelected = useCallback(() => {
+    setViewportOptions((current) => ({ ...current, hideUnselected: false, isolateSelected: !current.isolateSelected }));
+  }, []);
+
+  const toggleEditorDisplayFlag = useCallback((flag) => {
+    setEditorDisplay((current) => normalizeEditorDisplay({ ...current, [flag]: !normalizeEditorDisplay(current)[flag] }));
+  }, []);
+
+  const cycleEditorViewMode = useCallback(() => {
+    setEditorDisplay((current) => ({ ...normalizeEditorDisplay(current), mode: nextEditorViewMode(normalizeEditorDisplay(current).mode) }));
+  }, []);
+
+  const handlePlacementObjectRef = useCallback((id, object) => {
+    if (object) objectRefs.current.set(id, object);
+    else objectRefs.current.delete(id);
+  }, []);
+
+  const handlePlacementModelRef = useCallback((id, object) => {
+    if (object) modelRefs.current.set(id, object);
+    else modelRefs.current.delete(id);
+  }, []);
+
+  const handlePlacementModelLoad = useCallback((url) => {
+    if (url) {
+      setLoadedModelUrls((current) => current.includes(url) ? current : [...current, url]);
+    }
+    invalidateCanvas();
+  }, [invalidateCanvas]);
+
+  const handlePlacementBounds = useCallback((id, bounds) => {
+    if (!id || !bounds) return;
+    setBoundsByPlacementId((current) => ({ ...current, [id]: bounds }));
+  }, []);
 
   if (loadState.loading) {
     return <div className="v2-editor-loading"><p className="admin-muted">Loading showroom editor...</p></div>;
@@ -269,10 +616,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> Back</button>
         <div className="v2-editor-title">
           <strong>{config.name || "Untitled showroom"}</strong>
-          <span>{store.autosaveStatus === "saving" ? "Saving..." : store.autosaveStatus === "conflict" ? "Version conflict" : store.isDirty ? "Unsaved changes" : "Saved"}</span>
+          <span>{autosaveStatus === "saving" ? "Saving..." : autosaveStatus === "conflict" ? "Version conflict" : isDirty ? "Unsaved changes" : "Saved"}</span>
         </div>
         <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer">Preview</a>
-        <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={store.autosaveStatus === "saving"}>
+        <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"}>
           <Save size={15} /> Save
         </button>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing}>
@@ -296,70 +643,146 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onTabChange={setLeftPanelTab}
             onAssetsChange={setAssets}
             placements={placements}
-            selectedPlacementId={store.selectedPlacementId}
-            onAddAsset={store.addPlacement}
-            onDuplicate={store.duplicatePlacement}
-            onRemove={store.removePlacement}
-            onSelect={store.selectPlacement}
-            onToggleLock={(id, editorLocked) => store.updatePlacement(id, { editorLocked }, editorLocked ? "Lock placement" : "Unlock placement")}
-            onToggleVisible={(id, visible) => store.updatePlacement(id, { visible }, "Toggle placement")}
+            selectedPlacementId={selectedPlacementId}
+            onAddAsset={addPlacement}
+            onDuplicate={duplicatePlacement}
+            onRemove={removePlacement}
+            onSelect={selectPlacement}
+            onToggleLock={handleToggleLock}
+            onToggleVisible={handleToggleVisible}
           />
         </aside>
         <main className="v2-viewport" ref={viewportRef}>
           <FloatingCanvasToolbar
-            canRedo={store.redoStack.length > 0}
-            canUndo={store.undoStack.length > 0}
+            canRedo={redoCount > 0}
+            canUndo={undoCount > 0}
+            canUseSelectionTools={Boolean(selectedPlacement)}
+            display={display}
+            hideUnselected={viewportOptions.hideUnselected}
+            isolateSelected={viewportOptions.isolateSelected}
             isFullscreen={isFullscreen}
+            transformMode={transformMode}
+            onCycleViewMode={cycleEditorViewMode}
+            onFocusSelected={focusSelectedPlacement}
             onFullscreen={toggleFullscreen}
-            onRedo={store.redo}
-            onUndo={store.undo}
+            onHideUnselected={toggleHideUnselected}
+            onIsolateSelected={toggleIsolateSelected}
+            onRedo={redo}
+            onResetView={resetCameraView}
+            onSetTransformMode={setTransformMode}
+            onToggleBounds={() => toggleEditorDisplayFlag("bounds")}
+            onToggleGrid={() => toggleEditorDisplayFlag("grid")}
+            onToggleHelpers={() => toggleEditorDisplayFlag("helpers")}
+            onUndo={undo}
           />
           <div className="v2-editor-fps" title="Canvas rendering frames per second">
-            <FpsCounter />
+            <FpsCounter fps={sceneMetrics.fps} />
           </div>
           <Canvas
             dpr={1}
-            shadows
+            frameloop="demand"
+            shadows={{ type: PCFShadowMap }}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
-            onPointerMissed={() => store.selectPlacement(null)}
+            onPointerMissed={handlePointerMissed}
           >
+            <CanvasPerformanceBridge
+              versionKey={canvasVersionKey}
+              onInvalidateReady={handleCanvasInvalidateReady}
+              onMetrics={handleSceneMetrics}
+            />
+            <CanvasResourceBridge onProgress={handleResourceProgress} />
             <ShowroomV2Scene
-              showroom={config}
-              placements={placements}
+              boundsByPlacementId={boundsByPlacementId}
+              editorDisplay={display}
+              showroom={sceneConfig}
+              placements={canvasPlacements}
               mode="editor"
-              selectedPlacementId={store.selectedPlacementId}
-              hoveredPlacementId={store.hoveredPlacementId}
-              onPlacementClick={store.selectPlacement}
-              onPlacementHover={store.setHoveredPlacement}
-              onPlacementObjectRef={(id, object) => {
-                if (object) objectRefs.current.set(id, object);
-                else objectRefs.current.delete(id);
-              }}
-              onPlacementModelRef={(id, object) => {
-                if (object) modelRefs.current.set(id, object);
-                else modelRefs.current.delete(id);
-              }}
+              selectedPlacementId={selectedPlacementId}
+              hoveredPlacementId={hoveredPlacementId}
+              onPlacementBounds={handlePlacementBounds}
+              onPlacementClick={selectPlacement}
+              onPlacementHover={setHoveredPlacement}
+              onPlacementModelLoad={handlePlacementModelLoad}
+              onPlacementObjectRef={handlePlacementObjectRef}
+              onPlacementModelRef={handlePlacementModelRef}
             >
               {selectedObject && !selectedPlacement?.editorLocked && (
                 <TransformControls
                   object={selectedObject}
-                  mode="translate"
+                  mode={transformMode}
+                  onChange={invalidateCanvas}
+                  onObjectChange={invalidateCanvas}
                   onMouseDown={() => { if (orbitRef.current) orbitRef.current.enabled = false; }}
                   onMouseUp={() => {
                     if (orbitRef.current) orbitRef.current.enabled = true;
                     setTransformFromObject();
+                    invalidateCanvas();
+                  }}
+                />
+              )}
+              <SpawnPointGizmo
+                direction={spawnPoint.direction}
+                eyeHeight={eyeHeight}
+                onObjectRef={(object) => {
+                  spawnRef.current = object;
+                  setSpawnObject((current) => current === object ? current : object);
+                }}
+                onSelect={() => selectPlacement(null)}
+                position={spawnPoint.position}
+              />
+              {spawnObject && !selectedPlacement && (
+                <TransformControls
+                  object={spawnObject}
+                  mode="translate"
+                  showY={false}
+                  onChange={() => {
+                    if (spawnRef.current) spawnRef.current.position.y = 0;
+                    invalidateCanvas();
+                  }}
+                  onObjectChange={() => {
+                    if (spawnRef.current) spawnRef.current.position.y = 0;
+                    invalidateCanvas();
+                  }}
+                  onMouseDown={() => { if (orbitRef.current) orbitRef.current.enabled = false; }}
+                  onMouseUp={() => {
+                    if (orbitRef.current) orbitRef.current.enabled = true;
+                    setSpawnFromObject();
+                    invalidateCanvas();
                   }}
                 />
               )}
             </ShowroomV2Scene>
-            <OrbitControls ref={orbitRef} makeDefault />
+            <OrbitControls ref={orbitRef} makeDefault onChange={invalidateCanvas} />
           </Canvas>
+          {combinedLoading && placements.length > 0 && (
+            <CanvasAssetLoadingOverlay
+              errors={resourceProgress.errors}
+              loaded={loadedCriticalAssets}
+              percent={loadingPercent}
+              total={expectedModelUrls.length}
+            />
+          )}
+          {!combinedLoading && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
           <CanvasGuidance
             empty={placements.length === 0}
-            onBrowseAssets={() => setLeftPanelTab("assets")}
+            onBrowseAssets={handleBrowseAssets}
           />
           <div className="v2-statusbar">
             <span>{placements.length} placements</span>
+            <span className="v2-statusbar-sep" />
+            <span className={`v2-statusbar-item v2-scene-health v2-scene-health--${sceneHealth.level}`}>{sceneHealth.label}</span>
+            <span className="v2-statusbar-sep" />
+            <span>{sceneMetrics.drawCalls} calls</span>
+            <span>{formatMetric(sceneMetrics.triangles)} tris</span>
+            <span>{sceneMetrics.textures} textures</span>
+            <span className="v2-statusbar-sep" />
+            <span>{sceneMetrics.p95FrameTimeMs == null ? "- ms" : `${sceneMetrics.p95FrameTimeMs} ms p95`}</span>
+            <span className="v2-statusbar-sep" />
+            <span className="v2-statusbar-item v2-statusbar-item--highlight">{display.mode}</span>
+            <span>{display.grid ? "Grid" : "No grid"}</span>
+            <span>{display.bounds ? "Bounds" : "No bounds"}</span>
+            <span className="v2-statusbar-sep" />
+            <span>{combinedLoading ? `Loading ${loadedCriticalAssets}/${expectedModelUrls.length}` : "Assets ready"}</span>
             <span className="v2-statusbar-sep" />
             <span>{config.spaceType?.replaceAll("_", " ")}</span>
           </div>
@@ -370,12 +793,19 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             placement={selectedPlacement}
             linkedProducts={selectedPlacement?.assetId === linkedProductsAssetId ? linkedProducts : []}
             productsLoading={productsLoading}
-            checklist={store.checklist}
-            onConfig={store.updateConfig}
-            onRoom={store.updateRoomConfig}
-            onLighting={store.updateLightingConfig}
-            onPlacement={(patch) => selectedPlacement && store.updatePlacement(selectedPlacement.id, patch)}
-            onUnlockPlacement={() => selectedPlacement && store.updatePlacement(selectedPlacement.id, { editorLocked: false }, "Unlock placement")}
+            checklist={checklist}
+            checklistLoading={checklistLoading}
+            onConfig={updateConfig}
+            onRoom={updateRoomConfig}
+            environments={readyEnvironments}
+            onEnvironment={updateEnvironmentConfig}
+            onLighting={updateLightingConfig}
+            onPlacement={handlePlacementPatch}
+            onSpawn={handleSpawnPatch}
+            onEyeHeight={handleEyeHeightChange}
+            onPreviewFromSpawn={previewFromSpawn}
+            onSetSpawnFromCamera={setSpawnFromCamera}
+            onUnlockPlacement={handleUnlockPlacement}
             onCreateProduct={createProductForPlacement}
             onRefreshProducts={refreshLinkedProducts}
             onPlaceOnFloor={placeSelectedOnFloor}
@@ -387,7 +817,138 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   );
 }
 
-function FloatingCanvasToolbar({ canRedo, canUndo, isFullscreen, onFullscreen, onRedo, onUndo }) {
+function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionKey }) {
+  const { gl, invalidate } = useThree();
+  const sampleRef = useRef({ elapsed: 0, frames: 0, intervals: [] });
+
+  useEffect(() => {
+    onInvalidateReady?.(invalidate);
+    invalidate();
+    return () => onInvalidateReady?.(null);
+  }, [invalidate, onInvalidateReady]);
+
+  useEffect(() => {
+    invalidate();
+  }, [invalidate, versionKey]);
+
+  useFrame((state, delta) => {
+    const sample = sampleRef.current;
+    sample.elapsed += delta;
+    sample.frames += 1;
+    sample.intervals.push(delta * 1000);
+    if (sample.elapsed < 0.5) return;
+
+    const intervals = sample.intervals.toSorted((a, b) => a - b);
+    const p95 = intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * 0.95))] ?? 0;
+    const renderer = readRenderer(gl);
+    onMetrics?.({
+      drawCalls: gl.info.render.calls,
+      fps: Math.round(sample.frames / sample.elapsed),
+      geometries: gl.info.memory.geometries,
+      p95FrameTimeMs: Math.round(p95 * 10) / 10,
+      renderer,
+      textures: gl.info.memory.textures,
+      triangles: gl.info.render.triangles,
+    });
+    sampleRef.current = { elapsed: 0, frames: 0, intervals: [] };
+    state.invalidate();
+  });
+
+  return null;
+}
+
+function CanvasResourceBridge({ onProgress }) {
+  const progress = useProgress();
+  useEffect(() => {
+    onProgress?.({
+      active: Boolean(progress.active),
+      errors: progress.errors ?? [],
+      item: progress.item ?? "",
+      loaded: progress.loaded ?? 0,
+      progress: progress.progress ?? 100,
+      total: progress.total ?? 0,
+    });
+  }, [onProgress, progress.active, progress.errors, progress.item, progress.loaded, progress.progress, progress.total]);
+  return null;
+}
+
+function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position }) {
+  const ref = useRef(null);
+  const yaw = directionToYaw(direction);
+  useEffect(() => {
+    if (!ref.current) return;
+    ref.current.position.set(position[0], 0, position[2]);
+  }, [position]);
+  return (
+    <group
+      name="showroom-spawn-point"
+      ref={(object) => {
+        ref.current = object;
+        onObjectRef?.(object);
+      }}
+      position={[position[0], 0, position[2]]}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect?.();
+      }}
+    >
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]}>
+        <ringGeometry args={[0.32, 0.42, 40]} />
+        <meshBasicMaterial color="#22c55e" transparent opacity={0.9} depthWrite={false} />
+      </mesh>
+      <group rotation={[0, yaw, 0]} position={[0, 0.08, 0]}>
+        <mesh position={[0, 0, -0.42]}>
+          <boxGeometry args={[0.08, 0.05, 0.72]} />
+          <meshBasicMaterial color="#22c55e" />
+        </mesh>
+        <mesh position={[0, 0, -0.86]} rotation={[Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.16, 0.28, 24]} />
+          <meshBasicMaterial color="#22c55e" />
+        </mesh>
+      </group>
+      <mesh position={[0, eyeHeight / 2, 0]}>
+        <cylinderGeometry args={[0.018, 0.018, eyeHeight, 10]} />
+        <meshBasicMaterial color="#16a34a" transparent opacity={0.75} />
+      </mesh>
+      <mesh position={[0, eyeHeight, 0]}>
+        <sphereGeometry args={[0.09, 18, 10]} />
+        <meshBasicMaterial color="#22c55e" />
+      </mesh>
+      <Html center position={[0, eyeHeight + 0.35, 0]} distanceFactor={10}>
+        <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">Spawn</span>
+      </Html>
+    </group>
+  );
+}
+
+const TRANSFORM_MODES = [
+  { mode: "translate", Icon: Move,       title: "Move (W)" },
+  { mode: "rotate",    Icon: RotateCcw,  title: "Rotate (E)" },
+  { mode: "scale",     Icon: Scale,      title: "Scale (R)" },
+];
+
+const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
+  canRedo,
+  canUndo,
+  canUseSelectionTools,
+  display,
+  hideUnselected,
+  isolateSelected,
+  isFullscreen,
+  transformMode,
+  onCycleViewMode,
+  onFocusSelected,
+  onFullscreen,
+  onHideUnselected,
+  onIsolateSelected,
+  onRedo,
+  onResetView,
+  onSetTransformMode,
+  onToggleBounds,
+  onToggleGrid,
+  onToggleHelpers,
+  onUndo,
+}) {
   return (
     <div className="v2-floating-toolbar" role="toolbar" aria-label="Canvas tools">
       <button type="button" className="v2-floating-tool" disabled={!canUndo} onClick={onUndo} title="Undo" aria-label="Undo">
@@ -395,6 +956,98 @@ function FloatingCanvasToolbar({ canRedo, canUndo, isFullscreen, onFullscreen, o
       </button>
       <button type="button" className="v2-floating-tool" disabled={!canRedo} onClick={onRedo} title="Redo" aria-label="Redo">
         <Redo2 size={15} aria-hidden="true" />
+      </button>
+      <span className="v2-floating-toolbar-sep" aria-hidden="true" />
+      {TRANSFORM_MODES.map(({ mode, Icon, title }) => (
+        <button
+          key={mode}
+          type="button"
+          className={`v2-floating-tool${transformMode === mode && canUseSelectionTools ? " is-active" : ""}`}
+          disabled={!canUseSelectionTools}
+          onClick={() => onSetTransformMode(mode)}
+          title={title}
+          aria-label={title}
+          aria-pressed={transformMode === mode}
+        >
+          <Icon size={15} aria-hidden="true" />
+        </button>
+      ))}
+      <span className="v2-floating-toolbar-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className="v2-floating-tool v2-floating-tool--text"
+        onClick={onCycleViewMode}
+        title="Viewport mode"
+        aria-label={`Viewport mode: ${display.mode}`}
+      >
+        {display.mode}
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool${display.grid ? " is-active" : ""}`}
+        onClick={onToggleGrid}
+        title="Toggle grid"
+        aria-label="Toggle grid"
+      >
+        <Grid3X3 size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool${display.bounds ? " is-active" : ""}`}
+        onClick={onToggleBounds}
+        title="Toggle bounds"
+        aria-label="Toggle bounds"
+      >
+        <Ruler size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool${display.helpers ? " is-active" : ""}`}
+        onClick={onToggleHelpers}
+        title="Toggle helpers"
+        aria-label="Toggle helpers"
+      >
+        <MousePointer2 size={15} aria-hidden="true" />
+      </button>
+      <span className="v2-floating-toolbar-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className="v2-floating-tool"
+        onClick={onResetView}
+        title="Reset view"
+        aria-label="Reset view"
+      >
+        <RefreshCw size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="v2-floating-tool"
+        disabled={!canUseSelectionTools}
+        onClick={onFocusSelected}
+        title="Focus selected"
+        aria-label="Focus selected"
+      >
+        <Box size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool${hideUnselected ? " is-active" : ""}`}
+        disabled={!canUseSelectionTools}
+        onClick={onHideUnselected}
+        title="Hide unselected"
+        aria-label="Hide unselected"
+      >
+        <EyeOff size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool${isolateSelected ? " is-active" : ""}`}
+        disabled={!canUseSelectionTools}
+        onClick={onIsolateSelected}
+        title="Isolate selected"
+        aria-label="Isolate selected"
+      >
+        <Eye size={15} aria-hidden="true" />
       </button>
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
@@ -408,9 +1061,55 @@ function FloatingCanvasToolbar({ canRedo, canUndo, isFullscreen, onFullscreen, o
       </button>
     </div>
   );
+});
+
+function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
+  const pct = Math.max(0, Math.min(100, percent));
+  const totalCount = total || 0;
+
+  let phase = 'Initialising scene…';
+  if (totalCount > 0 && pct === 0) phase = 'Preparing assets…';
+  else if (pct > 0 && pct < 100) phase = 'Loading 3D models…';
+  else if (pct >= 100) phase = 'Finalising…';
+
+  return (
+    <div className="v2-canvas-asset-loading" role="status" aria-label="Loading 3D assets">
+      <div className="v2-cal-spinner" aria-hidden="true" />
+      <div className="v2-cal-text">
+        <strong>{phase}</strong>
+        {totalCount > 0 && (
+          <span>{pct}% · {loaded}/{totalCount} ready</span>
+        )}
+      </div>
+      <progress
+        className="v2-cal-progress"
+        max="100"
+        value={pct}
+        aria-valuenow={pct}
+        aria-valuemin="0"
+        aria-valuemax="100"
+      />
+      {errors?.length > 0 && (
+        <small className="v2-cal-error">⚠️ {errors.length} asset{errors.length > 1 ? 's' : ''} failed to load</small>
+      )}
+    </div>
+  );
 }
 
-function CanvasGuidance({ empty, onBrowseAssets }) {
+const ViewGizmo = memo(function ViewGizmo({ onReset, onView }) {
+  return (
+    <div className="v2-view-gizmo" aria-label="View orientation controls">
+      <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--y" onClick={() => onView("top")} aria-label="Top view">Y</button>
+      <div>
+        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--x" onClick={() => onView("right")} aria-label="Right view">X</button>
+        <button type="button" className="v2-view-gizmo-home" onClick={onReset} aria-label="Reset view">•</button>
+        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--z" onClick={() => onView("front")} aria-label="Front view">Z</button>
+      </div>
+    </div>
+  );
+});
+
+const CanvasGuidance = memo(function CanvasGuidance({ empty, onBrowseAssets }) {
   if (empty) {
     return (
       <div className="v2-canvas-empty">
@@ -428,9 +1127,9 @@ function CanvasGuidance({ empty, onBrowseAssets }) {
       Drag to orbit <span /> Scroll to zoom <span /> Click object to select
     </div>
   );
-}
+});
 
-function ScenePanel({
+const ScenePanel = memo(function ScenePanel({
   adminApiKey,
   assets,
   tab,
@@ -446,34 +1145,61 @@ function ScenePanel({
   onToggleVisible,
 }) {
   const [query, setQuery] = useState("");
+  const [placementFilter, setPlacementFilter] = useState("all");
+  const [assetFilter, setAssetFilter] = useState("all");
+  const [assetUploadBusy, setAssetUploadBusy] = useState(false);
   const normalizedQuery = query.trim().toLowerCase();
+  const usedAssetIds = useMemo(() => new Set(placements.map((placement) => placement.assetId)), [placements]);
+  const assetPreviewById = useMemo(() => {
+    const map = new Map();
+    for (const asset of assets) map.set(asset.id, asset.previewImage?.publicUrl ?? null);
+    return map;
+  }, [assets]);
   const filteredAssets = useMemo(() => {
-    return assets.filter((asset) => `${asset.key} ${asset.metadata?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
-  }, [assets, normalizedQuery]);
+    return assets
+      .filter((asset) => {
+        if (assetFilter === "preview") return Boolean(asset.previewImage?.publicUrl);
+        if (assetFilter === "no-preview") return !asset.previewImage?.publicUrl;
+        if (assetFilter === "used") return usedAssetIds.has(asset.id);
+        if (assetFilter === "unused") return !usedAssetIds.has(asset.id);
+        return true;
+      })
+      .filter((asset) => `${asset.key} ${asset.metadata?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
+  }, [assets, normalizedQuery, assetFilter, usedAssetIds]);
   const filteredPlacements = useMemo(() => {
-    return placements.filter((placement) =>
-      `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [placements, normalizedQuery]);
-  const sourceCount = tab === "scene" ? placements.length : assets.length;
+    return placements
+      .filter((placement) => {
+        if (placementFilter === "product") return Boolean(placement.linkedProductId);
+        if (placementFilter === "decoration") return placement.isInteractive === false;
+        if (placementFilter === "locked") return Boolean(placement.editorLocked);
+        if (placementFilter === "hidden") return placement.visible === false;
+        return true;
+      })
+      .filter((placement) =>
+        `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
+      );
+  }, [placements, normalizedQuery, placementFilter]);
+  const showSearch = tab === "scene" ? placements.length > 0 : assets.length > 0;
+  const resetFilters = () => {
+    setQuery("");
+    setPlacementFilter("all");
+    setAssetFilter("all");
+  };
 
   return (
     <div className="v2-panel">
       <div className="v2-panel-tabs">
-        <button type="button" className={tab === "scene" ? "active" : ""} onClick={() => { onTabChange("scene"); setQuery(""); }}><Box size={14} /> Scene</button>
-        <button type="button" className={tab === "assets" ? "active" : ""} onClick={() => { onTabChange("assets"); setQuery(""); }}><Plus size={14} /> Assets</button>
+        <button
+          type="button"
+          className={tab === "scene" ? "active" : ""}
+          disabled={assetUploadBusy}
+          title={assetUploadBusy ? "Finish or cancel the upload first" : undefined}
+          onClick={() => { onTabChange("scene"); resetFilters(); }}
+        >
+          <Box size={14} /> Scene
+        </button>
+        <button type="button" className={tab === "assets" ? "active" : ""} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={14} /> Assets</button>
       </div>
-      {sourceCount >= 5 && (
-        <label className="v2-panel-search">
-          <input
-            type="search"
-            aria-label={`Search ${tab === "scene" ? "placements" : "assets"}`}
-            placeholder={tab === "scene" ? "Search placements..." : "Search assets..."}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      )}
       {tab === "scene" ? (
         <div className="v2-outliner">
           <button
@@ -488,17 +1214,46 @@ function ScenePanel({
             </span>
           </button>
           <div className="v2-tree-heading"><span>Placements ({placements.length})</span></div>
+          {showSearch && (
+            <div className="v2-panel-search-row">
+              <label className="v2-panel-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search placements"
+                  placeholder="Search placements..."
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <select
+                className="v2-panel-filter"
+                aria-label="Filter placements"
+                value={placementFilter}
+                onChange={(event) => setPlacementFilter(event.target.value)}
+              >
+                <option value="all">All</option>
+                <option value="product">Products</option>
+                <option value="decoration">Decorations</option>
+                <option value="locked">Locked</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+          )}
           {filteredPlacements.map((placement) => (
             <div key={placement.id} className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
               <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
-                <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
-                  {placement.instanceLabel || placement.asset?.key}
-                </span>
-                <span className="v2-tree-meta">
-                  {placement.isInteractive === false
-                    ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> Decoration</span>
-                    : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? "Product" : "No product"}</span>}
-                  {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> Locked</span>}
+                <AssetPreviewThumb url={assetPreviewById.get(placement.assetId) ?? null} />
+                <span className="v2-tree-select-info">
+                  <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
+                    {placement.instanceLabel || placement.asset?.key}
+                  </span>
+                  <span className="v2-tree-meta">
+                    {placement.isInteractive === false
+                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> Decoration</span>
+                      : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? "Product" : "No product"}</span>}
+                    {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> Locked</span>}
+                  </span>
                 </span>
               </button>
               <button type="button" aria-label="Toggle placement visibility" onClick={() => onToggleVisible(placement.id, placement.visible === false)}>
@@ -507,7 +1262,7 @@ function ScenePanel({
               <button
                 type="button"
                 aria-label={placement.editorLocked ? "Unlock placement" : "Lock placement"}
-                title={placement.editorLocked ? "Unlock transform" : "Lock transform"}
+                title={placement.editorLocked ? "Unlock placement" : "Lock placement"}
                 onClick={() => onToggleLock(placement.id, !placement.editorLocked)}
               >
                 {placement.editorLocked ? <Lock size={13} /> : <Unlock size={13} />}
@@ -530,36 +1285,83 @@ function ScenePanel({
             </div>
           )}
           {placements.length > 0 && filteredPlacements.length === 0 && (
-            <p className="v2-panel-msg">No placements match “{query}”.</p>
+            <p className="v2-panel-msg">
+              {query ? `No placements match “${query}”.` : "No placements match this filter."}
+            </p>
           )}
         </div>
       ) : (
         <>
           <ShowroomAssetUpload
             adminApiKey={adminApiKey}
+            onBusyChange={setAssetUploadBusy}
             onUploaded={(asset) => {
               onAssetsChange((current) => upsertAsset(current, asset));
               onAddAsset(asset);
               onTabChange("scene");
             }}
           />
+          {showSearch && (
+            <div className="v2-panel-search-row">
+              <label className="v2-panel-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search assets"
+                  placeholder="Search assets..."
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <select
+                className="v2-panel-filter"
+                aria-label="Filter assets"
+                value={assetFilter}
+                onChange={(event) => setAssetFilter(event.target.value)}
+              >
+                <option value="all">All</option>
+                <option value="used">Used in scene</option>
+                <option value="unused">Not used</option>
+                <option value="preview">With preview</option>
+                <option value="no-preview">No preview</option>
+              </select>
+            </div>
+          )}
           <ul className="v2-product-list">
             {filteredAssets.map((asset) => (
               <li key={asset.id} className="v2-library-item">
-                <div className="v2-library-thumb">{(asset.metadata?.name || asset.key || "A").slice(0, 1).toUpperCase()}</div>
+                <AssetPreviewThumb url={assetPreviewById.get(asset.id) ?? null} />
                 <div className="v2-library-meta">
                   <strong title={asset.metadata?.name || asset.key}>{asset.metadata?.name || asset.key?.split("/").at(-1)}</strong>
-                  <span title={asset.key}>{asset.status} | {asset.key}</span>
+                  <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
+                    {asset.status}
+                  </span>
                 </div>
-                <button type="button" className="v2-toolbar-btn" onClick={() => { onAddAsset(asset); onTabChange("scene"); }}><Plus size={13} /> Add</button>
+                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={() => { onAddAsset(asset); onTabChange("scene"); }}><Plus size={13} /> Add</button>
               </li>
             ))}
-            {filteredAssets.length === 0 && <p className="v2-panel-msg">No ready model assets found.</p>}
+            {assets.length > 0 && filteredAssets.length === 0 && (
+              <p className="v2-panel-msg">
+                {query ? `No assets match “${query}”.` : "No assets match this filter."}
+              </p>
+            )}
+            {assets.length === 0 && <p className="v2-panel-msg">No ready model assets found.</p>}
           </ul>
         </>
       )}
     </div>
   );
+});
+
+function AssetPreviewThumb({ url }) {
+  if (!url) {
+    return (
+      <span className="v2-tree-thumb v2-tree-thumb--empty" aria-hidden="true">
+        <Image size={14} />
+      </span>
+    );
+  }
+  return <img className="v2-tree-thumb" src={url} alt="" loading="lazy" />;
 }
 
 function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
@@ -618,9 +1420,10 @@ function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
   );
 }
 
-function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
+function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
   const inputRef = useRef(null);
   const controllerRef = useRef(null);
+  const pendingAssetIdRef = useRef(null);
   const [capabilities, setCapabilities] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [upload, setUpload] = useState({
@@ -642,6 +1445,24 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
   }, [adminApiKey]);
 
   const busy = ["creating", "uploading", "validating"].includes(upload.phase);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  // Guards against an upload left in-flight on the server (asset created,
+  // file never finished) if this panel unmounts mid-upload, e.g. the user
+  // switches tabs or closes the editor before the upload settles.
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.abort();
+      const pendingAssetId = pendingAssetIdRef.current;
+      if (pendingAssetId) {
+        cancelUpload(pendingAssetId, adminApiKey).catch(() => {});
+      }
+    };
+  }, [adminApiKey]);
+
   const uploadUnavailable = Boolean(capabilities && !capabilities.directUpload);
   const dropzoneDisabled = busy || uploadUnavailable;
   const extension = upload.file ? fileExtension(upload.file.name) : "";
@@ -661,8 +1482,7 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
     if (!upload.file || invalidType || tooLarge || busy || !capabilities?.directUpload) return;
     const file = upload.file;
     const extension = fileExtension(file.name);
-    const stem = sanitizeAssetStem(file.name.slice(0, -extension.length));
-    const key = `models/${stem || "model"}-${Date.now()}${extension}`;
+    const key = buildAssetStorageKey("MODEL", file.name);
     const controller = new AbortController();
     controllerRef.current = controller;
 
@@ -673,9 +1493,10 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
         kind: "MODEL",
         filename: file.name,
         declaredSizeBytes: file.size,
-        declaredContentType: modelContentType(extension),
-        name: stem || "Model",
+        declaredContentType: resolveContentType(file, extension),
+        name: file.name.slice(0, -extension.length) || "Model",
       }, adminApiKey);
+      pendingAssetIdRef.current = prepared.asset.id;
       setUpload((current) => ({ ...current, phase: "uploading", asset: prepared.asset }));
       await uploadAssetFile(prepared.upload, file, {
         signal: controller.signal,
@@ -683,6 +1504,7 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
       });
       setUpload((current) => ({ ...current, phase: "validating", progress: 100 }));
       const completed = await completeUpload(prepared.asset.id, adminApiKey);
+      pendingAssetIdRef.current = null;
       if (completed.status !== "READY") {
         setUpload((current) => ({ ...current, phase: "invalid", asset: completed }));
         return;
@@ -700,14 +1522,19 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
 
   async function cancel() {
     controllerRef.current?.abort();
-    if (upload.asset) {
-      try {
-        await cancelUpload(upload.asset.id, adminApiKey);
-      } catch {
-        // The upload request may not have created an asset yet.
-      }
+    const assetId = upload.asset?.id;
+    if (!assetId) {
+      pendingAssetIdRef.current = null;
+      setUpload({ file: null, phase: "cancelled", progress: 0, asset: null, error: null });
+      return;
     }
-    setUpload({ file: null, phase: "cancelled", progress: 0, asset: null, error: null });
+    try {
+      const asset = await cancelUpload(assetId, adminApiKey);
+      pendingAssetIdRef.current = null;
+      setUpload({ file: null, phase: "cancelled", progress: 0, asset, error: null });
+    } catch (error) {
+      setUpload((current) => ({ ...current, phase: "failed", error }));
+    }
   }
 
   return (
@@ -766,21 +1593,46 @@ function ShowroomAssetUpload({ adminApiKey, onUploaded }) {
           </button>
         </div>
       )}
-      {upload.phase === "invalid" && <p className="v2-panel-msg v2-panel-msg--error">Upload completed, but model validation failed.</p>}
+      {upload.phase === "invalid" && (
+        <div className="v2-upload-unavailable v2-panel-msg--error">
+          <span>
+            {upload.asset?.validationErrors?.length
+              ? `Model validation failed: ${upload.asset.validationErrors.map((item) => item.message).join("; ")}`
+              : "Upload completed, but model validation failed."}
+          </span>
+          {upload.asset?.id && (
+            <a
+              className="v2-toolbar-btn"
+              href={`/admin/assets/${encodeURIComponent(upload.asset.id)}/edit`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Asset
+            </a>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-function Inspector({
+const Inspector = memo(function Inspector({
   config,
   placement,
   linkedProducts,
   productsLoading,
   checklist,
+  checklistLoading,
+  environments = [],
   onConfig,
+  onEyeHeight,
+  onEnvironment,
   onRoom,
   onLighting,
   onPlacement,
+  onPreviewFromSpawn,
+  onSetSpawnFromCamera,
+  onSpawn,
   onUnlockPlacement,
   onPlaceOnFloor,
   onCreateProduct,
@@ -791,7 +1643,9 @@ function Inspector({
     basic: true,
     space: true,
     lighting: false,
+    environment: false,
     readiness: false,
+    visitor: false,
     identity: true,
     product: false,
     transform: true,
@@ -803,6 +1657,15 @@ function Inspector({
 
   const roomSummary = `${config.spaceType === "BOUNDED_ROOM" ? "Bounded room" : "Infinite studio"} · ${config.roomConfig?.width ?? 12} × ${config.roomConfig?.depth ?? 12}`;
   const roleSummary = placement?.isInteractive === false ? "Decoration" : "Product";
+  const placementLocked = Boolean(placement?.editorLocked);
+  const spawn = getSpawnPoint(config.roomConfig);
+  const spawnYaw = directionToYawDegrees(spawn.direction);
+  const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
+  const environmentConfig = config.environmentConfig ?? {};
+  const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
+  const environmentSummary = environmentConfig.id
+    ? selectedEnvironment?.name ?? `${environmentConfig.id} (missing)`
+    : "No HDR";
 
   return (
     <div className="v2-panel">
@@ -833,9 +1696,85 @@ function Inspector({
                 <option value="BOUNDED_ROOM">Bounded room</option>
               </select>
             </label>
-            <NumberField label="Room width" value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
-            <NumberField label="Room depth" value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
-            <NumberField label="Walk speed" value={config.roomConfig?.walkSpeed ?? 3} onChange={(walkSpeed) => onRoom({ walkSpeed })} />
+            <div className="v2-compact-field-grid">
+              <NumberField label="Room width" value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
+              <NumberField label="Room depth" value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
+            </div>
+          </InspectorSection>
+          <InspectorSection
+            id="visitor"
+            title="Visitor start"
+            summary={`Spawn ${formatVectorSummary(spawn.position)} · Eye ${getEyeHeight(config.roomConfig).toFixed(2)}m`}
+            open={openSections.visitor}
+            onToggle={toggleSection}
+          >
+            <label className="v2-prop-group">
+              <span>Navigation mode</span>
+              <select
+                value={navigation.mode}
+                onChange={(event) => onRoom({ navigation: setNavigationMode(navigation, event.target.value) })}
+              >
+                <option value="free_roam">Free roam</option>
+                <option value="guided_waypoints">Guided waypoints</option>
+              </select>
+            </label>
+            <div className="v2-compact-field-grid">
+              <NumberField label="Spawn X" value={spawn.position[0]} step={0.1} onChange={(x) => onSpawn({ position: [x, 0, spawn.position[2]] })} />
+              <NumberField label="Spawn Z" value={spawn.position[2]} step={0.1} onChange={(z) => onSpawn({ position: [spawn.position[0], 0, z] })} />
+              <NumberField label="Facing yaw" value={spawnYaw} step={1} onChange={(yaw) => onSpawn({ direction: yawDegreesToDirection(yaw) })} />
+              <NumberField label="Eye height" value={getEyeHeight(config.roomConfig)} step={0.05} onChange={onEyeHeight} />
+              <NumberField label="Walk speed" value={config.roomConfig?.walkSpeed ?? 3} step={0.1} onChange={(walkSpeed) => onRoom({ walkSpeed })} />
+            </div>
+            <div className="v2-inline-upload-actions">
+              <button type="button" className="v2-toolbar-btn" onClick={onSetSpawnFromCamera}>Set from camera</button>
+              <button type="button" className="v2-toolbar-btn" onClick={onPreviewFromSpawn}>Preview from spawn</button>
+            </div>
+          </InspectorSection>
+          <InspectorSection
+            id="environment"
+            title="Environment"
+            summary={environmentSummary}
+            open={openSections.environment}
+            onToggle={toggleSection}
+          >
+            <label className="v2-prop-group">
+              <span>HDR preset</span>
+              <select
+                value={selectedEnvironment?.id ?? ""}
+                onChange={(event) => {
+                  const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
+                  onEnvironment({
+                    id: nextEnvironment?.id ?? null,
+                    hdrUrl: nextEnvironment?.hdrUrl ?? null,
+                    name: nextEnvironment?.name ?? null,
+                    showBackground: false,
+                    intensity: environmentConfig.intensity ?? 1,
+                    backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
+                  });
+                }}
+              >
+                <option value="">No HDR</option>
+                {environmentConfig.id && !selectedEnvironment && (
+                  <option value="" disabled>{environmentConfig.id} (missing)</option>
+                )}
+                {environments.map((environment) => (
+                  <option key={environment.id} value={environment.id}>{environment.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="v2-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(selectedEnvironment) && environmentConfig.showBackground === true}
+                disabled={!selectedEnvironment}
+                onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
+              />
+              Show HDR image
+            </label>
+            <div className="v2-compact-field-grid">
+              <NumberField label="HDR intensity" value={environmentConfig.intensity ?? 1} step={0.05} onChange={(intensity) => onEnvironment({ intensity })} />
+              <NumberField label="Background blur" value={environmentConfig.backgroundBlurriness ?? 0.35} step={0.05} onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })} />
+            </div>
           </InspectorSection>
           <InspectorSection
             id="lighting"
@@ -844,18 +1783,20 @@ function Inspector({
             open={openSections.lighting}
             onToggle={toggleSection}
           >
-            <NumberField label="Ambient light" value={config.lightingConfig?.ambientIntensity ?? 0.8} step={0.05} onChange={(ambientIntensity) => onLighting({ ambientIntensity })} />
-            <NumberField label="Key light" value={config.lightingConfig?.dirIntensity ?? 1.2} step={0.05} onChange={(dirIntensity) => onLighting({ dirIntensity })} />
+            <div className="v2-compact-field-grid">
+              <NumberField label="Ambient light" value={config.lightingConfig?.ambientIntensity ?? 0.8} step={0.05} onChange={(ambientIntensity) => onLighting({ ambientIntensity })} />
+              <NumberField label="Key light" value={config.lightingConfig?.dirIntensity ?? 1.2} step={0.05} onChange={(dirIntensity) => onLighting({ dirIntensity })} />
+            </div>
           </InspectorSection>
           <InspectorSection
             id="readiness"
             title="Publish readiness"
-            summary={checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}
+            summary={checklistLoading ? "Checking..." : checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}
             tone={checklist?.valid ? "success" : "warning"}
             open={openSections.readiness}
             onToggle={toggleSection}
           >
-            <Checklist checklist={checklist} />
+            <Checklist checklist={checklist} loading={checklistLoading} />
           </InspectorSection>
         </>
       ) : (
@@ -867,11 +1808,12 @@ function Inspector({
             open={openSections.identity}
             onToggle={toggleSection}
           >
-            <Field label="Label" value={placement.instanceLabel ?? ""} onChange={(instanceLabel) => onPlacement({ instanceLabel })} />
+            <Field label="Label" value={placement.instanceLabel ?? ""} disabled={placementLocked} onChange={(instanceLabel) => onPlacement({ instanceLabel })} />
             <label className="v2-prop-group">
               <span>Placement role</span>
               <select
                 value={placement.isInteractive === false ? "DECORATION" : "PRODUCT"}
+                disabled={placementLocked}
                 onChange={(event) => {
                   const decoration = event.target.value === "DECORATION";
                   onPlacement(decoration
@@ -896,7 +1838,7 @@ function Inspector({
               <div className="v2-product-link-row">
                 <label className="v2-prop-group">
                   <span>Product modal</span>
-                  <select value={placement.linkedProductId ?? ""} onChange={(event) => onPlacement({ linkedProductId: event.target.value || null })}>
+                  <select value={placement.linkedProductId ?? ""} disabled={placementLocked} onChange={(event) => onPlacement({ linkedProductId: event.target.value || null })}>
                     <option value="">No modal</option>
                     {linkedProducts.map((product) => (
                       <option key={product.id} value={product.id}>{product.name}</option>
@@ -908,7 +1850,7 @@ function Inspector({
                   className="v2-icon-btn"
                   aria-label="Refresh published products"
                   title="Refresh published products"
-                  disabled={productsLoading}
+                  disabled={productsLoading || placementLocked}
                   onClick={onRefreshProducts}
                 >
                   <RefreshCw size={14} className={productsLoading ? "v2-spin" : ""} />
@@ -917,7 +1859,7 @@ function Inspector({
               {linkedProducts.length === 0 && (
                 <div className="v2-panel-msg">
                   <p>No published product uses this model yet.</p>
-                  <button type="button" className="v2-toolbar-btn" onClick={onCreateProduct}>
+                  <button type="button" className="v2-toolbar-btn" disabled={placementLocked} onClick={onCreateProduct}>
                     <Plus size={13} /> Create product from asset
                   </button>
                 </div>
@@ -946,7 +1888,7 @@ function Inspector({
       )}
     </div>
   );
-}
+});
 
 function InspectorSection({ id, title, summary, tone, open, onToggle, children }) {
   const contentId = `v2-inspector-${id}`;
@@ -975,11 +1917,11 @@ function LockedTransformSummary({ placement, onUnlock }) {
     <section className="v2-inspector-group v2-locked-transform">
       <div className="v2-locked-transform-header">
         <span>
-          <strong>Transform</strong>
+          <strong>Placement</strong>
           <small><Lock size={11} /> Locked</small>
         </span>
         <button type="button" className="v2-toolbar-btn" onClick={onUnlock}>
-          <Unlock size={13} /> Unlock transform
+          <Unlock size={13} /> Unlock placement
         </button>
       </div>
       <dl>
@@ -991,11 +1933,11 @@ function LockedTransformSummary({ placement, onUnlock }) {
   );
 }
 
-function Field({ label, value, onChange }) {
+function Field({ label, value, onChange, disabled = false }) {
   return (
     <label className="v2-prop-group">
       <span>{label}</span>
-      <input value={value ?? ""} onChange={(event) => onChange(event.target.value)} />
+      <input value={value ?? ""} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
     </label>
   );
 }
@@ -1034,8 +1976,9 @@ function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled 
   );
 }
 
-function Checklist({ checklist }) {
-  if (!checklist) return null;
+function Checklist({ checklist, loading = false }) {
+  if (loading && !checklist) return <p className="admin-muted">Checking publish readiness...</p>;
+  if (!checklist) return <p className="admin-muted">Publish readiness has not been checked yet.</p>;
   return (
     <div className="v2-checklist-content">
       {checklist.valid ? <p className="pe-success">Ready to publish</p> : <p className="pe-error-summary">{checklist.errors?.length ?? 0} blocking issues</p>}
@@ -1056,6 +1999,32 @@ function roundTransform(value) {
   return Number(value.toFixed(4));
 }
 
+function directionToYaw(direction) {
+  const normalized = normalizeSpawnDirection(direction);
+  return Math.atan2(normalized[0], -normalized[2]);
+}
+
+function directionToYawDegrees(direction) {
+  return Math.round((directionToYaw(direction) * 180) / Math.PI);
+}
+
+function yawDegreesToDirection(degrees) {
+  const radians = (Number(degrees) * Math.PI) / 180;
+  return [roundTransform(Math.sin(radians)), 0, roundTransform(-Math.cos(radians))];
+}
+
+function placementModelKey(placement) {
+  return placement?.modelUrl || placement?.asset?.publicUrl || placement?.assetId || "";
+}
+
+function readRenderer(gl) {
+  const context = gl.getContext?.();
+  if (!context) return "unknown";
+  const debug = context.getExtension?.("WEBGL_debug_renderer_info");
+  if (!debug) return context.getParameter(context.RENDERER) || "unknown";
+  return context.getParameter(debug.UNMASKED_RENDERER_WEBGL) || "unknown";
+}
+
 function formatVectorSummary(value) {
   const vector = Array.isArray(value) ? value : [0, 0, 0];
   return vector.map((number) => Number(number ?? 0).toFixed(2)).join(", ");
@@ -1063,23 +2032,4 @@ function formatVectorSummary(value) {
 
 function upsertAsset(assets, asset) {
   return [...assets.filter((item) => item.id !== asset.id), asset];
-}
-
-function fileExtension(filename) {
-  const index = filename.lastIndexOf(".");
-  return index >= 0 ? filename.slice(index).toLowerCase() : "";
-}
-
-function sanitizeAssetStem(value) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
-
-function modelContentType(extension) {
-  return extension === ".glb" ? "model/gltf-binary" : "model/gltf+json";
 }
