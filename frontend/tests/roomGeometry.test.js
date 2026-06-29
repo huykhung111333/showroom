@@ -3,16 +3,24 @@ import { describe, it } from "node:test";
 import {
   BLANK_ROOM_DEFAULTS,
   DEFAULT_WALK_SPEED,
+  DEFAULT_EYE_HEIGHT,
+  DEFAULT_SPAWN_POINT,
   INFINITE_STUDIO_DEFAULTS,
   MAX_WALK_SPEED,
   MIN_WALK_SPEED,
+  clampSpawnToMovementBounds,
   computeEditorZoomLimits,
   computeFloorClamp,
+  getEyeHeight,
   getMovementBounds,
   getRoomBounds,
   getRoomDimensions,
   getInfiniteStudioConfig,
+  getSpawnPoint,
   getWalkSpeed,
+  normalizeSpawnDirection,
+  directionToYawDegrees,
+  yawDegreesToDirection,
 } from "../src/showroom-v2/roomGeometry.js";
 
 const WALL_THICKNESS = 0.3;
@@ -71,6 +79,37 @@ describe("getWalkSpeed", () => {
     assert.equal(getWalkSpeed({ walkSpeed: 0 }), DEFAULT_WALK_SPEED);
     assert.equal(getWalkSpeed({ walkSpeed: MAX_WALK_SPEED + 1 }), DEFAULT_WALK_SPEED);
     assert.equal(getWalkSpeed({ walkSpeed: Number.POSITIVE_INFINITY }), DEFAULT_WALK_SPEED);
+  });
+});
+
+describe("visitor spawn helpers", () => {
+  it("returns default eye height for invalid values", () => {
+    assert.equal(getEyeHeight(null), DEFAULT_EYE_HEIGHT);
+    assert.equal(getEyeHeight({ eyeHeight: 0.5 }), DEFAULT_EYE_HEIGHT);
+    assert.equal(getEyeHeight({ eyeHeight: 1.8 }), 1.8);
+  });
+
+  it("normalizes spawn position to the floor and direction to horizontal", () => {
+    const spawn = getSpawnPoint({
+      spawnPoint: { position: [2, 1.7, 4], direction: [10, 3, 0] },
+    });
+    assert.deepEqual(spawn.position, [2, 0, 4]);
+    assert.deepEqual(spawn.direction, [1, 0, 0]);
+  });
+
+  it("falls back when spawn direction has no horizontal length", () => {
+    assert.deepEqual(normalizeSpawnDirection([0, 5, 0]), DEFAULT_SPAWN_POINT.direction);
+  });
+
+  it("clamps spawn to movement bounds", () => {
+    const spawn = clampSpawnToMovementBounds(
+      { position: [100, 0, -100], direction: [0, 0, -1] },
+      "BOUNDED_ROOM",
+      { width: 10, depth: 8 },
+      true,
+    );
+    assert.equal(spawn.position[0], 5 - WALL_THICKNESS);
+    assert.equal(spawn.position[2], -4 + WALL_THICKNESS);
   });
 });
 
@@ -209,5 +248,28 @@ describe("computeFloorClamp", () => {
   it("returns null for non-finite min Y", () => {
     assert.equal(computeFloorClamp({ min: { y: NaN }, isEmpty: () => false }, 1), null);
     assert.equal(computeFloorClamp({ min: { y: Infinity }, isEmpty: () => false }, 1), null);
+  });
+});
+
+describe("yaw/direction conversion", () => {
+  it("yawDegreesToDirection(0) faces -Z, matching the default spawn direction", () => {
+    const direction = yawDegreesToDirection(0);
+    assert.equal(direction[0], 0);
+    assert.equal(direction[1], 0);
+    assert.equal(direction[2], -1);
+  });
+
+  it("yawDegreesToDirection(90) faces +X", () => {
+    const direction = yawDegreesToDirection(90);
+    assert.equal(direction[0], 1);
+    assert.equal(direction[1], 0);
+    assert.ok(Math.abs(direction[2]) < 1e-9);
+  });
+
+  it("directionToYawDegrees is the inverse of yawDegreesToDirection", () => {
+    for (const yaw of [0, 45, 90, 135, 180, -90, -45]) {
+      const direction = yawDegreesToDirection(yaw);
+      assert.equal(directionToYawDegrees(direction), Math.round(yaw));
+    }
   });
 });

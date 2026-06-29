@@ -23,9 +23,11 @@ import { buildAssetStorageKey, fileExtension, resolveContentType } from "./asset
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
 import {
   clampSpawnToMovementBounds,
+  directionToYawDegrees,
   getEyeHeight,
   getSpawnPoint,
   normalizeSpawnDirection,
+  yawDegreesToDirection,
 } from "../showroom-v2/roomGeometry";
 import {
   classifySceneHealth,
@@ -2164,15 +2166,6 @@ function roundTransform(value) {
 function directionToYaw(direction) {
   const normalized = normalizeSpawnDirection(direction);
   return Math.atan2(normalized[0], -normalized[2]);
-}
-
-function directionToYawDegrees(direction) {
-  return Math.round((directionToYaw(direction) * 180) / Math.PI);
-}
-
-function yawDegreesToDirection(degrees) {
-  const radians = (Number(degrees) * Math.PI) / 180;
-  return [roundTransform(Math.sin(radians)), 0, roundTransform(-Math.cos(radians))];
 }
 
 function placementModelKey(placement) {
