@@ -1,6 +1,6 @@
 # Decisions
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-29.
 
 ## 2026-06-13 - Selectable Local Or R2 Storage
 
@@ -132,6 +132,76 @@ would expand API/schema surface prematurely.
 Impact: these states support authoring ergonomics but do not affect public
 showroom data.
 
+## 2026-06-28 - Admin Catalogs Optimize For Operational Density
+
+Assets, environments, and audit events use dense desktop catalog screens with
+shared search/filter/table idioms, icon-first row actions, and modal editing.
+
+Reason: operators need to inspect many storage resources, environment configs,
+and audit rows quickly without marketing-style layout overhead.
+
+Impact: mobile-specific Admin layouts are deferred. High-volume screens should
+prefer fixed shell regions and internal scroll containers so filters and action
+bars remain visible.
+
+## 2026-06-28 - New Admin Asset Uploads Use Flat R2 Prefixes
+
+New Asset uploads from `/admin/assets` generate keys under `models/`,
+`environments/`, or `images/` without product-slug subdirectories.
+
+Reason: the current R2 bucket layout stores web resources as flat files under
+top-level resource prefixes.
+
+Impact: existing `products/` assets remain visible in the catalog for legacy or
+real stored resources, but the Admin Asset upload flow does not create new
+`products/{slug}/...` keys.
+
+## 2026-06-29 - Guided Waypoints Stored As Untyped roomConfig JSON, Not New Tables
+
+Waypoints and their connection graph live entirely inside
+`roomConfig.navigation` (Json), with no Prisma migration.
+
+Reason: `roomConfig` already flows through draft autosave, publish
+snapshotting, and live-field copying with no schema involved, exactly like
+`spawnPoint`. Waypoints only ever reference each other (not other entity
+tables), and expected graph size is small, so the relational-table design
+considered during ideation was unnecessary complexity once this draft→publish
+flow was confirmed.
+
+Impact: no migration to write or roll back. Publish-time validation
+(`validateShowroomDraftForPublish`) is the only place waypoint shape is
+checked; the draft-patch endpoint accepts it as opaque JSON like every other
+`roomConfig` field.
+
+## 2026-06-29 - Guided Waypoints Is A Second, Mutually Exclusive Navigation Mode
+
+`roomConfig.navigation.mode` is `free_roam` or `guided_waypoints`, chosen once
+per showroom; no hybrid mode exists.
+
+Reason: avoid doubling the design/test surface for a feature that has not yet
+shipped or been validated with real usage. Existing showrooms with no
+`navigation` key are unaffected and default to `free_roam`.
+
+Impact: a hybrid free-roam-with-suggested-waypoints mode is explicitly out of
+scope; revisit only after Guided Waypoints has real usage data.
+
+## 2026-06-29 - Waypoint Look-Around Is Automatic Interpolation, Not Per-Edge Authored Keyframes
+
+While the camera glides between two waypoints, facing yaw eases from the
+source waypoint's `facingYaw` to the destination's, with an optional sine sway
+layered on top (tapered to zero at both ends). Admins do not author a
+look-direction per connection.
+
+Reason: per-edge keyframes would require authoring effort proportional to
+graph size (every connection, not every waypoint) for a "head turning" effect
+that automatic interpolation over data the admin already enters (`facingYaw`
+per waypoint) achieves with zero additional authoring.
+
+Impact: the look-around effect is generic per edge, not directorially
+tunable per connection. The sway curve (`headSwayIntensityDeg`/
+`headSwayFrequency`) is the least-proven part of the feature and was
+confirmed acceptable by manual review; revisit if feedback suggests otherwise.
+
 ## Pending Decisions
 
 | Decision | Needed from |
@@ -145,4 +215,4 @@ showroom data.
 | Whether existing showrooms without explicit Infinite Studio radii should use new fallback values | Product |
 | Whether imported-file recovery must work cross-device | Product |
 | Whether public viewer needs configurable look sensitivity | Product |
-
+| Whether Guided Waypoints' `introMode: "play_intro"` should actually be implemented (data model field exists, never wired in `WaypointNavigation`) | Product |
