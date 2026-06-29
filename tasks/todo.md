@@ -174,7 +174,14 @@ This is a detailed working list. Canonical project status and roadmap live in
   `docs/05_DECISIONS.md`
   _Depends on Phase 3 checkpoint_
 
-- [ ] **P4-T7** — Full `npm run release:verify` pass
+- [ ] **P4-T7** — Full `npm run release:verify` pass. **BLOCKED** by a pre-existing,
+  unrelated migration data-loss bug (`20260619200000_remove_showroom_environment_roomtemplate`
+  drops the `Environment` table; `20260627130000_restore_environment_catalog`
+  recreates it empty, losing data — `verify-migrations.js` correctly fails on this).
+  Guided Waypoints adds zero migrations and is not the cause. Independently
+  verified unaffected: backend tests 131/131, frontend unit tests 223/223, lint
+  clean, build clean, Worker tests 12/12. Needs a decision on the migration issue
+  before the full gate (bundle-size check, Playwright E2E) can run.
   — (repo root)
   _Depends on P4-T1 through P4-T6_
 

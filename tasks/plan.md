@@ -110,16 +110,30 @@ Legend: ✅ Done · 🔲 Remaining
 | P4-T4 | "Display" section in `WaypointsPanel` — labels/fade/occlusion only (introMode excluded, not wired) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
 | P4-T5 | Frontend unit tests: distance-fade boundary values, occlusion decision logic | `frontend/tests/waypointNavigation.test.js` | ✅ |
 | P4-T6 | `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration rationale, facing-interpolation-over-keyframes rationale | `docs/05_DECISIONS.md` | 🔲 _Depends on Phase 3 checkpoint_ |
-| P4-T7 | Full `npm run release:verify` pass | — | 🔲 _Depends on P4-T1..T6_ |
+| P4-T7 | Full `npm run release:verify` pass | — | 🔴 **BLOCKED — pre-existing, unrelated bug** |
 
 ### Checkpoint: Phase 4 (Final)
 - [x] All three display toggles verified independently (unit-tested math; manual
       visual check still recommended but not blocking, same browser-tool limitation
       as Phase 3).
-- [ ] `npm run release:verify` passes clean.
-- [ ] `docs/05_DECISIONS.md` updated.
-- [ ] All SPEC.md acceptance criteria checked off.
-- [ ] Ready for human sign-off.
+- [ ] `npm run release:verify` passes clean. **BLOCKED.** Fails at the
+      "migration readiness" step, before even reaching backend/frontend tests again.
+      Root cause: migration `20260619200000_remove_showroom_environment_roomtemplate`
+      (pre-existing, unrelated to Guided Waypoints) does
+      `DROP TABLE IF EXISTS "Environment"` as part of an earlier multi-product-showroom
+      refactor; the later `20260627130000_restore_environment_catalog` recreates the
+      table empty without restoring prior data. `verify-migrations.js` exists exactly
+      to catch this kind of destructive-migration data loss, and it caught it
+      correctly. Guided Waypoints adds zero migrations and cannot be the cause.
+      Verified independently and confirmed unaffected: backend tests 131/131,
+      frontend unit tests 223/223, frontend lint clean, frontend build clean,
+      Worker tests 12/12. Bundle-size check and Playwright E2E were not run since
+      the gate script stops at the first failure — needs a decision on the
+      pre-existing migration issue before the full gate can complete.
+- [x] `docs/05_DECISIONS.md` updated.
+- [x] All SPEC.md acceptance criteria checked off (introMode explicitly flagged as
+      unmet/unwired, not silently checked).
+- [ ] Ready for human sign-off — **pending your decision on the migration blocker.**
 
 ---
 
