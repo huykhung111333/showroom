@@ -116,20 +116,40 @@ Legend: ✅ Done · 🔲 Remaining
 - [x] All three display toggles verified independently (unit-tested math; manual
       visual check still recommended but not blocking, same browser-tool limitation
       as Phase 3).
-- [ ] `npm run release:verify` passes clean. **BLOCKED.** Fails at the
-      "migration readiness" step, before even reaching backend/frontend tests again.
-      Root cause: migration `20260619200000_remove_showroom_environment_roomtemplate`
-      (pre-existing, unrelated to Guided Waypoints) does
-      `DROP TABLE IF EXISTS "Environment"` as part of an earlier multi-product-showroom
-      refactor; the later `20260627130000_restore_environment_catalog` recreates the
-      table empty without restoring prior data. `verify-migrations.js` exists exactly
-      to catch this kind of destructive-migration data loss, and it caught it
-      correctly. Guided Waypoints adds zero migrations and cannot be the cause.
-      Verified independently and confirmed unaffected: backend tests 131/131,
-      frontend unit tests 223/223, frontend lint clean, frontend build clean,
-      Worker tests 12/12. Bundle-size check and Playwright E2E were not run since
-      the gate script stops at the first failure — needs a decision on the
-      pre-existing migration issue before the full gate can complete.
+- [ ] `npm run release:verify` passes clean. **BLOCKED — not fixed, by design
+      decision.** Fails at "migration readiness," before backend/frontend tests
+      even re-run. Diagnosis (refined after checking git history, not just the
+      migration files):
+      - Commit `f3c78cb` ("chore: baseline commit — remove legacy
+        showroom/environment layer") is an **already-committed, intentional**
+        reset that drops `Environment` (and `Showroom`/`ShowroomDraft`/
+        `RoomTemplate`/`ProductPreset`) as part of replacing the old layer with
+        the V2 multi-product editor. This is not an accident.
+      - The 4 newest migrations that rebuild `Environment` (`...add_showroom_
+        environment_config`, `...restore_environment_catalog`,
+        `...add_environment_status`, `...add_asset_preview_jobs`) are **still
+        uncommitted/untracked** — in-progress work from an earlier session,
+        recreating the catalog schema fresh (data restoration likely intended
+        via the also-uncommitted `backfillEnvironmentsFromReadyHdrAssets.js`
+        script, not via migration-level data preservation).
+      - `verify-migrations.js`'s R3 baseline predates the intentional reset, so
+        it correctly flags that data inserted at R3 doesn't survive through to
+        today — but that's expected given the deliberate wipe, not a bug in
+        the restore migration itself.
+      - **Decision:** did not touch any of this. Rolling the verification
+        baseline forward past an intentional reset, or restructuring the
+        restore migrations, is a release-engineering call outside Guided
+        Waypoints' scope and requires knowing whether this reset has already
+        reached any environment with real data — information I don't have.
+        Guided Waypoints adds zero migrations and is unaffected either way.
+      - Independently verified unaffected: backend tests 131/131, frontend
+        unit tests 223/223, frontend lint clean, frontend build clean, Worker
+        tests 12/12, bundle-size check clean (all chunks within the 500 KB
+        gzip limit; the new `waypointNavigation` chunk is 6.8 KB). Playwright
+        E2E was not run standalone — it needs the same disposable, freshly
+        migrated database the full gate sets up, which is exactly what's
+        blocked; running it against the ambient dev database wouldn't be a
+        meaningful substitute.
 - [x] `docs/05_DECISIONS.md` updated.
 - [x] All SPEC.md acceptance criteria checked off (introMode explicitly flagged as
       unmet/unwired, not silently checked).
