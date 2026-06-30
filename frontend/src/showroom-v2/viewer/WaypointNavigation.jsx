@@ -15,6 +15,19 @@ function applyCameraPose(camera, position, yawDeg) {
   camera.lookAt(position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]);
 }
 
+// When first entering the showroom, face toward the first connected waypoint so
+// the visitor immediately sees a navigation marker. The stored facingYaw is used
+// as the arrival direction when *transitioning to* a waypoint, not for entry.
+function computeEntryFacingYaw(entryWaypoint, waypointsById) {
+  const firstConnectedId = entryWaypoint?.connectsTo?.[0];
+  const firstConnected = firstConnectedId ? waypointsById.get(firstConnectedId) : null;
+  if (!firstConnected) return entryWaypoint?.facingYaw ?? 0;
+  const dx = firstConnected.position[0] - entryWaypoint.position[0];
+  const dz = firstConnected.position[2] - entryWaypoint.position[2];
+  // matches directionToYawDegrees: yaw = atan2(dx, -dz) in degrees
+  return Math.round(Math.atan2(dx, -dz) * (180 / Math.PI));
+}
+
 export function WaypointNavigation({ navigation, showroom }) {
   const { camera } = useThree();
   const config = normalizeNavigationConfig(navigation);
@@ -26,18 +39,18 @@ export function WaypointNavigation({ navigation, showroom }) {
   const [currentWaypointId, setCurrentWaypointId] = useState(() => entryWaypoint?.id ?? null);
   const [transitioning, setTransitioning] = useState(false);
   const transitionRef = useRef(null);
-  const initializedRef = useRef(false);
 
   useEffect(() => {
-    if (initializedRef.current || !entryWaypoint) return;
-    initializedRef.current = true;
+    if (!entryWaypoint) return;
     const eyeHeight = getEyeHeight(showroom?.roomConfig);
+    const entryFacingYaw = computeEntryFacingYaw(entryWaypoint, waypointsById);
     applyCameraPose(
       camera,
       [entryWaypoint.position[0], entryWaypoint.position[1] + eyeHeight, entryWaypoint.position[2]],
-      entryWaypoint.facingYaw ?? 0,
+      entryFacingYaw,
     );
-  }, [camera, entryWaypoint, showroom]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryWaypoint?.id, showroom]);
 
   function startTransition(targetId) {
     if (transitionRef.current) return;
