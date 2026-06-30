@@ -110,7 +110,7 @@ Legend: ✅ Done · 🔲 Remaining
 | P4-T3 | `markerOcclusionBehavior`: `always_visible` (default) vs `hide_when_occluded` (raycast) | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
 | P4-T4 | "Display" section in `WaypointsPanel` — labels/fade/occlusion only (introMode excluded, not wired) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
 | P4-T5 | Frontend unit tests: distance-fade boundary values, occlusion decision logic | `frontend/tests/waypointNavigation.test.js` | ✅ |
-| P4-T6 | `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration rationale, facing-interpolation-over-keyframes rationale | `docs/05_DECISIONS.md` | 🔲 _Depends on Phase 3 checkpoint_ |
+| P4-T6 | `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration rationale, facing-interpolation-over-keyframes rationale | `docs/05_DECISIONS.md` | ✅ |
 | P4-T7 | Full `npm run release:verify` pass | — | 🔴 **BLOCKED — pre-existing, unrelated bug** |
 
 ### Checkpoint: Phase 4 (Final)
