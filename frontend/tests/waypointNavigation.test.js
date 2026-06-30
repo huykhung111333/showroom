@@ -19,6 +19,8 @@ const {
   interpolateFacingYawDeg,
   computeMarkerOpacity,
   shouldHideForOcclusion,
+  yawPitchToDirection,
+  clampPitchDeg,
 } = await import("../src/showroom-v2/waypointNavigation.js");
 
 describe("waypoint navigation config helpers", () => {
@@ -271,5 +273,46 @@ describe("marker display option helpers", () => {
 
   it("shouldHideForOcclusion does not hide for a hit at essentially the marker's own distance", () => {
     assert.equal(shouldHideForOcclusion(10, 9.98, "hide_when_occluded"), false);
+  });
+});
+
+describe("free-look direction math", () => {
+  it("yawPitchToDirection(0, 0) faces -Z, matching yawDegreesToDirection(0)", () => {
+    const [x, y, z] = yawPitchToDirection(0, 0);
+    assert.ok(Math.abs(x) < 1e-9);
+    assert.ok(Math.abs(y) < 1e-9);
+    assert.ok(Math.abs(z - -1) < 1e-9);
+  });
+
+  it("yawPitchToDirection(90, 0) faces +X, matching yawDegreesToDirection(90)", () => {
+    const [x, y, z] = yawPitchToDirection(90, 0);
+    assert.ok(Math.abs(x - 1) < 1e-9);
+    assert.ok(Math.abs(y) < 1e-9);
+    assert.ok(Math.abs(z) < 1e-9);
+  });
+
+  it("yawPitchToDirection(0, 90) faces straight up", () => {
+    const [x, y, z] = yawPitchToDirection(0, 90);
+    assert.ok(Math.abs(x) < 1e-9);
+    assert.ok(Math.abs(y - 1) < 1e-9);
+    assert.ok(Math.abs(z) < 1e-9);
+  });
+
+  it("yawPitchToDirection(0, -90) faces straight down", () => {
+    const [, y] = yawPitchToDirection(0, -90);
+    assert.ok(Math.abs(y - -1) < 1e-9);
+  });
+
+  it("yawPitchToDirection always returns a unit vector", () => {
+    const [x, y, z] = yawPitchToDirection(37, -22);
+    const length = Math.hypot(x, y, z);
+    assert.ok(Math.abs(length - 1) < 1e-9);
+  });
+
+  it("clampPitchDeg keeps values within the look-up/look-down limit", () => {
+    assert.equal(clampPitchDeg(0), 0);
+    assert.equal(clampPitchDeg(45), 45);
+    assert.equal(clampPitchDeg(200), 85);
+    assert.equal(clampPitchDeg(-200), -85);
   });
 });

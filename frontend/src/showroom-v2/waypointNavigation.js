@@ -101,6 +101,24 @@ export function removeWaypoint(navigation, waypointId) {
   };
 }
 
+const PITCH_LIMIT_DEG = 85;
+
+// Unit direction from yaw+pitch, matching yawDegreesToDirection's convention at
+// pitch=0 (yaw 0 = -Z, yaw 90 = +X). Positive pitch looks up.
+export function yawPitchToDirection(yawDeg, pitchDeg) {
+  const yaw = (yawDeg * Math.PI) / 180;
+  const pitch = (pitchDeg * Math.PI) / 180;
+  return [
+    Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    -Math.cos(yaw) * Math.cos(pitch),
+  ];
+}
+
+export function clampPitchDeg(pitchDeg) {
+  return Math.min(PITCH_LIMIT_DEG, Math.max(-PITCH_LIMIT_DEG, pitchDeg));
+}
+
 export function resolveEasing(easingId) {
   return (INTRO_EASINGS[easingId] ?? INTRO_EASINGS.cinematic).fn;
 }
