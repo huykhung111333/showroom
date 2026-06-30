@@ -2,12 +2,16 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getEyeHeight, yawDegreesToDirection } from "../roomGeometry";
 import {
+  clampPitchDeg,
   computeTransitionDurationMs,
   interpolateFacingYawDeg,
   normalizeNavigationConfig,
   resolveEasing,
+  yawPitchToDirection,
 } from "../waypointNavigation";
 import { WaypointMarker } from "./WaypointMarker";
+
+const LOOK_SENSITIVITY_DEG_PER_PX = 0.2;
 
 function applyCameraPose(camera, position, yawDeg) {
   camera.position.set(position[0], position[1], position[2]);
@@ -15,17 +19,57 @@ function applyCameraPose(camera, position, yawDeg) {
   camera.lookAt(position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]);
 }
 
-// When first entering the showroom, face toward the first connected waypoint so
-// the visitor immediately sees a navigation marker. The stored facingYaw is used
-// as the arrival direction when *transitioning to* a waypoint, not for entry.
-function computeEntryFacingYaw(entryWaypoint, waypointsById) {
-  const firstConnectedId = entryWaypoint?.connectsTo?.[0];
-  const firstConnected = firstConnectedId ? waypointsById.get(firstConnectedId) : null;
-  if (!firstConnected) return entryWaypoint?.facingYaw ?? 0;
-  const dx = firstConnected.position[0] - entryWaypoint.position[0];
-  const dz = firstConnected.position[2] - entryWaypoint.position[2];
-  // matches directionToYawDegrees: yaw = atan2(dx, -dz) in degrees
-  return Math.round(Math.atan2(dx, -dz) * (180 / Math.PI));
+// Lets the visitor freely drag-to-look (yaw + pitch) while stationary at any
+// waypoint, without requiring pointer-lock (consistent with "click thường,
+// không pointer-lock" for marker navigation). Disabled while transitioning —
+// look direction is system-controlled (interpolated facingYaw) during transit.
+function useFreeLook(enabled) {
+  const { camera, gl } = useThree();
+  const yawRef = useRef(0);
+  const pitchRef = useRef(0);
+  const draggingRef = useRef(false);
+  const lastRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const dom = gl.domElement;
+    function onPointerDown(event) {
+      draggingRef.current = true;
+      lastRef.current = { x: event.clientX, y: event.clientY };
+    }
+    function onPointerMove(event) {
+      if (!draggingRef.current) return;
+      const dx = event.clientX - lastRef.current.x;
+      const dy = event.clientY - lastRef.current.y;
+      lastRef.current = { x: event.clientX, y: event.clientY };
+      yawRef.current += dx * LOOK_SENSITIVITY_DEG_PER_PX;
+      pitchRef.current = clampPitchDeg(pitchRef.current - dy * LOOK_SENSITIVITY_DEG_PER_PX);
+    }
+    function onPointerUp() {
+      draggingRef.current = false;
+    }
+    dom.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      dom.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      draggingRef.current = false;
+    };
+  }, [enabled, gl]);
+
+  useFrame(() => {
+    if (!enabled) return;
+    const direction = yawPitchToDirection(yawRef.current, pitchRef.current);
+    camera.lookAt(
+      camera.position.x + direction[0],
+      camera.position.y + direction[1],
+      camera.position.z + direction[2],
+    );
+  });
+
+  return { yawRef, pitchRef };
 }
 
 export function WaypointNavigation({ navigation, showroom }) {
@@ -39,16 +83,19 @@ export function WaypointNavigation({ navigation, showroom }) {
   const [currentWaypointId, setCurrentWaypointId] = useState(() => entryWaypoint?.id ?? null);
   const [transitioning, setTransitioning] = useState(false);
   const transitionRef = useRef(null);
+  const { yawRef, pitchRef } = useFreeLook(!transitioning);
 
   useEffect(() => {
     if (!entryWaypoint) return;
     const eyeHeight = getEyeHeight(showroom?.roomConfig);
-    const entryFacingYaw = computeEntryFacingYaw(entryWaypoint, waypointsById);
+    const facingYaw = entryWaypoint.facingYaw ?? 0;
     applyCameraPose(
       camera,
       [entryWaypoint.position[0], entryWaypoint.position[1] + eyeHeight, entryWaypoint.position[2]],
-      entryFacingYaw,
+      facingYaw,
     );
+    yawRef.current = facingYaw;
+    pitchRef.current = 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entryWaypoint?.id, showroom]);
 
@@ -89,6 +136,8 @@ export function WaypointNavigation({ navigation, showroom }) {
     applyCameraPose(camera, position, yaw);
     if (t >= 1) {
       transitionRef.current = null;
+      yawRef.current = transition.toYaw;
+      pitchRef.current = 0;
       setCurrentWaypointId(transition.toId);
       setTransitioning(false);
     }

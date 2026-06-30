@@ -202,6 +202,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
       {!guided && locked && hovered && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
       {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">Click to resume exploring</div>}
+      {guided && entered && !activePlacement && <div className="v2-enter-hint">Drag to look around · Click a glowing marker to move</div>}
       {guided && entered && hovered && !activePlacement && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
       {placements.length === 0 && <div className="v2-empty-hint">This showroom is currently empty.</div>}
       {activePlacement && <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />}
