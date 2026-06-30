@@ -267,6 +267,15 @@ free-roam controller (not merged into it).
 8. No pointer-lock in this mode — plain click handling (per decision; this also sidesteps
    the free-roam mode's existing mobile/pointer-lock limitations, though mobile support
    for this mode is explicitly out of scope for v1 — see Not Doing).
+9. **Free-look while stationary** (added after the original build pass, per explicit
+   correction): the visitor can drag-to-look (yaw + full pitch, clamped to ±85°) at any
+   waypoint, not just the entry one. `facingYaw` is *only* ever the value the admin set
+   on that waypoint — used as (a) the initial entry-mode facing and (b) the arrival
+   facing after a transition. It is never auto-computed from waypoint geometry; an
+   earlier implementation pass that auto-faced the first connected waypoint on entry was
+   explicitly rejected and reverted. Free-look is disabled during transitions (same
+   input-lock as point 4) and resumes from the arrival `facingYaw` once a transition
+   completes.
 
 **Validation / tests**
 
@@ -276,6 +285,8 @@ free-roam controller (not merged into it).
   t=1 regardless of sway parameters.
 - Frontend unit: only `connectsTo` neighbors of the current waypoint render as clickable
   markers (not the full graph).
+- Frontend unit: yaw/pitch-to-direction math for free-look matches the existing
+  yaw-only convention at pitch=0; pitch clamps to ±85°.
 - E2E/manual: full click-to-glide loop in the public preview — load at entry, click a
   marker, observe smooth camera glide, arrive facing the configured direction, click a
   placement to open its modal.
@@ -292,6 +303,9 @@ free-roam controller (not merged into it).
 - [x] Clicking a marker glides the camera smoothly and ends facing the configured yaw.
 - [x] Input is locked during transit; clicks on other markers mid-transit are ignored.
 - [x] Clicking a placement at a waypoint opens its product modal as in free-roam.
+- [x] Visitor can drag-to-look freely (yaw + pitch) while stationary at any waypoint,
+      not just the entry one. Added after initial human review surfaced that the first
+      build had no way to rotate the view at all while stationary — see Open Questions.
 - Confirmed via human manual review (no browser-automation tool was available to the
   building agent) — see `tasks/plan.md` Phase 3 checkpoint.
 
@@ -489,6 +503,13 @@ No new test infrastructure — reuses the same backend integration test harness
 3. **`docs/05_DECISIONS.md` timing** — write the decision entry in Phase 4 (after the
    design has proven out in implementation) rather than Phase 1, since a couple of
    Phase 3 specifics (sway formula) may still shift slightly during build.
+4. **Resolved during human review:** the original Phase 3 build left camera orientation
+   entirely system-controlled, with no way to look around while stationary. Confirmed
+   wrong — free-look (drag-to-rotate, yaw + pitch) is now available at every waypoint,
+   disabled only during transitions. A related implementation pass that auto-computed
+   the entry-waypoint facing toward the first connected waypoint (to work around markers
+   being out of view) was explicitly rejected: `facingYaw` must always be exactly what
+   the admin set, never derived from geometry.
 
 ---
 

@@ -83,6 +83,7 @@ Legend: ✅ Done · 🔲 Remaining
 | P3-T5 | Input lock during transit (markers unmount via real state during transit — caught a bug mid-build where this was ref-only and wouldn't have re-rendered); placement click still opens product modal when stationary, for free via existing `onPlacementClick` | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ _Depends on P3-T4_ |
 | P3-T6 | Frontend unit tests: duration-clamp math, easing resolve+fallback, angle-wrap delta, facing-interpolation exact-snap at t=0/t=1, zero-sway-is-pure-easing | `frontend/tests/waypointNavigation.test.js` | ✅ _Depends on P3-T1..T5_ |
 | P3-T7 | Manual/E2E full loop check: load at entry → click marker → smooth glide → arrive facing configured yaw → click placement → modal opens | Manual / `frontend/tests/*.e2e.spec.js` | 🔲 **NOT DONE — no browser tool available this session** |
+| P3-T8 (added post-review) | Free-look while stationary (drag yaw+pitch, ±85° clamp) at any waypoint; reverted an earlier auto-face-first-connection hack — `facingYaw` is admin-only, never derived | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`, `frontend/src/showroom-v2/waypointNavigation.js` | ✅ Commits 6c3e301, dc2c609 |
 
 ### Checkpoint: Phase 3
 - [x] `cd frontend && npm run test:unit` passes. (215/215)
