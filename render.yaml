@@ -1,0 +1,87 @@
+# Render.com Blueprint — Showroom
+# Deploy with: https://render.com/deploy
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  # ── API Server ─────────────────────────────────────────────────────────────
+  - type: web
+    name: showroom-api
+    runtime: node
+    plan: starter
+    rootDir: backend
+    buildCommand: npm ci && npx prisma generate
+    startCommand: node src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: showroom-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_PROVIDER
+        value: r2
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+
+  # ── Preview Worker ─────────────────────────────────────────────────────────
+  # Renders MODEL and HDR assets to PNG thumbnails using headless Chromium.
+  # Type `worker` runs a background process — no HTTP port required.
+  - type: worker
+    name: showroom-preview-worker
+    runtime: node
+    plan: standard          # Minimum standard (2 GB RAM). Starter (512 MB) will OOM on Chromium launch.
+    rootDir: backend
+    buildCommand: npm ci && npx playwright install --with-deps chromium
+    startCommand: node scripts/previewWorker.js
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: showroom-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_PROVIDER
+        value: r2
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: PUBLIC_STORAGE_BASE_URL
+        sync: false                   # CDN domain used by worker to fetch assets for rendering
+      - key: PREVIEW_RENDER_TIMEOUT_MS
+        value: "45000"
+      - key: PREVIEW_WORKER_POLL_MS
+        value: "5000"
+
+databases:
+  - name: showroom-db
+    plan: starter
