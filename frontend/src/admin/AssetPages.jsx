@@ -1762,15 +1762,55 @@ function withDisplayName(item) {
 
 function AssetImageState({ asset, size = "default" }) {
   const preview = getAssetImageState(asset);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
   return (
-    <div className={`admin-assets-preview admin-assets-preview--${preview.tone}${size === "large" ? " admin-assets-preview--large" : ""}`}>
-      {preview.url ? (
-        <img className="admin-assets-image-thumb" src={preview.url} alt="" loading="lazy" />
-      ) : (
-        <div className="admin-assets-preview__empty" role="status" aria-label={preview.label} title={preview.label}>
-          {preview.icon}
-        </div>
+    <>
+      <div className={`admin-assets-preview admin-assets-preview--${preview.tone}${size === "large" ? " admin-assets-preview--large" : ""}`}>
+        {preview.url ? (
+          <button
+            type="button"
+            className="admin-assets-preview-clickable"
+            aria-label="View full size"
+            title="Click to enlarge"
+            onClick={() => setLightboxOpen(true)}
+          >
+            <img className="admin-assets-image-thumb" src={preview.url} alt="" loading="lazy" />
+          </button>
+        ) : (
+          <div className="admin-assets-preview__empty" role="status" aria-label={preview.label} title={preview.label}>
+            {preview.icon}
+          </div>
+        )}
+      </div>
+      {lightboxOpen && preview.url && (
+        <ImageLightbox url={preview.url} onClose={() => setLightboxOpen(false)} />
       )}
+    </>
+  );
+}
+
+function ImageLightbox({ url, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="admin-lightbox-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Image preview"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <img
+        className="admin-lightbox-image"
+        src={url}
+        alt=""
+        onMouseDown={(e) => e.stopPropagation()}
+      />
     </div>
   );
 }
