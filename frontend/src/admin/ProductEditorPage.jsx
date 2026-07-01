@@ -4,7 +4,6 @@ import {
   cancelUpload,
   completeUpload,
   createUpload,
-  createProductWithConfig,
   deleteProduct,
   loadAdminAssets,
   loadAdminProductConfig,
@@ -28,18 +27,19 @@ import {
   validateProductForm,
 } from "./productEditorModel";
 
-export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, search }) {
+export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }) {
   const [form, setForm] = useState(createEmptyProductForm);
-  const [state, setState] = useState({ loading: mode === "edit", saving: false, deleting: false, error: null });
+  const [state, setState] = useState({ loading: true, saving: false, deleting: false, error: null });
   const [assets, setAssets] = useState([]);
   const [validatingAssetId, setValidatingAssetId] = useState(null);
   const [modelUpload, setModelUpload] = useState({ capabilities: null, file: null, phase: "idle", progress: 0, asset: null, error: null });
   const [replaceState, setReplaceState] = useState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const savedFormRef = useRef(mode === "create" ? createEmptyProductForm() : null);
+  const savedFormRef = useRef(null);
+  const formRef = useRef(form);
   const uploadControllerRef = useRef(null);
   const toast = useToast();
-  const { save: saveDraft, clear: clearDraft, load: loadDraft } = useDraftRecovery(productId ?? "new");
+  const { save: saveDraft, clear: clearDraft, load: loadDraft } = useDraftRecovery(productId);
   const [draftPrompt, setDraftPrompt] = useState(null);
   const { fieldErrors, formErrors } = useMemo(() => validateProductForm(form), [form]);
   const hasErrors = Object.values(fieldErrors).some(Boolean) || formErrors.length > 0;
@@ -47,6 +47,9 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
     () => savedFormRef.current ? JSON.stringify(form) !== JSON.stringify(savedFormRef.current) : false,
     [form],
   );
+  // Keep formRef current so the auto-save interval captures the latest form
+  // without resetting its 30-second window on every keystroke.
+  useEffect(() => { formRef.current = form; }, [form]);
   const { pendingPath, confirmLeave, cancelLeave } = useNavigationGuard(isDirty, onNavigate);
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
   const modelUploadKey = useMemo(
@@ -56,7 +59,6 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   const modelUploadError = validateModelUpload(modelUpload.file, modelUploadKey, modelUpload.capabilities);
 
   useEffect(() => {
-    if (mode !== "edit") return;
     const controller = new AbortController();
     loadAdminProductConfig(productId, adminApiKey, { signal: controller.signal })
       .then((config) => {
@@ -67,7 +69,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       })
       .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, loading: false, error })); });
     return () => controller.abort();
-  }, [adminApiKey, mode, productId]);
+  }, [adminApiKey, productId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -88,9 +90,9 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
   }, [adminApiKey]);
 
   useEffect(() => {
-    const id = setInterval(() => saveDraft(form), 30_000);
+    const id = setInterval(() => saveDraft(formRef.current), 30_000);
     return () => clearInterval(id);
-  }, [form, saveDraft]);
+  }, [saveDraft]);
 
   useEffect(() => {
     if (state.loading) return;
@@ -175,9 +177,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
     setState((current) => ({ ...current, saving: true, error: null }));
     try {
       const payload = buildProductPayload(form);
-      const saved = mode === "create"
-        ? await createProductWithConfig(payload, adminApiKey)
-        : await updateProductConfig(productId, Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "id")), adminApiKey);
+      const saved = await updateProductConfig(productId, Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "id")), adminApiKey);
       const refreshed = await loadAdminProductConfig(saved.id, adminApiKey);
       const newForm = mapProductConfigToForm(refreshed);
       setForm(newForm);
@@ -185,7 +185,6 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       setState((current) => ({ ...current, saving: false }));
       clearDraft();
       toast("Saved successfully.");
-      if (mode === "create") onNavigate(`/admin/products/${saved.id}/edit?message=Created successfully.`);
     } catch (error) {
       setState((current) => ({ ...current, saving: false, error }));
     }
@@ -248,7 +247,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
       )}
       <div className="admin-card-header">
         <div>
-          <h2>{mode === "create" ? "Create Product" : `Edit Product: ${productId}`}</h2>
+          <h2>Edit Product: {productId}</h2>
           <p>Structured mode is the source of truth. Advanced JSON is applied only after validation.</p>
         </div>
         {form.id && <a href={`/showroom/${encodeURIComponent(form.id)}`} target="_blank" rel="noreferrer">Open showroom</a>}
@@ -270,7 +269,7 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
               assets={assets}
               fieldErrors={fieldErrors}
               form={form}
-              mode={mode}
+              mode="edit"
               modelUploadSlot={(
                 <ModelUploadField
                   capabilities={modelUpload.capabilities}
@@ -302,29 +301,24 @@ export function ProductEditorPage({ adminApiKey, mode, onNavigate, productId, se
           <CollapsibleSection title="Tour Steps" badge={form.tourSteps.length}>
             <TourStepsEditor form={form} update={update} />
           </CollapsibleSection>
-          {mode === "edit" && (
-            <fieldset className="admin-fieldset">
+          <fieldset className="admin-fieldset">
               <legend>Replace Model Asset</legend>
               <p className="admin-hint">Atomically swap the model asset reference. The old asset is not deleted — it can be rolled back or cleaned up separately.</p>
+              {isDirty && <p className="admin-error" role="alert">You have unsaved changes. Save first to avoid losing them when the form refreshes after replacement.</p>}
               {replaceState.previousAsset && <p className="admin-success">Replaced — previous asset: <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? "Rolling back..." : "Rollback"}</button></p>}
               {replaceState.error && <AdminError error={replaceState.error} />}
               <label><span>Replace with READY MODEL asset</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">Select a READY asset...</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
               <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? "Replacing..." : "Replace Asset"}</button></div>
             </fieldset>
-          )}
           <ValidationSummary errors={formErrors} />
           <div className="admin-form-actions">
             <button type="submit" disabled={state.saving || state.deleting || hasErrors}>
-              {state.saving ? "Saving..." : mode === "create" ? "Create Product" : "Save Changes"}
+              {state.saving ? "Saving..." : "Save Changes"}
             </button>
-            <button type="button" onClick={() => onNavigate("/admin/products")}>
-              {mode === "create" ? "Cancel" : "Back to list"}
+            <button type="button" onClick={() => onNavigate("/admin/products")}>Back to list</button>
+            <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
+              {state.deleting ? "Deleting..." : "Delete Product"}
             </button>
-            {mode === "edit" && (
-              <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
-                {state.deleting ? "Deleting..." : "Delete Product"}
-              </button>
-            )}
           </div>
         </form>
       )}
@@ -347,10 +341,11 @@ function ModelUploadField({ capabilities, error, file, phase, progress, selected
         </label>
         <div className="admin-upload-status">
           <span className="admin-muted">{file ? file.name : "No file selected"}</span>
-          <button type="button" disabled={busy || !file || Boolean(validationError)} onClick={onUpload}>
+          <button type="button" disabled={busy || !file || Boolean(validationError) || ["invalid", "failed"].includes(phase)} onClick={onUpload}>
             {busy ? "Uploading..." : "Upload and select"}
           </button>
           {phase === "uploading" && <button type="button" onClick={onCancel}>Cancel</button>}
+          {["invalid", "failed"].includes(phase) && <p className="admin-muted">Pick a different file to try again.</p>}
         </div>
       </div>
       {selectedKey && <p className="admin-muted">Will upload to <code>{selectedKey}</code></p>}

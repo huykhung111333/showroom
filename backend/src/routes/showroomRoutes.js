@@ -90,6 +90,7 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
     templateId: config.templateId ?? showroom.templateId,
     template,
     roomConfig: config.roomConfig ?? showroom.roomConfig,
+    environmentConfig: config.environmentConfig ?? showroom.environmentConfig,
     lightingConfig: config.lightingConfig ?? showroom.lightingConfig,
     backgroundConfig: config.backgroundConfig ?? showroom.backgroundConfig,
     floorConfig: config.floorConfig ?? showroom.floorConfig,

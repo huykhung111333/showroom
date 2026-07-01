@@ -2,6 +2,10 @@
 
 Production-oriented 3D showroom application.
 
+Showroom supports standalone product experiences and multi-product 3D spaces.
+Operators can manage products, variants, environments, assets, hotspots, tours,
+intro animations, and published showroom layouts through the Admin UI.
+
 Deployable units:
 
 - `frontend/`: React + Vite + React Three Fiber
@@ -19,6 +23,37 @@ The canonical project knowledge base is in:
 - `docs/07_KNOWN_ISSUES.md`
 
 AI/review guidance is in `CLAUDE.md` and `skills/`.
+
+## Local Development
+
+Prerequisites: Node.js, npm, and PostgreSQL.
+
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+npm run prisma:generate
+node scripts/generateAdminCredentials.js "<PASSWORD_AT_LEAST_12_CHARS>" admin
+```
+
+Copy the generated `JWT_SECRET`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD_HASH`
+values into `backend/.env`, then start the API:
+
+```powershell
+npm run dev
+```
+
+In another terminal:
+
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+The example backend environment uses local asset storage. Set
+`STORAGE_PROVIDER=r2` only after configuring the required R2 variables.
 
 ## Quick Verification
 

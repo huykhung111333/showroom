@@ -1,6 +1,7 @@
 import prisma from "./prisma.js";
 import { randomUUID } from "node:crypto";
 import { assetReferenceInclude, serializeAsset, validateAsset } from "./assetService.js";
+import { enqueuePrimaryPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
 import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
@@ -115,6 +116,13 @@ export async function completeUpload(req, assetId) {
     },
     include: assetReferenceInclude,
   });
+  if (completed.status === "READY" && PREVIEWABLE_ASSET_KINDS.has(completed.kind)) {
+    await enqueuePrimaryPreviewJob(completed, "upload-complete", prisma);
+    return serializeAsset(req, await prisma.asset.findUniqueOrThrow({
+      where: { id: completed.id },
+      include: assetReferenceInclude,
+    }));
+  }
   return serializeAsset(req, completed);
 }
 

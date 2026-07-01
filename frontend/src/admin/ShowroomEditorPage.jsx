@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Box, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Grid3X3, Image, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
+import { ArrowLeft, Box, Camera, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
 import { Box3, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, useToast } from "./AdminCommon";
 import {
@@ -39,7 +39,14 @@ import {
   visibleEditorPlacements,
 } from "../showroom-v2/scenePerformance";
 import {
+  CANVAS_TOOLS,
+  TRANSFORM_TOOL_MODES,
+  resolveCanvasShortcut,
+  shouldClearSelectionFromPointer,
+} from "../showroom-v2/editorInteraction";
+import {
   addWaypoint,
+  analyzeWaypointGraph,
   connectWaypoints,
   disconnectWaypoints,
   findReferencingWaypoints,
@@ -49,9 +56,11 @@ import {
   setNavigationMode,
   updateWaypoint,
 } from "../showroom-v2/waypointNavigation";
+import { EditorCameraController } from "./showroom-editor/cameraControls";
 import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
 import { FpsCounter } from "../canvas/FpsCounter";
+import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 
 const AUTOSAVE_MS = 1200;
 const CHECKLIST_REFRESH_MS = 2000;
@@ -72,6 +81,17 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [checklistLoading, setChecklistLoading] = useState(false);
   const [editorDisplay, setEditorDisplay] = useState(createDefaultEditorDisplay);
   const [viewportOptions, setViewportOptions] = useState({ hideUnselected: false, isolateSelected: false });
+  const [requestedCanvasTool, setRequestedCanvasTool] = useState(CANVAS_TOOLS.SELECT);
+  const [modifierState, setModifierState] = useState({ altKey: false, spaceKey: false, rightMouse: false, dragging: false });
+  const [transformDragging, setTransformDragging] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [coachDismissed, setCoachDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem("showroom-editor-canvas-coach-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [transformMode, setTransformMode] = useState("translate");
   const [sceneMetrics, setSceneMetrics] = useState({ fps: null, p95FrameTimeMs: null, drawCalls: 0, triangles: 0, textures: 0, geometries: 0, renderer: "unknown" });
   const [resourceProgress, setResourceProgress] = useState({ active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 });
@@ -80,12 +100,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [spawnObject, setSpawnObject] = useState(null);
   const [placingWaypoint, setPlacingWaypoint] = useState(false);
   const [selectedWaypointId, setSelectedWaypointId] = useState(null);
+  const [hoveredWaypointId, setHoveredWaypointId] = useState(null);
   const autosaveRef = useRef(null);
   const checklistRefreshRef = useRef(null);
   const invalidateCanvasRef = useRef(null);
   const objectRefs = useRef(new Map());
   const modelRefs = useRef(new Map());
   const orbitRef = useRef(null);
+  const pointerIntentRef = useRef(null);
   const spawnRef = useRef(null);
   const viewportRef = useRef(null);
 
@@ -157,6 +179,33 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     [config.environmentConfig?.id, readyEnvironments],
   );
   const navigation = useMemo(() => normalizeNavigationConfig(config.roomConfig?.navigation), [config.roomConfig?.navigation]);
+  const navigationAnalysis = useMemo(() => analyzeWaypointGraph(navigation), [navigation]);
+  const selectedWaypoint = useMemo(
+    () => navigation.waypoints.find((waypoint) => waypoint.id === selectedWaypointId) ?? null,
+    [navigation.waypoints, selectedWaypointId],
+  );
+  const activeCanvasTool = !selectedPlacement && TRANSFORM_TOOL_MODES[requestedCanvasTool]
+    ? CANVAS_TOOLS.SELECT
+    : requestedCanvasTool;
+  const activeTransformMode = TRANSFORM_TOOL_MODES[activeCanvasTool] ?? null;
+  const cameraNavigationActive = activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.rightMouse;
+  const canvasHint = useMemo(() => {
+    if (placingWaypoint) return "Click floor to place waypoint - Esc cancel";
+    if (activeCanvasTool === CANVAS_TOOLS.CAMERA) return "Drag to orbit - WASD move - Scroll zoom - Esc return to Select";
+    if (selectedWaypoint) return "Edit waypoint in inspector - F focus - Alt-drag orbit";
+    if (selectedPlacement) return selectedPlacement.editorLocked
+      ? "Locked product selected - Unlock to transform - F focus - Esc clear"
+      : "Use Move/Rotate/Scale handles - F focus - Alt-drag orbit - Esc clear";
+    return "Click product to select - Scroll zoom - Space-drag pan - Alt-drag orbit";
+  }, [activeCanvasTool, placingWaypoint, selectedPlacement, selectedWaypoint]);
+  const viewportInteractionClass = [
+    activeCanvasTool === CANVAS_TOOLS.CAMERA ? "is-camera-tool" : "",
+    placingWaypoint ? "is-placing-waypoint" : "",
+    modifierState.altKey ? "is-orbit-modifier" : "",
+    modifierState.spaceKey ? "is-pan-modifier" : "",
+    modifierState.dragging ? "is-dragging-camera" : "",
+    hoveredPlacementId && activeCanvasTool !== CANVAS_TOOLS.CAMERA ? "is-hovering-placement" : "",
+  ].filter(Boolean).join(" ");
   const sceneConfig = useMemo(() => ({
     ...config,
     environmentConfig: {
@@ -284,17 +333,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       });
     return () => controller.abort();
   }, [adminApiKey, selectedPlacement?.assetId]);
-
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key !== "Escape") return;
-      const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") return;
-      selectPlacement(null);
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectPlacement]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -458,7 +496,114 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     if (selectedPlacement) updatePlacement(selectedPlacement.id, { editorLocked: false }, "Unlock placement");
   }, [selectedPlacement, updatePlacement]);
 
-  const handlePointerMissed = useCallback(() => selectPlacement(null), [selectPlacement]);
+  const clearEditorSelection = useCallback(() => {
+    setSelectedWaypointId(null);
+    selectPlacement(null);
+  }, [selectPlacement]);
+
+  const setCanvasTool = useCallback((tool) => {
+    setRequestedCanvasTool(tool);
+    if (TRANSFORM_TOOL_MODES[tool]) setTransformMode(TRANSFORM_TOOL_MODES[tool]);
+  }, []);
+
+  const dismissCoachMark = useCallback(() => {
+    setCoachDismissed(true);
+    try {
+      window.localStorage.setItem("showroom-editor-canvas-coach-dismissed", "1");
+    } catch {
+      // Non-critical; the hint can reappear if storage is unavailable.
+    }
+  }, []);
+
+  const focusWaypoint = useCallback((waypointId) => {
+    if (!orbitRef.current) return;
+    const waypoint = navigation.waypoints.find((w) => w.id === waypointId);
+    if (!waypoint) return;
+    const controls = orbitRef.current;
+    const target = new Vector3(waypoint.position[0], 0.35, waypoint.position[2]);
+    const direction = controls.object.position.clone().sub(controls.target || new Vector3()).normalize();
+    if (!Number.isFinite(direction.length()) || direction.length() === 0) direction.set(1, 0.65, 1).normalize();
+    controls.target.copy(target);
+    controls.object.position.copy(target).add(direction.multiplyScalar(5));
+    controls.update();
+    invalidateCanvas();
+  }, [invalidateCanvas, navigation.waypoints]);
+
+  const focusPlacementById = useCallback((placementId) => {
+    if (!orbitRef.current) return;
+    const object = objectRefs.current.get(placementId);
+    if (!object) return;
+    const model = modelRefs.current.get(placementId) || object;
+    const controls = orbitRef.current;
+    const camera = controls.object;
+    const box = computeObjectBox(model);
+    const center = box ? box.getCenter(new Vector3()) : object.getWorldPosition(new Vector3());
+    const size = box ? Math.max(1, box.getSize(new Vector3()).length()) : 3;
+    const direction = camera.position.clone().sub(controls.target || new Vector3()).normalize();
+    if (!Number.isFinite(direction.length()) || direction.length() === 0) direction.set(1, 0.7, 1).normalize();
+    controls.target.copy(center);
+    camera.position.copy(center).add(direction.multiplyScalar(Math.max(4, size * 1.4)));
+    controls.update();
+    invalidateCanvas();
+  }, [invalidateCanvas]);
+
+  const handleSelectPlacement = useCallback((placementId) => {
+    setSelectedWaypointId(null);
+    selectPlacement(placementId);
+  }, [selectPlacement]);
+
+  const handleCanvasPlacementClick = useCallback((placementId) => {
+    if (activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.dragging) return;
+    handleSelectPlacement(placementId);
+  }, [activeCanvasTool, handleSelectPlacement, modifierState.dragging]);
+
+  const handlePlacementDoubleClick = useCallback((placementId) => {
+    handleSelectPlacement(placementId);
+    focusPlacementById(placementId);
+  }, [focusPlacementById, handleSelectPlacement]);
+
+  const handleSelectWaypoint = useCallback((waypointId) => {
+    selectPlacement(null);
+    setSelectedWaypointId(waypointId);
+    focusWaypoint(waypointId);
+  }, [focusWaypoint, selectPlacement]);
+
+  const handleCanvasPointerDown = useCallback((event) => {
+    pointerIntentRef.current = {
+      altKey: Boolean(event.altKey || modifierState.altKey),
+      button: event.button,
+      cameraTool: activeCanvasTool === CANVAS_TOOLS.CAMERA,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      rightMouse: Boolean(modifierState.rightMouse || event.button === 2),
+      spaceKey: Boolean(modifierState.spaceKey),
+      targetType: "background",
+    };
+  }, [activeCanvasTool, modifierState.altKey, modifierState.rightMouse, modifierState.spaceKey]);
+
+  const handleCanvasPointerUp = useCallback((event) => {
+    if (!pointerIntentRef.current) return;
+    pointerIntentRef.current.lastUp = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    };
+  }, []);
+
+  const handlePointerMissed = useCallback((event) => {
+    const pointerDown = pointerIntentRef.current ?? {
+      altKey: Boolean(event.altKey || modifierState.altKey),
+      button: event.button,
+      cameraTool: activeCanvasTool === CANVAS_TOOLS.CAMERA,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      rightMouse: Boolean(modifierState.rightMouse || event.button === 2),
+      spaceKey: Boolean(modifierState.spaceKey),
+      targetType: "background",
+    };
+    const pointerUp = pointerDown.lastUp ?? { clientX: event.clientX, clientY: event.clientY };
+    if (shouldClearSelectionFromPointer(pointerDown, pointerUp) && !modifierState.dragging) clearEditorSelection();
+    pointerIntentRef.current = null;
+  }, [activeCanvasTool, clearEditorSelection, modifierState.altKey, modifierState.dragging, modifierState.rightMouse, modifierState.spaceKey]);
 
   const handleBrowseAssets = useCallback(() => setLeftPanelTab("assets"), []);
 
@@ -475,19 +620,40 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }, []);
 
   const focusSelectedPlacement = useCallback(() => {
-    if (!selectedObject || !orbitRef.current) return;
-    const controls = orbitRef.current;
-    const camera = controls.object;
-    const box = computeObjectBox(selectedModel || selectedObject);
-    const center = box ? box.getCenter(new Vector3()) : selectedObject.getWorldPosition(new Vector3());
-    const size = box ? Math.max(1, box.getSize(new Vector3()).length()) : 3;
-    const direction = camera.position.clone().sub(controls.target || new Vector3()).normalize();
-    if (!Number.isFinite(direction.length()) || direction.length() === 0) direction.set(1, 0.7, 1).normalize();
-    controls.target.copy(center);
-    camera.position.copy(center).add(direction.multiplyScalar(Math.max(4, size * 1.4)));
-    controls.update();
-    invalidateCanvas();
-  }, [invalidateCanvas, selectedModel, selectedObject]);
+    if (!selectedPlacementId) return;
+    focusPlacementById(selectedPlacementId);
+  }, [focusPlacementById, selectedPlacementId]);
+
+  const focusSelectedCanvasItem = useCallback(() => {
+    if (selectedWaypoint) {
+      focusWaypoint(selectedWaypoint.id);
+      return;
+    }
+    focusSelectedPlacement();
+  }, [focusSelectedPlacement, focusWaypoint, selectedWaypoint]);
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      const shortcut = resolveCanvasShortcut(event, { cameraNavigationActive });
+      if (!shortcut) return;
+      if (shortcut.action !== "camera-key") event.preventDefault();
+      if (shortcut.action === "tool") {
+        setCanvasTool(shortcut.tool);
+      } else if (shortcut.action === "focus") {
+        focusSelectedCanvasItem();
+      } else if (shortcut.action === "escape") {
+        if (placingWaypoint) {
+          setPlacingWaypoint(false);
+        } else if (activeCanvasTool === CANVAS_TOOLS.CAMERA) {
+          setCanvasTool(CANVAS_TOOLS.SELECT);
+        } else {
+          clearEditorSelection();
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingWaypoint, setCanvasTool]);
 
   const resetCameraView = useCallback(() => {
     if (!orbitRef.current) return;
@@ -550,8 +716,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }, [eyeHeight, invalidateCanvas, navigation.waypoints]);
 
   const armWaypointPlacement = useCallback(() => {
+    setCanvasTool(CANVAS_TOOLS.SELECT);
     setPlacingWaypoint(true);
-  }, []);
+  }, [setCanvasTool]);
 
   const cancelWaypointPlacement = useCallback(() => {
     setPlacingWaypoint(false);
@@ -572,8 +739,12 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) });
   }, [navigation, updateRoomConfig]);
 
-  const handleUpdateNavigationSettings = useCallback((patch) => {
-    updateRoomConfig({ navigation: { ...navigation, ...patch } });
+  const handleSetNavigationMode = useCallback((mode) => {
+    if (mode !== "free_roam") {
+      spawnRef.current = null;
+      setSpawnObject(null);
+    }
+    updateRoomConfig({ navigation: setNavigationMode(navigation, mode) });
   }, [navigation, updateRoomConfig]);
 
   const handleSetEntryWaypoint = useCallback((waypointId) => {
@@ -584,15 +755,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) });
   }, [navigation, updateRoomConfig]);
 
-  const handleDisconnectWaypoints = useCallback((fromId, toId) => {
-    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId) });
+  const handleDisconnectWaypoints = useCallback((fromId, toId, options) => {
+    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId, options) });
   }, [navigation, updateRoomConfig]);
 
   const waypointReferences = useCallback((waypointId) => findReferencingWaypoints(navigation, waypointId), [navigation]);
 
   const handleRemoveWaypoint = useCallback((waypointId) => {
+    if (selectedWaypointId === waypointId) setSelectedWaypointId(null);
     updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) });
-  }, [navigation, updateRoomConfig]);
+  }, [navigation, selectedWaypointId, updateRoomConfig]);
 
   const setSpawnFromCamera = useCallback(() => {
     if (!orbitRef.current) return;
@@ -693,6 +865,25 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           <strong>{config.name || "Untitled showroom"}</strong>
           <span>{autosaveStatus === "saving" ? "Saving..." : autosaveStatus === "conflict" ? "Version conflict" : isDirty ? "Unsaved changes" : "Saved"}</span>
         </div>
+        <div className="v2-workspace-status" aria-label="Workspace status">
+          <button
+            type="button"
+            className="v2-workspace-chip"
+            aria-label="Open visitor movement settings"
+            onClick={() => {
+              clearEditorSelection();
+              setLeftPanelTab("waypoints");
+            }}
+          >
+            Navigation: {navigation.mode === "guided_waypoints" ? "Guided" : "Free roam"}
+          </button>
+          <button type="button" className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`} aria-label="Open publish readiness" onClick={clearEditorSelection}>
+            Publish: {checklist?.valid ? "Ready" : "Issues"}
+          </button>
+          <button type="button" className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`} aria-label="Open performance status" onClick={clearEditorSelection}>
+            Scene: {sceneHealth.label}
+          </button>
+        </div>
         <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer">Preview</a>
         <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"}>
           <Save size={15} /> Save
@@ -722,27 +913,30 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onAddAsset={addPlacement}
             onDuplicate={duplicatePlacement}
             onRemove={removePlacement}
-            onSelect={selectPlacement}
+            onSelect={handleSelectPlacement}
             onToggleLock={handleToggleLock}
             onToggleVisible={handleToggleVisible}
             navigation={navigation}
+            navigationAnalysis={navigationAnalysis}
             placingWaypoint={placingWaypoint}
             selectedWaypointId={selectedWaypointId}
             onArmWaypointPlacement={armWaypointPlacement}
             onCancelWaypointPlacement={cancelWaypointPlacement}
-            onSelectWaypoint={setSelectedWaypointId}
-            onUpdateWaypoint={handleUpdateWaypoint}
-            onSetEntryWaypoint={handleSetEntryWaypoint}
-            onConnectWaypoints={handleConnectWaypoints}
-            onDisconnectWaypoints={handleDisconnectWaypoints}
-            onRemoveWaypoint={handleRemoveWaypoint}
-            getWaypointReferences={waypointReferences}
-            onPreviewFromWaypoint={previewFromWaypoint}
-            onUpdateNavigationSettings={handleUpdateNavigationSettings}
+            onSelectWaypoint={handleSelectWaypoint}
+            onHoverWaypoint={setHoveredWaypointId}
+            onEyeHeight={handleEyeHeightChange}
+            onPreviewFromSpawn={previewFromSpawn}
+            onRoom={updateRoomConfig}
+            onSetNavigationMode={handleSetNavigationMode}
+            onSetSpawnFromCamera={setSpawnFromCamera}
+            onSpawn={handleSpawnPatch}
+            roomConfig={config.roomConfig}
           />
         </aside>
-        <main className="v2-viewport" ref={viewportRef}>
+        <main className={`v2-viewport ${viewportInteractionClass}`} ref={viewportRef}>
           <FloatingCanvasToolbar
+            activeTool={activeCanvasTool}
+            canFocusSelected={Boolean(selectedPlacement || selectedWaypoint)}
             canRedo={redoCount > 0}
             canUndo={undoCount > 0}
             canUseSelectionTools={Boolean(selectedPlacement)}
@@ -750,15 +944,17 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             hideUnselected={viewportOptions.hideUnselected}
             isolateSelected={viewportOptions.isolateSelected}
             isFullscreen={isFullscreen}
+            shortcutsOpen={shortcutsOpen}
             transformMode={transformMode}
             onCycleViewMode={cycleEditorViewMode}
-            onFocusSelected={focusSelectedPlacement}
+            onFocusSelected={focusSelectedCanvasItem}
             onFullscreen={toggleFullscreen}
             onHideUnselected={toggleHideUnselected}
             onIsolateSelected={toggleIsolateSelected}
             onRedo={redo}
             onResetView={resetCameraView}
-            onSetTransformMode={setTransformMode}
+            onSetTool={setCanvasTool}
+            onToggleShortcuts={() => setShortcutsOpen((value) => !value)}
             onToggleBounds={() => toggleEditorDisplayFlag("bounds")}
             onToggleGrid={() => toggleEditorDisplayFlag("grid")}
             onToggleHelpers={() => toggleEditorDisplayFlag("helpers")}
@@ -772,7 +968,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             frameloop="demand"
             shadows={{ type: PCFShadowMap }}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
+            onPointerDown={handleCanvasPointerDown}
             onPointerMissed={handlePointerMissed}
+            onPointerUp={handleCanvasPointerUp}
           >
             <CanvasPerformanceBridge
               versionKey={canvasVersionKey}
@@ -789,37 +987,46 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               selectedPlacementId={selectedPlacementId}
               hoveredPlacementId={hoveredPlacementId}
               onPlacementBounds={handlePlacementBounds}
-              onPlacementClick={selectPlacement}
+              onPlacementClick={handleCanvasPlacementClick}
+              onPlacementDoubleClick={handlePlacementDoubleClick}
               onPlacementHover={setHoveredPlacement}
               onPlacementModelLoad={handlePlacementModelLoad}
               onPlacementObjectRef={handlePlacementObjectRef}
               onPlacementModelRef={handlePlacementModelRef}
             >
-              {selectedObject && !selectedPlacement?.editorLocked && (
+              {selectedObject && !selectedPlacement?.editorLocked && activeTransformMode && (
                 <TransformControls
                   object={selectedObject}
-                  mode={transformMode}
+                  mode={activeTransformMode}
                   onChange={invalidateCanvas}
                   onObjectChange={invalidateCanvas}
-                  onMouseDown={() => { if (orbitRef.current) orbitRef.current.enabled = false; }}
+                  onMouseDown={() => {
+                    setTransformDragging(true);
+                    setModifierState((current) => ({ ...current, dragging: true }));
+                    if (orbitRef.current) orbitRef.current.enabled = false;
+                  }}
                   onMouseUp={() => {
+                    setTransformDragging(false);
+                    setModifierState((current) => ({ ...current, dragging: false }));
                     if (orbitRef.current) orbitRef.current.enabled = true;
                     setTransformFromObject();
                     invalidateCanvas();
                   }}
                 />
               )}
-              <SpawnPointGizmo
-                direction={spawnPoint.direction}
-                eyeHeight={eyeHeight}
-                onObjectRef={(object) => {
-                  spawnRef.current = object;
-                  setSpawnObject((current) => current === object ? current : object);
-                }}
-                onSelect={() => selectPlacement(null)}
-                position={spawnPoint.position}
-              />
-              {spawnObject && !selectedPlacement && (
+              {navigation.mode === "free_roam" && (
+                <SpawnPointGizmo
+                  direction={spawnPoint.direction}
+                  eyeHeight={eyeHeight}
+                  onObjectRef={(object) => {
+                    spawnRef.current = object;
+                    setSpawnObject((current) => current === object ? current : object);
+                  }}
+                  onSelect={clearEditorSelection}
+                  position={spawnPoint.position}
+                />
+              )}
+              {navigation.mode === "free_roam" && spawnObject && !selectedPlacement && !selectedWaypoint && (
                 <TransformControls
                   object={spawnObject}
                   mode="translate"
@@ -832,8 +1039,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                     if (spawnRef.current) spawnRef.current.position.y = 0;
                     invalidateCanvas();
                   }}
-                  onMouseDown={() => { if (orbitRef.current) orbitRef.current.enabled = false; }}
+                  onMouseDown={() => {
+                    setTransformDragging(true);
+                    setModifierState((current) => ({ ...current, dragging: true }));
+                    if (orbitRef.current) orbitRef.current.enabled = false;
+                  }}
                   onMouseUp={() => {
+                    setTransformDragging(false);
+                    setModifierState((current) => ({ ...current, dragging: false }));
                     if (orbitRef.current) orbitRef.current.enabled = true;
                     setSpawnFromObject();
                     invalidateCanvas();
@@ -844,10 +1057,22 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                 <EditorWaypointMarker
                   key={waypoint.id}
                   waypoint={waypoint}
+                  active={navigation.mode === "guided_waypoints"}
+                  highlighted={waypoint.id === hoveredWaypointId}
+                  warning={navigationAnalysis.unreachableIds.includes(waypoint.id)}
                   selected={waypoint.id === selectedWaypointId}
-                  onSelect={() => setSelectedWaypointId(waypoint.id)}
+                  onSelect={() => {
+                    if (activeCanvasTool !== CANVAS_TOOLS.CAMERA && !modifierState.dragging) handleSelectWaypoint(waypoint.id);
+                  }}
                 />
               ))}
+              <EditorWaypointConnections
+                active={navigation.mode === "guided_waypoints"}
+                highlightedWaypointId={hoveredWaypointId ?? selectedWaypointId}
+                invalidEdges={navigationAnalysis.invalidEdges}
+                unreachableIds={navigationAnalysis.unreachableIds}
+                waypoints={navigation.waypoints}
+              />
               {placingWaypoint && (
                 <mesh
                   name="waypoint-floor-catcher"
@@ -863,8 +1088,26 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                 </mesh>
               )}
             </ShowroomV2Scene>
-            <OrbitControls ref={orbitRef} makeDefault onChange={invalidateCanvas} />
+            <OrbitControls
+              ref={orbitRef}
+              makeDefault
+              maxPolarAngle={ORBIT_MAX_POLAR_ANGLE}
+              onChange={invalidateCanvas}
+            />
+            <EditorCameraController
+              activeTool={activeCanvasTool}
+              disabled={transformDragging}
+              modifierState={modifierState}
+              onGestureChange={setModifierState}
+              orbitRef={orbitRef}
+            />
           </Canvas>
+          {!coachDismissed && (
+            <div className="v2-canvas-coach" role="note">
+              <span>Click products to select. Use Alt-drag to orbit.</span>
+              <button type="button" onClick={dismissCoachMark}>Dismiss</button>
+            </div>
+          )}
           {combinedLoading && placements.length > 0 && (
             <CanvasAssetLoadingOverlay
               errors={resourceProgress.errors}
@@ -879,6 +1122,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onBrowseAssets={handleBrowseAssets}
           />
           <div className="v2-statusbar">
+            <span className="v2-statusbar-item v2-statusbar-item--hint">{canvasHint}</span>
+            <span className="v2-statusbar-sep" />
             <span>{placements.length} placements</span>
             <span className="v2-statusbar-sep" />
             <span className={`v2-statusbar-item v2-scene-health v2-scene-health--${sceneHealth.level}`}>{sceneHealth.label}</span>
@@ -902,6 +1147,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           <Inspector
             config={config}
             placement={selectedPlacement}
+            waypoint={selectedWaypoint}
+            navigationAnalysis={navigationAnalysis}
             linkedProducts={selectedPlacement?.assetId === linkedProductsAssetId ? linkedProducts : []}
             productsLoading={productsLoading}
             checklist={checklist}
@@ -912,8 +1159,18 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onEnvironment={updateEnvironmentConfig}
             onLighting={updateLightingConfig}
             onPlacement={handlePlacementPatch}
+            onWaypoint={handleUpdateWaypoint}
+            onSetEntryWaypoint={handleSetEntryWaypoint}
+            onConnectWaypoints={handleConnectWaypoints}
+            onDisconnectWaypoints={handleDisconnectWaypoints}
+            onRemoveWaypoint={handleRemoveWaypoint}
+            getWaypointReferences={waypointReferences}
             onSpawn={handleSpawnPatch}
             onEyeHeight={handleEyeHeightChange}
+            onSetNavigationMode={handleSetNavigationMode}
+            onOpenWaypoints={() => setLeftPanelTab("waypoints")}
+            onSelectWaypoint={handleSelectWaypoint}
+            onPreviewFromWaypoint={previewFromWaypoint}
             onPreviewFromSpawn={previewFromSpawn}
             onSetSpawnFromCamera={setSpawnFromCamera}
             onUnlockPlacement={handleUnlockPlacement}
@@ -1032,8 +1289,68 @@ function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position
   );
 }
 
-function EditorWaypointMarker({ onSelect, selected, waypoint }) {
-  const color = waypoint.isEntry ? "#22c55e" : selected ? "#facc15" : "#38bdf8";
+function EditorWaypointConnections({ active, highlightedWaypointId, invalidEdges, unreachableIds, waypoints }) {
+  const byId = new Map(waypoints.map((waypoint) => [waypoint.id, waypoint]));
+  const invalidKeys = new Set(invalidEdges.map((edge) => `${edge.fromId}:${edge.toId}`));
+  const unreachableSet = new Set(unreachableIds);
+  const rendered = new Set();
+  const segments = [];
+  for (const waypoint of waypoints) {
+    for (const targetId of waypoint.connectsTo ?? []) {
+      const target = byId.get(targetId);
+      if (!target) continue;
+      const reverseKey = `${targetId}:${waypoint.id}`;
+      const forwardKey = `${waypoint.id}:${targetId}`;
+      const twoWay = target.connectsTo?.includes(waypoint.id);
+      if (twoWay && rendered.has(reverseKey)) continue;
+      rendered.add(forwardKey);
+      segments.push({
+        key: forwardKey,
+        from: waypoint,
+        target,
+        twoWay,
+        warning: invalidKeys.has(forwardKey) || unreachableSet.has(waypoint.id) || unreachableSet.has(target.id),
+        highlighted: highlightedWaypointId === waypoint.id || highlightedWaypointId === target.id,
+      });
+    }
+  }
+
+  return (
+    <>
+      {segments.map((segment) => {
+        const color = segment.warning ? "#f59e0b" : segment.highlighted ? "#93c5fd" : active ? "#64748b" : "#475569";
+        const opacity = segment.highlighted ? 0.95 : active ? 0.55 : 0.28;
+        const from = [segment.from.position[0], 0.055, segment.from.position[2]];
+        const to = [segment.target.position[0], 0.055, segment.target.position[2]];
+        const mid = [(from[0] + to[0]) / 2, 0.09, (from[2] + to[2]) / 2];
+        const yaw = Math.atan2(to[0] - from[0], to[2] - from[2]);
+        return (
+          <group key={segment.key}>
+            <line>
+              <bufferGeometry>
+                <bufferAttribute
+                  attach="attributes-position"
+                  args={[new Float32Array([...from, ...to]), 3]}
+                />
+              </bufferGeometry>
+              <lineBasicMaterial color={color} transparent opacity={opacity} />
+            </line>
+            {!segment.twoWay && (
+              <mesh position={mid} rotation={[Math.PI / 2, 0, -yaw]}>
+                <coneGeometry args={[0.09, 0.18, 18]} />
+                <meshBasicMaterial color={color} transparent opacity={opacity} />
+              </mesh>
+            )}
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+function EditorWaypointMarker({ active, highlighted, onSelect, selected, warning, waypoint }) {
+  const color = warning ? "#f59e0b" : waypoint.isEntry ? "#22c55e" : selected || highlighted ? "#93c5fd" : "#38bdf8";
+  const opacity = selected || highlighted ? 1 : active ? 0.75 : 0.4;
   return (
     <group
       name={`showroom-waypoint-${waypoint.id}`}
@@ -1044,15 +1361,21 @@ function EditorWaypointMarker({ onSelect, selected, waypoint }) {
       }}
     >
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
-        <ringGeometry args={[0.22, 0.3, 32]} />
-        <meshBasicMaterial color={color} transparent opacity={selected ? 1 : 0.75} depthWrite={false} />
+        <ringGeometry args={waypoint.isEntry ? [0.26, 0.36, 40] : [0.22, 0.3, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
       </mesh>
+      {(selected || highlighted) && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
+          <ringGeometry args={[0.38, 0.43, 40]} />
+          <meshBasicMaterial color="#93c5fd" transparent opacity={0.7} depthWrite={false} />
+        </mesh>
+      )}
       <mesh position={[0, 0.3, 0]}>
-        <sphereGeometry args={[0.07, 16, 10]} />
-        <meshBasicMaterial color={color} />
+        <sphereGeometry args={waypoint.isEntry ? [0.09, 18, 12] : [0.07, 16, 10]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
       </mesh>
       <Html center position={[0, 0.55, 0]} distanceFactor={10}>
-        <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">
+        <span className={`v2-placement-canvas-badge${warning ? " v2-placement-canvas-badge--warning" : ""}`}>
           {waypoint.label || "Waypoint"}{waypoint.isEntry ? " · Entry" : ""}
         </span>
       </Html>
@@ -1060,13 +1383,17 @@ function EditorWaypointMarker({ onSelect, selected, waypoint }) {
   );
 }
 
-const TRANSFORM_MODES = [
-  { mode: "translate", Icon: Move,       title: "Move (W)" },
-  { mode: "rotate",    Icon: RotateCcw,  title: "Rotate (E)" },
-  { mode: "scale",     Icon: Scale,      title: "Scale (R)" },
+const CANVAS_TOOL_BUTTONS = [
+  { tool: CANVAS_TOOLS.SELECT, Icon: MousePointer2, title: "Select (V)" },
+  { tool: CANVAS_TOOLS.MOVE, Icon: Move, title: "Move (W)", requiresSelection: true },
+  { tool: CANVAS_TOOLS.ROTATE, Icon: RotateCcw, title: "Rotate (E)", requiresSelection: true },
+  { tool: CANVAS_TOOLS.SCALE, Icon: Scale, title: "Scale (R)", requiresSelection: true },
+  { tool: CANVAS_TOOLS.CAMERA, Icon: Camera, title: "Camera (C)" },
 ];
 
 const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
+  activeTool,
+  canFocusSelected,
   canRedo,
   canUndo,
   canUseSelectionTools,
@@ -1074,6 +1401,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   hideUnselected,
   isolateSelected,
   isFullscreen,
+  shortcutsOpen,
   transformMode,
   onCycleViewMode,
   onFocusSelected,
@@ -1082,7 +1410,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   onIsolateSelected,
   onRedo,
   onResetView,
-  onSetTransformMode,
+  onSetTool,
+  onToggleShortcuts,
   onToggleBounds,
   onToggleGrid,
   onToggleHelpers,
@@ -1090,23 +1419,23 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
 }) {
   return (
     <div className="v2-floating-toolbar" role="toolbar" aria-label="Canvas tools">
-      <button type="button" className="v2-floating-tool" disabled={!canUndo} onClick={onUndo} title="Undo" aria-label="Undo">
+      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canUndo} onClick={onUndo} title="Undo" aria-label="Undo">
         <Undo2 size={15} aria-hidden="true" />
       </button>
-      <button type="button" className="v2-floating-tool" disabled={!canRedo} onClick={onRedo} title="Redo" aria-label="Redo">
+      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canRedo} onClick={onRedo} title="Redo" aria-label="Redo">
         <Redo2 size={15} aria-hidden="true" />
       </button>
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
-      {TRANSFORM_MODES.map(({ mode, Icon, title }) => (
+      {CANVAS_TOOL_BUTTONS.map(({ tool, Icon, title, requiresSelection }) => (
         <button
-          key={mode}
+          key={tool}
           type="button"
-          className={`v2-floating-tool${transformMode === mode && canUseSelectionTools ? " is-active" : ""}`}
-          disabled={!canUseSelectionTools}
-          onClick={() => onSetTransformMode(mode)}
+          className={`v2-floating-tool v2-floating-tool--tool${activeTool === tool ? " is-active" : ""}`}
+          disabled={requiresSelection && !canUseSelectionTools}
+          onClick={() => onSetTool(tool)}
           title={title}
           aria-label={title}
-          aria-pressed={transformMode === mode}
+          aria-pressed={activeTool === tool || Boolean(TRANSFORM_TOOL_MODES[tool] && transformMode === TRANSFORM_TOOL_MODES[tool])}
         >
           <Icon size={15} aria-hidden="true" />
         </button>
@@ -1114,16 +1443,17 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
-        className="v2-floating-tool v2-floating-tool--text"
+        className="v2-floating-tool v2-floating-tool--view-mode"
         onClick={onCycleViewMode}
         title="Viewport mode"
         aria-label={`Viewport mode: ${display.mode}`}
       >
-        {display.mode}
+        <span>{display.mode}</span>
+        <ChevronDown size={12} aria-hidden="true" />
       </button>
       <button
         type="button"
-        className={`v2-floating-tool${display.grid ? " is-active" : ""}`}
+        className={`v2-floating-tool v2-floating-tool--toggle${display.grid ? " is-active" : ""}`}
         onClick={onToggleGrid}
         title="Toggle grid"
         aria-label="Toggle grid"
@@ -1132,7 +1462,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool${display.bounds ? " is-active" : ""}`}
+        className={`v2-floating-tool v2-floating-tool--toggle${display.bounds ? " is-active" : ""}`}
         onClick={onToggleBounds}
         title="Toggle bounds"
         aria-label="Toggle bounds"
@@ -1141,7 +1471,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool${display.helpers ? " is-active" : ""}`}
+        className={`v2-floating-tool v2-floating-tool--toggle${display.helpers ? " is-active" : ""}`}
         onClick={onToggleHelpers}
         title="Toggle helpers"
         aria-label="Toggle helpers"
@@ -1151,7 +1481,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
-        className="v2-floating-tool"
+        className="v2-floating-tool v2-floating-tool--command"
         onClick={onResetView}
         title="Reset view"
         aria-label="Reset view"
@@ -1160,8 +1490,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className="v2-floating-tool"
-        disabled={!canUseSelectionTools}
+        className="v2-floating-tool v2-floating-tool--command"
+        disabled={!canFocusSelected}
         onClick={onFocusSelected}
         title="Focus selected"
         aria-label="Focus selected"
@@ -1170,7 +1500,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool${hideUnselected ? " is-active" : ""}`}
+        className={`v2-floating-tool v2-floating-tool--toggle${hideUnselected ? " is-active" : ""}`}
         disabled={!canUseSelectionTools}
         onClick={onHideUnselected}
         title="Hide unselected"
@@ -1180,7 +1510,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool${isolateSelected ? " is-active" : ""}`}
+        className={`v2-floating-tool v2-floating-tool--toggle${isolateSelected ? " is-active" : ""}`}
         disabled={!canUseSelectionTools}
         onClick={onIsolateSelected}
         title="Isolate selected"
@@ -1191,16 +1521,45 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
-        className="v2-floating-tool"
+        className="v2-floating-tool v2-floating-tool--command"
         onClick={onFullscreen}
         title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
         aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
       >
         {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
       </button>
+      <button
+        type="button"
+        className={`v2-floating-tool v2-floating-tool--command${shortcutsOpen ? " is-active" : ""}`}
+        onClick={onToggleShortcuts}
+        title="Keyboard shortcuts"
+        aria-label="Keyboard shortcuts"
+        aria-expanded={shortcutsOpen}
+      >
+        <HelpCircle size={15} aria-hidden="true" />
+      </button>
+      {shortcutsOpen && <CanvasShortcutsPopover />}
     </div>
   );
 });
+
+function CanvasShortcutsPopover() {
+  return (
+    <div className="v2-canvas-shortcuts" role="dialog" aria-label="Canvas shortcuts">
+      <strong>Canvas controls</strong>
+      <dl>
+        <div><dt>Click</dt><dd>Select product</dd></div>
+        <div><dt>Space + drag</dt><dd>Pan camera</dd></div>
+        <div><dt>Alt + drag</dt><dd>Orbit camera</dd></div>
+        <div><dt>Middle drag</dt><dd>Pan camera</dd></div>
+        <div><dt>Scroll</dt><dd>Zoom</dd></div>
+        <div><dt>F</dt><dd>Focus selected</dd></div>
+        <div><dt>V / W / E / R</dt><dd>Select / Move / Rotate / Scale</dd></div>
+        <div><dt>C / Esc</dt><dd>Camera mode / return</dd></div>
+      </dl>
+    </div>
+  );
+}
 
 function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
   const pct = Math.max(0, Math.min(100, percent));
@@ -1283,19 +1642,20 @@ const ScenePanel = memo(function ScenePanel({
   onToggleLock,
   onToggleVisible,
   navigation,
+  navigationAnalysis,
   placingWaypoint,
   selectedWaypointId,
   onArmWaypointPlacement,
   onCancelWaypointPlacement,
   onSelectWaypoint,
-  onUpdateWaypoint,
-  onSetEntryWaypoint,
-  onConnectWaypoints,
-  onDisconnectWaypoints,
-  onRemoveWaypoint,
-  getWaypointReferences,
-  onPreviewFromWaypoint,
-  onUpdateNavigationSettings,
+  onHoverWaypoint,
+  onEyeHeight,
+  onPreviewFromSpawn,
+  onRoom,
+  onSetNavigationMode,
+  onSetSpawnFromCamera,
+  onSpawn,
+  roomConfig,
 }) {
   const [query, setQuery] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
@@ -1352,24 +1712,25 @@ const ScenePanel = memo(function ScenePanel({
           <Box size={14} /> Scene
         </button>
         <button type="button" className={tab === "assets" ? "active" : ""} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={14} /> Assets</button>
-        <button type="button" className={tab === "waypoints" ? "active" : ""} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={14} /> Waypoints</button>
+        <button type="button" className={tab === "waypoints" ? "active" : ""} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={14} /> Navigation</button>
       </div>
       {tab === "waypoints" ? (
         <WaypointsPanel
+          analysis={navigationAnalysis}
           navigation={navigation}
+          roomConfig={roomConfig}
           placing={placingWaypoint}
           selectedWaypointId={selectedWaypointId}
           onArmPlacement={onArmWaypointPlacement}
           onCancelPlacement={onCancelWaypointPlacement}
+          onEyeHeight={onEyeHeight}
           onSelect={onSelectWaypoint}
-          onUpdate={onUpdateWaypoint}
-          onSetEntry={onSetEntryWaypoint}
-          onConnect={onConnectWaypoints}
-          onDisconnect={onDisconnectWaypoints}
-          onRemove={onRemoveWaypoint}
-          getReferences={getWaypointReferences}
-          onPreview={onPreviewFromWaypoint}
-          onUpdateSettings={onUpdateNavigationSettings}
+          onHover={onHoverWaypoint}
+          onPreviewFromSpawn={onPreviewFromSpawn}
+          onRoom={onRoom}
+          onSetMode={onSetNavigationMode}
+          onSetSpawnFromCamera={onSetSpawnFromCamera}
+          onSpawn={onSpawn}
         />
       ) : tab === "scene" ? (
         <div className="v2-outliner">
@@ -1790,6 +2151,8 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
 const Inspector = memo(function Inspector({
   config,
   placement,
+  waypoint,
+  navigationAnalysis,
   linkedProducts,
   productsLoading,
   checklist,
@@ -1801,7 +2164,17 @@ const Inspector = memo(function Inspector({
   onRoom,
   onLighting,
   onPlacement,
+  onWaypoint,
+  onSetEntryWaypoint,
+  onConnectWaypoints,
+  onDisconnectWaypoints,
+  onRemoveWaypoint,
+  getWaypointReferences,
+  onOpenWaypoints,
+  onSelectWaypoint,
+  onPreviewFromWaypoint,
   onPreviewFromSpawn,
+  onSetNavigationMode,
   onSetSpawnFromCamera,
   onSpawn,
   onUnlockPlacement,
@@ -1815,8 +2188,9 @@ const Inspector = memo(function Inspector({
     space: true,
     lighting: false,
     environment: false,
+    navigation: true,
     readiness: false,
-    visitor: false,
+    visitor: true,
     identity: true,
     product: false,
     transform: true,
@@ -1832,20 +2206,63 @@ const Inspector = memo(function Inspector({
   const spawn = getSpawnPoint(config.roomConfig);
   const spawnYaw = directionToYawDegrees(spawn.direction);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
+  const guidedMode = navigation.mode === "guided_waypoints";
+  const entryWaypoint = navigationAnalysis.entryWaypoint;
+  const reachableWaypointCount = navigationAnalysis.reachableCount;
+  const navigationSummary = guidedMode
+    ? `${navigation.waypoints.length} waypoint${navigation.waypoints.length === 1 ? "" : "s"} - ${entryWaypoint ? "Entry set" : "No entry"}`
+    : "Free roam (WASD)";
   const environmentConfig = config.environmentConfig ?? {};
   const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
   const environmentSummary = environmentConfig.id
     ? selectedEnvironment?.name ?? `${environmentConfig.id} (missing)`
     : "No HDR";
 
+  if (!waypoint && !placement) {
+    return (
+      <div className="v2-panel">
+        <h2 className="v2-inspector-title">Showroom Inspector</h2>
+        <ShowroomInspector
+          checklist={checklist}
+          checklistLoading={checklistLoading}
+          config={config}
+          environmentConfig={environmentConfig}
+          environmentSummary={environmentSummary}
+          environments={environments}
+          onConfig={onConfig}
+          onEnvironment={onEnvironment}
+          onLighting={onLighting}
+          onRoom={onRoom}
+          roomSummary={roomSummary}
+          selectedEnvironment={selectedEnvironment}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="v2-panel">
-      <h2 className="v2-inspector-title">{placement ? placement.instanceLabel || "Placement" : "Showroom Inspector"}</h2>
-      {!placement ? (
+      <h2 className="v2-inspector-title">
+        {waypoint ? "Waypoint Inspector" : placement ? placement.instanceLabel || "Placement Inspector" : "Showroom Inspector"}
+      </h2>
+      {waypoint ? (
+        <WaypointInspector
+          allWaypoints={navigation.waypoints}
+          getReferences={getWaypointReferences}
+          onConnect={onConnectWaypoints}
+          onDisconnect={onDisconnectWaypoints}
+          onPreview={onPreviewFromWaypoint}
+          onRemove={onRemoveWaypoint}
+          onSelect={onSelectWaypoint}
+          onSetEntry={onSetEntryWaypoint}
+          onUpdate={onWaypoint}
+          waypoint={waypoint}
+        />
+      ) : !placement ? (
         <>
           <InspectorSection
             id="basic"
-            title="Basic information"
+            title="Overview"
             summary={config.slug || "Name and slug"}
             open={openSections.basic}
             onToggle={toggleSection}
@@ -1873,22 +2290,48 @@ const Inspector = memo(function Inspector({
             </div>
           </InspectorSection>
           <InspectorSection
+            id="navigation"
+            title="Visitor navigation"
+            summary={navigationSummary}
+            open={openSections.navigation}
+            onToggle={toggleSection}
+          >
+            <label className="v2-prop-group">
+              <span>Mode</span>
+              <select
+                value={navigation.mode}
+                onChange={(event) => onSetNavigationMode(event.target.value)}
+              >
+                <option value="free_roam">Free roam (WASD)</option>
+                <option value="guided_waypoints">Guided waypoints</option>
+              </select>
+            </label>
+            {guidedMode ? (
+              <>
+                <p className={`v2-panel-msg${entryWaypoint ? "" : " v2-panel-msg--error"}`}>
+                  {entryWaypoint
+                    ? `Visitors start at ${entryWaypoint.label || "the entry waypoint"}. ${reachableWaypointCount}/${navigation.waypoints.length} waypoint${navigation.waypoints.length === 1 ? "" : "s"} reachable from entry. ${navigationAnalysis.issueCount > 0 ? `${navigationAnalysis.issueCount} navigation issue${navigationAnalysis.issueCount === 1 ? "" : "s"} need review.` : "No navigation issues."}`
+                    : "Guided waypoints needs exactly one entry waypoint before publishing."}
+                </p>
+                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={onOpenWaypoints}>
+                  Edit Navigation
+                </button>
+                <NavigationDisplaySettings navigation={navigation} onUpdateSettings={(patch) => onRoom({ navigation: { ...navigation, ...patch } })} />
+              </>
+            ) : (
+              <p className="v2-panel-msg">
+                Visitors can move freely with keyboard and mouse. The spawn point below controls their starting position.
+              </p>
+            )}
+          </InspectorSection>
+          {navigation.mode === "free_roam" && (
+          <InspectorSection
             id="visitor"
             title="Visitor start"
             summary={`Spawn ${formatVectorSummary(spawn.position)} · Eye ${getEyeHeight(config.roomConfig).toFixed(2)}m`}
             open={openSections.visitor}
             onToggle={toggleSection}
           >
-            <label className="v2-prop-group">
-              <span>Navigation mode</span>
-              <select
-                value={navigation.mode}
-                onChange={(event) => onRoom({ navigation: setNavigationMode(navigation, event.target.value) })}
-              >
-                <option value="free_roam">Free roam</option>
-                <option value="guided_waypoints">Guided waypoints</option>
-              </select>
-            </label>
             <div className="v2-compact-field-grid">
               <NumberField label="Spawn X" value={spawn.position[0]} step={0.1} onChange={(x) => onSpawn({ position: [x, 0, spawn.position[2]] })} />
               <NumberField label="Spawn Z" value={spawn.position[2]} step={0.1} onChange={(z) => onSpawn({ position: [spawn.position[0], 0, z] })} />
@@ -1901,6 +2344,7 @@ const Inspector = memo(function Inspector({
               <button type="button" className="v2-toolbar-btn" onClick={onPreviewFromSpawn}>Preview from spawn</button>
             </div>
           </InspectorSection>
+          )}
           <InspectorSection
             id="environment"
             title="Environment"
@@ -2060,6 +2504,269 @@ const Inspector = memo(function Inspector({
     </div>
   );
 });
+
+function ShowroomInspector({
+  checklist,
+  checklistLoading,
+  config,
+  environmentConfig,
+  environmentSummary,
+  environments,
+  onConfig,
+  onEnvironment,
+  onLighting,
+  onRoom,
+  roomSummary,
+  selectedEnvironment,
+}) {
+  return (
+    <div className="v2-showroom-inspector">
+      <section className="v2-inspector-card v2-inspector-card--primary">
+        <header>
+          <span>
+            <strong>Overview</strong>
+            <small>{config.slug || "Name and slug"}</small>
+          </span>
+        </header>
+        <Field label="Name" value={config.name} onChange={(name) => onConfig({ name })} />
+        <Field label="Slug" value={config.slug} onChange={(slug) => onConfig({ slug })} />
+      </section>
+
+      <section className="v2-inspector-card">
+        <header>
+          <span>
+            <strong>Space</strong>
+            <small>{roomSummary}</small>
+          </span>
+        </header>
+        <label className="v2-prop-group">
+          <span>Space type</span>
+          <select value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
+            <option value="INFINITE_STUDIO">Infinite studio</option>
+            <option value="BOUNDED_ROOM">Bounded room</option>
+          </select>
+        </label>
+        <div className="v2-compact-field-grid">
+          <NumberField label="Width" value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
+          <NumberField label="Depth" value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
+        </div>
+      </section>
+
+      <section className="v2-inspector-card">
+        <header>
+          <span>
+            <strong>Environment</strong>
+            <small>{environmentSummary}</small>
+          </span>
+        </header>
+        <label className="v2-prop-group">
+          <span>HDR preset</span>
+          <select
+            value={selectedEnvironment?.id ?? ""}
+            onChange={(event) => {
+              const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
+              onEnvironment({
+                id: nextEnvironment?.id ?? null,
+                hdrUrl: nextEnvironment?.hdrUrl ?? null,
+                name: nextEnvironment?.name ?? null,
+                showBackground: false,
+                intensity: environmentConfig.intensity ?? 1,
+                backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
+              });
+            }}
+          >
+            <option value="">No HDR</option>
+            {environmentConfig.id && !selectedEnvironment && (
+              <option value="" disabled>{environmentConfig.id} (missing)</option>
+            )}
+            {environments.map((environment) => (
+              <option key={environment.id} value={environment.id}>{environment.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            checked={Boolean(selectedEnvironment) && environmentConfig.showBackground === true}
+            disabled={!selectedEnvironment}
+            onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
+          />
+          Show HDR image
+        </label>
+        <div className="v2-compact-field-grid">
+          <NumberField label="Intensity" value={environmentConfig.intensity ?? 1} step={0.05} onChange={(intensity) => onEnvironment({ intensity })} />
+          <NumberField label="Blur" value={environmentConfig.backgroundBlurriness ?? 0.35} step={0.05} onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })} />
+        </div>
+      </section>
+
+      <section className="v2-inspector-card">
+        <header>
+          <span>
+            <strong>Lighting</strong>
+            <small>Ambient {config.lightingConfig?.ambientIntensity ?? 0.8} / Key {config.lightingConfig?.dirIntensity ?? 1.2}</small>
+          </span>
+        </header>
+        <div className="v2-compact-field-grid">
+          <NumberField label="Ambient" value={config.lightingConfig?.ambientIntensity ?? 0.8} step={0.05} onChange={(ambientIntensity) => onLighting({ ambientIntensity })} />
+          <NumberField label="Key" value={config.lightingConfig?.dirIntensity ?? 1.2} step={0.05} onChange={(dirIntensity) => onLighting({ dirIntensity })} />
+        </div>
+      </section>
+
+      <section className={`v2-inspector-card v2-inspector-card--${checklist?.valid ? "success" : "warning"}`}>
+        <header>
+          <span>
+            <strong>Publish Readiness</strong>
+            <small>{checklistLoading ? "Checking..." : checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}</small>
+          </span>
+        </header>
+        <Checklist checklist={checklist} loading={checklistLoading} />
+      </section>
+    </div>
+  );
+}
+
+function WaypointInspector({
+  allWaypoints,
+  getReferences,
+  onConnect,
+  onDisconnect,
+  onPreview,
+  onRemove,
+  onSelect,
+  onSetEntry,
+  onUpdate,
+  waypoint,
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const others = allWaypoints.filter((item) => item.id !== waypoint.id);
+  const references = getReferences(waypoint.id);
+
+  function toggleConnection(targetId, connected) {
+    if (connected) onDisconnect(waypoint.id, targetId);
+    else onConnect(waypoint.id, targetId);
+  }
+
+  function remove() {
+    setConfirmDelete(false);
+    onRemove(waypoint.id);
+  }
+
+  return (
+    <>
+      <InspectorSection id="waypoint-identity" title="Waypoint" summary={waypoint.isEntry ? "Entry point" : "Navigation point"} open onToggle={() => {}}>
+        <Field label="Label" value={waypoint.label ?? ""} onChange={(label) => onUpdate(waypoint.id, { label })} />
+        <label className="v2-toggle">
+          <input
+            type="checkbox"
+            checked={Boolean(waypoint.isEntry)}
+            onChange={() => onSetEntry(waypoint.id)}
+          />
+          Entry waypoint
+        </label>
+      </InspectorSection>
+      <InspectorSection id="waypoint-position" title="Position & facing" summary={formatVectorSummary(waypoint.position)} open onToggle={() => {}}>
+        <div className="v2-compact-field-grid">
+          <NumberField label="X" value={waypoint.position[0]} onChange={(x) => onUpdate(waypoint.id, { position: [x, waypoint.position[1], waypoint.position[2]] })} />
+          <NumberField label="Z" value={waypoint.position[2]} onChange={(z) => onUpdate(waypoint.id, { position: [waypoint.position[0], waypoint.position[1], z] })} />
+          <NumberField label="Facing yaw" value={waypoint.facingYaw ?? 0} step={1} onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })} />
+        </div>
+        <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={() => onPreview(waypoint.id)}>
+          Preview from waypoint
+        </button>
+      </InspectorSection>
+      <InspectorSection id="waypoint-connections" title="Connections" summary={`${waypoint.connectsTo.length} outgoing`} open onToggle={() => {}}>
+        {others.length === 0 && <p className="v2-panel-msg">Add another waypoint before creating connections.</p>}
+        {others.map((other) => {
+          const connected = waypoint.connectsTo.includes(other.id);
+          const twoWay = other.connectsTo.includes(waypoint.id);
+          return (
+            <label key={other.id} className="v2-toggle v2-waypoint-connection-row">
+              <input type="checkbox" checked={connected} onChange={() => toggleConnection(other.id, connected)} />
+              <button type="button" className="v2-waypoint-link-button" onClick={() => onSelect(other.id)}>
+                {other.label || "Waypoint"}
+              </button>
+              {connected && (
+                <button
+                  type="button"
+                  aria-label="Toggle one-way"
+                  title={twoWay ? "Two-way - click to make one-way" : "One-way - click to make two-way"}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    if (twoWay) onDisconnect(other.id, waypoint.id, { bothWays: false });
+                    else onConnect(other.id, waypoint.id, { oneWay: true });
+                  }}
+                >
+                  {twoWay ? <Unlock size={12} /> : <Lock size={12} />}
+                </button>
+              )}
+            </label>
+          );
+        })}
+      </InspectorSection>
+      <InspectorSection id="waypoint-actions" title="Actions" summary={references.length > 0 ? `${references.length} incoming connection${references.length === 1 ? "" : "s"}` : "No incoming connections"} open onToggle={() => {}}>
+        <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger v2-toolbar-btn--wide" onClick={() => setConfirmDelete(true)}>
+          <Trash2 size={13} /> Delete waypoint
+        </button>
+      </InspectorSection>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Remove this waypoint?"
+          description={
+            references.length > 0
+              ? `${references.length} other waypoint(s) connect to this one (${references.map((item) => item.label || item.id).join(", ")}). Removing it will also remove those connections.`
+              : "This waypoint has no incoming connections from other waypoints."
+          }
+          confirmLabel="Remove"
+          confirmVariant="danger"
+          onConfirm={remove}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function NavigationDisplaySettings({ navigation, onUpdateSettings }) {
+  const fadeEnabled = Boolean(navigation?.markerDistanceFadeEnabled);
+  return (
+    <div className="v2-navigation-display-settings">
+      <label className="v2-toggle">
+        <input
+          type="checkbox"
+          checked={navigation?.markerLabelsEnabled !== false}
+          onChange={(event) => onUpdateSettings({ markerLabelsEnabled: event.target.checked })}
+        />
+        Show marker labels
+      </label>
+      <label className="v2-toggle">
+        <input
+          type="checkbox"
+          checked={fadeEnabled}
+          onChange={(event) => onUpdateSettings({ markerDistanceFadeEnabled: event.target.checked })}
+        />
+        Fade distant markers
+      </label>
+      {fadeEnabled && (
+        <NumberField
+          label="Fade radius"
+          value={navigation?.markerDistanceFadeRadius ?? 15}
+          step={1}
+          onChange={(value) => onUpdateSettings({ markerDistanceFadeRadius: value })}
+        />
+      )}
+      <label className="v2-prop-group">
+        <span>Occlusion</span>
+        <select
+          value={navigation?.markerOcclusionBehavior ?? "always_visible"}
+          onChange={(event) => onUpdateSettings({ markerOcclusionBehavior: event.target.value })}
+        >
+          <option value="always_visible">Always visible</option>
+          <option value="hide_when_occluded">Hide when occluded</option>
+        </select>
+      </label>
+    </div>
+  );
+}
 
 function InspectorSection({ id, title, summary, tone, open, onToggle, children }) {
   const contentId = `v2-inspector-${id}`;

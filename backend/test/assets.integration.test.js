@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { writeFile, unlink } from "node:fs/promises";
+import { mkdir, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
@@ -202,6 +202,212 @@ test("validate-all is bounded and public APIs remain URL-compatible", async () =
   const product = await request("/products/chair/config");
   assert.equal(product.body.modelUrl, "http://cdn.example/storage/models/product.glb");
   assert.equal(product.body.modelKey, "models/product.glb");
+});
+
+test("preview regenerate and backfill queue jobs for ready MODEL/HDR assets", async () => {
+  const chairAsset = await prisma.asset.findUnique({ where: { key: "models/product.glb" } });
+  assert.ok(chairAsset);
+  const createdHdr = await request("/admin/assets", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ key: "hdr/studio.hdr", kind: "HDR" }),
+  });
+  const hdrAssetId = createdHdr.response.status === 201
+    ? createdHdr.body.id
+    : (await prisma.asset.findUniqueOrThrow({ where: { key: "hdr/studio.hdr" } })).id;
+  const validatedHdr = await request(`/admin/assets/${hdrAssetId}/validate`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(validatedHdr.response.status, 200);
+  const hdrAsset = validatedHdr.body;
+
+  let result = await request(`/admin/assets/${chairAsset.id}/preview/regenerate`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.previewStatus, "PENDING");
+  assert.ok(result.body.previewJobId);
+
+  result = await request(`/admin/assets/${hdrAsset.id}/preview/regenerate`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.previewStatus, "PENDING");
+
+  const list = await request("/admin/assets?kind=MODEL", { headers: adminHeaders });
+  const enriched = list.body.find((asset) => asset.id === chairAsset.id);
+  assert.equal(enriched.previewStatus, "PENDING");
+  assert.ok(enriched.previewJobId);
+
+  const backfill = await request("/admin/assets/preview/backfill", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ kind: "MODEL", limit: 5, onlyMissing: true }),
+  });
+  assert.equal(backfill.response.status, 200);
+  assert.ok(typeof backfill.body.queued === "number");
+});
+
+test("manual preview image can be attached after queue finishes and is blocked while queued", async () => {
+  const suffix = randomUUID();
+  const sourceKey = `models/manual-preview-${suffix}.glb`;
+  const imageKey = `public/images/manual-preview-${suffix}.png`;
+  temporaryKeys.push(sourceKey, imageKey);
+
+  const glbHeader = Buffer.alloc(12);
+  glbHeader.write("glTF", 0, "ascii");
+  glbHeader.writeUInt32LE(2, 4);
+  glbHeader.writeUInt32LE(12, 8);
+  await mkdir(path.dirname(path.join(STORAGE_DIRECTORY, imageKey)), { recursive: true });
+  await writeFile(path.join(STORAGE_DIRECTORY, sourceKey), glbHeader);
+  await writeFile(
+    path.join(STORAGE_DIRECTORY, imageKey),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+
+  const createdSource = await request("/admin/assets", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ key: sourceKey, kind: "MODEL" }),
+  });
+  const createdImage = await request("/admin/assets", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ key: imageKey, kind: "IMAGE" }),
+  });
+
+  try {
+    const validatedSource = await request(`/admin/assets/${createdSource.body.id}/validate`, {
+      method: "POST",
+      headers: adminHeaders,
+    });
+    const validatedImage = await request(`/admin/assets/${createdImage.body.id}/validate`, {
+      method: "POST",
+      headers: adminHeaders,
+    });
+    assert.equal(validatedSource.body.status, "READY");
+    assert.equal(validatedImage.body.status, "READY");
+
+    const queued = await request(`/admin/assets/${createdSource.body.id}/preview/regenerate`, {
+      method: "POST",
+      headers: adminHeaders,
+    });
+    assert.equal(queued.response.status, 200);
+
+    const blocked = await request(`/admin/assets/${createdSource.body.id}/preview/image`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ imageAssetId: createdImage.body.id }),
+    });
+    assert.equal(blocked.response.status, 409);
+    assert.match(blocked.body.message, /in queue/i);
+
+    await prisma.assetPreviewJob.update({
+      where: {
+        sourceAssetId_purpose: {
+          sourceAssetId: createdSource.body.id,
+          purpose: "PRIMARY_PREVIEW",
+        },
+      },
+      data: { status: "FAILED", completedAt: new Date() },
+    });
+
+    const attached = await request(`/admin/assets/${createdSource.body.id}/preview/image`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ imageAssetId: createdImage.body.id }),
+    });
+    assert.equal(attached.response.status, 200);
+    assert.equal(attached.body.previewStatus, "READY");
+    assert.equal(attached.body.previewImageAssetId, createdImage.body.id);
+    assert.equal(attached.body.previewImage.key, imageKey);
+    assert.equal(attached.body.previewImage.publicUrl, `http://cdn.example/storage/${imageKey}`);
+  } finally {
+    await prisma.assetPreviewJob.deleteMany({ where: { sourceAssetId: createdSource.body.id } });
+    await prisma.asset.deleteMany({
+      where: { id: { in: [createdSource.body.id, createdImage.body.id] } },
+    });
+  }
+});
+
+test("kind/key change is blocked for assets referenced outside modelProducts (e.g. environment HDR)", async () => {
+  const suffix = randomUUID();
+  const hdrKey = `hdr/env-ref-${suffix}.hdr`;
+  const environmentId = `env-ref-${suffix}`;
+
+  const createdHdr = await request("/admin/assets", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ key: hdrKey, kind: "HDR" }),
+  });
+  assert.equal(createdHdr.response.status, 201);
+  const hdrAssetId = createdHdr.body.id;
+
+  try {
+    await prisma.environment.create({
+      data: {
+        id: environmentId,
+        name: "Asset test environment",
+        hdrUrl: hdrKey,
+        hdrAssetId,
+      },
+    });
+
+    const kindChange = await request(`/admin/assets/${hdrAssetId}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ kind: "IMAGE" }),
+    });
+    assert.equal(kindChange.response.status, 409);
+    assert.match(kindChange.body.message, /kind cannot change while referenced/i);
+
+    const keyChange = await request(`/admin/assets/${hdrAssetId}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ key: `hdr/env-ref-renamed-${suffix}.hdr` }),
+    });
+    assert.equal(keyChange.response.status, 409);
+    assert.match(keyChange.body.message, /key cannot change while referenced/i);
+  } finally {
+    await prisma.environment.delete({ where: { id: environmentId } }).catch(() => {});
+    await prisma.asset.delete({ where: { id: hdrAssetId } }).catch(() => {});
+  }
+});
+
+test("status cannot be set to READY directly without validation", async () => {
+  const suffix = randomUUID();
+  const key = `models/status-guard-${suffix}.glb`;
+
+  const created = await request("/admin/assets", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ key, kind: "MODEL" }),
+  });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.body.status, "PENDING");
+
+  try {
+    const blocked = await request(`/admin/assets/${created.body.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "READY" }),
+    });
+    assert.equal(blocked.response.status, 409);
+    assert.match(blocked.body.message, /cannot be set to ready directly/i);
+
+    const stillAllowed = await request(`/admin/assets/${created.body.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "INVALID" }),
+    });
+    assert.equal(stillAllowed.response.status, 200);
+    assert.equal(stillAllowed.body.status, "INVALID");
+  } finally {
+    await prisma.asset.delete({ where: { id: created.body.id } }).catch(() => {});
+  }
 });
 
 function createConfig(id, modelUrl) {

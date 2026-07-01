@@ -3,10 +3,10 @@ import { safeStorageKeySchema } from "./productSchemas.js";
 
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 
-const UPLOAD_ALLOWED_PREFIXES = ["public/", "products/", "hdr/", "environments/", "models/"];
+const UPLOAD_ALLOWED_PREFIXES = ["public/", "images/", "products/", "hdr/", "environments/", "models/"];
 const allowedPrefixSchema = safeStorageKeySchema.refine(
   (k) => UPLOAD_ALLOWED_PREFIXES.some((p) => k.startsWith(p)),
-  { message: "Key must start with an allowed prefix: public/, products/, hdr/, environments/, or models/" },
+  { message: "Key must start with an allowed prefix: public/, images/, products/, hdr/, environments/, or models/" },
 );
 
 export const uploadCreateSchema = z

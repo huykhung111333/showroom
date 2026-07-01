@@ -6,7 +6,7 @@ Cloudflare Worker that exposes validated production assets from the
 Security behavior:
 
 - allows only `GET`, `HEAD`, and CORS preflight requests
-- serves only explicit public prefixes: `public/`, `products/`, and `hdr/`
+- serves only explicit public prefixes: `public/`, `images/`, `products/`, `hdr/`, `environments/`, and `models/`
 - rejects unsafe or malformed object paths
 - never lists bucket contents
 - exposes public read CORS headers for browser-based GLB/HDR loading

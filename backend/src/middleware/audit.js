@@ -58,6 +58,40 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/assets\/([^/]+)\/preview\/regenerate$/))) {
+    return (body) => ({
+      action: "asset.preview-regenerate",
+      targetType: "Asset",
+      targetId: decode(result[1]),
+      metadata: { previewStatus: body?.previewStatus, previewJobId: body?.previewJobId },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/assets\/([^/]+)\/preview\/image$/))) {
+    return (body) => ({
+      action: "asset.preview-image-set",
+      targetType: "Asset",
+      targetId: decode(result[1]),
+      metadata: {
+        imageAssetId: req.body?.imageAssetId,
+        previewStatus: body?.previewStatus,
+        previewJobId: body?.previewJobId,
+      },
+    });
+  }
+  if (req.method === "POST" && path === "/api/admin/assets/preview/backfill") {
+    return (body) => ({
+      action: "asset.preview-backfill",
+      targetType: "Asset",
+      targetId: null,
+      metadata: {
+        kind: req.body?.kind,
+        limit: req.body?.limit,
+        onlyMissing: req.body?.onlyMissing,
+        queued: body?.queued,
+        skipped: body?.skipped,
+      },
+    });
+  }
   if (req.method === "DELETE" && (result = match(/^\/api\/admin\/assets\/([^/]+)$/))) {
     return () => ({
       action: "asset.delete",

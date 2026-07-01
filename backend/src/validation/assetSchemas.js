@@ -3,11 +3,15 @@ import { safeStorageKeySchema } from "./productSchemas.js";
 
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 const assetStatus = z.enum(["PENDING", "READY", "INVALID", "MISSING"]);
+const previewableAssetKind = z.enum(["MODEL", "HDR"]);
 
 export const assetCreateSchema = z
   .object({
     key: safeStorageKeySchema,
     kind: assetKind,
+    name: z.string().trim().max(255).optional(),
+    description: z.string().trim().max(500).optional(),
+    status: assetStatus.optional(),
   })
   .strict();
 
@@ -18,5 +22,19 @@ export const assetUpdateSchema = z
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
     status: assetStatus.optional(),
+  })
+  .strict();
+
+export const assetPreviewBackfillSchema = z
+  .object({
+    kind: previewableAssetKind.optional(),
+    limit: z.number().int().positive().max(100).optional(),
+    onlyMissing: z.boolean().optional(),
+  })
+  .strict();
+
+export const assetPreviewImageSchema = z
+  .object({
+    imageAssetId: z.string().trim().min(1),
   })
   .strict();

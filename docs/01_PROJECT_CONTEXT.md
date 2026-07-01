@@ -1,6 +1,6 @@
 # Project Context
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-28.
 
 This folder is the canonical project knowledge base. A new AI agent should be
 able to bootstrap from `CLAUDE.md`, these seven `docs/*.md` files, and the
@@ -61,6 +61,11 @@ Operator-facing:
 
 - Products, environments, assets, uploads, audit log, showrooms, and room
   templates in Admin.
+- Assets, environments, and audit events use dense catalog-style Admin surfaces
+  with shared filtering, compact tables, icon actions, modal editing, and
+  internal scroll regions for high-volume operational work.
+- Visual Product Editor with draft autosave, live R3F preview, model assets,
+  colors/materials, hotspots, tours, and configurable intro animations.
 - Product lifecycle: `DRAFT -> PUBLISHED -> ARCHIVED`, with unpublish support.
 - Showroom lifecycle: `DRAFT -> PUBLISHED <-> UNLISTED -> ARCHIVED`, with
   restore to draft.
@@ -80,7 +85,9 @@ backend/
 frontend/
   src/admin/              Admin dashboard and APIs
   src/app/                V1 showroom runtime
+  src/canvas/             Shared R3F controllers and intro presets
   src/showroom-v2/        V2 editor, viewer, geometry, local import helpers
+  src/viewer/             Standalone product viewer runtime
   src/stores/             Zustand stores
   tests/                  node:test and Playwright suites
 workers/asset-proxy/      Cloudflare Worker source and tests
@@ -110,4 +117,5 @@ skills/                   project-specific review checklists for AI agents
   the editor.
 - No mobile Showroom V2 viewer controls yet.
 - No broad production operator access without a stronger identity/role model.
-
+- No mobile-specific Admin layouts yet; current Admin work is optimized for
+  desktop/web operators.

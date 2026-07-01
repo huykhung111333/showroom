@@ -1,6 +1,6 @@
 # Deployment
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-28.
 
 Never commit real secrets. Use placeholders in docs and `.env.example` files.
 
@@ -46,6 +46,9 @@ Backend:
 | `R2_PUBLIC_BASE_URL` | Worker/custom domain public origin |
 | `R2_PRESIGNED_UPLOAD_TTL_SECONDS` | Direct-upload URL lifetime |
 | `ASSET_MAX_*_BYTES` | Per-kind upload size limits |
+| `PREVIEW_STORAGE_ORIGIN` | Backend/storage origin for local preview rendering fallback, default `http://127.0.0.1:4000` |
+| `PREVIEW_WORKER_POLL_MS` | Preview worker poll interval in ms |
+| `PREVIEW_RENDER_TIMEOUT_MS` | Per-preview render timeout in ms |
 | `PREVIEW_TOKEN_TTL_DAYS` | Draft preview token TTL, default 7 |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | Optional backend monitoring |
 
@@ -58,6 +61,17 @@ Frontend:
 
 Only `VITE_*` variables are browser-visible. Never expose R2 credentials,
 password hashes, JWT secrets, or admin passwords through `VITE_*`.
+
+Generate backend Admin credentials once per environment:
+
+```powershell
+cd backend
+node scripts/generateAdminCredentials.js "<PASSWORD_AT_LEAST_12_CHARS>" admin
+```
+
+Store the generated hash and secret in the hosting provider. The plaintext
+password is used by the operator and smoke scripts but is not stored in
+`backend/.env`.
 
 ## Local Verification
 
@@ -72,6 +86,7 @@ cd backend
 npm ci
 npm run prisma:generate
 npm test
+npm run preview:backfill -- --kind=MODEL --limit=5
 
 cd ../frontend
 npm ci
@@ -120,10 +135,12 @@ commentary unless the script is explicitly a test-only helper.
 3. Deploy backend code compatible with current and new migrations.
 4. Run `prisma migrate deploy` and `prisma generate`.
 5. Start backend and verify `GET /api/health`.
-6. Verify Admin login and read-only Admin routes with JWT auth.
-7. Build frontend with target API origin and publish `frontend/dist`.
-8. Verify public routes, Admin smoke flows, GLB/HDR loading, and request IDs.
-9. If R2/Worker changed, verify Worker `/healthz`, allowed-prefix reads,
+6. Start the preview worker with `npm run preview:worker`.
+7. Verify Admin login and read-only Admin routes with JWT auth.
+8. Build frontend with target API origin and publish `frontend/dist`.
+9. Verify public routes, Admin catalog smoke flows for assets/environments/audit,
+   GLB/HDR loading, preview generation, and request IDs.
+10. If R2/Worker changed, verify Worker `/healthz`, allowed-prefix reads,
    disallowed-prefix 404s, Range requests, CORS headers, and one pilot asset.
 
 ## R2 Switch Checklist
@@ -132,7 +149,8 @@ commentary unless the script is explicitly a test-only helper.
 - R2 API token is scoped to this bucket.
 - Worker deployed with correct binding.
 - `R2_PUBLIC_BASE_URL` points to Worker/custom domain.
-- Worker serves only `public/`, `products/`, and `hdr/`.
+- Worker serves only `public/`, `images/`, `products/`, `hdr/`, `environments/`, and
+  `models/`.
 - Upload lifecycle rule expires abandoned `uploads/` objects.
 - Backend env vars are set with `STORAGE_PROVIDER=r2`.
 - `backend/scripts/verifyR2Pilot.js` passes with real credentials.
@@ -153,4 +171,3 @@ Application rollback is preferred:
 
 Database restore is destructive to all changes after the backup. Production
 restore requires explicit operator approval and a final pre-restore backup.
-

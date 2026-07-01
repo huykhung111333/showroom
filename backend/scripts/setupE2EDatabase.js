@@ -54,10 +54,13 @@ try {
 
 await mkdir(path.join(storageDirectory, "models"), { recursive: true });
 await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
+await mkdir(path.join(storageDirectory, "environments"), { recursive: true });
 await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), hdrFixture());
 await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), hdrFixture());
+await writeFile(path.join(storageDirectory, "environments", "studio.hdr"), hdrFixture());
+await writeFile(path.join(storageDirectory, "environments", "garden.hdr"), hdrFixture());
 
 const env = {
   ...process.env,

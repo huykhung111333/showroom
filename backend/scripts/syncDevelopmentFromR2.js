@@ -2,7 +2,6 @@
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import prisma from "../src/lib/prisma.js";
 
 const PRODUCT_PATTERN =
   /^public\/products\/([a-z0-9]+(?:-[a-z0-9]+)*)\/model\/original\.glb$/;
@@ -18,7 +17,7 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
     process.env.R2_PUBLIC_BASE_URL ??
     ""
   ).replace(/\/+$/, "");
-  const db = dependencies.prisma ?? prisma;
+  const db = dependencies.prisma ?? (await import("../src/lib/prisma.js")).default;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
 
   if (!inventoryPath) throw new Error("--inventory-file is required");
@@ -201,12 +200,14 @@ async function rebuildDatabase(db, discovery, verified) {
           directionalIntensity: 1.2,
           directionalPosition: [4, 6, 4],
           isDefault: object.id === defaultEnvironmentId,
+          ...(object.id === defaultEnvironmentId ? { status: "PUBLIC" } : {}),
         },
         create: {
           id: object.id,
           name: titleFromId(object.id),
           hdrUrl: object.key,
           hdrAssetId: asset.id,
+          status: "PUBLIC",
           ambientIntensity: 0.8,
           directionalIntensity: 1.2,
           directionalPosition: [4, 6, 4],
@@ -300,6 +301,8 @@ function environmentIdForKey(key, withoutExtension) {
   const candidate = segments.length > 1 ? segments[0] : segments[0];
   return candidate
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/_+/g, "-")
+    .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "")
     .toLowerCase();
 }

@@ -68,7 +68,10 @@ test("showroom placement renders an asset and opens the selected linked product"
     body: JSON.stringify({ config, version: draft.version }),
   });
   assert.equal(saved.response.status, 200);
-  assert.equal(saved.body.checklist.valid, true);
+  assert.equal(saved.body.checklist, undefined);
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.response.status, 200);
+  assert.equal(checklist.body.valid, true);
 
   const stale = await adminShowroomRequest(`/${created.body.id}/draft`, {
     method: "PATCH",
@@ -119,9 +122,12 @@ test("decorative placements persist editor lock and do not require a linked prod
 
   assert.equal(saved.response.status, 200);
   assert.equal(saved.body.configSnapshot.placements[0].editorLocked, true);
-  assert.equal(saved.body.checklist.valid, true);
+  assert.equal(saved.body.checklist, undefined);
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.response.status, 200);
+  assert.equal(checklist.body.valid, true);
   assert.equal(
-    saved.body.checklist.warnings.some((warning) => warning.code === "PLACEMENT_NO_LINKED_PRODUCT"),
+    checklist.body.warnings.some((warning) => warning.code === "PLACEMENT_NO_LINKED_PRODUCT"),
     false,
   );
 
@@ -131,6 +137,46 @@ test("decorative placements persist editor lock and do not require a linked prod
   const publicBody = await publicResponse.json();
   assert.equal(publicBody.placements[0].isInteractive, false);
   assert.equal(publicBody.placements[0].linkedProductId, null);
+});
+
+test("showroom editor serializes legacy HDR keys to the current environments R2 prefix", async () => {
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `HDR Prefix Showroom ${Date.now()}` }),
+  });
+  assert.equal(created.response.status, 201);
+
+  const saved = await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      config: {
+        ...created.body.draft.configSnapshot,
+        environmentConfig: {
+          id: "studio",
+          name: "Studio",
+          hdrUrl: "hdr/studio.hdr",
+          showBackground: true,
+          intensity: 1,
+          backgroundBlurriness: 0.35,
+        },
+      },
+      version: created.body.draft.version,
+    }),
+  });
+  assert.equal(saved.response.status, 200);
+  assert.equal(saved.body.configSnapshot.environmentConfig.hdrUrl, "environments/studio.hdr");
+  assert.equal(
+    saved.body.configSnapshot.environmentConfig.hdrPublicUrl,
+    "http://cdn.example/storage/environments/studio.hdr",
+  );
+
+  const editor = await adminShowroomRequest(`/${created.body.id}/editor`);
+  assert.equal(editor.response.status, 200);
+  assert.equal(editor.body.draft.configSnapshot.environmentConfig.hdrUrl, "environments/studio.hdr");
+  assert.equal(
+    editor.body.draft.configSnapshot.environmentConfig.hdrPublicUrl,
+    "http://cdn.example/storage/environments/studio.hdr",
+  );
 });
 
 async function adminShowroomRequest(path, options = {}) {

@@ -1,18 +1,31 @@
 import express from "express";
 import {
+  assertReadyAsset,
   assertAssetCanBeDeleted,
   assetReferenceInclude,
   deleteInvalidAssets,
+  isAssetReferenced,
   serializeAsset,
   validateAllAssets,
   validateAsset,
 } from "../lib/assetService.js";
+import {
+  attachPrimaryPreviewImage,
+  assertPreviewableSourceAsset,
+  backfillPrimaryPreviewJobs,
+  enqueuePrimaryPreviewJob,
+} from "../lib/assetPreviewService.js";
 import { parsePagination } from "../lib/pagination.js";
 import prisma from "../lib/prisma.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
-import { assetCreateSchema, assetUpdateSchema } from "../validation/assetSchemas.js";
+import {
+  assetCreateSchema,
+  assetPreviewImageSchema,
+  assetPreviewBackfillSchema,
+  assetUpdateSchema,
+} from "../validation/assetSchemas.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -64,6 +77,19 @@ router.post(
   }),
 );
 
+router.post(
+  "/preview/backfill",
+  validateBody(assetPreviewBackfillSchema),
+  asyncHandler(async (req, res) => {
+    const result = await backfillPrimaryPreviewJobs({
+      kind: req.validatedBody.kind ?? null,
+      limit: req.validatedBody.limit ?? 50,
+      onlyMissing: req.validatedBody.onlyMissing ?? true,
+    });
+    res.json({ queued: result.queued, skipped: result.skipped, limit: result.limit });
+  }),
+);
+
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
@@ -76,8 +102,18 @@ router.post(
   validateBody(assetCreateSchema),
   asyncHandler(async (req, res) => {
     const key = storageProvider.validateKey(req.validatedBody.key);
+    const { kind, status, name, description } = req.validatedBody;
+    const metadata = {
+      ...(name !== undefined ? { name } : {}),
+      ...(description !== undefined ? { description } : {}),
+    };
     const asset = await prisma.asset.create({
-      data: { ...req.validatedBody, key },
+      data: {
+        key,
+        kind,
+        ...(status !== undefined ? { status } : {}),
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+      },
       include: assetReferenceInclude,
     });
     res.status(201).json(serializeAsset(req, asset));
@@ -94,17 +130,15 @@ router.patch(
     const nextKind = kind ?? existing.kind;
     const keyOrKindChanged = nextKey !== existing.key || nextKind !== existing.kind;
 
-    const anyReferenced =
-      existing.modelProducts.length > 0 ||
-      existing.productThumbnails.length > 0 ||
-      existing.showroomPlacements.length > 0 ||
-      existing.showroomTemplates.length > 0 ||
-      existing.showroomTemplateThumbnails.length > 0;
-    if (nextKey !== existing.key && anyReferenced) {
+    const referenced = isAssetReferenced(existing);
+    if (nextKey !== existing.key && referenced) {
       throw new ApiError(409, "Asset key cannot change while referenced");
     }
-    if (existing.modelProducts.length > 0 && nextKind !== "MODEL") {
+    if (nextKind !== existing.kind && referenced) {
       throw new ApiError(409, "Asset kind cannot change while referenced");
+    }
+    if (status === "READY" && existing.status !== "READY" && !keyOrKindChanged) {
+      throw new ApiError(409, "Status cannot be set to READY directly; use validate or complete-upload instead");
     }
 
     const existingMeta = existing.metadata && typeof existing.metadata === "object" ? existing.metadata : {};
@@ -137,6 +171,34 @@ router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
     res.json(serializeAsset(req, await validateAsset(req.params.id)));
+  }),
+);
+
+router.post(
+  "/:id/preview/image",
+  validateBody(assetPreviewImageSchema),
+  asyncHandler(async (req, res) => {
+    const asset = await requireAsset(req.params.id);
+    const imageAsset = await requireAsset(req.validatedBody.imageAssetId);
+    const imageError = assertReadyAsset(imageAsset, "IMAGE", "Preview image");
+    if (imageError) throw new ApiError(409, imageError);
+    await attachPrimaryPreviewImage(asset, imageAsset);
+    res.json(serializeAsset(req, await requireAsset(asset.id)));
+  }),
+);
+
+router.post(
+  "/:id/preview/regenerate",
+  asyncHandler(async (req, res) => {
+    const asset = await requireAsset(req.params.id);
+    assertPreviewableSourceAsset(asset);
+    const job = await enqueuePrimaryPreviewJob(asset, "manual-regenerate");
+    res.json({
+      ok: true,
+      assetId: asset.id,
+      previewStatus: job.status,
+      previewJobId: job.id,
+    });
   }),
 );
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AdvancedJsonEditor, FieldError, Vector3Fields, useDragReorder } from "./AdminCommon";
 import {
   createRecord,
@@ -24,7 +25,17 @@ export function BasicProductFields({ assets, fieldErrors = {}, form, mode, model
         <FieldError error={fieldErrors.modelKey} />
         <label><span>Select MODEL asset</span><select aria-label="Select MODEL asset" value={assets.some((asset) => asset.key === form.modelKey) ? form.modelKey : ""} onChange={(event) => update({ modelKey: event.target.value, modelAsset: assets.find((asset) => asset.key === event.target.value) ?? null })}><option value="">Enter a key manually</option>{assets.map((asset) => <option key={asset.id} value={asset.key}>{asset.key} ({asset.status})</option>)}</select></label>
         {modelUploadSlot}
-        {selectedAsset && <div className="admin-asset-inline"><span className={`admin-status admin-status-${selectedAsset.status?.toLowerCase()}`}>{selectedAsset.status}</span><button type="button" disabled={validating} onClick={() => onValidateAsset(selectedAsset)}>{validating ? "Validating..." : "Validate model asset"}</button></div>}
+        {selectedAsset && (
+          <div className="admin-asset-inline">
+            <span className={`admin-status admin-status-${selectedAsset.status?.toLowerCase()}`}>{selectedAsset.status}</span>
+            <button type="button" disabled={validating} onClick={() => onValidateAsset(selectedAsset)}>{validating ? "Validating..." : "Validate model asset"}</button>
+          </div>
+        )}
+        {selectedAsset && selectedAsset.status !== "READY" && (
+          <p className="admin-field-error" role="alert">
+            This model is not READY — the product cannot be published until it is validated and passes.
+          </p>
+        )}
         <p className="admin-hint">Use a relative storage key, never a full public URL.</p>
       </fieldset>
     </>
@@ -73,16 +84,19 @@ export function MaterialsEditor({ form, update }) {
 export function HotspotsEditor({ form, update }) {
   const setItems = (hotspots) => update({ hotspots });
   const { dragHandleProps } = useDragReorder(form.hotspots, setItems);
+  const [deleteError, setDeleteError] = useState(null);
   function remove(index) {
     const item = form.hotspots[index];
     if (form.tourSteps.some((step) => step.hotspotId === item.id)) {
-      window.alert(`Cannot delete hotspot "${item.id}" while tour steps reference it.`);
+      setDeleteError(`Cannot delete hotspot "${item.id}" — it is still referenced by one or more tour steps. Remove those tour step references first.`);
       return;
     }
+    setDeleteError(null);
     setItems(form.hotspots.filter((_, itemIndex) => itemIndex !== index));
   }
   return (
-    <EditorSection title="Hotspots" onAdd={() => setItems([...form.hotspots, createRecord("hotspot")])} advanced={<Advanced form={form} name="hotspots" update={update} />}>
+    <EditorSection title="Hotspots" onAdd={() => { setDeleteError(null); setItems([...form.hotspots, createRecord("hotspot")]); }} advanced={<Advanced form={form} name="hotspots" update={update} />}>
+      {deleteError && <p className="admin-field-error" role="alert" style={{ marginBottom: "0.5rem" }}>{deleteError}</p>}
       {form.hotspots.map((item, index) => (
         <RecordCard key={item.id || index} title={item.title || `Hotspot ${index + 1}`} items={form.hotspots} index={index} setItems={setItems} dragProps={dragHandleProps(index)}>
           <TextField label="ID" value={item.id} onChange={(id) => updateItem(form.hotspots, index, { id }, setItems)} />

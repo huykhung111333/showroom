@@ -13,6 +13,7 @@ const {
   findReferencingWaypoints,
   removeWaypoint,
   updateWaypoint,
+  analyzeWaypointGraph,
   resolveEasing,
   computeTransitionDurationMs,
   shortestAngleDeltaDeg,
@@ -190,6 +191,65 @@ describe("waypoint graph editing helpers", () => {
     assert.equal(navigation.waypoints.find((w) => w.id === "a").label, "New");
     assert.deepEqual(navigation.waypoints.find((w) => w.id === "a").position, [0, 0, 0]);
     assert.equal(navigation.waypoints.find((w) => w.id === "b").label, "Other");
+  });
+});
+
+describe("waypoint graph analysis helpers", () => {
+  it("reports a missing waypoint issue for an empty graph", () => {
+    const analysis = analyzeWaypointGraph({ mode: "guided_waypoints", waypoints: [] });
+    assert.equal(analysis.entryWaypoint, null);
+    assert.equal(analysis.reachableCount, 0);
+    assert.deepEqual(analysis.issues, ["missing_waypoints", "invalid_entry"]);
+  });
+
+  it("reports one valid entry and all reachable waypoints for a connected graph", () => {
+    const analysis = analyzeWaypointGraph({
+      waypoints: [
+        { id: "a", isEntry: true, connectsTo: ["b"] },
+        { id: "b", isEntry: false, connectsTo: ["a", "c"] },
+        { id: "c", isEntry: false, connectsTo: [] },
+      ],
+    });
+    assert.equal(analysis.entryWaypoint.id, "a");
+    assert.equal(analysis.reachableCount, 3);
+    assert.deepEqual(analysis.unreachableIds, []);
+    assert.deepEqual(analysis.issues, []);
+  });
+
+  it("reports missing entry without marking every waypoint unreachable", () => {
+    const analysis = analyzeWaypointGraph({
+      waypoints: [
+        { id: "a", isEntry: false, connectsTo: ["b"] },
+        { id: "b", isEntry: false, connectsTo: [] },
+      ],
+    });
+    assert.equal(analysis.entryWaypoint, null);
+    assert.equal(analysis.entryWaypointCount, 0);
+    assert.deepEqual(analysis.unreachableIds, []);
+    assert.deepEqual(analysis.issues, ["invalid_entry"]);
+  });
+
+  it("reports unreachable waypoints from the entry", () => {
+    const analysis = analyzeWaypointGraph({
+      waypoints: [
+        { id: "a", isEntry: true, connectsTo: ["b"] },
+        { id: "b", isEntry: false, connectsTo: [] },
+        { id: "c", isEntry: false, connectsTo: [] },
+      ],
+    });
+    assert.equal(analysis.reachableCount, 2);
+    assert.deepEqual(analysis.unreachableIds, ["c"]);
+    assert.ok(analysis.issues.includes("unreachable_waypoints"));
+  });
+
+  it("reports unknown edge targets", () => {
+    const analysis = analyzeWaypointGraph({
+      waypoints: [
+        { id: "a", isEntry: true, connectsTo: ["missing"] },
+      ],
+    });
+    assert.deepEqual(analysis.invalidEdges, [{ fromId: "a", toId: "missing" }]);
+    assert.ok(analysis.issues.includes("invalid_edges"));
   });
 });
 

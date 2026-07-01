@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { PCFShadowMap } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -7,9 +8,8 @@ import { TourPreviewCamera } from "./TourPreviewCamera";
 import { HotspotPreviewCamera } from "./HotspotPreviewCamera";
 import { FpsCounter } from "../../canvas/FpsCounter";
 import { IntroAnimController } from "../../canvas/IntroAnimController";
+import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
-
-const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
 
 function toVectorArray(vector) {
   return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
@@ -154,7 +154,7 @@ export function ProductEditorCanvas() {
     <div className="pe-canvas-root">
       <Canvas
         camera={{ position: [0, 2, 5], fov: 45 }}
-        shadows
+        shadows={{ type: PCFShadowMap }}
         gl={{ antialias: true, alpha: false }}
         dpr={1}
       >

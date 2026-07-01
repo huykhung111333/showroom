@@ -34,3 +34,4 @@ try {
 
 await rm(path.join(storageDirectory, "models"), { recursive: true, force: true });
 await rm(path.join(storageDirectory, "hdr"), { recursive: true, force: true });
+await rm(path.join(storageDirectory, "environments"), { recursive: true, force: true });

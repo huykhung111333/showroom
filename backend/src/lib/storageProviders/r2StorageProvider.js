@@ -106,6 +106,19 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         throw sanitizeError("presign", error);
       }
     },
+    async putObject(key, body, contentType = "application/octet-stream") {
+      const normalizedKey = validateStorageKey(key);
+      await send(
+        "put",
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: normalizedKey,
+          Body: body,
+          ContentType: contentType,
+        }),
+      );
+      return { key: normalizedKey, contentType, sizeBytes: Buffer.byteLength(body) };
+    },
     async promoteObject(sourceKey, destinationKey) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
       const normalizedDestinationKey = validateStorageKey(destinationKey);

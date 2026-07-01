@@ -1,6 +1,6 @@
 # Architecture
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-28.
 
 ## System Topology
 
@@ -42,6 +42,41 @@ Frontend rules:
   render representation.
 - Preserve `instanceLabel` as the canonical V2 placement label property; never
   reintroduce `label`.
+
+### Admin Catalog Surfaces
+
+Admin list-heavy screens use dense catalog patterns rather than marketing
+layouts:
+
+- Assets list real catalog objects from storage-backed `Asset` rows, including
+  legacy/real `products/` assets. `OTHER` remains hidden from the web catalog.
+- New Asset uploads generate flat storage keys under `models/`,
+  `environments/`, or `images/`; the database stores safe relative keys and
+  API serialization resolves public URLs.
+- Environment rows are runtime lighting configurations linked to READY HDR
+  Assets. The main edit flow selects only READY HDR source assets and surfaces
+  backend `warnings`, `hdrReady`, and `hdrPublicUrl`.
+- Audit events are read-only and optimized for high-density browsing: API
+  pagination requests up to 100 rows and the frontend keeps filter controls
+  outside the scrolling table region.
+- Modal pages lock background scroll without global scrollbar gutters. Scrollbar
+  reservation is local to real scroll containers such as modal bodies and dense
+  tables.
+
+### Product Visual Editor
+
+Product editing uses a draft-first workflow:
+
+- `ProductDraft.config` stores the editable product snapshot.
+- The Zustand editor store autosaves draft changes after a debounce.
+- Publish validation checks model assets, variants, hotspots, tours, and visual
+  configuration before live records are updated.
+- Color/material variant IDs remain stable so product defaults can reference
+  the published `ProductColor` and `ProductMaterial` rows.
+- Intro configuration is stored under `introConfig` and resolved through four
+  presets: `dolly_in`, `arc_reveal`, `rise`, and `zoom_burst`.
+- Intro playback is shared by editor preview and the public product viewer;
+  user camera interaction interrupts playback.
 
 ## Backend
 
@@ -98,6 +133,8 @@ Primary models:
 - `Product`, `ProductColor`, `ProductMaterial`, `Hotspot`, `TourStep`
 - `Environment`
 - `Asset`
+- `AssetPreviewJob`
+- `ProductDraft`, `ProductPublishedConfig`
 - `Showroom`, `ShowroomProduct`, `ShowroomDraft`, `RoomTemplate`
 - `AuditEvent`
 
@@ -106,21 +143,25 @@ Important enums:
 - `ProductStatus`: `DRAFT`, `PUBLISHED`, `ARCHIVED`
 - `AssetKind`: `MODEL`, `HDR`, `IMAGE`, `OTHER`
 - `AssetStatus`: `PENDING`, `READY`, `INVALID`, `MISSING`
+- `AssetPreviewJobStatus`: `PENDING`, `PROCESSING`, `READY`, `FAILED`
+- `EnvironmentStatus`: `DRAFT`, `PUBLIC`, `ARCHIVED`
 - `ShowroomStatus`: `DRAFT`, `PUBLISHED`, `UNLISTED`, `ARCHIVED`
 - `ShowroomSpaceType`: `INFINITE_STUDIO`, `BOUNDED_ROOM`, `TEMPLATE`
 
 Important constraints:
 
 - Asset keys are unique safe relative paths.
-- One default Environment is allowed.
+- One default Environment is allowed; admin flows keep the default environment
+  `PUBLIC` because it is the runtime fallback.
 - Product material roughness/metalness are `0..1` or null.
 - Tour step order is unique per Product.
 - `ShowroomDraft.previewToken` is unique and has optional expiry.
 
 ## Asset And Storage Flow
 
-Asset keys are relative paths such as `products/chair/models/model-v1.glb` or
-`hdr/studio-v1.hdr`. Database rows do not store public asset domains.
+Asset keys are safe relative paths such as `models/chair.glb`,
+`environments/studio-v1.hdr`, or `images/hero.png`. Database rows do not store
+public asset domains.
 
 Storage providers resolve public URLs at serialization time:
 
@@ -131,6 +172,7 @@ Storage providers resolve public URLs at serialization time:
 Allowed public/upload prefixes are:
 
 - `public/`
+- `images/` — uploaded IMAGE assets in the current R2 bucket layout
 - `products/`
 - `hdr/`
 - `environments/` — HDR files mirroring the current R2 bucket layout
@@ -148,6 +190,26 @@ Direct upload flow:
 4. Backend validates metadata/header via bounded reads.
 5. Valid objects are promoted to final key and marked `READY`; invalid staged
    objects are deleted and the Asset records the failure.
+
+Admin-generated upload keys are flat by kind:
+
+- MODEL: `models/<safe-stem>-<short-id>.glb|.gltf`
+- HDR: `environments/<safe-stem>-<short-id>.hdr`
+- IMAGE: `images/<safe-stem>-<short-id>.<ext>`
+
+Manual preview image uploads also create IMAGE Assets under `images/`.
+
+Preview generation flow:
+
+1. When a `MODEL` or `HDR` Asset reaches `READY`, backend upserts a
+   `PRIMARY_PREVIEW` `AssetPreviewJob` in `PENDING`.
+2. A separate preview worker polls and atomically claims `PENDING` jobs.
+3. The worker renders the source asset to a PNG, writes it under
+   `public/previews/...`, and validates/creates an `IMAGE` Asset for the output.
+4. The job is marked `READY` with `outputImageAssetId`, or `FAILED` with a
+   sanitized error payload.
+5. Source Asset admin responses expose `previewStatus`, `previewImage`, and
+   related timestamps through the current preview job.
 
 ## Showroom V2 Save And Publish
 
@@ -207,4 +269,3 @@ Public showroom behavior:
   access rules.
 - Expired preview token returns `410 Gone`.
 - Preview responses include `Referrer-Policy: no-referrer`.
-

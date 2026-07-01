@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, mkdir, open, stat } from "node:fs/promises";
+import { access, mkdir, open, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,6 +32,7 @@ export const localStorageProvider = {
   exists,
   inspect,
   readHeader,
+  putObject,
   ensureReady,
   listObjects() { return []; },
 };
@@ -109,6 +110,18 @@ async function readHeader(key, length = 128) {
   } finally {
     await handle?.close();
   }
+}
+
+async function putObject(key, body, contentType = null) {
+  const normalizedKey = validateKey(key);
+  const fullPath = resolvePath(normalizedKey);
+  await mkdir(path.dirname(fullPath), { recursive: true });
+  await writeFile(fullPath, body);
+  return {
+    key: normalizedKey,
+    contentType: contentType ?? MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
+    sizeBytes: Buffer.byteLength(body),
+  };
 }
 
 function resolvePath(key) {

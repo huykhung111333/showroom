@@ -65,31 +65,134 @@ test("structured product editors render and protect references and JSON state", 
   await expect(tourSteps.locator(".admin-record")).toHaveCount(3);
 });
 
-test("environment admin create, edit, list, and delete flow", async ({ page }) => {
-  const id = `e2e-${Date.now()}`;
-  await openAdmin(page, "/admin/environments/new");
+test("environment admin catalog matches asset admin patterns", async ({ page }) => {
+  const readyHdr = {
+    id: "asset-hdr-ready",
+    key: "environments/studio.hdr",
+    kind: "HDR",
+    status: "READY",
+    mimeType: "image/vnd.radiance",
+    metadata: { name: "Studio HDR" },
+    publicUrl: "https://assets.example/environments/studio.hdr",
+    previewImage: { publicUrl: "https://assets.example/images/studio-preview.png" },
+    referencedBy: [],
+  };
+  const pendingHdr = {
+    ...readyHdr,
+    id: "asset-hdr-pending",
+    key: "environments/pending.hdr",
+    status: "PENDING",
+    previewImage: null,
+  };
+  const modelAsset = {
+    ...readyHdr,
+    id: "asset-model",
+    key: "models/product.glb",
+    kind: "MODEL",
+    status: "READY",
+    previewImage: null,
+  };
+  const environments = [
+    {
+      id: "studio",
+      name: "Studio",
+      hdrUrl: "environments/studio.hdr",
+      status: "PUBLIC",
+      hdrPublicUrl: readyHdr.publicUrl,
+      hdrReady: true,
+      warnings: [],
+      hdrAssetId: readyHdr.id,
+      hdrAsset: readyHdr,
+      ambientIntensity: 0.8,
+      directionalIntensity: 1.2,
+      environmentIntensity: 1,
+      backgroundBlurriness: 0.35,
+      isDefault: true,
+    },
+    {
+      id: "legacy-warning",
+      name: "Legacy Warning",
+      hdrUrl: "environments/legacy.hdr",
+      status: "DRAFT",
+      hdrPublicUrl: null,
+      hdrReady: false,
+      warnings: ["HDR_ASSET_NOT_LINKED"],
+      hdrAssetId: null,
+      hdrAsset: null,
+      ambientIntensity: 0.6,
+      directionalIntensity: 1,
+      environmentIntensity: 0.8,
+      backgroundBlurriness: 0.2,
+      isDefault: false,
+    },
+  ];
+  let savedEnvironment = null;
 
-  await page.getByLabel("ID").fill(id);
-  await page.getByLabel("Name").fill("E2E Environment");
-  await page.getByLabel("HDR asset key").fill("hdr/studio.hdr");
-  await page.getByLabel("Ambient intensity").fill("0.6");
-  await page.getByLabel("Directional intensity").fill("1.1");
-  await page.getByRole("button", { name: "Create Environment" }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/environments/${id}/edit`));
-  await expect(page.getByText("Created successfully.")).toBeVisible();
+  await page.route("**/api/admin/assets**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([readyHdr, pendingHdr, modelAsset]),
+    });
+  });
+  await page.route("**/api/admin/environments", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(environments.map((environment) => (
+        savedEnvironment && environment.id === savedEnvironment.id ? savedEnvironment : environment
+      ))),
+    });
+  });
+  await page.route("**/api/admin/environments/studio", async (route) => {
+    if (route.request().method() === "PATCH") {
+      const payload = JSON.parse(route.request().postData() ?? "{}");
+      savedEnvironment = {
+        ...environments[0],
+        ...payload,
+        hdrAssetId: readyHdr.id,
+        hdrAsset: readyHdr,
+        hdrReady: true,
+        hdrPublicUrl: readyHdr.publicUrl,
+        warnings: [],
+      };
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(savedEnvironment) });
+      return;
+    }
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(savedEnvironment ?? environments[0]) });
+  });
+  await page.route("**/api/admin/environments/legacy-warning", async (route) => {
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(environments[1]) });
+  });
 
-  await page.getByLabel("Name").fill("Updated E2E Environment");
-  await page.getByRole("button", { name: "Save Changes" }).click();
-  await expect(page.getByText("Saved successfully.")).toBeVisible();
+  await openAdmin(page, "/admin/environments");
+  const table = page.locator(".admin-environments-table");
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator("tbody tr", { hasText: "Studio" }).locator("img")).toHaveCount(1);
+  await expect(table.locator("tbody tr", { hasText: "Legacy Warning" })).toContainText("Unlinked");
+  await expect(table.locator("tbody tr", { hasText: "Studio" }).getByRole("button", { name: /default environment cannot be archived/i })).toBeDisabled();
 
-  await page.getByRole("button", { name: "Environments" }).click();
-  await expect(page.getByRole("cell", { name: "Updated E2E Environment" })).toBeVisible();
-  await page.getByRole("row", { name: new RegExp(id) }).getByRole("button", { name: "Edit" }).click();
+  await page.getByPlaceholder("Search by name, ID, or HDR key...").fill("legacy");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Legacy Warning");
+  await page.getByPlaceholder("Search by name, ID, or HDR key...").fill("");
 
-  await page.getByRole("button", { name: "Delete Environment" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/environments\?message=/);
-  await expect(page.getByText("Environment deleted.")).toBeVisible();
+  await page.getByLabel("Environment filters").getByLabel("HDR state").selectOption("UNLINKED");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Legacy Warning");
+  await page.getByLabel("Environment filters").getByLabel("HDR state").selectOption("ALL");
+
+  await table.locator("tbody tr", { hasText: "Studio" }).getByRole("button", { name: "Edit environment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Environment" });
+  await expect(dialog).toBeVisible();
+  const hdrSelect = dialog.getByRole("combobox").first();
+  await expect(hdrSelect).toContainText("environments/studio.hdr");
+  await expect(hdrSelect).not.toContainText("environments/pending.hdr");
+  await expect(hdrSelect).not.toContainText("models/product.glb");
+  await dialog.getByLabel("Name").fill("Studio Updated");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Environment saved.")).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/environments$/);
 });
 
 test("admin displays backend request IDs", async ({ page }) => {
@@ -100,7 +203,7 @@ test("admin displays backend request IDs", async ({ page }) => {
       body: JSON.stringify({ message: "Backend validation failed", requestId: "request-e2e-123" }),
     });
   });
-  await openAdmin(page, "/admin/environments/studio/edit");
+  await openAdmin(page, "/admin/environments?edit=studio");
   await expect(page.getByText(/Request ID:/).locator("..")).toContainText("request-e2e-123");
 });
 
@@ -128,11 +231,11 @@ test("audit log is authenticated, read-only, and supports filters and pagination
     });
   });
   await openAdmin(page, "/admin/audit-events");
-  await expect(page.getByRole("heading", { name: "Audit Events" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible();
   await expect(page.getByRole("row", { name: /product.publish/ })).toContainText("request-audit-1");
   await page.getByLabel("Result").selectOption("true");
   await expect(page).toHaveURL(/success=true/);
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next audit page" }).click();
   await expect(page).toHaveURL(/offset=25/);
 });
 
@@ -141,27 +244,37 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page 
   await openAdmin(page, "/admin/assets/new");
   await page.getByLabel("Storage key").fill(key);
   await page.getByLabel("Kind").selectOption("MODEL");
+  await page.getByLabel("Status").selectOption("PENDING");
+  await page.getByLabel(/Asset name/).fill("E2E missing model");
+  await page.getByLabel(/Description/).fill("Created from asset admin smoke test");
   await page.getByRole("button", { name: "Create Asset" }).click();
   await expect(page).toHaveURL(/\/admin\/assets\/.+\/edit/);
   await expect(page.getByText("Created successfully.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Validate Asset" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit Asset" });
+  await expect(editDialog.getByLabel(/Asset name/)).toHaveValue("E2E missing model");
+  await expect(editDialog.getByLabel(/Description/)).toHaveValue("Created from asset admin smoke test");
+  await expect(editDialog.getByLabel("Status")).toHaveValue("PENDING");
+  await editDialog.getByRole("button", { name: /Validate asset/i }).click();
   await expect(page.getByText("Validation completed.")).toBeVisible();
-  await expect(page.getByText("MISSING", { exact: true })).toBeVisible();
-  await expect(page.locator(".admin-json-output")).toContainText("FILE_MISSING");
+  await expect(editDialog.getByText("MISSING", { exact: true })).toBeVisible();
+  await expect(editDialog.locator(".admin-json-output")).toContainText("FILE_MISSING");
+  await editDialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/admin\/assets$/);
 
-  await page.getByRole("button", { name: "Assets" }).click();
   await expect(page.getByRole("row", { name: new RegExp(key) })).toContainText("MISSING");
   await expect(page.locator(".badge--ready").first()).toBeVisible();
 
   await page.getByRole("row", { name: new RegExp(key) }).getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("button", { name: "Delete Asset" }).click();
+  await page.getByRole("dialog", { name: "Edit Asset" }).getByRole("button", { name: /Delete asset/i }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/assets\?message=/);
+  await expect(page).toHaveURL(/\/admin\/assets$/);
+  await expect(page.getByText("Asset deleted.")).toBeVisible();
 });
 
 test("asset upload shows unsupported local provider message", async ({ page }) => {
   await openAdmin(page, "/admin/assets/upload");
+  await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeVisible();
   await expect(page.getByText(/Direct upload is not available with the local storage provider/)).toBeVisible();
 });
 
@@ -176,11 +289,14 @@ test("asset upload validates files and completes READY with mocked progress", as
       presignedUploadTtlSeconds: 900,
     }),
   }));
-  await page.route("**/api/admin/uploads", (route) => route.fulfill({
+  await page.route("**/api/admin/uploads", (route) => {
+    const payload = JSON.parse(route.request().postData() ?? "{}");
+    expect(payload.key).toMatch(/^models\/binhhoa-[a-z0-9]{8}\.glb$/);
+    return route.fulfill({
     status: 201,
     contentType: "application/json",
     body: JSON.stringify({
-      asset: { ...asset, status: "PENDING" },
+      asset: { ...asset, key: payload.key, publicUrl: `https://assets.example/${payload.key}`, status: "PENDING" },
       upload: {
         url: "https://upload.invalid/model",
         method: "PUT",
@@ -188,7 +304,8 @@ test("asset upload validates files and completes READY with mocked progress", as
         expiresIn: 900,
       },
     }),
-  }));
+    });
+  });
   await page.route("https://upload.invalid/**", (route) => route.fulfill({ status: 200, body: "" }));
   await page.route("**/api/admin/uploads/asset-upload/complete", (route) => route.fulfill({
     contentType: "application/json",
@@ -196,17 +313,18 @@ test("asset upload validates files and completes READY with mocked progress", as
   }));
 
   await openAdmin(page, "/admin/assets/upload");
-  await page.getByLabel("File").setInputFiles({
+  const uploadDialog = page.getByRole("dialog", { name: "Upload Asset" });
+  await expect(uploadDialog).toBeVisible();
+  await uploadDialog.getByLabel("File").setInputFiles({
     name: "binhhoa.glb",
     mimeType: "model/gltf-binary",
     buffer: Buffer.from("glTF00000000"),
   });
-  await expect(page.getByRole("alert")).toContainText("Enter a slug");
-  await page.getByLabel("Product/environment slug").fill("binh hoa");
-  await expect(page.getByLabel("Relative key")).toHaveValue("products/binh-hoa/models/model-v1.glb");
-  await page.getByRole("button", { name: "Upload Asset" }).click();
-  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-  await expect(page.getByText("Size: 12 B")).toBeVisible();
+  await expect(uploadDialog.getByLabel(/Storage key/)).toHaveValue(/^models\/binhhoa-[a-z0-9]{8}\.glb$/);
+  await uploadDialog.getByRole("button", { name: "Upload Asset" }).click();
+  await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/assets$/);
+  await expect(page.getByText("Asset uploaded.")).toBeVisible();
 });
 
 test("asset upload surfaces INVALID completion and backend request IDs", async ({ page }) => {
@@ -220,41 +338,193 @@ test("asset upload surfaces INVALID completion and backend request IDs", async (
     }),
   }));
   await openAdmin(page, "/admin/assets/upload");
-  await page.getByLabel("File").setInputFiles({
+  const uploadDialog = page.getByRole("dialog", { name: "Upload Asset" });
+  await expect(uploadDialog).toBeVisible();
+  await uploadDialog.getByLabel("File").setInputFiles({
     name: "large.glb",
     mimeType: "model/gltf-binary",
     buffer: Buffer.from("glTF-too-large"),
   });
-  await page.getByLabel("Product/environment slug").fill("large");
-  await expect(page.getByRole("alert")).toContainText("configured size limit");
+  await expect(uploadDialog.getByRole("alert")).toContainText("configured size limit");
 
   await page.route("**/api/admin/uploads", (route) => route.fulfill({
     status: 400,
     contentType: "application/json",
     body: JSON.stringify({ message: "Upload validation failed", requestId: "upload-request-123" }),
   }));
-  await page.getByLabel("File").setInputFiles({
+  await uploadDialog.getByLabel("File").setInputFiles({
     name: "small.glb",
     mimeType: "model/gltf-binary",
     buffer: Buffer.from("glTF"),
   });
-  await page.getByRole("button", { name: "Upload Asset" }).click();
-  await expect(page.getByRole("alert")).toContainText("upload-request-123");
+  await uploadDialog.getByRole("button", { name: "Upload Asset" }).click();
+  await expect(uploadDialog.getByRole("alert")).toContainText("upload-request-123");
+});
+
+test("asset admin renders upload and edit as modals, supports table filters, image preview, and validate-all progress", async ({ page }) => {
+  const assets = [
+    {
+      id: "asset-image",
+      key: "images/hero.png",
+      kind: "IMAGE",
+      status: "READY",
+      mimeType: "image/png",
+      sizeBytes: 1200,
+      metadata: { name: "Hero image" },
+      validationErrors: null,
+      lastValidatedAt: "2026-06-21T10:00:00.000Z",
+      publicUrl: "https://assets.example/hero.png",
+      referencedBy: [],
+    },
+    {
+      id: "asset-product-legacy",
+      key: "products/example.glb",
+      kind: "MODEL",
+      status: "READY",
+      mimeType: "model/gltf-binary",
+      sizeBytes: 1800,
+      metadata: { name: "Legacy product asset" },
+      validationErrors: null,
+      lastValidatedAt: "2026-06-20T10:00:00.000Z",
+      publicUrl: "https://assets.example/products/example.glb",
+      referencedBy: [],
+    },
+    {
+      id: "asset-model",
+      key: "models/chair.glb",
+      kind: "MODEL",
+      status: "MISSING",
+      mimeType: "model/gltf-binary",
+      sizeBytes: null,
+      metadata: { name: "Chair model" },
+      validationErrors: [{ code: "FILE_MISSING", message: "Missing" }],
+      lastValidatedAt: null,
+      publicUrl: "https://assets.example/chair.glb",
+      referencedBy: [{ type: "SHOWROOM_TEMPLATE_MODEL", id: "tpl-1", name: "Chair Template" }],
+    },
+    {
+      id: "asset-hdr",
+      key: "environments/studio.hdr",
+      kind: "HDR",
+      status: "READY",
+      mimeType: "image/vnd.radiance",
+      sizeBytes: 2400000,
+      metadata: { name: "Studio HDR" },
+      validationErrors: null,
+      lastValidatedAt: "2026-06-19T10:00:00.000Z",
+      publicUrl: "https://assets.example/studio.hdr",
+      referencedBy: [{ type: "ENVIRONMENT_HDR", id: "studio", name: "Studio" }],
+    },
+  ];
+
+  await page.route("**/api/admin/assets", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(assets),
+    });
+  });
+  await page.route("**/api/admin/assets/asset-image", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(assets[0]),
+    });
+  });
+  await page.route("**/api/admin/assets/validate-all", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ limit: 50, validated: [] }),
+    });
+  });
+
+  await openAdmin(page, "/admin/assets/upload");
+  await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/admin\/assets$/);
+
+  const table = page.locator(".admin-assets-table");
+  await expect(table.locator("tbody tr")).toHaveCount(4);
+  await expect(table.locator("tbody tr", { hasText: "Hero image" }).locator("img")).toHaveCount(1);
+  await expect(table.locator("tbody tr", { hasText: "Chair model" }).locator("img")).toHaveCount(0);
+  await expect(table.locator("tbody tr", { hasText: "Legacy product asset" })).toBeVisible();
+
+  await page.getByPlaceholder("Search by name, key, or MIME type...").fill("Hero");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Hero image");
+  await page.getByPlaceholder("Search by name, key, or MIME type...").fill("");
+
+  const filters = page.locator(".admin-assets-filters");
+  await filters.getByLabel("Kind").selectOption("IMAGE");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Hero image");
+  await filters.getByLabel("Kind").selectOption("ALL");
+
+  await filters.getByLabel("References").selectOption("REFERENCED");
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator("tbody tr").first()).not.toContainText("Hero image");
+  await filters.getByLabel("References").selectOption("ALL");
+
+  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
+  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
+  await expect(table.locator("tbody tr").first()).toContainText("Studio HDR");
+
+  const validatePromise = page.waitForResponse("**/api/admin/assets/validate-all");
+  await page.getByRole("button", { name: "Validate all" }).click();
+  await expect(page.getByText("Validating all assets")).toBeVisible();
+  await validatePromise;
+
+  await page.goto("/admin/assets/asset-image/edit");
+  const editDialog = page.getByRole("dialog", { name: "Edit Asset" });
+  await expect(editDialog).toBeVisible();
+  await expect(editDialog.locator('input[value="images/hero.png"]')).toBeVisible();
+  await editDialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/admin\/assets$/);
 });
 
 test("product and environment editors offer only correctly typed assets", async ({ page }) => {
-  await openAdmin(page, "/admin/products/chair/edit");
-  const modelSelect = page.getByLabel("Select MODEL asset");
-  await expect(modelSelect.locator("option").first()).toContainText("Enter a key manually");
-  await expect(modelSelect.locator("option", { hasText: "models/product.glb" })).toHaveCount(1);
-  await expect(modelSelect.locator("option", { hasText: "hdr/studio.hdr" })).toHaveCount(0);
-  await expect(page.getByText("READY", { exact: true }).first()).toBeVisible();
+  const headers = { "x-admin-api-key": "test-admin-key" };
+  const envId = `typed-assets-${Date.now()}`;
+  const hdrKey = "environments/studio.hdr";
+  const createdAsset = await page.request.post(`${API_BASE_URL}/api/admin/assets`, {
+    headers,
+    data: { key: hdrKey, kind: "HDR" },
+  });
+  expect(createdAsset.ok()).toBe(true);
+  const asset = await createdAsset.json();
+  const validatedAsset = await page.request.post(`${API_BASE_URL}/api/admin/assets/${asset.id}/validate`, { headers });
+  expect(validatedAsset.ok()).toBe(true);
+  const environment = await page.request.post(`${API_BASE_URL}/api/admin/environments`, {
+    headers,
+    data: {
+      id: envId,
+      name: "Typed Assets HDR",
+      hdrUrl: hdrKey,
+      ambientIntensity: 0.6,
+      directionalIntensity: 1.1,
+      directionalPosition: [4, 6, 3],
+    },
+  });
+  expect(environment.ok()).toBe(true);
 
-  await page.getByRole("button", { name: "Environments" }).click();
-  await page.locator("tr", { hasText: "studio" }).getByRole("button", { name: "Edit" }).click();
-  const hdrSelect = page.getByLabel("Select HDR asset");
-  await expect(hdrSelect.locator("option", { hasText: "hdr/studio.hdr" })).toHaveCount(1);
-  await expect(hdrSelect.locator("option", { hasText: "models/product.glb" })).toHaveCount(0);
+  await openAdmin(page, "/admin/products/chair/edit");
+  try {
+    const modelSelect = page.getByLabel("Select MODEL asset");
+    await expect(modelSelect.locator("option").first()).toContainText("Enter a key manually");
+    await expect(modelSelect.locator("option", { hasText: "models/product.glb" })).toHaveCount(1);
+    await expect(modelSelect.locator("option", { hasText: hdrKey })).toHaveCount(0);
+    await expect(page.getByText("READY", { exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Environments" }).click();
+    await page.locator("tr", { hasText: envId }).getByRole("button", { name: "Edit" }).click();
+    const environmentDialog = page.getByRole("dialog", { name: "Edit Environment" });
+    const hdrSelect = environmentDialog.getByRole("combobox").first();
+    await expect(hdrSelect).toContainText(hdrKey);
+    await expect(hdrSelect).not.toContainText("models/product.glb");
+  } finally {
+    await page.request.delete(`${API_BASE_URL}/api/admin/environments/${envId}`, { headers });
+    await page.request.delete(`${API_BASE_URL}/api/admin/assets/${asset.id}`, { headers });
+  }
 });
 
 test("publish validation explains non-ready model assets", async ({ page }) => {
@@ -295,7 +565,7 @@ function createProductConfig(id, modelUrl) {
 function uploadAsset(status) {
   return {
     id: "asset-upload",
-    key: "products/binh-hoa/models/model-v1.glb",
+    key: "models/binhhoa-test.glb",
     kind: "MODEL",
     status,
     mimeType: "model/gltf-binary",
@@ -304,7 +574,7 @@ function uploadAsset(status) {
     metadata: { extension: ".glb", upload: { state: "COMPLETED" } },
     validationErrors: status === "INVALID" ? [{ code: "INVALID_GLB_HEADER", message: "Invalid" }] : null,
     lastValidatedAt: new Date().toISOString(),
-    publicUrl: "https://assets.example/products/binh-hoa/models/model-v1.glb",
+    publicUrl: "https://assets.example/models/binhhoa-test.glb",
     referencedBy: [],
   };
 }

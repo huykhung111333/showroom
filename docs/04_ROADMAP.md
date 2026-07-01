@@ -1,9 +1,10 @@
 # Roadmap
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-28.
 
-This roadmap merges the prior task plans, TODO files, release notes, and audit
-recommendations. Historical task files were deleted after migration.
+This roadmap is canonical. `SPEC.md` and `tasks/plan.md`/`tasks/todo.md` remain
+tracked as historical implementation notes and may contain lower-level status
+that has not yet been consolidated.
 
 ## Immediate Manual Review
 
@@ -45,14 +46,27 @@ need human/manual validation before production confidence:
 
 ## Admin And Product UX
 
-Pending Admin UX Phase 2:
+Product Visual Editor remaining work:
 
-- Shared `StatusBadge`.
-- `useListFilter` and `ListToolbar`.
-- `usePagination` and table pagination.
-- Optimistic row feedback for lifecycle actions.
+- Complete publish validation for hotspot and tour data.
+- Persist and publish the remaining tour transition fields.
+- Add ProductPreset backend/API support and preset picker UI.
+- Add version/revert UI, richer product information editing, shortcut help,
+  loading skeletons, and a canvas error boundary.
+- Lazy-load the editor canvas and complete publish/revert/validation E2E and
+  visual regression coverage.
 
-Pending Admin UX Phase 3:
+Pending Admin UX follow-up:
+
+- Add visual regression coverage for dense Admin catalog screens.
+- Decide whether mobile-specific Admin pages are needed or whether mobile
+  should remain unsupported for operator workflows.
+- Add saved audit queries or dashboard shortcuts for common operational
+  investigations.
+- Continue consolidating shared Admin table/filter/modal primitives only where
+  duplication creates maintenance risk.
+
+Product editor Admin follow-up:
 
 - Shared `CollapsibleSection`.
 - Drag reorder for product config collections.
@@ -93,7 +107,8 @@ model. Before broad production operator access:
 
 ## Future Product Ideas
 
-- Visual hotspot and guided-tour camera placement tools.
+- Richer hotspot and guided-tour authoring beyond the current placement and
+  camera-capture tools.
 - Per-mesh/material variant mapping.
 - Richer room collision, quality presets, and custom collision meshes.
 - Localization/i18n.
@@ -101,4 +116,3 @@ model. Before broad production operator access:
 - Analytics and content lifecycle dashboards.
 - Collaborative editing and version history beyond one live version plus one
   working copy.
-

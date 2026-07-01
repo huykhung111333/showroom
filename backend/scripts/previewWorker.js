@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+import "dotenv/config";
+import prisma from "../src/lib/prisma.js";
+import { storageProvider } from "../src/lib/storageProvider.js";
+import { recordAuditEvent } from "../src/lib/audit.js";
+import { resolveAssetForKey } from "../src/lib/assetService.js";
+import {
+  claimNextPreviewJob,
+  getPreviewImageKey,
+  loadPreviewJob,
+  markPreviewJobFailed,
+  markPreviewJobReady,
+  sanitizePreviewError,
+} from "../src/lib/assetPreviewService.js";
+import { renderPreviewPng } from "../src/lib/previewRenderer.js";
+
+const POLL_INTERVAL_MS = Math.max(500, Number(process.env.PREVIEW_WORKER_POLL_MS ?? 3000));
+const JOB_TIMEOUT_MS = Math.max(10_000, Number(process.env.PREVIEW_RENDER_TIMEOUT_MS ?? 45_000));
+const RUN_ONCE = process.env.PREVIEW_WORKER_ONCE === "1";
+
+async function main() {
+  console.log(`Preview worker starting (poll=${POLL_INTERVAL_MS}ms timeout=${JOB_TIMEOUT_MS}ms)`);
+  try {
+    do {
+      const handled = await processOneJob();
+      if (!handled) await sleep(POLL_INTERVAL_MS);
+    } while (!RUN_ONCE);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+async function processOneJob() {
+  const job = await claimNextPreviewJob();
+  if (!job) return false;
+
+  const requestId = `preview-job-${job.id}-${Date.now()}`;
+  try {
+    const assetUrl = resolveAssetPublicUrl(job.sourceAsset.key);
+    const imageBuffer = await renderPreviewPng({
+      assetKind: job.sourceAsset.kind,
+      assetUrl,
+      timeoutMs: JOB_TIMEOUT_MS,
+    });
+    const previewKey = getPreviewImageKey(job.sourceAsset);
+    if (typeof storageProvider.putObject !== "function") {
+      throw withCode(new Error(`Storage provider "${storageProvider.name}" does not support worker preview uploads`), "PREVIEW_STORAGE_UNSUPPORTED");
+    }
+    await storageProvider.putObject(previewKey, imageBuffer, "image/png");
+    const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma);
+    await markPreviewJobReady(job.id, imageAsset.id, prisma);
+    await recordAuditEvent({
+      action: "asset.preview-job-state-change",
+      targetType: "Asset",
+      targetId: job.sourceAssetId,
+      actor: "preview-worker",
+      requestId,
+      success: true,
+      metadata: {
+        jobId: job.id,
+        status: "READY",
+        outputImageAssetId: imageAsset.id,
+      },
+    });
+    console.log(`Preview ready for ${job.sourceAsset.key} -> ${previewKey}`);
+  } catch (error) {
+    const payload = sanitizePreviewError(error);
+    await markPreviewJobFailed(job.id, payload, prisma);
+    await recordAuditEvent({
+      action: "asset.preview-job-state-change",
+      targetType: "Asset",
+      targetId: job.sourceAssetId,
+      actor: "preview-worker",
+      requestId,
+      success: false,
+      metadata: {
+        jobId: job.id,
+        status: "FAILED",
+        error: payload,
+      },
+    });
+    console.error(`Preview failed for ${job.sourceAsset.key}: ${payload.message}`);
+  }
+  return true;
+}
+
+function resolveAssetPublicUrl(key) {
+  const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim();
+  if (configuredBase) return storageProvider.resolvePublicUrl(key, createRequestLike(configuredBase));
+
+  if (storageProvider.name === "r2") {
+    return storageProvider.resolvePublicUrl(key, createRequestLike("http://127.0.0.1"));
+  }
+
+  const fallbackOrigin = (process.env.PREVIEW_STORAGE_ORIGIN ?? process.env.BACKEND_PUBLIC_ORIGIN ?? "http://127.0.0.1:4000").trim();
+  return storageProvider.resolvePublicUrl(key, createRequestLike(fallbackOrigin));
+}
+
+function createRequestLike(origin) {
+  const parsed = new URL(origin);
+  return {
+    protocol: parsed.protocol.replace(":", ""),
+    get(name) {
+      return name.toLowerCase() === "host" ? parsed.host : null;
+    },
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withCode(error, code) {
+  error.code = code;
+  return error;
+}
+
+main().catch(async (error) => {
+  console.error("Preview worker crashed:", error);
+  try {
+    const pendingJobId = process.env.PREVIEW_WORKER_JOB_ID;
+    if (pendingJobId) {
+      const job = await loadPreviewJob(pendingJobId, prisma);
+      if (job) await markPreviewJobFailed(job.id, sanitizePreviewError(error), prisma);
+    }
+  } finally {
+    await prisma.$disconnect().catch(() => {});
+    process.exit(1);
+  }
+});

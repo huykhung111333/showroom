@@ -55,6 +55,9 @@ export function createPublicR2StorageProvider({ config, fetchImpl = fetch }) {
       if (!response.ok) throw new StorageOperationError("public R2 Range GET");
       return Buffer.from(await response.arrayBuffer());
     },
+    async putObject() {
+      throw new StorageOperationError("public R2 put");
+    },
     async listObjects() {
       throw new StorageOperationError("public R2 listing");
     },

@@ -1,11 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
-import { Box, ClipboardList, Globe2, LogOut, Menu, Monitor, Package, Plus, X } from "lucide-react";
-import { Button } from "../components/ui/Button";
-import { AdminError, ListToolbar, Pagination, ShortcutHelp, StatusBadge, ToastProvider, useListFilter, usePagination } from "./AdminCommon";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  EyeOff,
+  Filter,
+  Globe2,
+  LogOut,
+  Menu,
+  Monitor,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Wand2,
+  X,
+} from "lucide-react";
+import { AdminError, ConfirmDialog, ShortcutHelp, StatusBadge, ToastProvider, useToast } from "./AdminCommon";
 import {
   archiveProduct,
   createProductDraft,
-  loadAdminProducts,
+  loadAdminProductsPage,
   loginAdmin,
   publishProduct,
   unpublishProduct,
@@ -15,18 +35,20 @@ import {
   getStoredAdminApiKey,
   storeAdminApiKey,
 } from "./adminAuth";
-import { AssetCreatePage, AssetEditorPage, AssetListPage, AssetUploadPage } from "./AssetPages";
-import { EnvironmentEditorPage, EnvironmentListPage } from "./EnvironmentPages";
-import { ShowroomsPage } from "./ShowroomsPage";
-import { ShowroomEditorPage } from "./ShowroomEditorPage";
-import { ProductEditorPage } from "./ProductEditorPage";
-import { ProductVisualEditorPage } from "./editor/ProductVisualEditorPage";
-import { AuditPage } from "./AuditPage";
+
+const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
+const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
+const EnvironmentListPage = lazy(() => import("./EnvironmentPages").then((m) => ({ default: m.EnvironmentListPage })));
+const ShowroomsPage = lazy(() => import("./ShowroomsPage").then((m) => ({ default: m.ShowroomsPage })));
+const ShowroomEditorPage = lazy(() => import("./ShowroomEditorPage").then((m) => ({ default: m.ShowroomEditorPage })));
+const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => ({ default: m.ProductEditorPage })));
+const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
+const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
 
 const NAV_ITEMS = [
   { kinds: ["products-list", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
   { kinds: ["showrooms-list", "showroom-editor"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
-  { kinds: ["environments-list", "environment-create", "environment-edit"], label: "Environments", href: "/admin/environments", icon: Globe2 },
+  { kinds: ["environments-list"], label: "Environments", href: "/admin/environments", icon: Globe2 },
   { kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], label: "Assets", href: "/admin/assets", icon: Box },
   { kinds: ["audit-events"], label: "Audit Log", href: "/admin/audit-events", icon: ClipboardList },
 ];
@@ -38,12 +60,10 @@ const PAGE_TITLES = {
   "showrooms-list": "Showrooms",
   "showroom-editor": "Showroom Editor",
   "environments-list": "Environments",
-  "environment-create": "Create Environment",
-  "environment-edit": "Edit Environment",
   "assets-list": "Assets",
   "asset-create": "Create Asset",
-  "asset-upload": "Upload Asset",
-  "asset-edit": "Edit Asset",
+  "asset-upload": "Assets",
+  "asset-edit": "Assets",
   "audit-events": "Audit Log",
 };
 
@@ -76,7 +96,9 @@ export function AdminApp({ onNavigate }) {
   if (route.kind === "product-visual-editor") {
     return (
       <ToastProvider>
-        <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} />
+        <Suspense fallback={<AdminRouteLoading label="Loading product editor..." />}>
+          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} />
+        </Suspense>
       </ToastProvider>
     );
   }
@@ -84,7 +106,9 @@ export function AdminApp({ onNavigate }) {
   if (route.kind === "showroom-editor") {
     return (
       <ToastProvider>
-        <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+        <Suspense fallback={<AdminRouteLoading label="Loading showroom editor..." />}>
+          <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+        </Suspense>
       </ToastProvider>
     );
   }
@@ -157,18 +181,18 @@ export function AdminApp({ onNavigate }) {
         </header>
 
         <main className="admin-main">
+          <Suspense fallback={<AdminRouteLoading />}>
           {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "environments-list" && <EnvironmentListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-create" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="create" search={location.search} onNavigate={navigate} />}
-          {route.kind === "environment-edit" && <EnvironmentEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" environmentId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "assets-list" && <AssetListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "assets-list" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-create" && <AssetCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "asset-upload" && <AssetUploadPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "asset-edit" && <AssetEditorPage key={routeKey} adminApiKey={adminApiKey} assetId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
+          {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>Route not found</h2></section>}
+          </Suspense>
         </main>
       </div>
     </div>
@@ -179,88 +203,384 @@ export function AdminApp({ onNavigate }) {
 const PRODUCT_STATUS_OPTIONS = [
   { value: "DRAFT",     label: "Draft" },
   { value: "PUBLISHED", label: "Published" },
-  { value: "UNLISTED",  label: "Unlisted" },
   { value: "ARCHIVED",  label: "Archived" },
 ];
 
+const PRODUCT_MODEL_STATE_OPTIONS = [
+  { value: "READY",    label: "Ready" },
+  { value: "PENDING",  label: "Pending" },
+  { value: "INVALID",  label: "Invalid" },
+  { value: "MISSING",  label: "Missing" },
+  { value: "LEGACY",   label: "Legacy URL" },
+  { value: "UNLINKED", label: "Unlinked" },
+];
+
+
+const PRODUCT_LIFECYCLE_TOAST = {
+  publish: "Published",
+  unpublish: "Unpublished",
+  archive: "Archived",
+};
+
+function resolveProductModelState(product) {
+  if (product.modelAsset) return product.modelAsset.status;
+  if (product.modelKey || product.modelUrl) return "LEGACY";
+  return "UNLINKED";
+}
+
+const PRODUCT_PAGE_SIZE = 20;
+
 function ProductListPage({ adminApiKey, search, onNavigate }) {
-  const [state, setState] = useState({ products: [], loading: true, actionId: null, error: null });
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(null);
+  const [error, setError] = useState(null);
+  const [actionId, setActionId] = useState(null);
+  const [productErrors, setProductErrors] = useState({});
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [query, setQuery] = useState("");
+  const [modelFilter, setModelFilter] = useState("ALL");
+  const [sort, setSort] = useState({ key: null, direction: "asc" });
+  const toast = useToast();
+
+  const urlParams = useMemo(() => new URLSearchParams(search), [search]);
+  const statusFilter = urlParams.get("status") ?? "";
+  const offset = Math.max(0, Number(urlParams.get("offset") ?? 0));
+  const loading = loadedKey !== search;
+
   useEffect(() => {
     const controller = new AbortController();
-    loadAdminProducts(adminApiKey, { signal: controller.signal })
-      .then((products) => setState({ products, loading: false, actionId: null, error: null }))
-      .catch((error) => { if (error.name !== "AbortError") setState({ products: [], loading: false, actionId: null, error }); });
+    loadAdminProductsPage(adminApiKey, {
+      limit: PRODUCT_PAGE_SIZE,
+      offset,
+      ...(statusFilter ? { status: statusFilter } : {}),
+      signal: controller.signal,
+    })
+      .then(({ data, total: t }) => {
+        setItems(data);
+        setTotal(t);
+        setLoadedKey(search);
+        setError(null);
+        setProductErrors({});
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") { setError(err); setLoadedKey(search); }
+      });
     return () => controller.abort();
-  }, [adminApiKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- statusFilter/offset derived from search
+  }, [adminApiKey, search]);
 
-  const { query, setQuery, filter, setFilter, filtered } = useListFilter(
-    state.products, { searchFields: ["id", "name"], filterField: "status" }
-  );
-  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+  // Client-side search + model filter + sort within current page
+  const displayed = useMemo(() => {
+    let result = items;
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      result = result.filter(
+        (p) => (p.name ?? "").toLowerCase().includes(q) || (p.id ?? "").toLowerCase().includes(q),
+      );
+    }
+    if (modelFilter !== "ALL") {
+      result = result.filter((p) => resolveProductModelState(p) === modelFilter);
+    }
+    if (!sort.key) return result;
+    const sortFns = {
+      name:   (p) => p.name ?? p.id ?? "",
+      status: (p) => p.status ?? "",
+      model:  (p) => resolveProductModelState(p),
+    };
+    const fn = sortFns[sort.key];
+    if (!fn) return result;
+    const dir = sort.direction === "desc" ? -1 : 1;
+    return [...result].sort((a, b) => String(fn(a)).localeCompare(String(fn(b)), undefined, { sensitivity: "base" }) * dir);
+  }, [items, query, modelFilter, sort]);
 
-  async function lifecycle(product, action) {
-    setState((current) => ({ ...current, actionId: product.id, error: null }));
-    try {
-      const updated = await { publish: publishProduct, unpublish: unpublishProduct, archive: archiveProduct }[action](product.id, adminApiKey);
-      setState((current) => ({ ...current, products: current.products.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item), actionId: null }));
-    } catch (error) { setState((current) => ({ ...current, actionId: null, error })); }
+  function updateStatusFilter(value) {
+    const next = new URLSearchParams(search);
+    if (value) next.set("status", value); else next.delete("status");
+    next.delete("offset");
+    onNavigate(`/admin/products${next.size ? `?${next}` : ""}`);
   }
 
-  async function handleCreateDraft() {
-    const name = prompt("Product name:");
-    if (!name?.trim()) return;
-    setState((current) => ({ ...current, actionId: "new", error: null }));
+  function paginate(newOffset) {
+    const next = new URLSearchParams(search);
+    if (newOffset > 0) next.set("offset", String(newOffset)); else next.delete("offset");
+    onNavigate(`/admin/products${next.size ? `?${next}` : ""}`);
+  }
+
+  function clearFilters() {
+    setModelFilter("ALL");
+    onNavigate("/admin/products");
+  }
+
+  function toggleSort(key) {
+    setSort((current) => {
+      if (current.key !== key) return { key, direction: "asc" };
+      if (current.direction === "asc") return { key, direction: "desc" };
+      return { key: null, direction: "asc" };
+    });
+  }
+
+  const hasPrev = offset > 0;
+  const hasNext = offset + PRODUCT_PAGE_SIZE < total;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + items.length, total);
+  const activeFilterCount = [statusFilter, modelFilter !== "ALL" ? modelFilter : ""].filter(Boolean).length;
+
+  async function lifecycle(product, action) {
+    setActionId(product.id);
+    setProductErrors((current) => ({ ...current, [product.id]: null }));
     try {
-      const created = await createProductDraft(name.trim(), adminApiKey);
-      onNavigate(`/admin/products/${encodeURIComponent(created.id)}/editor`);
-    } catch (error) {
-      setState((current) => ({ ...current, actionId: null, error }));
+      const updated = await { publish: publishProduct, unpublish: unpublishProduct, archive: archiveProduct }[action](product.id, adminApiKey);
+      setItems((current) => current.map((item) => item.id === updated.id ? { ...item, status: updated.status, publishedAt: updated.publishedAt } : item));
+      toast?.(`${PRODUCT_LIFECYCLE_TOAST[action]} "${product.name}".`);
+    } catch (err) {
+      setProductErrors((current) => ({ ...current, [product.id]: err }));
+    } finally {
+      setActionId(null);
     }
   }
 
-  return <section className="admin-card">
-    <div className="admin-card-header">
-      <div><h2>Products</h2><p>Manage product content and publishing lifecycle.</p></div>
-      <Button type="button" onClick={handleCreateDraft} disabled={state.actionId === "new"}>
-        <Plus aria-hidden="true" />Create Product Draft
-      </Button>
-    </div>
-    {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
-    {state.loading && <p className="admin-muted">Loading products...</p>}
-    {state.error && <AdminError error={state.error} />}
-    {!state.loading && !state.error && (
-      <>
-        <ListToolbar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} filterOptions={PRODUCT_STATUS_OPTIONS} placeholder="Search by name or ID…" />
-        {filtered.length === 0 && <p className="admin-muted">No products found.</p>}
-        {filtered.length > 0 && (
-          <div className="admin-table-wrapper">
-            <table className="admin-table">
-              <thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Model</th><th>Showroom</th><th /></tr></thead>
-              <tbody>
-                {pageItems.map((product) => (
-                  <tr key={product.id}>
-                    <td>{product.name}</td>
-                    <td><code>{product.id}</code></td>
-                    <td><StatusBadge status={product.status} /></td>
-                    <td className="admin-table-asset">{product.modelKey ?? product.modelUrl}</td>
-                    <td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td>
-                    <td className="admin-row-actions">
-                      <button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/editor`)}>Visual Editor</button>
-                      <button type="button" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}>Edit</button>
-                      {product.status !== "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "publish")}>Publish</button>}
-                      {product.status === "PUBLISHED" && <button type="button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "unpublish")}>Unpublish</button>}
-                      {product.status !== "ARCHIVED" && <button type="button" className="admin-danger-button" disabled={state.actionId === product.id} onClick={() => lifecycle(product, "archive")}>Archive</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pagination page={page} pageCount={pageCount} goTo={goTo} />
+  async function confirmArchive() {
+    if (!archiveTarget) return;
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    await lifecycle(target, "archive");
+  }
+
+  async function handleCreateDraft(name) {
+    setActionId("new");
+    setError(null);
+    try {
+      const created = await createProductDraft(name.trim(), adminApiKey);
+      onNavigate(`/admin/products/${encodeURIComponent(created.id)}/editor`);
+    } catch (err) {
+      setError(err);
+      setActionId(null);
+    }
+  }
+
+  return (
+    <section className="admin-card admin-assets-card">
+      {archiveTarget && (
+        <ConfirmDialog
+          title="Archive Product"
+          description={`Archive "${archiveTarget.name}"? It will stay in the catalog but no longer be public.`}
+          confirmLabel="Archive"
+          confirmVariant="danger"
+          onConfirm={confirmArchive}
+          onCancel={() => setArchiveTarget(null)}
+        />
+      )}
+      {showCreateDialog && (
+        <CreateProductDialog
+          creating={actionId === "new"}
+          error={actionId === "new" ? error : null}
+          onConfirm={(name) => { setShowCreateDialog(false); handleCreateDraft(name); }}
+          onCancel={() => setShowCreateDialog(false)}
+        />
+      )}
+
+      {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
+      {loading && <p className="admin-muted">Loading products...</p>}
+      {!loading && error && !showCreateDialog && <AdminError error={error} />}
+
+      {!loading && !error && (
+        <>
+          <div className="admin-assets-topbar">
+            <label className="admin-assets-toolbar__search">
+              <span className="admin-assets-searchbox">
+                <Search size={15} />
+                <input
+                  className="admin-list-search admin-assets-toolbar__search-input"
+                  type="search"
+                  placeholder="Search by name or ID (current page)..."
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </span>
+            </label>
+            <div className="admin-assets-toolbar__summary" aria-label="Pagination summary">
+              <span>{rangeStart}–{rangeEnd} of {total}</span>
+            </div>
+            <div className="admin-audit-pager">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--icon"
+                aria-label="Previous page"
+                title="Previous page"
+                disabled={!hasPrev}
+                onClick={() => paginate(Math.max(0, offset - PRODUCT_PAGE_SIZE))}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--icon"
+                aria-label="Next page"
+                title="Next page"
+                disabled={!hasNext}
+                onClick={() => paginate(offset + PRODUCT_PAGE_SIZE)}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+            <div className="admin-assets-actions">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--primary"
+                disabled={actionId === "new"}
+                onClick={() => setShowCreateDialog(true)}
+              >
+                <Plus size={14} />
+                <span className="admin-assets-button__label">{actionId === "new" ? "Creating..." : "Create Product Draft"}</span>
+              </button>
+            </div>
           </div>
-        )}
-      </>
-    )}
-  </section>;
+
+          <section className="admin-assets-filters" aria-label="Product filters">
+            <div className="admin-assets-filters__header">
+              <strong><Filter size={14} /> Filters</strong>
+              <button
+                type="button"
+                className="admin-assets-filters__clear"
+                disabled={activeFilterCount === 0}
+                onClick={clearFilters}
+              >
+                Clear
+              </button>
+              <span>{activeFilterCount} active</span>
+            </div>
+            <div className="admin-assets-filters__grid">
+              <label className="admin-assets-filter-field">
+                <span>Status</span>
+                <select className="admin-select" value={statusFilter} onChange={(event) => updateStatusFilter(event.target.value)}>
+                  <option value="">All statuses</option>
+                  {PRODUCT_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label className="admin-assets-filter-field">
+                <span>Model</span>
+                <select className="admin-select" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)}>
+                  <option value="ALL">All models</option>
+                  {PRODUCT_MODEL_STATE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          {displayed.length === 0 && (
+            <p className="admin-muted">
+              {total === 0 ? "No products in catalog." : "No products match filters on this page."}
+            </p>
+          )}
+          {displayed.length > 0 && (
+            <div className="admin-table-wrapper">
+              <table className="admin-table admin-assets-table">
+                <thead>
+                  <tr>
+                    <th>Preview</th>
+                    <ProductSortableHeader label="Name" column="name" sort={sort} onToggle={toggleSort} />
+                    <th>ID</th>
+                    <ProductSortableHeader label="Status" column="status" sort={sort} onToggle={toggleSort} />
+                    <ProductSortableHeader label="Model" column="model" sort={sort} onToggle={toggleSort} />
+                    <th>Showroom</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayed.map((product) => (
+                    <Fragment key={product.id}>
+                      <tr className="admin-assets-row">
+                        <td className="admin-assets-image-cell"><ProductPreview product={product} /></td>
+                        <td className="admin-assets-name-cell">
+                          <div className="admin-assets-name-block">
+                            <strong>{product.name}</strong>
+                            <small>{product.id}</small>
+                          </div>
+                        </td>
+                        <td><code>{product.id}</code></td>
+                        <td><StatusBadge status={product.status} /></td>
+                        <td><ProductModelBadge product={product} /></td>
+                        <td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">Open showroom</a> : <span className="admin-muted">Not public</span>}</td>
+                        <td className="admin-row-actions admin-row-actions--icon">
+                          <button type="button" className="admin-assets-button admin-assets-button--primary admin-assets-button--icon" aria-label="Open visual editor" title="Open visual editor" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/editor`)}><Wand2 size={14} /></button>
+                          <button type="button" className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon" aria-label="Edit product fields" title="Edit product fields" onClick={() => onNavigate(`/admin/products/${encodeURIComponent(product.id)}/edit`)}><Pencil size={14} /></button>
+                          {product.status !== "PUBLISHED" && (
+                            <button type="button" className="admin-assets-button admin-assets-button--icon" aria-label={actionId === product.id ? "Publishing product" : "Publish product"} title={actionId === product.id ? "Publishing product" : "Publish product"} disabled={actionId === product.id} onClick={() => lifecycle(product, "publish")}><Globe2 size={14} /></button>
+                          )}
+                          {product.status === "PUBLISHED" && (
+                            <button type="button" className="admin-assets-button admin-assets-button--icon" aria-label={actionId === product.id ? "Unpublishing product" : "Unpublish product"} title={actionId === product.id ? "Unpublishing product" : "Unpublish product"} disabled={actionId === product.id} onClick={() => lifecycle(product, "unpublish")}><EyeOff size={14} /></button>
+                          )}
+                          {product.status !== "ARCHIVED" && (
+                            <button type="button" className="admin-assets-button admin-assets-button--danger admin-assets-button--icon" aria-label="Archive product" title="Archive product" disabled={actionId === product.id} onClick={() => setArchiveTarget(product)}><Archive size={14} /></button>
+                          )}
+                        </td>
+                      </tr>
+                      {productErrors[product.id] && (
+                        <tr className="admin-assets-row">
+                          <td colSpan={7} style={{ padding: "0.25rem 0.75rem 0.5rem" }}>
+                            <AdminError error={productErrors[product.id]} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ProductPreview({ product }) {
+  if (product.thumbnailUrl) {
+    return (
+      <div className="admin-assets-preview admin-assets-preview--ready">
+        <img className="admin-assets-image-thumb" src={product.thumbnailUrl} alt="" loading="lazy" />
+      </div>
+    );
+  }
+  return (
+    <div className="admin-assets-preview admin-assets-preview--empty">
+      <div className="admin-assets-preview__empty" role="status" aria-label="No preview image">
+        <Package size={16} />
+        <span>No image</span>
+      </div>
+    </div>
+  );
+}
+
+function ProductModelBadge({ product }) {
+  if (product.modelAsset) return <StatusBadge status={product.modelAsset.status} />;
+  if (product.modelKey || product.modelUrl) return <span className="admin-badge badge--draft">Legacy</span>;
+  return <span className="admin-muted">Unlinked</span>;
+}
+
+function ProductSortableHeader({ label, column, sort, onToggle }) {
+  const active = sort.key === column;
+  const direction = active ? sort.direction : null;
+  const SortIcon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowDownUp;
+  return (
+    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
+      <button
+        type="button"
+        className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
+        aria-pressed={active}
+        title={active ? `${label}: ${direction === "asc" ? "A-Z" : "Z-A"}` : `${label}: not sorted`}
+        onClick={() => onToggle(column)}
+      >
+        <span className="admin-table-sort__label">{label}</span>
+        <span className="admin-table-sort__state">
+          {direction && <span className="admin-table-sort__direction">{direction === "asc" ? "A-Z" : "Z-A"}</span>}
+          <SortIcon size={14} aria-hidden="true" />
+        </span>
+      </button>
+    </th>
+  );
 }
 
 function AdminLoginScreen({ onLogin }) {
@@ -335,7 +655,6 @@ function parseAdminRoute(pathname) {
   const showroomEditor = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);
   if (showroomEditor) return { kind: "showroom-editor", id: decodeURIComponent(showroomEditor[1]) };
   if (pathname === "/admin/environments") return { kind: "environments-list" };
-  if (pathname === "/admin/environments/new") return { kind: "environment-create" };
   if (pathname === "/admin/assets") return { kind: "assets-list" };
   if (pathname === "/admin/assets/new") return { kind: "asset-create" };
   if (pathname === "/admin/assets/upload") return { kind: "asset-upload" };
@@ -346,9 +665,11 @@ function parseAdminRoute(pathname) {
   if (productEditor) return { kind: "product-visual-editor", id: decodeURIComponent(productEditor[1]) };
   const asset = pathname.match(/^\/admin\/assets\/([^/]+)\/edit$/);
   if (asset) return { kind: "asset-edit", id: decodeURIComponent(asset[1]) };
-  const environment = pathname.match(/^\/admin\/environments\/([^/]+)\/edit$/);
-  if (environment) return { kind: "environment-edit", id: decodeURIComponent(environment[1]) };
   return { kind: "not-found" };
+}
+
+function AdminRouteLoading({ label = "Loading..." }) {
+  return <p className="admin-muted">{label}</p>;
 }
 
 function navigateTo(path, { onNavigate, setLocation, replace = false }) {
@@ -356,4 +677,46 @@ function navigateTo(path, { onNavigate, setLocation, replace = false }) {
   window.history[replace ? "replaceState" : "pushState"](null, "", url);
   setLocation({ pathname: url.pathname, search: url.search });
   onNavigate();
+}
+
+function CreateProductDialog({ creating, error, onConfirm, onCancel }) {
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (!trimmed || creating) return;
+    onConfirm(trimmed);
+  }
+
+  return (
+    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label="Create Product Draft" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="admin-dialog">
+        <div className="admin-dialog-inner">
+          <h3 className="admin-dialog-title">Create Product Draft</h3>
+          <p className="admin-dialog-desc">Enter a name for the new product. You can change it later in the editor.</p>
+          <form onSubmit={handleSubmit}>
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>Product name</span>
+              <input
+                type="text"
+                value={name}
+                autoFocus
+                placeholder="e.g. Wooden Chair"
+                onChange={(e) => setName(e.target.value)}
+                style={{ width: "100%" }}
+              />
+            </label>
+            {error && <AdminError error={error} />}
+            <div className="admin-dialog-actions">
+              <button type="button" onClick={onCancel} disabled={creating}>Cancel</button>
+              <button type="submit" disabled={!trimmed || creating}>
+                {creating ? "Creating..." : "Create Draft"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
 }

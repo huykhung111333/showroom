@@ -192,10 +192,15 @@ export function validateEnvironmentsResponse(environments) {
     if (!["color", "hdr", "blurred-hdr"].includes(backgroundMode)) {
       throw createMalformedApiError(`environments[${index}].backgroundMode must be a valid background mode`);
     }
+    const status = normalizeOptionalString(environment.status, `environments[${index}].status`) ?? "PUBLIC";
+    if (!["DRAFT", "PUBLIC", "ARCHIVED"].includes(status)) {
+      throw createMalformedApiError(`environments[${index}].status must be a valid environment status`);
+    }
 
     return {
       id: requireNonEmptyString(environment.id, `environments[${index}].id`),
       name: requireNonEmptyString(environment.name, `environments[${index}].name`),
+      status,
       hdrUrl: requireNonEmptyString(environment.hdrUrl, `environments[${index}].hdrUrl`),
       ambientIntensity: requireFiniteNumber(
         environment.ambientIntensity,

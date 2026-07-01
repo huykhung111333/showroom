@@ -65,9 +65,10 @@ test("blocks non-allowlisted prefixes without reading the bucket", async () => {
   }
 });
 
-test("serves only explicitly allowed prefixes: public/, products/, hdr/, environments/, models/", async () => {
+test("serves only explicitly allowed prefixes: public/, images/, products/, hdr/, environments/, models/", async () => {
   const allowedPaths = [
     { path: "/public/logo.png",                        key: "public/logo.png"                        },
+    { path: "/images/catalog/chair.webp",              key: "images/catalog/chair.webp"              },
     { path: "/products/chair/model-v1.glb",            key: "products/chair/model-v1.glb"            },
     { path: "/hdr/studio.hdr",                         key: "hdr/studio.hdr"                         },
     { path: "/public/products/binh-hoa/model.glb",     key: "public/products/binh-hoa/model.glb"     },

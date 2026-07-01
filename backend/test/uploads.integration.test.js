@@ -59,7 +59,14 @@ before(async () => {
 
 after(async () => {
   await prisma.product.deleteMany({ where: { id: { startsWith: "upload-test-" } } });
-  await prisma.asset.deleteMany({ where: { key: { startsWith: "products/upload-test-" } } });
+  await prisma.asset.deleteMany({
+    where: {
+      OR: [
+        { key: { startsWith: "products/upload-test-" } },
+        { key: { startsWith: "images/upload-test-" } },
+      ],
+    },
+  });
   Object.assign(storageProvider, originalProvider);
   await shutdownServer(server);
 });
@@ -84,6 +91,14 @@ test("create validates unsafe keys, kind/extension, size, and auto-uniquifies th
   assert.equal(result.response.status, 400);
   result = await create({ declaredSizeBytes: 104857601 });
   assert.equal(result.response.status, 413);
+  result = await create({
+    key: `images/upload-test-${randomUUID()}.webp`,
+    kind: "IMAGE",
+    filename: "catalog.webp",
+    declaredContentType: "image/webp",
+  });
+  assert.equal(result.response.status, 201);
+  assert.ok(result.body.asset.key.startsWith("images/upload-test-"));
 
   // Key is auto-uniquified: two uploads with the same input key get different stored keys
   const baseKey = uniqueKey();
@@ -105,6 +120,8 @@ test("complete uses actual metadata, is idempotent, and invalid objects are remo
     headers: adminHeaders,
   });
   assert.equal(result.body.status, "READY", JSON.stringify(result.body));
+  assert.equal(result.body.previewStatus, "PENDING");
+  assert.ok(result.body.previewJobId);
   assert.equal(result.body.sizeBytes, 12);
   const repeated = await request(`/admin/uploads/${readyCreate.body.asset.id}/complete`, {
     method: "POST",
@@ -119,6 +136,7 @@ test("complete uses actual metadata, is idempotent, and invalid objects are remo
     headers: adminHeaders,
   });
   assert.equal(result.body.status, "INVALID");
+  assert.equal(result.body.previewStatus, null);
   assert.equal(objects.has(uploadKey(invalidCreate)), false);
   assert.ok(deleted.includes(uploadKey(invalidCreate)));
 
@@ -128,6 +146,7 @@ test("complete uses actual metadata, is idempotent, and invalid objects are remo
     headers: adminHeaders,
   });
   assert.equal(result.body.status, "MISSING");
+  assert.equal(result.body.previewStatus, null);
 });
 
 test("cancel is idempotent, preserves the record, blocks references, and retry reuses the asset", async () => {

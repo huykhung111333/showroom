@@ -1,55 +1,83 @@
-import { useState } from "react";
-import { Lock, MapPin, Plus, Star, Trash2, Unlock } from "lucide-react";
-import { ConfirmDialog } from "../AdminCommon";
+import { AlertTriangle, MapPin, Navigation, Plus, Star } from "lucide-react";
 
 export function WaypointsPanel({
-  getReferences,
+  analysis,
   navigation,
   onArmPlacement,
   onCancelPlacement,
-  onConnect,
-  onDisconnect,
-  onPreview,
-  onRemove,
+  onHover,
+  onRoom,
   onSelect,
-  onSetEntry,
-  onUpdate,
-  onUpdateSettings,
+  onSetMode,
   placing,
   selectedWaypointId,
 }) {
-  const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const waypoints = navigation?.waypoints ?? [];
   const active = navigation?.mode === "guided_waypoints";
-  const selected = waypoints.find((w) => w.id === selectedWaypointId) ?? null;
-  const referencingSelected = pendingDeleteId ? getReferences(pendingDeleteId) : [];
-
-  function connectionCount(waypoint) {
-    return waypoint.connectsTo.length;
-  }
-
-  function confirmDelete() {
-    const id = pendingDeleteId;
-    setPendingDeleteId(null);
-    if (selectedWaypointId === id) onSelect(null);
-    onRemove(id);
-  }
+  const unreachableIds = new Set(analysis?.unreachableIds ?? []);
+  const invalidFromIds = new Set((analysis?.invalidEdges ?? []).map((edge) => edge.fromId));
+  const issueCount = analysis?.issueCount ?? 0;
 
   return (
     <div className="v2-outliner">
-      {!active && (
-        <p className="v2-panel-msg">
-          Switch the showroom to "Guided waypoints" mode in the Inspector (Visitor start
-          section) to make these waypoints active for visitors. You can still author them now.
-        </p>
-      )}
-      <div className="v2-tree-heading">
-        <span>Waypoints ({waypoints.length})</span>
+      <div className="v2-navigation-panel-header">
+        <div>
+          <strong>Navigation</strong>
+          <span>{active ? "Guided waypoints active" : "Free roam active"}</span>
+        </div>
+        <span className={`v2-navigation-mode-badge${active ? " is-active" : ""}`}>
+          {active ? "Guided" : "Free roam"}
+        </span>
       </div>
+
+      <div className="v2-navigation-mode-card">
+        <div className="v2-navigation-mode-switch" role="group" aria-label="Visitor navigation mode">
+          <button
+            type="button"
+            className={!active ? "is-active" : ""}
+            onClick={() => onSetMode("free_roam")}
+          >
+            Free roam
+          </button>
+          <button
+            type="button"
+            className={active ? "is-active" : ""}
+            onClick={() => onSetMode("guided_waypoints")}
+          >
+            Guided waypoints
+          </button>
+        </div>
+        {!active ? (
+          <button type="button" className="v2-navigation-switch-cta" onClick={() => onSetMode("guided_waypoints")}>
+            Switch to Guided waypoints
+          </button>
+        ) : (
+          <div className="v2-navigation-settings-card">
+            <header>
+              <strong>Guided path</strong>
+              <span>{analysis?.entryWaypoint ? `Entry: ${analysis.entryWaypoint.label || "Waypoint"}` : "Entry waypoint missing"}</span>
+            </header>
+            <p className={`v2-panel-msg${analysis?.entryWaypoint ? "" : " v2-panel-msg--error"}`}>
+              {analysis?.entryWaypoint
+                ? `${analysis.reachableCount ?? 0}/${waypoints.length} reachable. ${issueCount > 0 ? `${issueCount} issue${issueCount === 1 ? "" : "s"} need review.` : "No graph issues."}`
+                : "Set one entry waypoint before publishing Guided mode."}
+            </p>
+            <MarkerDisplayControls navigation={navigation} onUpdate={(patch) => onRoom({ navigation: { ...navigation, ...patch } })} />
+          </div>
+        )}
+      </div>
+
+      <div className="v2-navigation-summary-grid">
+        <SummaryPill label="Waypoints" value={waypoints.length} />
+        <SummaryPill label="Entry" value={analysis?.entryWaypoint ? "Set" : "Missing"} tone={analysis?.entryWaypoint ? "ok" : "warn"} />
+        <SummaryPill label="Reachable" value={`${analysis?.reachableCount ?? 0}/${waypoints.length}`} tone={analysis?.unreachableIds?.length ? "warn" : "ok"} />
+        <SummaryPill label="Issues" value={issueCount} tone={issueCount > 0 ? "warn" : "ok"} />
+      </div>
+
       <div className="v2-panel-search-row">
         {placing ? (
           <>
-            <p className="v2-panel-msg" style={{ flex: 1, padding: 0 }}>Click the floor to place the waypoint…</p>
+            <p className="v2-panel-msg" style={{ flex: 1, padding: 0 }}>Click the floor to place waypoint</p>
             <button type="button" className="v2-toolbar-btn" onClick={onCancelPlacement}>Cancel</button>
           </>
         ) : (
@@ -58,189 +86,87 @@ export function WaypointsPanel({
           </button>
         )}
       </div>
-      {waypoints.map((waypoint) => (
-        <div
-          key={waypoint.id}
-          className={`v2-tree-row${selectedWaypointId === waypoint.id ? " selected" : ""}`}
-        >
-          <button type="button" className="v2-tree-select" onClick={() => onSelect(waypoint.id)}>
-            <span className="v2-tree-thumb v2-tree-thumb--empty" aria-hidden="true">
-              <MapPin size={14} />
-            </span>
-            <span className="v2-tree-select-info">
-              <span className="v2-tree-label">{waypoint.label || "Waypoint"}</span>
-              <span className="v2-tree-meta">
-                <span className="v2-placement-badge v2-placement-badge--background">
-                  {connectionCount(waypoint)} connection{connectionCount(waypoint) === 1 ? "" : "s"}
-                </span>
-                {waypoint.isEntry && <span className="v2-placement-badge v2-placement-badge--interactive">Entry</span>}
-              </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label={waypoint.isEntry ? "Entry point" : "Set as entry point"}
-            title={waypoint.isEntry ? "Entry point" : "Set as entry point"}
-            onClick={() => onSetEntry(waypoint.id)}
-          >
-            <Star size={13} fill={waypoint.isEntry ? "currentColor" : "none"} />
-          </button>
-          <button
-            type="button"
-            aria-label={`Remove ${waypoint.label || "waypoint"}`}
-            title="Remove waypoint"
-            onClick={() => setPendingDeleteId(waypoint.id)}
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
-      ))}
-      {waypoints.length === 0 && !placing && (
-        <div className="v2-panel-empty">
-          <MapPin size={20} />
-          <strong>No waypoints yet</strong>
-          <span>Add a waypoint to start building a guided path.</span>
-        </div>
-      )}
-      {selected && (
-        <WaypointEditor
-          allWaypoints={waypoints}
-          onConnect={onConnect}
-          onDisconnect={onDisconnect}
-          onPreview={onPreview}
-          onUpdate={onUpdate}
-          waypoint={selected}
-        />
-      )}
-      {pendingDeleteId && (
-        <ConfirmDialog
-          title="Remove this waypoint?"
-          description={
-            referencingSelected.length > 0
-              ? `${referencingSelected.length} other waypoint(s) connect to this one (${referencingSelected.map((w) => w.label || w.id).join(", ")}). Removing it will also remove those connections.`
-              : "This waypoint has no incoming connections from other waypoints."
-          }
-          confirmLabel="Remove"
-          confirmVariant="danger"
-          onConfirm={confirmDelete}
-          onCancel={() => setPendingDeleteId(null)}
-        />
-      )}
-      <DisplaySettings navigation={navigation} onUpdateSettings={onUpdateSettings} />
-    </div>
-  );
-}
 
-function DisplaySettings({ navigation, onUpdateSettings }) {
-  const fadeEnabled = Boolean(navigation?.markerDistanceFadeEnabled);
-  return (
-    <>
-      <div className="v2-tree-heading"><span>Display</span></div>
-      <div className="v2-inspector-group-body">
-        <label className="v2-toggle">
-          <input
-            type="checkbox"
-            checked={navigation?.markerLabelsEnabled !== false}
-            onChange={(event) => onUpdateSettings({ markerLabelsEnabled: event.target.checked })}
-          />
-          Show labels
-        </label>
-        <label className="v2-toggle">
-          <input
-            type="checkbox"
-            checked={fadeEnabled}
-            onChange={(event) => onUpdateSettings({ markerDistanceFadeEnabled: event.target.checked })}
-          />
-          Fade out at distance
-        </label>
-        {fadeEnabled && (
-          <NumberInput
-            label="Fade radius (m)"
-            value={navigation?.markerDistanceFadeRadius ?? 15}
-            step={1}
-            onChange={(value) => onUpdateSettings({ markerDistanceFadeRadius: value })}
-          />
-        )}
-        <label className="v2-prop-group">
-          <span>When blocked by an object</span>
-          <select
-            value={navigation?.markerOcclusionBehavior ?? "always_visible"}
-            onChange={(event) => onUpdateSettings({ markerOcclusionBehavior: event.target.value })}
-          >
-            <option value="always_visible">Always visible</option>
-            <option value="hide_when_occluded">Hide when occluded</option>
-          </select>
-        </label>
+      <div className="v2-tree-heading">
+        <span>Waypoint graph</span>
       </div>
-    </>
-  );
-}
-
-function WaypointEditor({ allWaypoints, onConnect, onDisconnect, onPreview, onUpdate, waypoint }) {
-  const others = allWaypoints.filter((w) => w.id !== waypoint.id);
-
-  function toggleConnection(targetId, connected) {
-    if (connected) onDisconnect(waypoint.id, targetId);
-    else onConnect(waypoint.id, targetId);
-  }
-
-  return (
-    <div className="v2-inspector-group-body">
-      <label className="v2-prop-group">
-        <span>Label</span>
-        <input
-          type="text"
-          value={waypoint.label}
-          onChange={(event) => onUpdate(waypoint.id, { label: event.target.value })}
-        />
-      </label>
-      <div className="v2-compact-field-grid">
-        <NumberInput label="X" value={waypoint.position[0]} onChange={(x) => onUpdate(waypoint.id, { position: [x, waypoint.position[1], waypoint.position[2]] })} />
-        <NumberInput label="Z" value={waypoint.position[2]} onChange={(z) => onUpdate(waypoint.id, { position: [waypoint.position[0], waypoint.position[1], z] })} />
-        <NumberInput label="Facing yaw" value={waypoint.facingYaw} step={1} onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })} />
-      </div>
-      <div className="v2-inline-upload-actions">
-        <button type="button" className="v2-toolbar-btn" onClick={() => onPreview(waypoint.id)}>Preview from waypoint</button>
-      </div>
-      <div className="v2-tree-heading"><span>Connects to</span></div>
-      {others.length === 0 && <p className="v2-panel-msg">Add another waypoint to connect this one to it.</p>}
-      {others.map((other) => {
-        const connected = waypoint.connectsTo.includes(other.id);
+      {waypoints.map((waypoint) => {
+        const hasWarning = unreachableIds.has(waypoint.id) || invalidFromIds.has(waypoint.id);
         return (
-          <label key={other.id} className="v2-toggle">
-            <input type="checkbox" checked={connected} onChange={() => toggleConnection(other.id, connected)} />
-            {other.label || "Waypoint"}
-            {connected && (
-              <button
-                type="button"
-                aria-label="Toggle one-way"
-                title={other.connectsTo.includes(waypoint.id) ? "Two-way — click to make one-way" : "One-way — click to make two-way"}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (other.connectsTo.includes(waypoint.id)) onDisconnect(other.id, waypoint.id);
-                  else onConnect(other.id, waypoint.id);
-                }}
-              >
-                {other.connectsTo.includes(waypoint.id) ? <Unlock size={12} /> : <Lock size={12} />}
-              </button>
-            )}
-          </label>
+          <div
+            key={waypoint.id}
+            className={`v2-tree-row${selectedWaypointId === waypoint.id ? " selected" : ""}${hasWarning ? " has-warning" : ""}`}
+            onMouseEnter={() => onHover?.(waypoint.id)}
+            onMouseLeave={() => onHover?.(null)}
+          >
+            <button type="button" className="v2-tree-select" onClick={() => onSelect(waypoint.id)}>
+              <span className="v2-tree-thumb v2-tree-thumb--empty" aria-hidden="true">
+                {waypoint.isEntry ? <Star size={14} fill="currentColor" /> : <MapPin size={14} />}
+              </span>
+              <span className="v2-tree-select-info">
+                <span className="v2-tree-label">{waypoint.label || "Waypoint"}</span>
+                <span className="v2-tree-meta">
+                  <span className="v2-placement-badge v2-placement-badge--background">
+                    {waypoint.connectsTo.length} connection{waypoint.connectsTo.length === 1 ? "" : "s"}
+                  </span>
+                  {waypoint.isEntry && <span className="v2-placement-badge v2-placement-badge--interactive">Entry</span>}
+                  {hasWarning && (
+                    <span className="v2-placement-badge v2-placement-badge--warning">
+                      <AlertTriangle size={10} /> Check
+                    </span>
+                  )}
+                </span>
+              </span>
+            </button>
+          </div>
         );
       })}
+
+      {waypoints.length === 0 && !placing && (
+        <div className="v2-panel-empty">
+          <Navigation size={20} />
+          <strong>No waypoints yet</strong>
+          <span>Add a waypoint to build a guided visitor path.</span>
+        </div>
+      )}
     </div>
   );
 }
 
-function NumberInput({ label, onChange, step = 0.1, value }) {
+function SummaryPill({ label, tone = "neutral", value }) {
   return (
-    <label className="v2-prop-group">
+    <div className={`v2-navigation-summary-pill v2-navigation-summary-pill--${tone}`}>
       <span>{label}</span>
-      <input
-        type="number"
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function MarkerDisplayControls({ navigation, onUpdate }) {
+  return (
+    <div className="v2-navigation-display-settings">
+      <label className="v2-toggle">
+        <input
+          type="checkbox"
+          checked={navigation.showMarkerLabels !== false}
+          onChange={(event) => onUpdate({ showMarkerLabels: event.target.checked })}
+        />
+        Marker labels
+      </label>
+      <label className="v2-prop-group">
+        <span>Distance fade</span>
+        <select value={navigation.markerDistanceFade ?? "none"} onChange={(event) => onUpdate({ markerDistanceFade: event.target.value })}>
+          <option value="none">None</option>
+          <option value="soft">Soft fade</option>
+        </select>
+      </label>
+      <label className="v2-prop-group">
+        <span>Occlusion</span>
+        <select value={navigation.markerOcclusionBehavior ?? "always_visible"} onChange={(event) => onUpdate({ markerOcclusionBehavior: event.target.value })}>
+          <option value="always_visible">Always visible</option>
+          <option value="hide_when_blocked">Hide when blocked</option>
+        </select>
+      </label>
+    </div>
   );
 }

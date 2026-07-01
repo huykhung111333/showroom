@@ -1,6 +1,6 @@
 # Current State
 
-Last consolidated: 2026-06-18.
+Last consolidated: 2026-06-28.
 
 ## Maturity Snapshot
 
@@ -22,15 +22,36 @@ Core platform:
   screenshot, fullscreen, share URL, loading/error fallback.
 - Admin dashboard for products, environments, assets, uploads, audit events,
   showrooms, and room templates.
+- Assets, environments, and audit events have dense desktop Admin catalog
+  screens with shared search/filter idioms, compact tables, modal editing, and
+  icon-first row actions.
 - PostgreSQL schema and migrations via Prisma 7.
 - Asset table, local/R2 provider abstraction, validation lifecycle, and direct
   R2 upload pipeline.
+- Async preview-job pipeline for MODEL/HDR assets with IMAGE preview outputs.
 - Cloudflare Worker with public allowlist prefixes and Range support.
 - Request IDs, safe error mapping, graceful shutdown, optional Sentry.
 - JWT + bcrypt Admin login.
 - API and Admin rate limiting.
 - Preview token expiry and rotation.
 - Frontend route/vendor chunk splitting and gzip chunk-size gate.
+
+Product Visual Editor:
+
+- Draft creation, debounced autosave, validation, publish, revert, and
+  duplication endpoints.
+- Live R3F model/environment preview and visual settings.
+- Model asset assignment and upload workflow.
+- Automatic preview job enqueue for READY MODEL/HDR uploads, plus manual
+  regenerate/backfill admin flows.
+- Color and material variant CRUD with default variant selection and publish
+  synchronization.
+- Hotspot placement/editing with preview camera support.
+- Guided-tour editing and camera capture foundation.
+- Intro Animation panel with Dolly In, Arc Reveal, Rise, and Zoom Burst
+  presets; duration, delay, easing, intensity, height, and direction controls.
+- Public viewer intro playback, replay in editor Preview mode, interruption on
+  camera interaction, and zoom coordination during playback.
 
 Showroom V2:
 
@@ -44,12 +65,26 @@ Showroom V2:
   intro behavior.
 - Backend publish validation and transactional draft publish.
 - Thumbnail capture/upload via IMAGE Assets.
+- Admin asset and environment surfaces show generated preview images when
+  available.
+- Asset uploads from Admin write new flat keys under `models/`,
+  `environments/`, or `images/`; existing `products/` assets remain visible in
+  the catalog.
+- Environment Admin editing treats environments as configurations linked to
+  READY HDR Assets and warns on missing, unlinked, or non-ready HDR sources.
+- Audit Admin browsing requests up to 100 rows per page and keeps the page
+  shell fixed while only the log table scrolls.
 - Public V2 listing and viewer.
 - Pointer-lock flow, product hover/click, V1 modal handoff, share button, empty
   showroom state, mobile guard.
 - Local GLB import foundation with IndexedDB repository, validation,
   Object URL cleanup, promotion saga, save preflight, and retry state.
 - Editor UX hardening through Phase 5 of the editor UX task plan.
+
+The multi-product showroom editor/viewer, Product Visual Editor, and Admin
+catalog hardening changes were merged through 2026-06-28. The latest full
+release gate should be rerun before claiming a deployable release from the
+current checkout.
 
 ## Current Verification Commands
 
@@ -124,4 +159,3 @@ canonical:
 - SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
   or edge rendering to see it.
 - Visual regression and full WebGL CI coverage remain limited.
-

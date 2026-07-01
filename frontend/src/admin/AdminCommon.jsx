@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { applyListControls, filterItems, paginateItems } from "./adminListControls.js";
 
 // ── Error / Validation ─────────────────────────────────────────────────────
 
@@ -28,6 +29,40 @@ export function ValidationSummary({ errors }) {
 export function FieldError({ error }) {
   if (!error) return null;
   return <p className="admin-field-error" role="alert" aria-live="polite">{error}</p>;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useBodyScrollLock(active = true) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const previousPosition = document.body.style.position;
+    const previousTop = document.body.style.top;
+    const previousLeft = document.body.style.left;
+    const previousRight = document.body.style.right;
+    const previousWidth = document.body.style.width;
+    const previousPaddingRight = document.body.style.paddingRight;
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = "0";
+    document.body.style.right = scrollbarWidth > 0 ? `${scrollbarWidth}px` : "0";
+    document.body.style.width = "auto";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.position = previousPosition;
+      document.body.style.top = previousTop;
+      document.body.style.left = previousLeft;
+      document.body.style.right = previousRight;
+      document.body.style.width = previousWidth;
+      document.body.style.paddingRight = previousPaddingRight;
+      window.scrollTo(0, scrollY);
+    };
+  }, [active]);
 }
 
 // ── Confirm Dialog ─────────────────────────────────────────────────────────
@@ -142,18 +177,35 @@ export function useListFilter(items, { searchFields, filterField = null }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("ALL");
   const filtered = useMemo(() => {
-    let result = items;
-    if (filter !== "ALL" && filterField)
-      result = result.filter((item) => item[filterField] === filter);
-    if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      result = result.filter((item) =>
-        searchFields.some((f) => String(item[f] ?? "").toLowerCase().includes(q))
-      );
-    }
-    return result;
+    return filterItems(items, { searchFields, filterField, query, filter });
   }, [items, query, filter, searchFields, filterField]);
   return { query, setQuery, filter, setFilter, filtered };
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useListControls(items, options) {
+  const [query, setQuery] = useState(options.initialQuery ?? "");
+  const [filters, setFilters] = useState(options.initialFilters ?? {});
+  const [sort, setSort] = useState(options.initialSort ?? { key: null, direction: "asc" });
+
+  const filtered = useMemo(
+    () => applyListControls(items, { ...options, query, filters, sort }),
+    [items, options, query, filters, sort],
+  );
+
+  const updateFilter = useCallback((key, value) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+  }, []);
+
+  const toggleSort = useCallback((key) => {
+    setSort((current) => {
+      if (current.key !== key) return { key, direction: "asc" };
+      if (current.direction === "asc") return { key, direction: "desc" };
+      return { key: null, direction: "asc" };
+    });
+  }, []);
+
+  return { query, setQuery, filters, setFilters, updateFilter, sort, setSort, toggleSort, filtered };
 }
 
 export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, placeholder = "Search…", children }) {
@@ -182,21 +234,48 @@ export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, p
 // eslint-disable-next-line react-refresh/only-export-components
 export function usePagination(items, pageSize = 20) {
   const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-  const clampedPage = Math.min(page, pageCount - 1);
-  const pageItems = items.slice(clampedPage * pageSize, (clampedPage + 1) * pageSize);
-  const goTo = (p) => setPage(Math.max(0, Math.min(p, pageCount - 1)));
+  const { page: clampedPage, pageCount, pageItems } = useMemo(
+    () => paginateItems(items, pageSize, page),
+    [items, pageSize, page],
+  );
+  const goTo = useCallback((p) => {
+    setPage(Math.max(0, Math.min(p, pageCount - 1)));
+  }, [pageCount]);
   return { page: clampedPage, pageCount, pageItems, goTo };
 }
 
-export function Pagination({ page, pageCount, goTo }) {
-  if (pageCount <= 1) return null;
+export function Pagination({ page, pageCount, total, pageSize = 20, goTo }) {
+  const start = total === 0 ? 0 : page * pageSize + 1;
+  const end = total != null ? Math.min((page + 1) * pageSize, total) : Math.min((page + 1) * pageSize, pageCount * pageSize);
+  const totalDisplay = total ?? pageCount * pageSize;
+  const label = totalDisplay === 0
+    ? "No items"
+    : pageCount <= 1
+      ? `Showing all ${totalDisplay} item${totalDisplay === 1 ? "" : "s"}`
+      : `${start}–${end} of ${totalDisplay}`;
+
   return (
-    <div className="admin-pagination">
-      <button type="button" disabled={page === 0} onClick={() => goTo(page - 1)}>← Prev</button>
-      <span>{page + 1} / {pageCount}</span>
-      <button type="button" disabled={page === pageCount - 1} onClick={() => goTo(page + 1)}>Next →</button>
-    </div>
+    <nav className="admin-pagination" role="navigation" aria-label="Pagination">
+      <button
+        type="button"
+        aria-label="Previous page"
+        aria-disabled={page === 0}
+        disabled={page === 0}
+        onClick={() => goTo(page - 1)}
+      >
+        ← Prev
+      </button>
+      <span aria-live="polite" aria-atomic="true">{label}</span>
+      <button
+        type="button"
+        aria-label="Next page"
+        aria-disabled={page >= pageCount - 1}
+        disabled={page >= pageCount - 1}
+        onClick={() => goTo(page + 1)}
+      >
+        Next →
+      </button>
+    </nav>
   );
 }
 
@@ -322,17 +401,20 @@ export function ShortcutHelp() {
 
 const STATUS_BADGE_MAP = {
   DRAFT:      { label: "Draft",      cls: "badge--draft" },
+  PUBLIC:     { label: "Public",     cls: "badge--ready" },
   PUBLISHED:  { label: "Published",  cls: "badge--published" },
   UNLISTED:   { label: "Unlisted",   cls: "badge--unlisted" },
   ARCHIVED:   { label: "Archived",   cls: "badge--archived" },
   READY:      { label: "Ready",      cls: "badge--ready" },
+  SUCCESS:    { label: "Success",    cls: "badge--ready" },
   PROCESSING: { label: "Processing", cls: "badge--processing" },
   PENDING:    { label: "Pending",    cls: "badge--processing" },
   FAILED:     { label: "Failed",     cls: "badge--failed" },
-  MODEL:      { label: "Model",      cls: "badge--kind" },
-  HDR:        { label: "HDR",        cls: "badge--kind" },
-  IMAGE:      { label: "Image",      cls: "badge--kind" },
-  OTHER:      { label: "Other",      cls: "badge--kind" },
+  FAILURE:    { label: "Failure",    cls: "badge--failed" },
+  MODEL:      { label: "Model",      cls: "badge--kind-model" },
+  HDR:        { label: "HDR",        cls: "badge--kind-hdr" },
+  IMAGE:      { label: "Image",      cls: "badge--kind-image" },
+  OTHER:      { label: "Other",      cls: "badge--kind-other" },
 };
 
 export function StatusBadge({ status }) {

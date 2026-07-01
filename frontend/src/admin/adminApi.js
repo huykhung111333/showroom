@@ -23,6 +23,17 @@ export async function loadAdminProducts(adminApiKey, options = {}) {
   return validateProductsResponse(products);
 }
 
+export async function loadAdminProductsPage(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  if (options.assetId) params.set("assetId", options.assetId);
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  const query = params.size > 0 ? `?${params}` : "";
+  const response = await fetchJson(`/admin/products${query}`, { ...options, adminApiKey });
+  return { data: validateProductsResponse(response.data ?? []), total: response.total ?? 0 };
+}
+
 export async function loadAdminProductConfig(productId, adminApiKey, options = {}) {
   return fetchJson(`/admin/products/${productId}/config`, {
     ...options,
@@ -121,6 +132,29 @@ export function validateAsset(assetId, adminApiKey) {
   });
 }
 
+export function regenerateAssetPreview(assetId, adminApiKey) {
+  return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}/preview/regenerate`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+export function attachAssetPreviewImage(assetId, imageAssetId, adminApiKey) {
+  return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}/preview/image`, {
+    method: "POST",
+    body: JSON.stringify({ imageAssetId }),
+    adminApiKey,
+  });
+}
+
+export function backfillAssetPreviews(payload, adminApiKey) {
+  return fetchJson("/admin/assets/preview/backfill", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
 export function validateAllAssets(adminApiKey) {
   return fetchJson("/admin/assets/validate-all", {
     method: "POST",
@@ -164,10 +198,19 @@ export function loadAuditEvents(adminApiKey, options = {}) {
 export function loadAdminShowrooms(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
+  if (options.spaceType) params.set("spaceType", options.spaceType);
   if (options.limit) params.set("limit", options.limit);
-  if (options.offset) params.set("offset", options.offset);
+  if (options.offset) params.set("offset", String(options.offset));
   const query = params.size > 0 ? `?${params}` : "";
   return fetchJson(`/admin/showrooms${query}`, { ...options, adminApiKey });
+}
+
+export function createEnvironment(payload, adminApiKey) {
+  return fetchJson("/admin/environments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
 }
 
 export function createShowroom(payload, adminApiKey) {
@@ -224,14 +267,6 @@ export async function deleteShowroom(showroomId, adminApiKey) {
 
 export function loadShowroomTemplates(adminApiKey, options = {}) {
   return fetchJson("/admin/showroom-templates", { ...options, adminApiKey });
-}
-
-export function createEnvironment(payload, adminApiKey) {
-  return fetchJson("/admin/environments", {
-    method: "POST",
-    body: JSON.stringify(payload),
-    adminApiKey,
-  });
 }
 
 export function updateEnvironment(environmentId, payload, adminApiKey) {

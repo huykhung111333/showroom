@@ -35,7 +35,10 @@ function DropZone({ disabled, onFile }) {
   }, [disabled, onFile]);
 
   const handleKeyDown = useCallback((e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inputRef.current?.click(); }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      inputRef.current?.click();
+    }
   }, []);
 
   return (
@@ -53,8 +56,7 @@ function DropZone({ disabled, onFile }) {
     >
       <Upload size={22} className="pe-dropzone-icon" strokeWidth={1.5} />
       <p className="pe-dropzone-text">
-        Drag &amp; drop{" "}
-        <span className="pe-ext-badge">.glb</span>{" "}
+        Drag &amp; drop <span className="pe-ext-badge">.glb</span>{" "}
         <span className="pe-ext-badge">.gltf</span>
         <br />
         or <span className="pe-dropzone-link">click to browse</span>
@@ -65,9 +67,47 @@ function DropZone({ disabled, onFile }) {
         accept=".glb,.gltf"
         style={{ display: "none" }}
         disabled={disabled}
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onFile(f);
+          e.target.value = "";
+        }}
       />
     </div>
+  );
+}
+
+function PreviewThumb({ url, size = 40 }) {
+  if (!url) {
+    return (
+      <span
+        aria-hidden="true"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 8,
+          border: "1px solid var(--pe-border)",
+          background: "var(--pe-surface2)",
+          flexShrink: 0,
+          display: "inline-block",
+        }}
+      />
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      style={{
+        width: size,
+        height: size,
+        objectFit: "cover",
+        borderRadius: 8,
+        border: "1px solid var(--pe-border)",
+        flexShrink: 0,
+      }}
+    />
   );
 }
 
@@ -100,7 +140,7 @@ function AssetSearchList({ assets, currentAssetId, onAssign }) {
       <input
         type="search"
         className="pe-asset-search"
-        placeholder="Search by key…"
+        placeholder="Search by key..."
         value={search}
         onChange={handleSearch}
       />
@@ -117,9 +157,10 @@ function AssetSearchList({ assets, currentAssetId, onAssign }) {
                 role="option"
                 aria-selected={isActive}
               >
+                <PreviewThumb url={a.previewImage?.publicUrl ?? null} />
                 <span className="pe-asset-list-key" title={a.key}>{a.metadata?.name ?? a.key}</span>
                 {isActive ? (
-                  <span className="pe-asset-list-assigned">✓ Assigned</span>
+                  <span className="pe-asset-list-assigned">Assigned</span>
                 ) : (
                   <button type="button" className="pe-btn pe-btn--link pe-asset-list-assign" onClick={() => onAssign(a)}>
                     Assign
@@ -176,7 +217,7 @@ export function AssetPanel({ adminApiKey }) {
 
   const uploadError = useMemo(() => {
     if (!upload.file) return null;
-    if (!suggestedKey) return "Invalid file name — cannot generate storage key.";
+    if (!suggestedKey) return "Invalid file name - cannot generate storage key.";
     const ext = getExt(suggestedKey);
     if (![".glb", ".gltf"].includes(ext)) return "File must be .glb or .gltf";
     if (capabilities?.maxBytesByKind?.MODEL && upload.file.size > capabilities.maxBytesByKind.MODEL) {
@@ -224,7 +265,10 @@ export function AssetPanel({ adminApiKey }) {
   async function doCancel() {
     controllerRef.current?.abort();
     const asset = upload.asset;
-    if (!asset) { setUpload((u) => ({ ...u, phase: "cancelled" })); return; }
+    if (!asset) {
+      setUpload((u) => ({ ...u, phase: "cancelled" }));
+      return;
+    }
     try {
       const cancelled = await cancelUpload(asset.id, adminApiKey);
       setAssets((prev) => upsert(prev, cancelled));
@@ -247,6 +291,11 @@ export function AssetPanel({ adminApiKey }) {
 
       {currentAsset && (
         <div className="pe-asset-current">
+          {currentAsset.previewImage?.publicUrl && (
+            <div style={{ marginBottom: "0.5rem" }}>
+              <PreviewThumb url={currentAsset.previewImage.publicUrl} size={72} />
+            </div>
+          )}
           <code className="pe-asset-key">{currentAsset.key}</code>
         </div>
       )}
@@ -260,7 +309,9 @@ export function AssetPanel({ adminApiKey }) {
               className="pe-dropzone-clear"
               aria-label="Clear file"
               onClick={() => setUpload((u) => ({ ...u, file: null, phase: "idle", error: null }))}
-            >✕</button>
+            >
+              x
+            </button>
           </div>
         ) : (
           <DropZone disabled={busy} onFile={handleFileSelected} />
@@ -269,7 +320,7 @@ export function AssetPanel({ adminApiKey }) {
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
         <div className="pe-row">
           <button type="button" disabled={busy || !upload.file || Boolean(uploadError)} onClick={doUpload}>
-            {busy ? "Uploading…" : "Upload and select"}
+            {busy ? "Uploading..." : "Upload and select"}
           </button>
           {(upload.phase === "creating" || upload.phase === "uploading") && (
             <button type="button" onClick={doCancel}>Cancel</button>

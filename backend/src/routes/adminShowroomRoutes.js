@@ -8,6 +8,7 @@ import {
   createShowroomDraft,
   patchShowroomDraft,
   publishShowroomDraft,
+  serializeShowroomConfig,
   serializeShowroom,
   showroomInclude,
   validateShowroomDraftForPublish,
@@ -39,7 +40,10 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
-    const where = req.query.status ? { status: req.query.status } : {};
+    const where = {
+      ...(req.query.status ? { status: req.query.status } : {}),
+      ...(req.query.spaceType ? { spaceType: req.query.spaceType } : {}),
+    };
     const [items, total] = await Promise.all([
       prisma.showroom.findMany({
         where,
@@ -95,12 +99,11 @@ router.get(
       await createShowroomDraft(showroom.id);
     }
     const refreshed = await requireShowroom(req.params.id);
-    const checklist = await validateShowroomDraftForPublish(req.params.id);
     res.json({
       showroom: serializeShowroom(req, refreshed),
       draft: refreshed.draft
         ? {
-            configSnapshot: refreshed.draft.configSnapshot,
+            configSnapshot: serializeShowroomConfig(req, refreshed.draft.configSnapshot),
             version: refreshed.draft.version,
             updatedAt: refreshed.draft.updatedAt,
             previewToken: refreshed.draft.previewToken,
@@ -108,11 +111,11 @@ router.get(
         : null,
       publishedConfig: refreshed.publishedConfig
         ? {
-            configSnapshot: refreshed.publishedConfig.configSnapshot,
+            configSnapshot: serializeShowroomConfig(req, refreshed.publishedConfig.configSnapshot),
             publishedAt: refreshed.publishedConfig.publishedAt,
           }
         : null,
-      checklist,
+      checklist: null,
     });
   }),
 );
@@ -130,12 +133,10 @@ router.patch(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id);
     const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version);
-    const checklist = await validateShowroomDraftForPublish(req.params.id);
     res.json({
-      configSnapshot: draft.configSnapshot,
+      configSnapshot: serializeShowroomConfig(req, draft.configSnapshot),
       version: draft.version,
       updatedAt: draft.updatedAt,
-      checklist,
     });
   }),
 );

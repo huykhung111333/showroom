@@ -33,6 +33,7 @@ try {
   await admin.query(`CREATE DATABASE "${testDatabase}"`);
   await createFixtures(storageDirectory);
   await run("npx", ["prisma", "migrate", "deploy"], environment);
+  await run("npx", ["prisma", "generate"], environment);
   await run("node", ["test-support/seedTestDatabase.js"], environment);
   await run("node", ["--test", "--test-concurrency=1"], environment);
 } finally {
@@ -50,10 +51,13 @@ try {
 async function createFixtures(directory) {
   await mkdir(path.join(directory, "models"), { recursive: true });
   await mkdir(path.join(directory, "hdr"), { recursive: true });
+  await mkdir(path.join(directory, "environments"), { recursive: true });
   await writeFile(path.join(directory, "models", "product.glb"), glbFixture());
   await writeFile(path.join(directory, "models", "table.glb"), glbFixture());
   await writeFile(path.join(directory, "hdr", "studio.hdr"), hdrFixture());
   await writeFile(path.join(directory, "hdr", "garden.hdr"), hdrFixture());
+  await writeFile(path.join(directory, "environments", "studio.hdr"), hdrFixture());
+  await writeFile(path.join(directory, "environments", "garden.hdr"), hdrFixture());
 }
 
 function glbFixture() {

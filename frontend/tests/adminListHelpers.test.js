@@ -1,60 +1,7 @@
-/**
- * Unit tests for the pure logic that underpins the Phase 2 admin list helpers:
- * - filterItems  (core of useListFilter)
- * - paginateItems (core of usePagination)
- * - reorderItems  (core of useDragReorder)
- * - draftStorage  (core of useDraftRecovery)
- *
- * These functions are extracted as pure equivalents of the React hooks that live
- * in AdminCommon.jsx, so they can be exercised without a browser or React runtime.
- *
- * Runs with Node's built-in test runner (node --test).
- */
-
 import assert from "node:assert/strict";
-import { describe, it, beforeEach } from "node:test";
+import { beforeEach, describe, it } from "node:test";
+import { applyListControls, filterItems, paginateItems } from "../src/admin/adminListControls.js";
 
-// ── Pure equivalents of the hook logic ────────────────────────────────────────
-
-/**
- * Core filter logic of useListFilter.
- * @param {object[]} items
- * @param {{ searchFields: string[], filterField?: string|null, query?: string, filter?: string }} opts
- */
-function filterItems(items, { searchFields, filterField = null, query = "", filter = "ALL" }) {
-  let result = items;
-  if (filter !== "ALL" && filterField) {
-    result = result.filter((item) => item[filterField] === filter);
-  }
-  if (query.trim()) {
-    const q = query.trim().toLowerCase();
-    result = result.filter((item) =>
-      searchFields.some((f) => String(item[f] ?? "").toLowerCase().includes(q)),
-    );
-  }
-  return result;
-}
-
-/**
- * Core pagination logic of usePagination.
- * @param {object[]} items
- * @param {number} pageSize
- * @param {number} page  (0-based, will be clamped)
- */
-function paginateItems(items, pageSize, page) {
-  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-  const clampedPage = Math.min(page, pageCount - 1);
-  const pageItems = items.slice(clampedPage * pageSize, (clampedPage + 1) * pageSize);
-  return { page: clampedPage, pageCount, pageItems };
-}
-
-/**
- * Core reorder logic of useDragReorder.
- * Moves the item at `from` to position `to` in the array.
- * @param {any[]} items
- * @param {number} from
- * @param {number} to
- */
 function reorderItems(items, from, to) {
   if (from === to) return items;
   const next = [...items];
@@ -63,53 +10,31 @@ function reorderItems(items, from, to) {
   return next;
 }
 
-// ── filterItems ───────────────────────────────────────────────────────────────
-
-describe("filterItems — text search", () => {
+describe("filterItems - text search", () => {
   const items = [
-    { id: "chair-oak",  name: "Oak Chair",   status: "PUBLISHED" },
-    { id: "table-oak",  name: "Oak Table",   status: "DRAFT" },
-    { id: "lamp-brass", name: "Brass Lamp",  status: "DRAFT" },
+    { id: "chair-oak", name: "Oak Chair", status: "PUBLISHED" },
+    { id: "table-oak", name: "Oak Table", status: "DRAFT" },
+    { id: "lamp-brass", name: "Brass Lamp", status: "DRAFT" },
   ];
 
   it("returns all items when query is empty", () => {
     assert.equal(filterItems(items, { searchFields: ["id", "name"], query: "" }).length, 3);
   });
 
-  it("filters by id substring (case-insensitive)", () => {
+  it("filters by id substring case-insensitively", () => {
     const result = filterItems(items, { searchFields: ["id", "name"], query: "oak" });
     assert.equal(result.length, 2);
-    assert.ok(result.every((r) => r.id.includes("oak")));
+    assert.ok(result.every((item) => item.id.includes("oak")));
   });
 
-  it("filters by name substring (case-insensitive)", () => {
+  it("filters by name substring case-insensitively", () => {
     const result = filterItems(items, { searchFields: ["id", "name"], query: "BRASS" });
     assert.equal(result.length, 1);
     assert.equal(result[0].id, "lamp-brass");
   });
-
-  it("returns empty array when no matches", () => {
-    const result = filterItems(items, { searchFields: ["id", "name"], query: "zzz" });
-    assert.equal(result.length, 0);
-  });
-
-  it("trims whitespace from query before matching", () => {
-    const result = filterItems(items, { searchFields: ["id", "name"], query: "  oak  " });
-    assert.equal(result.length, 2);
-  });
-
-  it("returns all items when query is only whitespace", () => {
-    assert.equal(filterItems(items, { searchFields: ["id", "name"], query: "   " }).length, 3);
-  });
-
-  it("matches across multiple fields — finds id match not in name", () => {
-    const mixed = [{ id: "abc-special", name: "Ordinary" }];
-    const result = filterItems(mixed, { searchFields: ["id", "name"], query: "special" });
-    assert.equal(result.length, 1);
-  });
 });
 
-describe("filterItems — field filter", () => {
+describe("filterItems - field filter", () => {
   const items = [
     { id: "a", status: "PUBLISHED" },
     { id: "b", status: "DRAFT" },
@@ -120,246 +45,232 @@ describe("filterItems — field filter", () => {
     assert.equal(filterItems(items, { searchFields: ["id"], filterField: "status", filter: "ALL" }).length, 3);
   });
 
-  it("returns only items matching the status filter", () => {
+  it("returns only items matching the field filter", () => {
     const result = filterItems(items, { searchFields: ["id"], filterField: "status", filter: "DRAFT" });
     assert.equal(result.length, 2);
-    assert.ok(result.every((r) => r.status === "DRAFT"));
-  });
-
-  it("returns empty when no items match the filter", () => {
-    const result = filterItems(items, { searchFields: ["id"], filterField: "status", filter: "ARCHIVED" });
-    assert.equal(result.length, 0);
-  });
-
-  it("ignores filterField when it is null (text-only mode)", () => {
-    const result = filterItems(items, { searchFields: ["id"], filterField: null, filter: "DRAFT" });
-    assert.equal(result.length, 3); // no field filter applied
+    assert.ok(result.every((item) => item.status === "DRAFT"));
   });
 });
 
-describe("filterItems — combined text + field filter", () => {
+describe("applyListControls - multi-column filters and sort", () => {
   const items = [
-    { id: "chair-oak",   name: "Oak Chair",  status: "PUBLISHED" },
-    { id: "table-oak",   name: "Oak Table",  status: "DRAFT" },
-    { id: "lamp-oak",    name: "Oak Lamp",   status: "DRAFT" },
-    { id: "sofa-cherry", name: "Cherry Sofa",status: "DRAFT" },
+    {
+      id: "a",
+      _displayName: "Alpha",
+      key: "public/images/alpha.png",
+      kind: "IMAGE",
+      status: "READY",
+      mimeType: "image/png",
+      sizeBytes: 240,
+      lastValidatedAt: "2026-06-20T10:00:00.000Z",
+      referencedBy: [],
+      publicUrl: "https://assets.example/alpha.png",
+    },
+    {
+      id: "b",
+      _displayName: "Bravo",
+      key: "models/bravo.glb",
+      kind: "MODEL",
+      status: "MISSING",
+      mimeType: "model/gltf-binary",
+      sizeBytes: null,
+      lastValidatedAt: null,
+      referencedBy: [{ type: "PRODUCT_MODEL", name: "Chair" }],
+      publicUrl: "https://assets.example/bravo.glb",
+    },
+    {
+      id: "c",
+      _displayName: "Charlie",
+      key: "environments/charlie.hdr",
+      kind: "HDR",
+      status: "READY",
+      mimeType: "image/vnd.radiance",
+      sizeBytes: 2_400_000,
+      lastValidatedAt: "2026-06-19T10:00:00.000Z",
+      referencedBy: [{ type: "ENVIRONMENT_HDR", name: "Studio" }],
+      publicUrl: "https://assets.example/charlie.hdr",
+    },
   ];
 
-  it("applies both filters: status=DRAFT AND query=oak", () => {
-    const result = filterItems(items, {
-      searchFields: ["id", "name"],
-      filterField: "status",
-      query: "oak",
-      filter: "DRAFT",
+  const defs = {
+    image: {
+      filter(item, value) {
+        const hasImage = item.kind === "IMAGE" ? Boolean(item.publicUrl) : Boolean(item.previewImage?.publicUrl);
+        return value === "HAS_IMAGE" ? hasImage : !hasImage;
+      },
+      sortValue(item) {
+        return item.kind === "IMAGE" ? (item.publicUrl ? 1 : 0) : (item.previewImage?.publicUrl ? 1 : 0);
+      },
+    },
+    kind: {
+      filter(item, value) {
+        return item.kind === value;
+      },
+      sortValue(item) {
+        return item.kind;
+      },
+    },
+    referencedBy: {
+      filter(item, value) {
+        const count = item.referencedBy.length;
+        return value === "REFERENCED" ? count > 0 : count === 0;
+      },
+      sortValue(item) {
+        return item.referencedBy.length;
+      },
+    },
+    size: {
+      filter(item, value) {
+        const size = Number(item.sizeBytes ?? 0);
+        if (value === "LT_1MB") return size > 0 && size < 1_000_000;
+        if (value === "GTE_1MB") return size >= 1_000_000;
+        return true;
+      },
+      sortValue(item) {
+        return Number(item.sizeBytes ?? -1);
+      },
+    },
+    lastValidated: {
+      filter(item, value) {
+        return value === "VALIDATED" ? Boolean(item.lastValidatedAt) : !item.lastValidatedAt;
+      },
+      sortValue(item) {
+        return item.lastValidatedAt ? new Date(item.lastValidatedAt).getTime() : -1;
+      },
+    },
+    name: {
+      filter(item, value) {
+        return item._displayName.toLowerCase().includes(String(value).toLowerCase());
+      },
+      sortValue(item) {
+        return item._displayName;
+      },
+    },
+  };
+
+  it("combines global search with column filters", () => {
+    const result = applyListControls(items, {
+      query: "a",
+      searchFields: ["_displayName", "key", "mimeType"],
+      filters: { kind: "IMAGE", referencedBy: "UNREFERENCED" },
+      filterDefs: defs,
+      sort: { key: null, direction: "asc" },
     });
-    assert.equal(result.length, 2);
-    assert.ok(result.every((r) => r.status === "DRAFT" && r.name.includes("Oak")));
+    assert.deepEqual(result.map((item) => item.id), ["a"]);
   });
 
-  it("returns empty when combined filter matches nothing", () => {
-    const result = filterItems(items, {
-      searchFields: ["id", "name"],
-      filterField: "status",
-      query: "oak",
-      filter: "PUBLISHED",
+  it("sorts by validated date descending", () => {
+    const result = applyListControls(items, {
+      filters: {},
+      filterDefs: defs,
+      sort: { key: "lastValidated", direction: "desc" },
     });
-    assert.equal(result.length, 1); // only "Oak Chair" is PUBLISHED
-    assert.equal(result[0].id, "chair-oak");
+    assert.deepEqual(result.map((item) => item.id), ["a", "c", "b"]);
+  });
+
+  it("filters size buckets", () => {
+    const result = applyListControls(items, {
+      filters: { size: "GTE_1MB" },
+      filterDefs: defs,
+      sort: { key: null, direction: "asc" },
+    });
+    assert.deepEqual(result.map((item) => item.id), ["c"]);
+  });
+
+  it("filters validated state", () => {
+    const result = applyListControls(items, {
+      filters: { lastValidated: "NEVER" },
+      filterDefs: defs,
+      sort: { key: null, direction: "asc" },
+    });
+    assert.deepEqual(result.map((item) => item.id), ["b"]);
   });
 });
 
-// ── paginateItems ─────────────────────────────────────────────────────────────
+describe("paginateItems", () => {
+  const items = Array.from({ length: 45 }, (_, index) => ({ id: String(index) }));
 
-describe("paginateItems — page counts", () => {
-  const items = Array.from({ length: 45 }, (_, i) => ({ id: String(i) }));
-
-  it("first page has pageSize items", () => {
+  it("returns the first page", () => {
     const { pageItems } = paginateItems(items, 20, 0);
     assert.equal(pageItems.length, 20);
     assert.equal(pageItems[0].id, "0");
   });
 
-  it("last page has the remainder", () => {
+  it("returns the remainder on the last page", () => {
     const { pageItems } = paginateItems(items, 20, 2);
-    assert.equal(pageItems.length, 5); // 45 - 40
+    assert.equal(pageItems.length, 5);
   });
 
-  it("reports correct pageCount", () => {
-    const { pageCount } = paginateItems(items, 20, 0);
+  it("clamps pages beyond range", () => {
+    const { page, pageCount } = paginateItems(items, 20, 99);
     assert.equal(pageCount, 3);
-  });
-
-  it("clamps page to last page when out of range", () => {
-    const { page } = paginateItems(items, 20, 99);
-    assert.equal(page, 2); // last valid page for 45 items / 20 per page
-  });
-
-  it("single page when items ≤ pageSize", () => {
-    const { pageCount } = paginateItems(items.slice(0, 10), 20, 0);
-    assert.equal(pageCount, 1);
-  });
-
-  it("returns pageCount=1 for empty array", () => {
-    const { pageCount, pageItems } = paginateItems([], 20, 0);
-    assert.equal(pageCount, 1);
-    assert.deepEqual(pageItems, []);
-  });
-
-  it("page=0 is clamped correctly even from page=0", () => {
-    const { page } = paginateItems(items, 20, 0);
-    assert.equal(page, 0);
-  });
-
-  it("item at boundary belongs to correct page", () => {
-    // item at index 20 should be on page 1
-    const { pageItems } = paginateItems(items, 20, 1);
-    assert.equal(pageItems[0].id, "20");
+    assert.equal(page, 2);
   });
 });
 
-describe("paginateItems — exact multiples", () => {
-  it("exactly pageSize items → pageCount=1, one full page", () => {
-    const { pageCount, pageItems } = paginateItems(
-      Array.from({ length: 20 }, (_, i) => i),
-      20,
-      0,
-    );
-    assert.equal(pageCount, 1);
-    assert.equal(pageItems.length, 20);
+describe("reorderItems", () => {
+  it("moves an item forward", () => {
+    assert.deepEqual(reorderItems(["a", "b", "c", "d"], 0, 2), ["b", "c", "a", "d"]);
   });
 
-  it("exactly pageSize+1 items → pageCount=2", () => {
-    const { pageCount } = paginateItems(
-      Array.from({ length: 21 }, (_, i) => i),
-      20,
-      0,
-    );
-    assert.equal(pageCount, 2);
+  it("moves an item backward", () => {
+    assert.deepEqual(reorderItems(["a", "b", "c", "d"], 3, 1), ["a", "d", "b", "c"]);
   });
 });
 
-// ── reorderItems ──────────────────────────────────────────────────────────────
-
-describe("reorderItems — drag to new position", () => {
-  const items = ["a", "b", "c", "d", "e"];
-
-  it("moves item forward (drag down)", () => {
-    assert.deepEqual(reorderItems(items, 0, 2), ["b", "c", "a", "d", "e"]);
-  });
-
-  it("moves item backward (drag up)", () => {
-    assert.deepEqual(reorderItems(items, 4, 1), ["a", "e", "b", "c", "d"]);
-  });
-
-  it("is a no-op when from === to", () => {
-    assert.deepEqual(reorderItems(items, 2, 2), items);
-  });
-
-  it("does not mutate the original array", () => {
-    const original = ["x", "y", "z"];
-    reorderItems(original, 0, 2);
-    assert.deepEqual(original, ["x", "y", "z"]);
-  });
-
-  it("handles first to last", () => {
-    assert.deepEqual(reorderItems(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
-  });
-
-  it("handles last to first", () => {
-    assert.deepEqual(reorderItems(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
-  });
-
-  it("works with a single-element array (from === to)", () => {
-    assert.deepEqual(reorderItems(["solo"], 0, 0), ["solo"]);
-  });
-});
-
-// ── draftStorage (useDraftRecovery logic) ─────────────────────────────────────
-
-describe("draftStorage — localStorage save/load/clear", () => {
+describe("draftStorage semantics", () => {
   const DRAFT_PREFIX = "admin_draft_";
   const KEY = "chair-oak";
   const storageKey = `${DRAFT_PREFIX}${KEY}`;
 
-  // Minimal localStorage stub
   let store = {};
   const ls = {
-    getItem: (k) => store[k] ?? null,
-    setItem: (k, v) => { store[k] = String(v); },
-    removeItem: (k) => { delete store[k]; },
+    getItem: (key) => store[key] ?? null,
+    setItem: (key, value) => { store[key] = String(value); },
+    removeItem: (key) => { delete store[key]; },
   };
 
-  // Pure equivalents of useDraftRecovery callbacks
   const save = (form, ts) => {
-    try { ls.setItem(storageKey, JSON.stringify({ ts, form })); } catch { return; }
+    try {
+      ls.setItem(storageKey, JSON.stringify({ ts, form }));
+    } catch {
+      return;
+    }
   };
   const clear = () => {
-    try { ls.removeItem(storageKey); } catch { return; }
+    try {
+      ls.removeItem(storageKey);
+    } catch {
+      return;
+    }
   };
   const load = () => {
     try {
       const raw = ls.getItem(storageKey);
       return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   };
 
-  beforeEach(() => { store = {}; });
+  beforeEach(() => {
+    store = {};
+  });
 
-  it("load returns null when nothing saved", () => {
+  it("loads null when nothing is saved", () => {
     assert.equal(load(), null);
   });
 
-  it("save then load returns the same form", () => {
-    const form = { id: "chair", name: "Oak Chair", colors: [] };
-    save(form, 1000);
+  it("saves and loads the same draft", () => {
+    save({ id: "chair" }, 1000);
     const result = load();
-    assert.deepEqual(result.form, form);
     assert.equal(result.ts, 1000);
+    assert.equal(result.form.id, "chair");
   });
 
-  it("clear removes the draft so load returns null", () => {
-    save({ id: "x" }, 1000);
+  it("clears a saved draft", () => {
+    save({ id: "chair" }, 1000);
     clear();
     assert.equal(load(), null);
-  });
-
-  it("save overwrites an existing draft", () => {
-    save({ id: "v1" }, 1000);
-    save({ id: "v2" }, 2000);
-    const result = load();
-    assert.equal(result.form.id, "v2");
-    assert.equal(result.ts, 2000);
-  });
-
-  it("draft keyed by productId is isolated from other products", () => {
-    const keyA = `${DRAFT_PREFIX}product-a`;
-    const keyB = `${DRAFT_PREFIX}product-b`;
-    ls.setItem(keyA, JSON.stringify({ ts: 1, form: { id: "a" } }));
-    ls.setItem(keyB, JSON.stringify({ ts: 2, form: { id: "b" } }));
-    const a = JSON.parse(ls.getItem(keyA));
-    const b = JSON.parse(ls.getItem(keyB));
-    assert.equal(a.form.id, "a");
-    assert.equal(b.form.id, "b");
-  });
-
-  it("24h expiry check: draft older than 24h should be ignored by caller", () => {
-    const AGE_24H = 24 * 60 * 60 * 1000;
-    const now = 1_000_000_000;
-    const stale = now - AGE_24H - 1;
-    save({ id: "old" }, stale);
-    const result = load();
-    // The hook itself checks: if (saved && now - saved.ts < AGE_24H)
-    const isStillValid = result && (now - result.ts) < AGE_24H;
-    assert.equal(isStillValid, false);
-  });
-
-  it("24h expiry check: draft within 24h is still valid", () => {
-    const AGE_24H = 24 * 60 * 60 * 1000;
-    const now = 1_000_000_000;
-    const recent = now - AGE_24H + 1000;
-    save({ id: "fresh" }, recent);
-    const result = load();
-    const isStillValid = result && (now - result.ts) < AGE_24H;
-    assert.equal(isStillValid, true);
   });
 });

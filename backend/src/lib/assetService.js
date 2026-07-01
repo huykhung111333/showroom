@@ -1,6 +1,7 @@
 import prisma from "./prisma.js";
 import { storageProvider } from "./storageProvider.js";
 import { storageConfig } from "./storageProvider.js";
+import { previewJobInclude, sanitizePreviewError } from "./assetPreviewService.js";
 import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
@@ -12,16 +13,44 @@ const VALIDATE_ALL_LIMIT = 50;
 export const assetReferenceInclude = {
   modelProducts: { select: { id: true, name: true } },
   productThumbnails: { select: { id: true, name: true } },
+  hdrEnvironments: { select: { id: true, name: true } },
   showroomPlacements: { select: { id: true, showroomId: true, instanceLabel: true } },
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
+  previewOutputJobs: { select: { id: true } },
+  ...previewJobInclude,
 };
 
 export function serializeAsset(req, asset) {
+  const previewJob = asset.previewSourceJobs?.[0] ?? null;
+  const previewImage = previewJob?.outputImageAsset
+    ? serializePreviewImage(req, previewJob.outputImageAsset)
+    : null;
   return {
     ...asset,
     sizeBytes: serializeBigInt(asset.sizeBytes),
     publicUrl: storageProvider.resolvePublicUrl(asset.key, req),
+    previewJob: previewJob
+      ? {
+          id: previewJob.id,
+          purpose: previewJob.purpose,
+          status: previewJob.status,
+          attemptCount: previewJob.attemptCount,
+          requestedBy: previewJob.requestedBy,
+          requestedAt: previewJob.requestedAt,
+          startedAt: previewJob.startedAt,
+          completedAt: previewJob.completedAt,
+          outputImageAssetId: previewJob.outputImageAssetId,
+          lastError: previewJob.lastError ? sanitizePreviewError(previewJob.lastError) : null,
+        }
+      : null,
+    previewStatus: previewJob?.status ?? null,
+    previewJobId: previewJob?.id ?? null,
+    previewRequestedAt: previewJob?.requestedAt ?? null,
+    previewCompletedAt: previewJob?.completedAt ?? null,
+    previewError: previewJob?.lastError ? sanitizePreviewError(previewJob.lastError) : null,
+    previewImageAssetId: previewJob?.outputImageAssetId ?? null,
+    previewImage,
     referencedBy: [
       ...(asset.modelProducts ?? []).map((item) => ({
         type: "PRODUCT_MODEL",
@@ -30,6 +59,11 @@ export function serializeAsset(req, asset) {
       })),
       ...(asset.productThumbnails ?? []).map((item) => ({
         type: "PRODUCT_THUMBNAIL",
+        id: item.id,
+        name: item.name,
+      })),
+      ...(asset.hdrEnvironments ?? []).map((item) => ({
+        type: "ENVIRONMENT_HDR",
         id: item.id,
         name: item.name,
       })),
@@ -51,9 +85,12 @@ export function serializeAsset(req, asset) {
     ],
     modelProducts: undefined,
     productThumbnails: undefined,
+    hdrEnvironments: undefined,
     showroomPlacements: undefined,
     showroomTemplates: undefined,
     showroomTemplateThumbnails: undefined,
+    previewSourceJobs: undefined,
+    previewOutputJobs: undefined,
   };
 }
 
@@ -131,19 +168,25 @@ export async function validateAllAssets(client = prisma) {
   return { limit: VALIDATE_ALL_LIMIT, validated: results };
 }
 
+export function isAssetReferenced(asset) {
+  return (
+    (asset.modelProducts?.length ?? 0) > 0 ||
+    (asset.productThumbnails?.length ?? 0) > 0 ||
+    (asset.hdrEnvironments?.length ?? 0) > 0 ||
+    (asset.showroomPlacements?.length ?? 0) > 0 ||
+    (asset.showroomTemplates?.length ?? 0) > 0 ||
+    (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
+    (asset.previewOutputJobs?.length ?? 0) > 0
+  );
+}
+
 export async function assertAssetCanBeDeleted(assetId) {
   const asset = await prisma.asset.findUnique({
     where: { id: assetId },
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  const isReferenced =
-    asset.modelProducts.length > 0 ||
-    asset.productThumbnails.length > 0 ||
-    asset.showroomPlacements.length > 0 ||
-    asset.showroomTemplates.length > 0 ||
-    asset.showroomTemplateThumbnails.length > 0;
-  if (isReferenced) {
+  if (isAssetReferenced(asset)) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
   return asset;
@@ -155,14 +198,7 @@ export async function deleteInvalidAssets(client = prisma) {
     include: assetReferenceInclude,
   });
 
-  const deletable = candidates.filter(
-    (a) =>
-      a.modelProducts.length === 0 &&
-      a.productThumbnails.length === 0 &&
-      a.showroomPlacements.length === 0 &&
-      a.showroomTemplates.length === 0 &&
-      a.showroomTemplateThumbnails.length === 0,
-  );
+  const deletable = candidates.filter((a) => !isAssetReferenced(a));
 
   for (const asset of deletable) {
     if (storageProvider.deleteObject) {
@@ -276,4 +312,12 @@ function serializeBigInt(value) {
   if (value == null) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : value.toString();
+}
+
+function serializePreviewImage(req, asset) {
+  return {
+    ...asset,
+    sizeBytes: serializeBigInt(asset.sizeBytes),
+    publicUrl: storageProvider.resolvePublicUrl(asset.key, req),
+  };
 }

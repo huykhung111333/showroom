@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import {
@@ -252,7 +253,7 @@ function ProductViewerSession({ mode, product }) {
           camera={{ position: cameraPosition, fov }}
           dpr={[1, 1.25]}
           gl={{ antialias: true, alpha: false }}
-          shadows
+          shadows={{ type: PCFShadowMap }}
         >
           <Suspense fallback={<CanvasLoadingScene />}>
             <CanvasCaptureController captureRef={captureFrameRef} />

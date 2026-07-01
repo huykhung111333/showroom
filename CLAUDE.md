@@ -76,28 +76,6 @@ npm ci
 npm test
 ```
 
-## Documentation Ownership
-
-Only these project knowledge files should be used for bootstrapping:
-
-```text
-docs/
-  01_PROJECT_CONTEXT.md
-  02_ARCHITECTURE.md
-  03_CURRENT_STATE.md
-  04_ROADMAP.md
-  05_DECISIONS.md
-  06_DEPLOYMENT.md
-  07_KNOWN_ISSUES.md
-
-skills/
-  frontend-review.md
-  backend-review.md
-  r3f-review.md
-  deployment-review.md
-  security-review.md
-```
-
 ## agent-skills
 
 This project uses [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills).

@@ -1,0 +1,85 @@
+import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+
+const {
+  classifySceneHealth,
+  createDefaultEditorDisplay,
+  groupPlacementsForRendering,
+  nextEditorViewMode,
+  normalizeEditorDisplay,
+  shouldShowEditorBounds,
+  shouldShowEditorGrid,
+  shouldShowEditorHelpers,
+  uniqueVisibleModelUrls,
+  visibleEditorPlacements,
+} = await import("../src/showroom-v2/scenePerformance.js");
+
+function placement(id, assetId = "asset-1") {
+  return {
+    id,
+    assetId,
+    asset: { publicUrl: `https://assets.example/${assetId}.glb` },
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    visible: true,
+  };
+}
+
+describe("showroom scene performance helpers", () => {
+  it("groups repeated unselected assets for instancing", () => {
+    const placements = [placement("a"), placement("b"), placement("c"), placement("selected")];
+    const grouped = groupPlacementsForRendering(placements, { selectedPlacementId: "selected" });
+
+    assert.equal(grouped.instancedGroups.length, 1);
+    assert.deepEqual(grouped.instancedGroups[0].placements.map((item) => item.id), ["a", "b", "c"]);
+    assert.deepEqual(grouped.clonePlacements.map((item) => item.id), ["selected"]);
+  });
+
+  it("keeps small repeated groups as clones", () => {
+    const grouped = groupPlacementsForRendering([placement("a"), placement("b")]);
+
+    assert.equal(grouped.instancedGroups.length, 0);
+    assert.deepEqual(grouped.clonePlacements.map((item) => item.id), ["a", "b"]);
+  });
+
+  it("keeps a selected hidden placement renderable for editor ghost helpers", () => {
+    const hidden = { ...placement("hidden"), visible: false };
+    const grouped = groupPlacementsForRendering([placement("a"), hidden], { selectedPlacementId: "hidden" });
+
+    assert.deepEqual(grouped.clonePlacements.map((item) => item.id).sort(), ["a", "hidden"]);
+  });
+
+  it("filters viewport-only isolation without mutating placement data", () => {
+    const placements = [placement("a"), placement("b")];
+    const visible = visibleEditorPlacements(placements, { selectedPlacementId: "b", isolateSelected: true });
+
+    assert.deepEqual(visible.map((item) => item.id), ["b"]);
+    assert.equal(placements.length, 2);
+  });
+
+  it("classifies heavy scenes from placement and renderer budgets", () => {
+    assert.equal(classifySceneHealth({ placements: 10, drawCalls: 20 }).level, "normal");
+    assert.equal(classifySceneHealth({ placements: 80, drawCalls: 20 }).level, "heavy");
+    assert.equal(classifySceneHealth({ placements: 130, drawCalls: 20 }).level, "critical");
+  });
+
+  it("normalizes editor display modes and helper visibility", () => {
+    assert.deepEqual(normalizeEditorDisplay({ mode: "Unknown", grid: false }), {
+      ...createDefaultEditorDisplay(),
+      grid: false,
+    });
+    assert.equal(nextEditorViewMode("Studio"), "Technical");
+    assert.equal(nextEditorViewMode("Technical"), "Preview");
+    assert.equal(shouldShowEditorGrid({ mode: "Preview", grid: true }), false);
+    assert.equal(shouldShowEditorBounds({ mode: "Studio", bounds: true }), true);
+    assert.equal(shouldShowEditorHelpers({ mode: "Technical", helpers: true }), true);
+  });
+
+  it("collects unique visible model URLs for loading progress", () => {
+    const hidden = { ...placement("hidden", "asset-2"), visible: false };
+    const urls = uniqueVisibleModelUrls([placement("a"), placement("b"), hidden]);
+
+    assert.deepEqual(urls, ["https://assets.example/asset-1.glb"]);
+  });
+});

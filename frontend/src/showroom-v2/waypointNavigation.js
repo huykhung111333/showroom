@@ -101,6 +101,58 @@ export function removeWaypoint(navigation, waypointId) {
   };
 }
 
+export function analyzeWaypointGraph(navigation) {
+  const current = normalizeNavigationConfig(navigation);
+  const waypoints = Array.isArray(current.waypoints) ? current.waypoints : [];
+  const byId = new Map(waypoints.map((waypoint) => [waypoint.id, waypoint]));
+  const entryWaypoints = waypoints.filter((waypoint) => waypoint?.isEntry === true);
+  const entryWaypoint = entryWaypoints.length === 1 ? entryWaypoints[0] : null;
+  const invalidEdges = [];
+
+  for (const waypoint of waypoints) {
+    const connectsTo = Array.isArray(waypoint?.connectsTo) ? waypoint.connectsTo : [];
+    for (const targetId of connectsTo) {
+      if (!byId.has(targetId)) invalidEdges.push({ fromId: waypoint.id, toId: targetId });
+    }
+  }
+
+  const reachableIds = new Set();
+  if (entryWaypoint) {
+    reachableIds.add(entryWaypoint.id);
+    const queue = [entryWaypoint.id];
+    while (queue.length > 0) {
+      const waypoint = byId.get(queue.shift());
+      for (const targetId of waypoint?.connectsTo ?? []) {
+        if (!byId.has(targetId) || reachableIds.has(targetId)) continue;
+        reachableIds.add(targetId);
+        queue.push(targetId);
+      }
+    }
+  }
+
+  const unreachableIds = waypoints
+    .filter((waypoint) => entryWaypoint && !reachableIds.has(waypoint.id))
+    .map((waypoint) => waypoint.id);
+  const issues = [];
+  if (waypoints.length === 0) issues.push("missing_waypoints");
+  if (entryWaypoints.length !== 1) issues.push("invalid_entry");
+  if (invalidEdges.length > 0) issues.push("invalid_edges");
+  if (unreachableIds.length > 0) issues.push("unreachable_waypoints");
+  if (waypoints.length > 20) issues.push("many_waypoints");
+
+  return {
+    waypoints,
+    entryWaypoint,
+    entryWaypointCount: entryWaypoints.length,
+    reachableIds,
+    reachableCount: reachableIds.size,
+    unreachableIds,
+    invalidEdges,
+    issueCount: issues.length,
+    issues,
+  };
+}
+
 const PITCH_LIMIT_DEG = 85;
 
 // Unit direction from yaw+pitch, matching yawDegreesToDirection's convention at

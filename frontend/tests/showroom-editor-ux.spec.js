@@ -14,6 +14,51 @@ test("showroom editor empty state routes to the asset library", async ({ page })
     await expect(page.getByRole("region", { name: "Upload local model" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Asset Upload" })).toHaveAttribute("target", "_blank");
     await expect(page.getByRole("button", { name: /Drop a local 3D model/ })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("button", { name: /Visitor start/ })).toBeVisible();
+    await page.getByRole("button", { name: /Visitor start/ }).click();
+    await expect(page.getByLabel("Spawn X")).toBeVisible();
+    await page.getByLabel("Eye height").fill("1.8");
+    await page.getByRole("button", { name: "Set from camera" }).click();
+    await page.getByRole("button", { name: "Preview from spawn" }).click();
+    await page.getByRole("button", { name: /Environment/ }).click();
+    await expect(page.getByLabel("HDR preset")).toBeVisible();
+    await page.getByLabel("HDR preset").selectOption("studio");
+    await page.getByLabel("Show HDR image").check();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("showroom editor keeps inspector compact while long placement lists scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const showroom = await createShowroom(page, `UX Scroll ${Date.now()}`);
+  const placements = Array.from({ length: 14 }, (_, index) => ({
+    id: `scroll-placement-${index}`,
+    localId: `scroll-placement-${index}`,
+    assetId: null,
+    linkedProductId: null,
+    instanceLabel: `Scrollable placement ${index + 1}`,
+    position: [index, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    visible: true,
+    isInteractive: false,
+    editorLocked: false,
+  }));
+  const saved = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+    headers,
+    data: {
+      version: showroom.draft.version,
+      config: { ...showroom.draft.configSnapshot, placements },
+    },
+  });
+  expect(saved.ok()).toBe(true);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.locator(".v2-outliner")).toBeVisible();
+    expect(await canScroll(page.locator(".v2-outliner"))).toBe(true);
+    expect(await hasOverflow(page.locator(".v2-inspector > .v2-panel"))).toBe(false);
   } finally {
     await deleteShowroom(page, showroom.id);
   }
@@ -72,7 +117,7 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await expect(page.getByRole("menuitem", { name: "Duplicate" })).not.toBeVisible();
 
     await lockedRow.locator(".v2-tree-select").click();
-    await expect(page.getByRole("button", { name: "Unlock transform" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Showroom inspector" }).getByRole("button", { name: "Unlock placement" })).toBeVisible();
     await expect(page.locator(".v2-locked-transform input[type=number]")).toHaveCount(0);
     await expect(page.getByText("Product link", { exact: true })).not.toBeVisible();
 
@@ -94,6 +139,15 @@ test("scene rows, action menu, search, sections and locked transform stay compac
 
     await expect(page.locator(".v2-canvas-hint")).toBeVisible();
     expect(await page.locator(".v2-canvas-hint").evaluate((element) => getComputedStyle(element).pointerEvents)).toBe("none");
+    await expect(page.getByRole("button", { name: "Viewport mode: Studio" })).toBeVisible();
+    await page.getByRole("button", { name: "Viewport mode: Studio" }).click();
+    await expect(page.getByRole("button", { name: "Viewport mode: Technical" })).toBeVisible();
+    await expect(page.locator(".v2-statusbar")).toContainText("Technical");
+    await page.getByRole("button", { name: "Toggle grid" }).click();
+    await expect(page.locator(".v2-statusbar")).toContainText("No grid");
+    await expect(page.getByRole("button", { name: "Top view" })).toBeVisible();
+    await page.getByRole("button", { name: "Top view" }).click();
+    await page.getByRole("button", { name: "Reset view" }).last().click();
   } finally {
     await deleteShowroom(page, showroom.id);
   }
@@ -118,4 +172,18 @@ async function openAdmin(page, path) {
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function canScroll(locator) {
+  return locator.evaluate((element) => {
+    element.scrollTop = 0;
+    const maxScroll = element.scrollHeight - element.clientHeight;
+    if (maxScroll <= 0) return false;
+    element.scrollTop = maxScroll;
+    return element.scrollTop > 0;
+  });
+}
+
+async function hasOverflow(locator) {
+  return locator.evaluate((element) => element.scrollHeight > element.clientHeight + 1);
 }

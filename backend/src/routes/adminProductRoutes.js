@@ -17,19 +17,38 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
+    // When the caller explicitly provides pagination params, return a page
+    // object { data, total, limit, offset } so the client can display a
+    // correct total count and navigate pages. Without explicit params the
+    // response stays as a plain array for backward-compat callers (editor).
+    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const where = {
       ...(req.query.status ? { status: req.query.status } : {}),
       ...(req.query.assetId ? { modelAssetId: req.query.assetId } : {}),
     };
-    const products = await prisma.product.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
-      include: { modelAsset: true, publishedConfig: true },
-    });
 
-    res.json(products.map((product) => serializeProduct(req, product)));
+    if (paginate) {
+      const [products, total] = await Promise.all([
+        prisma.product.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          take: limit,
+          skip: offset,
+          include: { modelAsset: true, publishedConfig: true },
+        }),
+        prisma.product.count({ where }),
+      ]);
+      res.json({ data: products.map((product) => serializeProduct(req, product)), total, limit, offset });
+    } else {
+      const products = await prisma.product.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        skip: offset,
+        include: { modelAsset: true, publishedConfig: true },
+      });
+      res.json(products.map((product) => serializeProduct(req, product)));
+    }
   }),
 );
 

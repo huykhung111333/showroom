@@ -1,0 +1,76 @@
+export const CANVAS_TOOLS = Object.freeze({
+  SELECT: "select",
+  MOVE: "move",
+  ROTATE: "rotate",
+  SCALE: "scale",
+  CAMERA: "camera",
+});
+
+export const TRANSFORM_TOOL_MODES = Object.freeze({
+  [CANVAS_TOOLS.MOVE]: "translate",
+  [CANVAS_TOOLS.ROTATE]: "rotate",
+  [CANVAS_TOOLS.SCALE]: "scale",
+});
+
+export const POINTER_CLICK_THRESHOLD_PX = 5;
+export const HIT_PROXY_PADDING = 0.16;
+
+export function isTypingTarget(target) {
+  if (!target || typeof target !== "object") return false;
+  const tagName = typeof target.tagName === "string" ? target.tagName.toLowerCase() : "";
+  return tagName === "input" || tagName === "textarea" || tagName === "select" || Boolean(target.isContentEditable);
+}
+
+export function resolveCanvasShortcut(eventLike, context = {}) {
+  if (!eventLike || eventLike.altKey || eventLike.ctrlKey || eventLike.metaKey) return null;
+  if (isTypingTarget(eventLike.target)) return null;
+  const key = String(eventLike.key || "").toLowerCase();
+  const code = eventLike.code || "";
+  const cameraNavigationActive = Boolean(context.cameraNavigationActive);
+
+  if (key === "escape") return { action: "escape" };
+  if (key === "f") return { action: "focus" };
+  if (key === "v") return { action: "tool", tool: CANVAS_TOOLS.SELECT };
+  if (key === "c") return { action: "tool", tool: CANVAS_TOOLS.CAMERA };
+  if (!cameraNavigationActive) {
+    if (key === "w") return { action: "tool", tool: CANVAS_TOOLS.MOVE };
+    if (key === "e") return { action: "tool", tool: CANVAS_TOOLS.ROTATE };
+    if (key === "r") return { action: "tool", tool: CANVAS_TOOLS.SCALE };
+  }
+  if (cameraNavigationActive && ["KeyW", "KeyA", "KeyS", "KeyD"].includes(code)) {
+    return { action: "camera-key", code };
+  }
+  return null;
+}
+
+export function classifyPointerIntent(pointerDown, pointerUp, options = {}) {
+  if (!pointerDown || !pointerUp) return "unknown";
+  const threshold = options.thresholdPx ?? POINTER_CLICK_THRESHOLD_PX;
+  const dx = Number(pointerUp.clientX ?? 0) - Number(pointerDown.clientX ?? 0);
+  const dy = Number(pointerUp.clientY ?? 0) - Number(pointerDown.clientY ?? 0);
+  const moved = Math.hypot(dx, dy) > threshold;
+  if (pointerDown.button === 1 || pointerDown.spaceKey || pointerDown.altKey || pointerDown.rightMouse || pointerDown.cameraTool) {
+    return moved ? "camera-drag" : "camera-click";
+  }
+  if (pointerDown.button === 2) return "camera-drag";
+  if (moved) return "drag";
+  return pointerDown.targetType === "background" ? "background-click" : "target-click";
+}
+
+export function shouldClearSelectionFromPointer(pointerDown, pointerUp, options = {}) {
+  return classifyPointerIntent(pointerDown, pointerUp, options) === "background-click";
+}
+
+export function createPaddedBounds(bounds, padding = HIT_PROXY_PADDING) {
+  const size = sanitizeVec3(bounds?.size, [1.2, 1.8, 1.2]).map((value) => Math.max(0.08, value + padding * 2));
+  const center = sanitizeVec3(bounds?.center, [0, size[1] / 2, 0]);
+  return { center, size };
+}
+
+function sanitizeVec3(value, fallback) {
+  if (!Array.isArray(value) || value.length !== 3) return fallback;
+  return value.map((item, index) => {
+    const number = Number(item);
+    return Number.isFinite(number) ? number : fallback[index];
+  });
+}

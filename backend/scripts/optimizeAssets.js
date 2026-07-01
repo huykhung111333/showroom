@@ -8,7 +8,7 @@
  *   1. Downloads the file to a temp path
  *   2. Saves a backup at {base}.original{ext} (never overwrites existing backup)
  *   3. Runs the optimizer:
- *      - MODEL (.glb): gltf-transform pipeline (dedup, prune, quantize)
+ *      - MODEL (.glb): gltf-transform pipeline (dedup, prune, weld, quantize)
  *      - HDR   (.hdr): ffmpeg resize to 2048×1024 (skipped if ffmpeg not found)
  *   4. Compares sizes; skips if saving < --min-saving percent
  *   5. Re-uploads optimized file to the same key
@@ -129,13 +129,34 @@ function pctSaved(before, after) {
 
 async function optimizeGlb(inputPath, outputPath) {
   const { NodeIO } = await import("@gltf-transform/core");
-  const { dedup, prune, quantize } = await import("@gltf-transform/functions");
+  const { dedup, prune, quantize, weld } = await import("@gltf-transform/functions");
   const { KHRONOS_EXTENSIONS } = await import("@gltf-transform/extensions");
 
   const io = new NodeIO().registerExtensions(KHRONOS_EXTENSIONS);
   const doc = await io.read(inputPath);
-  await doc.transform(dedup(), prune(), quantize());
+  const before = summarizeGlbDocument(doc);
+  await doc.transform(dedup(), prune(), weld(), quantize());
+  const after = summarizeGlbDocument(doc);
   await io.write(outputPath, doc);
+  return { before, after };
+}
+
+function summarizeGlbDocument(doc) {
+  const root = doc.getRoot();
+  const meshes = root.listMeshes();
+  const primitives = meshes.flatMap((mesh) => mesh.listPrimitives());
+  const triangles = primitives.reduce((sum, primitive) => {
+    const indices = primitive.getIndices();
+    const position = primitive.getAttribute("POSITION");
+    const vertexCount = indices?.getCount?.() ?? position?.getCount?.() ?? 0;
+    return sum + Math.floor(vertexCount / 3);
+  }, 0);
+  return {
+    meshes: meshes.length,
+    primitives: primitives.length,
+    textures: root.listTextures().length,
+    triangles,
+  };
 }
 
 // ── HDR optimizer ─────────────────────────────────────────────────────────────
@@ -219,8 +240,12 @@ async function run() {
         // 3. Optimize
         if (asset.kind === "MODEL") {
           process.stdout.write("  optimizing GLB… ");
-          await optimizeGlb(inputPath, outputPath);
+          const metrics = await optimizeGlb(inputPath, outputPath);
           console.log("done");
+          console.log(
+            `  metrics : ${metrics.before.meshes} meshes/${metrics.before.primitives} prim/${metrics.before.triangles} tris/${metrics.before.textures} tex` +
+            ` -> ${metrics.after.meshes} meshes/${metrics.after.primitives} prim/${metrics.after.triangles} tris/${metrics.after.textures} tex`,
+          );
         } else if (asset.kind === "HDR") {
           if (!FFMPEG_AVAILABLE) {
             console.log("  HDR: ffmpeg not found — skipping (install ffmpeg to enable HDR optimization)");

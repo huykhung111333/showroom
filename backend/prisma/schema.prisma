@@ -26,9 +26,26 @@ enum AssetStatus {
   MISSING
 }
 
+enum AssetPreviewJobStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum AssetPreviewPurpose {
+  PRIMARY_PREVIEW
+}
+
 enum ShowroomStatus {
   DRAFT
   PUBLISHED
+  ARCHIVED
+}
+
+enum EnvironmentStatus {
+  DRAFT
+  PUBLIC
   ARCHIVED
 }
 
@@ -51,13 +68,61 @@ model Asset {
   lastValidatedAt  DateTime?
   modelProducts    Product[]  @relation("ProductModelAsset")
   productThumbnails Product[] @relation("ProductThumbnail")
+  hdrEnvironments Environment[] @relation("EnvironmentHdrAsset")
   showroomTemplates ShowroomTemplate[] @relation("ShowroomTemplateModelAsset")
   showroomTemplateThumbnails ShowroomTemplate[] @relation("ShowroomTemplateThumbnail")
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
+  previewSourceJobs AssetPreviewJob[] @relation("AssetPreviewSource")
+  previewOutputJobs AssetPreviewJob[] @relation("AssetPreviewOutput")
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
   @@index([kind])
+  @@index([status])
+}
+
+model AssetPreviewJob {
+  id                String                @id @default(cuid())
+  sourceAssetId     String
+  sourceAsset       Asset                 @relation("AssetPreviewSource", fields: [sourceAssetId], references: [id], onDelete: Cascade)
+  sourceKind        AssetKind
+  purpose           AssetPreviewPurpose   @default(PRIMARY_PREVIEW)
+  status            AssetPreviewJobStatus @default(PENDING)
+  outputImageAssetId String?
+  outputImageAsset  Asset?                @relation("AssetPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: SetNull)
+  attemptCount      Int                   @default(0)
+  lastError         Json?
+  requestedBy       String?
+  requestedAt       DateTime              @default(now())
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@unique([sourceAssetId, purpose])
+  @@index([status, requestedAt])
+  @@index([outputImageAssetId])
+}
+
+model Environment {
+  id                   String   @id
+  name                 String
+  hdrUrl               String
+  status               EnvironmentStatus @default(PUBLIC)
+  hdrAssetId           String?
+  hdrAsset             Asset?   @relation("EnvironmentHdrAsset", fields: [hdrAssetId], references: [id], onDelete: Restrict)
+  ambientIntensity     Float    @default(0.8)
+  directionalIntensity Float    @default(1.2)
+  directionalPosition  Json     @default("[4,6,4]")
+  environmentIntensity Float    @default(1)
+  backgroundMode       String   @default("color")
+  backgroundColor      String   @default("#f2f0eb")
+  backgroundBlurriness Float    @default(0.35)
+  isDefault            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@index([hdrAssetId])
   @@index([status])
 }
 
@@ -161,6 +226,7 @@ model Showroom {
   templateId      String?
   template        ShowroomTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
   roomConfig      Json?
+  environmentConfig Json?
   lightingConfig  Json?
   backgroundConfig Json?
   floorConfig     Json?

@@ -13,9 +13,11 @@ const DEFAULT_CONFIG = {
     wallColor: "#f3f4f6",
     floorColor: "#ffffff",
     walkSpeed: 3,
+    eyeHeight: 1.7,
     collisionDefault: true,
-    spawnPoint: { position: [0, 1.7, 6], direction: [0, 0, -1] },
+    spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
   },
+  environmentConfig: { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 },
   lightingConfig: { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true },
   startCamera: { position: [0, 2, 8], target: [0, 1, 0], fov: 60 },
   placements: [],
@@ -32,6 +34,13 @@ function normalizeConfig(config) {
 
 function localId() {
   return `placement-${crypto.randomUUID()}`;
+}
+
+function filterLockedPlacementPatch(patch) {
+  const allowedKeys = new Set(["editorLocked", "visible"]);
+  return Object.fromEntries(
+    Object.entries(patch ?? {}).filter(([key]) => allowedKeys.has(key)),
+  );
 }
 
 export const useShowroomEditorStore = create((set, get) => ({
@@ -78,8 +87,6 @@ export const useShowroomEditorStore = create((set, get) => ({
       isDirty: false,
       autosaveStatus: "saved",
       lastSavedAt: new Date(),
-      undoStack: [],
-      redoStack: [],
     }));
   },
 
@@ -107,6 +114,15 @@ export const useShowroomEditorStore = create((set, get) => ({
       draftConfig: {
         ...state.draftConfig,
         lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(patch) },
+      },
+    }));
+  },
+
+  updateEnvironmentConfig(patch) {
+    pushCommand(set, "Update environment", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        environmentConfig: { ...(state.draftConfig.environmentConfig ?? {}), ...clone(patch) },
       },
     }));
   },
@@ -141,11 +157,14 @@ export const useShowroomEditorStore = create((set, get) => ({
   },
 
   updatePlacement(id, patch, label = "Update placement") {
+    const source = get().draftConfig.placements?.find((placement) => placement.id === id);
+    const nextPatch = source?.editorLocked ? filterLockedPlacementPatch(patch) : patch;
+    if (!nextPatch || Object.keys(nextPatch).length === 0) return;
     pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
         placements: (state.draftConfig.placements ?? []).map((placement) =>
-          placement.id === id ? { ...placement, ...clone(patch) } : placement,
+          placement.id === id ? { ...placement, ...clone(nextPatch) } : placement,
         ),
       },
     }));
