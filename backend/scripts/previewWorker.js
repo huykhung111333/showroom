@@ -22,6 +22,17 @@ const STALE_THRESHOLD_MS = Math.max(
 );
 const RUN_ONCE = process.env.PREVIEW_WORKER_ONCE === "1";
 
+let shuttingDown = false;
+
+process.on("SIGTERM", () => {
+  console.log("SIGTERM received — finishing current job then shutting down...");
+  shuttingDown = true;
+});
+process.on("SIGINT", () => {
+  console.log("SIGINT received — finishing current job then shutting down...");
+  shuttingDown = true;
+});
+
 async function resetStaleProcessingJobs(client = prisma) {
   const cutoff = new Date(Date.now() - STALE_THRESHOLD_MS);
   const result = await client.assetPreviewJob.updateMany({
@@ -48,8 +59,9 @@ async function main() {
       await resetStaleProcessingJobs();
       const handled = await processOneJob();
       if (!handled) await sleep(POLL_INTERVAL_MS);
-    } while (!RUN_ONCE);
+    } while (!RUN_ONCE && !shuttingDown);
   } finally {
+    console.log("Preview worker stopped.");
     await prisma.$disconnect();
   }
 }
