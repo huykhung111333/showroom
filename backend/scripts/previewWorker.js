@@ -121,6 +121,12 @@ async function processOneJob() {
 }
 
 function resolveAssetPublicUrl(key) {
+  // PREVIEW_STORAGE_ORIGIN takes priority over everything — this lets local dev
+  // workers render from http://localhost:4000 even when PUBLIC_STORAGE_BASE_URL
+  // is set to a production CDN (where locally uploaded files don't exist yet).
+  const previewOrigin = (process.env.PREVIEW_STORAGE_ORIGIN ?? "").trim();
+  if (previewOrigin) return storageProvider.resolvePublicUrl(key, createRequestLike(previewOrigin));
+
   const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim();
   if (configuredBase) return storageProvider.resolvePublicUrl(key, createRequestLike(configuredBase));
 
@@ -128,7 +134,7 @@ function resolveAssetPublicUrl(key) {
     return storageProvider.resolvePublicUrl(key, createRequestLike("http://127.0.0.1"));
   }
 
-  const fallbackOrigin = (process.env.PREVIEW_STORAGE_ORIGIN ?? process.env.BACKEND_PUBLIC_ORIGIN ?? "http://127.0.0.1:4000").trim();
+  const fallbackOrigin = (process.env.BACKEND_PUBLIC_ORIGIN ?? "http://127.0.0.1:4000").trim();
   return storageProvider.resolvePublicUrl(key, createRequestLike(fallbackOrigin));
 }
 

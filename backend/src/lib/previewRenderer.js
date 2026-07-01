@@ -63,8 +63,11 @@ async function startRendererServer() {
         res.end(RENDER_PAGE_HTML);
         return;
       }
-      if (requestUrl.pathname === "/modules/three.module.js") {
-        await sendFile(res, path.join(THREE_ROOT, "build", "three.module.js"), "text/javascript; charset=utf-8");
+      // Serve all files from three/build/ — three.module.js internally imports
+      // three.core.js and potentially other build artefacts in newer versions.
+      if (requestUrl.pathname.startsWith("/modules/") && !requestUrl.pathname.startsWith("/modules/examples/")) {
+        const filename = requestUrl.pathname.slice("/modules/".length);
+        await sendFile(res, path.join(THREE_ROOT, "build", filename), "text/javascript; charset=utf-8");
         return;
       }
       if (requestUrl.pathname.startsWith("/modules/examples/jsm/")) {
