@@ -1,0 +1,21 @@
+# Docker Compose for the preview worker only.
+# The main API server has its own compose config; this file adds only the worker.
+#
+# Usage:
+#   docker compose -f docker-compose.preview.yml up --build
+#
+# Requires: backend/.env with DATABASE_URL, STORAGE_PROVIDER, and R2 credentials.
+# See backend/.env.example > # Preview Worker for all available tuning vars.
+
+version: "3.9"
+
+services:
+  preview-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.preview-worker
+    env_file: ./backend/.env
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+    # Worker does not expose any HTTP port — it only needs DB + storage access.
