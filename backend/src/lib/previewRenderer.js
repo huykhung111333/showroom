@@ -1,20 +1,17 @@
 import { createServer } from "node:http";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
 
-const FRONTEND_ROOT = path.resolve(fileURLToPath(new URL("../../../frontend", import.meta.url)));
-const THREE_ROOT = path.join(FRONTEND_ROOT, "node_modules", "three");
-const PLAYWRIGHT_ENTRY = pathToFileURL(path.join(FRONTEND_ROOT, "node_modules", "playwright", "index.js")).href;
+const BACKEND_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const THREE_ROOT = path.join(BACKEND_ROOT, "node_modules", "three");
 const VIEWPORT = { width: 768, height: 768 };
 
 let rendererServerPromise = null;
 
 export async function renderPreviewPng({ assetKind, assetUrl, timeoutMs = 45_000 }) {
-  const [{ chromium }, renderServer] = await Promise.all([
-    import(PLAYWRIGHT_ENTRY),
-    getRendererServer(),
-  ]);
+  const renderServer = await getRendererServer();
   const browser = await chromium.launch({
     headless: true,
     args: ["--allow-file-access-from-files", "--use-angle=swiftshader", "--disable-dev-shm-usage"],
