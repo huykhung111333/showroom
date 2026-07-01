@@ -8,9 +8,10 @@ Never commit real secrets. Use placeholders in docs and `.env.example` files.
 
 | Unit | Build | Run/deploy | Health |
 | --- | --- | --- | --- |
-| Backend | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | `GET /api/health` |
+| Backend API | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | `GET /api/health` |
+| Preview Worker | `npm ci && npx playwright install chromium` | `npm run preview:worker` (separate process) | Heartbeat log every poll cycle |
 | Frontend | `npm ci && npm run build` | Publish `frontend/dist` | Public route smoke |
-| Asset Worker | `npm ci` | `npm run deploy` | `GET /healthz` |
+| Asset Proxy Worker | `npm ci` | `npm run deploy` | `GET /healthz` |
 | PostgreSQL | migrations via backend/startup | Managed externally | Included in backend health |
 
 ## Known Hosting Targets
@@ -23,8 +24,10 @@ Never commit real secrets. Use placeholders in docs and `.env.example` files.
 | R2 bucket | `showroom-production-assets` |
 | Vercel project ID | `prj_jh97ouMhcrhLA5YxgfRMLYj5lggl` |
 
-Confirm live dashboard configuration before production work. The repository has
-no Render blueprint, Dockerfile, or automatic production deploy command.
+Confirm live dashboard configuration before production work. The repository
+includes `render.yaml` (Render Blueprint with API + Preview Worker services)
+and `backend/Dockerfile.preview-worker` + `docker-compose.preview.yml` for
+Docker-based deployments.
 
 ## Environment Variables
 
@@ -46,9 +49,10 @@ Backend:
 | `R2_PUBLIC_BASE_URL` | Worker/custom domain public origin |
 | `R2_PRESIGNED_UPLOAD_TTL_SECONDS` | Direct-upload URL lifetime |
 | `ASSET_MAX_*_BYTES` | Per-kind upload size limits |
-| `PREVIEW_STORAGE_ORIGIN` | Backend/storage origin for local preview rendering fallback, default `http://127.0.0.1:4000` |
-| `PREVIEW_WORKER_POLL_MS` | Preview worker poll interval in ms |
-| `PREVIEW_RENDER_TIMEOUT_MS` | Per-preview render timeout in ms |
+| `PREVIEW_STORAGE_ORIGIN` | Base URL the worker fetches asset files from for headless Chromium rendering |
+| `PREVIEW_WORKER_POLL_MS` | Preview worker poll interval in ms (default: 3000) |
+| `PREVIEW_RENDER_TIMEOUT_MS` | Per-preview render timeout in ms (default: 45000) |
+| `PREVIEW_STALE_THRESHOLD_MS` | PROCESSING jobs older than this are reset to PENDING (default: 2× timeout) |
 | `PREVIEW_TOKEN_TTL_DAYS` | Draft preview token TTL, default 7 |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | Optional backend monitoring |
 
@@ -135,13 +139,77 @@ commentary unless the script is explicitly a test-only helper.
 3. Deploy backend code compatible with current and new migrations.
 4. Run `prisma migrate deploy` and `prisma generate`.
 5. Start backend and verify `GET /api/health`.
-6. Start the preview worker with `npm run preview:worker`.
+6. Start the preview worker (separate process or service — see below).
 7. Verify Admin login and read-only Admin routes with JWT auth.
 8. Build frontend with target API origin and publish `frontend/dist`.
 9. Verify public routes, Admin catalog smoke flows for assets/environments/audit,
    GLB/HDR loading, preview generation, and request IDs.
 10. If R2/Worker changed, verify Worker `/healthz`, allowed-prefix reads,
    disallowed-prefix 404s, Range requests, CORS headers, and one pilot asset.
+
+## Preview Worker Setup
+
+The preview worker renders MODEL (.glb) and HDR assets to PNG thumbnails using
+headless Chromium + Three.js. It runs as a **separate process** from the API server.
+
+### One-time setup (per machine or container)
+
+```bash
+cd backend
+npm install
+npx playwright install chromium    # downloads ~200 MB Chromium binary
+```
+
+### Local development
+
+```bash
+# Terminal 1 — API server
+cd backend && npm run dev
+
+# Terminal 2 — Preview worker
+cd backend && npm run preview:worker
+
+# Smoke test: process one job and exit
+cd backend
+PREVIEW_WORKER_ONCE=1 npm run preview:worker
+```
+
+### Render.com (production)
+
+Deploy using `render.yaml` at the project root. The file defines:
+- `showroom-api` — Web Service (API server)
+- `showroom-preview-worker` — Background Worker (**minimum plan: Standard / 2 GB RAM**)
+
+The worker's `buildCommand` runs `npx playwright install --with-deps chromium`
+automatically during each deploy.
+
+### Docker (VPS / self-hosted)
+
+```bash
+# Build the worker image
+docker build -f backend/Dockerfile.preview-worker ./backend -t showroom-preview-worker
+
+# Run (uses backend/.env for credentials)
+docker compose -f docker-compose.preview.yml up -d
+
+# Verify Chromium works inside the container
+docker run --rm --env-file backend/.env showroom-preview-worker \
+  node -e "import('playwright').then(({chromium})=>chromium.launch({headless:true}).then(b=>{console.log('Chromium OK');b.close()}))"
+```
+
+### Production verification
+
+After deploying:
+
+1. Check worker logs for `Preview worker starting` — confirms process started.
+2. From Admin UI: `/admin/assets` → click **Generate missing previews**.
+   Toast shows "Queued N preview job(s)".
+3. Wait ~60 seconds, refresh `/admin/assets`.
+   At least one MODEL or HDR row shows a thumbnail image.
+4. Confirm no jobs stuck in `PROCESSING` after a worker restart (watchdog resets
+   stale jobs automatically on the next poll cycle).
+
+See `backend/.env.example` → `# Preview Worker` for all tuning variables.
 
 ## R2 Switch Checklist
 

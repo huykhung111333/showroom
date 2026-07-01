@@ -36,7 +36,7 @@ Manual input required:
 | Legacy asset key columns remain | Keep until Asset rollout is production-proven |
 | READY thumbnail orphan cleanup is manual | Add reporting before automatic deletion |
 | Generated preview images can become orphaned after regenerate/delete flows | Use `npm run preview:cleanup` until automated retention is expanded |
-| Preview rendering depends on headless Chromium + WebGL availability | Validate preview worker runtime on each host before production rollout |
+| Preview rendering depends on headless Chromium + WebGL availability | Run `PREVIEW_WORKER_ONCE=1 npm run preview:worker` after each host change to verify; minimum 2 GB RAM required (see `docs/06_DEPLOYMENT.md → Preview Worker Setup`) |
 | Visual WebGL regression coverage is limited | Add stable screenshots/traces where possible |
 | Dense Admin catalog UI has limited visual regression coverage | Add screenshots for assets, environments, audit, and modal scroll states |
 | R2/public asset state is external | Must be verified before relying on R2-only delivery |
