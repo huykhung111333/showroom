@@ -22,9 +22,16 @@ export async function renderPreviewPng({ assetKind, assetUrl, timeoutMs = 45_000
     const url = new URL("/render", renderServer.origin);
     url.searchParams.set("kind", assetKind);
     url.searchParams.set("url", assetUrl);
-    await page.goto(url.toString(), { waitUntil: "networkidle", timeout: timeoutMs });
+    // "load" instead of "networkidle": resolves once the page HTML + JS modules
+    // are parsed; large asset files are fetched dynamically inside the script and
+    // must complete within the waitForFunction timeout below, not here.
+    await page.goto(url.toString(), { waitUntil: "load", timeout: timeoutMs });
+    // Third argument is options — the second argument is the optional page-function
+    // arg (unused here).  Passing timeout as the second arg was a pre-existing bug
+    // that made Playwright use its 30 s default instead of our configured timeout.
     await page.waitForFunction(
       () => window.__previewState === "ready" || window.__previewState === "error",
+      undefined,
       { timeout: timeoutMs },
     );
     const previewState = await page.evaluate(() => ({
@@ -156,11 +163,12 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
       }
 
       function complete() {
+        // Render twice to flush the pipeline (first draw may miss late mesh updates).
+        // Do NOT use requestAnimationFrame — it does not fire reliably in headless
+        // Chromium, which would cause waitForFunction to time out waiting for "ready".
         renderer.render(scene, camera);
-        requestAnimationFrame(() => {
-          renderer.render(scene, camera);
-          window.__previewState = "ready";
-        });
+        renderer.render(scene, camera);
+        window.__previewState = "ready";
       }
 
       function frameObject(root) {
