@@ -16,12 +16,36 @@ import { renderPreviewPng } from "../src/lib/previewRenderer.js";
 
 const POLL_INTERVAL_MS = Math.max(500, Number(process.env.PREVIEW_WORKER_POLL_MS ?? 3000));
 const JOB_TIMEOUT_MS = Math.max(10_000, Number(process.env.PREVIEW_RENDER_TIMEOUT_MS ?? 45_000));
+const STALE_THRESHOLD_MS = Math.max(
+  JOB_TIMEOUT_MS * 2,
+  Number(process.env.PREVIEW_STALE_THRESHOLD_MS ?? JOB_TIMEOUT_MS * 2),
+);
 const RUN_ONCE = process.env.PREVIEW_WORKER_ONCE === "1";
 
+async function resetStaleProcessingJobs(client = prisma) {
+  const cutoff = new Date(Date.now() - STALE_THRESHOLD_MS);
+  const result = await client.assetPreviewJob.updateMany({
+    where: { status: "PROCESSING", startedAt: { lt: cutoff } },
+    data: {
+      status: "PENDING",
+      startedAt: null,
+      lastError: {
+        code: "STALE_RESET",
+        message: `Job exceeded stale threshold (${STALE_THRESHOLD_MS}ms) and was reset by watchdog`,
+      },
+    },
+  });
+  if (result.count > 0) {
+    console.warn(`[watchdog] Reset ${result.count} stale PROCESSING job(s)`);
+  }
+  return result.count;
+}
+
 async function main() {
-  console.log(`Preview worker starting (poll=${POLL_INTERVAL_MS}ms timeout=${JOB_TIMEOUT_MS}ms)`);
+  console.log(`Preview worker starting (poll=${POLL_INTERVAL_MS}ms timeout=${JOB_TIMEOUT_MS}ms staleThreshold=${STALE_THRESHOLD_MS}ms)`);
   try {
     do {
+      await resetStaleProcessingJobs();
       const handled = await processOneJob();
       if (!handled) await sleep(POLL_INTERVAL_MS);
     } while (!RUN_ONCE);
