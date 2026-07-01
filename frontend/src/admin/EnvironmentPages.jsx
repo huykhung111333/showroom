@@ -256,7 +256,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     try {
       await updateEnvironment(archiveTarget.id, { status: "ARCHIVED" }, adminApiKey);
       await refreshEnvironments();
-      toast(`Archived "${archiveTarget.name}".`);
+      toast?.(`Archived "${archiveTarget.name}".`);
       setArchiveTarget(null);
     } catch (error) {
       setState((current) => ({ ...current, error }));
@@ -283,7 +283,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       await refreshEnvironments();
       setShowCreateDialog(false);
       setCreateState({ saving: false, error: null });
-      toast("Environment created.");
+      toast?.("Environment created.");
     } catch (error) {
       setCreateState({ saving: false, error });
     }
@@ -312,7 +312,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 
       await refreshEnvironments();
       setEditor((current) => ({ ...current, saving: false }));
-      toast("Environment saved.");
+      toast?.("Environment saved.");
       closeEditor();
     } catch (error) {
       setEditor((current) => ({ ...current, saving: false, error }));

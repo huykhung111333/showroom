@@ -291,7 +291,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
         actionId: null,
         items: current.items.map((item) => (item.id === updated.id ? withDisplayName(updated) : item)),
       }));
-      toast(`Validated ${asset.key}.`);
+      toast?.(`Validated ${asset.key}.`);
     } catch (error) {
       setState((current) => ({
         ...current,
@@ -307,7 +307,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     try {
       const result = await validateAllAssets(adminApiKey);
       await load();
-      toast(`Validated ${result.validated.length} assets.`);
+      toast?.(`Validated ${result.validated.length} assets.`);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -322,7 +322,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       const message = result.skipped > 0
         ? `Deleted ${result.deleted} invalid assets (${result.skipped} skipped - referenced).`
         : `Deleted ${result.deleted} invalid assets.`;
-      toast(message);
+      toast?.(message);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -334,7 +334,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       const result = await backfillAssetPreviews({ onlyMissing: true, limit: 50 }, adminApiKey);
       await load();
       pollAfterPreviewQueued();
-      toast(`Queued ${result.queued} preview job(s).`);
+      toast?.(`Queued ${result.queued} preview job(s).`);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -346,7 +346,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       await regenerateAssetPreview(asset.id, adminApiKey);
       await load();
       pollAfterPreviewQueued();
-      toast(`Queued preview regeneration for ${asset.key}.`);
+      toast?.(`Queued preview regeneration for ${asset.key}.`);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -747,7 +747,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
     } finally {
       setController(null);
       if (closeAfterSuccess) {
-        toast(successMessage);
+        toast?.(successMessage);
         onClose?.();
       }
     }
@@ -971,7 +971,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         kind: saved.kind,
       });
       setState((current) => ({ ...current, saving: false }));
-      toast("Saved successfully.");
+      toast?.("Saved successfully.");
       if (modal) onClose?.();
     } catch (error) {
       setState((current) => ({ ...current, saving: false, error }));
@@ -985,7 +985,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
       setAsset(completed);
       setForm((current) => ({ ...current, status: completed.status }));
       setState((current) => ({ ...current, completing: false }));
-      toast(`Upload completed - status: ${completed.status}.`);
+      toast?.(`Upload completed - status: ${completed.status}.`);
     } catch (error) {
       setState((current) => ({ ...current, completing: false, error }));
     }
@@ -1006,7 +1006,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         kind: updated.kind,
       });
       setState((current) => ({ ...current, validating: false }));
-      toast("Validation completed.");
+      toast?.("Validation completed.");
     } catch (error) {
       setState((current) => ({ ...current, validating: false, error }));
     }
@@ -1018,7 +1018,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
     try {
       await deleteAsset(asset.id, adminApiKey);
       if (modal) {
-        toast("Asset deleted.");
+        toast?.("Asset deleted.");
         onClose?.();
       } else {
         onNavigate("/admin/assets?message=Asset deleted.");
@@ -1452,7 +1452,7 @@ function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
       onRetried(completed);
       setFile(null);
       setState({ phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, error: null });
-      toast(completed.status === "READY" ? "Retry upload succeeded." : "Retry upload completed but is still invalid.");
+      toast?.(completed.status === "READY" ? "Retry upload succeeded." : "Retry upload completed but is still invalid.");
     } catch (error) {
       if (error.name === "AbortError") {
         setState({ phase: "cancelled", progress: 0, error: null });
@@ -1616,7 +1616,7 @@ function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) 
       onAttached(updated);
       setFile(null);
       setState({ phase: "done", progress: 100, error: null });
-      toast("Preview image attached.");
+      toast?.("Preview image attached.");
     } catch (error) {
       if (error.name === "AbortError") {
         setState({ phase: "cancelled", progress: 0, error: null });
