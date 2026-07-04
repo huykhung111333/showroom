@@ -1,9 +1,13 @@
-# Guided Waypoints — Implementation Plan
+# Viewer Pages Rework — Implementation Plan
 
-Generated from `SPEC.md`. Created 2026-06-29.
+Generated from `SPEC.md`. Created 2026-07-04.
 
 This is a detailed implementation record. Canonical project status and roadmap
 live in `docs/03_CURRENT_STATE.md` and `docs/04_ROADMAP.md`.
+
+> Supersedes the previous `tasks/plan.md` (Guided Waypoints, shipped
+> 2026-06-29). That content is preserved in git history
+> (`git log -- tasks/plan.md`) and is not lost.
 
 Legend: ✅ Done · 🔲 Remaining
 
@@ -11,166 +15,174 @@ Legend: ✅ Done · 🔲 Remaining
 
 ## Architecture Decisions
 
-- **No Prisma migration.** Waypoints/edges live entirely inside `roomConfig.navigation`
-  (JSON) — `patchDraftSchema`'s `config: z.record(z.unknown())` already accepts it with
-  zero schema changes, and draft→publish copying is already generic (`extractShowroomLiveFields`,
-  `ShowroomPublishedConfig.configSnapshot`). See SPEC.md "Data Model" for the full
-  rationale (supersedes the original idea-refine recommendation of dedicated tables).
-- **Mode-branched, not merged.** `WaypointNavigation` is a new, separate viewer
-  controller mounted instead of `FpsMovement`/`PointerLockControls`, not a modification
-  of the free-roam controller.
-- **Showroom-wide transition settings, not per-edge.** One speed/easing/sway config for
-  the whole graph — keeps authoring effort flat regardless of graph size.
-- **New component directory** `frontend/src/admin/showroom-editor/` for Waypoints-tab
-  UI, instead of growing the already-large monolithic `ShowroomEditorPage.jsx` further.
+- **`react-router` scoped to the public subtree only.** New
+  `frontend/src/public/PublicRoutes.jsx` wraps `<BrowserRouter>`/`<Routes>`
+  inside the existing public branch. `frontend/src/AppRoot.jsx`'s
+  admin-vs-public split (lines 42-48, plain `pathname.startsWith("/admin")`)
+  and `frontend/src/admin/AdminApp.jsx`'s own hand-rolled `parseAdminRoute`
+  are both left untouched — confirmed no public→admin client-side link exists
+  today (Admin is only reached via full page load).
+- **Detail pages own description content; viewer routes own 3D content.**
+  `/products/:id` and `/showrooms/:id` become lightweight pages using the
+  existing (currently unused) `fetchPublishedProduct` and the already-full
+  `fetchPublishedShowroom` calls. The 3D experiences move to
+  `/products/:id/view` and `/showrooms/:id/enter`, reusing
+  `ProductViewerExperience`/`ShowroomV2Viewer` unmodified except for trimming
+  now-duplicated description content.
+- **No preview-token handling on Detail pages.** Locked in `SPEC.md`: the two
+  Admin preview-link builders are updated to point straight at `/view`/`/enter`
+  instead, so Detail pages never receive a `?preview=` token in practice.
+- **Client-side search/filter only.** No backend/API changes. Filter logic
+  extracted as pure functions for unit testing; state reflected in the URL via
+  `useSearchParams` and read back on mount.
+- **Opportunistic fix bundled into T1:** the `/?product=<id>` → `/products/<id>`
+  client rewrite that `docs/02_ARCHITECTURE.md` documents but current code
+  does not implement, fixed while `parsePublicRoute` is already being rewritten
+  into `react-router`.
+- **Stale-test baseline measured before touching routes (T0).** Three
+  Playwright files touch these exact routes and assert DOM/selectors
+  (`main.showroom-app`, a `ShowroomBootstrap.jsx` chunk) that do not match
+  current source — measured first so pre-existing breakage isn't confused
+  with regressions this plan introduces.
 
 ---
 
-## Phase 1 — Data defaults, Inspector mode switch, publish validation
+## Phase 0 — Baseline audit (no code changes)
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P1-T1 | `defaultRoomConfig()`: add `navigation` block with all documented defaults | `backend/src/lib/showroomService.js` | ✅ |
-| P1-T2 | Extend `validateShowroomDraftForPublish`: `MISSING_WAYPOINTS`, `INVALID_ENTRY_WAYPOINT`, `INVALID_WAYPOINT_POSITION` (bounds check ported from `roomGeometry.js`), `INVALID_WAYPOINT_EDGE`, `UNREACHABLE_WAYPOINT` warning (BFS from entry), `MANY_WAYPOINTS` warning (>20) | `backend/src/lib/showroomService.js` | ✅ |
-| P1-T3 | Backend integration tests: all 6 new validation codes + regression test that existing `free_roam` showrooms with no `navigation` key still publish unaffected | `backend/test/showroomWaypoints.integration.test.js` | ✅ |
-| P1-T4 | Inspector mode switch ("Free roam" / "Guided waypoints") in Visitor start section, writes `roomConfig.navigation.mode` via existing autosave | `frontend/src/admin/ShowroomEditorPage.jsx`, `frontend/src/showroom-v2/waypointNavigation.js` | ✅ |
+| T0 | Run `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`, `showroom-v2-viewer.spec.js` against current `main`; record real pass/fail per assertion, separating pre-existing breakage from what this feature will change | `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js` | 🔲 |
 
-### Checkpoint: Phase 1
-- [x] `cd backend && npm test` passes, including new validation tests. (131/131)
-- [x] Publishing `guided_waypoints` with 0 waypoints is blocked; a valid graph (2
-      waypoints, one marked entry, in bounds) publishes successfully — covered by the
-      "unreachable waypoint" integration test, which both validates and publishes.
-- [x] Existing showrooms (no `navigation` key) publish exactly as before — covered by
-      the explicit `free_roam` regression test plus the pre-existing multi-product
-      integration test suite, both still green.
-- [x] Mode switch persists across page reload (autosave round-trip) — exercised via the
-      same `PATCH /draft` → `/validate` round trip the Inspector's autosave uses.
+### Checkpoint: Phase 0
+- [ ] Written record of exact pass/fail per test, with the specific failing assertion and cause (selector mismatch vs. missing redirect logic vs. other).
+- [ ] No source files changed.
 
 ---
 
-## Phase 2 — Admin "Waypoints" tab
+## Phase 1 — Routing foundation
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P2-T1 | Click-floor-to-place via invisible catcher plane + `EditorWaypointMarker` viewport rendering (no draggable gizmo — numeric fields cover fine-tuning; spawn point itself uses drag, not click, so there was no gizmo pattern to literally mirror) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| P2-T2 | `WaypointsPanel`: list (label, outgoing-connection count, Entry star toggle — exactly one true at a time) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
-| P2-T3 | Connection editor: checkbox-per-waypoint connect, bidirectional default, one-way/two-way toggle | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
-| P2-T4 | Delete waypoint: `ConfirmDialog` names referencing waypoints; prunes those edges on confirm | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
-| P2-T5 | "Preview from waypoint" — jumps the editor's own orbit camera (mirrors what "Preview from spawn" actually does; not a public preview-token URL as originally assumed) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| P2-T6 | Wire "Waypoints" tab into `ScenePanel` tab bar — always visible with a hint banner (not disabled) when mode is `free_roam`, so authoring can happen ahead of switching modes | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| P2-T7 | Pure-logic unit tests (15 total) + entry-removal regression test | `frontend/tests/waypointNavigation.test.js` | ✅ |
+| T1a | Add `react-router` (`^7.x`) dependency | `frontend/package.json` | 🔲 |
+| T1b | Create `PublicRoutes.jsx`; reproduce today's exact route table (`/`, `/products`, `/showrooms`, `/products/:id` + legacy `/showroom/:id` → same viewer for now, `/showrooms/:id` → same viewer for now, `*` → 404); replace `parsePublicRoute`/`handleInternalNavigation` (`PublicWebsite.jsx:466-485`) | `frontend/src/public/PublicWebsite.jsx`, new `frontend/src/public/PublicRoutes.jsx` | 🔲 |
+| T1c | Implement `/?product=<id>` → `/products/<id>` rewrite (opportunistic fix); turn `/showroom/:id` alias into a real `<Navigate replace>` redirect to `/products/:id` preserving query string | `frontend/src/public/PublicRoutes.jsx` | 🔲 |
+| T1d | Confirm no public→admin client-side link exists (grep); verify `AppRoot.jsx:42-48` unmodified via diff | — (verification only) | 🔲 |
+| T1e | Update the two fixable stale tests from T0's findings (real selectors, real redirect behavior) | `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js` | 🔲 |
+| T1f | Early bundle check with `react-router` added | — (verification only) | 🔲 |
+
+### Checkpoint: Phase 1 (Checkpoint A)
+- [ ] `cd frontend && npm run test:unit && npm run lint && npm run build && npm run check:bundle` all pass.
+- [ ] `npx playwright test tests/public-routes.smoke.spec.js tests/showroom.smoke.spec.js` pass.
+- [ ] Manual click-path unchanged: Home → Products → product card → viewer; Home → Showrooms → showroom card → viewer; `/showroom/:id` redirects; `/?product=:id` rewrites.
+- [ ] `AppRoot.jsx` diff is empty.
+
+---
+
+## Phase 2 — Shared component extraction
+
+| # | Task | Files | Status |
+|---|---|---|---|
+| T3a | Promote inline `Breadcrumbs` to its own component | `frontend/src/public/PublicWebsite.jsx:410-430` → new `frontend/src/public/components/Breadcrumbs.jsx` | 🔲 |
+| T3b | Relocate `ProductGalleryCarousel` to a shared location | `frontend/src/viewer/ProductViewerExperience.jsx:671-716` → new `frontend/src/public/components/ProductGalleryCarousel.jsx` | 🔲 |
 
 ### Checkpoint: Phase 2
-- [x] `cd frontend && npm run test:unit` passes. (206/206)
-- [x] `cd frontend && npm run lint` passes.
-- [x] `cd frontend && npx vite build` passes.
-- [ ] **Manual click-through NOT performed** — no browser-automation tool was available
-      in this session. Please verify interactively: place 3 waypoints, connect them in a
-      line, mark one entry, delete the middle one and confirm the broken-link warning
-      names it correctly, confirm and see edges pruned; try "Preview from waypoint" and
-      confirm the editor camera jumps to the right vantage point.
+- [ ] No visual diff anywhere; `npm run test:unit` and `npm run lint` pass; manual check that `/products/:id` viewer gallery is pixel-identical to before.
 
 ---
 
-## Phase 3 — Runtime viewer: click-to-glide navigation
+## Phase 3 — Product Detail vertical slice
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P3-T1 | `WaypointNavigation` mode-branch in viewer, camera starts at entry waypoint's position/facingYaw. `introMode` field exists in data model; play-intro-then-snap-to-entry wiring NOT implemented (avoided unrequested scope creep — flag if wanted) | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ _Depends on P1-T1_ |
-| P3-T2 | `WaypointMarker`: billboard pin, renders only for current waypoint's `connectsTo` neighbors, click handling (no pointer-lock, plain click) | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ _Depends on P3-T1_ |
-| P3-T3 | Camera position tween: `useFrame` lerp, `durationMs = clamp(distance/transitionSpeed*1000, min, max)`, easing from `INTRO_EASINGS` | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ _Depends on P3-T2_ |
-| P3-T4 | Facing interpolation: start-yaw → end-yaw + optional sine sway, tapered to zero at both ends, exact snap to destination `facingYaw` on arrival | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ _Depends on P3-T3_ |
-| P3-T5 | Input lock during transit (markers unmount via real state during transit — caught a bug mid-build where this was ref-only and wouldn't have re-rendered); placement click still opens product modal when stationary, for free via existing `onPlacementClick` | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ _Depends on P3-T4_ |
-| P3-T6 | Frontend unit tests: duration-clamp math, easing resolve+fallback, angle-wrap delta, facing-interpolation exact-snap at t=0/t=1, zero-sway-is-pure-easing | `frontend/tests/waypointNavigation.test.js` | ✅ _Depends on P3-T1..T5_ |
-| P3-T7 | Manual/E2E full loop check: load at entry → click marker → smooth glide → arrive facing configured yaw → click placement → modal opens | Manual / `frontend/tests/*.e2e.spec.js` | 🔲 **NOT DONE — no browser tool available this session** |
-| P3-T8 (added post-review) | Free-look while stationary (drag yaw+pitch, ±85° clamp) at any waypoint; reverted an earlier auto-face-first-connection hack — `facingYaw` is admin-only, never derived | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`, `frontend/src/showroom-v2/waypointNavigation.js` | ✅ Commits 6c3e301, dc2c609 |
+| T4a | New Product Detail page at `/products/:id` (breadcrumb, gallery, name, description, status badge, CTA → `/products/:id/view`) using `fetchPublishedProduct` | `frontend/src/public/PublicRoutes.jsx`, new Product Detail page component | 🔲 |
+| T4b | Move 3D viewer route to `/products/:id/view`; add back-link to Detail (not Catalog) | `frontend/src/public/PublicRoutes.jsx`, `frontend/src/viewer/ProductViewerExperience.jsx` | 🔲 |
+| T4c | Trim redundant gallery/description block in `ViewerInfoPanel` | `frontend/src/viewer/ProductViewerExperience.jsx:606-612` | 🔲 |
+| T4d | New `pd-*` CSS; leave dead `.product-detail`/`.product-grid` alone | `frontend/src/index.css` | 🔲 |
+| T4e | Update/extend e2e: Catalog → Detail (no canvas, no `/config` fetch) → CTA → Viewer → back-link; register new spec file in `package.json` if added | `frontend/tests/public-routes.smoke.spec.js`, `frontend/package.json` | 🔲 |
+| T6a | Fix Admin product preview link to target `/products/:id/view?preview=...` | `frontend/src/admin/editor/ProductVisualEditorPage.jsx:87-91` | 🔲 |
 
-### Checkpoint: Phase 3
-- [x] `cd frontend && npm run test:unit` passes. (215/215)
-- [x] `cd frontend && npm run lint` passes.
-- [x] `cd frontend && npm run build` succeeds.
-- [x] Full click-to-glide loop verified manually end to end (P3-T7) — confirmed by
-      human review ("cơ bản là hài lòng").
-- [x] **Human review of the sway feel** — confirmed satisfactory.
-- [x] Bug found during review and fixed: `EditorWaypointMarker` in
-      `ShowroomEditorPage.jsx` was gated on `navigation.mode === "guided_waypoints"`,
-      making waypoints invisible in the editor viewport while the showroom was still
-      in the default `free_roam` mode (contradicting the Waypoints tab's own "author
-      ahead of switching modes" design). Fixed by removing the mode gate — markers
-      now render whenever waypoints exist, regardless of mode. Commit d3dbcd1.
+### Checkpoint: Phase 3 (Checkpoint B)
+- [ ] `/products/:id` renders without mounting `<Canvas>` or calling `/config` (verified via network interception in e2e).
+- [ ] `/products/:id/view` retains all current 3D functionality (hotspots, tour, variants, screenshot, fullscreen, share).
+- [ ] Admin's product preview-tab button opens `/products/:id/view?preview=...` directly into the live 3D preview.
+- [ ] New test file(s) registered in `frontend/package.json`'s `test:e2e:ci`/`test:unit` lists.
 
 ---
 
-## Phase 4 — Marker display options, decision record, QA
+## Phase 4 — Showroom Detail vertical slice
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P4-T1 | `markerDistanceFadeEnabled`/`markerDistanceFadeRadius`: fade/hide markers beyond radius | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
-| P4-T2 | `markerLabelsEnabled`: label only renders at full opacity | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
-| P4-T3 | `markerOcclusionBehavior`: `always_visible` (default) vs `hide_when_occluded` (raycast) | `frontend/src/showroom-v2/viewer/WaypointMarker.jsx` | ✅ |
-| P4-T4 | "Display" section in `WaypointsPanel` — labels/fade/occlusion only (introMode excluded, not wired) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` | ✅ |
-| P4-T5 | Frontend unit tests: distance-fade boundary values, occlusion decision logic | `frontend/tests/waypointNavigation.test.js` | ✅ |
-| P4-T6 | `docs/05_DECISIONS.md` entry: mode exclusivity, no-migration rationale, facing-interpolation-over-keyframes rationale | `docs/05_DECISIONS.md` | ✅ |
-| P4-T7 | Full `npm run release:verify` pass | — | 🔴 **BLOCKED — pre-existing, unrelated bug** |
+| T5a | New Showroom Detail page at `/showrooms/:id` (description, spaceType, placement count, product list from `placements[].linkedProduct` linking to `/products/:id`, CTA → `/showrooms/:id/enter`) using `fetchPublishedShowroom` | `frontend/src/public/PublicRoutes.jsx`, new Showroom Detail page component | 🔲 |
+| T5b | Move 3D viewer route to `/showrooms/:id/enter`; add back-link to Detail (not Catalog) | `frontend/src/public/PublicRoutes.jsx`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | 🔲 |
+| T5c | Trim `.v2-entry-gate` text, keep minimal click-to-begin affordance (pointer-lock needs user gesture); investigate + decide whether guided-waypoints showrooms can skip the gate entirely | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx:294-302,137-154` | 🔲 |
+| T5d | New `sd-*` CSS | `frontend/src/index.css` | 🔲 |
+| T5e | Update e2e: Catalog → Detail (no canvas) → product-list cross-links → CTA → `/enter` → back-link; guided and non-guided cases; register any new spec file | `frontend/tests/showroom-v2-viewer.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/package.json` | 🔲 |
+| T6b | Fix Admin showroom preview link to target `/showrooms/:id/enter?preview=...` | `frontend/src/admin/ShowroomEditorPage.jsx:562-564` | 🔲 |
 
-### Checkpoint: Phase 4 (Final)
-- [x] All three display toggles verified independently (unit-tested math; manual
-      visual check still recommended but not blocking, same browser-tool limitation
-      as Phase 3).
-- [ ] `npm run release:verify` passes clean. **BLOCKED — not fixed, by design
-      decision.** Fails at "migration readiness," before backend/frontend tests
-      even re-run. Diagnosis (refined after checking git history, not just the
-      migration files):
-      - Commit `f3c78cb` ("chore: baseline commit — remove legacy
-        showroom/environment layer") is an **already-committed, intentional**
-        reset that drops `Environment` (and `Showroom`/`ShowroomDraft`/
-        `RoomTemplate`/`ProductPreset`) as part of replacing the old layer with
-        the V2 multi-product editor. This is not an accident.
-      - The 4 newest migrations that rebuild `Environment` (`...add_showroom_
-        environment_config`, `...restore_environment_catalog`,
-        `...add_environment_status`, `...add_asset_preview_jobs`) are **still
-        uncommitted/untracked** — in-progress work from an earlier session,
-        recreating the catalog schema fresh (data restoration likely intended
-        via the also-uncommitted `backfillEnvironmentsFromReadyHdrAssets.js`
-        script, not via migration-level data preservation).
-      - `verify-migrations.js`'s R3 baseline predates the intentional reset, so
-        it correctly flags that data inserted at R3 doesn't survive through to
-        today — but that's expected given the deliberate wipe, not a bug in
-        the restore migration itself.
-      - **Decision:** did not touch any of this. Rolling the verification
-        baseline forward past an intentional reset, or restructuring the
-        restore migrations, is a release-engineering call outside Guided
-        Waypoints' scope and requires knowing whether this reset has already
-        reached any environment with real data — information I don't have.
-        Guided Waypoints adds zero migrations and is unaffected either way.
-      - Independently verified unaffected: backend tests 131/131, frontend
-        unit tests 223/223, frontend lint clean, frontend build clean, Worker
-        tests 12/12, bundle-size check clean (all chunks within the 500 KB
-        gzip limit; the new `waypointNavigation` chunk is 6.8 KB). Playwright
-        E2E was not run standalone — it needs the same disposable, freshly
-        migrated database the full gate sets up, which is exactly what's
-        blocked; running it against the ambient dev database wouldn't be a
-        meaningful substitute.
-- [x] `docs/05_DECISIONS.md` updated.
-- [x] All SPEC.md acceptance criteria checked off (introMode explicitly flagged as
-      unmet/unwired, not silently checked).
-- [ ] Ready for human sign-off — **pending your decision on the migration blocker.**
+### Checkpoint: Phase 4 (Checkpoint C)
+- [ ] `/showrooms/:id` renders without mounting `<Canvas>`.
+- [ ] `/showrooms/:id/enter` retains all current 3D functionality (FPS movement, pointer-lock, product modal, guided waypoints).
+- [ ] Product list links go to `/products/:id` (Detail), not `/products/:id/view`.
+- [ ] Guided-waypoints click-gate decision implemented and documented in-code.
+- [ ] Admin's showroom preview-tab button opens `/showrooms/:id/enter?preview=...` directly into the live 3D preview.
 
 ---
 
-## Risks and Mitigations
+## Phase 5 — Catalog search/filter
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Facing-sway formula is unproven/may feel wrong | Medium — could need rework after Phase 3 | Build simplest version first (P3-T4), explicit human-review checkpoint before Phase 4 (not after) |
-| Bounds-check logic duplicated between spawn point and waypoints | Low — drift risk over time | Extract a shared bounds-validation helper in P1-T2 rather than copy-pasting the spawn-point check |
-| `ShowroomEditorPage.jsx` already large; easy to default back to inline additions | Low — maintainability | New Waypoints-tab files go in `frontend/src/admin/showroom-editor/` per architecture decision above, not inline |
-| Manual-only verification for 3D/visual behavior (P3-T7) | Medium — regressions could slip through silently later | Keep the manual checklist explicit in this plan; consider a Playwright visual-regression screenshot in a future pass (not in this spec's scope) |
+| # | Task | Files | Status |
+|---|---|---|---|
+| T7a | Product Catalog client-side search (name+description substring), extracted as pure `matchesProductQuery` function, URL-reflected via `?q=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx` (Products page), new pure filter function file | 🔲 |
+| T7b | Unit tests for T7a's filter function; register in `package.json`'s `test:unit` | new test file, `frontend/package.json` | 🔲 |
+| T8a | Showroom Catalog client-side search + `spaceType` filter, URL-reflected via `?q=`/`?type=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx` (Showrooms page), new pure filter function file | 🔲 |
+| T8b | Unit tests for T8a's filter function(s); register in `package.json`'s `test:unit` | new test file, `frontend/package.json` | 🔲 |
+
+### Checkpoint: Phase 5 (Checkpoint D)
+- [ ] Typing filters client-side with zero new `fetch` calls per keystroke (verified via network interception).
+- [ ] `/products?q=...` and `/showrooms?q=...&type=...` pre-filter on direct load.
+- [ ] Back-button after a search preserves filtered URL/state.
+- [ ] All new unit test files registered and passing.
 
 ---
 
-## Open Questions
+## Phase 6 — Home redesign
 
-See SPEC.md "Open Questions / Assumptions to Validate" — the sway formula and exact UI
-copy are the two items carried into implementation; both have an explicit checkpoint
-above (Phase 3 final checkpoint) rather than being decided in advance.
+| # | Task | Files | Status |
+|---|---|---|---|
+| T9a | Two CTAs ("Khám phá sản phẩm", "Khám phá showroom") replacing the single CTA | `frontend/src/public/PublicWebsite.jsx` (Landing page) | 🔲 |
+| T9b | Hero search input, submits to `/products?q=<value>` | `frontend/src/public/PublicWebsite.jsx` | 🔲 |
+| T9c | New featured-showrooms preview rail mirroring `ProductsPreview` (lines 189-228) | `frontend/src/public/PublicWebsite.jsx` | 🔲 |
+| T9d | Update landing-page e2e assertions for the new CTA/rail layout | `frontend/tests/public-routes.smoke.spec.js` | 🔲 |
+
+### Checkpoint: Phase 6 (Checkpoint E)
+- [ ] Both CTAs present, correctly targeted.
+- [ ] Hero search submit lands on `/products?q=...` pre-filtered.
+- [ ] Showrooms rail renders with correct loading/empty/error states, links to `/showrooms/:id`.
+- [ ] Every SPEC.md acceptance-criteria bullet individually verifiable except the final regression pass.
+
+---
+
+## Phase 7 — Full regression gate
+
+| # | Task | Files | Status |
+|---|---|---|---|
+| T11a | Re-verify every new test file is actually registered in `package.json`'s script lists | `frontend/package.json` | 🔲 |
+| T11b | Full `npm run test:unit && npm run lint && npm run build && npm run check:bundle && npm run test:e2e:ci` | — (verification only) | 🔲 |
+| T11c | Update `docs/02_ARCHITECTURE.md`'s public route list to match the new table | `docs/02_ARCHITECTURE.md` | 🔲 |
+| T11d | Full manual click-path across every SPEC.md acceptance-criteria bullet | — (verification only) | 🔲 |
+
+### Checkpoint: Phase 7 (Final)
+- [ ] All commands in T11b exit 0.
+- [ ] Every `SPEC.md` "Acceptance Criteria" checkbox verified true.
+- [ ] `docs/02_ARCHITECTURE.md` route list matches shipped routes.
+
+---
+
+## Explicit Non-Goals (carried over from SPEC.md)
+
+- No changes to `AdminApp.jsx` routing or any `/admin/*` page beyond the two named preview-link lines (T6a, T6b).
+- No backend/API changes.
+- No preview-token handling added to either Detail page.
+- The dead `.product-detail`/`.product-grid` CSS (`index.css:2177,2329,2575`) is left alone.
+- No new router library beyond `react-router`; no CSS framework or state-management library added.
