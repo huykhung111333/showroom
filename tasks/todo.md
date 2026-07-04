@@ -14,10 +14,35 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ## Phase 0 — Baseline audit
 
-- [ ] **T0** — Run `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`,
-  `showroom-v2-viewer.spec.js` against current `main`; record real pass/fail
-  per assertion; separate pre-existing breakage (unrelated to this feature)
-  from what T1/T5 will legitimately change. No source changes in this task.
+- [x] **T0** — Ran `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`,
+  `showroom-v2-viewer.spec.js` against the current working tree. Findings:
+  - `public-routes.smoke.spec.js:27` ("catalog leads directly to the 3D
+    showroom") — FAIL. Expects final URL `/showroom/chair`, actual is
+    `/products/chair` (catalog card already links to `/products/:id`
+    today). Test's expectation is stale; in-scope, fixed by T1.
+  - `public-routes.smoke.spec.js:34` ("legacy showroom URL redirects...") —
+    FAIL. `/?product=chair&color=...` does not rewrite at all today (URL
+    stays unchanged); confirms `docs/02_ARCHITECTURE.md`'s documented
+    `/?product=<id>` → `/showroom/<id>` rewrite does not exist in code.
+    In-scope, fixed by T1c (opportunistic fix).
+  - `showroom-v2-viewer.spec.js:76` ("published showroom loads and shows
+    enter hint...") — FAIL, but **not** a routing/DOM issue: the test's
+    setup step (`POST .../publish` via admin API) itself returns
+    `{"message":"Route not found"}` (404) before the page is ever loaded.
+    Root cause is unrelated in-progress backend work already sitting
+    uncommitted in this tree (`backend/src/routes/adminShowroomRoutes.js`,
+    `backend/src/lib/showroomService.js`, `backend/src/server.js`, all
+    modified by the separate "showroom editor hardening" work). **Out of
+    scope for this feature** — do not attempt to fix; this test's e2e
+    verification will stay unreliable until that unrelated backend work is
+    resolved by its owner. Flagged, not fixed, by this plan.
+  - `showroom.smoke.spec.js` — 8 of 9 tests FAIL for reasons unrelated to
+    routing: error-message text mismatches ("Product not found" vs.
+    "Product service is unavailable"/"This product configuration is
+    unavailable"), a missing "Customize product" button, and an Admin
+    lifecycle status ("Archived") not appearing in the row. None of these
+    are caused by this feature and none are fixed by this plan — pre-existing
+    test debt, unrelated to viewer routing. Left as-is.
   `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js`
 
 ---

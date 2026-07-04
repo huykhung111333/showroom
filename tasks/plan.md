@@ -51,11 +51,11 @@ Legend: ✅ Done · 🔲 Remaining
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T0 | Run `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`, `showroom-v2-viewer.spec.js` against current `main`; record real pass/fail per assertion, separating pre-existing breakage from what this feature will change | `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js` | 🔲 |
+| T0 | Run `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`, `showroom-v2-viewer.spec.js` against current `main`; record real pass/fail per assertion, separating pre-existing breakage from what this feature will change | `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js` | ✅ |
 
 ### Checkpoint: Phase 0
-- [ ] Written record of exact pass/fail per test, with the specific failing assertion and cause (selector mismatch vs. missing redirect logic vs. other).
-- [ ] No source files changed.
+- [x] Written record of exact pass/fail per test, with the specific failing assertion and cause — see `tasks/todo.md` Phase 0 for full detail. Summary: 2 in-scope failures fixed by T1 (`/showroom/:id` alias, `/?product=` rewrite); 1 `showroom-v2-viewer.spec.js` failure caused by an unrelated, already-uncommitted backend WIP returning 404 on showroom publish (flagged, not fixed); 8/9 `showroom.smoke.spec.js` failures are pre-existing and unrelated to routing (error-message text, admin lifecycle status, missing button) — left as-is.
+- [x] No source files changed.
 
 ---
 
