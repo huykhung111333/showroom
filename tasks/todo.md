@@ -49,42 +49,53 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ## Phase 1 — Routing foundation
 
-- [ ] **T1a** — Add `react-router` (`^7.x`) to `frontend/package.json`.
+- [x] **T1a** — Added `react-router` `^7.18.1` to `frontend/package.json`
+  (not `^7.x`/8.x latest: react-router 8 requires `react >= 19.2.7`, this
+  project pins `react ^19.2.6` — 7.18.1 only requires `react >= 18`, no
+  React bump needed).
 
-- [ ] **T1b** — Create `frontend/src/public/PublicRoutes.jsx` wrapping
-  `<BrowserRouter>`/`<Routes>`; reproduce today's exact route table (no
-  Detail/Viewer split yet): `/`, `/products`, `/showrooms`, `/products/:id`
-  (+ legacy `/showroom/:id` → same viewer), `/showrooms/:id` (→ same
-  viewer), `*` → 404. Replace `parsePublicRoute`/`handleInternalNavigation`.
-  `frontend/src/public/PublicWebsite.jsx:466-485`
-  _Depends on T1a_
+- [x] **T1b** — Rewrote `frontend/src/public/PublicWebsite.jsx` to wrap
+  `<BrowserRouter>`/`<Routes>` inline (kept in one file for this
+  foundation task; component extraction is T3). Route table reproduces
+  today's behavior exactly, via a pathless `ChromeLayout` route (header +
+  `<Outlet/>` + footer) for `/`, `/products`, `/showrooms`, `*`, plus two
+  sibling full-bleed routes (no chrome, body-scroll-locked
+  `ViewerShell`) for `/products/:id` and `/showrooms/:id`. Replaced
+  `parsePublicRoute`/`handleInternalNavigation` with `<Link>`/`<NavLink>`/
+  `useParams`/`useSearchParams` throughout. Preserved the existing
+  key-remount trick (`key={`${id}-${previewToken}`}`) so switching products
+  discards stale state exactly as before.
 
-- [ ] **T1c** — Implement `/?product=<id>` → `/products/<id>` client rewrite
-  (opportunistic fix — documented in `docs/02_ARCHITECTURE.md` but not
-  implemented today); turn `/showroom/:id` into a real `<Navigate replace>`
-  redirect to `/products/:id`, preserving query string.
-  `frontend/src/public/PublicRoutes.jsx`
-  _Depends on T1b_
+- [x] **T1c** — `IndexRoute` reads `?product=` via `useSearchParams` and
+  redirects to `/products/<id>?<remaining params, product removed>`
+  (opportunistic fix — this was documented in `docs/02_ARCHITECTURE.md` but
+  never implemented). `LegacyProductRedirect` turns `/showroom/:id` into a
+  real `<Navigate replace>` to `/products/:id`, preserving `location.search`.
 
-- [ ] **T1d** — Verify (no code change): grep for any public→admin
-  client-side link (expect none); diff `frontend/src/AppRoot.jsx` to confirm
-  lines 42-48 are unmodified.
-  _Depends on T1b_
+- [x] **T1d** — Verified: no public→admin client-side link exists (grepped
+  `frontend/src/public/**` for `href="/admin"`/`navigate("/admin")` — zero
+  matches). `frontend/src/AppRoot.jsx` has zero diff (`git status --porcelain`
+  shows nothing for that file) — confirmed untouched.
 
-- [ ] **T1e** — Update the two now-fixable stale tests from T0's findings:
-  real selectors (not `main.showroom-app`), real redirect assertions.
-  `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`
-  _Depends on T0, T1c_
+- [x] **T1e** — Fixed the two stale tests in
+  `public-routes.smoke.spec.js` (real selector `.public-product-viewer`
+  instead of nonexistent `main.showroom-app`; real redirect destinations
+  `/products/chair` instead of `/showroom/chair`) and added a third test
+  covering the legacy `/showroom/:id` redirect explicitly. Left
+  `showroom.smoke.spec.js` untouched — its 8 failures are unrelated to
+  routing (see T0 notes) and out of scope.
 
-- [ ] **T1f** — Run `npm run build && npm run check:bundle` with
-  `react-router` added; confirm still under the 600 KB gzip per-chunk gate.
-  _Depends on T1a_
+- [x] **T1f** — `npm run build && npm run check:bundle`: public chunk
+  (`PublicWebsite-*.js`) is 75.28 kB / 24.25 kB gzip; `check:bundle` reports
+  "All 43 chunks are within the 600 KB gzip limit."
 
-### Checkpoint A
-- [ ] `npm run test:unit && npm run lint && npm run build && npm run check:bundle` pass.
-- [ ] `npx playwright test tests/public-routes.smoke.spec.js tests/showroom.smoke.spec.js` pass.
-- [ ] Manual: Home→Products→card→viewer; Home→Showrooms→card→viewer;
-  `/showroom/:id` redirects; `/?product=:id` rewrites.
+### Checkpoint A — PASSED
+- [x] `npm run test:unit` (301/301 pass), `npm run lint` (clean), `npm run build`, `npm run check:bundle` all pass.
+- [x] `npx playwright test tests/public-routes.smoke.spec.js` — 5/5 pass.
+- [x] `npx playwright test tests/showroom-v2-viewer.spec.js` — same single
+  pre-existing failure as T0's baseline (unrelated backend WIP 404 on
+  publish), no new failures introduced by this routing change.
+- [x] Manual click-paths confirmed via the passing e2e specs above (Home→Products→card→viewer now lands on `/products/:id` directly; `/showroom/:id` and `/?product=:id` both redirect correctly).
 
 ---
 

@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
 import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  Navigate,
+  Outlet,
+  Routes,
+  Route,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router";
+import {
   ArrowRight,
   Box,
   Check,
@@ -14,69 +26,114 @@ import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
-  const route = parsePublicRoute(pathname);
-
-  useEffect(() => {
-    const handleLocationChange = () => setPathname(window.location.pathname);
-    window.addEventListener("popstate", handleLocationChange);
-    window.addEventListener("app:navigate", handleLocationChange);
-
-    return () => {
-      window.removeEventListener("popstate", handleLocationChange);
-      window.removeEventListener("app:navigate", handleLocationChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = ["product", "showroom"].includes(route.kind) ? "hidden" : "auto";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [route.kind]);
-
   return (
-    <div className={`public-site public-site--${route.kind === "landing" ? "landing" : ["product", "showroom"].includes(route.kind) ? "viewer" : "content"}`}>
-      {!["product", "showroom"].includes(route.kind) && <PublicHeader route={route} />}
+    <BrowserRouter>
+      <Routes>
+        <Route element={<ChromeLayout />}>
+          <Route index element={<IndexRoute />} />
+          <Route path="products" element={<ProductsPage />} />
+          <Route path="showrooms" element={<ShowroomsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+        <Route path="products/:id" element={<ProductViewerRoute />} />
+        <Route path="showroom/:id" element={<LegacyProductRedirect />} />
+        <Route path="showrooms/:id" element={<ShowroomViewerRoute />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+// Legacy `/?product=<id>` query form once documented in
+// docs/02_ARCHITECTURE.md as rewriting to the product route, but never
+// actually implemented — this is where that rewrite now lives.
+function IndexRoute() {
+  const [searchParams] = useSearchParams();
+  const productId = searchParams.get("product");
+  if (productId) {
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("product");
+    const query = rest.toString();
+    return <Navigate replace to={`/products/${encodeURIComponent(productId)}${query ? `?${query}` : ""}`} />;
+  }
+  return <LandingPage />;
+}
+
+// `/showroom/:id` (singular) used to silently alias the product viewer
+// without changing the URL bar. Now a real redirect to the canonical path,
+// preserving any query string (color/material/environment/preview).
+function LegacyProductRedirect() {
+  const { id } = useParams();
+  const location = useLocation();
+  return <Navigate replace to={`/products/${encodeURIComponent(id)}${location.search}`} />;
+}
+
+function ChromeLayout() {
+  const location = useLocation();
+  const variant = location.pathname === "/" ? "landing" : "content";
+  return (
+    <div className={`public-site public-site--${variant}`}>
+      <PublicHeader />
       <main>
-        {route.kind === "landing" && <LandingPage />}
-        {route.kind === "products" && <ProductsPage />}
-        {route.kind === "showrooms" && <ShowroomsPage />}
-        {route.kind === "product" && <PublicProductViewerPage key={route.id} productId={route.id} />}
-        {route.kind === "showroom" && <ShowroomV2Viewer key={route.id} slugOrId={route.id} previewToken={route.previewToken} />}
-        {route.kind === "not-found" && <NotFoundPage />}
+        <Outlet />
       </main>
-      {!["product", "showroom"].includes(route.kind) && (
-        <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
-      )}
+      <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
     </div>
   );
 }
 
-function PublicHeader({ route }) {
-  const productsActive = route.kind === "products";
+// The two full-bleed 3D routes render without header/footer chrome and lock
+// body scroll for the duration of the canvas, same as before.
+function ViewerShell({ children }) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
 
   return (
+    <div className="public-site public-site--viewer">
+      <main>{children}</main>
+    </div>
+  );
+}
+
+function ProductViewerRoute() {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const previewToken = searchParams.get("preview");
+  return (
+    <ViewerShell>
+      <PublicProductViewerPage key={`${id}-${previewToken ?? ""}`} productId={id} previewToken={previewToken} />
+    </ViewerShell>
+  );
+}
+
+function ShowroomViewerRoute() {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const previewToken = searchParams.get("preview");
+  return (
+    <ViewerShell>
+      <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />
+    </ViewerShell>
+  );
+}
+
+function PublicHeader() {
+  return (
     <header className="public-header">
-      <a className="public-brand" href="/" onClick={handleInternalNavigation}>
+      <Link className="public-brand" to="/">
         SHOWROOM / 3D
-      </a>
+      </Link>
       <nav aria-label="Main navigation">
-        <a
-          aria-current={route.kind === "landing" ? "page" : undefined}
-          href="/"
-          onClick={handleInternalNavigation}
-        >
+        <NavLink end to="/">
           Home
-        </a>
-        <a
-          aria-current={productsActive ? "page" : undefined}
-          href="/products"
-          onClick={handleInternalNavigation}
-        >
+        </NavLink>
+        <NavLink to="/products">
           Products
-        </a>
+        </NavLink>
       </nav>
     </header>
   );
@@ -98,14 +155,10 @@ function LandingPage() {
             configurable materials, screenshots, and shareable views.
           </p>
           <div className="public-landing-actions">
-            <a
-              className="public-landing-button public-landing-button--primary"
-              href="/products"
-              onClick={handleInternalNavigation}
-            >
+            <Link className="public-landing-button public-landing-button--primary" to="/products">
               Explore products
               <ArrowRight aria-hidden="true" />
-            </a>
+            </Link>
           </div>
           <div className="public-landing-status" aria-label="Platform capabilities">
             <span><Check aria-hidden="true" /> Browser-based 3D</span>
@@ -173,14 +226,10 @@ function LandingPage() {
       <section className="public-landing-cta">
         <p>Ready to explore?</p>
         <h2>See products in a viewer built for interaction.</h2>
-        <a
-          className="public-landing-button public-landing-button--primary"
-          href="/products"
-          onClick={handleInternalNavigation}
-        >
+        <Link className="public-landing-button public-landing-button--primary" to="/products">
           View all products
           <ArrowRight aria-hidden="true" />
-        </a>
+        </Link>
       </section>
     </div>
   );
@@ -210,17 +259,13 @@ function ProductsPreview({ productsState }) {
           <span>No published products are currently available.</span>
         )}
         {featuredProducts.map((product) => (
-          <a
-            className="public-landing-product-card"
-            href={`/products/${encodeURIComponent(product.id)}`}
-            key={product.id}
-          >
+          <Link className="public-landing-product-card" key={product.id} to={`/products/${encodeURIComponent(product.id)}`}>
             <span>
               <strong>{product.name}</strong>
               <small>View product</small>
             </span>
             <ArrowRight aria-hidden="true" />
-          </a>
+          </Link>
         ))}
       </div>
     </div>
@@ -281,7 +326,7 @@ function ShowroomsPage() {
         <div className="public-catalog-list">
           {state.showrooms.map((showroom) => (
             <article className="public-catalog-card" key={showroom.id}>
-              <a className="public-catalog-link" href={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
+              <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
                 <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
                 <div className="public-catalog-main">
                   <div className="public-catalog-meta">
@@ -292,7 +337,7 @@ function ShowroomsPage() {
                   <p>{showroom.description ?? "Walk through this showroom."}</p>
                 </div>
                 <span className="public-catalog-action">Enter showroom <ArrowRight aria-hidden="true" /></span>
-              </a>
+              </Link>
             </article>
           ))}
         </div>
@@ -301,12 +346,12 @@ function ShowroomsPage() {
   );
 }
 
-function PublicProductViewerPage({ productId }) {
+function PublicProductViewerPage({ productId, previewToken }) {
   const [state, setState] = useState({ product: null, loading: true, error: null });
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPublishedProductConfig(productId, { signal: controller.signal })
+    fetchPublishedProductConfig(productId, previewToken, { signal: controller.signal })
       .then((product) => {
         setState({ product, loading: false, error: null });
       })
@@ -314,7 +359,7 @@ function PublicProductViewerPage({ productId }) {
         if (error.name !== "AbortError") setState({ product: null, loading: false, error });
       });
     return () => controller.abort();
-  }, [productId]);
+  }, [productId, previewToken]);
 
   if (state.loading) {
     return <ViewerStatus>Loading product...</ViewerStatus>;
@@ -375,9 +420,9 @@ function ProductState({ state, limit }) {
     <div className="public-catalog-list">
       {products.map((product, index) => (
         <article className="public-catalog-card" key={product.id}>
-          <a
+          <Link
             className="public-catalog-link"
-            href={`/products/${encodeURIComponent(product.id)}`}
+            to={`/products/${encodeURIComponent(product.id)}`}
           >
             <span className="public-catalog-thumb" aria-hidden="true">
               {product.thumbnailUrl ? (
@@ -400,7 +445,7 @@ function ProductState({ state, limit }) {
             <span className="public-catalog-action">
               View product <ArrowRight aria-hidden="true" />
             </span>
-          </a>
+          </Link>
         </article>
       ))}
     </div>
@@ -417,7 +462,7 @@ function Breadcrumbs({ items }) {
             <li key={`${item.label}-${index}`}>
               {index > 0 && <ChevronRight aria-hidden="true" />}
               {item.href ? (
-                <a href={item.href} onClick={handleInternalNavigation}>{item.label}</a>
+                <Link to={item.href}>{item.label}</Link>
               ) : (
                 <span aria-current={current ? "page" : undefined}>{item.label}</span>
               )}
@@ -432,7 +477,7 @@ function Breadcrumbs({ items }) {
 function NotFoundPage() {
   return (
     <PublicStatus error>
-      Page not found. <a href="/" onClick={handleInternalNavigation}>Return home</a>
+      Page not found. <Link to="/">Return home</Link>
     </PublicStatus>
   );
 }
@@ -461,25 +506,4 @@ function usePublishedProducts() {
   }, []);
 
   return state;
-}
-
-function parsePublicRoute(pathname) {
-  if (pathname === "/") return { kind: "landing" };
-  if (pathname === "/products" || pathname === "/products/") return { kind: "products" };
-  if (pathname === "/showrooms" || pathname === "/showrooms/") return { kind: "showrooms" };
-  const showroom = pathname.match(/^\/showrooms\/([^/]+)$/);
-  if (showroom) return { kind: "showroom", id: decodeURIComponent(showroom[1]), previewToken: new URLSearchParams(window.location.search).get("preview") };
-  const product = pathname.match(/^\/products\/([^/]+)$/) ?? pathname.match(/^\/showroom\/([^/]+)$/);
-  if (product) return { kind: "product", id: decodeURIComponent(product[1]) };
-  return { kind: "not-found" };
-}
-
-function handleInternalNavigation(event) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
-
-  event.preventDefault();
-  window.history.pushState(null, "", event.currentTarget.href);
-  window.dispatchEvent(new Event("app:navigate"));
 }

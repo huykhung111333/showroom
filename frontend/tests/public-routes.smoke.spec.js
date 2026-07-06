@@ -27,8 +27,8 @@ test("landing and product list render published products", async ({ page }) => {
 test("catalog leads directly to the 3D showroom", async ({ page }) => {
   await page.goto("/products");
   await page.getByRole("link", { name: /Modern Chair.*View product/ }).click();
-  await expect(page).toHaveURL(/\/showroom\/chair$/);
-  await expect(page.locator("main.showroom-app")).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/products\/chair$/);
+  await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
 });
 
 test("legacy showroom URL redirects without losing configuration query params", async ({
@@ -37,9 +37,20 @@ test("legacy showroom URL redirects without losing configuration query params", 
   await page.goto("/?product=chair&color=black&material=matte&environment=dusk");
 
   await expect(page).toHaveURL(
-    /\/showroom\/chair\?color=black&material=matte&environment=dusk$/,
+    /\/products\/chair\?color=black&material=matte&environment=dusk$/,
   );
-  await expect(page.locator("main.showroom-app")).toBeVisible();
+  await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
+});
+
+test("legacy singular /showroom/:id URL redirects to /products/:id preserving query params", async ({
+  page,
+}) => {
+  await page.goto("/showroom/chair?color=black&material=matte&environment=dusk");
+
+  await expect(page).toHaveURL(
+    /\/products\/chair\?color=black&material=matte&environment=dusk$/,
+  );
+  await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
 });
 
 test("public routes show an error state when the public API is unavailable", async ({
