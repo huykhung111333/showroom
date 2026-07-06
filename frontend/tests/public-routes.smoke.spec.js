@@ -24,6 +24,20 @@ test("landing and product list render published products", async ({ page }) => {
   await expect(page.getByRole("link", { name: /View product/ })).toHaveCount(2);
 });
 
+test("landing page shows both CTAs, a showrooms rail, and hero search", async ({ page }) => {
+  await page.goto("/");
+
+  await expect(page.getByRole("link", { name: /Khám phá sản phẩm/ })).toHaveAttribute("href", "/products");
+  await expect(page.getByRole("link", { name: /Khám phá showroom/ })).toHaveAttribute("href", "/showrooms");
+  await expect(page.getByRole("heading", { name: "Walk through multi-product spaces." })).toBeVisible();
+
+  await page.getByLabel("Search products").fill("chair");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/\/products\?q=chair$/);
+  await expect(page.locator(".public-catalog-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
+});
+
 test("catalog leads to a product detail page, then into the 3D viewer", async ({ page }) => {
   const configRequests = [];
   page.on("request", (request) => {

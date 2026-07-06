@@ -8,6 +8,7 @@ import {
   Routes,
   Route,
   useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router";
@@ -164,6 +165,15 @@ function PublicHeader() {
 
 function LandingPage() {
   const productsState = usePublishedProducts();
+  const showroomsState = usePublishedShowroomsList();
+  const navigate = useNavigate();
+  const [heroQuery, setHeroQuery] = useState("");
+
+  function handleHeroSearchSubmit(event) {
+    event.preventDefault();
+    const trimmed = heroQuery.trim();
+    navigate(trimmed ? `/products?q=${encodeURIComponent(trimmed)}` : "/products");
+  }
 
   return (
     <div className="public-landing">
@@ -177,9 +187,23 @@ function LandingPage() {
             Present products in immersive 3D with guided tours, hotspots,
             configurable materials, screenshots, and shareable views.
           </p>
+          <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
+            <input
+              aria-label="Search products"
+              onChange={(event) => setHeroQuery(event.target.value)}
+              placeholder="Search products..."
+              type="search"
+              value={heroQuery}
+            />
+            <button type="submit">Search</button>
+          </form>
           <div className="public-landing-actions">
             <Link className="public-landing-button public-landing-button--primary" to="/products">
-              Explore products
+              Khám phá sản phẩm
+              <ArrowRight aria-hidden="true" />
+            </Link>
+            <Link className="public-landing-button public-landing-button--secondary" to="/showrooms">
+              Khám phá showroom
               <ArrowRight aria-hidden="true" />
             </Link>
           </div>
@@ -244,6 +268,15 @@ function LandingPage() {
           <span>Browse the published product catalog.</span>
         </div>
         <ProductState state={productsState} limit={3} />
+      </section>
+
+      <section className="public-landing-section" aria-labelledby="landing-showrooms">
+        <div className="public-landing-section-heading">
+          <p>Showrooms</p>
+          <h2 id="landing-showrooms">Walk through multi-product spaces.</h2>
+          <span>Browse the published showroom catalog.</span>
+        </div>
+        <ShowroomPreviewState limit={3} state={showroomsState} />
       </section>
 
       <section className="public-landing-cta">
@@ -346,20 +379,10 @@ function ProductsPage() {
 }
 
 function ShowroomsPage() {
-  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+  const state = usePublishedShowroomsList();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const spaceType = searchParams.get("type") ?? "";
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPublishedShowrooms({ signal: controller.signal })
-      .then((showrooms) => setState({ showrooms, loading: false, error: null }))
-      .catch((error) => {
-        if (error.name !== "AbortError") setState({ showrooms: [], loading: false, error });
-      });
-    return () => controller.abort();
-  }, []);
 
   function updateParam(key, value) {
     setSearchParams(
@@ -566,4 +589,56 @@ function usePublishedProducts() {
   }, []);
 
   return state;
+}
+
+function usePublishedShowroomsList() {
+  const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedShowrooms({ signal: controller.signal })
+      .then((showrooms) => setState({ showrooms, loading: false, error: null }))
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ showrooms: [], loading: false, error });
+      });
+    return () => controller.abort();
+  }, []);
+
+  return state;
+}
+
+function ShowroomPreviewState({ limit, state }) {
+  if (state.loading) {
+    return <ProductGridSkeleton />;
+  }
+
+  if (state.error) {
+    return <PublicStatus error>Unable to load showrooms. Please try again shortly.</PublicStatus>;
+  }
+
+  const showrooms = limit ? state.showrooms.slice(0, limit) : state.showrooms;
+  if (showrooms.length === 0) {
+    return <PublicStatus>No published showrooms are currently available.</PublicStatus>;
+  }
+
+  return (
+    <div className="public-catalog-list">
+      {showrooms.map((showroom) => (
+        <article className="public-catalog-card" key={showroom.id}>
+          <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
+            <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
+            <div className="public-catalog-main">
+              <div className="public-catalog-meta">
+                <Badge className="public-content-badge" size="sm" variant="info">Published</Badge>
+                <span>{showroom.placements?.length ?? 0} placements</span>
+              </div>
+              <h2>{showroom.name}</h2>
+              <p>{showroom.description ?? "Walk through this showroom."}</p>
+            </div>
+            <span className="public-catalog-action">Enter showroom <ArrowRight aria-hidden="true" /></span>
+          </Link>
+        </article>
+      ))}
+    </div>
+  );
 }

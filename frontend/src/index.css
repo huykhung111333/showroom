@@ -1781,6 +1781,38 @@ code {
   line-height: 1.65;
 }
 
+.public-landing-hero-search {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  max-width: 26rem;
+}
+
+.public-landing-hero-search input {
+  flex: 1;
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(24, 24, 27, 0.78);
+  color: #fafafa;
+  font-size: 0.85rem;
+}
+
+.public-landing-hero-search button {
+  padding: 0.6rem 1.1rem;
+  border-radius: 999px;
+  border: none;
+  background: #fafafa;
+  color: #18181b;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.public-landing-hero-search button:hover {
+  background: #e4e4e7;
+}
+
 .public-landing-actions {
   display: flex;
   flex-wrap: wrap;

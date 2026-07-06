@@ -294,29 +294,34 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ## Phase 6 — Home redesign
 
-- [ ] **T9a** — Two CTAs ("Khám phá sản phẩm" → `/products`, "Khám phá
-  showroom" → `/showrooms`) replacing the single existing CTA.
+- [x] **T9a** — Two CTAs ("Khám phá sản phẩm" → `/products`, "Khám phá
+  showroom" → `/showrooms`) replacing the single existing CTA. Discovered
+  `.public-landing-button--secondary` was already fully styled in
+  `index.css` but unused until now (only `--primary` was ever referenced in
+  JSX) - the second CTA needed zero new button CSS.
   `frontend/src/public/PublicWebsite.jsx`
-  _Depends on T4a, T5a_
 
-- [ ] **T9b** — Hero search input, submits to `/products?q=<value>`.
+- [x] **T9b** — Hero search `<form role="search">`, submits via
+  `useNavigate()` to `/products?q=<value>` (or plain `/products` if empty).
   `frontend/src/public/PublicWebsite.jsx`
-  _Depends on T7a_
 
-- [ ] **T9c** — New featured-showrooms preview rail mirroring
-  `ProductsPreview` (lines 189-228).
+- [x] **T9c** — New featured-showrooms preview rail (`ShowroomPreviewState`,
+  mirroring `ProductState`'s card markup) using a new shared
+  `usePublishedShowroomsList` hook. Also refactored `ShowroomsPage` to use
+  the same hook instead of its own duplicate inline fetch effect.
   `frontend/src/public/PublicWebsite.jsx`
-  _Depends on T5a_
 
-- [ ] **T9d** — Update landing-page e2e assertions for the new CTA/rail layout.
+- [x] **T9d** — Added a new e2e test ("landing page shows both CTAs, a
+  showrooms rail, and hero search") asserting both CTA hrefs, the showrooms
+  rail heading, and a full hero-search → `/products?q=chair` →
+  filtered-results round trip. All 7 tests in the file pass.
   `frontend/tests/public-routes.smoke.spec.js`
-  _Depends on T9a, T9b, T9c_
 
-### Checkpoint E
-- [ ] Both CTAs present, correctly targeted.
-- [ ] Hero search submit lands on `/products?q=...` pre-filtered.
-- [ ] Showrooms rail renders (loading/empty/error states), links to `/showrooms/:id`.
-- [ ] Every `SPEC.md` acceptance-criteria bullet individually verifiable except the final regression pass.
+### Checkpoint E — PASSED
+- [x] Both CTAs present, correctly targeted (`href="/products"`, `href="/showrooms"`).
+- [x] Hero search submit lands on `/products?q=...` pre-filtered (e2e-verified).
+- [x] Showrooms rail renders with loading/empty/error states (mirrors `ProductState`'s pattern) and links to `/showrooms/:id`.
+- [x] Every `SPEC.md` acceptance-criteria bullet is individually verifiable except the final regression pass (Phase 7 next).
 
 ---
 

@@ -157,16 +157,16 @@ later phases.
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T9a | Two CTAs ("Khám phá sản phẩm", "Khám phá showroom") replacing the single CTA | `frontend/src/public/PublicWebsite.jsx` (Landing page) | 🔲 |
-| T9b | Hero search input, submits to `/products?q=<value>` | `frontend/src/public/PublicWebsite.jsx` | 🔲 |
-| T9c | New featured-showrooms preview rail mirroring `ProductsPreview` (lines 189-228) | `frontend/src/public/PublicWebsite.jsx` | 🔲 |
-| T9d | Update landing-page e2e assertions for the new CTA/rail layout | `frontend/tests/public-routes.smoke.spec.js` | 🔲 |
+| T9a | Two CTAs ("Khám phá sản phẩm", "Khám phá showroom") replacing the single CTA - reused already-present-but-unused `.public-landing-button--secondary` CSS | `frontend/src/public/PublicWebsite.jsx` | ✅ |
+| T9b | Hero search form, submits via `useNavigate()` to `/products?q=<value>` | `frontend/src/public/PublicWebsite.jsx` | ✅ |
+| T9c | New featured-showrooms preview rail (`ShowroomPreviewState`) + shared `usePublishedShowroomsList` hook (also de-duplicates `ShowroomsPage`'s own fetch) | `frontend/src/public/PublicWebsite.jsx` | ✅ |
+| T9d | New e2e test covering both CTAs, the rail, and the full hero-search round trip | `frontend/tests/public-routes.smoke.spec.js` | ✅ |
 
-### Checkpoint: Phase 6 (Checkpoint E)
-- [ ] Both CTAs present, correctly targeted.
-- [ ] Hero search submit lands on `/products?q=...` pre-filtered.
-- [ ] Showrooms rail renders with correct loading/empty/error states, links to `/showrooms/:id`.
-- [ ] Every SPEC.md acceptance-criteria bullet individually verifiable except the final regression pass.
+### Checkpoint: Phase 6 (Checkpoint E) — PASSED
+- [x] Both CTAs present, correctly targeted.
+- [x] Hero search submit lands on `/products?q=...` pre-filtered.
+- [x] Showrooms rail renders with correct loading/empty/error states, links to `/showrooms/:id`.
+- [x] Every SPEC.md acceptance-criteria bullet individually verifiable except the final regression pass (Phase 7 next). All 7 tests in `public-routes.smoke.spec.js` pass; `npm run test:unit` 311/311; build/lint/check:bundle green.
 
 ---
 
