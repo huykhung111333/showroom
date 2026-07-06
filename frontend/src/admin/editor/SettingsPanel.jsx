@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Library } from "lucide-react";
+import { Camera, Library, RotateCcw } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
 import { PresetPickerModal } from "./PresetPickerModal";
@@ -32,10 +32,20 @@ const ZOOM_GAP = 0.1;
 export function SettingsPanel({ adminApiKey }) {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
+  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
   const [presetModal, setPresetModal] = useState(null);
 
   function updateSection(section, patch) {
     updateConfig({ [section]: { ...(draftConfig[section] ?? {}), ...patch } });
+  }
+
+  function setCameraViewFromCurrent() {
+    if (!currentCameraState?.position) return;
+    updateSection("cameraConfig", { position: currentCameraState.position, target: currentCameraState.target });
+  }
+
+  function resetCameraViewToAutoFit() {
+    updateSection("cameraConfig", { position: null, target: null });
   }
 
   const env = draftConfig.environmentConfig ?? {};
@@ -180,7 +190,29 @@ export function SettingsPanel({ adminApiKey }) {
         />
       </ViewGroup>
 
-      <ViewGroup title="Camera">
+      <ViewGroup
+        title="Camera"
+        action={
+          <>
+            <EditorIconButton
+              aria-label="Set current view as default"
+              tooltip="Set current view as default"
+              onClick={setCameraViewFromCurrent}
+              disabled={!currentCameraState?.position}
+            >
+              <Camera size={14} strokeWidth={2} />
+            </EditorIconButton>
+            <EditorIconButton
+              aria-label="Reset to auto-fit"
+              tooltip="Reset to auto-fit"
+              onClick={resetCameraViewToAutoFit}
+              disabled={!camera.position}
+            >
+              <RotateCcw size={14} strokeWidth={2} />
+            </EditorIconButton>
+          </>
+        }
+      >
         <SliderRow
           label="FOV"
           max="90"
