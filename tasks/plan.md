@@ -99,18 +99,18 @@ later phases.
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T4a | New Product Detail page at `/products/:id` (breadcrumb, gallery, name, description, status badge, CTA → `/products/:id/view`) using `fetchPublishedProduct` | `frontend/src/public/PublicRoutes.jsx`, new Product Detail page component | 🔲 |
-| T4b | Move 3D viewer route to `/products/:id/view`; add back-link to Detail (not Catalog) | `frontend/src/public/PublicRoutes.jsx`, `frontend/src/viewer/ProductViewerExperience.jsx` | 🔲 |
-| T4c | Trim redundant gallery/description block in `ViewerInfoPanel` | `frontend/src/viewer/ProductViewerExperience.jsx:606-612` | 🔲 |
-| T4d | New `pd-*` CSS; leave dead `.product-detail`/`.product-grid` alone | `frontend/src/index.css` | 🔲 |
-| T4e | Update/extend e2e: Catalog → Detail (no canvas, no `/config` fetch) → CTA → Viewer → back-link; register new spec file in `package.json` if added | `frontend/tests/public-routes.smoke.spec.js`, `frontend/package.json` | 🔲 |
-| T6a | Fix Admin product preview link to target `/products/:id/view?preview=...` | `frontend/src/admin/editor/ProductVisualEditorPage.jsx:87-91` | 🔲 |
+| T4a | New Product Detail page at `/products/:id` (breadcrumb, gallery, name, description, status badge, CTA → `/products/:id/view`) using `fetchPublishedProduct`; extended `validateProductsResponse` to pass through `gallery` (frontend-only fix, backend already sent it) | `frontend/src/public/ProductDetailPage.jsx`, `frontend/src/api/responseValidation.js` | ✅ |
+| T4b | Move 3D viewer route to `/products/:id/view`; add back-link to Detail (not Catalog) via `ViewerShell`'s new `backTo`/`backLabel` props | `frontend/src/public/PublicWebsite.jsx` | ✅ |
+| T4c | Trim redundant gallery/description block in `ViewerInfoPanel` (removed entirely, kept badge+name+error) | `frontend/src/viewer/ProductViewerExperience.jsx` | ✅ |
+| T4d | New `pd-*` CSS + `.public-viewer-back-link`; left dead `.product-detail` alone | `frontend/src/index.css` | ✅ |
+| T4e | Rewrote catalog→viewer test into two-hop Catalog→Detail (zero canvas/`/config` calls)→CTA→Viewer flow; fixed both legacy-redirect tests to expect landing on Detail | `frontend/tests/public-routes.smoke.spec.js` | ✅ |
+| T6a | Fix Admin product preview link to target `/products/:id/view?preview=...` | `frontend/src/admin/editor/ProductVisualEditorPage.jsx` | ✅ |
 
-### Checkpoint: Phase 3 (Checkpoint B)
-- [ ] `/products/:id` renders without mounting `<Canvas>` or calling `/config` (verified via network interception in e2e).
-- [ ] `/products/:id/view` retains all current 3D functionality (hotspots, tour, variants, screenshot, fullscreen, share).
-- [ ] Admin's product preview-tab button opens `/products/:id/view?preview=...` directly into the live 3D preview.
-- [ ] New test file(s) registered in `frontend/package.json`'s `test:e2e:ci`/`test:unit` lists.
+### Checkpoint: Phase 3 (Checkpoint B) — PASSED
+- [x] `/products/:id` renders without mounting `<Canvas>` or calling `/config` (verified via network interception in e2e).
+- [x] `/products/:id/view` retains all current 3D functionality (hotspots, tour, variants, screenshot, fullscreen, share).
+- [x] Admin's product preview-tab button opens `/products/:id/view?preview=...` directly into the live 3D preview (verified: `productEditor.e2e.spec.js` 6/7 pass, including the preview-button test; the 1 unrelated failure is a floor-preset dialog from separate WIP).
+- [x] No new test files added; full regression (`test:unit`, `lint`, `build`, `check:bundle`) green.
 
 ---
 

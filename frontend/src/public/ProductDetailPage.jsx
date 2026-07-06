@@ -1,0 +1,87 @@
+import { useEffect, useState } from "react";
+import { Box, ArrowRight } from "lucide-react";
+import { Link, useParams } from "react-router";
+import { Badge } from "../components/ui/Badge";
+import { Breadcrumbs } from "./components/Breadcrumbs";
+import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
+import { PublicStatus } from "./components/PublicStatus";
+import { fetchPublishedProduct } from "./publicApi";
+
+// Route element stays a thin wrapper so the `key={id}` forces a full remount
+// of the content below on every product-id change, same convention as
+// ProductViewerRoute/PublicProductViewerPage in PublicWebsite.jsx - avoids
+// resetting fetch state synchronously inside the effect.
+export function ProductDetailPage() {
+  const { id } = useParams();
+  return <ProductDetailPageContent key={id} productId={id} />;
+}
+
+function ProductDetailPageContent({ productId }) {
+  const [state, setState] = useState({ product: null, loading: true, error: null });
+  const [galleryIndex, setGalleryIndex] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedProduct(productId, { signal: controller.signal })
+      .then((product) => setState({ product, loading: false, error: null }))
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ product: null, loading: false, error });
+      });
+    return () => controller.abort();
+  }, [productId]);
+
+  if (state.loading) {
+    return (
+      <section className="public-section public-page-intro pd-page">
+        <PublicStatus>Loading product...</PublicStatus>
+      </section>
+    );
+  }
+
+  if (state.error || !state.product) {
+    return (
+      <section className="public-section public-page-intro pd-page">
+        <PublicStatus error>Product not found.</PublicStatus>
+      </section>
+    );
+  }
+
+  const { product } = state;
+  const gallery = product.gallery ?? [];
+
+  return (
+    <section className="public-section public-page-intro pd-page">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Products", href: "/products" },
+          { label: product.name },
+        ]}
+      />
+      <div className="pd-layout">
+        <div className="pd-media">
+          {gallery.length > 0 ? (
+            <ProductGalleryCarousel
+              index={Math.min(galleryIndex, gallery.length - 1)}
+              items={gallery}
+              onIndex={setGalleryIndex}
+            />
+          ) : (
+            <div className="pd-media-placeholder" aria-hidden="true">
+              <Box />
+            </div>
+          )}
+        </div>
+        <div className="pd-info">
+          <Badge className="public-content-badge" variant="info">Published product</Badge>
+          <h1>{product.name}</h1>
+          <p>{product.description || "Explore this product in 3D."}</p>
+          <Link className="pd-cta" to={`/products/${encodeURIComponent(product.id)}/view`}>
+            Xem trong không gian 3D
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}

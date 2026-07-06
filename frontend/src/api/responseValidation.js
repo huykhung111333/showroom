@@ -31,6 +31,11 @@ export function validateProductsResponse(products) {
         product.modelAsset,
         `products[${index}].modelAsset`,
       ),
+      // Already present on the backend's serializeProduct() response
+      // (used by both the listing and single-product endpoints), just not
+      // previously threaded through here - Product Detail needs it and
+      // this is the lightweight endpoint it fetches from.
+      gallery: optionalArray(product.gallery, `products[${index}].gallery`),
       status: normalizeProductStatus(product.status, `products[${index}].status`),
       publishedAt: normalizeOptionalString(
         product.publishedAt,

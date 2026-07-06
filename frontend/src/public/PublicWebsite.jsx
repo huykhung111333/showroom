@@ -23,6 +23,8 @@ import { Badge } from "../components/ui/Badge";
 import { ProductViewerExperience } from "../viewer/ProductViewerExperience";
 import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
 import { Breadcrumbs } from "./components/Breadcrumbs";
+import { PublicStatus } from "./components/PublicStatus";
+import { ProductDetailPage } from "./ProductDetailPage";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
@@ -32,10 +34,11 @@ export default function PublicWebsite() {
         <Route element={<ChromeLayout />}>
           <Route index element={<IndexRoute />} />
           <Route path="products" element={<ProductsPage />} />
+          <Route path="products/:id" element={<ProductDetailPage />} />
           <Route path="showrooms" element={<ShowroomsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
-        <Route path="products/:id" element={<ProductViewerRoute />} />
+        <Route path="products/:id/view" element={<ProductViewerRoute />} />
         <Route path="showroom/:id" element={<LegacyProductRedirect />} />
         <Route path="showrooms/:id" element={<ShowroomViewerRoute />} />
       </Routes>
@@ -82,8 +85,10 @@ function ChromeLayout() {
 }
 
 // The two full-bleed 3D routes render without header/footer chrome and lock
-// body scroll for the duration of the canvas, same as before.
-function ViewerShell({ children }) {
+// body scroll for the duration of the canvas, same as before. `backTo` links
+// to the Detail page the visitor came from (not the Catalog), so "back"
+// returns to where the CTA was clicked.
+function ViewerShell({ backLabel, backTo, children }) {
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -94,6 +99,11 @@ function ViewerShell({ children }) {
 
   return (
     <div className="public-site public-site--viewer">
+      {backTo && (
+        <Link className="public-viewer-back-link" to={backTo}>
+          {backLabel}
+        </Link>
+      )}
       <main>{children}</main>
     </div>
   );
@@ -104,7 +114,7 @@ function ProductViewerRoute() {
   const [searchParams] = useSearchParams();
   const previewToken = searchParams.get("preview");
   return (
-    <ViewerShell>
+    <ViewerShell backLabel="< Back to product" backTo={`/products/${encodeURIComponent(id)}`}>
       <PublicProductViewerPage key={`${id}-${previewToken ?? ""}`} productId={id} previewToken={previewToken} />
     </ViewerShell>
   );
@@ -457,14 +467,6 @@ function NotFoundPage() {
     <PublicStatus error>
       Page not found. <Link to="/">Return home</Link>
     </PublicStatus>
-  );
-}
-
-function PublicStatus({ children, error = false }) {
-  return (
-    <div className={`public-status${error ? " public-status-error" : ""}`} role={error ? "alert" : "status"}>
-      {children}
-    </div>
   );
 }
 

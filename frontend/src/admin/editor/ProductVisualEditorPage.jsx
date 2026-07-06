@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -6,6 +6,7 @@ import { EditorLayout } from "./EditorLayout";
 import { EditorHeader } from "./EditorHeader";
 import { EditorModeTabs } from "./EditorModeTabs";
 import { AssetPanel } from "./AssetPanel";
+import { GalleryPanel } from "./GalleryPanel";
 import { RightPanel } from "./RightPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
@@ -64,6 +65,7 @@ function EditorSkeleton() {
 export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "" }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [navigationSaveError, setNavigationSaveError] = useState(null);
   const init = useProductEditorStore((s) => s.init);
   const isDirty = useProductEditorStore((s) => s.isDirty);
   const editorMode = useProductEditorStore((s) => s.editorMode);
@@ -73,6 +75,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const triggerSave  = useProductEditorStore((s) => s._triggerImmediateSave);
   const replayIntro  = useProductEditorStore((s) => s.replayIntro);
+  const draftPreviewToken = useProductEditorStore((s) => s.draftPreviewToken);
   const previewMode = editorMode === "preview";
   const previewModelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
   const previewProductMeta = useMemo(() => ({
@@ -80,6 +83,19 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     name: productMeta?.name,
     modelUrl: productMeta?.modelUrl ?? null,
   }), [productMeta?.modelUrl, productMeta?.name, storeProductId]);
+
+  const previewUrl = useMemo(() => {
+    if (!storeProductId) return null;
+    const query = draftPreviewToken ? `?preview=${encodeURIComponent(draftPreviewToken)}` : "";
+    // /products/:id is now the lightweight public Detail page, not the 3D
+    // viewer - point straight at /view so "open preview" still lands
+    // directly in the live 3D preview like before.
+    return `/products/${encodeURIComponent(storeProductId)}/view${query}`;
+  }, [draftPreviewToken, storeProductId]);
+
+  const openPreviewTab = useCallback(function openPreviewTab() {
+    if (previewUrl) window.open(previewUrl, "_blank", "noopener,noreferrer");
+  }, [previewUrl]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,6 +109,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           data.publishedConfig ?? null,
           data.checklist ?? null,
           data.product.slug ?? null,
+          data.draft?.previewToken ?? null,
         );
         setLoadError(null);
       } catch (err) {
@@ -135,19 +152,24 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
       if (!isMeta) {
         if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
         if (e.key === "t" || e.key === "T") { setEditorMode("tour"); return; }
-        if (e.key === "p" || e.key === "P") { setEditorMode("preview"); return; }
+        if (e.key === "p" || e.key === "P") { openPreviewTab(); return; }
         if (e.key === "v" || e.key === "V") { setEditorMode("variants"); return; }
         if (e.key === "Escape") { setEditorMode("settings"); return; }
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [triggerSave, setEditorMode]);
+  }, [openPreviewTab, triggerSave, setEditorMode]);
 
   async function handleNavigateAway(path) {
     if (isDirty) {
-      await triggerSave();
+      const result = await triggerSave();
+      if (!result?.ok) {
+        setNavigationSaveError("Autosave failed. Fix the connection or retry before leaving this editor.");
+        return;
+      }
     }
+    setNavigationSaveError(null);
     onNavigate(path);
   }
 
@@ -166,6 +188,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         data.publishedConfig ?? null,
         data.checklist ?? null,
         data.product.slug ?? null,
+        data.draft?.previewToken ?? null,
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure
@@ -191,6 +214,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
       <div className="pe-left-panels">
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
         {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
+        {editorMode === "gallery" && <GalleryPanel adminApiKey={adminApiKey} />}
         {editorMode === "variants" && <VariantsPanel />}
         {editorMode === "intro" && <IntroPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
@@ -208,6 +232,11 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const center = (
     <>
       <CanvasErrorBoundary>
+        {navigationSaveError && (
+          <div className="pe-error pe-editor-save-error" role="alert">
+            {navigationSaveError}
+          </div>
+        )}
         <Suspense fallback={<div className="pe-canvas-loading pe-shimmer" />}>
           {previewMode ? (
             <ProductViewerExperience
@@ -221,7 +250,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           )}
         </Suspense>
       </CanvasErrorBoundary>
-      {!previewMode && <CanvasToolbar />}
+      <CanvasToolbar />
     </>
   );
 

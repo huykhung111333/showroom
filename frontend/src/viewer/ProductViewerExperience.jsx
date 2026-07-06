@@ -18,7 +18,6 @@ import { Badge } from "../components/ui/Badge";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
-import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFocusController,
@@ -594,23 +593,13 @@ function ViewerInfoPanel({
   tourState,
   tourSteps,
 }) {
-  const [galleryIndex, setGalleryIndex] = useState(0);
   return (
     <aside className="pv-info-panel" aria-label="Product information">
       <div className="pv-info-heading">
         <Badge className="public-content-badge" variant="info">Published product</Badge>
         <h1>{product.name}</h1>
-        <p>{product.description || "Explore this product in 3D."}</p>
         {modelLoadError && <p className="pv-warning">Model file could not be loaded.</p>}
       </div>
-
-      {product.gallery.length > 0 && (
-        <ProductGalleryCarousel
-          index={Math.min(galleryIndex, product.gallery.length - 1)}
-          items={product.gallery}
-          onIndex={setGalleryIndex}
-        />
-      )}
 
       {tourState.active && currentTourStep && (
         <div className="pv-tour-panel">

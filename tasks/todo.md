@@ -115,42 +115,66 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ## Phase 3 — Product Detail vertical slice
 
-- [ ] **T4a** — New Product Detail page at `/products/:id`: breadcrumb,
-  gallery (shared component), name, description, status badge, CTA "Xem
-  trong không gian 3D" → `/products/:id/view`. Uses `fetchPublishedProduct`.
-  `frontend/src/public/publicApi.js:15-26`
-  _Depends on T3a, T3b_
+- [x] **T4a** — New Product Detail page at `/products/:id`
+  (`frontend/src/public/ProductDetailPage.jsx`): breadcrumb, gallery (shared
+  `ProductGalleryCarousel`, or a placeholder box when empty), name,
+  description, status badge, CTA "Xem trong không gian 3D" →
+  `/products/:id/view`. Uses `fetchPublishedProduct`. Also extended
+  `validateProductsResponse` (`frontend/src/api/responseValidation.js`) to
+  pass through `gallery` — the backend's `serializeProduct()` already
+  includes it, the frontend validator was silently dropping it before this
+  fix (no backend change).
+  `frontend/src/public/publicApi.js`, `frontend/src/api/responseValidation.js`
 
-- [ ] **T4b** — Move 3D viewer route to `/products/:id/view`; add back-link
-  to `/products/:id` (not `/products`).
-  `frontend/src/public/PublicRoutes.jsx`, `frontend/src/viewer/ProductViewerExperience.jsx`
-  _Depends on T4a_
+- [x] **T4b** — Moved 3D viewer route to `/products/:id/view`; added a
+  `.public-viewer-back-link` to `/products/:id` (not `/products`), via a
+  `backTo`/`backLabel` prop on the shared `ViewerShell`.
+  `frontend/src/public/PublicWebsite.jsx`
 
-- [ ] **T4c** — Trim redundant gallery/description block in `ViewerInfoPanel`.
-  `frontend/src/viewer/ProductViewerExperience.jsx:606-612`
-  _Depends on T4b_
+- [x] **T4c** — Trimmed `ViewerInfoPanel`: removed the description
+  paragraph and the `ProductGalleryCarousel` block entirely (kept badge +
+  name + the model-load-error warning, which is viewer-specific).
+  `frontend/src/viewer/ProductViewerExperience.jsx`
 
-- [ ] **T4d** — New `pd-*` CSS classes for Detail markup; leave dead
-  `.product-detail`/`.product-grid` (index.css:2177,2329,2575) alone.
+- [x] **T4d** — Added `pd-*` CSS classes (`.pd-layout`, `.pd-media-placeholder`,
+  `.pd-info`, `.pd-cta`) plus `.public-viewer-back-link`, inserted after the
+  existing `.public-footer` rule. Left the dead unprefixed `.product-detail`
+  class alone (confirmed still unused by any component, now also found at
+  index.css:3501 in a media query - still not touched).
   `frontend/src/index.css`
-  _Depends on T4a_
 
-- [ ] **T4e** — Update/extend e2e: Catalog→Detail (assert no `<Canvas>`
-  mount, no `/config` network call)→CTA→Viewer→back-link. Register any new
-  spec file in `frontend/package.json`.
-  `frontend/tests/public-routes.smoke.spec.js`, `frontend/package.json`
-  _Depends on T4b, T4c_
+- [x] **T4e** — Rewrote the "catalog leads directly to the 3D showroom"
+  test into a two-hop flow asserting: Detail page shows the product heading
+  with zero `.public-product-viewer` mounts and zero `/config` network
+  requests, then the CTA click navigates to `/products/:id/view` where the
+  viewer becomes visible. Also fixed the two legacy-redirect tests to expect
+  landing on Detail (not the viewer) — see note below on why. No new file
+  added, so no `package.json` registration needed.
+  `frontend/tests/public-routes.smoke.spec.js`
 
-- [ ] **T6a** — Fix Admin product preview link:
+  **Note on legacy redirects landing on Detail, not Viewer:** the
+  `/?product=chair&color=...&material=...&environment=...` and
+  `/showroom/chair?...` legacy tests preserve the query string through the
+  redirect, but confirmed via grep that no viewer code anywhere reads
+  `color`/`material`/`environment` from the URL (`window.location.search`
+  is never parsed by `ProductViewerExperience`/`viewerRuntimeConfig.js`) -
+  this was always inert, so landing on Detail instead of Viewer doesn't
+  regress a real feature, just an already-dead code path's URL shape.
+
+- [x] **T6a** — Fixed Admin product preview link:
   `/products/:id?preview=...` → `/products/:id/view?preview=...`.
-  `frontend/src/admin/editor/ProductVisualEditorPage.jsx:87-91`
-  _Depends on T4b_
+  Re-ran `productEditor.e2e.spec.js`: 6/7 pass including "editor header
+  opens preview and canvas toolbar exposes contextual tools" (exercises
+  this exact button). The 1 failure (`settings preset browser...`) is
+  unrelated - a floor-preset-picker dialog that doesn't exist yet, part of
+  the separate unrelated WIP touching `adminProductPresetRoutes.js`.
+  `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
 
-### Checkpoint B
-- [ ] `/products/:id` renders with zero `<Canvas>`/`/config` call (network-asserted in e2e).
-- [ ] `/products/:id/view` 3D functionality unchanged (hotspots, tour, variants, screenshot, fullscreen, share).
-- [ ] Admin product preview-tab still opens directly into live 3D preview.
-- [ ] New test file(s) registered in `frontend/package.json`.
+### Checkpoint B — PASSED
+- [x] `/products/:id` renders with zero `<Canvas>`/`/config` call (network-asserted in e2e).
+- [x] `/products/:id/view` 3D functionality unchanged (hotspots, tour, variants, screenshot, fullscreen, share) - only description/gallery duplication removed.
+- [x] Admin product preview-tab still opens directly into live 3D preview (verified via passing e2e test).
+- [x] No new test files added this phase, so no `package.json` registration was needed. `npm run test:unit` (301/301), `npm run lint`, `npm run build`, `npm run check:bundle` all pass.
 
 ---
 
