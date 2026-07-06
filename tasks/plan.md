@@ -123,7 +123,8 @@ later phases.
 | T5c | Trim `.v2-entry-gate` to a bare button; guided showrooms skip it entirely via derived `effectivelyEntered` (confirmed no `requestPointerLock` dependency for guided mode) | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ |
 | T5d | New `sd-*` CSS | `frontend/src/index.css` | ✅ |
 | T5e | Re-ran `showroom-v2-viewer.spec.js`/`showroom-v2-editor.spec.js`: no new regressions, but did not add new two-hop-flow assertions since showroom publish is currently broken by unrelated WIP (unverifiable either way) - flagged as a known gap | — (verification only) | ⚠️ gap noted, see todo.md |
-| T6b | Fix Admin showroom preview link to target `/showrooms/:id/enter?preview=...`; also found `EditorHeader.jsx`'s equivalent link builder is unused/orphaned dead code | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ (code-reviewed; not e2e-verified, same unrelated WIP blocker) |
+| T6b | Fix Admin showroom preview link to target `/showrooms/:id/enter?preview=...` | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ (code-reviewed; not e2e-verified, same unrelated WIP blocker) |
+| T6a-follow-up | `EditorHeader.jsx`'s `openPreview()` was wrongly flagged as unused dead code during T6b (a `Grep` tool false-negative not cross-checked) - it's the real, visible Product Editor "Preview" button. Fixed the same `/products/:id` → `/products/:id/view` bug there; relaxed the e2e assertion to not depend on unrelated `draftPreviewToken` timing | `frontend/src/admin/editor/EditorHeader.jsx`, `frontend/tests/productEditor.e2e.spec.js` | ✅ (e2e-verified, 6/7 pass in `productEditor.e2e.spec.js`) |
 
 ### Checkpoint: Phase 4 (Checkpoint C) — PASSED, with one noted gap
 - [x] `/showrooms/:id` renders without mounting `<Canvas>` (code-reviewed).

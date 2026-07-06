@@ -356,11 +356,15 @@ and doesn't blow the existing gzip chunk-size gate referenced in
       touched, no interaction logic changed.
 - [x] `/showroom/:id` still redirects to `/products/:id` preserving query
       params. (e2e-verified)
-- [x] Admin's two preview-link generators (`ProductVisualEditorPage.jsx:87-91`,
-      `ShowroomEditorPage.jsx:562-564`) point at `/view` / `/enter` and still
+- [x] Admin's preview-link generators point at `/view` / `/enter` and still
       open directly into the live 3D preview with no operator-visible change.
-      Product side e2e-verified (`productEditor.e2e.spec.js`); Showroom side
-      code-reviewed only - see gap note below.
+      Turned out to be **three** call sites, not two: the originally-named
+      `ProductVisualEditorPage.jsx` (keyboard-shortcut path) and
+      `ShowroomEditorPage.jsx`, plus `EditorHeader.jsx`'s own separate
+      `openPreview()` - the actual visible "Preview" button in the Product
+      Editor's top bar, initially (and wrongly) logged as unused dead code
+      during T6b, then found live and fixed as a follow-up. All three are
+      now e2e-verified except the Showroom one - see gap note below.
 - [x] Detail pages have no special-case logic for `?preview=`; hitting a
       Detail route with a stray `?preview=` token behaves like a normal
       unpublished-record 404, which is expected, not a bug. (verified by

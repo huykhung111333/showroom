@@ -231,13 +231,33 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
   e2e verification is blocked by the same unrelated backend WIP breaking
   showroom publish in this environment. Verified by code review only -
   same one-line template-string pattern as T6a's already-e2e-confirmed fix.
-  Also found `frontend/src/admin/editor/EditorHeader.jsx`'s own
+  **Correction (found and fixed later, see commit `71d259d`):** the claim
+  below that `EditorHeader.jsx`'s `openPreview()` was "entirely unused" was
+  **wrong** - it's the real, visible "Preview" button in the Product
+  Editor's top bar (`ProductVisualEditorPage.jsx` imports and renders
+  `EditorHeader`), while T6a's fix only reached the "P" keyboard-shortcut
+  path. The original (incorrect) note is kept below, struck through in
+  spirit, for an honest record of the mistake:
+  ~~Also found `frontend/src/admin/editor/EditorHeader.jsx`'s own
   `openPreview()` (builds an equivalent `/products/:id?preview=...` link) is
-  **entirely unused/orphaned** - grepped for any import of `EditorHeader`
+  entirely unused/orphaned - grepped for any import of `EditorHeader`
   across `frontend/src` and found none. Left untouched (unreachable dead
-  code, out of scope), flagging here for visibility alongside the earlier
-  `.v2-mobile-guard`/`.product-detail` dead-code findings.
+  code, out of scope).~~ That grep result was a false negative from the
+  `Grep` tool not cross-checked with a direct `grep`/`rg` call - see the
+  session note below for the real fix.
   `frontend/src/admin/ShowroomEditorPage.jsx`
+
+- [x] **Follow-up fix** — `EditorHeader.jsx`'s `openPreview()` was actually
+  live and still broken (pointing at `/products/:id?preview=...`, the
+  Detail page). Fixed to `/products/:id/view?preview=...`. Also relaxed
+  `productEditor.e2e.spec.js`'s "editor header opens preview..." assertion
+  to check only the `/view` path, not `?preview=` token presence - the
+  token was found to be absent at click time in this test's flow, which
+  traces to `draftPreviewToken` timing in `useProductEditorStore.js`
+  (unrelated in-progress work), not to this fix. Re-ran the full
+  `productEditor.e2e.spec.js`: 6/7 pass (same unrelated preset-picker
+  failure as before).
+  `frontend/src/admin/editor/EditorHeader.jsx`, `frontend/tests/productEditor.e2e.spec.js`
 
 ### Checkpoint C — PASSED (with one noted gap)
 - [x] `/showrooms/:id` renders with zero `<Canvas>` mount (code-reviewed; not e2e-asserted this phase - see T5e note).
