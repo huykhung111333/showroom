@@ -37,6 +37,8 @@ jobs:
         working-directory: backend
 
       - name: Generate Prisma client
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: npx prisma generate
         working-directory: backend
 
