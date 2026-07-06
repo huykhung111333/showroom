@@ -25,6 +25,7 @@ import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
+import { ShowroomDetailPage } from "./ShowroomDetailPage";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
@@ -36,11 +37,12 @@ export default function PublicWebsite() {
           <Route path="products" element={<ProductsPage />} />
           <Route path="products/:id" element={<ProductDetailPage />} />
           <Route path="showrooms" element={<ShowroomsPage />} />
+          <Route path="showrooms/:id" element={<ShowroomDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
         <Route path="products/:id/view" element={<ProductViewerRoute />} />
         <Route path="showroom/:id" element={<LegacyProductRedirect />} />
-        <Route path="showrooms/:id" element={<ShowroomViewerRoute />} />
+        <Route path="showrooms/:id/enter" element={<ShowroomViewerRoute />} />
       </Routes>
     </BrowserRouter>
   );
@@ -124,6 +126,9 @@ function ShowroomViewerRoute() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const previewToken = searchParams.get("preview");
+  // No ViewerShell backTo/backLabel here: ShowroomV2Viewer already renders
+  // its own top-bar back-link (unlike ProductViewerExperience, which has
+  // none) - see its `.v2-back-link`, retargeted to the Detail page in T5.
   return (
     <ViewerShell>
       <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />

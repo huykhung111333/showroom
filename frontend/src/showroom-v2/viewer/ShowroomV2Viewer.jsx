@@ -1,17 +1,41 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { PointerLockControls } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Share2 } from "lucide-react";
+import { PointerLockControls, useProgress } from "@react-three/drei";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { Vector2, Vector3, PCFShadowMap } from "three";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { getEyeHeight, getMovementBounds, getSpawnPoint, getWalkSpeed } from "../roomGeometry";
+import { getEyeHeight, getLookSensitivity, getMovementBounds, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
+import { uniqueVisibleModelUrls } from "../scenePerformance";
+import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ProductModalOverlay } from "./ProductModalOverlay";
 import { WaypointNavigation } from "./WaypointNavigation";
 
+// Rendered outside <Canvas> so useProgress()'s Zustand updates don't fire
+// synchronously inside R3F's fiber tree (same reasoning as the admin
+// editor's CanvasResourceBridge — useProgress is a global store).
+function ViewerResourceBridge({ onProgress }) {
+  const progress = useProgress();
+  useEffect(() => {
+    onProgress?.({
+      active: Boolean(progress.active),
+      item: progress.item ?? "",
+      loaded: progress.loaded ?? 0,
+      progress: progress.progress ?? 100,
+      total: progress.total ?? 0,
+    });
+  }, [onProgress, progress.active, progress.item, progress.loaded, progress.progress, progress.total]);
+  return null;
+}
+
 function isGuidedWaypointsMode(showroom) {
   return showroom?.roomConfig?.navigation?.mode === "guided_waypoints";
+}
+
+function eyeLevelPose(basePosition, direction, eyeHeight) {
+  const position = [basePosition[0], basePosition[1] + eyeHeight, basePosition[2]];
+  return { position, target: [position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]] };
 }
 
 function useMovementKeys(enabled) {
@@ -71,7 +95,7 @@ function FpsMovement({ showroom, enabled }) {
     if (k.right) move.current.add(side.current);
     if (move.current.lengthSq() === 0) return;
     move.current.normalize().multiplyScalar(getWalkSpeed(showroom?.roomConfig) * delta);
-    const bounds = getMovementBounds(showroom?.spaceType, showroom?.roomConfig, true);
+    const bounds = getMovementBounds(showroom?.spaceType, showroom?.roomConfig, showroom?.roomConfig?.collisionDefault !== false);
     const nextX = camera.position.x + move.current.x;
     const nextZ = camera.position.z + move.current.z;
     const clampedX = bounds ? Math.max(bounds.minX, Math.min(bounds.maxX, nextX)) : nextX;
@@ -106,7 +130,7 @@ function CenterRaycaster({ placements, enabled }) {
   return null;
 }
 
-function ViewerScene({ showroom, placements, locked, setLocked }) {
+function ViewerScene({ onModelLoad, showroom, placements, locked, setLocked }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const openProductModal = useShowroomV2ViewerStore((state) => state.openProductModal);
@@ -117,7 +141,13 @@ function ViewerScene({ showroom, placements, locked, setLocked }) {
         <WaypointNavigation showroom={showroom} navigation={showroom?.roomConfig?.navigation} />
       ) : (
         <>
-          {!activePlacementId && <PointerLockControls onLock={() => setLocked(true)} onUnlock={() => setLocked(false)} />}
+          {!activePlacementId && (
+            <PointerLockControls
+              pointerSpeed={getLookSensitivity(showroom?.roomConfig)}
+              onLock={() => setLocked(true)}
+              onUnlock={() => setLocked(false)}
+            />
+          )}
           <FpsMovement showroom={showroom} enabled={locked && !activePlacementId} />
           <CenterRaycaster placements={placements} enabled={locked && !activePlacementId} />
         </>
@@ -128,6 +158,7 @@ function ViewerScene({ showroom, placements, locked, setLocked }) {
         hoveredPlacementId={hoveredPlacementId}
         onPlacementClick={openProductModal}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
+        onPlacementModelLoad={onModelLoad}
       />
     </>
   );
@@ -137,15 +168,38 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [resourceProgress, setResourceProgress] = useState({ active: false, item: "", loaded: 0, progress: 100, total: 0 });
+  const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  // Only ever latched true by SceneWarmupBridge once it finishes warming up
+  // the GPU (shader compile / texture upload / shadow maps) for a load cycle
+  // that has already completed — never reset directly. Combined with the live
+  // combinedLoading value below to derive the actual "safe to reveal" state.
+  const [warmedUp, setWarmedUp] = useState(false);
   const init = useShowroomV2ViewerStore((state) => state.init);
   const showroom = useShowroomV2ViewerStore((state) => state.showroom);
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
+  const hoveredWaypoint = useShowroomV2ViewerStore((state) => state.hoveredWaypoint);
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const closeProductModal = useShowroomV2ViewerStore((state) => state.closeProductModal);
 
   const hovered = placements.find((placement) => placement.id === hoveredPlacementId);
   const activePlacement = placements.find((placement) => placement.id === activePlacementId);
+
+  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(placements), [placements]);
+  const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
+  const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
+  const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
+  const combinedLoading = assetLoading || resourceProgress.active;
+  const sceneReady = warmedUp && !combinedLoading;
+  const loadingPercent = expectedModelUrls.length > 0
+    ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
+    : Math.round(resourceProgress.progress ?? 100);
+
+  const handleModelLoad = useCallback((url) => {
+    if (!url) return;
+    setLoadedModelUrls((current) => (current.includes(url) ? current : [...current, url]));
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -163,10 +217,47 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   const guided = isGuidedWaypointsMode(showroom);
 
+  // Every waypoint's camera pose, pre-rendered once during warm-up so walking
+  // to one for the first time isn't also the GPU's first-ever render of that
+  // view (see SceneWarmupBridge for why compileAsync alone isn't enough).
+  const warmupExtraPoses = useMemo(() => {
+    if (!guided) return [];
+    const eyeHeight = getEyeHeight(showroom?.roomConfig);
+    const waypoints = showroom?.roomConfig?.navigation?.waypoints ?? [];
+    return waypoints.map((waypoint) => eyeLevelPose(waypoint.position, yawDegreesToDirection(waypoint.facingYaw ?? 0), eyeHeight));
+  }, [guided, showroom]);
+
+  // Where SceneWarmupBridge leaves the camera once warm-up finishes. Computed
+  // explicitly rather than letting the bridge "restore whatever pose the
+  // camera had before warm-up started", because WaypointNavigation's/
+  // FpsMovement's own entry-positioning effects run independently and can
+  // fire before or after the bridge's depending on mount order — an implicit
+  // restore would race that and could reveal the room from the wrong spot.
+  const warmupHomePose = useMemo(() => {
+    const eyeHeight = getEyeHeight(showroom?.roomConfig);
+    if (guided) {
+      const waypoints = showroom?.roomConfig?.navigation?.waypoints ?? [];
+      const entry = waypoints.find((waypoint) => waypoint.isEntry) ?? waypoints[0] ?? null;
+      return entry ? eyeLevelPose(entry.position, yawDegreesToDirection(entry.facingYaw ?? 0), eyeHeight) : null;
+    }
+    const spawn = getSpawnPoint(showroom?.roomConfig);
+    return eyeLevelPose(spawn.position, spawn.direction, eyeHeight);
+  }, [guided, showroom]);
+
   function enter() {
     setEntered(true);
     if (!guided) document.querySelector(".v2-viewer-shell canvas")?.requestPointerLock?.();
   }
+
+  // Guided-waypoints showrooms never call requestPointerLock (they use
+  // WaypointNavigation, not PointerLockControls - see ViewerScene above), so
+  // there's no user-gesture requirement blocking entry. The Detail page
+  // (ShowroomDetailPage) already gives visitors the "read then decide to
+  // enter" step, so the in-canvas entry gate would just repeat that - derive
+  // "entered" as always-true for guided showrooms once the scene is ready,
+  // rather than a click. Derived at render time (not a setState-in-effect)
+  // so it stays in sync with sceneReady without an extra render pass.
+  const effectivelyEntered = entered || (guided && sceneReady);
 
   function clickViewer(event) {
     if (guided || !locked || !hoveredPlacementId) return;
@@ -179,22 +270,45 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   return (
     <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer}>
+      {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
+      <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas shadows={{ type: PCFShadowMap }} camera={{ fov: 75, near: 0.1, far: 200 }}>
-        <ViewerScene showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} />
+        <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
+        <ViewerScene showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} />
       </Canvas>
+      <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label="Preparing showroom" aria-hidden={sceneReady}>
+        <div className="v2-viewer-loading-content">
+          <span className="v2-loading-spinner" />
+          <div className="v2-viewer-loading-title">Preparing showroom…</div>
+          {expectedModelUrls.length > 0 && (
+            <>
+              <div className="v2-viewer-loading-percent">{loadingPercent}%</div>
+              <div className="v2-viewer-loading-track">
+                <div className="v2-viewer-loading-bar" style={{ transform: `scaleX(${loadingPercent / 100})` }} />
+              </div>
+            </>
+          )}
+          <div className="v2-viewer-loading-detail">
+            {resourceProgress.item && <span className="v2-viewer-loading-item">{resourceProgress.item}</span>}
+          </div>
+        </div>
+      </div>
       <div className={`v2-top-bar${locked ? " v2-top-bar--locked" : ""}`}>
-        <a href="/showrooms" className="v2-back-link">Showrooms</a>
+        <a href={`/showrooms/${encodeURIComponent(slugOrId)}`} className="v2-back-link">Showrooms</a>
         <span className="v2-top-bar-title">{showroom?.name}</span>
         <div className="v2-top-bar-actions">
           <button type="button" className="v2-share-btn" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 size={13} /> Share</button>
           <button type="button" className="v2-share-btn" onClick={() => document.documentElement.requestFullscreen?.()}><Maximize2 size={13} /> Fullscreen</button>
         </div>
       </div>
-      {!entered && placements.length > 0 && (
+      {/* Name/description used to be repeated here - now only on
+          ShowroomDetailPage. This gate only still exists for the free-roam
+          case, where requestPointerLock() (called from enter()) requires a
+          user gesture; guided-waypoints showrooms skip it entirely (see
+          effectivelyEntered above). */}
+      {!guided && sceneReady && !entered && placements.length > 0 && (
         <div className="v2-entry-gate">
           <div className="v2-entry-card">
-            <h1 className="v2-entry-title">{showroom?.name}</h1>
-            <p className="v2-entry-description">{showroom?.description || `${placements.length} products to explore`}</p>
             <button type="button" className="v2-entry-cta" onClick={enter}>Enter showroom</button>
           </div>
         </div>
@@ -202,8 +316,29 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
       {!guided && locked && hovered && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
       {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">Click to resume exploring</div>}
-      {guided && entered && !activePlacement && <div className="v2-enter-hint">Drag to look around · Click a glowing marker to move</div>}
-      {guided && entered && hovered && !activePlacement && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
+      {guided && effectivelyEntered && !activePlacement && <div className="v2-enter-hint">Drag to look around · Click a glowing marker to move</div>}
+      {guided && effectivelyEntered && hovered && !activePlacement && (
+        <div className="v2-corner-hint v2-corner-hint--product">
+          <span className="v2-corner-hint-icon"><Package size={13} /></span>
+          <span className="v2-corner-hint-text">
+            <strong>{hovered.instanceLabel || hovered.linkedProduct?.name}</strong>
+            <span>{hovered.linkedProductId ? "Click to open" : "No modal"}</span>
+          </span>
+        </div>
+      )}
+      {/* Fixed corner hint rather than a 3D-anchored tooltip — a tooltip that
+          tracks the marker's screen position sat right over the hovered pixel,
+          which flickered (it kept toggling canvas hover on/off as it appeared
+          and disappeared under a stationary cursor). See WaypointMarker.jsx. */}
+      {guided && effectivelyEntered && hoveredWaypoint && !activePlacement && (
+        <div className="v2-corner-hint v2-corner-hint--waypoint">
+          <span className="v2-corner-hint-icon"><Navigation size={13} /></span>
+          <span className="v2-corner-hint-text">
+            {hoveredWaypoint.label && <strong>{hoveredWaypoint.label}{hoveredWaypoint.isEntry ? " · Start" : ""}</strong>}
+            <span>Click to walk here</span>
+          </span>
+        </div>
+      )}
       {placements.length === 0 && <div className="v2-empty-hint">This showroom is currently empty.</div>}
       {activePlacement && <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />}
     </div>

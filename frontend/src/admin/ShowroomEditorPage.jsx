@@ -1,9 +1,9 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Box, Camera, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
-import { Box3, Vector3, PCFShadowMap } from "three";
-import { AdminError, ConfirmDialog, useToast } from "./AdminCommon";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
+import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
+import { AdminError, ConfirmDialog, InfoHint, useToast } from "./AdminCommon";
 import {
   cancelUpload,
   completeUpload,
@@ -16,15 +16,18 @@ import {
   loadUploadCapabilities,
   patchShowroomDraft,
   publishShowroomEditor,
+  setShowroomStatus,
   uploadAssetFile,
   validateShowroomEditor,
 } from "./adminApi";
 import { buildAssetStorageKey, fileExtension, resolveContentType } from "./assetUploadHelpers";
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
+import { SceneWarmupBridge } from "../showroom-v2/SceneWarmupBridge";
 import {
   clampSpawnToMovementBounds,
   directionToYawDegrees,
   getEyeHeight,
+  getMovementBounds,
   getSpawnPoint,
   normalizeSpawnDirection,
   yawDegreesToDirection,
@@ -41,9 +44,23 @@ import {
 import {
   CANVAS_TOOLS,
   TRANSFORM_TOOL_MODES,
+  getOverlappingPlacementCandidates,
   resolveCanvasShortcut,
   shouldClearSelectionFromPointer,
 } from "../showroom-v2/editorInteraction";
+import {
+  CEILING_LIGHT_TYPES,
+  MAX_CEILING_LIGHTS,
+  autoDistributeCeilingLights,
+  ceilingHeightFromRoom,
+  createCeilingLight,
+  duplicateCeilingLight,
+  normalizeCeilingLights,
+  removeCeilingLight,
+  targetFromBounds,
+  updateCeilingLight,
+} from "../showroom-v2/ceilingLights";
+import { LightingPanel, KelvinPicker } from "./showroom-editor/LightingPanel";
 import {
   addWaypoint,
   analyzeWaypointGraph,
@@ -55,6 +72,7 @@ import {
   setEntryWaypoint,
   setNavigationMode,
   updateWaypoint,
+  WAYPOINT_MARKER_SHAPES,
 } from "../showroom-v2/waypointNavigation";
 import { EditorCameraController } from "./showroom-editor/cameraControls";
 import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
@@ -63,11 +81,16 @@ import { FpsCounter } from "../canvas/FpsCounter";
 import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 
 const AUTOSAVE_MS = 1200;
-const CHECKLIST_REFRESH_MS = 2000;
+const UP_AXIS = Object.freeze(new Vector3(0, 1, 0));
 
-export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
+
+export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired }) {
   const toast = useToast();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
+  const [conflict, setConflict] = useState(false);
+  const [conflictBusy, setConflictBusy] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [assets, setAssets] = useState([]);
   const [environments, setEnvironments] = useState([]);
   const [linkedProducts, setLinkedProducts] = useState([]);
@@ -80,7 +103,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [leftPanelTab, setLeftPanelTab] = useState("scene");
   const [checklistLoading, setChecklistLoading] = useState(false);
   const [editorDisplay, setEditorDisplay] = useState(createDefaultEditorDisplay);
-  const [viewportOptions, setViewportOptions] = useState({ hideUnselected: false, isolateSelected: false });
+  const [viewportOptions, setViewportOptions] = useState({ isolateSelected: false });
   const [requestedCanvasTool, setRequestedCanvasTool] = useState(CANVAS_TOOLS.SELECT);
   const [modifierState, setModifierState] = useState({ altKey: false, spaceKey: false, rightMouse: false, dragging: false });
   const [transformDragging, setTransformDragging] = useState(false);
@@ -96,13 +119,25 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const [sceneMetrics, setSceneMetrics] = useState({ fps: null, p95FrameTimeMs: null, drawCalls: 0, triangles: 0, textures: 0, geometries: 0, renderer: "unknown" });
   const [resourceProgress, setResourceProgress] = useState({ active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 });
   const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  // Only ever latched true by SceneWarmupBridge once it finishes warming up
+  // the GPU (shader compile / texture upload / shadow maps) for a load cycle
+  // that has already completed — never reset directly. Combined with the live
+  // combinedLoading value below to derive the actual "safe to reveal" state,
+  // so a later load cycle (e.g. adding an asset mid-session) re-hides the
+  // canvas immediately without needing an effect to reset this flag.
+  const [warmedUp, setWarmedUp] = useState(false);
   const [boundsByPlacementId, setBoundsByPlacementId] = useState({});
   const [spawnObject, setSpawnObject] = useState(null);
+  const [selectedLightObject, setSelectedLightObject] = useState(null);
+  const [selectedWaypointObject, setSelectedWaypointObject] = useState(null);
+  const [placingLightOnSurface, setPlacingLightOnSurface] = useState(false);
   const [placingWaypoint, setPlacingWaypoint] = useState(false);
   const [selectedWaypointId, setSelectedWaypointId] = useState(null);
+  const [selectedLightId, setSelectedLightId] = useState(null);
+  const [lightAimPlacementId, setLightAimPlacementId] = useState(null);
   const [hoveredWaypointId, setHoveredWaypointId] = useState(null);
   const autosaveRef = useRef(null);
-  const checklistRefreshRef = useRef(null);
+
   const invalidateCanvasRef = useRef(null);
   const objectRefs = useRef(new Map());
   const modelRefs = useRef(new Map());
@@ -110,6 +145,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const pointerIntentRef = useRef(null);
   const spawnRef = useRef(null);
   const viewportRef = useRef(null);
+  const raycastApiRef = useRef(null);
+  const clickRaycasterRef = useRef(null);
+  const suppressMissedRef = useRef(false);
+  const placingLightTypeRef = useRef(null);
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
   const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
@@ -143,11 +182,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const placements = useMemo(() => config.placements ?? [], [config.placements]);
   const canvasPlacements = useMemo(
     () => visibleEditorPlacements(placements, {
-      hideUnselected: viewportOptions.hideUnselected,
       isolateSelected: viewportOptions.isolateSelected,
       selectedPlacementId,
     }),
-    [placements, selectedPlacementId, viewportOptions.hideUnselected, viewportOptions.isolateSelected],
+    [placements, selectedPlacementId, viewportOptions.isolateSelected],
   );
   const selectedPlacement = useMemo(
     () => placements.find((placement) => placement.id === selectedPlacementId) ?? null,
@@ -166,6 +204,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
   const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
   const combinedLoading = assetLoading || resourceProgress.active;
+  const sceneReady = warmedUp && !combinedLoading;
   const loadingPercent = expectedModelUrls.length > 0
     ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
     : Math.round(resourceProgress.progress ?? 100);
@@ -179,10 +218,22 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     [config.environmentConfig?.id, readyEnvironments],
   );
   const navigation = useMemo(() => normalizeNavigationConfig(config.roomConfig?.navigation), [config.roomConfig?.navigation]);
-  const navigationAnalysis = useMemo(() => analyzeWaypointGraph(navigation), [navigation]);
+  const waypointMovementBounds = useMemo(
+    () => getMovementBounds(config.spaceType, config.roomConfig, true),
+    [config.roomConfig, config.spaceType],
+  );
+  const navigationAnalysis = useMemo(
+    () => analyzeWaypointGraph(navigation, waypointMovementBounds),
+    [navigation, waypointMovementBounds],
+  );
   const selectedWaypoint = useMemo(
     () => navigation.waypoints.find((waypoint) => waypoint.id === selectedWaypointId) ?? null,
     [navigation.waypoints, selectedWaypointId],
+  );
+  const ceilingLights = useMemo(() => normalizeCeilingLights(config.lightingConfig?.ceilingLights), [config.lightingConfig?.ceilingLights]);
+  const selectedLight = useMemo(
+    () => ceilingLights.find((light) => light.id === selectedLightId) ?? null,
+    [ceilingLights, selectedLightId],
   );
   const activeCanvasTool = !selectedPlacement && TRANSFORM_TOOL_MODES[requestedCanvasTool]
     ? CANVAS_TOOLS.SELECT
@@ -190,17 +241,20 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   const activeTransformMode = TRANSFORM_TOOL_MODES[activeCanvasTool] ?? null;
   const cameraNavigationActive = activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.rightMouse;
   const canvasHint = useMemo(() => {
+    if (placingLightOnSurface) return "Click on ceiling to place light · Esc cancel";
     if (placingWaypoint) return "Click floor to place waypoint - Esc cancel";
     if (activeCanvasTool === CANVAS_TOOLS.CAMERA) return "Drag to orbit - WASD move - Scroll zoom - Esc return to Select";
-    if (selectedWaypoint) return "Edit waypoint in inspector - F focus - Alt-drag orbit";
+    if (selectedLight) return "Edit ceiling light in inspector - F focus - Esc clear";
+    if (selectedWaypoint) return "Drag to move - Shift-click another waypoint to connect - F focus - Alt-drag orbit";
     if (selectedPlacement) return selectedPlacement.editorLocked
       ? "Locked product selected - Unlock to transform - F focus - Esc clear"
       : "Use Move/Rotate/Scale handles - F focus - Alt-drag orbit - Esc clear";
     return "Click product to select - Scroll zoom - Space-drag pan - Alt-drag orbit";
-  }, [activeCanvasTool, placingWaypoint, selectedPlacement, selectedWaypoint]);
+  }, [activeCanvasTool, placingLightOnSurface, placingWaypoint, selectedLight, selectedPlacement, selectedWaypoint]);
   const viewportInteractionClass = [
     activeCanvasTool === CANVAS_TOOLS.CAMERA ? "is-camera-tool" : "",
     placingWaypoint ? "is-placing-waypoint" : "",
+    placingLightOnSurface ? "is-placing-light" : "",
     modifierState.altKey ? "is-orbit-modifier" : "",
     modifierState.spaceKey ? "is-pan-modifier" : "",
     modifierState.dragging ? "is-dragging-camera" : "",
@@ -240,13 +294,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         placementModelKey(placement),
       ]),
       environmentConfig: sceneConfig.environmentConfig,
+      lightingConfig: config.lightingConfig,
       roomConfig: config.roomConfig,
       selectedPlacementId,
       spaceType: config.spaceType,
       editorDisplay: display,
       viewportOptions,
     }),
-    [canvasPlacements, config.roomConfig, config.spaceType, display, hoveredPlacementId, sceneConfig.environmentConfig, selectedPlacementId, viewportOptions],
+    [canvasPlacements, config.lightingConfig, config.roomConfig, config.spaceType, display, hoveredPlacementId, sceneConfig.environmentConfig, selectedPlacementId, viewportOptions],
   );
 
   const invalidateCanvas = useCallback(() => {
@@ -256,6 +311,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   useEffect(() => {
     invalidateCanvas();
   }, [canvasVersionKey, invalidateCanvas]);
+
+  const handleSceneReady = useCallback(() => setWarmedUp(true), []);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -280,19 +337,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
   }, [adminApiKey, setChecklist, showroomId]);
 
-  const scheduleChecklistRefresh = useCallback(() => {
-    if (checklistRefreshRef.current) window.clearTimeout(checklistRefreshRef.current);
-    checklistRefreshRef.current = window.setTimeout(() => {
-      void refreshChecklist({ showLoading: false });
-    }, CHECKLIST_REFRESH_MS);
-  }, [refreshChecklist]);
-
-  useEffect(() => {
-    return () => {
-      if (checklistRefreshRef.current) window.clearTimeout(checklistRefreshRef.current);
-    };
-  }, []);
-
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -300,9 +344,23 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         const [editorData, modelAssets, environmentItems] = await Promise.all([
           getShowroomEditorData(showroomId, adminApiKey, { signal: controller.signal }),
           loadAdminAssets(adminApiKey, { kind: "MODEL", status: "READY", signal: controller.signal }),
-          loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch(() => []),
+          loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch((error) => {
+            if (error.name !== "AbortError") toast?.("Environment presets failed to load. HDR selection will be unavailable.");
+            return [];
+          }),
         ]);
         initEditor(showroomId, editorData.showroom, editorData.draft, editorData.checklist);
+        // Restore any draft snapshot stashed before a session-expiry re-login.
+        try {
+          const recovered = window.sessionStorage.getItem(recoveryKey(showroomId));
+          if (recovered) {
+            window.sessionStorage.removeItem(recoveryKey(showroomId));
+            updateConfig(JSON.parse(recovered), "Restore recovered changes");
+            toast?.("Restored your unsaved changes.");
+          }
+        } catch {
+          // Ignore corrupt/unavailable recovery snapshots.
+        }
         setAssets(modelAssets);
         setEnvironments(environmentItems);
         setLoadState({ loading: false, error: null });
@@ -313,7 +371,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
     load();
     return () => controller.abort();
-  }, [adminApiKey, initEditor, refreshChecklist, showroomId]);
+  }, [adminApiKey, initEditor, refreshChecklist, showroomId, toast, updateConfig]);
 
   useEffect(() => {
     if (!selectedPlacement?.assetId) return;
@@ -335,28 +393,102 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }, [adminApiKey, selectedPlacement?.assetId]);
 
   useEffect(() => {
-    if (!isDirty) return;
+    // Pause autosave while a conflict or session-expiry is pending so we do not
+    // hammer the server with the same stale/unauthorized request.
+    if (!isDirty || conflict || sessionExpired) return;
     if (autosaveRef.current) window.clearTimeout(autosaveRef.current);
     autosaveRef.current = window.setTimeout(() => {
       void saveDraft(false);
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(autosaveRef.current);
-  }, [isDirty, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDirty, config, conflict, sessionExpired]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveDraft(showToast = true) {
     if (!showroomStoreId) return false;
+    // Capture the edit revision at dispatch so a stale response cannot clobber
+    // edits made while this save is in flight (see store.markSaved).
+    const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
     setAutosaveStatus("saving");
     setSaveError(null);
     try {
       const body = await patchShowroomDraft(showroomStoreId, config, draftVersion, adminApiKey);
-      markSaved(body);
-      scheduleChecklistRefresh();
+      markSaved(body, dispatchedRevision);
       if (showToast) toast?.("Showroom saved.");
       return true;
     } catch (error) {
-      setAutosaveStatus(error.status === 409 ? "conflict" : "error");
+      if (error.status === 401) {
+        handleSessionExpired();
+        return false;
+      }
+      if (error.status === 409) {
+        setAutosaveStatus("conflict");
+        setConflict(true);
+        return false;
+      }
+      setAutosaveStatus("error");
       setSaveError(error);
       return false;
+    }
+  }
+
+  // Persist the in-memory draft before the session-expiry prompt so nothing is
+  // lost when the operator re-authenticates.
+  function handleSessionExpired() {
+    try {
+      window.sessionStorage.setItem(
+        recoveryKey(showroomId),
+        JSON.stringify(useShowroomEditorStore.getState().draftConfig),
+      );
+    } catch {
+      // Best effort; the store keeps the draft in memory regardless.
+    }
+    setSessionExpired(true);
+  }
+
+  async function reloadLatestDraft() {
+    setConflictBusy(true);
+    try {
+      const editorData = await getShowroomEditorData(showroomId, adminApiKey);
+      initEditor(showroomId, editorData.showroom, editorData.draft, editorData.checklist);
+      setConflict(false);
+      setAutosaveStatus("idle");
+    } catch (error) {
+      setSaveError(error);
+    } finally {
+      setConflictBusy(false);
+    }
+  }
+
+  async function keepMyChanges() {
+    setConflictBusy(true);
+    try {
+      const editorData = await getShowroomEditorData(showroomId, adminApiKey);
+      const latestVersion = editorData.draft?.version ?? draftVersion;
+      const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
+      const body = await patchShowroomDraft(showroomStoreId, config, latestVersion, adminApiKey);
+      markSaved(body, dispatchedRevision);
+      setConflict(false);
+      toast?.("Your changes were kept.");
+    } catch (error) {
+      if (error.status === 401) handleSessionExpired();
+      else setSaveError(error);
+    } finally {
+      setConflictBusy(false);
+    }
+  }
+
+  async function changeStatus(status) {
+    setPublishing(true);
+    setSaveError(null);
+    try {
+      const updated = await setShowroomStatus(showroomId, status, adminApiKey);
+      initEditor(showroomId, updated, updated.draft, checklist);
+      toast?.(status === "DRAFT" ? "Showroom unpublished." : status === "UNLISTED" ? "Showroom unlisted." : "Showroom updated.");
+    } catch (error) {
+      if (error.status === 401) handleSessionExpired();
+      else setSaveError(error);
+    } finally {
+      setPublishing(false);
     }
   }
 
@@ -375,7 +507,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       initEditor(showroomId, updated, updated.draft, checklist);
       toast?.("Showroom published.");
     } catch (error) {
-      setSaveError(error);
+      if (error.status === 401) handleSessionExpired();
+      else setSaveError(error);
     } finally {
       setPublishing(false);
     }
@@ -400,7 +533,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       position: [roundTransform(object.position.x), 0, roundTransform(object.position.z)],
     }, config.spaceType, config.roomConfig, true);
     object.position.set(nextSpawn.position[0], 0, nextSpawn.position[2]);
-    updateRoomConfig({ spawnPoint: nextSpawn });
+    updateRoomConfig({ spawnPoint: nextSpawn }, "Move spawn point");
   }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
 
   const placeSelectedOnFloor = useCallback(() => {
@@ -428,16 +561,19 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   function previewUrl() {
     const token = showroomMeta?.draft?.previewToken;
     const slug = token ? showroomId : (config.slug || showroomId);
-    return `/showrooms/${encodeURIComponent(slug)}${token ? `?preview=${encodeURIComponent(token)}` : ""}`;
+    // /showrooms/:id is now the lightweight public Detail page, not the 3D
+    // viewer - point straight at /enter so "open preview" still lands
+    // directly in the live 3D preview like before.
+    return `/showrooms/${encodeURIComponent(slug)}/enter${token ? `?preview=${encodeURIComponent(token)}` : ""}`;
   }
 
   const back = useCallback(() => {
-    if (isDirty) {
+    if (isDirty || autosaveStatus === "saving") {
       setConfirmLeave(true);
       return;
     }
     onNavigate("/admin/showrooms");
-  }, [isDirty, onNavigate]);
+  }, [autosaveStatus, isDirty, onNavigate]);
 
   const refreshLinkedProducts = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
@@ -498,6 +634,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
 
   const clearEditorSelection = useCallback(() => {
     setSelectedWaypointId(null);
+    setSelectedLightId(null);
     selectPlacement(null);
   }, [selectPlacement]);
 
@@ -547,26 +684,175 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     invalidateCanvas();
   }, [invalidateCanvas]);
 
+  const focusLightById = useCallback((lightId) => {
+    if (!orbitRef.current) return;
+    const light = ceilingLights.find((item) => item.id === lightId);
+    if (!light) return;
+    const controls = orbitRef.current;
+    const target = new Vector3(light.position[0], light.position[1], light.position[2]);
+    const direction = controls.object.position.clone().sub(controls.target || new Vector3()).normalize();
+    if (!Number.isFinite(direction.length()) || direction.length() === 0) direction.set(1, 0.6, 1).normalize();
+    controls.target.copy(target);
+    controls.object.position.copy(target).add(direction.multiplyScalar(4));
+    controls.update();
+    invalidateCanvas();
+  }, [ceilingLights, invalidateCanvas]);
+
   const handleSelectPlacement = useCallback((placementId) => {
     setSelectedWaypointId(null);
+    setSelectedLightId(null);
+    if (placementId) setLightAimPlacementId(placementId);
     selectPlacement(placementId);
   }, [selectPlacement]);
 
-  const handleCanvasPlacementClick = useCallback((placementId) => {
-    if (activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.dragging) return;
-    handleSelectPlacement(placementId);
-  }, [activeCanvasTool, handleSelectPlacement, modifierState.dragging]);
+  // Placement hit-proxies are padded AABBs (see HIT_PROXY_PADDING) so they can
+  // overlap when items sit close together; a click can then land on a
+  // neighbor's proxy instead of the model actually under the cursor even
+  // though nothing visually covers it. Disambiguate using the real model
+  // geometry, but only when the click's intersection list actually contains
+  // more than one candidate proxy — the common, non-overlapping case returns
+  // immediately with no extra raycasting.
+  const resolveClickedPlacement = useCallback((placementId, event) => {
+    const candidates = getOverlappingPlacementCandidates(event?.intersections);
+    if (candidates.length < 2 || !event?.ray) return placementId;
+    if (!clickRaycasterRef.current) clickRaycasterRef.current = new Raycaster();
+    const raycaster = clickRaycasterRef.current;
+    raycaster.ray.copy(event.ray);
+    let bestId = null;
+    let bestDistance = Infinity;
+    for (const candidateId of candidates) {
+      const hit = raycastRealGeometry(raycaster, modelRefs.current.get(candidateId));
+      if (hit && hit.distance < bestDistance) {
+        bestDistance = hit.distance;
+        bestId = candidateId;
+      }
+    }
+    return bestId ?? placementId;
+  }, []);
 
-  const handlePlacementDoubleClick = useCallback((placementId) => {
-    handleSelectPlacement(placementId);
-    focusPlacementById(placementId);
-  }, [focusPlacementById, handleSelectPlacement]);
+  const handleCanvasPlacementClick = useCallback((placementId, event) => {
+    if (activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.dragging) return;
+    if (placingLightOnSurface) return;
+    handleSelectPlacement(resolveClickedPlacement(placementId, event));
+  }, [activeCanvasTool, handleSelectPlacement, modifierState.dragging, placingLightOnSurface, resolveClickedPlacement]);
+
+  const handlePlacementDoubleClick = useCallback((placementId, event) => {
+    const resolvedId = resolveClickedPlacement(placementId, event);
+    handleSelectPlacement(resolvedId);
+    focusPlacementById(resolvedId);
+  }, [focusPlacementById, handleSelectPlacement, resolveClickedPlacement]);
 
   const handleSelectWaypoint = useCallback((waypointId) => {
     selectPlacement(null);
+    setSelectedLightId(null);
     setSelectedWaypointId(waypointId);
     focusWaypoint(waypointId);
   }, [focusWaypoint, selectPlacement]);
+
+  const handleSelectLight = useCallback((lightId) => {
+    selectPlacement(null);
+    setSelectedWaypointId(null);
+    setSelectedLightId(lightId);
+    if (lightId) {
+      setLeftPanelTab("lighting");
+      focusLightById(lightId);
+    }
+  }, [focusLightById, selectPlacement]);
+
+  const handleSelectLightNoFocus = useCallback((lightId) => {
+    selectPlacement(null);
+    setSelectedWaypointId(null);
+    setSelectedLightId(lightId);
+  }, [selectPlacement]);
+
+  const handleStartPlaceLightOnSurface = useCallback((type) => {
+    placingLightTypeRef.current = type;
+    setPlacingLightOnSurface(true);
+    clearEditorSelection();
+  }, [clearEditorSelection]);
+
+  const handlePlaceLightAtPoint = useCallback((point) => {
+    const type = placingLightTypeRef.current ?? CEILING_LIGHT_TYPES.PANEL;
+    const nextLight = createCeilingLight(type, {
+      patch: { position: [point.x, point.y - 0.02, point.z] },
+    });
+    const nextLights = normalizeCeilingLights([...(ceilingLights ?? []), nextLight]);
+    updateLightingConfig({ ceilingLights: nextLights });
+    setLeftPanelTab("lighting");
+    handleSelectLightNoFocus(nextLight.id);
+    invalidateCanvas();
+    setPlacingLightOnSurface(false);
+    placingLightTypeRef.current = null;
+  }, [ceilingLights, handleSelectLightNoFocus, invalidateCanvas, updateLightingConfig]);
+
+  const handleRaycastReady = useCallback((api) => {
+    raycastApiRef.current = api;
+  }, []);
+
+  const handleAddCeilingLight = useCallback((type) => {
+    if (ceilingLights.length >= MAX_CEILING_LIGHTS) return;
+    const nextLight = createCeilingLight(type, { roomConfig: config.roomConfig });
+    const nextLights = normalizeCeilingLights([...(ceilingLights ?? []), nextLight]);
+    updateLightingConfig({ ceilingLights: nextLights });
+    setLeftPanelTab("lighting");
+    handleSelectLight(nextLight.id);
+    invalidateCanvas();
+  }, [ceilingLights, config.roomConfig, handleSelectLight, invalidateCanvas, updateLightingConfig]);
+
+  const handleUpdateCeilingLight = useCallback((lightId, patch) => {
+    updateLightingConfig({ ceilingLights: updateCeilingLight(ceilingLights, lightId, patch) });
+    invalidateCanvas();
+  }, [ceilingLights, invalidateCanvas, updateLightingConfig]);
+
+  const setTransformFromLight = useCallback(() => {
+    if (!selectedLightObject || !selectedLightId) return;
+    const { x, y, z } = selectedLightObject.position;
+    handleUpdateCeilingLight(selectedLightId, { position: [x, y, z] });
+  }, [handleUpdateCeilingLight, selectedLightId, selectedLightObject]);
+
+  const handleRemoveCeilingLight = useCallback((lightId) => {
+    updateLightingConfig({ ceilingLights: removeCeilingLight(ceilingLights, lightId) });
+    if (selectedLightId === lightId) setSelectedLightId(null);
+    invalidateCanvas();
+  }, [ceilingLights, invalidateCanvas, selectedLightId, updateLightingConfig]);
+
+  const handleDuplicateCeilingLight = useCallback((lightId) => {
+    const nextLights = duplicateCeilingLight(ceilingLights, lightId);
+    if (nextLights.length === ceilingLights.length) return;
+    const newLight = nextLights[nextLights.length - 1];
+    updateLightingConfig({ ceilingLights: nextLights });
+    if (newLight) handleSelectLight(newLight.id);
+    invalidateCanvas();
+  }, [ceilingLights, handleSelectLight, invalidateCanvas, updateLightingConfig]);
+
+  const handleAutoDistribute = useCallback((count, type) => {
+    const nextLights = autoDistributeCeilingLights(count, type, config.roomConfig);
+    updateLightingConfig({ ceilingLights: nextLights });
+    setSelectedLightId(null);
+    invalidateCanvas();
+  }, [config.roomConfig, invalidateCanvas, updateLightingConfig]);
+
+  const handleAttachLightToCeiling = useCallback((lightId) => {
+    const light = ceilingLights.find((item) => item.id === lightId);
+    if (!light) return;
+    const [lx, , lz] = light.position;
+    const y = ceilingHeightFromRoom(config.roomConfig);
+    handleUpdateCeilingLight(lightId, { position: [lx, y, lz] });
+  }, [ceilingLights, config.roomConfig, handleUpdateCeilingLight]);
+
+  const handleCenterLightInView = useCallback((lightId) => {
+    if (!orbitRef.current) return;
+    const { x, z } = orbitRef.current.target;
+    const y = ceilingHeightFromRoom(config.roomConfig);
+    handleUpdateCeilingLight(lightId, { position: [x, y, z] });
+  }, [config.roomConfig, handleUpdateCeilingLight]);
+
+  const handleAimLightAtSelectedProduct = useCallback((lightId) => {
+    const placementId = selectedPlacementId ?? lightAimPlacementId;
+    if (!placementId) return;
+    const bounds = boundsByPlacementId[placementId];
+    handleUpdateCeilingLight(lightId, { target: targetFromBounds(bounds) });
+  }, [boundsByPlacementId, handleUpdateCeilingLight, lightAimPlacementId, selectedPlacementId]);
 
   const handleCanvasPointerDown = useCallback((event) => {
     pointerIntentRef.current = {
@@ -583,13 +869,42 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
 
   const handleCanvasPointerUp = useCallback((event) => {
     if (!pointerIntentRef.current) return;
-    pointerIntentRef.current.lastUp = {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    };
-  }, []);
+    const down = pointerIntentRef.current;
+    down.lastUp = { clientX: event.clientX, clientY: event.clientY };
+    if (placingLightOnSurface && event.button === 0 && !modifierState.dragging) {
+      const dx = event.clientX - down.clientX;
+      const dy = event.clientY - down.clientY;
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        const ceilingY = ceilingHeightFromRoom(config.roomConfig);
+        const hit = raycastApiRef.current?.raycastCeilingPlane(ndcX, ndcY, ceilingY);
+        if (hit) {
+          const bounds = getMovementBounds(config.spaceType, config.roomConfig, true);
+          if (bounds) {
+            hit.point.x = Math.max(bounds.minX, Math.min(bounds.maxX, hit.point.x));
+            hit.point.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, hit.point.z));
+          }
+          handlePlaceLightAtPoint(hit.point);
+          suppressMissedRef.current = true;
+        } else {
+          toast?.("Couldn't find a ceiling point there — try clicking closer to the room.");
+        }
+      }
+    }
+  }, [config.roomConfig, config.spaceType, handlePlaceLightAtPoint, modifierState.dragging, placingLightOnSurface, toast]);
 
   const handlePointerMissed = useCallback((event) => {
+    if (suppressMissedRef.current) {
+      suppressMissedRef.current = false;
+      pointerIntentRef.current = null;
+      return;
+    }
+    if (placingLightOnSurface) {
+      pointerIntentRef.current = null;
+      return;
+    }
     const pointerDown = pointerIntentRef.current ?? {
       altKey: Boolean(event.altKey || modifierState.altKey),
       button: event.button,
@@ -603,7 +918,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     const pointerUp = pointerDown.lastUp ?? { clientX: event.clientX, clientY: event.clientY };
     if (shouldClearSelectionFromPointer(pointerDown, pointerUp) && !modifierState.dragging) clearEditorSelection();
     pointerIntentRef.current = null;
-  }, [activeCanvasTool, clearEditorSelection, modifierState.altKey, modifierState.dragging, modifierState.rightMouse, modifierState.spaceKey]);
+  }, [activeCanvasTool, clearEditorSelection, modifierState.altKey, modifierState.dragging, modifierState.rightMouse, modifierState.spaceKey, placingLightOnSurface]);
 
   const handleBrowseAssets = useCallback(() => setLeftPanelTab("assets"), []);
 
@@ -625,12 +940,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
   }, [focusPlacementById, selectedPlacementId]);
 
   const focusSelectedCanvasItem = useCallback(() => {
+    if (selectedLight) {
+      focusLightById(selectedLight.id);
+      return;
+    }
     if (selectedWaypoint) {
       focusWaypoint(selectedWaypoint.id);
       return;
     }
     focusSelectedPlacement();
-  }, [focusSelectedPlacement, focusWaypoint, selectedWaypoint]);
+  }, [focusLightById, focusSelectedPlacement, focusWaypoint, selectedLight, selectedWaypoint]);
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -642,7 +961,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       } else if (shortcut.action === "focus") {
         focusSelectedCanvasItem();
       } else if (shortcut.action === "escape") {
-        if (placingWaypoint) {
+        if (placingLightOnSurface) {
+          setPlacingLightOnSurface(false);
+          placingLightTypeRef.current = null;
+        } else if (placingWaypoint) {
           setPlacingWaypoint(false);
         } else if (activeCanvasTool === CANVAS_TOOLS.CAMERA) {
           setCanvasTool(CANVAS_TOOLS.SELECT);
@@ -653,7 +975,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingWaypoint, setCanvasTool]);
+  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingLightOnSurface, placingWaypoint, setCanvasTool]);
 
   const resetCameraView = useCallback(() => {
     if (!orbitRef.current) return;
@@ -731,39 +1053,75 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
         facingYaw: 0,
         label: `Waypoint ${navigation.waypoints.length + 1}`,
       }),
-    });
+    }, "Add waypoint");
     setPlacingWaypoint(false);
   }, [navigation, updateRoomConfig]);
 
   const handleUpdateWaypoint = useCallback((waypointId, patch) => {
-    updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) });
+    updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) }, "Update waypoint");
   }, [navigation, updateRoomConfig]);
+
+  const setTransformFromWaypoint = useCallback(() => {
+    if (!selectedWaypointObject || !selectedWaypointId) return;
+    const { x, z } = selectedWaypointObject.position;
+    handleUpdateWaypoint(selectedWaypointId, { position: [roundTransform(x), 0, roundTransform(z)] });
+  }, [handleUpdateWaypoint, selectedWaypointId, selectedWaypointObject]);
+
+  // Pairs with "Preview from waypoint": after that jumps the camera to the
+  // waypoint and the operator orbits to a better-looking direction, this reads
+  // the camera's current horizontal look direction back into facingYaw — same
+  // idea as setSpawnFromCamera for the free-roam spawn point.
+  const setWaypointFacingFromCamera = useCallback(() => {
+    if (!orbitRef.current || !selectedWaypointId) return;
+    const camera = orbitRef.current.object;
+    const direction = new Vector3();
+    camera.getWorldDirection(direction);
+    const facingYaw = directionToYawDegrees([direction.x, 0, direction.z]);
+    handleUpdateWaypoint(selectedWaypointId, { facingYaw });
+  }, [handleUpdateWaypoint, selectedWaypointId]);
 
   const handleSetNavigationMode = useCallback((mode) => {
     if (mode !== "free_roam") {
       spawnRef.current = null;
       setSpawnObject(null);
+    } else {
+      setSelectedWaypointId(null);
     }
-    updateRoomConfig({ navigation: setNavigationMode(navigation, mode) });
+    updateRoomConfig({ navigation: setNavigationMode(navigation, mode) }, "Set navigation mode");
   }, [navigation, updateRoomConfig]);
 
   const handleSetEntryWaypoint = useCallback((waypointId) => {
-    updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) });
+    updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) }, "Set entry waypoint");
   }, [navigation, updateRoomConfig]);
 
   const handleConnectWaypoints = useCallback((fromId, toId, options) => {
-    updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) });
+    updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) }, "Connect waypoints");
   }, [navigation, updateRoomConfig]);
 
   const handleDisconnectWaypoints = useCallback((fromId, toId, options) => {
-    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId, options) });
+    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId, options) }, "Disconnect waypoints");
   }, [navigation, updateRoomConfig]);
+
+  // Shift-click a second waypoint marker while one is already selected to toggle a
+  // two-way connection between them, instead of switching the selection — lets an
+  // operator chain "select A, shift-click B, shift-click C..." to wire up a path
+  // without leaving the 3D viewport for the Inspector's connection checklist.
+  const handleWaypointMarkerClick = useCallback((waypointId, event) => {
+    if (activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.dragging) return;
+    if (event?.shiftKey && selectedWaypointId && selectedWaypointId !== waypointId && navigation.mode === "guided_waypoints") {
+      const from = navigation.waypoints.find((w) => w.id === selectedWaypointId);
+      if (from?.connectsTo.includes(waypointId)) handleDisconnectWaypoints(selectedWaypointId, waypointId);
+      else handleConnectWaypoints(selectedWaypointId, waypointId);
+      return;
+    }
+    handleSelectWaypoint(waypointId);
+  }, [activeCanvasTool, handleConnectWaypoints, handleDisconnectWaypoints, handleSelectWaypoint, modifierState.dragging, navigation.mode, navigation.waypoints, selectedWaypointId]);
 
   const waypointReferences = useCallback((waypointId) => findReferencingWaypoints(navigation, waypointId), [navigation]);
 
   const handleRemoveWaypoint = useCallback((waypointId) => {
     if (selectedWaypointId === waypointId) setSelectedWaypointId(null);
-    updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) });
+    updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) }, "Remove waypoint");
   }, [navigation, selectedWaypointId, updateRoomConfig]);
 
   const setSpawnFromCamera = useCallback(() => {
@@ -778,7 +1136,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       position: [roundTransform(camera.position.x), 0, roundTransform(camera.position.z)],
       direction: [roundTransform(direction.x), 0, roundTransform(direction.z)],
     }, config.spaceType, config.roomConfig, true);
-    updateRoomConfig({ spawnPoint: nextSpawn });
+    updateRoomConfig({ spawnPoint: nextSpawn }, "Set spawn point");
     invalidateCanvas();
   }, [config.roomConfig, config.spaceType, invalidateCanvas, updateRoomConfig]);
 
@@ -788,20 +1146,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
       ...patch,
       direction: patch.direction ? normalizeSpawnDirection(patch.direction) : spawnPoint.direction,
     }, config.spaceType, config.roomConfig, true);
-    updateRoomConfig({ spawnPoint: nextSpawn });
+    updateRoomConfig({ spawnPoint: nextSpawn }, "Update spawn point");
   }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
 
   const handleEyeHeightChange = useCallback((eyeHeightValue) => {
     const next = Math.max(1, Math.min(2.2, Number(eyeHeightValue) || 1.7));
-    updateRoomConfig({ eyeHeight: roundTransform(next) });
+    updateRoomConfig({ eyeHeight: roundTransform(next) }, "Update eye height");
   }, [updateRoomConfig]);
 
-  const toggleHideUnselected = useCallback(() => {
-    setViewportOptions((current) => ({ ...current, hideUnselected: !current.hideUnselected, isolateSelected: false }));
-  }, []);
-
   const toggleIsolateSelected = useCallback(() => {
-    setViewportOptions((current) => ({ ...current, hideUnselected: false, isolateSelected: !current.isolateSelected }));
+    setViewportOptions((current) => ({ ...current, isolateSelected: !current.isolateSelected }));
   }, []);
 
   const toggleEditorDisplayFlag = useCallback((flag) => {
@@ -859,38 +1213,103 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           onCancel={() => setConfirmLeave(false)}
         />
       )}
+      {conflict && (
+        <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label="Showroom changed elsewhere">
+          <div className="admin-dialog">
+            <div className="admin-dialog-inner">
+              <h3 className="admin-dialog-title">This showroom changed elsewhere</h3>
+              <p className="admin-dialog-desc">
+                Someone (or another tab) saved a newer version. Reload the latest version and discard your
+                unsaved changes here, or overwrite it with your current changes.
+              </p>
+              <div className="admin-dialog-actions">
+                <button type="button" disabled={conflictBusy} onClick={reloadLatestDraft}>
+                  Reload latest
+                </button>
+                <button type="button" className="v2-toolbar-btn--danger" disabled={conflictBusy} onClick={keepMyChanges}>
+                  Keep my changes
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmUnpublish && (
+        <ConfirmDialog
+          title="Unpublish showroom?"
+          description="This showroom will be taken offline and returned to draft. You can publish it again later."
+          confirmLabel="Unpublish"
+          confirmVariant="danger"
+          onConfirm={() => { setConfirmUnpublish(false); changeStatus("DRAFT"); }}
+          onCancel={() => setConfirmUnpublish(false)}
+        />
+      )}
+      {sessionExpired && (
+        <ConfirmDialog
+          title="Session expired"
+          description="Your admin session expired. Your unsaved changes have been kept and will be restored after you sign in again."
+          confirmLabel="Sign in again"
+          onConfirm={() => (onSessionExpired ? onSessionExpired() : onNavigate("/admin"))}
+          onCancel={() => setSessionExpired(false)}
+        />
+      )}
       <header className="v2-editor-topbar">
-        <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> Back</button>
+        <div className="v2-topbar-left">
+          <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> Back</button>
+          <span className={`v2-save-status v2-save-status--${autosaveStatus === "saving" ? "saving" : autosaveStatus === "conflict" ? "conflict" : isDirty ? "dirty" : "saved"}`}>
+            {autosaveStatus === "saving" ? "Saving..." : autosaveStatus === "conflict" ? "Version conflict" : isDirty ? "Unsaved changes" : "Saved"}
+          </span>
+        </div>
+
         <div className="v2-editor-title">
           <strong>{config.name || "Untitled showroom"}</strong>
-          <span>{autosaveStatus === "saving" ? "Saving..." : autosaveStatus === "conflict" ? "Version conflict" : isDirty ? "Unsaved changes" : "Saved"}</span>
         </div>
-        <div className="v2-workspace-status" aria-label="Workspace status">
-          <button
-            type="button"
-            className="v2-workspace-chip"
-            aria-label="Open visitor movement settings"
-            onClick={() => {
-              clearEditorSelection();
-              setLeftPanelTab("waypoints");
-            }}
-          >
-            Navigation: {navigation.mode === "guided_waypoints" ? "Guided" : "Free roam"}
+
+        <div className="v2-topbar-right">
+          <div className="v2-workspace-status" aria-label="Workspace status">
+            <button
+              type="button"
+              className="v2-workspace-chip"
+              aria-label="Open visitor movement settings"
+              onClick={() => {
+                clearEditorSelection();
+                setLeftPanelTab("waypoints");
+              }}
+            >
+              Navigation: {navigation.mode === "guided_waypoints" ? "Guided" : "Free roam"}
+            </button>
+            <button
+              type="button"
+              className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`}
+              aria-label="Open publish readiness"
+              title={checklist?.valid ? "All required fields are set — safe to publish." : "Some required fields are missing or invalid — check the Showroom Inspector's Publish Readiness section before publishing."}
+              onClick={clearEditorSelection}
+            >
+              Publish: {checklist?.valid ? "Ready" : "Issues"}
+            </button>
+            <button
+              type="button"
+              className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`}
+              aria-label="Open performance status"
+              title="Estimated rendering load for visitors (based on draw calls, triangle count, and texture count). Heavy or Critical scenes may load slowly or lag on lower-end devices — consider removing unused placements or simplifying assets."
+              onClick={clearEditorSelection}
+            >
+              Scene: {sceneHealth.label}
+            </button>
+          </div>
+          <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title="Open a live preview of this showroom in a new tab — visible only to you, not yet public">Preview</a>
+          <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"} title="Save your draft changes (auto-saves periodically too)">
+            <Save size={15} /> Save
           </button>
-          <button type="button" className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`} aria-label="Open publish readiness" onClick={clearEditorSelection}>
-            Publish: {checklist?.valid ? "Ready" : "Issues"}
-          </button>
-          <button type="button" className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`} aria-label="Open performance status" onClick={clearEditorSelection}>
-            Scene: {sceneHealth.label}
+          {["PUBLISHED", "UNLISTED"].includes(showroomMeta?.status) && (
+            <button type="button" className="v2-toolbar-btn" onClick={() => setConfirmUnpublish(true)} disabled={publishing} title="Take this showroom offline and return it to draft">
+              <EyeOff size={15} /> Unpublish
+            </button>
+          )}
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title="Make this showroom publicly visible at its live URL">
+            <Send size={15} /> {publishing ? "Publishing..." : "Publish"}
           </button>
         </div>
-        <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer">Preview</a>
-        <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"}>
-          <Save size={15} /> Save
-        </button>
-        <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing}>
-          <Send size={15} /> {publishing ? "Publishing..." : "Publish"}
-        </button>
       </header>
 
       {saveError && (
@@ -924,6 +1343,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onCancelWaypointPlacement={cancelWaypointPlacement}
             onSelectWaypoint={handleSelectWaypoint}
             onHoverWaypoint={setHoveredWaypointId}
+            onRemoveWaypoint={handleRemoveWaypoint}
+            getWaypointReferences={waypointReferences}
             onEyeHeight={handleEyeHeightChange}
             onPreviewFromSpawn={previewFromSpawn}
             onRoom={updateRoomConfig}
@@ -931,17 +1352,28 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onSetSpawnFromCamera={setSpawnFromCamera}
             onSpawn={handleSpawnPatch}
             roomConfig={config.roomConfig}
+            ceilingLights={ceilingLights}
+            lightingConfig={config.lightingConfig}
+            selectedLightId={selectedLightId}
+            onLighting={updateLightingConfig}
+            onAddLight={handleAddCeilingLight}
+            onSelectLight={handleSelectLightNoFocus}
+            onUpdateLight={handleUpdateCeilingLight}
+            onRemoveLight={handleRemoveCeilingLight}
+            onDuplicateLight={handleDuplicateCeilingLight}
+            onAutoDistribute={handleAutoDistribute}
+            onPlaceOnSurface={handleStartPlaceLightOnSurface}
+            placingOnSurface={placingLightOnSurface}
           />
         </aside>
         <main className={`v2-viewport ${viewportInteractionClass}`} ref={viewportRef}>
           <FloatingCanvasToolbar
             activeTool={activeCanvasTool}
-            canFocusSelected={Boolean(selectedPlacement || selectedWaypoint)}
+            canFocusSelected={Boolean(selectedPlacement || selectedWaypoint || selectedLight)}
             canRedo={redoCount > 0}
             canUndo={undoCount > 0}
             canUseSelectionTools={Boolean(selectedPlacement)}
             display={display}
-            hideUnselected={viewportOptions.hideUnselected}
             isolateSelected={viewportOptions.isolateSelected}
             isFullscreen={isFullscreen}
             shortcutsOpen={shortcutsOpen}
@@ -949,7 +1381,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onCycleViewMode={cycleEditorViewMode}
             onFocusSelected={focusSelectedCanvasItem}
             onFullscreen={toggleFullscreen}
-            onHideUnselected={toggleHideUnselected}
             onIsolateSelected={toggleIsolateSelected}
             onRedo={redo}
             onResetView={resetCameraView}
@@ -963,6 +1394,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
           <div className="v2-editor-fps" title="Canvas rendering frames per second">
             <FpsCounter fps={sceneMetrics.fps} />
           </div>
+          {/* Rendered outside <Canvas> so useProgress() Zustand updates don't
+              fire synchronously inside R3F's fiber tree and trigger React 19's
+              "update during render" warning. useProgress is a global store. */}
+          <CanvasResourceBridge onProgress={handleResourceProgress} />
           <Canvas
             dpr={1}
             frameloop="demand"
@@ -977,7 +1412,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               onInvalidateReady={handleCanvasInvalidateReady}
               onMetrics={handleSceneMetrics}
             />
-            <CanvasResourceBridge onProgress={handleResourceProgress} />
+            <SceneWarmupBridge active={combinedLoading} invalidate={invalidateCanvas} onReady={handleSceneReady} />
+            <RaycastBridge onReady={handleRaycastReady} />
             <ShowroomV2Scene
               boundsByPlacementId={boundsByPlacementId}
               editorDisplay={display}
@@ -985,7 +1421,12 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               placements={canvasPlacements}
               mode="editor"
               selectedPlacementId={selectedPlacementId}
+              selectedLightId={selectedLightId}
               hoveredPlacementId={hoveredPlacementId}
+              showLightHelpers={leftPanelTab === "lighting"}
+              onLightClick={(lightId) => {
+                if (activeCanvasTool !== CANVAS_TOOLS.CAMERA && !modifierState.dragging) handleSelectLight(lightId);
+              }}
               onPlacementBounds={handlePlacementBounds}
               onPlacementClick={handleCanvasPlacementClick}
               onPlacementDoubleClick={handlePlacementDoubleClick}
@@ -1053,26 +1494,91 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
                   }}
                 />
               )}
-              {navigation.waypoints.map((waypoint) => (
+              {selectedLight && !selectedPlacement && !selectedWaypoint && (
+                <LightGizmoAnchor
+                  key={selectedLightId}
+                  position={selectedLight.position}
+                  onRef={(obj) => setSelectedLightObject((cur) => cur === obj ? cur : obj)}
+                />
+              )}
+              {selectedLightObject && !selectedPlacement && !selectedWaypoint && (
+                <TransformControls
+                  object={selectedLightObject}
+                  mode="translate"
+                  onChange={invalidateCanvas}
+                  onObjectChange={invalidateCanvas}
+                  onMouseDown={() => {
+                    setTransformDragging(true);
+                    setModifierState((current) => ({ ...current, dragging: true }));
+                    if (orbitRef.current) orbitRef.current.enabled = false;
+                  }}
+                  onMouseUp={() => {
+                    setTransformDragging(false);
+                    setModifierState((current) => ({ ...current, dragging: false }));
+                    if (orbitRef.current) orbitRef.current.enabled = true;
+                    setTransformFromLight();
+                    invalidateCanvas();
+                  }}
+                />
+              )}
+              {selectedWaypoint && !selectedPlacement && !selectedLight && (
+                <WaypointGizmoAnchor
+                  key={selectedWaypointId}
+                  position={selectedWaypoint.position}
+                  onRef={(obj) => setSelectedWaypointObject((cur) => cur === obj ? cur : obj)}
+                />
+              )}
+              {selectedWaypointObject && !selectedPlacement && !selectedLight && (
+                <TransformControls
+                  object={selectedWaypointObject}
+                  mode="translate"
+                  showY={false}
+                  onChange={invalidateCanvas}
+                  onObjectChange={() => {
+                    selectedWaypointObject.position.y = 0;
+                    invalidateCanvas();
+                  }}
+                  onMouseDown={() => {
+                    setTransformDragging(true);
+                    setModifierState((current) => ({ ...current, dragging: true }));
+                    if (orbitRef.current) orbitRef.current.enabled = false;
+                  }}
+                  onMouseUp={() => {
+                    setTransformDragging(false);
+                    setModifierState((current) => ({ ...current, dragging: false }));
+                    if (orbitRef.current) orbitRef.current.enabled = true;
+                    setTransformFromWaypoint();
+                    invalidateCanvas();
+                  }}
+                />
+              )}
+              {(leftPanelTab === "waypoints" && navigation.mode === "guided_waypoints"
+                ? navigation.waypoints
+                : selectedWaypoint ? [selectedWaypoint] : []
+              ).map((waypoint) => (
                 <EditorWaypointMarker
                   key={waypoint.id}
                   waypoint={waypoint}
                   active={navigation.mode === "guided_waypoints"}
                   highlighted={waypoint.id === hoveredWaypointId}
-                  warning={navigationAnalysis.unreachableIds.includes(waypoint.id)}
+                  navigation={navigation}
+                  warning={
+                    navigationAnalysis.unreachableIds.includes(waypoint.id) ||
+                    navigationAnalysis.outOfBoundsIds.includes(waypoint.id)
+                  }
                   selected={waypoint.id === selectedWaypointId}
-                  onSelect={() => {
-                    if (activeCanvasTool !== CANVAS_TOOLS.CAMERA && !modifierState.dragging) handleSelectWaypoint(waypoint.id);
-                  }}
+                  onSelect={(event) => handleWaypointMarkerClick(waypoint.id, event)}
                 />
               ))}
-              <EditorWaypointConnections
-                active={navigation.mode === "guided_waypoints"}
-                highlightedWaypointId={hoveredWaypointId ?? selectedWaypointId}
-                invalidEdges={navigationAnalysis.invalidEdges}
-                unreachableIds={navigationAnalysis.unreachableIds}
-                waypoints={navigation.waypoints}
-              />
+              {leftPanelTab === "waypoints" && navigation.mode === "guided_waypoints" && (
+                <EditorWaypointConnections
+                  active={navigation.mode === "guided_waypoints"}
+                  highlightedWaypointId={hoveredWaypointId ?? selectedWaypointId}
+                  invalidEdges={navigationAnalysis.invalidEdges}
+                  unreachableIds={navigationAnalysis.unreachableIds}
+                  waypoints={navigation.waypoints}
+                />
+              )}
               {placingWaypoint && (
                 <mesh
                   name="waypoint-floor-catcher"
@@ -1108,7 +1614,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               <button type="button" onClick={dismissCoachMark}>Dismiss</button>
             </div>
           )}
-          {combinedLoading && placements.length > 0 && (
+          {!sceneReady && placements.length > 0 && (
             <CanvasAssetLoadingOverlay
               errors={resourceProgress.errors}
               loaded={loadedCriticalAssets}
@@ -1116,7 +1622,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
               total={expectedModelUrls.length}
             />
           )}
-          {!combinedLoading && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
+          {sceneReady && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
           <CanvasGuidance
             empty={placements.length === 0}
             onBrowseAssets={handleBrowseAssets}
@@ -1148,7 +1654,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             config={config}
             placement={selectedPlacement}
             waypoint={selectedWaypoint}
-            navigationAnalysis={navigationAnalysis}
+            light={selectedLight}
             linkedProducts={selectedPlacement?.assetId === linkedProductsAssetId ? linkedProducts : []}
             productsLoading={productsLoading}
             checklist={checklist}
@@ -1157,7 +1663,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onRoom={updateRoomConfig}
             environments={readyEnvironments}
             onEnvironment={updateEnvironmentConfig}
-            onLighting={updateLightingConfig}
+            onUpdateCeilingLight={handleUpdateCeilingLight}
+            onRemoveCeilingLight={handleRemoveCeilingLight}
+            onAttachLightToCeiling={handleAttachLightToCeiling}
+            onCenterLightInView={handleCenterLightInView}
+            onAimLightAtSelectedProduct={handleAimLightAtSelectedProduct}
             onPlacement={handlePlacementPatch}
             onWaypoint={handleUpdateWaypoint}
             onSetEntryWaypoint={handleSetEntryWaypoint}
@@ -1165,19 +1675,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate }) {
             onDisconnectWaypoints={handleDisconnectWaypoints}
             onRemoveWaypoint={handleRemoveWaypoint}
             getWaypointReferences={waypointReferences}
-            onSpawn={handleSpawnPatch}
-            onEyeHeight={handleEyeHeightChange}
-            onSetNavigationMode={handleSetNavigationMode}
-            onOpenWaypoints={() => setLeftPanelTab("waypoints")}
             onSelectWaypoint={handleSelectWaypoint}
             onPreviewFromWaypoint={previewFromWaypoint}
-            onPreviewFromSpawn={previewFromSpawn}
-            onSetSpawnFromCamera={setSpawnFromCamera}
+            onSetWaypointFacingFromCamera={setWaypointFacingFromCamera}
             onUnlockPlacement={handleUnlockPlacement}
             onCreateProduct={createProductForPlacement}
             onRefreshProducts={refreshLinkedProducts}
             onPlaceOnFloor={placeSelectedOnFloor}
             canPlaceOnFloor={Boolean(selectedPlacement && !selectedPlacement.editorLocked && selectedObject && selectedModel)}
+            canAimLightAtSelectedProduct={Boolean((selectedPlacementId ?? lightAimPlacementId) && boundsByPlacementId[selectedPlacementId ?? lightAimPlacementId])}
           />
         </aside>
       </div>
@@ -1289,6 +1795,60 @@ function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position
   );
 }
 
+function RaycastBridge({ onReady }) {
+  const { camera } = useThree();
+  useEffect(() => {
+    const raycaster = new Raycaster();
+    const plane = new Plane();
+    const planePoint = new Vector3();
+    const api = {
+      // Procedural rooms (BlankRoom/InfiniteStudio) have no real ceiling
+      // mesh to raycast against, so "click to place on ceiling" intersects
+      // the click ray with a virtual horizontal plane at ceiling height
+      // instead. This also sidesteps the studio-backdrop skybox sphere,
+      // which used to get hit by mistake when no closer geometry existed.
+      raycastCeilingPlane(ndcX, ndcY, ceilingY) {
+        raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
+        plane.setFromNormalAndCoplanarPoint(UP_AXIS, planePoint.set(0, ceilingY, 0));
+        const point = new Vector3();
+        return raycaster.ray.intersectPlane(plane, point) ? { point } : null;
+      },
+    };
+    onReady?.(api);
+    return () => onReady?.(null);
+  }, [camera, onReady]);
+  return null;
+}
+
+function LightGizmoAnchor({ position, onRef }) {
+  // Use a stable callback ref (fires during R3F's commit, not useEffect) so the
+  // object is already parented in the scene when onRef is called. useEffect-based
+  // notification can fire after strict-mode cleanup removes the object from the
+  // scene, causing TransformControls to warn "must be part of the scene graph".
+  const onRefRef = useRef(onRef);
+  useLayoutEffect(() => {
+    onRefRef.current = onRef;
+  }, [onRef]);
+  const handleRef = useCallback((obj) => {
+    onRefRef.current?.(obj ?? null);
+  }, []);
+  return <object3D ref={handleRef} position={[position[0], position[1], position[2]]} />;
+}
+
+// Same stable-callback-ref pattern as LightGizmoAnchor. Waypoints are always
+// floor-level, so only x/z from `position` are used — the TransformControls
+// binding forces y back to 0 on every drag via onObjectChange.
+function WaypointGizmoAnchor({ position, onRef }) {
+  const onRefRef = useRef(onRef);
+  useLayoutEffect(() => {
+    onRefRef.current = onRef;
+  }, [onRef]);
+  const handleRef = useCallback((obj) => {
+    onRefRef.current?.(obj ?? null);
+  }, []);
+  return <object3D ref={handleRef} position={[position[0], 0, position[2]]} />;
+}
+
 function EditorWaypointConnections({ active, highlightedWaypointId, invalidEdges, unreachableIds, waypoints }) {
   const byId = new Map(waypoints.map((waypoint) => [waypoint.id, waypoint]));
   const invalidKeys = new Set(invalidEdges.map((edge) => `${edge.fromId}:${edge.toId}`));
@@ -1348,8 +1908,12 @@ function EditorWaypointConnections({ active, highlightedWaypointId, invalidEdges
   );
 }
 
-function EditorWaypointMarker({ active, highlighted, onSelect, selected, warning, waypoint }) {
-  const color = warning ? "#f59e0b" : waypoint.isEntry ? "#22c55e" : selected || highlighted ? "#93c5fd" : "#38bdf8";
+function EditorWaypointMarker({ active, highlighted, navigation, onSelect, selected, warning, waypoint }) {
+  // Selected/highlighted/warning are editor UI states, not decorative choices,
+  // so they always override the admin's chosen marker color — only the
+  // resting color reflects navigation.markerColor.
+  const color = warning ? "#f59e0b" : selected || highlighted ? "#93c5fd" : navigation?.markerColor || "#facc15";
+  const shape = navigation?.markerShape || WAYPOINT_MARKER_SHAPES.ORB;
   const opacity = selected || highlighted ? 1 : active ? 0.75 : 0.4;
   return (
     <group
@@ -1357,23 +1921,59 @@ function EditorWaypointMarker({ active, highlighted, onSelect, selected, warning
       position={[waypoint.position[0], 0, waypoint.position[2]]}
       onClick={(event) => {
         event.stopPropagation();
-        onSelect?.();
+        onSelect?.(event);
       }}
     >
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
-        <ringGeometry args={waypoint.isEntry ? [0.26, 0.36, 40] : [0.22, 0.3, 32]} />
-        <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
+      {/* Invisible, generously-sized click target — the visible ring/sphere below
+          are too small to hit reliably once the camera is more than a couple
+          meters away, and unlike placements a waypoint has no model bounds to
+          pad, so this is just a fixed radius rather than createPaddedBounds. */}
+      <mesh visible={false} position={[0, 0.18, 0]}>
+        <sphereGeometry args={[0.42, 8, 6]} />
+        <meshBasicMaterial visible={false} />
       </mesh>
+      {/* Entry accent — always this fixed white ring regardless of the chosen
+          marker color/shape, so the tour's start point stays identifiable no
+          matter how the rest of the markers are customized. */}
+      {waypoint.isEntry && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
+          <ringGeometry args={[0.4, 0.46, 40]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.85} depthWrite={false} />
+        </mesh>
+      )}
       {(selected || highlighted) && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-          <ringGeometry args={[0.38, 0.43, 40]} />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <ringGeometry args={[0.3, 0.34, 40]} />
           <meshBasicMaterial color="#93c5fd" transparent opacity={0.7} depthWrite={false} />
         </mesh>
       )}
-      <mesh position={[0, 0.3, 0]}>
-        <sphereGeometry args={waypoint.isEntry ? [0.09, 18, 12] : [0.07, 16, 10]} />
-        <meshBasicMaterial color={color} transparent opacity={opacity} />
-      </mesh>
+      {/* Facing-direction indicator — without this there is no way to tell which
+          way a waypoint looks except reading the raw Facing yaw number or hitting
+          Preview, unlike the spawn point which has an always-visible arrow. This
+          is a functional readout, not the customizable "shape", so it always
+          renders as a cone regardless of navigation.markerShape. */}
+      <group rotation={[0, ((waypoint.facingYaw ?? 0) * Math.PI) / 180, 0]}>
+        <mesh position={[0, 0.03, -0.45]} rotation={[Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.09, 0.22, 20]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
+        </mesh>
+      </group>
+      {shape === WAYPOINT_MARKER_SHAPES.RING ? (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+          <ringGeometry args={[0.16, 0.22, 32]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
+        </mesh>
+      ) : shape === WAYPOINT_MARKER_SHAPES.DIAMOND ? (
+        <mesh position={[0, 0.3, 0]}>
+          <octahedronGeometry args={[0.13, 0]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} />
+        </mesh>
+      ) : (
+        <mesh position={[0, 0.3, 0]}>
+          <sphereGeometry args={[0.09, 18, 12]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} />
+        </mesh>
+      )}
       <Html center position={[0, 0.55, 0]} distanceFactor={10}>
         <span className={`v2-placement-canvas-badge${warning ? " v2-placement-canvas-badge--warning" : ""}`}>
           {waypoint.label || "Waypoint"}{waypoint.isEntry ? " · Entry" : ""}
@@ -1398,7 +1998,6 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   canUndo,
   canUseSelectionTools,
   display,
-  hideUnselected,
   isolateSelected,
   isFullscreen,
   shortcutsOpen,
@@ -1406,7 +2005,6 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   onCycleViewMode,
   onFocusSelected,
   onFullscreen,
-  onHideUnselected,
   onIsolateSelected,
   onRedo,
   onResetView,
@@ -1445,8 +2043,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className="v2-floating-tool v2-floating-tool--view-mode"
         onClick={onCycleViewMode}
-        title="Viewport mode"
-        aria-label={`Viewport mode: ${display.mode}`}
+        title="Cycle editor viewport style: Studio (normal editing view) → Technical (emphasized reference grid) → Preview (hides grid/bounds/helpers so you see the scene roughly as visitors will)"
+        aria-label={`Viewport mode: ${display.mode}. Click to cycle Studio / Technical / Preview.`}
       >
         <span>{display.mode}</span>
         <ChevronDown size={12} aria-hidden="true" />
@@ -1455,7 +2053,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.grid ? " is-active" : ""}`}
         onClick={onToggleGrid}
-        title="Toggle grid"
+        title="Show/hide the floor reference grid (editor only — visitors never see it)"
         aria-label="Toggle grid"
       >
         <Grid3X3 size={15} aria-hidden="true" />
@@ -1464,7 +2062,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.bounds ? " is-active" : ""}`}
         onClick={onToggleBounds}
-        title="Toggle bounds"
+        title="Show/hide the wireframe bounding box around selected, hovered, locked, or hidden placements (editor only)"
         aria-label="Toggle bounds"
       >
         <Ruler size={15} aria-hidden="true" />
@@ -1473,7 +2071,7 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.helpers ? " is-active" : ""}`}
         onClick={onToggleHelpers}
-        title="Toggle helpers"
+        title="Show/hide editor-only helper icons (pivot markers, light and waypoint gizmos). Doesn't affect what visitors see"
         aria-label="Toggle helpers"
       >
         <MousePointer2 size={15} aria-hidden="true" />
@@ -1500,20 +2098,10 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool v2-floating-tool--toggle${hideUnselected ? " is-active" : ""}`}
-        disabled={!canUseSelectionTools}
-        onClick={onHideUnselected}
-        title="Hide unselected"
-        aria-label="Hide unselected"
-      >
-        <EyeOff size={15} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${isolateSelected ? " is-active" : ""}`}
         disabled={!canUseSelectionTools}
         onClick={onIsolateSelected}
-        title="Isolate selected"
+        title="Editor-only: temporarily render just the selected placement, hiding every other object in the viewport. Doesn't change what visitors see"
         aria-label="Isolate selected"
       >
         <Eye size={15} aria-hidden="true" />
@@ -1649,6 +2237,8 @@ const ScenePanel = memo(function ScenePanel({
   onCancelWaypointPlacement,
   onSelectWaypoint,
   onHoverWaypoint,
+  onRemoveWaypoint,
+  getWaypointReferences,
   onEyeHeight,
   onPreviewFromSpawn,
   onRoom,
@@ -1656,6 +2246,18 @@ const ScenePanel = memo(function ScenePanel({
   onSetSpawnFromCamera,
   onSpawn,
   roomConfig,
+  ceilingLights,
+  lightingConfig,
+  selectedLightId,
+  onLighting,
+  onAddLight,
+  onSelectLight,
+  onUpdateLight,
+  onRemoveLight,
+  onDuplicateLight,
+  onAutoDistribute,
+  onPlaceOnSurface,
+  placingOnSurface,
 }) {
   const [query, setQuery] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
@@ -1706,15 +2308,32 @@ const ScenePanel = memo(function ScenePanel({
           type="button"
           className={tab === "scene" ? "active" : ""}
           disabled={assetUploadBusy}
-          title={assetUploadBusy ? "Finish or cancel the upload first" : undefined}
+          title={assetUploadBusy ? "Finish or cancel the upload first" : "Scene"}
           onClick={() => { onTabChange("scene"); resetFilters(); }}
         >
-          <Box size={14} /> Scene
+          <Box size={16} />
         </button>
-        <button type="button" className={tab === "assets" ? "active" : ""} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={14} /> Assets</button>
-        <button type="button" className={tab === "waypoints" ? "active" : ""} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={14} /> Navigation</button>
+        <button type="button" className={tab === "assets" ? "active" : ""} title="Assets" onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={16} /></button>
+        <button type="button" className={tab === "waypoints" ? "active" : ""} title="Navigation" onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={16} /></button>
+        <button type="button" className={tab === "lighting" ? "active" : ""} title="Lights" onClick={() => { onTabChange("lighting"); resetFilters(); }}><Lightbulb size={16} /></button>
       </div>
-      {tab === "waypoints" ? (
+      {tab === "lighting" ? (
+        <LightingPanel
+          ceilingLights={ceilingLights}
+          lightingConfig={lightingConfig}
+          roomConfig={roomConfig}
+          selectedLightId={selectedLightId}
+          onLighting={onLighting}
+          onAddLight={onAddLight}
+          onSelectLight={onSelectLight}
+          onUpdateLight={onUpdateLight}
+          onRemoveLight={onRemoveLight}
+          onDuplicateLight={onDuplicateLight}
+          onAutoDistribute={onAutoDistribute}
+          onPlaceOnSurface={onPlaceOnSurface}
+          placingOnSurface={placingOnSurface}
+        />
+      ) : tab === "waypoints" ? (
         <WaypointsPanel
           analysis={navigationAnalysis}
           navigation={navigation}
@@ -1726,6 +2345,8 @@ const ScenePanel = memo(function ScenePanel({
           onEyeHeight={onEyeHeight}
           onSelect={onSelectWaypoint}
           onHover={onHoverWaypoint}
+          onRemove={onRemoveWaypoint}
+          getReferences={getWaypointReferences}
           onPreviewFromSpawn={onPreviewFromSpawn}
           onRoom={onRoom}
           onSetMode={onSetNavigationMode}
@@ -1788,7 +2409,12 @@ const ScenePanel = memo(function ScenePanel({
                   </span>
                 </span>
               </button>
-              <button type="button" aria-label="Toggle placement visibility" onClick={() => onToggleVisible(placement.id, placement.visible === false)}>
+              <button
+                type="button"
+                aria-label={placement.visible === false ? "Show placement" : "Hide placement"}
+                title={placement.visible === false ? "Hidden from visitors — click to show" : "Visible to visitors — click to hide"}
+                onClick={() => onToggleVisible(placement.id, placement.visible === false)}
+              >
                 {placement.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>
               <button
@@ -1898,6 +2524,7 @@ function AssetPreviewThumb({ url }) {
 
 function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
   const [open, setOpen] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
 
@@ -1943,10 +2570,20 @@ function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
           <button type="button" role="menuitem" onClick={() => run(onDuplicate)}>
             <Copy size={13} /> Duplicate
           </button>
-          <button type="button" role="menuitem" className="danger" onClick={() => run(onRemove)}>
+          <button type="button" role="menuitem" className="danger" onClick={() => { setOpen(false); setConfirmRemove(true); }}>
             <Trash2 size={13} /> Remove
           </button>
         </div>
+      )}
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Remove placement?"
+          description={`Remove "${placementLabel}" from the scene? You can undo this in the editor.`}
+          confirmLabel="Remove"
+          confirmVariant="danger"
+          onConfirm={() => { setConfirmRemove(false); onRemove(); }}
+          onCancel={() => setConfirmRemove(false)}
+        />
       )}
     </div>
   );
@@ -2150,19 +2787,22 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
 
 const Inspector = memo(function Inspector({
   config,
+  light,
   placement,
   waypoint,
-  navigationAnalysis,
   linkedProducts,
   productsLoading,
   checklist,
   checklistLoading,
   environments = [],
   onConfig,
-  onEyeHeight,
   onEnvironment,
   onRoom,
-  onLighting,
+  onUpdateCeilingLight,
+  onRemoveCeilingLight,
+  onAttachLightToCeiling,
+  onCenterLightInView,
+  onAimLightAtSelectedProduct,
   onPlacement,
   onWaypoint,
   onSetEntryWaypoint,
@@ -2170,29 +2810,19 @@ const Inspector = memo(function Inspector({
   onDisconnectWaypoints,
   onRemoveWaypoint,
   getWaypointReferences,
-  onOpenWaypoints,
   onSelectWaypoint,
   onPreviewFromWaypoint,
-  onPreviewFromSpawn,
-  onSetNavigationMode,
-  onSetSpawnFromCamera,
-  onSpawn,
+  onSetWaypointFacingFromCamera,
   onUnlockPlacement,
   onPlaceOnFloor,
   onCreateProduct,
   onRefreshProducts,
   canPlaceOnFloor,
+  canAimLightAtSelectedProduct,
 }) {
   const [openSections, setOpenSections] = useState({
-    basic: true,
-    space: true,
-    lighting: false,
-    environment: false,
-    navigation: true,
-    readiness: false,
-    visitor: true,
     identity: true,
-    product: false,
+    product: true,
     transform: true,
   });
 
@@ -2200,23 +2830,33 @@ const Inspector = memo(function Inspector({
     setOpenSections((current) => ({ ...current, [id]: !current[id] }));
   }
 
-  const roomSummary = `${config.spaceType === "BOUNDED_ROOM" ? "Bounded room" : "Infinite studio"} · ${config.roomConfig?.width ?? 12} × ${config.roomConfig?.depth ?? 12}`;
+  const roomSummary = config.spaceType === "BOUNDED_ROOM"
+    ? `Bounded room · ${config.roomConfig?.width ?? 12} × ${config.roomConfig?.depth ?? 12} × ${config.roomConfig?.height ?? 4}`
+    : `Infinite studio · ${config.roomConfig?.visitorRadius ?? 50}m radius`;
   const roleSummary = placement?.isInteractive === false ? "Decoration" : "Product";
   const placementLocked = Boolean(placement?.editorLocked);
-  const spawn = getSpawnPoint(config.roomConfig);
-  const spawnYaw = directionToYawDegrees(spawn.direction);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
-  const guidedMode = navigation.mode === "guided_waypoints";
-  const entryWaypoint = navigationAnalysis.entryWaypoint;
-  const reachableWaypointCount = navigationAnalysis.reachableCount;
-  const navigationSummary = guidedMode
-    ? `${navigation.waypoints.length} waypoint${navigation.waypoints.length === 1 ? "" : "s"} - ${entryWaypoint ? "Entry set" : "No entry"}`
-    : "Free roam (WASD)";
   const environmentConfig = config.environmentConfig ?? {};
   const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
   const environmentSummary = environmentConfig.id
-    ? selectedEnvironment?.name ?? `${environmentConfig.id} (missing)`
+    ? selectedEnvironment?.name ?? `${environmentConfig.name ?? environmentConfig.id} (missing)`
     : "No HDR";
+  if (light) {
+    return (
+      <div className="v2-panel">
+        <h2 className="v2-inspector-title">Light Inspector</h2>
+        <LightInspector
+          canAimAtSelectedProduct={canAimLightAtSelectedProduct}
+          light={light}
+          onAimAtSelectedProduct={() => onAimLightAtSelectedProduct(light.id)}
+          onAttachToCeiling={() => onAttachLightToCeiling(light.id)}
+          onCenterInView={() => onCenterLightInView(light.id)}
+          onRemove={() => onRemoveCeilingLight(light.id)}
+          onUpdate={(patch) => onUpdateCeilingLight(light.id, patch)}
+        />
+      </div>
+    );
+  }
 
   if (!waypoint && !placement) {
     return (
@@ -2231,7 +2871,6 @@ const Inspector = memo(function Inspector({
           environments={environments}
           onConfig={onConfig}
           onEnvironment={onEnvironment}
-          onLighting={onLighting}
           onRoom={onRoom}
           roomSummary={roomSummary}
           selectedEnvironment={selectedEnvironment}
@@ -2243,7 +2882,7 @@ const Inspector = memo(function Inspector({
   return (
     <div className="v2-panel">
       <h2 className="v2-inspector-title">
-        {waypoint ? "Waypoint Inspector" : placement ? placement.instanceLabel || "Placement Inspector" : "Showroom Inspector"}
+        {waypoint ? "Waypoint Inspector" : placement?.instanceLabel || "Placement Inspector"}
       </h2>
       {waypoint ? (
         <WaypointInspector
@@ -2253,167 +2892,12 @@ const Inspector = memo(function Inspector({
           onDisconnect={onDisconnectWaypoints}
           onPreview={onPreviewFromWaypoint}
           onRemove={onRemoveWaypoint}
+          onSetFacingFromCamera={onSetWaypointFacingFromCamera}
           onSelect={onSelectWaypoint}
           onSetEntry={onSetEntryWaypoint}
           onUpdate={onWaypoint}
           waypoint={waypoint}
         />
-      ) : !placement ? (
-        <>
-          <InspectorSection
-            id="basic"
-            title="Overview"
-            summary={config.slug || "Name and slug"}
-            open={openSections.basic}
-            onToggle={toggleSection}
-          >
-            <Field label="Name" value={config.name} onChange={(name) => onConfig({ name })} />
-            <Field label="Slug" value={config.slug} onChange={(slug) => onConfig({ slug })} />
-          </InspectorSection>
-          <InspectorSection
-            id="space"
-            title="Space"
-            summary={roomSummary}
-            open={openSections.space}
-            onToggle={toggleSection}
-          >
-            <label className="v2-prop-group">
-              <span>Space type</span>
-              <select value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
-                <option value="INFINITE_STUDIO">Infinite studio</option>
-                <option value="BOUNDED_ROOM">Bounded room</option>
-              </select>
-            </label>
-            <div className="v2-compact-field-grid">
-              <NumberField label="Room width" value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
-              <NumberField label="Room depth" value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
-            </div>
-          </InspectorSection>
-          <InspectorSection
-            id="navigation"
-            title="Visitor navigation"
-            summary={navigationSummary}
-            open={openSections.navigation}
-            onToggle={toggleSection}
-          >
-            <label className="v2-prop-group">
-              <span>Mode</span>
-              <select
-                value={navigation.mode}
-                onChange={(event) => onSetNavigationMode(event.target.value)}
-              >
-                <option value="free_roam">Free roam (WASD)</option>
-                <option value="guided_waypoints">Guided waypoints</option>
-              </select>
-            </label>
-            {guidedMode ? (
-              <>
-                <p className={`v2-panel-msg${entryWaypoint ? "" : " v2-panel-msg--error"}`}>
-                  {entryWaypoint
-                    ? `Visitors start at ${entryWaypoint.label || "the entry waypoint"}. ${reachableWaypointCount}/${navigation.waypoints.length} waypoint${navigation.waypoints.length === 1 ? "" : "s"} reachable from entry. ${navigationAnalysis.issueCount > 0 ? `${navigationAnalysis.issueCount} navigation issue${navigationAnalysis.issueCount === 1 ? "" : "s"} need review.` : "No navigation issues."}`
-                    : "Guided waypoints needs exactly one entry waypoint before publishing."}
-                </p>
-                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={onOpenWaypoints}>
-                  Edit Navigation
-                </button>
-                <NavigationDisplaySettings navigation={navigation} onUpdateSettings={(patch) => onRoom({ navigation: { ...navigation, ...patch } })} />
-              </>
-            ) : (
-              <p className="v2-panel-msg">
-                Visitors can move freely with keyboard and mouse. The spawn point below controls their starting position.
-              </p>
-            )}
-          </InspectorSection>
-          {navigation.mode === "free_roam" && (
-          <InspectorSection
-            id="visitor"
-            title="Visitor start"
-            summary={`Spawn ${formatVectorSummary(spawn.position)} · Eye ${getEyeHeight(config.roomConfig).toFixed(2)}m`}
-            open={openSections.visitor}
-            onToggle={toggleSection}
-          >
-            <div className="v2-compact-field-grid">
-              <NumberField label="Spawn X" value={spawn.position[0]} step={0.1} onChange={(x) => onSpawn({ position: [x, 0, spawn.position[2]] })} />
-              <NumberField label="Spawn Z" value={spawn.position[2]} step={0.1} onChange={(z) => onSpawn({ position: [spawn.position[0], 0, z] })} />
-              <NumberField label="Facing yaw" value={spawnYaw} step={1} onChange={(yaw) => onSpawn({ direction: yawDegreesToDirection(yaw) })} />
-              <NumberField label="Eye height" value={getEyeHeight(config.roomConfig)} step={0.05} onChange={onEyeHeight} />
-              <NumberField label="Walk speed" value={config.roomConfig?.walkSpeed ?? 3} step={0.1} onChange={(walkSpeed) => onRoom({ walkSpeed })} />
-            </div>
-            <div className="v2-inline-upload-actions">
-              <button type="button" className="v2-toolbar-btn" onClick={onSetSpawnFromCamera}>Set from camera</button>
-              <button type="button" className="v2-toolbar-btn" onClick={onPreviewFromSpawn}>Preview from spawn</button>
-            </div>
-          </InspectorSection>
-          )}
-          <InspectorSection
-            id="environment"
-            title="Environment"
-            summary={environmentSummary}
-            open={openSections.environment}
-            onToggle={toggleSection}
-          >
-            <label className="v2-prop-group">
-              <span>HDR preset</span>
-              <select
-                value={selectedEnvironment?.id ?? ""}
-                onChange={(event) => {
-                  const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
-                  onEnvironment({
-                    id: nextEnvironment?.id ?? null,
-                    hdrUrl: nextEnvironment?.hdrUrl ?? null,
-                    name: nextEnvironment?.name ?? null,
-                    showBackground: false,
-                    intensity: environmentConfig.intensity ?? 1,
-                    backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
-                  });
-                }}
-              >
-                <option value="">No HDR</option>
-                {environmentConfig.id && !selectedEnvironment && (
-                  <option value="" disabled>{environmentConfig.id} (missing)</option>
-                )}
-                {environments.map((environment) => (
-                  <option key={environment.id} value={environment.id}>{environment.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="v2-toggle">
-              <input
-                type="checkbox"
-                checked={Boolean(selectedEnvironment) && environmentConfig.showBackground === true}
-                disabled={!selectedEnvironment}
-                onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
-              />
-              Show HDR image
-            </label>
-            <div className="v2-compact-field-grid">
-              <NumberField label="HDR intensity" value={environmentConfig.intensity ?? 1} step={0.05} onChange={(intensity) => onEnvironment({ intensity })} />
-              <NumberField label="Background blur" value={environmentConfig.backgroundBlurriness ?? 0.35} step={0.05} onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })} />
-            </div>
-          </InspectorSection>
-          <InspectorSection
-            id="lighting"
-            title="Lighting"
-            summary={`Ambient ${config.lightingConfig?.ambientIntensity ?? 0.8} · Key ${config.lightingConfig?.dirIntensity ?? 1.2}`}
-            open={openSections.lighting}
-            onToggle={toggleSection}
-          >
-            <div className="v2-compact-field-grid">
-              <NumberField label="Ambient light" value={config.lightingConfig?.ambientIntensity ?? 0.8} step={0.05} onChange={(ambientIntensity) => onLighting({ ambientIntensity })} />
-              <NumberField label="Key light" value={config.lightingConfig?.dirIntensity ?? 1.2} step={0.05} onChange={(dirIntensity) => onLighting({ dirIntensity })} />
-            </div>
-          </InspectorSection>
-          <InspectorSection
-            id="readiness"
-            title="Publish readiness"
-            summary={checklistLoading ? "Checking..." : checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}
-            tone={checklist?.valid ? "success" : "warning"}
-            open={openSections.readiness}
-            onToggle={toggleSection}
-          >
-            <Checklist checklist={checklist} loading={checklistLoading} />
-          </InspectorSection>
-        </>
       ) : (
         <>
           <InspectorSection
@@ -2425,7 +2909,10 @@ const Inspector = memo(function Inspector({
           >
             <Field label="Label" value={placement.instanceLabel ?? ""} disabled={placementLocked} onChange={(instanceLabel) => onPlacement({ instanceLabel })} />
             <label className="v2-prop-group">
-              <span>Placement role</span>
+              <span>
+                Placement role
+                <InfoHint text="Product modal: visitors can click this object to open a product info popup (requires linking a product below). Decoration only: the object is purely visual and cannot be clicked." />
+              </span>
               <select
                 value={placement.isInteractive === false ? "DECORATION" : "PRODUCT"}
                 disabled={placementLocked}
@@ -2436,8 +2923,8 @@ const Inspector = memo(function Inspector({
                     : { isInteractive: true });
                 }}
               >
-                <option value="PRODUCT">Product — opens a modal</option>
-                <option value="DECORATION">Decoration — visual only</option>
+                <option value="PRODUCT">Product modal</option>
+                <option value="DECORATION">Decoration only</option>
               </select>
             </label>
           </InspectorSection>
@@ -2445,7 +2932,7 @@ const Inspector = memo(function Inspector({
             <InspectorSection
               id="product"
               title="Product link"
-              summary={placement.linkedProductId ? "Published product linked" : "No product linked"}
+              summary={placement.linkedProductId ? "Linked" : "No product linked"}
               tone={placement.linkedProductId ? "success" : "warning"}
               open={openSections.product}
               onToggle={toggleSection}
@@ -2487,16 +2974,33 @@ const Inspector = memo(function Inspector({
             <InspectorSection
               id="transform"
               title="Transform"
-              summary={formatVectorSummary(placement.position)}
+              summary={`Pos ${formatVectorSummary(placement.position)}`}
               open={openSections.transform}
               onToggle={toggleSection}
             >
-              <VectorField label="Position" value={placement.position} onChange={(position) => onPlacement({ position })} />
+              <VectorField
+                label="Position"
+                value={placement.position}
+                onChange={(position) => onPlacement({ position })}
+                hint="Where the object sits in the room, in meters from center: X = left/right, Y = up/down, Z = forward/back. You can also drag the Move handle directly in the viewport instead of typing numbers."
+              />
               <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" disabled={!canPlaceOnFloor} onClick={onPlaceOnFloor}>
                 Place on floor
               </button>
-              <VectorField label="Rotation" value={placement.rotation} step={0.05} onChange={(rotation) => onPlacement({ rotation })} />
-              <VectorField label="Scale" value={placement.scale} step={0.05} onChange={(scale) => onPlacement({ scale })} />
+              <VectorField
+                label="Rotation"
+                value={placement.rotation}
+                step={0.05}
+                onChange={(rotation) => onPlacement({ rotation })}
+                hint="How the object is turned around each axis, in radians (not degrees) — about 3.14 is a half turn, 6.28 is a full turn. Typing exact numbers is error-prone; it's usually easier to use the Rotate handle in the viewport and watch the object turn."
+              />
+              <VectorField
+                label="Scale"
+                value={placement.scale}
+                step={0.05}
+                onChange={(scale) => onPlacement({ scale })}
+                hint="Resizes the object as a multiplier of its original size: 1 = original size, 2 = twice as big, 0.5 = half size. Keep X/Y/Z equal to resize without distorting the shape; uneven values will stretch or squash it. A value of 0 or negative makes the object invisible or mirrored — avoid those."
+              />
             </InspectorSection>
           )}
         </>
@@ -2514,7 +3018,6 @@ function ShowroomInspector({
   environments,
   onConfig,
   onEnvironment,
-  onLighting,
   onRoom,
   roomSummary,
   selectedEnvironment,
@@ -2540,16 +3043,96 @@ function ShowroomInspector({
           </span>
         </header>
         <label className="v2-prop-group">
-          <span>Space type</span>
+          <span>
+            Space type
+            <InfoHint text="Infinite studio: open floor with no walls or ceiling, visitors can move freely within the visitor radius below. Bounded room: an enclosed box with 3 walls, sized by Width/Depth/Height below — this affects waypoint placement, walking collision, and where ceiling lights can go." />
+          </span>
           <select value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
             <option value="INFINITE_STUDIO">Infinite studio</option>
             <option value="BOUNDED_ROOM">Bounded room</option>
           </select>
         </label>
-        <div className="v2-compact-field-grid">
-          <NumberField label="Width" value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
-          <NumberField label="Depth" value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
-        </div>
+        {config.spaceType === "BOUNDED_ROOM" ? (
+          <div className="v2-compact-field-grid">
+            <NumberField label="Width" min={1} value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
+            <NumberField label="Depth" min={1} value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
+            <NumberField label="Height" min={1} value={config.roomConfig?.height ?? 4} onChange={(height) => onRoom({ height })} />
+          </div>
+        ) : (
+          <div className="v2-compact-field-grid">
+            <NumberField
+              label="Visitor radius"
+              min={5}
+              value={config.roomConfig?.visitorRadius ?? 50}
+              onChange={(visitorRadius) => onRoom({ visitorRadius })}
+              hint="How far from center (in meters) a visitor can walk before hitting an invisible boundary. Keep this at or below Workspace radius so visitors never walk past your placed products."
+            />
+            <NumberField
+              label="Workspace radius"
+              min={5}
+              value={config.roomConfig?.workspaceRadius ?? 80}
+              onChange={(workspaceRadius) => onRoom({ workspaceRadius })}
+              hint="How large the visible studio floor is (in meters from center) and how far the editor camera can zoom out. It's a visual/camera setting, not a wall — it doesn't limit where visitors can walk (that's Visitor radius)."
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="v2-inspector-card">
+        <header>
+          <span>
+            <strong>Floor</strong>
+            <small>{config.roomConfig?.floorPattern === "grid" ? "Grid lines" : "Solid color"}</small>
+          </span>
+        </header>
+        <label className="v2-prop-group v2-color-row">
+          <span>Floor color</span>
+          <input
+            type="color"
+            value={config.roomConfig?.floorColor ?? "#ffffff"}
+            onChange={(event) => onRoom({ floorColor: event.target.value })}
+          />
+        </label>
+        <label className="v2-prop-group">
+          <span>
+            Finish
+            <InfoHint text="How glossy the floor looks: 0 is a polished, reflective surface (like marble); 1 is fully matte (like carpet or raw concrete)." />
+          </span>
+          <input
+            type="range" min={0} max={1} step={0.05}
+            value={config.roomConfig?.floorRoughness ?? 0.9}
+            onChange={(event) => onRoom({ floorRoughness: Number(event.target.value) })}
+          />
+        </label>
+        <label className="v2-prop-group">
+          <span>Pattern</span>
+          <select
+            value={config.roomConfig?.floorPattern === "grid" ? "grid" : "solid"}
+            onChange={(event) => onRoom({ floorPattern: event.target.value })}
+          >
+            <option value="solid">Solid color</option>
+            <option value="grid">Grid lines</option>
+          </select>
+        </label>
+        {config.roomConfig?.floorPattern === "grid" && (
+          <div className="v2-compact-field-grid">
+            <label className="v2-prop-group v2-color-row">
+              <span>Grid color</span>
+              <input
+                type="color"
+                value={config.roomConfig?.floorGridColor ?? "#64748b"}
+                onChange={(event) => onRoom({ floorGridColor: event.target.value })}
+              />
+            </label>
+            <NumberField
+              label="Cell size (m)"
+              min={0.1}
+              step={0.1}
+              value={config.roomConfig?.floorGridSize ?? 1}
+              onChange={(floorGridSize) => onRoom({ floorGridSize })}
+            />
+          </div>
+        )}
       </section>
 
       <section className="v2-inspector-card">
@@ -2560,16 +3143,18 @@ function ShowroomInspector({
           </span>
         </header>
         <label className="v2-prop-group">
-          <span>HDR preset</span>
+          <span>
+            HDR preset
+            <InfoHint text="A 360° photo of a real environment (studio, sky, room, etc.) used to light and reflect off your scene, giving products realistic highlights and ambient light without placing extra lights. Choose 'No HDR' to light the scene using only the Ambient/Key light and Ceiling Lights settings instead." />
+          </span>
           <select
             value={selectedEnvironment?.id ?? ""}
             onChange={(event) => {
               const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
               onEnvironment({
                 id: nextEnvironment?.id ?? null,
-                hdrUrl: nextEnvironment?.hdrUrl ?? null,
                 name: nextEnvironment?.name ?? null,
-                showBackground: false,
+                showBackground: environmentConfig.showBackground ?? false,
                 intensity: environmentConfig.intensity ?? 1,
                 backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
               });
@@ -2577,7 +3162,7 @@ function ShowroomInspector({
           >
             <option value="">No HDR</option>
             {environmentConfig.id && !selectedEnvironment && (
-              <option value="" disabled>{environmentConfig.id} (missing)</option>
+              <option value="" disabled>{environmentConfig.name ?? environmentConfig.id} (missing)</option>
             )}
             {environments.map((environment) => (
               <option key={environment.id} value={environment.id}>{environment.name}</option>
@@ -2592,23 +3177,27 @@ function ShowroomInspector({
             onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
           />
           Show HDR image
+          <InfoHint text="On: the HDR photo is visible behind the room as the backdrop, like a sky or studio wall. Off: the HDR is still used to light and reflect off products (see HDR preset above) — it's just invisible, replaced by the room's own floor/walls." />
         </label>
         <div className="v2-compact-field-grid">
-          <NumberField label="Intensity" value={environmentConfig.intensity ?? 1} step={0.05} onChange={(intensity) => onEnvironment({ intensity })} />
-          <NumberField label="Blur" value={environmentConfig.backgroundBlurriness ?? 0.35} step={0.05} onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })} />
-        </div>
-      </section>
-
-      <section className="v2-inspector-card">
-        <header>
-          <span>
-            <strong>Lighting</strong>
-            <small>Ambient {config.lightingConfig?.ambientIntensity ?? 0.8} / Key {config.lightingConfig?.dirIntensity ?? 1.2}</small>
-          </span>
-        </header>
-        <div className="v2-compact-field-grid">
-          <NumberField label="Ambient" value={config.lightingConfig?.ambientIntensity ?? 0.8} step={0.05} onChange={(ambientIntensity) => onLighting({ ambientIntensity })} />
-          <NumberField label="Key" value={config.lightingConfig?.dirIntensity ?? 1.2} step={0.05} onChange={(dirIntensity) => onLighting({ dirIntensity })} />
+          <NumberField
+            label="Intensity"
+            min={0} max={3}
+            value={environmentConfig.intensity ?? 1}
+            step={0.05}
+            disabled={!selectedEnvironment}
+            onChange={(intensity) => onEnvironment({ intensity })}
+            hint="How strongly the HDR lights and reflects off the scene. 1.00 = as captured; higher brightens everything it touches, 0 turns its lighting contribution off (but keeps the backdrop image if shown)."
+          />
+          <NumberField
+            label="Blur"
+            min={0} max={1}
+            value={environmentConfig.backgroundBlurriness ?? 0.35}
+            step={0.05}
+            disabled={!selectedEnvironment}
+            onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })}
+            hint="Softens only the visible backdrop image (when 'Show HDR image' is on) so it doesn't distract from the products in front of it. 0 = sharp photo, 1 = fully soft/blurred. Does not affect lighting or reflections."
+          />
         </div>
       </section>
 
@@ -2619,8 +3208,147 @@ function ShowroomInspector({
             <small>{checklistLoading ? "Checking..." : checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}</small>
           </span>
         </header>
-        <Checklist checklist={checklist} loading={checklistLoading} />
+        <PublishReadinessSummary checklist={checklist} loading={checklistLoading} />
       </section>
+    </div>
+  );
+}
+
+function LightInspector({
+  canAimAtSelectedProduct,
+  light,
+  onAimAtSelectedProduct,
+  onAttachToCeiling,
+  onCenterInView,
+  onRemove,
+  onUpdate,
+}) {
+  const [openSections, setOpenSections] = useState({
+    "light-identity": true,
+    "light-position": true,
+    "light-quality": true,
+    "light-actions": true,
+  });
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  function toggleSection(id) {
+    setOpenSections((current) => ({ ...current, [id]: !current[id] }));
+  }
+  const updateVector = (key, index, value) => {
+    const vector = Array.isArray(light[key]) ? [...light[key]] : [0, 0, 0];
+    vector[index] = Number(value);
+    onUpdate({ [key]: vector });
+  };
+  return (
+    <div className="v2-light-inspector">
+      <InspectorSection id="light-identity" title="Identity" summary={light.enabled ? "Enabled" : "Disabled"} open={openSections["light-identity"]} onToggle={toggleSection}>
+        <Field label="Label" value={light.label} onChange={(label) => onUpdate({ label })} />
+        <label className="v2-prop-group">
+          <span>Type</span>
+          <select value={light.type} onChange={(event) => onUpdate({ type: event.target.value })}>
+            <option value={CEILING_LIGHT_TYPES.PANEL}>Panel light</option>
+            <option value={CEILING_LIGHT_TYPES.SPOT}>Spotlight</option>
+          </select>
+        </label>
+        <label className="v2-toggle">
+          <input type="checkbox" checked={light.enabled} onChange={(event) => onUpdate({ enabled: event.target.checked })} />
+          Enabled
+        </label>
+      </InspectorSection>
+
+      <InspectorSection id="light-position" title="Position" summary={formatVectorSummary(light.position)} open={openSections["light-position"]} onToggle={toggleSection}>
+        <div className="v2-compact-field-grid">
+          <NumberField label="X" value={light.position[0]} step={0.1} onChange={(value) => updateVector("position", 0, value)} />
+          <NumberField label="Y" value={light.position[1]} step={0.1} onChange={(value) => updateVector("position", 1, value)} />
+          <NumberField label="Z" value={light.position[2]} step={0.1} onChange={(value) => updateVector("position", 2, value)} />
+        </div>
+        <div className="v2-compact-field-grid">
+          <button type="button" className="v2-toolbar-btn" onClick={onCenterInView} title="Move to center of current orbit view, at ceiling height">
+            <Crosshair size={13} /> Center in view
+          </button>
+          <button type="button" className="v2-toolbar-btn" onClick={onAttachToCeiling} title="Keep this light's X/Z position but snap its height to the room's ceiling">
+            Attach to ceiling
+          </button>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection id="light-quality" title="Light" summary={`${light.intensity} intensity`} open={openSections["light-quality"]} onToggle={toggleSection}>
+        <label className="v2-prop-group v2-color-row">
+          <span>Color</span>
+          <input type="color" value={light.color} onChange={(event) => onUpdate({ color: event.target.value })} />
+        </label>
+        <KelvinPicker color={light.color} onUpdate={onUpdate} />
+        <NumberField label="Intensity" value={light.intensity} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
+        {light.type === CEILING_LIGHT_TYPES.PANEL ? (
+          <>
+            <div className="v2-compact-field-grid">
+              <NumberField label="Width" value={light.width} step={0.1} onChange={(width) => onUpdate({ width })} />
+              <NumberField label="Height" value={light.height} step={0.1} onChange={(height) => onUpdate({ height })} />
+            </div>
+            <NumberField
+              label="Yaw"
+              value={light.rotation?.[1] ?? 0}
+              step={0.05}
+              onChange={(yaw) => onUpdate({ rotation: [light.rotation?.[0] ?? Math.PI / 2, yaw, light.rotation?.[2] ?? 0] })}
+              hint="Spins this flat panel light around, in radians (not degrees) — this only matters if the panel is not square, since it changes which way the rectangle points."
+            />
+          </>
+        ) : (
+          <>
+            <div className="v2-compact-field-grid">
+              <NumberField label="Target X" value={light.target[0]} step={0.1} onChange={(value) => updateVector("target", 0, value)} />
+              <NumberField label="Target Y" value={light.target[1]} step={0.1} onChange={(value) => updateVector("target", 1, value)} />
+              <NumberField label="Target Z" value={light.target[2]} step={0.1} onChange={(value) => updateVector("target", 2, value)} />
+            </div>
+            <div className="v2-compact-field-grid">
+              <NumberField
+                label="Angle"
+                value={light.angle}
+                step={0.05}
+                onChange={(angle) => onUpdate({ angle })}
+                hint="How wide the spotlight's cone is, in radians. Smaller = a tight, focused beam (like a laser pointer); larger = a wide floodlight covering more of the room."
+              />
+              <NumberField
+                label="Penumbra"
+                value={light.penumbra}
+                step={0.05}
+                onChange={(penumbra) => onUpdate({ penumbra })}
+                hint="How soft the edge of the spotlight's beam looks. 0 = a hard-edged circle of light; 1 = the edge fades out gradually, like a real-world spotlight."
+              />
+              <NumberField
+                label="Distance"
+                value={light.distance}
+                step={0.5}
+                onChange={(distance) => onUpdate({ distance })}
+                hint="How far (in meters) the spotlight's light reaches before fading to nothing. 0 means the light has no distance limit and keeps reaching as far as its Intensity allows."
+              />
+            </div>
+            <label className="v2-toggle">
+              <input type="checkbox" checked={light.castShadow === true} onChange={(event) => onUpdate({ castShadow: event.target.checked })} />
+              Cast shadow
+            </label>
+            <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" disabled={!canAimAtSelectedProduct} onClick={onAimAtSelectedProduct}>
+              Aim at selected product
+            </button>
+          </>
+        )}
+      </InspectorSection>
+
+      <InspectorSection id="light-actions" title="Actions" summary="Editor helper only" open={openSections["light-actions"]} onToggle={toggleSection}>
+        <p className="v2-panel-msg">The marker is visible only in the editor. Visitors see the lighting effect, not the helper.</p>
+        <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide v2-toolbar-btn--danger" onClick={() => setConfirmDelete(true)}>
+          <Trash2 size={13} /> Delete light
+        </button>
+      </InspectorSection>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete light?"
+          description={`Remove "${light.label}" from the scene? You can undo this in the editor.`}
+          confirmLabel="Delete"
+          confirmVariant="danger"
+          onConfirm={() => { setConfirmDelete(false); onRemove(); }}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
     </div>
   );
 }
@@ -2634,6 +3362,7 @@ function WaypointInspector({
   onRemove,
   onSelect,
   onSetEntry,
+  onSetFacingFromCamera,
   onUpdate,
   waypoint,
 }) {
@@ -2662,16 +3391,31 @@ function WaypointInspector({
             onChange={() => onSetEntry(waypoint.id)}
           />
           Entry waypoint
+          <InfoHint text="Where visitors spawn when they enter Guided waypoints mode. Only one waypoint can be the entry point — checking this unchecks it on any other waypoint." />
         </label>
       </InspectorSection>
       <InspectorSection id="waypoint-position" title="Position & facing" summary={formatVectorSummary(waypoint.position)} open onToggle={() => {}}>
         <div className="v2-compact-field-grid">
           <NumberField label="X" value={waypoint.position[0]} onChange={(x) => onUpdate(waypoint.id, { position: [x, waypoint.position[1], waypoint.position[2]] })} />
           <NumberField label="Z" value={waypoint.position[2]} onChange={(z) => onUpdate(waypoint.id, { position: [waypoint.position[0], waypoint.position[1], z] })} />
-          <NumberField label="Facing yaw" value={waypoint.facingYaw ?? 0} step={1} onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })} />
+          <NumberField
+            label="Facing yaw"
+            value={waypoint.facingYaw ?? 0}
+            step={1}
+            onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })}
+            hint="Which direction the visitor looks when they arrive at this waypoint, in degrees (0-360). Typing a number is trial and error — use 'Set facing from camera' below to just look where you want in the viewport and save that direction instead."
+          />
         </div>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={() => onPreview(waypoint.id)}>
           Preview from waypoint
+        </button>
+        <button
+          type="button"
+          className="v2-toolbar-btn v2-toolbar-btn--wide"
+          onClick={onSetFacingFromCamera}
+          title="Preview from this waypoint, orbit to the direction you want, then click this to save it as the facing yaw"
+        >
+          <Camera size={13} /> Set facing from camera
         </button>
       </InspectorSection>
       <InspectorSection id="waypoint-connections" title="Connections" summary={`${waypoint.connectsTo.length} outgoing`} open onToggle={() => {}}>
@@ -2723,48 +3467,6 @@ function WaypointInspector({
         />
       )}
     </>
-  );
-}
-
-function NavigationDisplaySettings({ navigation, onUpdateSettings }) {
-  const fadeEnabled = Boolean(navigation?.markerDistanceFadeEnabled);
-  return (
-    <div className="v2-navigation-display-settings">
-      <label className="v2-toggle">
-        <input
-          type="checkbox"
-          checked={navigation?.markerLabelsEnabled !== false}
-          onChange={(event) => onUpdateSettings({ markerLabelsEnabled: event.target.checked })}
-        />
-        Show marker labels
-      </label>
-      <label className="v2-toggle">
-        <input
-          type="checkbox"
-          checked={fadeEnabled}
-          onChange={(event) => onUpdateSettings({ markerDistanceFadeEnabled: event.target.checked })}
-        />
-        Fade distant markers
-      </label>
-      {fadeEnabled && (
-        <NumberField
-          label="Fade radius"
-          value={navigation?.markerDistanceFadeRadius ?? 15}
-          step={1}
-          onChange={(value) => onUpdateSettings({ markerDistanceFadeRadius: value })}
-        />
-      )}
-      <label className="v2-prop-group">
-        <span>Occlusion</span>
-        <select
-          value={navigation?.markerOcclusionBehavior ?? "always_visible"}
-          onChange={(event) => onUpdateSettings({ markerOcclusionBehavior: event.target.value })}
-        >
-          <option value="always_visible">Always visible</option>
-          <option value="hide_when_occluded">Hide when occluded</option>
-        </select>
-      </label>
-    </div>
   );
 }
 
@@ -2820,20 +3522,20 @@ function Field({ label, value, onChange, disabled = false }) {
   );
 }
 
-function NumberField({ label, value, onChange, step = 0.1 }) {
+function NumberField({ label, value, onChange, step = 0.1, min, max, disabled = false, hint }) {
   return (
     <label className="v2-prop-group">
-      <span>{label}</span>
-      <input type="number" step={step} value={value ?? 0} onChange={(event) => onChange(Number(event.target.value))} />
+      <span>{label}{hint && <InfoHint text={hint} />}</span>
+      <input type="number" step={step} min={min} max={max} disabled={disabled} value={value ?? 0} onChange={(event) => onChange(Number(event.target.value))} />
     </label>
   );
 }
 
-function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled = false }) {
+function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled = false, hint }) {
   const vector = Array.isArray(value) ? value : [0, 0, 0];
   return (
     <fieldset className="v2-inspector-section">
-      <legend>{label}</legend>
+      <legend>{label}{hint && <InfoHint text={hint} />}</legend>
       {["X", "Y", "Z"].map((axis, index) => (
         <label key={axis} className="v2-prop-group">
           <span>{axis}</span>
@@ -2854,16 +3556,56 @@ function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled 
   );
 }
 
-function Checklist({ checklist, loading = false }) {
-  if (loading && !checklist) return <p className="admin-muted">Checking publish readiness...</p>;
-  if (!checklist) return <p className="admin-muted">Publish readiness has not been checked yet.</p>;
+function PublishReadinessSummary({ checklist, loading = false }) {
+  if (loading && !checklist) return <p className="admin-muted v2-publish-summary-note">Checking publish readiness...</p>;
+  if (!checklist) return <p className="admin-muted v2-publish-summary-note">Publish readiness has not been checked yet.</p>;
+
+  const errors = checklist.errors ?? [];
+  const warnings = checklist.warnings ?? [];
+  const visibleIssues = [...errors.map((item) => ({ ...item, severity: "error" })), ...warnings.map((item) => ({ ...item, severity: "warning" }))].slice(0, 4);
+  const remainingCount = Math.max(0, errors.length + warnings.length - visibleIssues.length);
+
+  if (checklist.valid) {
+    return (
+      <div className="v2-publish-summary v2-publish-summary--ready">
+        <span>Ready</span>
+        <p>All required checks passed.</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="v2-checklist-content">
-      {checklist.valid ? <p className="pe-success">Ready to publish</p> : <p className="pe-error-summary">{checklist.errors?.length ?? 0} blocking issues</p>}
-      {(checklist.errors ?? []).map((item) => <p key={`${item.code}-${item.field}`} className="pe-checklist-item pe-checklist-item--error">{item.message}</p>)}
-      {(checklist.warnings ?? []).slice(0, 5).map((item) => <p key={`${item.code}-${item.field}`} className="pe-checklist-item pe-checklist-item--warning">{item.message}</p>)}
+    <div className="v2-publish-summary">
+      <div className="v2-publish-summary-row">
+        <span>{errors.length} blocking</span>
+        {warnings.length > 0 && <small>{warnings.length} warning{warnings.length === 1 ? "" : "s"}</small>}
+      </div>
+      <ul className="v2-publish-issue-list">
+        {visibleIssues.map((item) => (
+          <li key={`${item.severity}-${item.code}-${item.field}-${item.message}`} className={`is-${item.severity}`} title={item.message}>
+            {item.message}
+          </li>
+        ))}
+      </ul>
+      {remainingCount > 0 && <p className="v2-publish-summary-note">+{remainingCount} more issue{remainingCount === 1 ? "" : "s"}</p>}
     </div>
   );
+}
+
+// Bypasses the per-instance `mesh.raycast = noop` override that Model applies
+// in editor mode (that override exists so RaycastBridge's ceiling raycasts
+// aren't blocked by product meshes — see ShowroomV2Scene.jsx), by invoking
+// the real Mesh.prototype method directly. Used only to disambiguate an
+// already-detected proxy overlap, never on every pointer move.
+function raycastRealGeometry(raycaster, root) {
+  if (!root) return null;
+  const intersects = [];
+  root.traverse((child) => {
+    if (child.isMesh) Mesh.prototype.raycast.call(child, raycaster, intersects);
+  });
+  if (!intersects.length) return null;
+  intersects.sort((a, b) => a.distance - b.distance);
+  return intersects[0];
 }
 
 function computeObjectBox(object) {
@@ -2901,4 +3643,8 @@ function formatVectorSummary(value) {
 
 function upsertAsset(assets, asset) {
   return [...assets.filter((item) => item.id !== asset.id), asset];
+}
+
+function recoveryKey(showroomId) {
+  return `showroom-editor-recovery:${showroomId}`;
 }

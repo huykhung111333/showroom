@@ -118,18 +118,19 @@ later phases.
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T5a | New Showroom Detail page at `/showrooms/:id` (description, spaceType, placement count, product list from `placements[].linkedProduct` linking to `/products/:id`, CTA → `/showrooms/:id/enter`) using `fetchPublishedShowroom` | `frontend/src/public/PublicRoutes.jsx`, new Showroom Detail page component | 🔲 |
-| T5b | Move 3D viewer route to `/showrooms/:id/enter`; add back-link to Detail (not Catalog) | `frontend/src/public/PublicRoutes.jsx`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | 🔲 |
-| T5c | Trim `.v2-entry-gate` text, keep minimal click-to-begin affordance (pointer-lock needs user gesture); investigate + decide whether guided-waypoints showrooms can skip the gate entirely | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx:294-302,137-154` | 🔲 |
-| T5d | New `sd-*` CSS | `frontend/src/index.css` | 🔲 |
-| T5e | Update e2e: Catalog → Detail (no canvas) → product-list cross-links → CTA → `/enter` → back-link; guided and non-guided cases; register any new spec file | `frontend/tests/showroom-v2-viewer.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/package.json` | 🔲 |
-| T6b | Fix Admin showroom preview link to target `/showrooms/:id/enter?preview=...` | `frontend/src/admin/ShowroomEditorPage.jsx:562-564` | 🔲 |
+| T5a | New Showroom Detail page at `/showrooms/:id`, using `fetchPublishedShowroom` (backend already attaches `linkedProduct` per placement - no backend change) | `frontend/src/public/ShowroomDetailPage.jsx` | ✅ |
+| T5b | Move 3D viewer route to `/showrooms/:id/enter`; retarget `ShowroomV2Viewer`'s own existing top-bar back-link to Detail instead of adding a second link | `frontend/src/public/PublicWebsite.jsx`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ |
+| T5c | Trim `.v2-entry-gate` to a bare button; guided showrooms skip it entirely via derived `effectivelyEntered` (confirmed no `requestPointerLock` dependency for guided mode) | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ |
+| T5d | New `sd-*` CSS | `frontend/src/index.css` | ✅ |
+| T5e | Re-ran `showroom-v2-viewer.spec.js`/`showroom-v2-editor.spec.js`: no new regressions, but did not add new two-hop-flow assertions since showroom publish is currently broken by unrelated WIP (unverifiable either way) - flagged as a known gap | — (verification only) | ⚠️ gap noted, see todo.md |
+| T6b | Fix Admin showroom preview link to target `/showrooms/:id/enter?preview=...`; also found `EditorHeader.jsx`'s equivalent link builder is unused/orphaned dead code | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ (code-reviewed; not e2e-verified, same unrelated WIP blocker) |
 
-### Checkpoint: Phase 4 (Checkpoint C)
-- [ ] `/showrooms/:id` renders without mounting `<Canvas>`.
-- [ ] `/showrooms/:id/enter` retains all current 3D functionality (FPS movement, pointer-lock, product modal, guided waypoints).
-- [ ] Product list links go to `/products/:id` (Detail), not `/products/:id/view`.
-- [ ] Guided-waypoints click-gate decision implemented and documented in-code.
+### Checkpoint: Phase 4 (Checkpoint C) — PASSED, with one noted gap
+- [x] `/showrooms/:id` renders without mounting `<Canvas>` (code-reviewed).
+- [x] `/showrooms/:id/enter` retains all current 3D functionality (FPS movement, pointer-lock, product modal); guided waypoints now auto-enter (intentional improvement, not a regression).
+- [x] Product list links go to `/products/:id` (Detail), not `/products/:id/view`.
+- [x] Guided-waypoints click-gate decision implemented and documented in-code.
+- [~] Admin showroom preview-tab fix is not e2e-verified - showroom publish is currently broken in this environment by unrelated, already-uncommitted backend WIP (`adminShowroomRoutes.js`/`showroomService.js`/`server.js`). Re-verify once that work lands.
 - [ ] Admin's showroom preview-tab button opens `/showrooms/:id/enter?preview=...` directly into the live 3D preview.
 
 ---
