@@ -305,6 +305,13 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
     }
   });
 
+  const roomShellCount = placements.filter((placement) => placement?.isRoomShell === true).length;
+  if (roomShellCount > 1) {
+    errors.push(issue("TOO_MANY_ROOM_SHELLS", "placements", "Only one placement can be marked as Room shell"));
+  } else if (roomShellCount === 1 && config.spaceType !== "BOUNDED_ROOM") {
+    warnings.push(issue("ROOM_SHELL_WRONG_SPACE_TYPE", "placements", "Room shell placement only takes effect in Bounded room space type"));
+  }
+
   return { valid: errors.length === 0, errors, warnings };
 }
 
@@ -475,6 +482,7 @@ export function serializePlacement(req, placement) {
     scale: placement.scale,
     visible: placement.visible,
     isInteractive: placement.isInteractive,
+    isRoomShell: placement.isRoomShell === true,
     displayOrder: placement.displayOrder,
     focusCamera: placement.focusCamera,
     labelConfig: placement.labelConfig,
@@ -493,6 +501,7 @@ export function normalizePlacements(placements) {
     scale: isVec3(placement.scale) ? placement.scale : [1, 1, 1],
     visible: placement.visible !== false,
     isInteractive: placement.isInteractive !== false,
+    isRoomShell: placement.isRoomShell === true,
     displayOrder: Number.isInteger(placement.displayOrder) ? placement.displayOrder : index,
     focusCamera: placement.focusCamera ?? null,
     labelConfig: placement.labelConfig ?? null,
@@ -531,6 +540,7 @@ function snapshotPlacement(placement) {
     scale: placement.scale ?? [1, 1, 1],
     visible: placement.visible !== false,
     isInteractive: placement.isInteractive !== false,
+    isRoomShell: placement.isRoomShell === true,
     displayOrder: placement.displayOrder ?? 0,
     focusCamera: placement.focusCamera ?? null,
     labelConfig: placement.labelConfig ?? null,

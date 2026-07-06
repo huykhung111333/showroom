@@ -172,6 +172,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       scale: [1, 1, 1],
       visible: true,
       isInteractive: true,
+      isRoomShell: false,
       editorLocked: false,
       displayOrder: get().draftConfig.placements.length,
       focusCamera: null,

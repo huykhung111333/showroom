@@ -18,10 +18,4 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
-  {
-    files: ['agent-skills/**/*.js'],
-    languageOptions: {
-      globals: globals.node,
-    },
-  },
 ])

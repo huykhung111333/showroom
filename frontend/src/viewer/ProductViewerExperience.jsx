@@ -67,18 +67,18 @@ function ProductViewerSession({ mode, product }) {
   const [uiHidden, setUiHidden] = useState(false);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const [introReplayCounter] = useState(
-    product.introConfig?.enabled && product.introConfig?.autoPlay ? 1 : 0,
-  );
+  const [introReplayCounter, setIntroReplayCounter] = useState(0);
   const [modelLoadError, setModelLoadError] = useState(null);
   const [modelReady, setModelReady] = useState(!product.modelUrl);
   const introActiveRef = useRef(false);
+  const introAutoPlayedRef = useRef(false);
   const focusActiveRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingHotspotActionRef = useRef(null);
   const embedded = mode === "admin-preview";
+  const introConfig = viewerState.introConfig ?? product.introConfig;
 
   useEffect(() => {
     function syncFullscreen() {
@@ -87,6 +87,32 @@ function ProductViewerSession({ mode, product }) {
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
+
+  useEffect(() => {
+    if (
+      !modelReady ||
+      modelLoadError ||
+      !introConfig?.enabled ||
+      introConfig.autoPlay === false ||
+      introAutoPlayedRef.current
+    ) {
+      return undefined;
+    }
+
+    introAutoPlayedRef.current = true;
+    let firstFrameId = 0;
+    let secondFrameId = 0;
+    firstFrameId = window.requestAnimationFrame(() => {
+      secondFrameId = window.requestAnimationFrame(() => {
+        setIntroReplayCounter((counter) => counter + 1);
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(firstFrameId);
+      window.cancelAnimationFrame(secondFrameId);
+    };
+  }, [introConfig, modelLoadError, modelReady]);
 
   const activeVariant = resolveActiveVariant(
     product,
@@ -308,7 +334,7 @@ function ProductViewerSession({ mode, product }) {
               resetKey={focusRequest?.id}
             />
             <IntroAnimController
-              config={viewerState.introConfig ?? product.introConfig}
+              config={introConfig}
               introActiveRef={introActiveRef}
               replayCounter={introReplayCounter}
             />

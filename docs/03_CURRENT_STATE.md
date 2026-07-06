@@ -61,6 +61,22 @@ Showroom V2:
 - Working-copy editing for published/unlisted showrooms.
 - Space types: `INFINITE_STUDIO`, `BOUNDED_ROOM`, `TEMPLATE`.
 - Room settings, spawn point editing, preview FPS parity, collision defaults.
+- A placement can be marked `isRoomShell` ("Room shell" role) so a real 3D
+  model provides a Bounded room's own walls/floor; `roomConfig.floorVisible`
+  and `wallsVisible` independently hide the generic floor/wall meshes without
+  changing walking-collision bounds, which stay driven by width/depth. Publish
+  validation rejects more than one Room shell placement per showroom.
+- A placement's auto-detected bounding box (used for the editor selection
+  outline and the invisible click/hover area) can be overridden per placement
+  via `placement.overrides.boundsOverride` when a model's file contains hidden
+  geometry that inflates the auto-computed size.
+- Infinite studio's visitor radius is visualized in the editor as a
+  circle/square outline on the floor (toggles with the Grid button) and its
+  shape is configurable via `roomConfig.visitorShape` (`square` default,
+  `circle` optional). Actual visitor movement collision
+  (`clampPositionToMovementBounds`) matches the chosen shape; waypoint
+  out-of-bounds validation keeps using the existing rectangular
+  approximation.
 - Per-placement overrides for environment, color, material, hotspots, tour, and
   intro behavior.
 - Backend publish validation (including HDR environment readiness) and

@@ -11,6 +11,8 @@ export const INFINITE_STUDIO_DEFAULTS = {
   workspaceRadius: 80,
 };
 
+export const DEFAULT_VISITOR_SHAPE = "square";
+
 export const MIN_WALK_SPEED = 0.5;
 export const MAX_WALK_SPEED = 8;
 export const DEFAULT_WALK_SPEED = 2;
@@ -32,9 +34,13 @@ export function getRoomDimensions(roomConfig) {
 
 export function getInfiniteStudioConfig(roomConfig) {
   return {
-    visitorRadius: minNumber(roomConfig?.visitorRadius, 5, INFINITE_STUDIO_DEFAULTS.visitorRadius),
-    workspaceRadius: minNumber(roomConfig?.workspaceRadius, 5, INFINITE_STUDIO_DEFAULTS.workspaceRadius),
+    visitorRadius: positiveNumber(roomConfig?.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius),
+    workspaceRadius: positiveNumber(roomConfig?.workspaceRadius, INFINITE_STUDIO_DEFAULTS.workspaceRadius),
   };
+}
+
+export function getVisitorShape(roomConfig) {
+  return roomConfig?.visitorShape === "circle" ? "circle" : DEFAULT_VISITOR_SHAPE;
 }
 
 export function getWalkSpeed(roomConfig) {
@@ -95,15 +101,10 @@ export function getSpawnPoint(roomConfig) {
 
 export function clampSpawnToMovementBounds(spawnPoint, spaceType, roomConfig, collisionEnabled = true) {
   const spawn = spawnPoint ?? getSpawnPoint(roomConfig);
-  const bounds = getMovementBounds(spaceType, roomConfig, collisionEnabled);
-  if (!bounds) return spawn;
+  const clamped = clampPositionToMovementBounds(spawn.position[0], spawn.position[2], spaceType, roomConfig, collisionEnabled);
   return {
     ...spawn,
-    position: [
-      Math.max(bounds.minX, Math.min(bounds.maxX, spawn.position[0])),
-      0,
-      Math.max(bounds.minZ, Math.min(bounds.maxZ, spawn.position[2])),
-    ],
+    position: [clamped.x, 0, clamped.z],
   };
 }
 
@@ -131,6 +132,28 @@ export function getMovementBounds(spaceType, roomConfig, collisionEnabled) {
   return getRoomBounds(getRoomDimensions(roomConfig));
 }
 
+// The one visitor-movement-accurate clamp: unlike getMovementBounds (always a
+// rectangle, used elsewhere as a cheap AABB approximation for editor
+// conveniences and waypoint out-of-bounds checks), this respects Infinite
+// studio's chosen shape — a circle clamps by distance from center instead of
+// per-axis, so "visitor radius" is an actual radius when shape is Circle.
+export function clampPositionToMovementBounds(x, z, spaceType, roomConfig, collisionEnabled = true) {
+  if (!collisionEnabled) return { x, z };
+  if (spaceType === "INFINITE_STUDIO" && getVisitorShape(roomConfig) === "circle") {
+    const { visitorRadius } = getInfiniteStudioConfig(roomConfig);
+    const dist = Math.hypot(x, z);
+    if (dist <= visitorRadius || dist === 0) return { x, z };
+    const scale = visitorRadius / dist;
+    return { x: x * scale, z: z * scale };
+  }
+  const bounds = getMovementBounds(spaceType, roomConfig, collisionEnabled);
+  if (!bounds) return { x, z };
+  return {
+    x: Math.max(bounds.minX, Math.min(bounds.maxX, x)),
+    z: Math.max(bounds.minZ, Math.min(bounds.maxZ, z)),
+  };
+}
+
 export function computeEditorZoomLimits(spaceType, roomConfig) {
   if (spaceType === "INFINITE_STUDIO") {
     const { workspaceRadius } = getInfiniteStudioConfig(roomConfig);
@@ -153,11 +176,6 @@ export function computeFloorClamp(box, positionY) {
 function positiveNumber(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : fallback;
-}
-
-function minNumber(value, minimum, fallback) {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= minimum ? number : fallback;
 }
 
 function finiteNumber(value, fallback) {

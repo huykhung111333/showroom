@@ -20,7 +20,9 @@ dist-ssr
 !frontend/.env.example
 
 # Monorepo local state and tool caches
+.claude/
 .codegraph/
+.codex-artifacts/
 backend/.codegraph/
 frontend/node_modules/.vite/
 frontend/test-results/
@@ -30,6 +32,7 @@ workers/**/.wrangler/
 
 # Root-level Wrangler cache and Playwright artifacts
 .wrangler/
+artifacts/
 test-results/
 
 # Worker local asset mirrors (R2 content synced for local development — not source)
@@ -45,8 +48,12 @@ local-storages-for-dev/
 scripts/smoke-output/
 *.smoke.log
 
-# Local storage uploads staging area
-backend/storage/uploads/
+# Local storage staging area
+backend/storage/
+
+# External agent-skill checkouts are not project source.
+agent-skills/
+frontend/agent-skills/
 
 # Editor directories and files
 .vscode/*

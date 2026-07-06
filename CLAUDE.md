@@ -76,19 +76,8 @@ npm ci
 npm test
 ```
 
-## agent-skills
+## Project Review Skills
 
-This project uses [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills).
-Skills live in `.claude/skills/`, agents in `.claude/agents/`, references in `.claude/references/`.
-
-| Command | Purpose |
-| --- | --- |
-| `/spec` | Define requirements and generate `SPEC.md` |
-| `/plan` | Break a spec into a `tasks/plan.md` + `tasks/todo.md` |
-| `/build` | Implement the next pending task (TDD loop) |
-| `/build auto` | Implement every task autonomously after one approval |
-| `/test` | Write failing tests, implement, verify (TDD / Prove-It) |
-| `/review` | Five-axis code review (correctness, readability, architecture, security, performance) |
-| `/code-simplify` | Reduce complexity while keeping tests green |
-| `/ship` | Pre-launch fan-out: code-reviewer + security-auditor + test-engineer → go/no-go |
-| `/webperf` | Web performance audit (Lighthouse / DevTools deep mode or quick static scan) |
+Use the project-specific review files in `skills/` when a request matches their
+area. Do not reintroduce the old generic `.claude/` agent-skills checkout or
+slash-command pack; those were consolidated into `docs/` and `skills/`.

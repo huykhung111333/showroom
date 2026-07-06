@@ -8,6 +8,7 @@ import {
   INFINITE_STUDIO_DEFAULTS,
   MAX_WALK_SPEED,
   MIN_WALK_SPEED,
+  clampPositionToMovementBounds,
   clampSpawnToMovementBounds,
   computeEditorZoomLimits,
   computeFloorClamp,
@@ -17,6 +18,7 @@ import {
   getRoomDimensions,
   getInfiniteStudioConfig,
   getSpawnPoint,
+  getVisitorShape,
   getWalkSpeed,
   normalizeSpawnDirection,
   directionToYawDegrees,
@@ -53,14 +55,16 @@ describe("getInfiniteStudioConfig", () => {
     assert.equal(cfg.workspaceRadius, INFINITE_STUDIO_DEFAULTS.workspaceRadius);
   });
 
-  it("uses provided visitorRadius when >= 5", () => {
-    const cfg = getInfiniteStudioConfig({ visitorRadius: 25 });
-    assert.equal(cfg.visitorRadius, 25);
+  it("uses any positive provided visitorRadius, with no artificial floor", () => {
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: 25 }).visitorRadius, 25);
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: 2 }).visitorRadius, 2);
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: 0.5 }).visitorRadius, 0.5);
   });
 
-  it("falls back to default when visitorRadius < 5", () => {
-    const cfg = getInfiniteStudioConfig({ visitorRadius: 2 });
-    assert.equal(cfg.visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+  it("falls back to default only for non-positive or invalid visitorRadius", () => {
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: 0 }).visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: -5 }).visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
+    assert.equal(getInfiniteStudioConfig({ visitorRadius: Number.NaN }).visitorRadius, INFINITE_STUDIO_DEFAULTS.visitorRadius);
   });
 });
 
@@ -110,6 +114,16 @@ describe("visitor spawn helpers", () => {
     );
     assert.equal(spawn.position[0], 5 - WALL_THICKNESS);
     assert.equal(spawn.position[2], -4 + WALL_THICKNESS);
+  });
+
+  it("clamps spawn to a circular Infinite studio boundary by distance, not per-axis", () => {
+    const spawn = clampSpawnToMovementBounds(
+      { position: [100, 0, 100], direction: [0, 0, -1] },
+      "INFINITE_STUDIO",
+      { visitorRadius: 10, visitorShape: "circle" },
+      true,
+    );
+    assert.ok(Math.abs(Math.hypot(spawn.position[0], spawn.position[2]) - 10) < 1e-9);
   });
 });
 
@@ -173,6 +187,66 @@ describe("getMovementBounds — the shared helper", () => {
     const infBounds = getMovementBounds("INFINITE_STUDIO", null, true);
     const roomBounds = getMovementBounds("BOUNDED_ROOM", null, true);
     assert.ok(infBounds.maxX > roomBounds.maxX);
+  });
+
+  it("BOUNDED_ROOM bounds are unaffected by floorVisible/wallsVisible (display vs. collision stay separate)", () => {
+    const roomConfig = { width: 20, depth: 10 };
+    const visibleBounds = getMovementBounds("BOUNDED_ROOM", roomConfig, true);
+    const hiddenBounds = getMovementBounds(
+      "BOUNDED_ROOM",
+      { ...roomConfig, floorVisible: false, wallsVisible: false },
+      true,
+    );
+    assert.deepEqual(hiddenBounds, visibleBounds);
+  });
+});
+
+describe("getVisitorShape", () => {
+  it("defaults to square for missing or invalid values", () => {
+    assert.equal(getVisitorShape(null), "square");
+    assert.equal(getVisitorShape({}), "square");
+    assert.equal(getVisitorShape({ visitorShape: "hexagon" }), "square");
+  });
+
+  it("returns circle only when explicitly set", () => {
+    assert.equal(getVisitorShape({ visitorShape: "circle" }), "circle");
+  });
+});
+
+describe("clampPositionToMovementBounds", () => {
+  it("matches the existing per-axis clamp for square/BOUNDED_ROOM/TEMPLATE (regression)", () => {
+    const roomConfig = { width: 10, depth: 8 };
+    const clamped = clampPositionToMovementBounds(100, -100, "BOUNDED_ROOM", roomConfig, true);
+    assert.equal(clamped.x, 5 - WALL_THICKNESS);
+    assert.equal(clamped.z, -4 + WALL_THICKNESS);
+  });
+
+  it("Infinite studio square shape (default) clamps per-axis, same as getMovementBounds", () => {
+    const roomConfig = { visitorRadius: 10 };
+    const clamped = clampPositionToMovementBounds(100, 3, "INFINITE_STUDIO", roomConfig, true);
+    assert.equal(clamped.x, 10);
+    assert.equal(clamped.z, 3);
+  });
+
+  it("Infinite studio circle shape clamps by distance from center, preserving direction", () => {
+    const roomConfig = { visitorRadius: 10, visitorShape: "circle" };
+    const clamped = clampPositionToMovementBounds(30, 40, "INFINITE_STUDIO", roomConfig, true);
+    assert.ok(Math.abs(Math.hypot(clamped.x, clamped.z) - 10) < 1e-9);
+    // direction preserved: 30:40 == 3:4 ratio
+    assert.ok(Math.abs(clamped.x / clamped.z - 30 / 40) < 1e-9);
+  });
+
+  it("Infinite studio circle shape leaves points already inside the radius unchanged", () => {
+    const roomConfig = { visitorRadius: 10, visitorShape: "circle" };
+    const clamped = clampPositionToMovementBounds(3, 4, "INFINITE_STUDIO", roomConfig, true);
+    assert.equal(clamped.x, 3);
+    assert.equal(clamped.z, 4);
+  });
+
+  it("returns the position unchanged when collisionEnabled is false", () => {
+    const clamped = clampPositionToMovementBounds(1000, 1000, "INFINITE_STUDIO", { visitorRadius: 10 }, false);
+    assert.equal(clamped.x, 1000);
+    assert.equal(clamped.z, 1000);
   });
 });
 

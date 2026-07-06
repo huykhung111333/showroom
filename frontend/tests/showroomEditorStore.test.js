@@ -92,6 +92,26 @@ describe("showroom editor undo coalescing", () => {
   });
 });
 
+describe("showroom editor room shell placement role", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+    getState().addPlacement(ASSET);
+  });
+
+  it("defaults new placements to isRoomShell: false", () => {
+    assert.equal(placement().isRoomShell, false);
+  });
+
+  it("marks a placement as a room shell via updatePlacement", () => {
+    const id = placement().id;
+    getState().updatePlacement(id, { isRoomShell: true, isInteractive: false, linkedProductId: null });
+
+    const updated = placement();
+    assert.equal(updated.isRoomShell, true);
+    assert.equal(updated.isInteractive, false);
+  });
+});
+
 describe("showroom editor placement lock", () => {
   beforeEach(() => {
     getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);

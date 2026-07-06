@@ -7,6 +7,7 @@ const {
   createPaddedBounds,
   getOverlappingPlacementCandidates,
   resolveCanvasShortcut,
+  resolvePlacementBounds,
   shouldClearSelectionFromPointer,
 } = await import("../src/showroom-v2/editorInteraction.js");
 
@@ -53,6 +54,23 @@ describe("editor interaction helpers", () => {
       center: [0, 1, 0],
       size: [1.4, 2, 1.4],
     });
+  });
+
+  it("resolvePlacementBounds prefers a placement's manual bounds override over the auto-detected bounds", () => {
+    const placement = { overrides: { boundsOverride: { center: [0, 1, 0], size: [1, 1, 1] } } };
+    const autoBounds = { center: [0, 5, 0], size: [10, 10, 10] };
+    assert.deepEqual(resolvePlacementBounds(placement, autoBounds), placement.overrides.boundsOverride);
+  });
+
+  it("resolvePlacementBounds falls back to auto-detected bounds when there is no override", () => {
+    const autoBounds = { center: [0, 5, 0], size: [10, 10, 10] };
+    assert.deepEqual(resolvePlacementBounds({ overrides: null }, autoBounds), autoBounds);
+    assert.deepEqual(resolvePlacementBounds({ overrides: { colorId: "red", boundsOverride: null } }, autoBounds), autoBounds);
+  });
+
+  it("resolvePlacementBounds returns null when neither an override nor auto bounds exist", () => {
+    assert.equal(resolvePlacementBounds({ overrides: null }, null), null);
+    assert.equal(resolvePlacementBounds(null, null), null);
   });
 
   it("extracts distinct overlapping placement candidates nearest-first", () => {

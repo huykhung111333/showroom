@@ -1,11 +1,11 @@
 import { ContactShadows, Edges, Environment, Grid, Html, useGLTF } from "@react-three/drei";
 import { Component, memo, Suspense, useEffect, useMemo, useRef } from "react";
-import { BackSide, Box3, BufferGeometry, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
+import { BackSide, Box3, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 RectAreaLightUniformsLib.init();
-import { getInfiniteStudioConfig, getRoomDimensions } from "./roomGeometry";
+import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
   normalizeEditorDisplay,
@@ -14,7 +14,7 @@ import {
   shouldShowEditorGrid,
   shouldShowEditorHelpers,
 } from "./scenePerformance";
-import { createPaddedBounds } from "./editorInteraction";
+import { createPaddedBounds, resolvePlacementBounds } from "./editorInteraction";
 import { CEILING_LIGHT_TYPES, normalizeCeilingLights } from "./ceilingLights";
 
 const noopRaycast = () => null;
@@ -120,32 +120,42 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
   const floorPattern = roomConfig?.floorPattern === "grid" ? "grid" : "solid";
   const floorGridColor = roomConfig?.floorGridColor ?? "#64748b";
   const floorGridSize = Number(roomConfig?.floorGridSize) > 0 ? Number(roomConfig.floorGridSize) : 1;
+  const floorVisible = roomConfig?.floorVisible !== false;
+  const wallsVisible = roomConfig?.wallsVisible !== false;
   return (
     <group name="blank-room">
       {!hideBackdrop && <StudioBackdrop bottom={wallColor} top="#f8fafc" />}
-      <FloorSurface
-        color={floorColor}
-        gridColor={floorGridColor}
-        gridSize={floorGridSize}
-        pattern={floorPattern}
-        roughness={floorRoughness}
-        sizeX={dims.width}
-        sizeZ={dims.depth}
-      />
-      <mesh receiveShadow position={[0, dims.height / 2, -dims.depth / 2]}>
-        <boxGeometry args={[dims.width, dims.height, 0.25]} />
-        <meshStandardMaterial color={wallColor} roughness={0.9} />
-      </mesh>
-      <mesh receiveShadow position={[-dims.width / 2, dims.height / 2, 0]}>
-        <boxGeometry args={[0.25, dims.height, dims.depth]} />
-        <meshStandardMaterial color={wallColor} roughness={0.9} />
-      </mesh>
-      <mesh receiveShadow position={[dims.width / 2, dims.height / 2, 0]}>
-        <boxGeometry args={[0.25, dims.height, dims.depth]} />
-        <meshStandardMaterial color={wallColor} roughness={0.9} />
-      </mesh>
-      <RoomBaseboard dims={dims} />
-      <FloorSheen size={floorSize} bounded />
+      {floorVisible && (
+        <>
+          <FloorSurface
+            color={floorColor}
+            gridColor={floorGridColor}
+            gridSize={floorGridSize}
+            pattern={floorPattern}
+            roughness={floorRoughness}
+            sizeX={dims.width}
+            sizeZ={dims.depth}
+          />
+          <FloorSheen size={floorSize} bounded />
+        </>
+      )}
+      {wallsVisible && (
+        <>
+          <mesh receiveShadow position={[0, dims.height / 2, -dims.depth / 2]}>
+            <boxGeometry args={[dims.width, dims.height, 0.25]} />
+            <meshStandardMaterial color={wallColor} roughness={0.9} />
+          </mesh>
+          <mesh receiveShadow position={[-dims.width / 2, dims.height / 2, 0]}>
+            <boxGeometry args={[0.25, dims.height, dims.depth]} />
+            <meshStandardMaterial color={wallColor} roughness={0.9} />
+          </mesh>
+          <mesh receiveShadow position={[dims.width / 2, dims.height / 2, 0]}>
+            <boxGeometry args={[0.25, dims.height, dims.depth]} />
+            <meshStandardMaterial color={wallColor} roughness={0.9} />
+          </mesh>
+          <RoomBaseboard dims={dims} />
+        </>
+      )}
     </group>
   );
 }
@@ -185,6 +195,7 @@ function EditorEnvironment({ display, roomConfig, spaceType }) {
   return (
     <group name="editor-environment">
       <EditorGrid size={size} technical={technical} />
+      {spaceType === "INFINITE_STUDIO" && <VisitorBoundaryGizmo roomConfig={roomConfig} />}
     </group>
   );
 }
@@ -484,7 +495,7 @@ export function ShowroomV2Scene({
       {clonePlacements.map((placement) => (
         <Placement
           key={placement.id}
-          bounds={boundsByPlacementId[placement.id]}
+          bounds={resolvePlacementBounds(placement, boundsByPlacementId[placement.id])}
           display={display}
           mode={mode}
           placement={placement}
@@ -793,6 +804,51 @@ function EditorGrid({ size, technical }) {
       </lineSegments>
       <AxisLine axis="x" size={size} />
       <AxisLine axis="z" size={size} />
+    </group>
+  );
+}
+
+// Drawn as a flat ribbon mesh (not a Line) so its width is a real distance in
+// meters, not a 1px screen-space line — WebGL caps lineBasicMaterial width at
+// 1px on most GPUs/browsers regardless of the `linewidth` prop, which made
+// the boundary nearly invisible against the grid.
+const VISITOR_BOUNDARY_COLOR = "#fb923c";
+
+function VisitorBoundaryGizmo({ roomConfig }) {
+  const { visitorRadius } = getInfiniteStudioConfig(roomConfig);
+  const shape = getVisitorShape(roomConfig);
+  const thickness = Math.min(0.6, Math.max(0.15, visitorRadius * 0.015));
+  const material = (
+    <meshBasicMaterial color={VISITOR_BOUNDARY_COLOR} transparent opacity={0.85} depthWrite={false} side={DoubleSide} />
+  );
+  if (shape === "circle") {
+    return (
+      <mesh name="visitor-boundary" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+        <ringGeometry args={[Math.max(0.01, visitorRadius - thickness), visitorRadius + thickness, 96]} />
+        {material}
+      </mesh>
+    );
+  }
+  const side = visitorRadius * 2;
+  const stripArgs = [side + thickness * 2, thickness * 2];
+  return (
+    <group name="visitor-boundary" position={[0, 0.01, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -visitorRadius]}>
+        <planeGeometry args={stripArgs} />
+        {material}
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, visitorRadius]}>
+        <planeGeometry args={stripArgs} />
+        {material}
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, Math.PI / 2]} position={[-visitorRadius, 0, 0]}>
+        <planeGeometry args={stripArgs} />
+        {material}
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, Math.PI / 2]} position={[visitorRadius, 0, 0]}>
+        <planeGeometry args={stripArgs} />
+        {material}
+      </mesh>
     </group>
   );
 }

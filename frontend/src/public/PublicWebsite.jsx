@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Box,
   Check,
+  ChevronLeft,
   MapPinned,
   MousePointerClick,
   Share2,
@@ -111,8 +112,9 @@ function ViewerShell({ backLabel, backTo, children }) {
   return (
     <div className="public-site public-site--viewer">
       {backTo && (
-        <Link className="public-viewer-back-link" to={backTo}>
-          {backLabel}
+        <Link className="public-viewer-back-link" to={backTo} aria-label={backLabel}>
+          <ChevronLeft aria-hidden="true" />
+          <span>{backLabel}</span>
         </Link>
       )}
       <main>{children}</main>
@@ -157,6 +159,9 @@ function PublicHeader() {
         </NavLink>
         <NavLink to="/products">
           Products
+        </NavLink>
+        <NavLink to="/showrooms">
+          Showrooms
         </NavLink>
       </nav>
     </header>

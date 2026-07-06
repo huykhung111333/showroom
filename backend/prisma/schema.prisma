@@ -262,6 +262,7 @@ model ShowroomPlacement {
   scale           Json
   visible         Boolean   @default(true)
   isInteractive   Boolean   @default(true)
+  isRoomShell     Boolean   @default(false)
   displayOrder    Int       @default(0)
   focusCamera     Json?
   labelConfig     Json?

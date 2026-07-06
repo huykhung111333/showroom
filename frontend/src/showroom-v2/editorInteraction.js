@@ -61,6 +61,14 @@ export function shouldClearSelectionFromPointer(pointerDown, pointerUp, options 
   return classifyPointerIntent(pointerDown, pointerUp, options) === "background-click";
 }
 
+// A placement's manual bounds override (see ShowroomEditorPage's "Bounding
+// box" inspector section) always wins over the auto-detected bounds — it
+// exists specifically for models whose file contains hidden geometry that
+// makes the auto-computed box bigger than what's actually visible.
+export function resolvePlacementBounds(placement, autoBounds) {
+  return placement?.overrides?.boundsOverride ?? autoBounds ?? null;
+}
+
 export function createPaddedBounds(bounds, padding = HIT_PROXY_PADDING) {
   const size = sanitizeVec3(bounds?.size, [1.2, 1.8, 1.2]).map((value) => Math.max(0.08, value + padding * 2));
   const center = sanitizeVec3(bounds?.center, [0, size[1] / 2, 0]);

@@ -139,6 +139,89 @@ test("decorative placements persist editor lock and do not require a linked prod
   assert.equal(publicBody.placements[0].linkedProductId, null);
 });
 
+test("a room shell placement publishes and round-trips isRoomShell through the public API", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Room Shell ${randomUUID().slice(0, 8)}`, spaceType: "BOUNDED_ROOM" }),
+  });
+  assert.equal(created.response.status, 201);
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    spaceType: "BOUNDED_ROOM",
+    roomConfig: { ...created.body.draft.configSnapshot.roomConfig, floorVisible: false, wallsVisible: false },
+    placements: [{
+      localId: "shell-1",
+      assetId: asset.id,
+      linkedProductId: null,
+      instanceLabel: "Room shell model",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+      isRoomShell: true,
+    }],
+  };
+  const saved = await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+  assert.equal(saved.response.status, 200);
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, true);
+
+  const published = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(published.response.status, 200);
+  assert.equal(published.body.placements[0].isRoomShell, true);
+
+  const publicResponse = await fetch(`${apiBaseUrl}/showrooms/${published.body.slug}`);
+  const publicBody = await publicResponse.json();
+  assert.equal(publicBody.placements[0].isRoomShell, true);
+});
+
+test("publish validation rejects more than one room shell placement", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Too Many Shells ${randomUUID().slice(0, 8)}`, spaceType: "BOUNDED_ROOM" }),
+  });
+
+  function shellPlacement(localId) {
+    return {
+      localId,
+      assetId: asset.id,
+      linkedProductId: null,
+      instanceLabel: "Room shell model",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+      isRoomShell: true,
+    };
+  }
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    spaceType: "BOUNDED_ROOM",
+    placements: [shellPlacement("shell-1"), shellPlacement("shell-2")],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, false);
+  assert.ok(checklist.body.errors.some((e) => e.code === "TOO_MANY_ROOM_SHELLS"));
+
+  const publishAttempt = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(publishAttempt.response.status, 400);
+});
+
 test("showroom editor serializes legacy HDR keys to the current environments R2 prefix", async () => {
   const created = await adminShowroomRequest("", {
     method: "POST",

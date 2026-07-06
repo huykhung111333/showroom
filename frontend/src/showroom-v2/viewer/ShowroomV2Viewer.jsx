@@ -5,7 +5,7 @@ import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { Vector2, Vector3, PCFShadowMap } from "three";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { getEyeHeight, getLookSensitivity, getMovementBounds, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
+import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
@@ -95,12 +95,16 @@ function FpsMovement({ showroom, enabled }) {
     if (k.right) move.current.add(side.current);
     if (move.current.lengthSq() === 0) return;
     move.current.normalize().multiplyScalar(getWalkSpeed(showroom?.roomConfig) * delta);
-    const bounds = getMovementBounds(showroom?.spaceType, showroom?.roomConfig, showroom?.roomConfig?.collisionDefault !== false);
     const nextX = camera.position.x + move.current.x;
     const nextZ = camera.position.z + move.current.z;
-    const clampedX = bounds ? Math.max(bounds.minX, Math.min(bounds.maxX, nextX)) : nextX;
-    const clampedZ = bounds ? Math.max(bounds.minZ, Math.min(bounds.maxZ, nextZ)) : nextZ;
-    camera.position.set(clampedX, camera.position.y, clampedZ);
+    const clamped = clampPositionToMovementBounds(
+      nextX,
+      nextZ,
+      showroom?.spaceType,
+      showroom?.roomConfig,
+      showroom?.roomConfig?.collisionDefault !== false,
+    );
+    camera.position.set(clamped.x, camera.position.y, clamped.z);
   });
   return null;
 }

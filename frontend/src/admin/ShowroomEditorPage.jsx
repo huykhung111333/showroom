@@ -1684,6 +1684,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             onPlaceOnFloor={placeSelectedOnFloor}
             canPlaceOnFloor={Boolean(selectedPlacement && !selectedPlacement.editorLocked && selectedObject && selectedModel)}
             canAimLightAtSelectedProduct={Boolean((selectedPlacementId ?? lightAimPlacementId) && boundsByPlacementId[selectedPlacementId ?? lightAimPlacementId])}
+            autoBounds={boundsByPlacementId[selectedPlacementId]}
           />
         </aside>
       </div>
@@ -2819,6 +2820,7 @@ const Inspector = memo(function Inspector({
   onRefreshProducts,
   canPlaceOnFloor,
   canAimLightAtSelectedProduct,
+  autoBounds,
 }) {
   const [openSections, setOpenSections] = useState({
     identity: true,
@@ -2833,7 +2835,7 @@ const Inspector = memo(function Inspector({
   const roomSummary = config.spaceType === "BOUNDED_ROOM"
     ? `Bounded room · ${config.roomConfig?.width ?? 12} × ${config.roomConfig?.depth ?? 12} × ${config.roomConfig?.height ?? 4}`
     : `Infinite studio · ${config.roomConfig?.visitorRadius ?? 50}m radius`;
-  const roleSummary = placement?.isInteractive === false ? "Decoration" : "Product";
+  const roleSummary = placement?.isRoomShell ? "Room shell" : placement?.isInteractive === false ? "Decoration" : "Product";
   const placementLocked = Boolean(placement?.editorLocked);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
   const environmentConfig = config.environmentConfig ?? {};
@@ -2911,20 +2913,27 @@ const Inspector = memo(function Inspector({
             <label className="v2-prop-group">
               <span>
                 Placement role
-                <InfoHint text="Product modal: visitors can click this object to open a product info popup (requires linking a product below). Decoration only: the object is purely visual and cannot be clicked." />
+                <InfoHint text="Product modal: visitors can click this object to open a product info popup (requires linking a product below). Decoration only: the object is purely visual and cannot be clicked. Room shell: this object is the room's own walls/floor/ceiling — selecting it hides the generic Bounded room floor and walls so they don't overlap." />
               </span>
               <select
-                value={placement.isInteractive === false ? "DECORATION" : "PRODUCT"}
+                value={placement.isRoomShell ? "ROOM_SHELL" : placement.isInteractive === false ? "DECORATION" : "PRODUCT"}
                 disabled={placementLocked}
                 onChange={(event) => {
-                  const decoration = event.target.value === "DECORATION";
+                  const role = event.target.value;
+                  if (role === "ROOM_SHELL") {
+                    onPlacement({ isRoomShell: true, isInteractive: false, linkedProductId: null });
+                    onRoom({ floorVisible: false, wallsVisible: false });
+                    return;
+                  }
+                  const decoration = role === "DECORATION";
                   onPlacement(decoration
-                    ? { isInteractive: false, linkedProductId: null }
-                    : { isInteractive: true });
+                    ? { isRoomShell: false, isInteractive: false, linkedProductId: null }
+                    : { isRoomShell: false, isInteractive: true });
                 }}
               >
                 <option value="PRODUCT">Product modal</option>
                 <option value="DECORATION">Decoration only</option>
+                <option value="ROOM_SHELL">Room shell</option>
               </select>
             </label>
           </InspectorSection>
@@ -3003,6 +3012,51 @@ const Inspector = memo(function Inspector({
               />
             </InspectorSection>
           )}
+          {!placement.editorLocked && (
+            <InspectorSection
+              id="bounds"
+              title="Bounding box"
+              summary={placement.overrides?.boundsOverride ? "Custom" : "Auto"}
+              open={openSections.bounds}
+              onToggle={toggleSection}
+            >
+              <label className="v2-toggle v2-toggle--compact">
+                <input
+                  type="checkbox"
+                  checked={Boolean(placement.overrides?.boundsOverride)}
+                  onChange={(event) => {
+                    const boundsOverride = event.target.checked
+                      ? {
+                          center: vec3OrDefault(autoBounds?.center, [0, 0.9, 0]),
+                          size: vec3OrDefault(autoBounds?.size, [1.2, 1.8, 1.2]),
+                        }
+                      : null;
+                    onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride } });
+                  }}
+                />
+                Custom bounding box
+                <InfoHint text="Rare case: for some models, the selection outline and invisible click area (auto-detected from the file) come out much bigger than what's actually visible — usually because the file contains extra hidden geometry. Turn this on to type in the real center/size yourself." />
+              </label>
+              {placement.overrides?.boundsOverride && (
+                <>
+                  <VectorField
+                    label="Center"
+                    value={placement.overrides.boundsOverride.center}
+                    step={0.05}
+                    onChange={(center) => onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride: { ...placement.overrides.boundsOverride, center } } })}
+                    hint="Middle point of the selection outline, in meters relative to this placement's own position."
+                  />
+                  <VectorField
+                    label="Size"
+                    value={placement.overrides.boundsOverride.size}
+                    step={0.05}
+                    onChange={(size) => onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride: { ...placement.overrides.boundsOverride, size } } })}
+                    hint="Width/height/depth of the selection outline, in meters. Adjust until the outline matches the part of the model you actually see."
+                  />
+                </>
+              )}
+            </InspectorSection>
+          )}
         </>
       )}
     </div>
@@ -3053,28 +3107,54 @@ function ShowroomInspector({
           </select>
         </label>
         {config.spaceType === "BOUNDED_ROOM" ? (
-          <div className="v2-compact-field-grid">
-            <NumberField label="Width" min={1} value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
-            <NumberField label="Depth" min={1} value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
-            <NumberField label="Height" min={1} value={config.roomConfig?.height ?? 4} onChange={(height) => onRoom({ height })} />
-          </div>
+          <>
+            <div className="v2-compact-field-grid">
+              <NumberField label="Width" min={1} value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
+              <NumberField label="Depth" min={1} value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
+              <NumberField label="Height" min={1} value={config.roomConfig?.height ?? 4} onChange={(height) => onRoom({ height })} />
+            </div>
+            <label className="v2-toggle v2-toggle--compact">
+              <input
+                type="checkbox"
+                checked={config.roomConfig?.wallsVisible !== false}
+                onChange={(event) => onRoom({ wallsVisible: event.target.checked })}
+              />
+              Show walls
+              <InfoHint text="Off: the generic 3-wall box is hidden. Use this when a Room shell placement (see the placement's Identity & role) already provides real walls, so they don't overlap. Width/Depth/Height above still define the walking boundary either way." />
+            </label>
+          </>
         ) : (
-          <div className="v2-compact-field-grid">
-            <NumberField
-              label="Visitor radius"
-              min={5}
-              value={config.roomConfig?.visitorRadius ?? 50}
-              onChange={(visitorRadius) => onRoom({ visitorRadius })}
-              hint="How far from center (in meters) a visitor can walk before hitting an invisible boundary. Keep this at or below Workspace radius so visitors never walk past your placed products."
-            />
-            <NumberField
-              label="Workspace radius"
-              min={5}
-              value={config.roomConfig?.workspaceRadius ?? 80}
-              onChange={(workspaceRadius) => onRoom({ workspaceRadius })}
-              hint="How large the visible studio floor is (in meters from center) and how far the editor camera can zoom out. It's a visual/camera setting, not a wall — it doesn't limit where visitors can walk (that's Visitor radius)."
-            />
-          </div>
+          <>
+            <div className="v2-compact-field-grid">
+              <NumberField
+                label="Visitor radius"
+                min={0.5}
+                value={config.roomConfig?.visitorRadius ?? 50}
+                onChange={(visitorRadius) => onRoom({ visitorRadius })}
+                hint="How far from center (in meters) a visitor can walk before hitting an invisible boundary. Keep this at or below Workspace radius so visitors never walk past your placed products."
+              />
+              <NumberField
+                label="Workspace radius"
+                min={0.5}
+                value={config.roomConfig?.workspaceRadius ?? 80}
+                onChange={(workspaceRadius) => onRoom({ workspaceRadius })}
+                hint="How large the visible studio floor is (in meters from center) and how far the editor camera can zoom out. It's a visual/camera setting, not a wall — it doesn't limit where visitors can walk (that's Visitor radius)."
+              />
+            </div>
+            <label className="v2-prop-group">
+              <span>
+                Visitor area shape
+                <InfoHint text="Changes both the actual walking boundary and the highlighted outline drawn on the floor in the editor (toggle it with the Grid button). Square matches the boundary's previous behavior; Circle makes Visitor radius a true radius." />
+              </span>
+              <select
+                value={config.roomConfig?.visitorShape ?? "square"}
+                onChange={(event) => onRoom({ visitorShape: event.target.value })}
+              >
+                <option value="square">Square</option>
+                <option value="circle">Circle</option>
+              </select>
+            </label>
+          </>
         )}
       </section>
 
@@ -3085,6 +3165,15 @@ function ShowroomInspector({
             <small>{config.roomConfig?.floorPattern === "grid" ? "Grid lines" : "Solid color"}</small>
           </span>
         </header>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            checked={config.roomConfig?.floorVisible !== false}
+            onChange={(event) => onRoom({ floorVisible: event.target.checked })}
+          />
+          Show floor
+          <InfoHint text="Off: the generic floor plane is hidden. Use this when a Room shell placement already provides its own floor. Visitors still can't walk past the room bounds either way." />
+        </label>
         <label className="v2-prop-group v2-color-row">
           <span>Floor color</span>
           <input
@@ -3639,6 +3728,10 @@ function readRenderer(gl) {
 function formatVectorSummary(value) {
   const vector = Array.isArray(value) ? value : [0, 0, 0];
   return vector.map((number) => Number(number ?? 0).toFixed(2)).join(", ");
+}
+
+function vec3OrDefault(value, fallback) {
+  return Array.isArray(value) && value.length === 3 ? value : fallback;
 }
 
 function upsertAsset(assets, asset) {
