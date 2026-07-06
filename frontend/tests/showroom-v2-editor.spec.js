@@ -297,6 +297,36 @@ test("Phase 5: working copy banner, discard draft, and publish validation", asyn
   expect(created.ok()).toBe(true);
   const showroom = await created.json();
 
+  // Showrooms cannot be published with zero placements (MISSING_PLACEMENTS
+  // in showroomService.js, an intentional rule) - add one before publishing.
+  const chairProduct = await page.request.get(`${API_BASE_URL}/api/products/chair`);
+  expect(chairProduct.ok()).toBe(true);
+  const { modelAsset } = await chairProduct.json();
+  const draftPatch = await page.request.patch(
+    `${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`,
+    {
+      headers,
+      data: {
+        config: {
+          ...showroom.draft.configSnapshot,
+          placements: [
+            {
+              localId: "placement-1",
+              assetId: modelAsset.id,
+              position: [0, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+              visible: true,
+              isInteractive: true,
+            },
+          ],
+        },
+        version: showroom.draft.version,
+      },
+    },
+  );
+  expect(draftPatch.ok()).toBe(true);
+
   const consoleErrors = [];
   const failedResponses = [];
   page.on("console", (msg) => {
@@ -313,8 +343,10 @@ test("Phase 5: working copy banner, discard draft, and publish validation", asyn
   });
 
   try {
-    // Publish the showroom via API so the editor opens it in working-copy mode
-    const publishResponse = await page.request.patch(
+    // Publish the showroom via API so the editor opens it in working-copy mode.
+    // Matches publishShowroomEditor's real method in adminApi.js - the route
+    // is router.post(...), not patch.
+    const publishResponse = await page.request.post(
       `${API_BASE_URL}/api/admin/showrooms/${showroom.id}/publish`,
       { headers },
     );
@@ -354,6 +386,12 @@ test("Phase 5: working copy banner, discard draft, and publish validation", asyn
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
   } finally {
+    // This showroom was published above - only DRAFT/ARCHIVED showrooms can
+    // be deleted, so archive it first.
+    await page.request.post(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/status`, {
+      headers,
+      data: { status: "ARCHIVED" },
+    });
     await page.request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, {
       headers,
       timeout: 5_000,

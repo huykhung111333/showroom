@@ -57,7 +57,7 @@ Visitor-facing:
 - Product colors/materials, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, and share URL.
 - V2 product hover/selection, V1 modal overlay, per-placement overrides,
-  dynamic social metadata after JS execution, and empty-showroom state.
+  and empty-showroom state.
 
 Operator-facing:
 

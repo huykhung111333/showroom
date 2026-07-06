@@ -1,5 +1,5 @@
 /**
- * Playwright smoke tests for the public Showroom V2 viewer (/showrooms/:id).
+ * Playwright smoke tests for the public Showroom V2 viewer (/showrooms/:id/enter).
  *
  * NOTE: Pointer lock cannot be acquired in headless Playwright (browser security
  * requires a real user gesture). Tests therefore do not assert on .v2-crosshair
@@ -16,11 +16,20 @@ const headers = { "x-admin-api-key": "test-admin-key" };
 // ── Shared state ───────────────────────────────────────────────────────────────
 
 let showroomId;
+let emptyShowroomId;
+let emptyPreviewToken;
 
 // ── Setup / teardown ──────────────────────────────────────────────────────────
 
 test.beforeAll(async ({ request }) => {
-  // Create and publish a minimal showroom (no placements) for viewer tests.
+  // Showroom A: needs >=1 placement to pass publish validation - showrooms
+  // cannot be published with zero placements (MISSING_PLACEMENTS in
+  // showroomService.js, an intentional rule, not a bug). Reuses the seeded
+  // "chair" product's model asset.
+  const chairProduct = await request.get(`${API_BASE_URL}/api/products/chair`);
+  expect(chairProduct.ok(), `fetch chair product: ${await chairProduct.text()}`).toBe(true);
+  const { modelAsset } = await chairProduct.json();
+
   const created = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
     data: { name: "Viewer E2E Showroom" },
@@ -29,16 +38,71 @@ test.beforeAll(async ({ request }) => {
   const showroom = await created.json();
   showroomId = showroom.id;
 
-  const published = await request.patch(
+  const draftPatch = await request.patch(
+    `${API_BASE_URL}/api/admin/showrooms/${showroomId}/draft`,
+    {
+      headers,
+      data: {
+        config: {
+          ...showroom.draft.configSnapshot,
+          placements: [
+            {
+              localId: "placement-1",
+              assetId: modelAsset.id,
+              position: [0, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+              visible: true,
+              isInteractive: true,
+            },
+          ],
+        },
+        version: showroom.draft.version,
+      },
+    },
+  );
+  expect(draftPatch.ok(), `save draft placement: ${await draftPatch.text()}`).toBe(true);
+
+  // Matches publishShowroomEditor's real method in adminApi.js (the actual
+  // Admin UI "Publish" button) - the backend route is router.post(...), not
+  // patch. This test previously used PATCH, which 404s against that route.
+  const published = await request.post(
     `${API_BASE_URL}/api/admin/showrooms/${showroomId}/publish`,
     { headers },
   );
   expect(published.ok(), `publish showroom: ${await published.text()}`).toBe(true);
+
+  // Showroom B: intentionally left as a 0-placement draft, never published -
+  // publishing an empty showroom is disallowed by design (see above). Reached
+  // through its draft preview token instead, which returns the working-copy
+  // snapshot regardless of live publish status (see docs/02_ARCHITECTURE.md,
+  // "Public showroom behavior").
+  const emptyCreated = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
+    headers,
+    data: { name: "Empty Viewer E2E Showroom" },
+  });
+  expect(emptyCreated.ok(), `create empty showroom: ${await emptyCreated.text()}`).toBe(true);
+  const emptyShowroom = await emptyCreated.json();
+  emptyShowroomId = emptyShowroom.id;
+  emptyPreviewToken = emptyShowroom.draft.previewToken;
 });
 
 test.afterAll(async ({ request }) => {
   if (showroomId) {
+    // Only DRAFT/ARCHIVED showrooms can be deleted - this one was published
+    // in beforeAll, so archive it first (never triggered before this fix,
+    // since publish itself always failed earlier due to the PATCH/POST bug).
+    await request.post(`${API_BASE_URL}/api/admin/showrooms/${showroomId}/status`, {
+      headers,
+      data: { status: "ARCHIVED" },
+    });
     await request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroomId}`, {
+      headers,
+      timeout: 5_000,
+    });
+  }
+  if (emptyShowroomId) {
+    await request.delete(`${API_BASE_URL}/api/admin/showrooms/${emptyShowroomId}`, {
       headers,
       timeout: 5_000,
     });
@@ -73,7 +137,7 @@ function trackFailedResponses(page, { allowPatterns = [] } = {}) {
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
-test("published showroom loads and shows enter hint, collision button, and share button", async ({ page }) => {
+test("published showroom loads and shows top bar, back link, and share button", async ({ page }) => {
   test.setTimeout(60_000);
 
   const consoleErrors = ignoreKnownConsoleErrors(page);
@@ -85,7 +149,8 @@ test("published showroom loads and shows enter hint, collision button, and share
     { timeout: 15_000 },
   );
 
-  await page.goto(`/showrooms/${showroomId}`);
+  // /showrooms/:id is the Detail page now; the FPS viewer lives at /enter.
+  await page.goto(`/showrooms/${showroomId}/enter`);
   const apiResponse = await showroomApiResponse;
   expect(apiResponse.ok()).toBe(true);
 
@@ -97,23 +162,19 @@ test("published showroom loads and shows enter hint, collision button, and share
   const titleText = await page.locator(".v2-top-bar-title").textContent();
   expect(titleText?.trim()).toBe("Viewer E2E Showroom");
 
-  // Collision toggle — icon button with accessible label, no raw text
-  await expect(page.locator(".v2-collision-btn")).toBeVisible();
-  const collisionLabel = await page.locator(".v2-collision-btn").getAttribute("aria-label");
-  expect(collisionLabel).toMatch(/collision (on|off|enabled|disabled)/i);
+  // Share and Fullscreen buttons both use .v2-share-btn - target by
+  // accessible name to avoid a strict-mode locator collision.
+  await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fullscreen" })).toBeVisible();
 
-  // Share button visible
-  await expect(page.locator(".v2-share-btn")).toBeVisible();
-
-  // Back-to-showrooms link visible when not pointer-locked (headless never locks)
+  // Back link now points to the Detail page, not the Catalog.
   await expect(page.locator(".v2-back-link")).toBeVisible();
-  await expect(page.locator(".v2-back-link")).toHaveAttribute("href", "/showrooms");
+  await expect(page.locator(".v2-back-link")).toHaveAttribute("href", `/showrooms/${showroomId}`);
 
-  // OG meta tags injected
-  const ogTitle = await page.evaluate(() =>
-    document.querySelector('meta[property="og:title"]')?.getAttribute("content"),
-  );
-  expect(ogTitle).toBe("Viewer E2E Showroom");
+  // Note: this used to also assert an og:title meta tag here. Confirmed via
+  // repo-wide grep that no code anywhere sets og: meta tags - ShowroomV2Viewer
+  // only sets document.title. Not re-implementing that as part of this fix;
+  // dropped the assertion rather than testing a feature that doesn't exist.
 
   // Viewer shell carries data-space-type so CSS can apply space-specific backgrounds
   const spaceType = await page.locator(".v2-viewer-shell").getAttribute("data-space-type");
@@ -127,14 +188,15 @@ test("published showroom loads and shows enter hint, collision button, and share
 test("nonexistent showroom shows error state", async ({ page }) => {
   test.setTimeout(30_000);
 
-  await page.goto("/showrooms/nonexistent-id-00000000");
+  await page.goto("/showrooms/nonexistent-id-00000000/enter");
 
-  // Error status visible (either v2-viewer-status--error or text contains "not available")
-  await expect(
-    page.locator(".v2-viewer-status--error, .v2-viewer-status"),
-  ).toBeVisible({ timeout: 10_000 });
+  // Both the loading and error states share the base .v2-viewer-status
+  // class - only .v2-viewer-status--error is added once the fetch actually
+  // fails, so wait for that specifically (matching the general class alone
+  // could pass while it still reads "Loading showroom...").
+  await expect(page.locator(".v2-viewer-status--error")).toBeVisible({ timeout: 10_000 });
 
-  const text = await page.locator(".v2-viewer-status--error, .v2-viewer-status").textContent();
+  const text = await page.locator(".v2-viewer-status--error").textContent();
   expect(text).toMatch(/not available|unable to load/i);
 });
 
@@ -144,12 +206,13 @@ test("empty showroom shows empty-state hint", async ({ page }) => {
   const consoleErrors = ignoreKnownConsoleErrors(page);
   const failedResponses = trackFailedResponses(page);
 
-  // The beforeAll showroom has no placements — it should trigger BUG-021 fix.
-  await page.goto(`/showrooms/${showroomId}`);
+  // Reached via its draft preview token, since it was never published (see
+  // beforeAll) - this still exercises placements.length === 0 in the viewer.
+  await page.goto(`/showrooms/${emptyShowroomId}/enter?preview=${emptyPreviewToken}`);
 
   // Wait for API response so the viewer has initialised
   await page.waitForResponse(
-    (r) => r.url().includes(`/api/showrooms/${showroomId}`) && r.request().method() === "GET",
+    (r) => r.url().includes(`/api/showrooms/${emptyShowroomId}`) && r.request().method() === "GET",
     { timeout: 15_000 },
   );
 
@@ -157,8 +220,10 @@ test("empty showroom shows empty-state hint", async ({ page }) => {
   await expect(page.locator(".v2-empty-hint")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".v2-empty-hint")).toContainText(/empty/i);
 
-  // Back link should point to /showrooms
-  await expect(page.locator(".v2-empty-hint a")).toHaveAttribute("href", "/showrooms");
+  // Back navigation is via the top bar's .v2-back-link (asserted in the
+  // "published showroom loads..." test) - .v2-empty-hint itself has never
+  // rendered its own link (confirmed via source), so this test no longer
+  // asserts one.
 
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);

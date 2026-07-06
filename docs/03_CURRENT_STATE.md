@@ -154,6 +154,17 @@ canonical:
   anywhere renders that class - confirmed no mobile-blocking behavior is
   actually wired up. Consistent with the existing documented non-goal ("No
   mobile Showroom V2 viewer controls yet").
+- "V2 viewer injects dynamic `og:` social metadata" is outdated/was never
+  accurate: repo-wide grep found no code anywhere sets `og:`/Twitter meta
+  tags. `ShowroomV2Viewer` only sets `document.title`. Found while fixing
+  `frontend/tests/showroom-v2-viewer.spec.js`, which asserted an `og:title`
+  tag that has never existed in the current implementation.
+- The Showroom V2 viewer's collision-toggle button (`.v2-collision-btn`)
+  referenced in a click-guard selector
+  (`ShowroomV2Viewer.jsx`'s `clickViewer`) has no corresponding rendered
+  button - the feature was removed from the UI at some point but the guard
+  reference and an e2e assertion for it were left behind. Found and removed
+  from `showroom-v2-viewer.spec.js` during the same investigation.
 
 ## Current Risks That Are Real
 
