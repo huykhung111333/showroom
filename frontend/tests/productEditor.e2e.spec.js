@@ -107,26 +107,27 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
 test("revert to published restores a changed setting", async ({ page }) => {
   await openEditor(page, "chair");
 
-  // Switch to Settings mode if not already there
-  const settingsTab = page.locator(".pe-mode-tab", { hasText: /settings/i });
+  // Switch to View mode if not already there
+  const settingsTab = page.locator(".pe-mode-tab", { hasText: /view/i });
   if (await settingsTab.count()) {
     await settingsTab.click();
   }
 
   // Find the floor color input and change it
   const floorColorInput = page.locator('input[type="color"]').first();
-  const originalColor = await floorColorInput.evaluate((el) => el.value).catch(() => null);
+  const originalColor = await floorColorInput.evaluate((el) => el.value.toLowerCase()).catch(() => null);
+  const changedColor = originalColor === "#ff0000" ? "#00ff00" : "#ff0000";
 
   // Change the color to something distinct
-  await page.evaluate(() => {
+  await page.evaluate((nextColor) => {
     const input = document.querySelector('input[type="color"]');
     if (input) {
       const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      nativeInputValueSetter.call(input, "#ff0000");
+      nativeInputValueSetter.call(input, nextColor);
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
-  });
+  }, changedColor);
 
   // Wait for autosave to complete (indicator goes to "Saved")
   await page.locator(".pe-autosave").filter({ hasText: /saved/i }).waitFor({ timeout: 10_000 }).catch(() => {});
@@ -140,11 +141,12 @@ test("revert to published restores a changed setting", async ({ page }) => {
 
   // The version panel should still show "Last published" (chair stays published)
   await expect(page.locator(".pe-panel--version")).toContainText("Last published");
+  await expect(page.locator(".pe-panel--version").getByRole("button", { name: /revert/i })).toBeEnabled();
 
-  // The floor color input should no longer be #ff0000 (reverted to original)
-  const revertedColor = await floorColorInput.evaluate((el) => el.value).catch(() => null);
+  // The floor color input should return to the published value.
+  const revertedColor = await floorColorInput.evaluate((el) => el.value.toLowerCase()).catch(() => null);
   if (originalColor && revertedColor) {
-    expect(revertedColor).not.toBe("#ff0000");
+    expect(revertedColor).toBe(originalColor);
   }
 });
 
@@ -161,4 +163,68 @@ test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
 
   // The hotspot mode tab should become active
   await expect(page.locator(".pe-mode-tab--active")).toContainText(/hotspot/i);
+});
+
+test("dirty editor stays open when immediate autosave fails before navigation", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  await page.route("**/api/admin/products/chair/draft", async (route) => {
+    if (route.request().method() === "PATCH") {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "save failed" }) });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByLabel("Product name").fill(`Chair dirty ${Date.now()}`);
+  await page.getByRole("button", { name: /back/i }).click();
+
+  await expect(page).toHaveURL(/\/admin\/products\/chair\/editor/);
+  await expect(page.getByRole("alert")).toContainText(/Autosave failed/i);
+});
+
+test("settings preset browser opens and shows empty state when no presets are configured", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  await page.locator(".pe-mode-tab").filter({ hasText: "View" }).click();
+  await expect(page.getByText("Public view mode")).toBeVisible();
+  await page.getByRole("button", { name: /Browse floor presets/i }).click();
+
+  await expect(page.getByRole("dialog", { name: "Browse presets" })).toBeVisible();
+  await expect(page.getByText(/No presets available/i)).toBeVisible();
+});
+
+test("editor header opens preview and canvas toolbar exposes contextual tools", async ({ page, context }) => {
+  await openEditor(page, "chair");
+
+  await expect(page.locator(".pe-mode-tab").first()).toHaveAttribute("aria-label", "Assets", { timeout: 10_000 });
+  await expect(page.locator(".pe-mode-tab").nth(1)).toHaveAttribute("aria-label", "View");
+
+  const toolbar = page.locator(".pe-canvas-toolbar");
+  await expect(toolbar.getByRole("button", { name: "Reset view" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Open preview" })).toHaveCount(0);
+  await expect(toolbar.getByRole("button", { name: "Fullscreen" })).toHaveCount(0);
+
+  const popupPromise = context.waitForEvent("page");
+  await page.locator(".pe-topbar").getByRole("button", { name: /Preview/i }).click();
+  const popup = await popupPromise;
+  await popup.waitForLoadState("domcontentloaded");
+  // Only asserts the /view destination (the part this test owns) - whether
+  // a `?preview=` draft token is appended depends on draftPreviewToken
+  // timing in useProductEditorStore, which is unrelated to this route.
+  expect(popup.url()).toContain("/products/chair/view");
+  await popup.close();
+
+  await page.getByLabel("Hotspots").click();
+  await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
+
+  await page.getByLabel("Tour").click();
+  await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toBeVisible();
+
+  await page.getByLabel("Intro").click();
+  await expect(toolbar.getByRole("button", { name: "Play intro preview" })).toBeVisible();
+
+  await page.getByLabel("Variants").click();
+  await expect(toolbar.getByRole("button", { name: "Reset variant preview" })).toBeVisible();
 });

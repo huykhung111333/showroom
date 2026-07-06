@@ -1,34 +1,34 @@
+import { useState } from "react";
+import { ExternalLink, Save } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { AutosaveIndicator } from "./AutosaveIndicator";
 import { PublishButton } from "./PublishButton";
 
-const STATUS_STYLES = {
-  DRAFT:     { bg: "rgba(108,99,255,0.12)", color: "#9D97FF", border: "rgba(108,99,255,0.26)" },
-  PUBLISHED: { bg: "rgba(61,214,140,0.12)", color: "#3DD68C", border: "rgba(61,214,140,0.26)" },
-};
-
-function EditorStatusPill({ status }) {
-  if (!status) return null;
-  const s = STATUS_STYLES[status];
-  if (!s) return null;
-  return (
-    <span style={{
-      display: "inline-flex", alignItems: "center", gap: 4,
-      padding: "3px 10px", borderRadius: 40,
-      fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase",
-      background: s.bg, color: s.color, border: `1px solid ${s.border}`,
-      flexShrink: 0,
-    }}>
-      <span style={{ width: 5, height: 5, borderRadius: "50%", background: "currentColor", display: "inline-block" }} />
-      {status === "PUBLISHED" ? "Live" : "Draft"}
-    </span>
-  );
-}
-
 export function EditorHeader({ adminApiKey, onNavigate, onPublished }) {
+  const productId = useProductEditorStore((s) => s.productId);
   const productMeta = useProductEditorStore((s) => s.productMeta);
   const draftName = useProductEditorStore((s) => s.draftConfig.name);
-  const updateConfig = useProductEditorStore((s) => s.updateConfig);
+  const draftPreviewToken = useProductEditorStore((s) => s.draftPreviewToken);
+  const modelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
+  const checklist = useProductEditorStore((s) => s.checklist);
+  const triggerSave = useProductEditorStore((s) => s._triggerImmediateSave);
+  const [saveError, setSaveError] = useState(null);
+  const productName = draftName || productMeta?.name || "Untitled product";
+
+  async function handleSave() {
+    setSaveError(null);
+    const result = await triggerSave();
+    if (!result?.ok) setSaveError("Save failed");
+  }
+
+  function openPreview() {
+    if (!productId) return;
+    const query = draftPreviewToken ? `?preview=${encodeURIComponent(draftPreviewToken)}` : "";
+    // /products/:id is the lightweight public Detail page, not the 3D
+    // viewer - point at /view so this still opens directly into the live
+    // 3D preview.
+    window.open(`/products/${encodeURIComponent(productId)}/view${query}`, "_blank", "noopener,noreferrer");
+  }
 
   return (
     <header className="pe-topbar">
@@ -39,22 +39,31 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished }) {
           onClick={() => onNavigate("/admin/products")}
           title="Back to products"
         >
-          ← Products
+          &lt;- Back
         </button>
-        <span className="pe-breadcrumb-sep">›</span>
-        <input
-          className="pe-name-input"
-          value={draftName ?? productMeta?.name ?? ""}
-          onChange={(e) => updateConfig({ name: e.target.value })}
-          placeholder="Product name…"
-          aria-label="Product name"
-        />
-        <EditorStatusPill status={productMeta?.status} />
-      </div>
-      <div className="pe-topbar-center">
         <AutosaveIndicator />
       </div>
+
+      <div className="pe-topbar-title" title={productName}>
+        {productName}
+      </div>
+
       <div className="pe-topbar-right">
+        <div className="pe-workspace-status" aria-label="Product editor status">
+          <span className={`pe-workspace-chip pe-workspace-chip--${checklist?.valid ? "success" : "warning"}`}>
+            Publish: {checklist?.valid ? "Ready" : "Issues"}
+          </span>
+          <span className={`pe-workspace-chip pe-workspace-chip--${modelAssetId ? "success" : "warning"}`}>
+            Model: {modelAssetId ? "Ready" : "Missing"}
+          </span>
+        </div>
+        {saveError && <span className="pe-publish-error" role="alert">{saveError}</span>}
+        <button type="button" className="pe-header-btn" onClick={openPreview}>
+          <ExternalLink size={14} /> Preview
+        </button>
+        <button type="button" className="pe-header-btn" onClick={handleSave}>
+          <Save size={14} /> Save
+        </button>
         <PublishButton adminApiKey={adminApiKey} onPublished={onPublished} />
       </div>
     </header>
