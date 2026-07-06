@@ -1,8 +1,26 @@
 import { create } from "zustand";
+import { createFloorAnchor, normalizeVector3Array } from "../canvas/hotspotAnchors.js";
 import { createDefaultIntroConfig, resolveIntroConfig } from "../canvas/introPresets.js";
+import {
+  normalizeGallery,
+  removeGalleryItem,
+  reorderGallery,
+  updateGalleryItem,
+  upsertGalleryAsset,
+} from "./productGallery.js";
 
 const AUTOSAVE_DELAY_MS = 1500;
-const EDITOR_MODES = ["settings", "asset", "variants", "intro", "hotspot", "tour", "preview"];
+const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "tour", "preview"];
+const HOTSPOT_UNDO_LIMIT = 100;
+export const ORIGINAL_COLOR_ID = "original";
+const ORIGINAL_COLOR = {
+  id: ORIGINAL_COLOR_ID,
+  label: "Original",
+  value: null,
+  preserveOriginal: true,
+  targetMaterialNames: [],
+  system: true,
+};
 
 function createEmptyConfig(name = "") {
   return {
@@ -21,9 +39,9 @@ function createEmptyConfig(name = "") {
     gallery: [],
     hotspots: [],
     tour: { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
-    colors: [],
+    colors: [createOriginalColor()],
     materials: [],
-    defaultColorId: null,
+    defaultColorId: ORIGINAL_COLOR_ID,
     defaultMaterialId: null,
   };
 }
@@ -32,6 +50,7 @@ export const useProductEditorStore = create((set, get) => ({
   // Remote data
   productId: null,
   productMeta: null,
+  draftPreviewToken: null,
   publishedConfigSnapshot: null,
 
   // Working copy
@@ -43,8 +62,16 @@ export const useProductEditorStore = create((set, get) => ({
   selectedTourStepLocalId: null,
   hotspotPlacementMode: "idle", // idle | surface | floor
   hotspotPreviewRequest: null,
+  hotspotAnchorStatus: {},
   currentCameraState: null,
   modelMaterialOptions: [],
+  modelLoadState: {
+    assetId: null,
+    modelUrl: null,
+    phase: "idle", // idle | starting | downloading | preparing | warming | ready | error
+    progress: null,
+    error: null,
+  },
   selectedMaterialTargetName: null,
   previewColorId: null,
   previewMaterialId: null,
@@ -57,10 +84,13 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Publish checklist
   checklist: null,
+  checklistValidating: false,
 
   // Undo stack for hotspot edits (session only)
   _undoStack: [],
   _redoStack: [],
+  _draftUndoStack: [],
+  _draftRedoStack: [],
 
   // Camera reset trigger (increment to request a reset in the canvas)
   _cameraResetCounter: 0,
@@ -70,10 +100,11 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null) {
     const base = draftSnapshot && typeof draftSnapshot === "object"
       ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
       : createEmptyConfig(productMeta?.name);
+    base.gallery = normalizeGallery(base.gallery);
     // Fall back to the DB slug when draft doesn't carry one yet
     if (!base.slug && productSlug) base.slug = productSlug;
 
@@ -97,6 +128,10 @@ export const useProductEditorStore = create((set, get) => ({
         autoPlay: resolved.autoPlay,
       };
     }
+    base.colors = normalizeColors(base.colors);
+    if (base.defaultColorId && !base.colors.some((color) => color.id === base.defaultColorId)) {
+      base.defaultColorId = ORIGINAL_COLOR_ID;
+    }
 
     // Determine editorMode:
     //   First load of this product  → no model: "asset"; has model: "settings"
@@ -112,9 +147,11 @@ export const useProductEditorStore = create((set, get) => ({
     set({
       productId,
       productMeta,
+      draftPreviewToken,
       draftConfig: base,
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
       checklist: checklist ?? null,
+      checklistValidating: false,
       editorMode: newMode,
       isDirty: false,
       autosaveStatus: "idle",
@@ -125,12 +162,22 @@ export const useProductEditorStore = create((set, get) => ({
       selectedTourStepLocalId: null,
       hotspotPlacementMode: "idle",
       hotspotPreviewRequest: null,
+      hotspotAnchorStatus: {},
       modelMaterialOptions: [],
+      modelLoadState: {
+        assetId: base.modelAssetId ?? null,
+        modelUrl: base.modelUrl ?? productMeta?.modelUrl ?? null,
+        phase: base.modelAssetId || base.modelUrl || productMeta?.modelUrl ? "ready" : "idle",
+        progress: null,
+        error: null,
+      },
       selectedMaterialTargetName: null,
       previewColorId: base.defaultColorId ?? null,
       previewMaterialId: base.defaultMaterialId ?? null,
       _undoStack: [],
       _redoStack: [],
+      _draftUndoStack: [],
+      _draftRedoStack: [],
     });
   },
 
@@ -142,12 +189,44 @@ export const useProductEditorStore = create((set, get) => ({
     set((state) => ({
       draftConfig: { ...state.draftConfig, ...partial },
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
 
+  undoDraft() {
+    const state = get();
+    const previous = state._draftUndoStack.at(-1);
+    if (!previous) return;
+    set({
+      draftConfig: previous,
+      isDirty: true,
+      _draftUndoStack: state._draftUndoStack.slice(0, -1),
+      _draftRedoStack: [state.draftConfig, ...state._draftRedoStack].slice(0, 50),
+    });
+    get()._scheduleAutosave();
+  },
+
+  redoDraft() {
+    const state = get();
+    const next = state._draftRedoStack[0];
+    if (!next) return;
+    set({
+      draftConfig: next,
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: state._draftRedoStack.slice(1),
+    });
+    get()._scheduleAutosave();
+  },
+
   setChecklist(checklist) {
-    set({ checklist });
+    set({ checklist, checklistValidating: false });
+  },
+
+  setChecklistValidating(validating) {
+    set({ checklistValidating: Boolean(validating) });
   },
 
   setCurrentCameraState(cameraState) {
@@ -164,6 +243,102 @@ export const useProductEditorStore = create((set, get) => ({
     }));
   },
 
+  selectModelAsset(asset) {
+    const modelUrl = asset?.publicUrl ?? null;
+    const nextAssetId = asset?.id ?? null;
+    set((state) => {
+      const modelChanged = (state.draftConfig.modelAssetId ?? null) !== nextAssetId;
+      const nextConfig = {
+        ...state.draftConfig,
+        modelAssetId: nextAssetId,
+        modelKey: asset?.key ?? null,
+        modelUrl,
+      };
+
+      if (modelChanged) {
+        nextConfig.colors = [createOriginalColor()];
+        nextConfig.materials = [];
+        nextConfig.defaultColorId = ORIGINAL_COLOR_ID;
+        nextConfig.defaultMaterialId = null;
+      }
+
+      return {
+        draftConfig: nextConfig,
+        modelLoadState: {
+          assetId: nextAssetId,
+          modelUrl,
+          phase: modelUrl ? "starting" : "error",
+          progress: null,
+          error: modelUrl ? null : "Asset has no public model URL.",
+        },
+        modelMaterialOptions: [],
+        selectedMaterialTargetName: null,
+        previewColorId: modelChanged ? ORIGINAL_COLOR_ID : state.previewColorId,
+        previewMaterialId: modelChanged ? null : state.previewMaterialId,
+        isDirty: true,
+        _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+        _draftRedoStack: [],
+      };
+    });
+    get()._scheduleAutosave();
+  },
+
+  setModelLoadState(patch) {
+    set((state) => {
+      const nextUrl = patch?.modelUrl ?? state.modelLoadState.modelUrl;
+      if (
+        patch?.modelUrl &&
+        state.modelLoadState.modelUrl &&
+        patch.modelUrl !== state.modelLoadState.modelUrl
+      ) {
+        return {};
+      }
+      return {
+        modelLoadState: {
+          ...state.modelLoadState,
+          ...patch,
+          modelUrl: nextUrl,
+        },
+      };
+    });
+  },
+
+  completeModelLoad({ modelUrl, materialOptions }) {
+    const next = Array.isArray(materialOptions) ? materialOptions : [];
+    set((state) => {
+      const currentUrl = state.draftConfig.modelUrl ?? null;
+      if (modelUrl && currentUrl && modelUrl !== currentUrl) return {};
+      return {
+        modelMaterialOptions: next,
+        selectedMaterialTargetName: next.some((option) => option.name === state.selectedMaterialTargetName)
+          ? state.selectedMaterialTargetName
+          : null,
+        modelLoadState: {
+          ...state.modelLoadState,
+          modelUrl: modelUrl ?? state.modelLoadState.modelUrl,
+          phase: "warming",
+          progress: 100,
+          error: null,
+        },
+      };
+    });
+  },
+
+  failModelLoad(modelUrl, error) {
+    set((state) => {
+      const currentUrl = state.draftConfig.modelUrl ?? null;
+      if (modelUrl && currentUrl && modelUrl !== currentUrl) return {};
+      return {
+        modelLoadState: {
+          ...state.modelLoadState,
+          modelUrl: modelUrl ?? state.modelLoadState.modelUrl,
+          phase: "error",
+          error: error?.message ?? String(error ?? "Model failed to load."),
+        },
+      };
+    });
+  },
+
   setSelectedMaterialTarget(name) {
     set((state) => {
       const next = name && state.modelMaterialOptions.some((option) => option.name === name)
@@ -171,6 +346,83 @@ export const useProductEditorStore = create((set, get) => ({
         : null;
       return { selectedMaterialTargetName: next };
     });
+  },
+
+  addGalleryImage(asset) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: upsertGalleryAsset(state.draftConfig.gallery, asset),
+      },
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  updateGalleryImage(id, patch) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: updateGalleryItem(state.draftConfig.gallery, id, patch),
+      },
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  removeGalleryImage(id) {
+    set((state) => {
+      const current = normalizeGallery(state.draftConfig.gallery);
+      const removed = current.find((item) => item.id === id);
+      const nextGallery = removeGalleryItem(current, id);
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery: nextGallery,
+          thumbnailAssetId:
+            removed?.assetId && state.draftConfig.thumbnailAssetId === removed.assetId
+              ? null
+              : state.draftConfig.thumbnailAssetId,
+        },
+        isDirty: true,
+        _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+        _draftRedoStack: [],
+      };
+    });
+    get()._scheduleAutosave();
+  },
+
+  reorderGalleryImage(fromIndex, toIndex) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: reorderGallery(state.draftConfig.gallery, fromIndex, toIndex),
+      },
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  setDefaultGalleryImage(id) {
+    set((state) => {
+      const item = normalizeGallery(state.draftConfig.gallery).find((entry) => entry.id === id);
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          thumbnailAssetId: item?.assetId || null,
+        },
+        isDirty: true,
+        _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+        _draftRedoStack: [],
+      };
+    });
+    get()._scheduleAutosave();
   },
 
   // Autosave internals
@@ -193,7 +445,7 @@ export const useProductEditorStore = create((set, get) => ({
 
   async _doAutosave() {
     const state = get();
-    if (!state.isDirty || !state.productId) return;
+    if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     try {
@@ -208,8 +460,10 @@ export const useProductEditorStore = create((set, get) => ({
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
       set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
       get()._validateChecklist();
+      return { ok: true };
     } catch {
       set({ autosaveStatus: "error" });
+      return { ok: false };
     }
   },
 
@@ -217,6 +471,7 @@ export const useProductEditorStore = create((set, get) => ({
     const state = get();
     if (!state.productId) return;
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+    set({ checklistValidating: true });
     try {
       const res = await fetch(`${apiBase}/api/admin/products/${state.productId}/validate`, {
         method: "POST",
@@ -224,9 +479,12 @@ export const useProductEditorStore = create((set, get) => ({
       });
       if (!res.ok) return;
       const result = await res.json();
-      set({ checklist: result });
+      set({ checklist: result, checklistValidating: false });
     } catch {
-      // silently ignore — checklist stays stale until next save or publish
+      set({ checklistValidating: false });
+      // Silently ignore - checklist stays stale until next save or publish.
+    } finally {
+      set({ checklistValidating: false });
     }
   },
 
@@ -234,8 +492,14 @@ export const useProductEditorStore = create((set, get) => ({
 
   addHotspot(position) {
     const localId = `hs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const markerPosition = [position.x, position.y, position.z];
-    const normal = Array.isArray(position.normal) ? position.normal : [0, 1, 0];
+    const markerPosition = normalizeVector3Array([position.x, position.y, position.z]);
+    const normal = normalizeVector3Array(position.normal, [0, 1, 0]);
+    const anchorMode = position.anchorMode ?? "surface";
+    const anchor = position.anchor ?? (
+      anchorMode === "floor"
+        ? createFloorAnchor({ position: markerPosition, normal })
+        : null
+    );
     const cameraPosition = [
       position.x + normal[0] * 0.8,
       position.y + Math.max(0.5, normal[1] * 0.8),
@@ -249,7 +513,8 @@ export const useProductEditorStore = create((set, get) => ({
       marker: {
         position: markerPosition,
         normal,
-        anchorMode: position.anchorMode ?? "surface",
+        anchorMode,
+        anchor,
         objectName: position.objectName ?? null,
         materialName: position.materialName ?? null,
       },
@@ -283,24 +548,31 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId: localId,
       hotspotPlacementMode: "idle",
       isDirty: true,
-      _undoStack: [...s._undoStack, { type: "hotspot_add", before, localId }],
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId }),
       _redoStack: [],
     }));
     get()._scheduleAutosave();
     return localId;
   },
 
-  updateHotspot(localId, patch) {
+  updateHotspot(localId, patch, options = {}) {
+    const before = get().draftConfig.hotspots;
+    const trackUndo = options.undo !== false;
+    const silent = options.silent === true;
     set((state) => ({
       draftConfig: {
         ...state.draftConfig,
         hotspots: state.draftConfig.hotspots.map((hs) =>
-          hs.localId === localId ? { ...hs, ...patch } : hs,
+          getHotspotIdentity(hs) === localId ? { ...hs, ...patch } : hs,
         ),
       },
-      isDirty: true,
+      isDirty: silent ? state.isDirty : true,
+      _undoStack: trackUndo
+        ? pushHotspotUndo(state._undoStack, { type: "hotspot_update", before, localId })
+        : state._undoStack,
+      _redoStack: trackUndo ? [] : state._redoStack,
     }));
-    get()._scheduleAutosave();
+    if (!silent) get()._scheduleAutosave();
   },
 
   removeHotspot(localId) {
@@ -309,12 +581,12 @@ export const useProductEditorStore = create((set, get) => ({
     set((s) => ({
       draftConfig: {
         ...s.draftConfig,
-        hotspots: s.draftConfig.hotspots.filter((hs) => hs.localId !== localId),
+        hotspots: s.draftConfig.hotspots.filter((hs) => getHotspotIdentity(hs) !== localId),
       },
       selectedHotspotLocalId:
         s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
       isDirty: true,
-      _undoStack: [...s._undoStack, { type: "hotspot_remove", before, localId }],
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_remove", before, localId }),
       _redoStack: [],
     }));
     get()._scheduleAutosave();
@@ -336,6 +608,26 @@ export const useProductEditorStore = create((set, get) => ({
         mode,
         nonce: Date.now(),
       },
+    });
+  },
+
+  setHotspotAnchorStatus(localId, status) {
+    if (!localId) return;
+    set((state) => {
+      const current = state.hotspotAnchorStatus?.[localId];
+      if (
+        current?.resolved === status?.resolved &&
+        current?.reason === status?.reason &&
+        current?.type === status?.type
+      ) {
+        return {};
+      }
+      return {
+        hotspotAnchorStatus: {
+          ...(state.hotspotAnchorStatus ?? {}),
+          [localId]: status,
+        },
+      };
     });
   },
 
@@ -476,34 +768,42 @@ export const useProductEditorStore = create((set, get) => ({
     const id = `color-${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 8)}`;
     const newColor = { id, label: "New color", value: "#ffffff", preserveOriginal: false, targetMaterialNames: [] };
     set((state) => ({
-      draftConfig: { ...state.draftConfig, colors: [...(state.draftConfig.colors ?? []), newColor] },
+      draftConfig: { ...state.draftConfig, colors: [...normalizeColors(state.draftConfig.colors), newColor] },
       previewColorId: id,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
     return id;
   },
 
   updateColor(id, patch) {
+    if (id === ORIGINAL_COLOR_ID) return;
     set((state) => ({
       draftConfig: {
         ...state.draftConfig,
-        colors: (state.draftConfig.colors ?? []).map((c) => (c.id === id ? { ...c, ...patch } : c)),
+        colors: normalizeColors(state.draftConfig.colors).map((c) => (c.id === id ? { ...c, ...patch } : c)),
       },
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
 
   removeColor(id) {
+    if (id === ORIGINAL_COLOR_ID) return;
     set((state) => ({
       draftConfig: {
         ...state.draftConfig,
-        colors: (state.draftConfig.colors ?? []).filter((c) => c.id !== id),
+        colors: normalizeColors(state.draftConfig.colors).filter((c) => c.id !== id),
         defaultColorId: state.draftConfig.defaultColorId === id ? null : state.draftConfig.defaultColorId,
       },
       previewColorId: state.previewColorId === id ? null : state.previewColorId,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -513,6 +813,8 @@ export const useProductEditorStore = create((set, get) => ({
       draftConfig: { ...state.draftConfig, defaultColorId: id ?? null },
       previewColorId: id ?? null,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -524,6 +826,8 @@ export const useProductEditorStore = create((set, get) => ({
       draftConfig: { ...state.draftConfig, materials: [...(state.draftConfig.materials ?? []), newMaterial] },
       previewMaterialId: id,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
     return id;
@@ -536,6 +840,8 @@ export const useProductEditorStore = create((set, get) => ({
         materials: (state.draftConfig.materials ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)),
       },
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -549,6 +855,8 @@ export const useProductEditorStore = create((set, get) => ({
       },
       previewMaterialId: state.previewMaterialId === id ? null : state.previewMaterialId,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -558,6 +866,8 @@ export const useProductEditorStore = create((set, get) => ({
       draftConfig: { ...state.draftConfig, defaultMaterialId: id ?? null },
       previewMaterialId: id ?? null,
       isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -593,4 +903,22 @@ export const useProductEditorStore = create((set, get) => ({
 
 function getAdminToken() {
   return localStorage.getItem("showroom_admin_token") ?? "";
+}
+
+function createOriginalColor() {
+  return { ...ORIGINAL_COLOR, targetMaterialNames: [] };
+}
+
+function normalizeColors(colors) {
+  const entries = Array.isArray(colors) ? colors : [];
+  const withoutOriginal = entries.filter((color) => color?.id !== ORIGINAL_COLOR_ID);
+  return [createOriginalColor(), ...withoutOriginal];
+}
+
+function pushHotspotUndo(stack, entry) {
+  return [...(stack ?? []), entry].slice(-HOTSPOT_UNDO_LIMIT);
+}
+
+function getHotspotIdentity(hotspot) {
+  return hotspot?.localId ?? hotspot?.id;
 }

@@ -18,6 +18,80 @@ function placement() {
   return getState().draftConfig.placements.find((item) => item.assetId === ASSET.id);
 }
 
+describe("showroom editor autosave lost-update guard", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+  });
+
+  it("keeps newer edits when a stale save response resolves", () => {
+    // A save is dispatched at the current edit revision...
+    const dispatchedRevision = getState().editRevision;
+    // ...then the operator edits again before that save resolves.
+    getState().addPlacement(ASSET);
+    // The stale save resolves, echoing the OLD (empty) snapshot.
+    getState().markSaved({ version: 2, configSnapshot: { placements: [] } }, dispatchedRevision);
+
+    // The newer edit must survive and remain dirty so autosave reschedules.
+    assert.equal(getState().draftConfig.placements.length, 1);
+    assert.equal(getState().isDirty, true);
+    // Version still advances so the next save uses the server's version.
+    assert.equal(getState().draftVersion, 2);
+  });
+
+  it("applies the snapshot when no edit happened after dispatch", () => {
+    getState().addPlacement(ASSET);
+    const dispatchedRevision = getState().editRevision;
+    getState().markSaved({ version: 3, configSnapshot: { placements: [], name: "Saved" } }, dispatchedRevision);
+
+    assert.equal(getState().isDirty, false);
+    assert.equal(getState().draftConfig.name, "Saved");
+    assert.equal(getState().draftVersion, 3);
+  });
+});
+
+describe("showroom editor undo coalescing", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+  });
+
+  it("collapses rapid same-label edits into one undo entry", () => {
+    const before = getState().undoStack.length;
+    getState().updateConfig({ name: "A" });
+    getState().updateConfig({ name: "AB" });
+    getState().updateConfig({ name: "ABC" });
+    assert.equal(getState().undoStack.length, before + 1);
+    getState().undo();
+    assert.equal(getState().draftConfig.name ?? "", "");
+  });
+
+  it("keeps distinct-label edits as separate undo entries", () => {
+    const before = getState().undoStack.length;
+    getState().updateConfig({ name: "A" }, "Update name");
+    getState().updateRoomConfig({ width: 5 });
+    assert.equal(getState().undoStack.length, before + 2);
+  });
+
+  it("does not coalesce unrelated room-config edits sharing the default label", () => {
+    // Regression: updateRoomConfig used to push every call under one hardcoded
+    // "Update room" label, so e.g. connecting two waypoints and then deleting a
+    // third within the coalesce window silently merged into a single undo step.
+    const before = getState().undoStack.length;
+    getState().updateRoomConfig({ navigation: { waypoints: [] } }, "Connect waypoints");
+    getState().updateRoomConfig({ navigation: { waypoints: [], mode: "guided_waypoints" } }, "Remove waypoint");
+    assert.equal(getState().undoStack.length, before + 2);
+  });
+
+  it("still coalesces rapid edits that share an explicit label", () => {
+    const initialEyeHeight = getState().draftConfig.roomConfig.eyeHeight;
+    const before = getState().undoStack.length;
+    getState().updateRoomConfig({ eyeHeight: 1.6 }, "Update eye height");
+    getState().updateRoomConfig({ eyeHeight: 1.9 }, "Update eye height");
+    assert.equal(getState().undoStack.length, before + 1);
+    getState().undo();
+    assert.equal(getState().draftConfig.roomConfig.eyeHeight, initialEyeHeight);
+  });
+});
+
 describe("showroom editor placement lock", () => {
   beforeEach(() => {
     getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);

@@ -6,7 +6,7 @@ import { useProductEditorStore } from "../../stores/useProductEditorStore";
 const LERP_SPEED = 3.5;
 
 export function TourPreviewCamera() {
-  const { camera } = useThree();
+  const { camera, controls } = useThree();
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const selectedId = useProductEditorStore((s) => s.selectedTourStepLocalId);
   const steps = useProductEditorStore((s) => s.draftConfig.tour?.steps ?? []);
@@ -31,11 +31,22 @@ export function TourPreviewCamera() {
   useFrame((_, delta) => {
     if (!animatingRef.current || !targetPosRef.current) return;
     camera.position.lerp(targetPosRef.current, Math.min(1, LERP_SPEED * delta));
-    if (targetLookRef.current) camera.lookAt(targetLookRef.current);
+    if (targetLookRef.current) {
+      if (controls?.target) {
+        controls.target.lerp(targetLookRef.current, Math.min(1, LERP_SPEED * delta));
+        controls.update?.();
+      } else {
+        camera.lookAt(targetLookRef.current);
+      }
+    }
 
     const dist = camera.position.distanceTo(targetPosRef.current);
     if (dist < 0.005) {
       camera.position.copy(targetPosRef.current);
+      if (targetLookRef.current) {
+        controls?.target?.copy(targetLookRef.current);
+        controls?.update?.();
+      }
       animatingRef.current = false;
     }
   });

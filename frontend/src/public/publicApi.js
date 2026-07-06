@@ -25,8 +25,13 @@ export async function fetchPublishedProduct(productId, options = {}) {
   return product;
 }
 
-export async function fetchPublishedProductConfig(productId, options = {}) {
-  const path = `/products/${encodeURIComponent(productId)}/config`;
+export async function fetchPublishedProductConfig(productId, previewToken, options = {}) {
+  if (previewToken && typeof previewToken === "object") {
+    options = previewToken;
+    previewToken = null;
+  }
+  const query = previewToken ? `?preview=${encodeURIComponent(previewToken)}` : "";
+  const path = `/products/${encodeURIComponent(productId)}/config${query}`;
   return validateProductConfigResponse(await fetchPublicJson(path, options));
 }
 

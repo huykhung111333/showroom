@@ -1,7 +1,7 @@
-import { Suspense, useEffect, useRef, useState } from "react";
-import { PCFShadowMap } from "three";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { PCFShadowMap, Vector3 } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { TourPreviewCamera } from "./TourPreviewCamera";
@@ -10,6 +10,7 @@ import { FpsCounter } from "../../canvas/FpsCounter";
 import { IntroAnimController } from "../../canvas/IntroAnimController";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
+import { SceneWarmupBridge } from "../../showroom-v2/SceneWarmupBridge";
 
 function toVectorArray(vector) {
   return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
@@ -52,6 +53,113 @@ function CameraResetController() {
   }, [resetCounter, controls]);
 
   return null;
+}
+
+function CameraHomeController({ lockTarget = false, resetKey, target = [0, 0.8, 0] }) {
+  const { camera, controls } = useThree();
+  const appliedKeyRef = useRef(null);
+  const targetRef = useRef(new Vector3(...target));
+  const deltaRef = useRef(new Vector3());
+
+  useFrame(() => {
+    targetRef.current.set(target[0], target[1], target[2]);
+    if (appliedKeyRef.current === resetKey && !lockTarget) return;
+    const lookTarget = targetRef.current;
+    if (controls?.target) {
+      if (lockTarget && controls.target.distanceToSquared(lookTarget) > 0.000001) {
+        deltaRef.current.copy(lookTarget).sub(controls.target);
+        camera.position.add(deltaRef.current);
+      }
+      controls.target.copy(lookTarget);
+      controls.update?.();
+    } else {
+      camera.lookAt(lookTarget);
+    }
+    appliedKeyRef.current = resetKey;
+  }, -2);
+
+  return null;
+}
+
+function CanvasResourceBridge({ modelUrl, onProgress }) {
+  const progress = useProgress();
+
+  useEffect(() => {
+    if (!modelUrl) return;
+    onProgress?.({
+      active: true,
+      errors: [],
+      item: "",
+      loaded: 0,
+      progress: 0,
+      total: 1,
+    });
+  }, [modelUrl, onProgress]);
+
+  useEffect(() => {
+    onProgress?.({
+      active: Boolean(progress.active),
+      errors: progress.errors ?? [],
+      item: progress.item ?? "",
+      loaded: progress.loaded ?? 0,
+      progress: progress.progress ?? 100,
+      total: progress.total ?? 0,
+    });
+  }, [onProgress, progress.active, progress.errors, progress.item, progress.loaded, progress.progress, progress.total]);
+
+  return null;
+}
+
+function CanvasAssetLoadingOverlay({ errors, indeterminate = false, item, percent, phase }) {
+  const pct = Math.max(0, Math.min(100, Math.round(percent ?? 0)));
+  const label = {
+    starting: "Starting download...",
+    downloading: "Downloading model...",
+    preparing: "Preparing model...",
+    warming: "Warming canvas...",
+    error: "Model failed to load",
+  }[phase] ?? "Preparing model...";
+
+  return (
+    <div className="pe-canvas-asset-loading" role="status" aria-label="Loading 3D model">
+      <div className="pe-canvas-loading-spinner" aria-hidden="true" />
+      <div className="pe-canvas-loading-text">
+        <strong>{label}</strong>
+        <span>{indeterminate ? (item || "Working...") : `${pct}%${item ? ` - ${item}` : ""}`}</span>
+      </div>
+      {indeterminate ? (
+        <progress className="pe-canvas-loading-progress" aria-label={label} />
+      ) : (
+        <progress
+          className="pe-canvas-loading-progress"
+          max="100"
+          value={pct}
+          aria-valuenow={pct}
+          aria-valuemin="0"
+          aria-valuemax="100"
+        />
+      )}
+      {errors?.length > 0 && (
+        <small className="pe-canvas-loading-error">{errors.length} asset{errors.length > 1 ? "s" : ""} failed to load</small>
+      )}
+    </div>
+  );
+}
+
+function resolveCanvasLoadingPhase({ combinedLoading, modelLoadPhase, modelUrl, readyModelUrl, resourceProgress }) {
+  if (modelLoadPhase === "warming") return "warming";
+  if (modelLoadPhase === "error") return "error";
+  if (combinedLoading && (resourceProgress.active || resourceProgress.item || (resourceProgress.progress ?? 0) > 0)) {
+    return "downloading";
+  }
+  if (modelUrl && readyModelUrl !== modelUrl) {
+    return modelLoadPhase === "starting" ? "starting" : "preparing";
+  }
+  return modelLoadPhase || "preparing";
+}
+
+function combinedProgressIsDownloading(progress) {
+  return Boolean(progress.active || progress.item || (Number.isFinite(progress.progress) && progress.progress > 0 && progress.progress < 100));
 }
 
 // Fixed camera height above orbit target — matches initial camera.y=2 with target.y=0.
@@ -125,21 +233,47 @@ function CameraStateTracker() {
 export function ProductEditorCanvas() {
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
   const productMeta    = useProductEditorStore((s) => s.productMeta);
+  const editorMode     = useProductEditorStore((s) => s.editorMode);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
   const previewColorId = useProductEditorStore((s) => s.previewColorId);
   const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
   const selectedMaterialTargetName = useProductEditorStore((s) => s.selectedMaterialTargetName);
-  const setModelMaterialOptions = useProductEditorStore((s) => s.setModelMaterialOptions);
+  const modelMaterialOptions = useProductEditorStore((s) => s.modelMaterialOptions);
+  const modelLoadState = useProductEditorStore((s) => s.modelLoadState);
+  const completeModelLoad = useProductEditorStore((s) => s.completeModelLoad);
+  const failModelLoad = useProductEditorStore((s) => s.failModelLoad);
+  const setModelLoadState = useProductEditorStore((s) => s.setModelLoadState);
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const introActiveRef = useRef(false);
   const [modelLoadError, setModelLoadError] = useState(null);
+  const [resourceProgress, setResourceProgress] = useState({ active: true, errors: [], item: "", loaded: 0, progress: 0, total: 1 });
+  const [readyModelUrl, setReadyModelUrl] = useState(null);
+  const [modelFrame, setModelFrame] = useState(null);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
   // productMeta.modelUrl is the resolved URL from the initial load.
   const modelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
 
-  function handleModelError() {
+  useEffect(() => {
+    if (!modelUrl || modelLoadState.phase === "error" || modelLoadState.phase === "ready") return;
+    if (combinedProgressIsDownloading(resourceProgress)) {
+      setModelLoadState({
+        modelUrl,
+        phase: "downloading",
+        progress: Number.isFinite(resourceProgress.progress) ? resourceProgress.progress : null,
+      });
+    }
+  }, [modelLoadState.phase, modelUrl, resourceProgress, setModelLoadState]);
+
+  const handleModelReady = useCallback((event) => {
+    if (!event?.url || event.url !== modelUrl) return;
+    setModelFrame(event.frame ?? null);
+    completeModelLoad({ materialOptions: event.materialOptions, modelUrl: event.url });
+  }, [completeModelLoad, modelUrl]);
+
+  function handleModelError(error) {
     setModelLoadError(modelUrl);
+    failModelLoad(modelUrl, error ?? "Model file failed to load.");
   }
 
   const viewMode = draftConfig.viewMode ?? "orbit";
@@ -149,24 +283,52 @@ export function ProductEditorCanvas() {
 
   const showNoModel = !modelUrl;
   const showLoadError = modelUrl && modelLoadError === modelUrl;
+  const loadingPercent = Math.round(resourceProgress.progress ?? 100);
+  const combinedLoading = resourceProgress.active || (resourceProgress.progress ?? 100) < 100;
+  const hasDeterminateProgress = combinedLoading && Number.isFinite(resourceProgress.progress) && resourceProgress.progress > 0;
+  const loadingPhase = resolveCanvasLoadingPhase({
+    combinedLoading,
+    modelLoadPhase: modelLoadState.phase,
+    modelUrl,
+    readyModelUrl,
+    resourceProgress,
+  });
+  const showAssetLoading = Boolean(
+    modelUrl &&
+    !showLoadError &&
+    (combinedLoading || readyModelUrl !== modelUrl),
+  );
+
+  const handleSceneReady = useCallback(() => {
+    if (!modelUrl) return;
+    setReadyModelUrl(modelUrl);
+    setModelLoadState({ modelUrl, phase: "ready", progress: 100, error: null });
+  }, [modelUrl, setModelLoadState]);
+  const modelTarget = modelFrame?.center ?? [0, 0.5, 0];
+  const cameraHomeKey = `${modelUrl ?? "none"}:${viewMode}:${modelTarget.map((value) => Number(value).toFixed(3)).join(",")}`;
+  const lockShowcaseTarget = isShowcase && editorMode !== "hotspot" && editorMode !== "tour";
 
   return (
     <div className="pe-canvas-root">
-      <Canvas
-        camera={{ position: [0, 2, 5], fov: 45 }}
-        shadows={{ type: PCFShadowMap }}
-        gl={{ antialias: true, alpha: false }}
-        dpr={1}
-      >
+      <div className="pe-canvas-stage">
+        <CanvasResourceBridge modelUrl={modelUrl} onProgress={setResourceProgress} />
+        <Canvas
+          camera={{ position: [0, 2, 5], fov: 45 }}
+          shadows={{ type: PCFShadowMap }}
+          gl={{ antialias: true, alpha: false }}
+          dpr={1}
+        >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />
+          <CameraHomeController lockTarget={lockShowcaseTarget} resetKey={cameraHomeKey} target={modelTarget} />
+          <SceneWarmupBridge active={combinedLoading || !modelUrl || showLoadError} onReady={handleSceneReady} />
           <EditorScene
             activeColor={activeVariant.color}
             activeMaterial={activeVariant.material}
             draftConfig={draftConfig}
             modelUrl={modelUrl}
-            onMaterialOptions={setModelMaterialOptions}
             onModelError={handleModelError}
+            onModelReady={handleModelReady}
             selectedMaterialTargetName={selectedMaterialTargetName}
             viewMode={viewMode}
           />
@@ -199,8 +361,27 @@ export function ProductEditorCanvas() {
             />
           </GizmoHelper>
         </Suspense>
-      </Canvas>
-      <FpsCounter />
+        </Canvas>
+        <FpsCounter />
+        {showAssetLoading && (
+          <CanvasAssetLoadingOverlay
+            errors={resourceProgress.errors}
+            indeterminate={!hasDeterminateProgress || loadingPhase === "starting" || loadingPhase === "preparing" || loadingPhase === "warming"}
+            item={resourceProgress.item}
+            percent={loadingPercent}
+            phase={loadingPhase}
+          />
+        )}
+      </div>
+      <div className="pe-canvas-statusbar" role="status" aria-label="Product canvas status">
+        <span>{viewMode}</span>
+        <span>{showLoadError ? "Model error" : showAssetLoading ? "Loading model" : modelUrl ? "Model ready" : "No model"}</span>
+        <span>{modelMaterialOptions.length} material targets</span>
+        <span>{draftConfig.colors?.length ?? 0} colors</span>
+        <span>{draftConfig.materials?.length ?? 0} materials</span>
+        <span>{draftConfig.hotspots?.length ?? 0} hotspots</span>
+        <span>{draftConfig.tour?.steps?.length ?? 0} tour steps</span>
+      </div>
       {showNoModel && (
         <div className="pe-canvas-no-model">
           <p>No model assigned — select a 3D asset in the Assets tab</p>

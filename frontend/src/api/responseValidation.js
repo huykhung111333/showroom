@@ -159,7 +159,7 @@ export function validateProductConfigResponse(product) {
       "product config.introConfig",
     ),
     viewMode: normalizeOptionalString(source.viewMode ?? product.viewMode, "product config.viewMode") ?? "orbit",
-    gallery: optionalArray(source.gallery ?? product.gallery, "product config.gallery"),
+    gallery: optionalArray(product.gallery ?? source.gallery, "product config.gallery"),
     productInfo: normalizeOptionalObject(
       source.productInfo ?? product.productInfo,
       "product config.productInfo",

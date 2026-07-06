@@ -1,5 +1,7 @@
+import { useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { resolveHotspotAnchor } from "../canvas/hotspotAnchors";
 import { HotspotPin3D } from "../canvas/HotspotPin3D";
-import { getHotspotPosition } from "./viewerConfig";
 
 const MARKER_OFFSET = 0.075;
 
@@ -7,22 +9,21 @@ export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick,
   if (!visible || hotspots.length === 0) return null;
 
   return hotspots.map((hotspot) => {
-    const position = getHotspotPosition(hotspot);
-    if (!position) return null;
     return (
       <ViewerHotspotMarker
         active={activeHotspotId === hotspot.id || activeHotspotId === hotspot.localId}
         hotspot={hotspot}
         key={hotspot.id ?? hotspot.localId}
         onClick={onHotspotClick}
-        position={position}
       />
     );
   });
 }
 
-function ViewerHotspotMarker({ active, hotspot, onClick, position }) {
-  const markerPosition = offsetHotspotPosition(position, hotspot);
+function ViewerHotspotMarker({ active, hotspot, onClick }) {
+  const { scene } = useThree();
+  const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
+  const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
   const label = hotspot.title ? `Open ${hotspot.title}` : "Open hotspot";
 
   return (
@@ -35,8 +36,7 @@ function ViewerHotspotMarker({ active, hotspot, onClick, position }) {
   );
 }
 
-function offsetHotspotPosition(position, hotspot) {
-  const normal = hotspot?.marker?.normal;
+function offsetHotspotPosition(position, normal) {
   if (!Array.isArray(normal) || normal.length !== 3) return position;
   const [nx, ny, nz] = normal.map(Number);
   const length = Math.hypot(nx, ny, nz);

@@ -12,6 +12,7 @@ import { storageConfig } from "./lib/storageProvider.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
 import adminProductEditorRoutes from "./routes/adminProductEditorRoutes.js";
+import adminProductPresetRoutes from "./routes/adminProductPresetRoutes.js";
 import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
@@ -36,7 +37,14 @@ app.set("trust proxy", trustProxySetting);
 app.use(requestIdMiddleware);
 
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGIN || "http://localhost:5173,http://localhost:4173")
+  (process.env.CORS_ORIGIN || [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+  ].join(","))
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
@@ -62,19 +70,26 @@ if (storageConfig.provider === "local") {
 }
 
 const isTest = process.env.NODE_ENV === "test";
+const apiRateLimit = parsePositiveInteger(process.env.API_RATE_LIMIT_PER_MINUTE, 180);
+const adminRateLimit = parsePositiveInteger(process.env.ADMIN_RATE_LIMIT_PER_MINUTE, 60);
+const rateLimitHandler = (req, res) => {
+  res.status(429).json({ message: "Too many requests, please try again later." });
+};
 const apiLimiter = rateLimit({
   windowMs: 60_000,
-  limit: 100,
+  limit: apiRateLimit,
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => isTest,
+  handler: rateLimitHandler,
 });
 const adminLimiter = rateLimit({
   windowMs: 60_000,
-  limit: 20,
+  limit: adminRateLimit,
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => isTest,
+  handler: rateLimitHandler,
 });
 
 app.use("/api/", apiLimiter);
@@ -89,6 +104,7 @@ app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
 app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/admin/products", adminProductEditorRoutes);
+app.use("/api/admin/product-presets", adminProductPresetRoutes);
 app.use("/api/admin/assets", adminAssetRoutes);
 app.use("/api/admin/uploads", adminUploadRoutes);
 app.use("/api/admin/environments", adminEnvironmentRoutes);
@@ -213,6 +229,11 @@ function parseTrustProxySetting(value) {
   }
 
   return value;
+}
+
+function parsePositiveInteger(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

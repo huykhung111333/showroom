@@ -48,12 +48,18 @@ test("catalog leads to a product detail page, then into the 3D viewer", async ({
   await page.getByRole("link", { name: /Modern Chair.*View product/ }).click();
   await expect(page).toHaveURL(/\/products\/chair$/);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
+  await expect(page.getByText("Demo showroom product")).toBeVisible();
+  await expect(page.locator(".pd-media .pv-gallery")).toBeVisible();
+  await expect(page.locator(".pd-media .pv-gallery img")).toHaveAttribute("src", /images\/chair-gallery\.png/);
   await expect(page.locator(".public-product-viewer")).toHaveCount(0);
   expect(configRequests.length).toBe(0);
 
   await page.getByRole("link", { name: "Xem trong không gian 3D" }).click();
   await expect(page).toHaveURL(/\/products\/chair\/view$/);
   await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
+  await expect(page.locator(".public-product-viewer .pv-gallery")).toBeVisible();
+  await expect(page.locator(".public-product-viewer .pv-gallery-frame img")).toHaveAttribute("src", /images\/chair-gallery\.png/);
 });
 
 test("legacy showroom URL redirects to product detail without losing configuration query params", async ({

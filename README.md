@@ -21,6 +21,7 @@ The canonical project knowledge base is in:
 - `docs/05_DECISIONS.md`
 - `docs/06_DEPLOYMENT.md`
 - `docs/07_KNOWN_ISSUES.md`
+- `docs/08_ACCOUNT_SYSTEM_SPEC.md`
 
 AI/review guidance is in `CLAUDE.md` and `skills/`.
 

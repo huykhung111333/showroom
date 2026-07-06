@@ -18,6 +18,7 @@ import { Badge } from "../components/ui/Badge";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
+import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFocusController,
@@ -62,6 +63,7 @@ function ProductViewerSession({ mode, product }) {
   const [revealedHotspotId, setRevealedHotspotId] = useState(null);
   const [focusRequest, setFocusRequest] = useState(null);
   const [tourState, setTourState] = useState({ active: false, index: 0 });
+  const [galleryIndex, setGalleryIndex] = useState(0);
   const [uiHidden, setUiHidden] = useState(false);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
@@ -358,6 +360,8 @@ function ProductViewerSession({ mode, product }) {
             onStopTour={stopTour}
             onTourMove={moveTour}
             product={product}
+            galleryIndex={galleryIndex}
+            onGalleryIndex={setGalleryIndex}
             tourEnabled={tourEnabled}
             tourState={tourState}
             tourSteps={tourSteps}
@@ -589,17 +593,31 @@ function ViewerInfoPanel({
   onStopTour,
   onTourMove,
   product,
+  galleryIndex,
+  onGalleryIndex,
   tourEnabled,
   tourState,
   tourSteps,
 }) {
+  const gallery = product.gallery ?? [];
+  const activeGalleryIndex = Math.min(galleryIndex, Math.max(0, gallery.length - 1));
+
   return (
     <aside className="pv-info-panel" aria-label="Product information">
       <div className="pv-info-heading">
         <Badge className="public-content-badge" variant="info">Published product</Badge>
         <h1>{product.name}</h1>
+        {product.description && <p>{product.description}</p>}
         {modelLoadError && <p className="pv-warning">Model file could not be loaded.</p>}
       </div>
+
+      {gallery.length > 0 && (
+        <ProductGalleryCarousel
+          index={activeGalleryIndex}
+          items={gallery}
+          onIndex={onGalleryIndex}
+        />
+      )}
 
       {tourState.active && currentTourStep && (
         <div className="pv-tour-panel">

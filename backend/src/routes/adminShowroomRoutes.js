@@ -11,10 +11,14 @@ import {
   serializeShowroomConfig,
   serializeShowroom,
   showroomInclude,
+  transitionShowroomStatus,
   validateShowroomDraftForPublish,
 } from "../lib/showroomService.js";
+import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
+
+const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -35,6 +39,17 @@ const patchDraftSchema = z.object({
 const duplicateSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
 }).strict();
+
+const statusSchema = z.object({
+  status: z.enum(["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"]),
+}).strict();
+
+router.get(
+  "/status-counts",
+  asyncHandler(async (req, res) => {
+    res.json(await statusCounts(prisma.showroom, SHOWROOM_STATUSES));
+  }),
+);
 
 router.get(
   "/",
@@ -154,6 +169,16 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id);
     const updated = await publishShowroomDraft(req.params.id);
+    res.json(serializeShowroom(req, updated));
+  }),
+);
+
+router.post(
+  "/:id/status",
+  validateBody(statusSchema),
+  asyncHandler(async (req, res) => {
+    await requireShowroom(req.params.id);
+    const updated = await transitionShowroomStatus(req.params.id, req.validatedBody.status);
     res.json(serializeShowroom(req, updated));
   }),
 );

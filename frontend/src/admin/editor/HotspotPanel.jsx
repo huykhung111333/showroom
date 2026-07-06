@@ -1,4 +1,7 @@
+import { Box, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { EditorIconButton } from "./EditorIconButton";
 import { HotspotForm } from "./HotspotForm";
 
 export function HotspotPanel() {
@@ -12,94 +15,125 @@ export function HotspotPanel() {
   const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
   const undoStack = useProductEditorStore((s) => s._undoStack);
   const redoStack = useProductEditorStore((s) => s._redoStack);
+  const anchorStatus = useProductEditorStore((s) => s.hotspotAnchorStatus ?? {});
   const isPlacing = placementMode !== "idle";
 
   return (
-    <div className="pe-panel pe-hotspot-panel">
-      <div className="pe-hotspot-toolbar">
-        <h3 className="pe-panel-title" style={{ margin: 0 }}>
-          Hotspots ({hotspots.length}/50)
-        </h3>
-        <div className="pe-hotspot-history">
-          <button type="button" title="Undo" disabled={undoStack.length === 0} onClick={undoHotspot}>Undo</button>
-          <button type="button" title="Redo" disabled={redoStack.length === 0} onClick={redoHotspot}>Redo</button>
+    <div className="pe-hotspot-inspector">
+      <div className="pe-hotspot-head">
+        <div>
+          <h3 className="pe-panel-title">Hotspots</h3>
+          <span>{hotspots.length}/50</span>
+        </div>
+        <div className="pe-hotspot-head__actions">
+          <EditorIconButton aria-label="Undo hotspot change" tooltip="Undo hotspot change" disabled={undoStack.length === 0} onClick={undoHotspot}>
+            <Undo2 size={14} strokeWidth={2} />
+          </EditorIconButton>
+          <EditorIconButton aria-label="Redo hotspot change" tooltip="Redo hotspot change" disabled={redoStack.length === 0} onClick={redoHotspot}>
+            <Redo2 size={14} strokeWidth={2} />
+          </EditorIconButton>
         </div>
       </div>
 
-      <div className="pe-hotspot-placement">
-        <button
-          type="button"
-          className={`pe-hotspot-place-primary${placementMode === "surface" ? " is-active" : ""}`}
-          onClick={() => setHotspotPlacementMode("surface")}
-          disabled={hotspots.length >= 50}
-        >
-          Place on model
-        </button>
-        <div className="pe-hotspot-placement-secondary">
+      <section className="pe-hotspot-group">
+        <div className="pe-hotspot-group__header">
+          <h3 className="pe-panel-title">Place</h3>
+        </div>
+        <div className="pe-hotspot-place-card">
+          <button
+            type="button"
+            className={placementMode === "surface" ? "is-active" : ""}
+            disabled={hotspots.length >= 50}
+            onClick={() => setHotspotPlacementMode("surface")}
+          >
+            <MapPin size={14} strokeWidth={2} />
+            <span>Model</span>
+          </button>
           <button
             type="button"
             className={placementMode === "floor" ? "is-active" : ""}
-            onClick={() => setHotspotPlacementMode("floor")}
             disabled={hotspots.length >= 50}
+            onClick={() => setHotspotPlacementMode("floor")}
           >
-            Place on floor
+            <Box size={14} strokeWidth={2} />
+            <span>Floor</span>
           </button>
           {isPlacing && (
-            <button type="button" onClick={() => setHotspotPlacementMode("idle")}>
-              Cancel placement
-            </button>
+            <EditorIconButton aria-label="Cancel hotspot placement" tooltip="Cancel hotspot placement" onClick={() => setHotspotPlacementMode("idle")}>
+              <X size={14} strokeWidth={2} />
+            </EditorIconButton>
           )}
         </div>
-      </div>
+        {isPlacing && (
+          <p className="pe-hotspot-inline-hint">
+            {placementMode === "surface" ? "Click model to create." : "Click floor to create."}
+          </p>
+        )}
+      </section>
 
-      {isPlacing && (
-        <div className="pe-hotspot-placement-hint">
-          <strong>Placement active</strong>
-          <span>
-            {placementMode === "surface"
-              ? "Next click on the model creates one hotspot."
-              : "Next click on the floor creates one hotspot."}
-          </span>
+      <section className="pe-hotspot-group">
+        <div className="pe-hotspot-group__header">
+          <h3 className="pe-panel-title">Items</h3>
+          <span>{hotspots.length}</span>
         </div>
-      )}
-
-      {hotspots.length === 0 && !isPlacing && (
-        <p className="pe-muted" style={{ marginTop: "0.75rem" }}>
-          Use Place on model to create a hotspot intentionally.
-        </p>
-      )}
-
-      {hotspots.length > 0 && (
-        <ul className="pe-hotspot-list">
-          {hotspots.map((hs, i) => (
-            <li
-              key={hs.localId}
-              className={`pe-hotspot-item${selectedId === hs.localId ? " pe-hotspot-item--active" : ""}`}
-              onClick={() => selectHotspot(selectedId === hs.localId ? null : hs.localId)}
-            >
-              <span className="pe-hotspot-index">{i + 1}</span>
-              <span className="pe-hotspot-main">
-                <span className="pe-hotspot-title">{hs.title || "Untitled hotspot"}</span>
-                <span className="pe-hotspot-meta">{resolveActionLabel(hs)}</span>
-              </span>
-              <button
-                type="button"
-                className="pe-hotspot-item-remove"
-                aria-label={`Remove ${hs.title || "hotspot"}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  removeHotspot(hs.localId);
-                }}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        {hotspots.length === 0 ? (
+          <p className="pe-hotspot-empty">No hotspots yet.</p>
+        ) : (
+          <ul className="pe-hotspot-card-list">
+            {hotspots.map((hotspot, index) => (
+              <HotspotListItem
+                anchorStatus={anchorStatus[hotspot.localId ?? hotspot.id]}
+                hotspot={hotspot}
+                index={index}
+                key={hotspot.localId ?? hotspot.id}
+                removeHotspot={removeHotspot}
+                selectHotspot={selectHotspot}
+                selected={selectedId === (hotspot.localId ?? hotspot.id)}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
 
       {selectedId && <HotspotForm localId={selectedId} />}
     </div>
+  );
+}
+
+function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHotspot, selected }) {
+  const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
+  const hotspotId = hotspot.localId ?? hotspot.id;
+  return (
+    <li
+      className={`pe-hotspot-card-item${selected ? " is-active" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => selectHotspot(selected ? null : hotspotId)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          selectHotspot(selected ? null : hotspotId);
+        }
+      }}
+    >
+      <span className="pe-hotspot-card-index">{index + 1}</span>
+      <span className="pe-hotspot-card-main">
+        <strong>{hotspot.title || "Untitled hotspot"}</strong>
+        <small>{resolveActionLabel(hotspot)} - {anchorLabel}</small>
+      </span>
+      <EditorIconButton
+        className="pe-hotspot-card-remove"
+        aria-label={`Remove ${hotspot.title || "hotspot"}`}
+        tooltip={`Remove ${hotspot.title || "hotspot"}`}
+        tone="danger"
+        onClick={(event) => {
+          event.stopPropagation();
+          removeHotspot(hotspotId);
+        }}
+      >
+        <Trash2 size={14} strokeWidth={2} />
+      </EditorIconButton>
+    </li>
   );
 }
 

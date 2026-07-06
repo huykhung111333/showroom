@@ -1,7 +1,10 @@
-import { ContactShadows, Edges, Environment, Html, useGLTF } from "@react-three/drei";
+import { ContactShadows, Edges, Environment, Grid, Html, useGLTF } from "@react-three/drei";
 import { Component, memo, Suspense, useEffect, useMemo, useRef } from "react";
 import { BackSide, Box3, BufferGeometry, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+
+RectAreaLightUniformsLib.init();
 import { getInfiniteStudioConfig, getRoomDimensions } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
@@ -12,6 +15,7 @@ import {
   shouldShowEditorHelpers,
 } from "./scenePerformance";
 import { createPaddedBounds } from "./editorInteraction";
+import { CEILING_LIGHT_TYPES, normalizeCeilingLights } from "./ceilingLights";
 
 const noopRaycast = () => null;
 
@@ -35,7 +39,29 @@ function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, url }) {
   return <primitive object={cloned} />;
 }
 
-function ModelFallback({ label, status = "Loading" }) {
+// Placeholder shown via Suspense while a model streams in. This used to also
+// render an <Html> text label ("Bàn 1 — Loading"), but drei's Html defaults to
+// an enormous z-index (zIndexRange up to ~16.7M) specifically so it always
+// sits above the canvas — which meant it always painted on top of the
+// editor's/viewer's full-cover loading overlay too, no matter how high that
+// overlay's own z-index was set. Since both call sites now always hide this
+// behind that overlay while it's relevant, the label added nothing but a
+// z-index fight; the wireframe box alone is enough of a placeholder.
+function ModelFallback() {
+  return (
+    <mesh>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#f59e0b" wireframe />
+    </mesh>
+  );
+}
+
+// Persistent (not transient) indicator for a placement with no asset URL at
+// all — unlike ModelFallback above, this isn't covered by the loading
+// overlay (there is nothing to load, so it stays visible indefinitely), so it
+// keeps the Html label — an admin actually needs to see which placement is
+// broken.
+function MissingModelPlaceholder({ label }) {
   return (
     <group>
       <mesh>
@@ -45,10 +71,43 @@ function ModelFallback({ label, status = "Loading" }) {
       <Html center position={[0, 0.85, 0]} distanceFactor={8}>
         <div className="v2-asset-placeholder">
           <strong>{label || "Model"}</strong>
-          <span>{status}</span>
+          <span>No model URL</span>
         </div>
       </Html>
     </group>
+  );
+}
+
+function clampFloorRoughness(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : 0.9;
+}
+
+// Solid-color floor plane, with an optional shader-based grid overlay drawn
+// slightly above it (drei's <Grid> — cheap, no texture upload) when the
+// admin picks the "Grid lines" floor pattern.
+function FloorSurface({ color, gridColor, gridSize, pattern, roughness, sizeX, sizeZ }) {
+  return (
+    <>
+      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[sizeX, sizeZ]} />
+        <meshStandardMaterial color={color} roughness={roughness} />
+      </mesh>
+      {pattern === "grid" && (
+        <Grid
+          args={[sizeX, sizeZ]}
+          position={[0, 0.003, 0]}
+          cellSize={gridSize}
+          cellThickness={0.7}
+          cellColor={gridColor}
+          sectionSize={gridSize}
+          sectionThickness={0.7}
+          sectionColor={gridColor}
+          fadeDistance={Math.max(sizeX, sizeZ) * 1.3}
+          fadeStrength={1.5}
+        />
+      )}
+    </>
   );
 }
 
@@ -57,13 +116,22 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
   const floorColor = roomConfig?.floorColor ?? roomConfig?.floorConfig?.color ?? "#ffffff";
   const wallColor = roomConfig?.wallColor ?? "#f3f4f6";
   const floorSize = Math.max(dims.width, dims.depth);
+  const floorRoughness = clampFloorRoughness(roomConfig?.floorRoughness);
+  const floorPattern = roomConfig?.floorPattern === "grid" ? "grid" : "solid";
+  const floorGridColor = roomConfig?.floorGridColor ?? "#64748b";
+  const floorGridSize = Number(roomConfig?.floorGridSize) > 0 ? Number(roomConfig.floorGridSize) : 1;
   return (
     <group name="blank-room">
       {!hideBackdrop && <StudioBackdrop bottom={wallColor} top="#f8fafc" />}
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[dims.width, dims.depth]} />
-        <meshStandardMaterial color={floorColor} roughness={0.9} />
-      </mesh>
+      <FloorSurface
+        color={floorColor}
+        gridColor={floorGridColor}
+        gridSize={floorGridSize}
+        pattern={floorPattern}
+        roughness={floorRoughness}
+        sizeX={dims.width}
+        sizeZ={dims.depth}
+      />
       <mesh receiveShadow position={[0, dims.height / 2, -dims.depth / 2]}>
         <boxGeometry args={[dims.width, dims.height, 0.25]} />
         <meshStandardMaterial color={wallColor} roughness={0.9} />
@@ -85,13 +153,22 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
 function InfiniteStudio({ hideBackdrop, roomConfig }) {
   const cfg = getInfiniteStudioConfig(roomConfig);
   const floorSize = cfg.workspaceRadius * 2;
+  const floorRoughness = clampFloorRoughness(roomConfig?.floorRoughness);
+  const floorPattern = roomConfig?.floorPattern === "grid" ? "grid" : "solid";
+  const floorGridColor = roomConfig?.floorGridColor ?? "#64748b";
+  const floorGridSize = Number(roomConfig?.floorGridSize) > 0 ? Number(roomConfig.floorGridSize) : 1;
   return (
     <group name="infinite-studio">
       {!hideBackdrop && <StudioBackdrop bottom={roomConfig?.backgroundColor ?? "#eef4fb"} top="#fbfdff" />}
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[floorSize, floorSize]} />
-        <meshStandardMaterial color={roomConfig?.floorColor ?? "#ffffff"} roughness={0.95} />
-      </mesh>
+      <FloorSurface
+        color={roomConfig?.floorColor ?? "#ffffff"}
+        gridColor={floorGridColor}
+        gridSize={floorGridSize}
+        pattern={floorPattern}
+        roughness={floorRoughness}
+        sizeX={floorSize}
+        sizeZ={floorSize}
+      />
       <FloorSheen size={floorSize} />
       <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={cfg.workspaceRadius} blur={2.5} far={8} />
     </group>
@@ -108,7 +185,6 @@ function EditorEnvironment({ display, roomConfig, spaceType }) {
   return (
     <group name="editor-environment">
       <EditorGrid size={size} technical={technical} />
-      {shouldShowEditorHelpers(display) && <WorldAxisHelper size={Math.min(size * 0.18, 4)} />}
     </group>
   );
 }
@@ -167,12 +243,16 @@ const Placement = memo(function Placement({
       {placement.editorLocked && shouldShowEditorHelpers(display) && <PlacementBadge bounds={bounds} label="Locked" tone="locked" />}
       {hidden && <HiddenPlacementGhost bounds={bounds} />}
       {showLabel && (
-        <Html center position={[0, 1.8, 0]} distanceFactor={8}>
+        // No distanceFactor — that scales the label's size with camera
+        // distance (drei's Html defaults distanceFactor=undefined to a
+        // constant, unscaled size), which read as the name growing/shrinking
+        // pointlessly as the visitor moved rather than staying legible.
+        <Html center position={[0, 1.8, 0]}>
           <div className="v2-hover-label">{label}</div>
         </Html>
       )}
       {!hidden && url ? (
-        <Suspense fallback={<ModelFallback label={label} />}>
+        <Suspense fallback={<ModelFallback />}>
           <Model
             disableRaycast={mode === "editor"}
             onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
@@ -182,11 +262,20 @@ const Placement = memo(function Placement({
           />
         </Suspense>
       ) : !hidden ? (
-        <ModelFallback label={label} status="No model URL" />
+        <MissingModelPlaceholder label={label} />
       ) : null}
     </group>
   );
 });
+
+// A waypoint marker's hit sphere is a small, deliberately-aimed-at target; a
+// placement's hit box is a loose padded region around a whole model and can
+// easily overlap a nearby marker. If the ray crosses both, assume the click
+// was meant for the marker and don't consume it here — leave it unhandled
+// (no stopPropagation) so it falls through to the marker's own handler.
+function rayAlsoHitsWaypointMarker(event) {
+  return Boolean(event.intersections?.some((hit) => hit.object?.userData?.waypointMarker));
+}
 
 function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPointerOver, onPointerOut, placementId }) {
   const hitBounds = createPaddedBounds(bounds);
@@ -194,19 +283,19 @@ function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPoin
     <mesh
       name={`placement-hit-${placementId}`}
       position={hitBounds.center}
-      userData={{ placementHitProxy: true }}
+      userData={{ placementHitProxy: true, placementId }}
       onClick={(event) => {
-        if (!canInteract) return;
+        if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
         event.stopPropagation();
-        onClick?.(placementId);
+        onClick?.(placementId, event);
       }}
       onDoubleClick={(event) => {
-        if (!canInteract) return;
+        if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
         event.stopPropagation();
-        onDoubleClick?.(placementId);
+        onDoubleClick?.(placementId, event);
       }}
       onPointerOver={(event) => {
-        if (!canInteract) return;
+        if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
         event.stopPropagation();
         onPointerOver?.(placementId);
       }}
@@ -343,6 +432,7 @@ export function ShowroomV2Scene({
   placements = [],
   mode = "viewer",
   selectedPlacementId = null,
+  selectedLightId = null,
   hoveredPlacementId = null,
   onPlacementClick,
   onPlacementDoubleClick,
@@ -351,6 +441,8 @@ export function ShowroomV2Scene({
   onPlacementModelLoad,
   onPlacementObjectRef,
   onPlacementModelRef,
+  onLightClick,
+  showLightHelpers = true,
   children,
 }) {
   const roomConfig = showroom?.roomConfig ?? {};
@@ -374,6 +466,14 @@ export function ShowroomV2Scene({
         shadow-mapSize={[1024, 1024]}
       />
       <directionalLight position={[-5, 6, -5]} intensity={0.35} />
+      <CeilingLights
+        lights={lighting.ceilingLights}
+        intensityScale={lighting.ceilingIntensityScale ?? 1}
+        mode={mode}
+        selectedLightId={selectedLightId}
+        onLightClick={onLightClick}
+        showHelpers={showLightHelpers}
+      />
       <ShowroomEnvironment config={environmentConfig} showBackground={showHdrBackground} />
       {spaceType === "INFINITE_STUDIO" ? (
         <InfiniteStudio hideBackdrop={showHdrBackground} roomConfig={roomConfig} />
@@ -401,7 +501,7 @@ export function ShowroomV2Scene({
         />
       ))}
       {instancedGroups.map((group) => (
-        <Suspense key={group.key} fallback={group.placements.map((placement) => <ModelFallback key={placement.id} label={placement.instanceLabel || placement.asset?.key} />)}>
+        <Suspense key={group.key} fallback={group.placements.map((placement) => <ModelFallback key={placement.id} />)}>
           <InstancedPlacementGroup
             boundsByPlacementId={boundsByPlacementId}
             display={display}
@@ -422,6 +522,181 @@ export function ShowroomV2Scene({
       {children}
     </group>
   );
+}
+
+function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightClick, showHelpers = true }) {
+  const normalizedLights = useMemo(() => normalizeCeilingLights(lights), [lights]);
+  return (
+    <group name="showroom-ceiling-lights">
+      {normalizedLights.map((light) => (
+        <CeilingLight
+          key={light.id}
+          intensityScale={intensityScale}
+          light={light}
+          mode={mode}
+          selected={light.id === selectedLightId}
+          onClick={onLightClick}
+          showHelper={showHelpers || light.id === selectedLightId}
+        />
+      ))}
+    </group>
+  );
+}
+
+function CeilingLight({ intensityScale, light, mode, selected, onClick, showHelper = true }) {
+  const scaledIntensity = light.intensity * intensityScale;
+  if (!light.enabled) {
+    return mode === "editor" && showHelper ? <CeilingLightHelper light={light} selected={selected} onClick={onClick} disabled /> : null;
+  }
+  return (
+    <group name={`ceiling-light-${light.id}`}>
+      {light.type === CEILING_LIGHT_TYPES.SPOT ? (
+        <SpotCeilingLight light={light} scaledIntensity={scaledIntensity} />
+      ) : (
+        <rectAreaLight
+          color={light.color}
+          height={light.height}
+          intensity={scaledIntensity}
+          position={light.position}
+          rotation={light.rotation}
+          width={light.width}
+        />
+      )}
+      {mode === "editor" && showHelper && <CeilingLightHelper light={light} selected={selected} onClick={onClick} />}
+    </group>
+  );
+}
+
+function SpotCeilingLight({ light, scaledIntensity }) {
+  const lightRef = useRef(null);
+  const targetRef = useRef(null);
+  useEffect(() => {
+    if (!lightRef.current || !targetRef.current) return;
+    lightRef.current.target = targetRef.current;
+    targetRef.current.updateMatrixWorld();
+  }, [light.target]);
+  return (
+    <>
+      <object3D ref={targetRef} position={light.target} />
+      <spotLight
+        ref={lightRef}
+        angle={light.angle}
+        castShadow={light.castShadow}
+        color={light.color}
+        distance={light.distance}
+        intensity={scaledIntensity}
+        penumbra={light.penumbra}
+        position={light.position}
+      />
+    </>
+  );
+}
+
+function CeilingLightHelper({ disabled = false, light, selected, onClick }) {
+  const color = disabled ? "#64748b" : light.type === CEILING_LIGHT_TYPES.SPOT ? "#fbbf24" : "#38bdf8";
+
+  const stemGeom = useMemo(() => {
+    const target = light.type === CEILING_LIGHT_TYPES.SPOT
+      ? light.target
+      : [light.position[0], Math.max(0, light.position[1] - 1.2), light.position[2]];
+    return makeLineGeometry([light.position, target]);
+  }, [light.position, light.target, light.type]);
+  useEffect(() => () => { stemGeom.dispose(); }, [stemGeom]);
+
+  const spotConeGeom = useMemo(() => {
+    if (light.type !== CEILING_LIGHT_TYPES.SPOT || disabled) return null;
+    const [px, py, pz] = light.position;
+    const [tx, ty, tz] = light.target;
+    const dir = new Vector3(tx - px, ty - py, tz - pz);
+    if (dir.length() < 0.001) return null;
+    dir.normalize();
+    const worldUp = Math.abs(dir.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
+    const right = new Vector3().crossVectors(dir, worldUp).normalize();
+    const perp = new Vector3().crossVectors(right, dir).normalize();
+    const dist = light.distance;
+    const r = Math.tan(light.angle) * dist;
+    const cx = px + dir.x * dist;
+    const cy = py + dir.y * dist;
+    const cz = pz + dir.z * dist;
+    const pts = [
+      px, py, pz,  cx + right.x * r, cy + right.y * r, cz + right.z * r,
+      px, py, pz,  cx - right.x * r, cy - right.y * r, cz - right.z * r,
+      px, py, pz,  cx + perp.x  * r, cy + perp.y  * r, cz + perp.z  * r,
+      px, py, pz,  cx - perp.x  * r, cy - perp.y  * r, cz - perp.z  * r,
+    ];
+    const N = 16;
+    for (let i = 0; i < N; i++) {
+      const a1 = (i / N) * Math.PI * 2;
+      const a2 = ((i + 1) / N) * Math.PI * 2;
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const c2 = Math.cos(a2), s2 = Math.sin(a2);
+      pts.push(
+        cx + (right.x * c1 + perp.x * s1) * r, cy + (right.y * c1 + perp.y * s1) * r, cz + (right.z * c1 + perp.z * s1) * r,
+        cx + (right.x * c2 + perp.x * s2) * r, cy + (right.y * c2 + perp.y * s2) * r, cz + (right.z * c2 + perp.z * s2) * r,
+      );
+    }
+    const geom = new BufferGeometry();
+    geom.setAttribute("position", new Float32BufferAttribute(pts, 3));
+    return geom;
+  }, [light.type, light.position, light.target, light.distance, light.angle, disabled]);
+  useEffect(() => () => { spotConeGeom?.dispose(); }, [spotConeGeom]);
+
+  const panelRectGeom = useMemo(() => {
+    if (light.type !== CEILING_LIGHT_TYPES.PANEL || disabled) return null;
+    const w = light.width / 2;
+    const h = light.height / 2;
+    const pts = [
+      -w, -h, 0,  w, -h, 0,
+       w, -h, 0,  w,  h, 0,
+       w,  h, 0, -w,  h, 0,
+      -w,  h, 0, -w, -h, 0,
+    ];
+    const geom = new BufferGeometry();
+    geom.setAttribute("position", new Float32BufferAttribute(pts, 3));
+    return geom;
+  }, [light.type, light.width, light.height, disabled]);
+  useEffect(() => () => { panelRectGeom?.dispose(); }, [panelRectGeom]);
+
+  return (
+    <group name={`ceiling-light-helper-${light.id}`}>
+      <lineSegments geometry={stemGeom}>
+        <lineBasicMaterial color={color} transparent opacity={selected ? 0.95 : 0.45} />
+      </lineSegments>
+      {spotConeGeom && (
+        <lineSegments geometry={spotConeGeom}>
+          <lineBasicMaterial color={color} transparent opacity={selected ? 0.55 : 0.2} />
+        </lineSegments>
+      )}
+      {panelRectGeom && (
+        <group position={light.position} rotation={light.rotation}>
+          <lineSegments geometry={panelRectGeom}>
+            <lineBasicMaterial color={color} transparent opacity={selected ? 0.7 : 0.25} />
+          </lineSegments>
+        </group>
+      )}
+      <mesh
+        position={light.position}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClick?.(light.id);
+        }}
+      >
+        <sphereGeometry args={[selected ? 0.12 : 0.09, 16, 12]} />
+        <meshBasicMaterial color={color} transparent opacity={selected ? 1 : 0.78} />
+      </mesh>
+      <Html center distanceFactor={8} position={[light.position[0], light.position[1] + 0.18, light.position[2]]}>
+        <div className={`v2-light-marker${selected ? " selected" : ""}${disabled ? " is-disabled" : ""}`}>
+          {light.type === CEILING_LIGHT_TYPES.SPOT ? "Spot" : "Panel"}
+        </div>
+      </Html>
+    </group>
+  );
+}
+
+function makeLineGeometry(points) {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(points.flat(), 3));
+  return geometry;
 }
 
 function ShowroomEnvironment({ config, showBackground }) {
@@ -534,30 +809,6 @@ function AxisLine({ axis, size }) {
     <lineSegments geometry={geometry}>
       <lineBasicMaterial color={axis === "x" ? "#ef4444" : "#2563eb"} transparent opacity={0.42} depthWrite={false} />
     </lineSegments>
-  );
-}
-
-function WorldAxisHelper({ size }) {
-  return (
-    <group name="world-axis-helper" position={[0, 0.02, 0]}>
-      <AxisRod color="#ef4444" label="X" position={[size / 2, 0, 0]} rotation={[0, 0, -Math.PI / 2]} size={size} />
-      <AxisRod color="#22c55e" label="Y" position={[0, size / 2, 0]} size={size} />
-      <AxisRod color="#2563eb" label="Z" position={[0, 0, size / 2]} rotation={[Math.PI / 2, 0, 0]} size={size} />
-    </group>
-  );
-}
-
-function AxisRod({ color, label, position, rotation = [0, 0, 0], size }) {
-  return (
-    <group rotation={rotation}>
-      <mesh position={[0, size / 2, 0]}>
-        <cylinderGeometry args={[0.012, 0.012, size, 8]} />
-        <meshBasicMaterial color={color} />
-      </mesh>
-      <Html center position={position} distanceFactor={10}>
-        <span className="v2-axis-label">{label}</span>
-      </Html>
-    </group>
   );
 }
 

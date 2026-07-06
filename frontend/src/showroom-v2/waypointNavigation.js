@@ -1,5 +1,14 @@
 import { INTRO_EASINGS } from "../canvas/introPresets.js";
 
+// Marker "shape" presets — deliberately a small closed set (like
+// CEILING_LIGHT_TYPES) rather than freeform geometry, since this is a
+// business admin panel, not a modeling tool.
+export const WAYPOINT_MARKER_SHAPES = Object.freeze({
+  ORB: "orb",
+  RING: "ring",
+  DIAMOND: "diamond",
+});
+
 export const DEFAULT_NAVIGATION_CONFIG = {
   mode: "free_roam",
   waypoints: [],
@@ -12,7 +21,15 @@ export const DEFAULT_NAVIGATION_CONFIG = {
   markerDistanceFadeEnabled: false,
   markerDistanceFadeRadius: 15,
   markerLabelsEnabled: true,
-  markerOcclusionBehavior: "always_visible",
+  markerOcclusionBehavior: "hide_when_occluded",
+  markerShape: WAYPOINT_MARKER_SHAPES.ORB,
+  markerColor: "#facc15",
+  // Relative multiplier on the marker's point light, applied on top of the
+  // existing hover/idle-pulse intensity curve; 0 disables the light (the
+  // glow sprite still renders — this only toggles the light that actually
+  // shines onto nearby floor/walls, which is the part that costs real GPU
+  // time per additional waypoint).
+  markerLightIntensity: 1,
   introMode: "start_at_entry",
 };
 
@@ -101,7 +118,12 @@ export function removeWaypoint(navigation, waypointId) {
   };
 }
 
-export function analyzeWaypointGraph(navigation) {
+// bounds is the optional { minX, maxX, minZ, maxZ } walkable rectangle from
+// roomGeometry's getMovementBounds — the same shape the backend computes in
+// getWaypointMovementBounds for the publish-time INVALID_WAYPOINT_POSITION
+// check. Passing it lets the editor flag out-of-bounds waypoints live instead
+// of only at publish time; omit it to skip that check (e.g. in pure tests).
+export function analyzeWaypointGraph(navigation, bounds = null) {
   const current = normalizeNavigationConfig(navigation);
   const waypoints = Array.isArray(current.waypoints) ? current.waypoints : [];
   const byId = new Map(waypoints.map((waypoint) => [waypoint.id, waypoint]));
@@ -133,11 +155,17 @@ export function analyzeWaypointGraph(navigation) {
   const unreachableIds = waypoints
     .filter((waypoint) => entryWaypoint && !reachableIds.has(waypoint.id))
     .map((waypoint) => waypoint.id);
+
+  const outOfBoundsIds = bounds
+    ? waypoints.filter((waypoint) => !isPositionWithinBounds(waypoint?.position, bounds)).map((waypoint) => waypoint.id)
+    : [];
+
   const issues = [];
   if (waypoints.length === 0) issues.push("missing_waypoints");
   if (entryWaypoints.length !== 1) issues.push("invalid_entry");
   if (invalidEdges.length > 0) issues.push("invalid_edges");
   if (unreachableIds.length > 0) issues.push("unreachable_waypoints");
+  if (outOfBoundsIds.length > 0) issues.push("out_of_bounds");
   if (waypoints.length > 20) issues.push("many_waypoints");
 
   return {
@@ -148,9 +176,16 @@ export function analyzeWaypointGraph(navigation) {
     reachableCount: reachableIds.size,
     unreachableIds,
     invalidEdges,
+    outOfBoundsIds,
     issueCount: issues.length,
     issues,
   };
+}
+
+function isPositionWithinBounds(position, bounds) {
+  if (!Array.isArray(position) || position.length !== 3) return true;
+  const [x, , z] = position;
+  return x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
 }
 
 const PITCH_LIMIT_DEG = 85;
@@ -183,6 +218,15 @@ export function computeTransitionDurationMs(distance, navigation) {
 
 export function shortestAngleDeltaDeg(fromDeg, toDeg) {
   return (((toDeg - fromDeg) % 360) + 540) % 360 - 180;
+}
+
+// Pitch has no wrap-around (clamped to +/-PITCH_LIMIT_DEG), so unlike yaw this
+// is a plain lerp — no shortest-path handling needed. t is expected to already
+// be eased by the caller (the same easedT used for position), so pitch moves
+// on the same motion curve as everything else during a transition.
+export function interpolatePitchDeg(fromPitchDeg, toPitchDeg, t) {
+  const clampedT = Math.min(1, Math.max(0, t));
+  return fromPitchDeg + (toPitchDeg - fromPitchDeg) * clampedT;
 }
 
 // Interpolates facing yaw from fromYawDeg to toYawDeg over t in [0, 1], using the

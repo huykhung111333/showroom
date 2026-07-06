@@ -1,13 +1,14 @@
-import { Box, Clapperboard, MapPin, Navigation, Palette, Settings } from "lucide-react";
+import { Box, Clapperboard, Eye, Images, MapPin, Navigation, Palette } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const TABS = [
-  { mode: "settings", label: "Settings", Icon: Settings },
   { mode: "asset",    label: "Assets",   Icon: Box },
+  { mode: "settings", label: "View",     Icon: Eye },
+  { mode: "gallery",  label: "Gallery",  Icon: Images },
   { mode: "variants", label: "Variants", Icon: Palette },
-  { mode: "intro",    label: "Intro",    Icon: Clapperboard },
   { mode: "hotspot",  label: "Hotspots", Icon: MapPin },
   { mode: "tour",     label: "Tour",     Icon: Navigation },
+  { mode: "intro",    label: "Intro",    Icon: Clapperboard },
 ];
 
 export function EditorModeTabs() {

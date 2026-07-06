@@ -91,6 +91,56 @@ test("returns multiple seeded products with distinct configs", async () => {
   assert.equal(tableResult.body.hotspots[0].id, "table-overview");
 });
 
+test("public product detail serializes gallery images from published config", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const productId = `detail-gallery-${suffix}`;
+  const modelAsset = await prisma.asset.create({
+    data: { key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const imageAsset = await prisma.asset.create({
+    data: { key: `images/${productId}.png`, kind: "IMAGE", status: "READY" },
+  });
+
+  try {
+    await prisma.product.create({
+      data: {
+        id: productId,
+        name: "Detail Gallery Product",
+        description: "Detail description",
+        modelUrl: modelAsset.key,
+        modelAssetId: modelAsset.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+    await prisma.productPublishedConfig.create({
+      data: {
+        productId,
+        configSnapshot: {
+          gallery: [{
+            id: "gallery-hero",
+            assetId: imageAsset.id,
+            title: "Hero image",
+            description: "Gallery description",
+            altText: "Hero alt",
+          }],
+        },
+      },
+    });
+
+    const result = await request(`/${productId}`);
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.description, "Detail description");
+    assert.equal(result.body.gallery.length, 1);
+    assert.equal(result.body.gallery[0].assetId, imageAsset.id);
+    assert.equal(result.body.gallery[0].url, `http://cdn.example/storage/${imageAsset.key}`);
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({ where: { id: { in: [modelAsset.id, imageAsset.id] } } });
+  }
+});
+
 test("preserves existing seeded products as published after lifecycle migration", async () => {
   const result = await adminRequest("", { headers: adminHeaders() });
 

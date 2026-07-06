@@ -67,6 +67,27 @@ export function createPaddedBounds(bounds, padding = HIT_PROXY_PADDING) {
   return { center, size };
 }
 
+// Padded hit-proxy boxes (see createPaddedBounds) can overlap when placements
+// sit close together, so a click can land on a neighbor's proxy instead of
+// the model actually under the cursor. `intersections` is the full sorted
+// hit list R3F already computes for the click (nearest first); this just
+// extracts the distinct placements whose proxy the ray actually crossed, so
+// the caller can disambiguate with a precise raycast only when there's more
+// than one candidate.
+export function getOverlappingPlacementCandidates(intersections) {
+  if (!Array.isArray(intersections)) return [];
+  const seen = new Set();
+  const ordered = [];
+  for (const hit of intersections) {
+    const userData = hit?.object?.userData;
+    const placementId = userData?.placementId;
+    if (!userData?.placementHitProxy || !placementId || seen.has(placementId)) continue;
+    seen.add(placementId);
+    ordered.push(placementId);
+  }
+  return ordered;
+}
+
 function sanitizeVec3(value, fallback) {
   if (!Array.isArray(value) || value.length !== 3) return fallback;
   return value.map((item, index) => {

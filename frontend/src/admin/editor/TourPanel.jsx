@@ -1,6 +1,9 @@
 import { useRef } from "react";
+import { Plus, Video } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { TourStepForm } from "./TourStepForm";
+import { EditorIconButton } from "./EditorIconButton";
+import { EditorActionRow, EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 
 export function TourPanel() {
   const tour = useProductEditorStore((s) => s.draftConfig.tour ?? { enabled: false, autoPlay: false, loopMode: "none", steps: [] });
@@ -35,20 +38,38 @@ export function TourPanel() {
   }
 
   return (
-    <div className="pe-panel">
-      {/* Tour settings */}
-      <h3 className="pe-panel-title">Tour Guide</h3>
-      <label className="pe-label pe-label--inline">
-        <input
-          type="checkbox"
-          checked={tour.enabled === true}
-          onChange={(e) => updateTour({ enabled: e.target.checked })}
-        />
-        <span>Enable tour</span>
-      </label>
+    <div className="pe-panel pe-tour-panel">
+      <div className="pe-editor-section-header pe-tour-panel-header">
+        <div className="pe-editor-section-title-wrap">
+          <h3 className="pe-panel-title">Tour Guide</h3>
+          <span className="pe-editor-section-meta">{tour.enabled ? "Enabled" : "Disabled"} - {steps.length}/50 steps</span>
+        </div>
+        <EditorActionRow>
+          <EditorIconButton
+            aria-label="Capture current view as tour step"
+            className="pe-tour-add-step"
+            tooltip="Capture current view as tour step"
+            onClick={handleCaptureCurrent}
+            disabled={steps.length >= 50}
+          >
+            <Video size={14} strokeWidth={2} />
+            <Plus size={10} strokeWidth={2.4} />
+          </EditorIconButton>
+        </EditorActionRow>
+      </div>
+
+      <EditorSection className="pe-editor-section--flush">
+        <label className="pe-label pe-label--inline">
+          <input
+            type="checkbox"
+            checked={tour.enabled === true}
+            onChange={(e) => updateTour({ enabled: e.target.checked })}
+          />
+          <span>Enable tour</span>
+        </label>
 
       {tour.enabled && (
-        <>
+        <div className="pe-tour-settings-grid">
           <label className="pe-label pe-label--inline">
             <input
               type="checkbox"
@@ -66,41 +87,48 @@ export function TourPanel() {
               <option value="ping_pong">Ping-pong</option>
             </select>
           </label>
-        </>
+        </div>
       )}
+      </EditorSection>
 
-      {/* Steps */}
-      <div className="pe-tour-header">
-        <span className="pe-muted" style={{ fontSize: "11px" }}>Steps ({steps.length}/50)</span>
-        <button type="button" onClick={handleCaptureCurrent} disabled={steps.length >= 50}>
-          + Add step
-        </button>
-      </div>
+      <EditorSectionHeader meta={`${steps.length}/50`}>Steps</EditorSectionHeader>
 
       {steps.length === 0 && (
         <p className="pe-muted" style={{ fontSize: "12px", marginTop: "0.5rem" }}>
-          Click "+ Add step" to capture the current camera view as a tour stop.
+          Capture the current camera view to create a tour stop.
         </p>
       )}
 
       <ul className="pe-tour-list">
-        {steps.map((step, i) => (
-          <li
-            key={step.localId}
-            className={`pe-tour-step${selectedId === step.localId ? " pe-tour-step--active" : ""}`}
-            draggable
-            onDragStart={() => handleDragStart(i)}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={() => handleDrop(i)}
-            onClick={() => selectTourStep(selectedId === step.localId ? null : step.localId)}
-          >
-            <span className="pe-tour-step-num">{i + 1}</span>
-            <span className="pe-tour-step-title">{step.title || "Untitled step"}</span>
-            <span className="pe-muted" style={{ fontSize: "10px", flexShrink: 0 }}>
-              {step.duration}ms
-            </span>
-          </li>
-        ))}
+        {steps.map((step, i) => {
+          const stepId = step.localId ?? step.id ?? `step-${i}`;
+
+          return (
+            <li
+              key={stepId}
+              className={`pe-tour-step${selectedId === stepId ? " pe-tour-step--active" : ""}`}
+              role="button"
+              tabIndex={0}
+              draggable
+              onDragStart={() => handleDragStart(i)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => handleDrop(i)}
+              onClick={() => selectTourStep(selectedId === stepId ? null : stepId)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  selectTourStep(selectedId === stepId ? null : stepId);
+                }
+              }}
+            >
+              <span className="pe-tour-step-num">{i + 1}</span>
+              <span className="pe-tour-step-title">{step.title || "Untitled step"}</span>
+              <span className="pe-muted" style={{ fontSize: "10px", flexShrink: 0 }}>
+                {step.duration}ms
+              </span>
+            </li>
+          );
+        })}
       </ul>
 
       {selectedId && <TourStepForm localId={selectedId} />}

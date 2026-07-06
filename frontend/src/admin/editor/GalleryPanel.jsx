@@ -1,0 +1,384 @@
+import { useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Check,
+  Eye,
+  GripVertical,
+  ImagePlus,
+  BadgeCheck,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  cancelUpload,
+  completeUpload,
+  createUpload,
+  loadUploadCapabilities,
+  uploadAssetFile,
+} from "../adminApi";
+import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { EditorIconButton } from "./EditorIconButton";
+import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
+
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+export function GalleryPanel({ adminApiKey }) {
+  const gallery = useProductEditorStore((s) => s.draftConfig.gallery ?? []);
+  const thumbnailAssetId = useProductEditorStore((s) => s.draftConfig.thumbnailAssetId);
+  const addGalleryImage = useProductEditorStore((s) => s.addGalleryImage);
+  const updateGalleryImage = useProductEditorStore((s) => s.updateGalleryImage);
+  const removeGalleryImage = useProductEditorStore((s) => s.removeGalleryImage);
+  const reorderGalleryImage = useProductEditorStore((s) => s.reorderGalleryImage);
+  const setDefaultGalleryImage = useProductEditorStore((s) => s.setDefaultGalleryImage);
+
+  const [capabilities, setCapabilities] = useState(null);
+  const [upload, setUpload] = useState({ file: null, phase: "idle", progress: 0, asset: null, error: null });
+  const [previewIndex, setPreviewIndex] = useState(null);
+  const [expandedImageId, setExpandedImageId] = useState(null);
+  const dragIndexRef = useRef(null);
+  const uploadControllerRef = useRef(null);
+  const inputRef = useRef(null);
+
+  const uploadKey = useMemo(() => suggestImageKey(upload.file), [upload.file]);
+  const uploadError = validateImageUpload(upload.file, uploadKey, capabilities);
+  const busy = ["checking", "creating", "uploading", "validating"].includes(upload.phase);
+  const previewItem = Number.isInteger(previewIndex) ? gallery[previewIndex] : null;
+
+  async function ensureCapabilities() {
+    if (capabilities) return capabilities;
+    setUpload((state) => ({ ...state, phase: "checking", error: null }));
+    const next = await loadUploadCapabilities(adminApiKey);
+    setCapabilities(next);
+    setUpload((state) => ({ ...state, phase: state.file ? "picked" : "idle" }));
+    return next;
+  }
+
+  async function handleFileSelected(file) {
+    if (!file) return;
+    setUpload({ file, phase: "picked", progress: 0, asset: null, error: null });
+    try {
+      await ensureCapabilities();
+    } catch (error) {
+      setUpload((state) => ({ ...state, phase: "failed", error }));
+    }
+  }
+
+  async function doUpload() {
+    if (uploadError || !upload.file) return;
+    const file = upload.file;
+    const extension = getExtension(file.name);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setUpload((state) => ({ ...state, phase: "creating", progress: 0, error: null }));
+    try {
+      const caps = await ensureCapabilities();
+      if (caps?.maxBytesByKind?.IMAGE && file.size > caps.maxBytesByKind.IMAGE) {
+        throw new Error("Image exceeds the configured size limit.");
+      }
+      const prepared = await createUpload({
+        key: uploadKey,
+        kind: "IMAGE",
+        filename: file.name,
+        declaredSizeBytes: file.size,
+        declaredContentType: resolveImageContentType(extension),
+        description: "Product gallery image",
+      }, adminApiKey);
+      setUpload((state) => ({ ...state, phase: "uploading", asset: prepared.asset, progress: 0 }));
+      await uploadAssetFile(prepared.upload, file, {
+        signal: controller.signal,
+        onProgress: (progress) => setUpload((state) => ({ ...state, progress })),
+      });
+      setUpload((state) => ({ ...state, phase: "validating", progress: 100 }));
+      const completed = await completeUpload(prepared.asset.id, adminApiKey);
+      if (completed.status === "READY") addGalleryImage(completed);
+      setUpload({
+        file: null,
+        phase: completed.status === "READY" ? "ready" : "invalid",
+        progress: 100,
+        asset: completed,
+        error: null,
+      });
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setUpload((state) => ({ ...state, phase: "failed", error }));
+      }
+    } finally {
+      uploadControllerRef.current = null;
+    }
+  }
+
+  async function cancelCurrentUpload() {
+    uploadControllerRef.current?.abort();
+    const asset = upload.asset;
+    if (!asset || !["creating", "uploading", "validating"].includes(upload.phase)) {
+      setUpload((state) => ({ ...state, phase: "cancelled", progress: 0 }));
+      return;
+    }
+    try {
+      await cancelUpload(asset.id, adminApiKey);
+      setUpload((state) => ({ ...state, phase: "cancelled", progress: 0, error: null }));
+    } catch (error) {
+      setUpload((state) => ({ ...state, phase: "failed", error }));
+    }
+  }
+
+  function handleDrop(index) {
+    const from = dragIndexRef.current;
+    dragIndexRef.current = null;
+    if (from == null || from === index) return;
+    reorderGalleryImage(from, index);
+  }
+
+  function moveImage(index, delta) {
+    const next = Math.max(0, Math.min(gallery.length - 1, index + delta));
+    if (next !== index) reorderGalleryImage(index, next);
+  }
+
+  return (
+    <div className="pe-panel pe-gallery-panel">
+      <EditorSection className="pe-editor-section--flush">
+        <EditorSectionHeader
+          actions={(
+            <button className="pe-gallery-upload-trigger" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>
+              <ImagePlus size={14} strokeWidth={2} />
+              <span>Upload</span>
+            </button>
+          )}
+          meta={`${gallery.length} image${gallery.length === 1 ? "" : "s"}`}
+        >
+          Gallery
+        </EditorSectionHeader>
+        <div
+          className={`pe-gallery-dropzone${busy ? " is-disabled" : ""}`}
+          onClick={() => !busy && inputRef.current?.click()}
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (!busy) handleFileSelected(event.dataTransfer.files?.[0]);
+          }}
+          role="button"
+          tabIndex={busy ? -1 : 0}
+          onKeyDown={(event) => {
+            if ((event.key === "Enter" || event.key === " ") && !busy) {
+              event.preventDefault();
+              inputRef.current?.click();
+            }
+          }}
+        >
+          <ImagePlus size={18} strokeWidth={1.7} />
+          <span>Drop image or click to upload</span>
+          <small>PNG, JPG, JPEG, WEBP</small>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+            hidden
+            disabled={busy}
+            onChange={(event) => {
+              handleFileSelected(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </div>
+        {upload.file && (
+          <div className="pe-gallery-upload-card">
+            <div>
+              <strong>{upload.file.name}</strong>
+              <small>{formatBytes(upload.file.size)}</small>
+              {uploadKey && <code>{uploadKey}</code>}
+            </div>
+            <div className="pe-gallery-upload-actions">
+              <button className="pe-btn pe-btn--xs" type="button" disabled={busy || Boolean(uploadError)} onClick={doUpload}>
+                {busy ? "Uploading..." : "Upload"}
+              </button>
+              <EditorIconButton aria-label="Clear selected image" tooltip="Clear selected image" disabled={busy} onClick={() => setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null })}>
+                <X size={14} strokeWidth={2} />
+              </EditorIconButton>
+            </div>
+          </div>
+        )}
+        {busy && (
+          <div className="pe-gallery-progress">
+            <progress max="100" value={upload.progress} />
+            <EditorIconButton aria-label="Cancel image upload" tooltip="Cancel image upload" tone="danger" onClick={cancelCurrentUpload}>
+              <X size={14} strokeWidth={2} />
+            </EditorIconButton>
+          </div>
+        )}
+        {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
+        {upload.phase === "ready" && <p className="pe-muted">Image uploaded and added to the gallery.</p>}
+        {upload.phase === "invalid" && <p className="pe-error" role="alert">Image uploaded but is not READY yet.</p>}
+        {upload.phase === "cancelled" && <p className="pe-muted">Upload cancelled.</p>}
+        {upload.error && <p className="pe-error" role="alert">{upload.error.message ?? String(upload.error)}</p>}
+      </EditorSection>
+
+      <EditorSection>
+        <EditorSectionHeader meta={thumbnailAssetId ? "Default selected" : "No default"}>Images</EditorSectionHeader>
+        {gallery.length === 0 ? (
+          <p className="pe-muted pe-gallery-empty">No gallery images yet.</p>
+        ) : (
+          <div className="pe-gallery-list" role="list">
+            {gallery.map((item, index) => {
+              const isDefault = item.assetId && item.assetId === thumbnailAssetId;
+              const isExpanded = expandedImageId === item.id;
+              return (
+                <article
+                  className={`pe-gallery-item${isDefault ? " is-default" : ""}`}
+                  draggable
+                  key={item.id}
+                  onDragStart={() => { dragIndexRef.current = index; }}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => handleDrop(index)}
+                  role="listitem"
+                >
+                  <div className="pe-gallery-item-main">
+                    <span className="pe-gallery-drag-handle" aria-hidden="true">
+                      <GripVertical size={14} strokeWidth={2} />
+                    </span>
+                    <button className="pe-gallery-thumb" type="button" onClick={() => setPreviewIndex(index)} aria-label={`Preview ${item.title || item.key || "gallery image"}`}>
+                      {item.url ? <img alt="" src={item.url} /> : <span>No image</span>}
+                      {isDefault ? (
+                        <span className="pe-gallery-default-corner" aria-hidden="true" title="Default thumbnail">
+                          <BadgeCheck size={13} strokeWidth={2.2} />
+                        </span>
+                      ) : null}
+                    </button>
+                    <div className="pe-gallery-fields">
+                      <div className="pe-gallery-title-row">
+                        <strong>{item.title || filenameFromKey(item.key) || "Untitled image"}</strong>
+                      </div>
+                      <span className="pe-gallery-alt">{item.altText || "No alt text"}</span>
+                      <span className="pe-gallery-key" title={item.key}>{item.key || item.assetId || "Unlinked image"}</span>
+                    </div>
+                    <div className="pe-gallery-actions">
+                      <EditorIconButton aria-label="Move image up" tooltip="Move image up" disabled={index === 0} onClick={() => moveImage(index, -1)}>
+                        <ArrowUp size={14} strokeWidth={2} />
+                      </EditorIconButton>
+                      <EditorIconButton aria-label="Move image down" tooltip="Move image down" disabled={index === gallery.length - 1} onClick={() => moveImage(index, 1)}>
+                        <ArrowDown size={14} strokeWidth={2} />
+                      </EditorIconButton>
+                      <EditorIconButton aria-label="Set default image" tooltip="Set as product thumbnail" disabled={isDefault || !item.assetId} onClick={() => setDefaultGalleryImage(item.id)}>
+                        {isDefault ? <Check size={14} strokeWidth={2} /> : <Star size={14} strokeWidth={2} />}
+                      </EditorIconButton>
+                      <EditorIconButton aria-label="Preview image" tooltip="Preview image" onClick={() => setPreviewIndex(index)}>
+                        <Eye size={14} strokeWidth={2} />
+                      </EditorIconButton>
+                      <EditorIconButton
+                        active={isExpanded}
+                        aria-label="Edit image description"
+                        tooltip="Edit description"
+                        onClick={() => setExpandedImageId(isExpanded ? null : item.id)}
+                      >
+                        <ChevronDown className={isExpanded ? "is-rotated" : ""} size={14} strokeWidth={2} />
+                      </EditorIconButton>
+                      <EditorIconButton aria-label="Remove image from gallery" tooltip="Remove from gallery" tone="danger" onClick={() => removeGalleryImage(item.id)}>
+                        <Trash2 size={14} strokeWidth={2} />
+                      </EditorIconButton>
+                    </div>
+                  </div>
+                  {isExpanded ? (
+                    <div className="pe-gallery-details">
+                      <div className="pe-gallery-details-header">
+                        <span>Edit metadata</span>
+                      </div>
+                      <input
+                        aria-label="Image title"
+                        placeholder="Image title"
+                        value={item.title ?? ""}
+                        onChange={(event) => updateGalleryImage(item.id, { title: event.target.value })}
+                      />
+                      <input
+                        aria-label="Alt text"
+                        placeholder="Alt text"
+                        value={item.altText ?? ""}
+                        onChange={(event) => updateGalleryImage(item.id, { altText: event.target.value })}
+                      />
+                      <textarea
+                        aria-label="Image description"
+                        placeholder="Optional description"
+                        rows={3}
+                        value={item.description ?? ""}
+                        onChange={(event) => updateGalleryImage(item.id, { description: event.target.value })}
+                      />
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </EditorSection>
+
+      {previewItem && (
+        <GalleryPreviewModal
+          item={previewItem}
+          onClose={() => setPreviewIndex(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function GalleryPreviewModal({ item, onClose }) {
+  return (
+    <div className="pe-modal-overlay pe-gallery-lightbox" role="dialog" aria-modal="true" aria-label="Gallery image preview" onClick={onClose}>
+      <button className="pe-gallery-lightbox__close" type="button" aria-label="Close" onClick={onClose}>x</button>
+      {item.url ? (
+        <img alt={item.altText || item.title || ""} src={item.url} onClick={(event) => event.stopPropagation()} />
+      ) : (
+        <p className="pe-muted" onClick={(event) => event.stopPropagation()}>No image URL available.</p>
+      )}
+    </div>
+  );
+}
+
+function validateImageUpload(file, key, capabilities) {
+  if (!file) return null;
+  const extension = getExtension(file.name);
+  if (!IMAGE_EXTENSIONS.has(extension)) return "File must be PNG, JPG, JPEG, or WEBP.";
+  if (!key) return "Could not generate a safe image key.";
+  const maxSize = capabilities?.maxBytesByKind?.IMAGE;
+  if (maxSize && file.size > maxSize) return "Image exceeds the configured IMAGE size limit.";
+  return null;
+}
+
+function suggestImageKey(file) {
+  if (!file?.name) return "";
+  const extension = getExtension(file.name);
+  const stem = file.name
+    .slice(0, file.name.length - extension.length)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "gallery-image";
+  const unique = Math.random().toString(36).slice(2, 10);
+  return `images/${stem}-${unique}${extension}`;
+}
+
+function filenameFromKey(key) {
+  if (!key) return "";
+  const parts = String(key).split("/");
+  return parts[parts.length - 1] || "";
+}
+
+function resolveImageContentType(extension) {
+  if (extension === ".png") return "image/png";
+  if (extension === ".webp") return "image/webp";
+  return "image/jpeg";
+}
+
+function getExtension(filename) {
+  const index = filename?.lastIndexOf(".") ?? -1;
+  return index >= 0 ? filename.slice(index).toLowerCase() : "";
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}

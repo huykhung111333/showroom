@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Box3, Vector3 } from "three";
+import { enableModelShadows } from "../canvas/modelShadows";
 import {
   applyMaterialTargetHighlight,
   applyVariantOverrides,
@@ -48,6 +49,7 @@ function LoadedProductModel({
   const cloned = useMemo(() => {
     const next = scene.clone(true);
     prepareVariantMaterials(next);
+    enableModelShadows(next);
     return next;
   }, [scene]);
 
@@ -87,7 +89,7 @@ function ModelFallback({ onModelReady }) {
   }, [onModelReady]);
 
   return (
-    <mesh>
+    <mesh castShadow receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
       <meshStandardMaterial color="#334155" wireframe />
     </mesh>

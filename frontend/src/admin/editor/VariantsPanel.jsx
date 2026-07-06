@@ -1,15 +1,21 @@
-import { useMemo, useRef } from "react";
-import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Crosshair, Eraser, Eye, Layers, LockKeyhole, Plus, RotateCcw, Star, Target, Trash2, X } from "lucide-react";
+import { Tooltip } from "../../components/ui/Tooltip";
+import { ORIGINAL_COLOR_ID, useProductEditorStore } from "../../stores/useProductEditorStore";
 import { normalizeTargetNames } from "../../canvas/variantMaterials";
+import { EditorIconButton } from "./EditorIconButton";
 
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 function ColorRow({
   color,
   errors,
+  warnings,
   isDefault,
   isPreview,
   materialOptions,
+  selectedTargetName,
   onPreview,
   onRemove,
   onSetDefault,
@@ -17,91 +23,99 @@ function ColorRow({
   onDragStart,
   onDrop,
 }) {
+  const isOriginal = color.id === ORIGINAL_COLOR_ID;
   return (
     <div
-      className={`pe-variant-row pe-variant-row--stacked${isPreview ? " pe-variant-row--preview" : ""}`}
-      draggable
-      onDragStart={onDragStart}
+      className={`pe-variant-card${isPreview ? " pe-variant-card--preview" : ""}${isOriginal ? " pe-variant-card--system" : ""}`}
+      draggable={!isOriginal}
+      onDragStart={isOriginal ? undefined : onDragStart}
       onDragOver={(e) => e.preventDefault()}
-      onDrop={onDrop}
+      onDrop={isOriginal ? undefined : onDrop}
     >
-      <div className="pe-variant-main-row">
-        <span className="pe-variant-drag" aria-hidden="true">::</span>
-        <input
-          type="color"
-          className="pe-variant-swatch"
-          value={HEX_RE.test(color.value ?? "") ? color.value : "#ffffff"}
-          onChange={(e) => onUpdate({ value: e.target.value })}
-          title="Pick color"
-        />
-        <input
-          type="text"
-          className="pe-input pe-variant-label"
-          value={color.label}
-          onChange={(e) => onUpdate({ label: e.target.value })}
-          placeholder="Label"
-          aria-label="Color label"
-        />
-        <input
-          type="text"
-          className="pe-input pe-variant-hex"
-          value={color.value || ""}
-          onChange={(e) => onUpdate({ value: e.target.value })}
-          placeholder="#ffffff"
-          aria-label="Hex value"
+      <div className="pe-variant-card-main pe-variant-card-main--color">
+        <span className="pe-variant-drag" aria-hidden="true">{isOriginal ? "" : "::"}</span>
+        <label className="pe-variant-swatch-wrap">
+          <span className="sr-only">{isOriginal ? "Original model color" : "Pick color"}</span>
+          <input
+            type="color"
+            className="pe-variant-swatch"
+            value={HEX_RE.test(color.value ?? "") ? color.value : "#ffffff"}
+            disabled={isOriginal}
+            onChange={(e) => onUpdate({ value: e.target.value })}
+            title="Pick color"
+          />
+        </label>
+        <div className="pe-variant-field-stack">
+          <span>Name</span>
+          <input
+            type="text"
+            className="pe-input pe-variant-label"
+            value={color.label}
+            disabled={isOriginal}
+            onChange={(e) => onUpdate({ label: e.target.value })}
+            placeholder="Label"
+            aria-label="Color label"
+          />
+        </div>
+        <div className="pe-variant-field-stack pe-variant-field-stack--hex">
+          <span>Hex</span>
+          <input
+            type="text"
+            className="pe-input pe-variant-hex"
+            value={color.value || ""}
+            disabled={isOriginal}
+            onChange={(e) => onUpdate({ value: e.target.value })}
+            placeholder="#ffffff"
+            aria-label="Hex value"
+          />
+        </div>
+      </div>
+
+      <div className="pe-variant-compact-row">
+        {isOriginal ? (
+          <div className="pe-variant-system-note">
+            Uses the model's original material colors.
+          </div>
+        ) : (
+          <TargetSelect
+            label="Apply to"
+            materialOptions={materialOptions}
+            preserveOriginal={Boolean(color.preserveOriginal)}
+            selectedTargetName={selectedTargetName}
+            value={color.targetMaterialNames}
+            onChange={(targetMaterialNames) => onUpdate({ targetMaterialNames })}
+          />
+        )}
+
+        <VariantActions
+          defaultName="defaultColor"
+          isDefault={isDefault}
+          isPreview={isPreview}
+          preserveOriginal={Boolean(color.preserveOriginal)}
+          preserveTitle="Preserve original model texture"
+          removeLabel={`Remove color ${color.label}`}
+          showPreserve={!isOriginal}
+          showRemove={!isOriginal}
+          onPreview={onPreview}
+          onRemove={onRemove}
+          onSetDefault={() => onSetDefault(isDefault ? null : color.id)}
+          onTogglePreserve={(checked) => onUpdate({ preserveOriginal: checked })}
         />
       </div>
 
-      <TargetSelect
-        label="Apply to"
-        materialOptions={materialOptions}
-        value={color.targetMaterialNames}
-        onChange={(targetMaterialNames) => onUpdate({ targetMaterialNames })}
-      />
-
-      <div className="pe-variant-actions-row">
-        <label className="pe-variant-preserve" title="Preserve original model texture">
-          <input
-            type="checkbox"
-            checked={Boolean(color.preserveOriginal)}
-            onChange={(e) => onUpdate({ preserveOriginal: e.target.checked })}
-          />
-          <span>Orig.</span>
-        </label>
-        <label className="pe-variant-default" title="Set as default color">
-          <input
-            type="radio"
-            name="defaultColor"
-            checked={isDefault}
-            onChange={() => onSetDefault(color.id)}
-            onClick={() => isDefault && onSetDefault(null)}
-          />
-          <span>Default</span>
-        </label>
-        <button type="button" className="pe-btn pe-btn--sm" onClick={onPreview}>
-          {isPreview ? "Previewing" : "Preview"}
-        </button>
-        <button
-          type="button"
-          className="pe-variant-remove"
-          onClick={onRemove}
-          aria-label={`Remove color ${color.label}`}
-        >
-          x
-        </button>
-      </div>
-
-      {errors.length > 0 && <VariantErrors errors={errors} />}
+      {(errors.length > 0 || warnings.length > 0) && <VariantMessages errors={errors} warnings={warnings} />}
     </div>
   );
 }
 
 function MaterialRow({
   errors,
+  warnings,
   isDefault,
   isPreview,
   material,
   materialOptions,
+  selectedTargetName,
   onPreview,
   onRemove,
   onSetDefault,
@@ -111,22 +125,26 @@ function MaterialRow({
 }) {
   return (
     <div
-      className={`pe-variant-row pe-variant-row--stacked${isPreview ? " pe-variant-row--preview" : ""}`}
+      className={`pe-variant-card${isPreview ? " pe-variant-card--preview" : ""}`}
       draggable
       onDragStart={onDragStart}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >
-      <div className="pe-variant-main-row">
+      <div className="pe-variant-card-main pe-variant-card-main--material">
         <span className="pe-variant-drag" aria-hidden="true">::</span>
-        <input
-          type="text"
-          className="pe-input pe-variant-label"
-          value={material.label}
-          onChange={(e) => onUpdate({ label: e.target.value })}
-          placeholder="Label"
-          aria-label="Material label"
-        />
+        <div className="pe-variant-material-chip" aria-hidden="true" />
+        <div className="pe-variant-field-stack">
+          <span>Name</span>
+          <input
+            type="text"
+            className="pe-input pe-variant-label"
+            value={material.label}
+            onChange={(e) => onUpdate({ label: e.target.value })}
+            placeholder="Label"
+            aria-label="Material label"
+          />
+        </div>
         <label className="pe-variant-num-label">
           <span>Rough</span>
           <input
@@ -155,78 +173,274 @@ function MaterialRow({
         </label>
       </div>
 
-      <TargetSelect
-        label="Apply to"
-        materialOptions={materialOptions}
-        value={material.targetMaterialNames}
-        onChange={(targetMaterialNames) => onUpdate({ targetMaterialNames })}
-      />
+      <div className="pe-variant-compact-row">
+        <TargetSelect
+          label="Apply to"
+          materialOptions={materialOptions}
+          preserveOriginal={Boolean(material.preserveOriginal)}
+          selectedTargetName={selectedTargetName}
+          value={material.targetMaterialNames}
+          onChange={(targetMaterialNames) => onUpdate({ targetMaterialNames })}
+        />
 
-      <div className="pe-variant-actions-row">
-        <label className="pe-variant-preserve" title="Preserve original model material">
-          <input
-            type="checkbox"
-            checked={Boolean(material.preserveOriginal)}
-            onChange={(e) => onUpdate({ preserveOriginal: e.target.checked })}
-          />
-          <span>Orig.</span>
-        </label>
-        <label className="pe-variant-default" title="Set as default material">
-          <input
-            type="radio"
-            name="defaultMaterial"
-            checked={isDefault}
-            onChange={() => onSetDefault(material.id)}
-            onClick={() => isDefault && onSetDefault(null)}
-          />
-          <span>Default</span>
-        </label>
-        <button type="button" className="pe-btn pe-btn--sm" onClick={onPreview}>
-          {isPreview ? "Previewing" : "Preview"}
-        </button>
-        <button
-          type="button"
-          className="pe-variant-remove"
-          onClick={onRemove}
-          aria-label={`Remove material ${material.label}`}
-        >
-          x
-        </button>
+        <VariantActions
+          defaultName="defaultMaterial"
+          isDefault={isDefault}
+          isPreview={isPreview}
+          preserveOriginal={Boolean(material.preserveOriginal)}
+          preserveTitle="Preserve original model material"
+          removeLabel={`Remove material ${material.label}`}
+          onPreview={onPreview}
+          onRemove={onRemove}
+          onSetDefault={() => onSetDefault(isDefault ? null : material.id)}
+          onTogglePreserve={(checked) => onUpdate({ preserveOriginal: checked })}
+        />
       </div>
 
-      {errors.length > 0 && <VariantErrors errors={errors} />}
+      {(errors.length > 0 || warnings.length > 0) && <VariantMessages errors={errors} warnings={warnings} />}
     </div>
   );
 }
 
-function TargetSelect({ label, materialOptions, onChange, value }) {
-  const selected = normalizeTargetNames(value);
+function VariantActions({
+  defaultName,
+  isDefault,
+  isPreview,
+  onPreview,
+  onRemove,
+  onSetDefault,
+  onTogglePreserve,
+  preserveOriginal,
+  preserveTitle,
+  removeLabel,
+  showPreserve = true,
+  showRemove = true,
+}) {
+  const previewTooltip = isPreview ? "Currently previewing" : "Preview this variant";
   return (
-    <label className="pe-variant-targets">
-      <span>{label}</span>
-      <select
-        multiple
-        className="pe-input"
-        value={selected}
-        onChange={(event) => {
-          onChange(Array.from(event.currentTarget.selectedOptions, (option) => option.value));
-        }}
-        disabled={materialOptions.length === 0}
+    <div className="pe-variant-actions-row">
+      {showPreserve && (
+        <Tooltip content={preserveTitle}>
+          <label className={`pe-variant-icon-toggle${preserveOriginal ? " is-active" : ""}`}>
+            <input
+              type="checkbox"
+              aria-label={preserveTitle}
+              checked={preserveOriginal}
+              onChange={(e) => onTogglePreserve(e.target.checked)}
+            />
+            <LockKeyhole size={13} strokeWidth={1.9} />
+          </label>
+        </Tooltip>
+      )}
+      <Tooltip content="Set as default">
+        <label className={`pe-variant-icon-toggle${isDefault ? " is-active" : ""}`}>
+          <input
+            type="radio"
+            aria-label="Set as default"
+            name={defaultName}
+            checked={isDefault}
+            onChange={onSetDefault}
+            onClick={onSetDefault}
+          />
+          <Star size={13} strokeWidth={1.9} />
+        </label>
+      </Tooltip>
+      <EditorIconButton
+        active={isPreview}
+        aria-label={previewTooltip}
+        className="pe-variant-icon-button"
+        tooltip={previewTooltip}
+        tone={isPreview ? "framed" : "ghost"}
+        onClick={onPreview}
       >
-        {materialOptions.map((option) => (
-          <option key={option.name} value={option.name}>
-            {option.name} ({option.meshCount})
-          </option>
-        ))}
-      </select>
-    </label>
+        <Eye size={13} strokeWidth={1.9} />
+      </EditorIconButton>
+      {showRemove && (
+        <EditorIconButton
+          aria-label={removeLabel}
+          className="pe-variant-remove"
+          tooltip={removeLabel}
+          tone="danger"
+          onClick={onRemove}
+        >
+          <Trash2 size={13} strokeWidth={1.9} />
+        </EditorIconButton>
+      )}
+    </div>
   );
 }
 
-function VariantErrors({ errors }) {
+function TargetSelect({ label, materialOptions, onChange, preserveOriginal, selectedTargetName, value }) {
+  const [expanded, setExpanded] = useState(false);
+  const [popoverStyle, setPopoverStyle] = useState(null);
+  const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const selected = normalizeTargetNames(value);
+  const selectedSet = new Set(selected);
+  const canUseCanvasTarget = selectedTargetName && materialOptions.some((option) => option.name === selectedTargetName);
+  const selectedSummary = resolveTargetSummary(selected, materialOptions);
+
+  useEffect(() => {
+    if (!expanded) return;
+
+    function updatePopoverPosition() {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const margin = 8;
+      const width = Math.min(272, window.innerWidth - margin * 2);
+      const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
+      const below = rect.bottom + 6;
+      const maxTop = Math.max(margin, window.innerHeight - 288);
+      setPopoverStyle({
+        left: `${left}px`,
+        maxHeight: `${Math.max(180, window.innerHeight - below - margin)}px`,
+        top: `${Math.min(below, maxTop)}px`,
+        width: `${width}px`,
+      });
+    }
+
+    updatePopoverPosition();
+
+    function handlePointerDown(event) {
+      if (!containerRef.current?.contains(event.target) && !event.target.closest?.(".pe-variant-target-popover")) {
+        setExpanded(false);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") setExpanded(false);
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", updatePopoverPosition);
+    window.addEventListener("scroll", updatePopoverPosition, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", updatePopoverPosition);
+      window.removeEventListener("scroll", updatePopoverPosition, true);
+    };
+  }, [expanded]);
+
+  function toggleTarget(name) {
+    onChange(selectedSet.has(name)
+      ? selected.filter((target) => target !== name)
+      : [...selected, name]);
+  }
+
+  function applyCanvasTarget() {
+    if (!canUseCanvasTarget || selectedSet.has(selectedTargetName)) return;
+    onChange([...selected, selectedTargetName]);
+  }
+
+  return (
+    <div className="pe-variant-targets" ref={containerRef}>
+      <div className="pe-variant-targets-header">
+        <span>{label}</span>
+        <small>{selected.length} selected</small>
+      </div>
+      {materialOptions.length === 0 ? (
+        <p className="pe-variant-targets-empty">Load a model to detect targets.</p>
+      ) : (
+        <>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={`pe-variant-target-summary${selected.length === 0 ? " is-empty" : ""}`}
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            aria-label={`${label}: ${selectedSummary}`}
+          >
+            <span>{selectedSummary}</span>
+            <Tooltip content={expanded ? "Hide target selector" : "Change targets"}>
+              <small aria-hidden="true">
+                <Target size={12} strokeWidth={2} />
+              </small>
+            </Tooltip>
+          </button>
+          {expanded && popoverStyle && createPortal(
+            <div className="pe-variant-target-popover pe-editor-popover" style={popoverStyle} role="dialog" aria-label={`${label} targets`}>
+              <div className="pe-variant-target-popover__header">
+                <strong>{label}</strong>
+                <EditorIconButton aria-label="Close target selector" className="pe-variant-icon-button" tooltip="Close target selector" onClick={() => setExpanded(false)}>
+                  <X size={13} strokeWidth={1.9} />
+                </EditorIconButton>
+              </div>
+              <div className="pe-variant-target-actions">
+                <EditorIconButton
+                  aria-label="Use canvas target"
+                  className="pe-variant-target-action"
+                  tooltip="Use canvas target"
+                  onClick={applyCanvasTarget}
+                  disabled={!canUseCanvasTarget || selectedSet.has(selectedTargetName)}
+                >
+                  <Crosshair size={13} strokeWidth={1.9} />
+                </EditorIconButton>
+                <EditorIconButton
+                  aria-label="Select all targets"
+                  className="pe-variant-target-action"
+                  tooltip="Select all targets"
+                  onClick={() => onChange(materialOptions.map((option) => option.name))}
+                  disabled={selected.length === materialOptions.length}
+                >
+                  <Layers size={13} strokeWidth={1.9} />
+                </EditorIconButton>
+                <EditorIconButton
+                  aria-label="Clear selected targets"
+                  className="pe-variant-target-action"
+                  tooltip="Clear selected targets"
+                  onClick={() => onChange([])}
+                  disabled={selected.length === 0}
+                >
+                  <Eraser size={13} strokeWidth={1.9} />
+                </EditorIconButton>
+              </div>
+              <div className="pe-variant-target-grid" role="group" aria-label={`${label} material targets`}>
+                {materialOptions.map((option) => {
+                  const isSelected = selectedSet.has(option.name);
+                  const isCanvasSelected = selectedTargetName === option.name;
+                  return (
+                    <button
+                      type="button"
+                      key={option.name}
+                      className={`pe-variant-target-chip${isSelected ? " is-selected" : ""}${isCanvasSelected ? " is-canvas-selected" : ""}`}
+                      onClick={() => toggleTarget(option.name)}
+                      aria-pressed={isSelected}
+                      title={option.name}
+                    >
+                      <span>{option.name}</span>
+                      <small>{option.meshCount} mesh{option.meshCount === 1 ? "" : "es"}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>,
+            document.body,
+          )}
+          {preserveOriginal && selected.length === 0 && (
+            <p className="pe-variant-targets-note">Target is optional while Orig. is enabled.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function resolveTargetSummary(selected, materialOptions) {
+  if (selected.length === 0) return "No target selected";
+  if (selected.length === 1) {
+    const option = materialOptions.find((item) => item.name === selected[0]);
+    return option ? `${option.name} - ${option.meshCount} mesh${option.meshCount === 1 ? "" : "es"}` : selected[0];
+  }
+  return `${selected.length} targets selected`;
+}
+
+function VariantMessages({ errors, warnings }) {
   return (
     <ul className="pe-variant-errors">
       {errors.map((error) => <li key={error}>{error}</li>)}
+      {warnings.map((warning) => <li className="pe-variant-warning" key={warning}>{warning}</li>)}
     </ul>
   );
 }
@@ -281,6 +495,12 @@ export function VariantsPanel() {
     [colors, defaultColorId, defaultMaterialId, materials, modelMaterialOptions],
   );
 
+  useEffect(() => {
+    const reconciled = reconcileVariantTargets({ colors, materials, modelMaterialOptions });
+    if (!reconciled.changed) return;
+    updateConfig({ colors: reconciled.colors, materials: reconciled.materials });
+  }, [colors, materials, modelMaterialOptions, updateConfig]);
+
   function reorderColors(from, to) {
     if (from === to) return;
     const next = [...colors];
@@ -308,9 +528,9 @@ export function VariantsPanel() {
               : "Load a model to detect material targets."}
           </p>
         </div>
-        <button type="button" className="pe-btn pe-btn--sm" onClick={resetVariantPreview}>
-          Reset preview
-        </button>
+        <EditorIconButton aria-label="Reset variant preview" className="pe-variant-toolbar-action" tooltip="Reset variant preview" onClick={resetVariantPreview}>
+          <RotateCcw size={14} strokeWidth={1.9} />
+        </EditorIconButton>
       </div>
       <MaterialTargetList
         materialOptions={modelMaterialOptions}
@@ -321,9 +541,9 @@ export function VariantsPanel() {
       <div className="pe-variants-section">
         <div className="pe-variants-section-header">
           <h3 className="pe-panel-title">Colors</h3>
-          <button type="button" className="pe-btn pe-btn--sm" onClick={addColor}>
-            + Add
-          </button>
+          <EditorIconButton aria-label="Add color variant" className="pe-variant-toolbar-action" tooltip="Add color variant" onClick={addColor}>
+            <Plus size={14} strokeWidth={2} />
+          </EditorIconButton>
         </div>
         {colors.length === 0 && (
           <p className="pe-muted">No colors defined - click Add to create one.</p>
@@ -333,9 +553,11 @@ export function VariantsPanel() {
             key={color.id}
             color={color}
             errors={validation.colors.get(color.id) ?? []}
+            warnings={validation.colorWarnings.get(color.id) ?? []}
             isDefault={defaultColorId === color.id}
             isPreview={previewColorId === color.id}
             materialOptions={modelMaterialOptions}
+            selectedTargetName={selectedMaterialTargetName}
             onUpdate={(patch) => updateColor(color.id, patch)}
             onPreview={() => setPreviewColor(color.id)}
             onRemove={() => removeColor(color.id)}
@@ -356,9 +578,9 @@ export function VariantsPanel() {
       <div className="pe-variants-section">
         <div className="pe-variants-section-header">
           <h3 className="pe-panel-title">Materials</h3>
-          <button type="button" className="pe-btn pe-btn--sm" onClick={addMaterial}>
-            + Add
-          </button>
+          <EditorIconButton aria-label="Add material variant" className="pe-variant-toolbar-action" tooltip="Add material variant" onClick={addMaterial}>
+            <Plus size={14} strokeWidth={2} />
+          </EditorIconButton>
         </div>
         {materials.length === 0 && (
           <p className="pe-muted">No materials defined - click Add to create one.</p>
@@ -368,9 +590,11 @@ export function VariantsPanel() {
             key={mat.id}
             material={mat}
             errors={validation.materials.get(mat.id) ?? []}
+            warnings={validation.materialWarnings.get(mat.id) ?? []}
             isDefault={defaultMaterialId === mat.id}
             isPreview={previewMaterialId === mat.id}
             materialOptions={modelMaterialOptions}
+            selectedTargetName={selectedMaterialTargetName}
             onUpdate={(patch) => updateMaterial(mat.id, patch)}
             onPreview={() => setPreviewMaterial(mat.id)}
             onRemove={() => removeMaterial(mat.id)}
@@ -395,6 +619,8 @@ function validateVariants({ colors, defaultColorId, defaultMaterialId, materials
   const materialIds = new Set();
   const colorErrors = new Map();
   const materialErrors = new Map();
+  const colorWarnings = new Map();
+  const materialWarnings = new Map();
 
   for (const color of colors) {
     const errors = [];
@@ -402,8 +628,10 @@ function validateVariants({ colors, defaultColorId, defaultMaterialId, materials
     if (color.value && !HEX_RE.test(color.value)) errors.push("Hex must be #fff or #ffffff.");
     if (colorIds.has(color.id)) errors.push("Duplicate color id.");
     colorIds.add(color.id);
-    validateTargets(color.targetMaterialNames, availableTargets, errors);
+    const warnings = [];
+    validateTargets(color.targetMaterialNames, availableTargets, errors, warnings, Boolean(color.preserveOriginal));
     colorErrors.set(color.id, errors);
+    colorWarnings.set(color.id, warnings);
   }
 
   for (const material of materials) {
@@ -413,8 +641,10 @@ function validateVariants({ colors, defaultColorId, defaultMaterialId, materials
     if (!isUnitOrNull(material.metalness)) errors.push("Metalness must be between 0 and 1.");
     if (materialIds.has(material.id)) errors.push("Duplicate material id.");
     materialIds.add(material.id);
-    validateTargets(material.targetMaterialNames, availableTargets, errors);
+    const warnings = [];
+    validateTargets(material.targetMaterialNames, availableTargets, errors, warnings, Boolean(material.preserveOriginal));
     materialErrors.set(material.id, errors);
+    materialWarnings.set(material.id, warnings);
   }
 
   if (defaultColorId && !colorIds.has(defaultColorId)) {
@@ -424,17 +654,41 @@ function validateVariants({ colors, defaultColorId, defaultMaterialId, materials
     materialErrors.set(defaultMaterialId, ["Default material does not exist."]);
   }
 
-  return { colors: colorErrors, materials: materialErrors };
+  return { colors: colorErrors, colorWarnings, materials: materialErrors, materialWarnings };
 }
 
-function validateTargets(value, availableTargets, errors) {
+function reconcileVariantTargets({ colors, materials, modelMaterialOptions }) {
+  const available = modelMaterialOptions.map((option) => option.name).filter(Boolean);
+  if (available.length !== 1) return { changed: false, colors, materials };
+  const fallbackTarget = available[0];
+  const availableSet = new Set(available);
+  let changed = false;
+
+  function reconcileEntry(entry) {
+    const targets = normalizeTargetNames(entry.targetMaterialNames);
+    if (targets.length === 0 || targets.some((target) => availableSet.has(target))) return entry;
+    changed = true;
+    return { ...entry, targetMaterialNames: [fallbackTarget] };
+  }
+
+  const nextColors = colors.map(reconcileEntry);
+  const nextMaterials = materials.map(reconcileEntry);
+  return { changed, colors: nextColors, materials: nextMaterials };
+}
+
+function validateTargets(value, availableTargets, errors, warnings, preserveOriginal = false) {
   const targets = normalizeTargetNames(value);
   if (targets.length === 0) {
+    if (preserveOriginal) return;
     errors.push("Select at least one model material target.");
     return;
   }
   const missing = targets.filter((target) => !availableTargets.has(target));
   if (missing.length > 0) {
+    if (availableTargets.size > 1) {
+      warnings.push(`Targets need review: ${missing.join(", ")}`);
+      return;
+    }
     errors.push(`Missing target: ${missing.join(", ")}`);
   }
 }

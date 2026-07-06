@@ -1,4 +1,6 @@
+import { Camera, Trash2 } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { EditorIconButton } from "./EditorIconButton";
 
 const TRANSITION_PRESETS = [
   { value: "smooth_orbit", label: "Smooth orbit" },
@@ -26,9 +28,9 @@ export function TourStepForm({ localId }) {
     <div className="pe-tour-step-form">
       <div className="pe-hotspot-form-header">
         <span className="pe-panel-title">Edit Step</span>
-        <button type="button" className="pe-danger-btn" onClick={() => removeTourStep(localId)}>
-          Remove
-        </button>
+        <EditorIconButton aria-label="Remove tour step" tooltip="Remove tour step" tone="danger" onClick={() => removeTourStep(localId)}>
+          <Trash2 size={14} strokeWidth={2} />
+        </EditorIconButton>
       </div>
 
       <label className="pe-label">
@@ -44,7 +46,7 @@ export function TourStepForm({ localId }) {
       <label className="pe-label">
         <span>Description</span>
         <textarea
-          rows={2}
+          rows={1}
           value={step.description ?? ""}
           onChange={(e) => field("description")(e.target.value)}
           placeholder="Narration or caption"
@@ -52,20 +54,35 @@ export function TourStepForm({ localId }) {
         />
       </label>
 
-      <label className="pe-label">
-        <span>Transition</span>
-        <select
-          value={step.transitionPreset ?? "smooth_orbit"}
-          onChange={(e) => field("transitionPreset")(e.target.value)}
-        >
-          {TRANSITION_PRESETS.map((t) => (
-            <option key={t.value} value={t.value}>{t.label}</option>
-          ))}
-        </select>
-      </label>
+      <div className="pe-dense-grid">
+        <label className="pe-label">
+          <span>Transition</span>
+          <select
+            value={step.transitionPreset ?? "smooth_orbit"}
+            onChange={(e) => field("transitionPreset")(e.target.value)}
+          >
+            {TRANSITION_PRESETS.map((t) => (
+              <option key={t.value} value={t.value}>{t.label}</option>
+            ))}
+          </select>
+        </label>
+        <div className="pe-capture-row">
+          <EditorIconButton
+            disabled={!currentCameraState}
+            aria-label="Capture current camera for this step"
+            tooltip={currentCameraState ? "Capture current camera for this step" : "Move the camera in the canvas first"}
+            onClick={() => setCurrentCameraAsStep(localId, {
+              cameraPosition: currentCameraState?.position,
+              cameraTarget: currentCameraState?.target,
+            })}
+          >
+            <Camera size={14} strokeWidth={2} />
+          </EditorIconButton>
+        </div>
+      </div>
 
-      <label className="pe-label">
-        <span>Transition duration ({step.duration ?? 2000}ms)</span>
+      <label className="pe-range-field">
+        <span>Transition<strong>{step.duration ?? 2000}ms</strong></span>
         <input
           type="range"
           min="0" max="5000" step="100"
@@ -74,8 +91,8 @@ export function TourStepForm({ localId }) {
         />
       </label>
 
-      <label className="pe-label">
-        <span>Dwell duration ({step.dwellDuration ?? 3000}ms)</span>
+      <label className="pe-range-field">
+        <span>Dwell<strong>{step.dwellDuration ?? 3000}ms</strong></span>
         <input
           type="range"
           min="0" max="15000" step="500"
@@ -83,20 +100,6 @@ export function TourStepForm({ localId }) {
           onChange={(e) => field("dwellDuration")(parseInt(e.target.value, 10))}
         />
       </label>
-
-      <div className="pe-capture-row">
-        <button
-          type="button"
-          disabled={!currentCameraState}
-          title={currentCameraState ? "Set this step's camera to the current canvas view" : "Move the camera in the canvas first"}
-          onClick={() => setCurrentCameraAsStep(localId, {
-            cameraPosition: currentCameraState?.position,
-            cameraTarget: currentCameraState?.target,
-          })}
-        >
-          ↺ Capture current view
-        </button>
-      </div>
 
       {step.cameraPosition && (
         <div className="pe-pos-display">

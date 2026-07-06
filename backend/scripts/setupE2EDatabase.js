@@ -53,10 +53,12 @@ try {
 }
 
 await mkdir(path.join(storageDirectory, "models"), { recursive: true });
+await mkdir(path.join(storageDirectory, "images"), { recursive: true });
 await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
 await mkdir(path.join(storageDirectory, "environments"), { recursive: true });
 await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
+await writeFile(path.join(storageDirectory, "images", "chair-gallery.png"), pngFixture());
 await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), hdrFixture());
 await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), hdrFixture());
 await writeFile(path.join(storageDirectory, "environments", "studio.hdr"), hdrFixture());
@@ -90,6 +92,13 @@ function glbFixture() {
   buffer.writeUInt32LE(0x4e4f534a, 16);
   json.copy(buffer, 20);
   return buffer;
+}
+
+function pngFixture() {
+  return Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+    "base64",
+  );
 }
 
 function run(command, args, cwd, env) {

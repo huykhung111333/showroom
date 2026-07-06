@@ -1,29 +1,42 @@
+import { useEffect, useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { resolveHotspotAnchor } from "../../canvas/hotspotAnchors";
 import { HotspotPin3D } from "../../canvas/HotspotPin3D";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const MARKER_OFFSET = 0.075;
 
 export function HotspotMarker({ hotspot }) {
+  const { scene } = useThree();
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
+  const setHotspotAnchorStatus = useProductEditorStore((s) => s.setHotspotAnchorStatus);
 
-  const isSelected = selectedId === hotspot.localId;
-  const [px, py, pz] = hotspot.marker?.position ?? hotspot.markerPosition;
-  const markerPosition = offsetHotspotPosition([px, py, pz], hotspot);
+  const hotspotId = hotspot.localId ?? hotspot.id;
+  const isSelected = selectedId === hotspotId;
+  const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
+  const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
   const label = hotspot.title ? `Select ${hotspot.title}` : "Select hotspot";
+
+  useEffect(() => {
+    setHotspotAnchorStatus(hotspotId, {
+      reason: anchorStatus.reason,
+      resolved: anchorStatus.resolved,
+      type: anchorStatus.type,
+    });
+  }, [anchorStatus.reason, anchorStatus.resolved, anchorStatus.type, hotspotId, setHotspotAnchorStatus]);
 
   return (
     <HotspotPin3D
       active={isSelected}
       label={label}
-      onClick={() => selectHotspot(hotspot.localId)}
+      onClick={() => selectHotspot(hotspotId)}
       position={markerPosition}
     />
   );
 }
 
-function offsetHotspotPosition(position, hotspot) {
-  const normal = hotspot?.marker?.normal;
+function offsetHotspotPosition(position, normal) {
   if (!Array.isArray(normal) || normal.length !== 3) return position;
   const [nx, ny, nz] = normal.map(Number);
   const length = Math.hypot(nx, ny, nz);

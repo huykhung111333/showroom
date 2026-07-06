@@ -190,6 +190,16 @@ const ASSET_LIST_OPTIONS = {
   initialSort: { key: null, direction: "asc" },
 };
 
+const ASSET_FILTER_QUERY_KEYS = ["image", "kind", "status", "size", "lastValidated", "referencedBy"];
+const ASSET_FILTER_ALLOWED_VALUES = {
+  image: new Set(IMAGE_FILTER_OPTIONS.map((option) => option.value)),
+  kind: new Set(["ALL", ...KIND_OPTIONS.map((option) => option.value)]),
+  status: new Set(["ALL", ...STATUS_OPTIONS.map((option) => option.value), "INVALID", "MISSING"]),
+  size: new Set(SIZE_FILTER_OPTIONS.map((option) => option.value)),
+  lastValidated: new Set(VALIDATED_FILTER_OPTIONS.map((option) => option.value)),
+  referencedBy: new Set(REFERENCE_FILTER_OPTIONS.map((option) => option.value)),
+};
+
 export function AssetStatus({ asset }) {
   if (!asset) return <span className="admin-muted">Unlinked</span>;
   return <StatusBadge status={asset.status} />;
@@ -260,6 +270,12 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
   } = useListControls(state.items, ASSET_LIST_OPTIONS);
 
   const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
+
+  useEffect(() => {
+    const nextFilters = filtersFromAssetSearchParams(searchParams);
+    setFilters((current) => filtersEqual(current, nextFilters) ? current : nextFilters);
+  }, [searchParams, setFilters]);
+
   useEffect(() => {
     goTo(0);
   }, [query, filters, sort, goTo]);
@@ -652,6 +668,21 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       )}
     </section>
   );
+}
+
+function filtersFromAssetSearchParams(params) {
+  const next = { ...ASSET_LIST_OPTIONS.initialFilters };
+  for (const key of ASSET_FILTER_QUERY_KEYS) {
+    const value = params.get(key);
+    if (value && ASSET_FILTER_ALLOWED_VALUES[key]?.has(value)) {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
+function filtersEqual(a, b) {
+  return ASSET_FILTER_QUERY_KEYS.every((key) => (a?.[key] ?? "ALL") === (b?.[key] ?? "ALL"));
 }
 
 export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClose = null }) {

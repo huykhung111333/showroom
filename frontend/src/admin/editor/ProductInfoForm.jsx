@@ -53,6 +53,16 @@ export function ProductInfoForm() {
     <div className="pe-panel pe-panel--info">
       <h3 className="pe-panel-title">Product Info</h3>
 
+      <label className="pe-label">
+        <span>Name</span>
+        <input
+          value={draftConfig.name ?? ""}
+          onChange={(e) => updateConfig({ name: e.target.value })}
+          placeholder="Product name"
+          aria-label="Product name"
+        />
+      </label>
+
       <div className="pe-label">
         <div className="pe-slug-header">
           <span>Slug</span>

@@ -103,9 +103,129 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  describe("model asset loading", () => {
+    it("selectModelAsset marks the selected asset as loading", () => {
+      getState().selectModelAsset({
+        id: "asset-1",
+        key: "models/chair.glb",
+        publicUrl: "https://assets.example/chair.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(getState().draftConfig.modelAssetId, "asset-1");
+      assert.equal(getState().draftConfig.modelUrl, "https://assets.example/chair.glb");
+      assert.equal(getState().modelLoadState.assetId, "asset-1");
+      assert.equal(getState().modelLoadState.phase, "starting");
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("selectModelAsset resets model-specific variants when the asset changes", () => {
+      getState().init("p-variants", { name: "Widget", status: "DRAFT" }, {
+        name: "Widget",
+        modelAssetId: "asset-old",
+        modelUrl: "https://assets.example/old.glb",
+        colors: [
+          { id: "color-old", label: "Old Color", value: "#ff0000", preserveOriginal: false, targetMaterialNames: ["OldBody"] },
+        ],
+        materials: [
+          { id: "mat-old", label: "Old Material", roughness: 0.6, metalness: 0, preserveOriginal: false, targetMaterialNames: ["OldBody"] },
+        ],
+        defaultColorId: "color-old",
+        defaultMaterialId: "mat-old",
+      }, null, null);
+      getState().setPreviewColor("color-old");
+      getState().setPreviewMaterial("mat-old");
+
+      getState().selectModelAsset({
+        id: "asset-new",
+        key: "models/new.glb",
+        publicUrl: "https://assets.example/new.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.deepEqual(getState().draftConfig.colors.map((color) => color.id), ["original"]);
+      assert.deepEqual(getState().draftConfig.materials, []);
+      assert.equal(getState().draftConfig.defaultColorId, "original");
+      assert.equal(getState().draftConfig.defaultMaterialId, null);
+      assert.equal(getState().previewColorId, "original");
+      assert.equal(getState().previewMaterialId, null);
+      assert.deepEqual(getState().modelMaterialOptions, []);
+    });
+
+    it("selectModelAsset preserves variants when selecting the same asset again", () => {
+      getState().init("p-same-asset", { name: "Widget", status: "DRAFT" }, {
+        name: "Widget",
+        modelAssetId: "asset-1",
+        modelUrl: "https://assets.example/chair.glb",
+        colors: [
+          { id: "color-keep", label: "Keep Color", value: "#00ff00", preserveOriginal: false, targetMaterialNames: ["Body"] },
+        ],
+        materials: [
+          { id: "mat-keep", label: "Keep Material", roughness: 0.4, metalness: 0, preserveOriginal: false, targetMaterialNames: ["Body"] },
+        ],
+        defaultColorId: "color-keep",
+        defaultMaterialId: "mat-keep",
+      }, null, null);
+
+      getState().selectModelAsset({
+        id: "asset-1",
+        key: "models/chair-renamed.glb",
+        publicUrl: "https://assets.example/chair.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.ok(getState().draftConfig.colors.some((color) => color.id === "color-keep"));
+      assert.ok(getState().draftConfig.materials.some((material) => material.id === "mat-keep"));
+      assert.equal(getState().draftConfig.defaultColorId, "color-keep");
+      assert.equal(getState().draftConfig.defaultMaterialId, "mat-keep");
+    });
+
+    it("completeModelLoad accepts the current model URL and stores material targets", () => {
+      getState().selectModelAsset({
+        id: "asset-1",
+        key: "models/chair.glb",
+        publicUrl: "https://assets.example/chair.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+      getState().completeModelLoad({
+        modelUrl: "https://assets.example/chair.glb",
+        materialOptions: [{ name: "Fabric", meshCount: 2 }],
+      });
+
+      assert.equal(getState().modelLoadState.phase, "warming");
+      assert.equal(getState().modelLoadState.progress, 100);
+      assert.deepEqual(getState().modelMaterialOptions, [{ name: "Fabric", meshCount: 2 }]);
+    });
+
+    it("completeModelLoad ignores stale model URLs after a faster second selection", () => {
+      getState().selectModelAsset({
+        id: "asset-a",
+        key: "models/a.glb",
+        publicUrl: "https://assets.example/a.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+      getState().selectModelAsset({
+        id: "asset-b",
+        key: "models/b.glb",
+        publicUrl: "https://assets.example/b.glb",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      getState().completeModelLoad({
+        modelUrl: "https://assets.example/a.glb",
+        materialOptions: [{ name: "Old", meshCount: 1 }],
+      });
+
+      assert.equal(getState().draftConfig.modelAssetId, "asset-b");
+      assert.equal(getState().modelLoadState.assetId, "asset-b");
+      assert.equal(getState().modelLoadState.phase, "starting");
+      assert.deepEqual(getState().modelMaterialOptions, []);
+    });
+  });
+
   describe("setEditorMode", () => {
     it("accepts known modes", () => {
-      for (const mode of ["settings", "asset", "hotspot", "tour", "preview"]) {
+      for (const mode of ["settings", "asset", "gallery", "variants", "intro", "hotspot", "tour", "preview"]) {
         getState().setEditorMode(mode);
         assert.equal(getState().editorMode, mode);
       }
@@ -115,6 +235,61 @@ describe("useProductEditorStore", () => {
       getState().setEditorMode("settings");
       getState().setEditorMode("invalid-mode");
       assert.equal(getState().editorMode, "settings");
+    });
+  });
+
+  describe("gallery actions", () => {
+    it("adds a READY image asset to the gallery", () => {
+      getState().addGalleryImage({
+        id: "image-1",
+        key: "images/hero.png",
+        publicUrl: "https://assets.example/images/hero.png",
+        metadata: { name: "Hero" },
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      const [item] = getState().draftConfig.gallery;
+      assert.equal(item.assetId, "image-1");
+      assert.equal(item.key, "images/hero.png");
+      assert.equal(item.url, "https://assets.example/images/hero.png");
+      assert.equal(item.title, "Hero");
+      assert.equal(item.sortOrder, 0);
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("does not duplicate the same gallery asset", () => {
+      const asset = {
+        id: "image-1",
+        key: "images/hero.png",
+        publicUrl: "https://assets.example/images/hero.png",
+      };
+      getState().addGalleryImage(asset);
+      getState().addGalleryImage(asset);
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(getState().draftConfig.gallery.length, 1);
+    });
+
+    it("updates, reorders, removes, and sets default gallery images", () => {
+      getState().addGalleryImage({ id: "image-1", key: "images/a.png", publicUrl: "https://assets.example/a.png" });
+      getState().addGalleryImage({ id: "image-2", key: "images/b.png", publicUrl: "https://assets.example/b.png" });
+      clearTimeout(getState()._autosaveTimer);
+
+      const firstId = getState().draftConfig.gallery[0].id;
+      const secondId = getState().draftConfig.gallery[1].id;
+      getState().updateGalleryImage(firstId, { title: "Updated", description: "Detail", altText: "Alt" });
+      getState().reorderGalleryImage(0, 1);
+      getState().setDefaultGalleryImage(firstId);
+      getState().removeGalleryImage(secondId);
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(getState().draftConfig.gallery.length, 1);
+      assert.equal(getState().draftConfig.gallery[0].id, firstId);
+      assert.equal(getState().draftConfig.gallery[0].title, "Updated");
+      assert.equal(getState().draftConfig.gallery[0].description, "Detail");
+      assert.equal(getState().draftConfig.gallery[0].altText, "Alt");
+      assert.equal(getState().draftConfig.gallery[0].sortOrder, 0);
+      assert.equal(getState().draftConfig.thumbnailAssetId, "image-1");
     });
   });
 
@@ -163,8 +338,10 @@ describe("useProductEditorStore", () => {
       getState().updateConfig({ slug: "x" });
       clearTimeout(getState()._autosaveTimer);
       useProductEditorStore.setState({ _autosaveTimer: null });
-      await getState()._doAutosave();
+      const result = await getState()._doAutosave();
+      assert.deepEqual(result, { ok: false });
       assert.equal(getState().autosaveStatus, "error");
+      assert.equal(getState().isDirty, true);
     });
   });
 
@@ -175,6 +352,33 @@ describe("useProductEditorStore", () => {
       const hotspots = getState().draftConfig.hotspots;
       assert.equal(hotspots.length, 1);
       assert.equal(hotspots[0].localId, localId);
+    });
+
+    it("addHotspot creates a floor anchor for floor placement", () => {
+      const localId = getState().addHotspot({ x: 1, y: 0, z: 2, anchorMode: "floor" });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === localId);
+      assert.equal(hotspot.marker.anchorMode, "floor");
+      assert.equal(hotspot.marker.anchor.type, "floor");
+      assert.deepEqual(hotspot.marker.anchor.worldPosition, [1, 0, 2]);
+    });
+
+    it("addHotspot preserves mesh surface anchor data", () => {
+      const anchor = {
+        type: "mesh_surface",
+        objectPath: "Root[0]/Mesh[0]",
+        objectName: "Mesh",
+        materialName: "Paint",
+        faceIndex: 3,
+        localPosition: [0.1, 0.2, 0.3],
+        localNormal: [0, 1, 0],
+        worldPosition: [1, 2, 3],
+        worldNormal: [0, 1, 0],
+      };
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface", anchor });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === localId);
+      assert.deepEqual(hotspot.marker.anchor, anchor);
     });
 
     it("removeHotspot removes by localId", () => {
@@ -200,6 +404,17 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
       assert.equal(hs.title, "Detail A");
+    });
+
+    it("undoHotspot restores hotspot edits", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, { title: "Detail A" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+      const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.equal(hs.title, "New Hotspot");
     });
   });
 
@@ -274,7 +489,8 @@ describe("useProductEditorStore", () => {
       assert.ok(timerBefore !== null, "autosaveTimer should be set after updateConfig");
       const savePromise = getState()._triggerImmediateSave();
       assert.equal(getState()._autosaveTimer, null, "timer must be cleared immediately");
-      await savePromise;
+      const result = await savePromise;
+      assert.deepEqual(result, { ok: true });
       // _doAutosave makes 2 calls: PATCH /draft + POST /validate (checklist refresh)
       assert.equal(_fetchCalls.length, 2, "PATCH /draft + POST /validate calls should have been made");
     });
@@ -363,10 +579,12 @@ describe("useProductEditorStore", () => {
   });
 
   describe("variant actions", () => {
-    it("createEmptyConfig initialises colors and materials as empty arrays", () => {
-      assert.deepEqual(getState().draftConfig.colors, []);
+    it("createEmptyConfig initialises the original color and empty materials", () => {
+      assert.equal(getState().draftConfig.colors.length, 1);
+      assert.equal(getState().draftConfig.colors[0].id, "original");
+      assert.equal(getState().draftConfig.colors[0].preserveOriginal, true);
       assert.deepEqual(getState().draftConfig.materials, []);
-      assert.equal(getState().draftConfig.defaultColorId, null);
+      assert.equal(getState().draftConfig.defaultColorId, "original");
       assert.equal(getState().draftConfig.defaultMaterialId, null);
     });
 
@@ -379,8 +597,9 @@ describe("useProductEditorStore", () => {
         defaultMaterialId: "mat-xyz",
       };
       getState().init("p-seed", { name: "Widget", status: "DRAFT" }, snapshot, null, null);
-      assert.equal(getState().draftConfig.colors.length, 1);
-      assert.equal(getState().draftConfig.colors[0].id, "color-abc");
+      assert.equal(getState().draftConfig.colors.length, 2);
+      assert.equal(getState().draftConfig.colors[0].id, "original");
+      assert.equal(getState().draftConfig.colors[1].id, "color-abc");
       assert.equal(getState().draftConfig.materials[0].id, "mat-xyz");
       assert.equal(getState().draftConfig.defaultColorId, "color-abc");
       assert.equal(getState().draftConfig.defaultMaterialId, "mat-xyz");
@@ -398,11 +617,12 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       assert.ok(typeof id === "string" && id.startsWith("color-"));
       const colors = getState().draftConfig.colors;
-      assert.equal(colors.length, 1);
-      assert.equal(colors[0].id, id);
-      assert.equal(colors[0].label, "New color");
-      assert.equal(colors[0].value, "#ffffff");
-      assert.equal(colors[0].preserveOriginal, false);
+      assert.equal(colors.length, 2);
+      assert.equal(colors[0].id, "original");
+      assert.equal(colors[1].id, id);
+      assert.equal(colors[1].label, "New color");
+      assert.equal(colors[1].value, "#ffffff");
+      assert.equal(colors[1].preserveOriginal, false);
       assert.equal(getState().isDirty, true);
     });
 
@@ -411,7 +631,7 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       getState().addColor();
       clearTimeout(getState()._autosaveTimer);
-      assert.equal(getState().draftConfig.colors.length, 2);
+      assert.equal(getState().draftConfig.colors.length, 3);
     });
 
     it("updateColor patches a specific color by id", () => {
@@ -429,7 +649,7 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       getState().updateColor("color-nonexistent", { label: "Ghost" });
       clearTimeout(getState()._autosaveTimer);
-      assert.equal(getState().draftConfig.colors[0].label, "New color");
+      assert.equal(getState().draftConfig.colors[1].label, "New color");
     });
 
     it("removeColor deletes the color by id", () => {
@@ -437,7 +657,8 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       getState().removeColor(id);
       clearTimeout(getState()._autosaveTimer);
-      assert.equal(getState().draftConfig.colors.length, 0);
+      assert.equal(getState().draftConfig.colors.length, 1);
+      assert.equal(getState().draftConfig.colors[0].id, "original");
     });
 
     it("removeColor clears defaultColorId when it matches", () => {
@@ -554,8 +775,62 @@ describe("useProductEditorStore", () => {
       const draftCall = _fetchCalls.find((c) => c.options?.method === "PATCH");
       assert.ok(draftCall, "PATCH draft call should exist");
       const body = JSON.parse(draftCall.options.body);
-      assert.equal(body.config.colors[0].label, "Ocean");
+      assert.equal(body.config.colors[0].id, "original");
+      assert.equal(body.config.colors[1].label, "Ocean");
       assert.ok(body.config.materials.some((m) => m.id === mid));
+    });
+
+    // ── Draft undo/redo scope (regression) ───────────────────────────────────
+    // Color/material/gallery mutations used to skip _draftUndoStack, so the
+    // global CanvasToolbar undo button would jump over them and revert an
+    // unrelated earlier edit instead.
+
+    it("undoDraft reverts an addColor", () => {
+      getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 2);
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 1);
+    });
+
+    it("undoDraft reverts each variant edit one step at a time", () => {
+      getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      const materialId = getState().addMaterial();
+      clearTimeout(getState()._autosaveTimer);
+      getState().setDefaultMaterial(materialId);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 2);
+      assert.equal(getState().draftConfig.materials.length, 1);
+      assert.equal(getState().draftConfig.defaultMaterialId, materialId);
+
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.defaultMaterialId, null);
+      assert.equal(getState().draftConfig.materials.length, 1, "setDefaultMaterial undo should not also undo addMaterial");
+
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.materials.length, 0);
+      assert.equal(getState().draftConfig.colors.length, 2, "addMaterial undo should not also undo addColor");
+
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.length, 1);
+    });
+
+    it("redoDraft restores an undone updateColor", () => {
+      const id = getState().addColor();
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateColor(id, { label: "Ocean" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.find((c) => c.id === id).label, "New color");
+      getState().redoDraft();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.colors.find((c) => c.id === id).label, "Ocean");
     });
   });
 });

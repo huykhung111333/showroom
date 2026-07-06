@@ -8,10 +8,24 @@ import { ApiError } from "../middleware/errors.js";
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
 const MANY_WAYPOINTS_WARNING = 20;
+const MAX_CEILING_LIGHTS = 12;
 const WALL_THICKNESS = 0.3;
 const DEFAULT_VISITOR_RADIUS = 50;
 const DEFAULT_ROOM_WIDTH = 20;
 const DEFAULT_ROOM_DEPTH = 20;
+
+// Top-level config keys the editor always sends. A draft patch missing them is a
+// client bug that would otherwise silently wipe whole sub-objects on merge.
+const REQUIRED_DRAFT_CONFIG_KEYS = ["placements", "roomConfig"];
+
+// Allowed showroom status transitions. Publishing DRAFT is done through the
+// /publish flow (which validates), not this table.
+const SHOWROOM_STATUS_TRANSITIONS = {
+  DRAFT: new Set(["ARCHIVED"]),
+  PUBLISHED: new Set(["UNLISTED", "DRAFT", "ARCHIVED"]),
+  UNLISTED: new Set(["PUBLISHED", "DRAFT", "ARCHIVED"]),
+  ARCHIVED: new Set(["DRAFT"]),
+};
 
 export const showroomInclude = {
   template: {
@@ -90,13 +104,59 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
       currentVersion: draft.version,
     });
   }
+  const patch = objectOrEmpty(configPatch);
+  // The API contract is "always send the full config". A partial body would
+  // shallow-merge and wipe whole sub-objects (e.g. placements), so reject it.
+  for (const key of REQUIRED_DRAFT_CONFIG_KEYS) {
+    if (!(key in patch)) {
+      throw new ApiError(400, `Showroom config is missing required field "${key}"`, { field: key });
+    }
+  }
   const current = objectOrEmpty(draft.configSnapshot);
   return client.showroomDraft.update({
     where: { showroomId },
     data: {
-      configSnapshot: { ...current, ...objectOrEmpty(configPatch) },
+      configSnapshot: { ...current, ...patch },
       version: { increment: 1 },
     },
+  });
+}
+
+export async function transitionShowroomStatus(showroomId, targetStatus, client = prisma) {
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    include: showroomInclude,
+  });
+  if (!showroom) throw new ApiError(404, "Showroom not found");
+  if (showroom.status === targetStatus) return showroom;
+
+  const allowed = SHOWROOM_STATUS_TRANSITIONS[showroom.status] ?? new Set();
+  if (!allowed.has(targetStatus)) {
+    throw new ApiError(409, `Cannot change showroom status from ${showroom.status} to ${targetStatus}`);
+  }
+
+  return client.$transaction(async (tx) => {
+    if (targetStatus === "DRAFT") {
+      // Unpublish / restore-to-draft: guarantee an editable working copy exists.
+      const existingDraft = await tx.showroomDraft.findUnique({ where: { showroomId } });
+      if (!existingDraft) {
+        await tx.showroomDraft.create({
+          data: {
+            id: randomUUID(),
+            showroomId,
+            previewToken: randomUUID(),
+            configSnapshot: createDefaultShowroomConfig(showroom),
+          },
+        });
+      }
+    }
+    const data = { status: targetStatus };
+    if (targetStatus === "DRAFT" || targetStatus === "ARCHIVED") {
+      data.publishedAt = null;
+    } else if (targetStatus === "PUBLISHED" && !showroom.publishedAt) {
+      data.publishedAt = new Date();
+    }
+    return tx.showroom.update({ where: { id: showroomId }, data, include: showroomInclude });
   });
 }
 
@@ -127,6 +187,9 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
   if (roomConfig.walkSpeed !== undefined && !isNumberInRange(roomConfig.walkSpeed, 0.5, 8)) {
     errors.push(issue("INVALID_WALK_SPEED", "roomConfig.walkSpeed", "Walk speed must be between 0.5 and 8"));
   }
+  if (roomConfig.lookSensitivity !== undefined && !isNumberInRange(roomConfig.lookSensitivity, 0.3, 2.5)) {
+    errors.push(issue("INVALID_LOOK_SENSITIVITY", "roomConfig.lookSensitivity", "Look sensitivity must be between 0.3 and 2.5"));
+  }
   if (roomConfig.spawnPoint !== undefined) {
     if (!isVec3(roomConfig.spawnPoint?.position)) {
       errors.push(issue("INVALID_SPAWN_POSITION", "roomConfig.spawnPoint.position", "Spawn position must be [x,y,z]"));
@@ -138,6 +201,31 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
 
   if (objectOrEmpty(roomConfig.navigation).mode === "guided_waypoints") {
     validateWaypointGraph(roomConfig.navigation, config.spaceType, roomConfig, errors, warnings);
+  }
+
+  validateCeilingLights(objectOrEmpty(config.lightingConfig), warnings);
+
+  const environmentConfig = objectOrEmpty(config.environmentConfig);
+  if (environmentConfig.id) {
+    const environment = await client.environment.findUnique({
+      where: { id: environmentConfig.id },
+      include: { hdrAsset: true },
+    });
+    if (!environment) {
+      // A legacy config can still render directly from its stored hdrUrl even
+      // without an Environment catalog row, so only block when there is no
+      // usable HDR reference at all.
+      if (typeof environmentConfig.hdrUrl === "string" && environmentConfig.hdrUrl.trim()) {
+        warnings.push(issue("ENVIRONMENT_UNLINKED", "environmentConfig.id", "Selected HDR environment has no catalog record; rendering from the stored HDR URL"));
+      } else {
+        errors.push(issue("ENVIRONMENT_NOT_FOUND", "environmentConfig.id", "Selected HDR environment was not found"));
+      }
+    } else if (environment.status !== "PUBLIC") {
+      errors.push(issue("ENVIRONMENT_NOT_PUBLIC", "environmentConfig.id", `Selected HDR environment "${environment.name}" is not PUBLIC`));
+    } else {
+      const hdrError = assertReadyAsset(environment.hdrAsset, "HDR", "environment HDR");
+      if (hdrError) errors.push(issue("ENVIRONMENT_NOT_READY", "environmentConfig.id", hdrError));
+    }
   }
 
   if (config.spaceType === "TEMPLATE") {
@@ -459,6 +547,7 @@ function defaultRoomConfig() {
     floorColor: "#ffffff",
     walkSpeed: 3,
     eyeHeight: 1.7,
+    lookSensitivity: 1,
     collisionDefault: true,
     spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
     navigation: defaultNavigationConfig(),
@@ -484,7 +573,7 @@ function defaultNavigationConfig() {
 }
 
 function defaultLightingConfig() {
-  return { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true };
+  return { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true, ceilingLights: [] };
 }
 
 function defaultEnvironmentConfig() {
@@ -525,6 +614,50 @@ function issue(code, field, message) {
 // rather than cross-imported because backend and frontend are separate packages.
 // Keep the constants (WALL_THICKNESS, visitor radius, room defaults) in sync if
 // either side changes its movement-bounds rules.
+function validateCeilingLights(lightingConfig, warnings) {
+  const lights = Array.isArray(lightingConfig.ceilingLights) ? lightingConfig.ceilingLights : [];
+  if (lights.length > MAX_CEILING_LIGHTS) {
+    warnings.push(issue("MANY_CEILING_LIGHTS", "lightingConfig.ceilingLights", `Showroom has ${lights.length} ceiling lights; keep 12 or fewer for performance`));
+  }
+
+  const shadowSpotCount = lights.filter((light) => light?.type === "spot" && light.castShadow === true).length;
+  if (shadowSpotCount > 2) {
+    warnings.push(issue("MANY_SHADOW_SPOTLIGHTS", "lightingConfig.ceilingLights", "Multiple shadow-casting spotlights can reduce FPS"));
+  }
+
+  lights.forEach((light, index) => {
+    const prefix = `lightingConfig.ceilingLights[${index}]`;
+    if (!["panel", "spot"].includes(light?.type)) {
+      warnings.push(issue("INVALID_CEILING_LIGHT_TYPE", `${prefix}.type`, "Ceiling light type should be panel or spot"));
+    }
+    if (!isVec3(light?.position)) {
+      warnings.push(issue("INVALID_CEILING_LIGHT_POSITION", `${prefix}.position`, "Ceiling light position should be [x,y,z]"));
+    }
+    if (light?.intensity !== undefined && !isNumberInRange(light.intensity, 0, 20)) {
+      warnings.push(issue("INVALID_CEILING_LIGHT_INTENSITY", `${prefix}.intensity`, "Ceiling light intensity should be between 0 and 20"));
+    }
+    if (light?.type === "panel") {
+      if (light.width !== undefined && !isNumberInRange(light.width, 0.1, 8)) {
+        warnings.push(issue("INVALID_CEILING_LIGHT_WIDTH", `${prefix}.width`, "Panel light width should be between 0.1 and 8"));
+      }
+      if (light.height !== undefined && !isNumberInRange(light.height, 0.1, 8)) {
+        warnings.push(issue("INVALID_CEILING_LIGHT_HEIGHT", `${prefix}.height`, "Panel light height should be between 0.1 and 8"));
+      }
+    }
+    if (light?.type === "spot") {
+      if (!isVec3(light.target)) {
+        warnings.push(issue("INVALID_CEILING_LIGHT_TARGET", `${prefix}.target`, "Spotlight target should be [x,y,z]"));
+      }
+      if (light.angle !== undefined && !isNumberInRange(light.angle, 0.1, 1.2)) {
+        warnings.push(issue("INVALID_CEILING_LIGHT_ANGLE", `${prefix}.angle`, "Spotlight angle should be between 0.1 and 1.2"));
+      }
+      if (light.penumbra !== undefined && !isNumberInRange(light.penumbra, 0, 1)) {
+        warnings.push(issue("INVALID_CEILING_LIGHT_PENUMBRA", `${prefix}.penumbra`, "Spotlight penumbra should be between 0 and 1"));
+      }
+    }
+  });
+}
+
 function getWaypointMovementBounds(spaceType, roomConfig) {
   if (spaceType === "INFINITE_STUDIO") {
     const radius = isNumberInRange(roomConfig?.visitorRadius, 5, Infinity)

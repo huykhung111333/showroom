@@ -1,7 +1,12 @@
 import { Suspense, useEffect } from "react";
 import { useThree } from "@react-three/fiber";
-import { ContactShadows, Environment } from "@react-three/drei";
+import { Environment } from "@react-three/drei";
 import { CanvasTexture } from "three";
+import {
+  resolveHdrBackgroundBlurriness,
+  shouldShowHdrBackground,
+  shouldUseShowcaseFallbackBackground,
+} from "./environmentDisplay";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
 
@@ -48,6 +53,9 @@ export function ProductViewerScene({
   const lighting = lightingConfig ?? {};
   const envId = environmentConfig?.id ?? null;
   const isShowcase = viewMode === "showcase";
+  const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
   const ambientIntensity = lighting.ambientIntensity ?? 0.6;
   const dirIntensity = lighting.dirIntensity ?? 1.0;
   const shadowEnabled = lighting.shadowEnabled !== false;
@@ -67,9 +75,14 @@ export function ProductViewerScene({
       <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
 
       <Suspense fallback={null}>
-        {isShowcase && envId && <Environment background preset={envId} />}
-        {isShowcase && !envId && <ShowcaseBackground />}
-        {!isShowcase && envId && <Environment background={false} preset={envId} />}
+        {envId && (
+          <Environment
+            background={showHdrBackground}
+            backgroundBlurriness={backgroundBlurriness}
+            preset={envId}
+          />
+        )}
+        {showFallbackBackground && <ShowcaseBackground />}
       </Suspense>
 
       {showGrid && (
@@ -78,7 +91,7 @@ export function ProductViewerScene({
 
       {showFloor && (
         <mesh position={[0, 0, 0]} receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[40, 40]} />
+          <planeGeometry args={[20, 20]} />
           <meshStandardMaterial
             color={floor.color ?? "#0f1117"}
             metalness={0}
@@ -88,10 +101,6 @@ export function ProductViewerScene({
             roughness={0.9}
           />
         </mesh>
-      )}
-
-      {shadowEnabled && !isShowcase && (
-        <ContactShadows blur={2} far={4} opacity={0.4} position={[0, 0, 0]} scale={6} />
       )}
 
       <ProductViewerModel

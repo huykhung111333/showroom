@@ -37,7 +37,7 @@ export function VersionPanel({ adminApiKey }) {
           <div>
             <p className="pe-muted">Last published: {formatRelative(publishedAt)}</p>
             <button type="button" className="pe-btn pe-btn--secondary" disabled={reverting} onClick={handleRevert}>
-              {reverting ? "Reverting…" : "Revert to published"}
+              {reverting ? "Reverting..." : "Revert to published"}
             </button>
             {revertError && <p className="pe-error" role="alert">{revertError}</p>}
           </div>
@@ -49,7 +49,7 @@ export function VersionPanel({ adminApiKey }) {
 }
 
 function formatRelative(value) {
-  if (!value) return "—";
+  if (!value) return "-";
   try {
     const ms = Date.now() - new Date(value).getTime();
     const minutes = Math.floor(ms / 60_000);
@@ -61,6 +61,6 @@ function formatRelative(value) {
     if (days < 30) return `${days} day${days !== 1 ? "s" : ""} ago`;
     return new Date(value).toLocaleDateString();
   } catch {
-    return "—";
+    return "-";
   }
 }

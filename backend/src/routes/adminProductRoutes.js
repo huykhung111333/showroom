@@ -7,11 +7,21 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { assertReadyAsset } from "../lib/assetService.js";
+import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
+const PRODUCT_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"];
+
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
+
+router.get(
+  "/status-counts",
+  asyncHandler(async (req, res) => {
+    res.json(await statusCounts(prisma.product, PRODUCT_STATUSES));
+  }),
+);
 
 router.get(
   "/",

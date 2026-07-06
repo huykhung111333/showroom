@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
+import { normalizeGalleryItems, validateGalleryForPublish } from "./productGallery.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const ORIGINAL_COLOR_ID = "original";
 
 export const productEditorInclude = {
   modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
@@ -63,7 +65,24 @@ export async function validateProductDraftForPublish(productId, client = prisma)
   if (!name) errors.push({ code: "MISSING_NAME", field: "name", message: "Product name is required" });
 
   const slug = (config.slug ?? product.slug ?? "").trim();
-  if (!slug) errors.push({ code: "MISSING_SLUG", field: "slug", message: "Product slug is required" });
+  if (!slug) {
+    errors.push({ code: "MISSING_SLUG", field: "slug", message: "Product slug is required" });
+  } else {
+    const slugOwner = await client.product.findFirst({
+      where: {
+        slug,
+        id: { not: productId },
+      },
+      select: { id: true },
+    });
+    if (slugOwner) {
+      errors.push({
+        code: "SLUG_ALREADY_EXISTS",
+        field: "slug",
+        message: `Product slug "${slug}" is already used by another product`,
+      });
+    }
+  }
 
   const modelAssetId = config.modelAssetId ?? product.modelAssetId;
   if (!modelAssetId) {
@@ -85,9 +104,17 @@ export async function validateProductDraftForPublish(productId, client = prisma)
 
   const thumbnailAssetId = config.thumbnailAssetId ?? product.thumbnailAssetId;
   if (!thumbnailAssetId) warnings.push({ code: "MISSING_THUMBNAIL", field: "thumbnailAssetId", message: "A thumbnail image is recommended" });
+  await validateGalleryForPublish(config, product, errors, warnings, client);
 
   const description = (config.description ?? product.description ?? "").trim();
   if (!description) warnings.push({ code: "MISSING_DESCRIPTION", field: "description", message: "A description is recommended" });
+
+  const colors = Array.isArray(config.colors) ? config.colors : [];
+  const materials = Array.isArray(config.materials) ? config.materials : [];
+  const steps = Array.isArray(config.tour?.steps) ? config.tour.steps : [];
+  const colorIdsForHotspots = new Set(colors.map((color) => color?.id).filter(Boolean));
+  const materialIdsForHotspots = new Set(materials.map((material) => material?.id).filter(Boolean));
+  const tourStepIdsForHotspots = new Set(steps.flatMap((step) => [step?.localId, step?.id]).filter(Boolean));
 
   // Hotspot validation
   const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
@@ -96,9 +123,17 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     if (!hs.title || !String(hs.title).trim()) {
       errors.push({ code: "HOTSPOT_MISSING_TITLE", field: "hotspots", message: `Hotspot "${hs.localId ?? "?"}" is missing a title` });
     }
-    if (!isVec3(hs.markerPosition)) {
+    const markerPosition = hs.marker?.position ?? hs.markerPosition;
+    if (!isVec3(markerPosition)) {
       errors.push({ code: "HOTSPOT_INVALID_POSITION", field: "hotspots", message: `Hotspot "${hs.localId ?? "?"}" has an invalid markerPosition` });
     }
+    validateHotspotMarker(hs, errors);
+    validateHotspotFocus(hs, errors);
+    validateHotspotAction(hs, errors, {
+      colorIds: colorIdsForHotspots,
+      materialIds: materialIdsForHotspots,
+      tourStepIds: tourStepIdsForHotspots,
+    });
     if (hs.localId) {
       if (seenLocalIds.has(hs.localId)) {
         errors.push({ code: "HOTSPOT_DUPLICATE_ID", field: "hotspots", message: `Duplicate hotspot localId "${hs.localId}"` });
@@ -108,7 +143,6 @@ export async function validateProductDraftForPublish(productId, client = prisma)
   }
 
   // Tour step validation
-  const steps = Array.isArray(config.tour?.steps) ? config.tour.steps : [];
   for (const step of steps) {
     if (!step.title || !String(step.title).trim()) {
       errors.push({ code: "TOUR_STEP_MISSING_TITLE", field: "tour", message: `Tour step "${step.localId ?? "?"}" is missing a title` });
@@ -125,9 +159,9 @@ export async function validateProductDraftForPublish(productId, client = prisma)
   }
 
   // Color validation
-  const colors = Array.isArray(config.colors) ? config.colors : [];
   const colorIds = new Set();
   for (const color of colors) {
+    const isOriginalColor = color?.id === ORIGINAL_COLOR_ID && color?.preserveOriginal === true;
     if (!color.label || !String(color.label).trim()) {
       errors.push({ code: "COLOR_MISSING_LABEL", field: "colors", message: `Color "${color.id ?? "?"}" is missing a label` });
     }
@@ -140,14 +174,21 @@ export async function validateProductDraftForPublish(productId, client = prisma)
       }
       colorIds.add(color.id);
     }
-    validateTargetMaterialNames(color.targetMaterialNames, "colors", `Color "${color.id ?? "?"}"`, errors);
+    if (!isOriginalColor) {
+      validateTargetMaterialNames(
+        color.targetMaterialNames,
+        "colors",
+        `Color "${color.id ?? "?"}"`,
+        errors,
+        { requireNonEmpty: !color.preserveOriginal },
+      );
+    }
   }
   if (config.defaultColorId && !colorIds.has(config.defaultColorId)) {
     errors.push({ code: "COLOR_INVALID_DEFAULT", field: "defaultColorId", message: `defaultColorId "${config.defaultColorId}" does not reference any color in this draft` });
   }
 
   // Material validation
-  const materials = Array.isArray(config.materials) ? config.materials : [];
   const materialIds = new Set();
   for (const mat of materials) {
     if (!mat.label || !String(mat.label).trim()) {
@@ -165,7 +206,13 @@ export async function validateProductDraftForPublish(productId, client = prisma)
       }
       materialIds.add(mat.id);
     }
-    validateTargetMaterialNames(mat.targetMaterialNames, "materials", `Material "${mat.id ?? "?"}"`, errors);
+    validateTargetMaterialNames(
+      mat.targetMaterialNames,
+      "materials",
+      `Material "${mat.id ?? "?"}"`,
+      errors,
+      { requireNonEmpty: !mat.preserveOriginal },
+    );
   }
   if (config.defaultMaterialId && !materialIds.has(config.defaultMaterialId)) {
     errors.push({ code: "MATERIAL_INVALID_DEFAULT", field: "defaultMaterialId", message: `defaultMaterialId "${config.defaultMaterialId}" does not reference any material in this draft` });
@@ -178,10 +225,106 @@ function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && isFinite(n));
 }
 
-function validateTargetMaterialNames(value, field, label, errors) {
-  if (value === undefined) return;
+function validateHotspotMarker(hotspot, errors) {
+  const marker = hotspot.marker;
+  if (!marker || typeof marker !== "object" || Array.isArray(marker)) return;
+  const label = `Hotspot "${hotspot.localId ?? "?"}"`;
+  if (marker.position !== undefined && !isVec3(marker.position)) {
+    errors.push({ code: "HOTSPOT_INVALID_POSITION", field: "hotspots", message: `${label} marker.position must be a 3-number array` });
+  }
+  if (marker.normal !== undefined && !isVec3(marker.normal)) {
+    errors.push({ code: "HOTSPOT_INVALID_NORMAL", field: "hotspots", message: `${label} marker.normal must be a 3-number array` });
+  }
+  if (marker.anchorMode && !["surface", "floor"].includes(marker.anchorMode)) {
+    errors.push({ code: "HOTSPOT_INVALID_ANCHOR", field: "hotspots", message: `${label} marker.anchorMode must be surface or floor` });
+  }
+  const anchor = marker.anchor;
+  if (!anchor || typeof anchor !== "object" || Array.isArray(anchor)) return;
+  if (!["mesh_surface", "floor"].includes(anchor.type)) {
+    errors.push({ code: "HOTSPOT_INVALID_ANCHOR", field: "hotspots", message: `${label} marker.anchor.type is not supported` });
+  }
+  if (anchor.type === "mesh_surface") {
+    if (!isVec3(anchor.localPosition)) {
+      errors.push({ code: "HOTSPOT_INVALID_ANCHOR", field: "hotspots", message: `${label} mesh anchor requires localPosition` });
+    }
+    if (!isVec3(anchor.localNormal)) {
+      errors.push({ code: "HOTSPOT_INVALID_ANCHOR", field: "hotspots", message: `${label} mesh anchor requires localNormal` });
+    }
+  }
+  if (anchor.worldPosition !== undefined && !isVec3(anchor.worldPosition)) {
+    errors.push({ code: "HOTSPOT_INVALID_ANCHOR", field: "hotspots", message: `${label} anchor.worldPosition must be a 3-number array` });
+  }
+}
+
+function validateHotspotFocus(hotspot, errors) {
+  const focus = hotspot.focus;
+  if (!focus || typeof focus !== "object" || Array.isArray(focus)) return;
+  const label = `Hotspot "${hotspot.localId ?? "?"}"`;
+  if (focus.cameraPosition !== undefined && !isVec3(focus.cameraPosition)) {
+    errors.push({ code: "HOTSPOT_INVALID_FOCUS", field: "hotspots", message: `${label} focus.cameraPosition must be a 3-number array` });
+  }
+  if (focus.target !== undefined && !isVec3(focus.target)) {
+    errors.push({ code: "HOTSPOT_INVALID_FOCUS", field: "hotspots", message: `${label} focus.target must be a 3-number array` });
+  }
+  if (focus.durationMs !== undefined) {
+    const duration = Number(focus.durationMs);
+    if (!Number.isInteger(duration) || duration < 300 || duration > 4000) {
+      errors.push({ code: "HOTSPOT_INVALID_FOCUS", field: "hotspots", message: `${label} focus.durationMs must be between 300 and 4000` });
+    }
+  }
+}
+
+function validateHotspotAction(hotspot, errors, refs) {
+  const action = hotspot.action;
+  if (!action || typeof action !== "object" || Array.isArray(action)) return;
+  const label = `Hotspot "${hotspot.localId ?? "?"}"`;
+  const type = action.type ?? "show_panel";
+  const allowedTypes = new Set(["show_panel", "show_callout", "open_url", "play_tour_step", "toggle_variant", "none"]);
+  if (!allowedTypes.has(type)) {
+    errors.push({ code: "HOTSPOT_INVALID_ACTION", field: "hotspots", message: `${label} action.type "${type}" is not supported` });
+    return;
+  }
+  if (type === "open_url") {
+    if (!action.url || !isSafeHttpUrl(action.url)) {
+      errors.push({ code: "HOTSPOT_INVALID_ACTION_URL", field: "hotspots", message: `${label} action.url must be an http(s) URL` });
+    }
+  }
+  if (type === "play_tour_step") {
+    if (!action.tourStepId || !refs.tourStepIds.has(action.tourStepId)) {
+      errors.push({ code: "HOTSPOT_INVALID_ACTION_REF", field: "hotspots", message: `${label} action.tourStepId must reference a tour step` });
+    }
+  }
+  if (type === "toggle_variant") {
+    const hasColor = action.variantColorId && refs.colorIds.has(action.variantColorId);
+    const hasMaterial = action.variantMaterialId && refs.materialIds.has(action.variantMaterialId);
+    if (!hasColor && !hasMaterial) {
+      errors.push({ code: "HOTSPOT_INVALID_ACTION_REF", field: "hotspots", message: `${label} variant action must reference an existing color or material` });
+    }
+  }
+}
+
+function isSafeHttpUrl(value) {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function validateTargetMaterialNames(value, field, label, errors, options = {}) {
+  if (value === undefined) {
+    if (options.requireNonEmpty) {
+      errors.push({ code: "VARIANT_MISSING_TARGET", field, message: `${label} must select at least one model material target` });
+    }
+    return;
+  }
   if (!Array.isArray(value)) {
     errors.push({ code: "VARIANT_INVALID_TARGETS", field, message: `${label} targetMaterialNames must be an array` });
+    return;
+  }
+  if (options.requireNonEmpty && value.length === 0) {
+    errors.push({ code: "VARIANT_MISSING_TARGET", field, message: `${label} must select at least one model material target` });
     return;
   }
   for (const target of value) {
@@ -210,7 +353,7 @@ export async function publishProductDraft(productId, client = prisma) {
     : {};
 
   return client.$transaction(async (tx) => {
-    const liveFields = extractLiveFields(config, product);
+    const liveFields = await extractLiveFields(config, product, tx);
 
     const updated = await tx.product.update({
       where: { id: productId },
@@ -222,16 +365,21 @@ export async function publishProductDraft(productId, client = prisma) {
       include: productEditorInclude,
     });
 
+    const publishedSnapshot = {
+      ...(product.draft?.configSnapshot ?? {}),
+      gallery: normalizeGalleryItems(config.gallery),
+    };
+
     await tx.productPublishedConfig.upsert({
       where: { productId },
       create: {
         id: randomUUID(),
         productId,
-        configSnapshot: product.draft?.configSnapshot ?? {},
+        configSnapshot: publishedSnapshot,
         publishedAt: new Date(),
       },
       update: {
-        configSnapshot: product.draft?.configSnapshot ?? {},
+        configSnapshot: publishedSnapshot,
         publishedAt: new Date(),
       },
     });
@@ -251,15 +399,18 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
   const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
   for (const hs of hotspots) {
     const dbId = randomUUID();
+    const markerPosition = hs.marker?.position ?? hs.markerPosition;
+    const cameraPosition = hs.focus?.cameraPosition ?? hs.cameraPosition;
+    const target = hs.focus?.target ?? hs.target;
     await tx.hotspot.create({
       data: {
         id: dbId,
         productId,
         title: String(hs.title || "Hotspot").slice(0, 200),
         description: hs.description != null ? String(hs.description) : "",
-        markerPosition: Array.isArray(hs.markerPosition) ? hs.markerPosition : [0, 0, 0],
-        cameraPosition: Array.isArray(hs.cameraPosition) ? hs.cameraPosition : [0, 1, 3],
-        target: Array.isArray(hs.target) ? hs.target : [0, 0, 0],
+        markerPosition: Array.isArray(markerPosition) ? markerPosition : [0, 0, 0],
+        cameraPosition: Array.isArray(cameraPosition) ? cameraPosition : [0, 1, 3],
+        target: Array.isArray(target) ? target : [0, 0, 0],
       },
     });
     if (hs.localId) hotspotIdMap.set(String(hs.localId), dbId);
@@ -286,10 +437,12 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
 }
 
 async function syncColorsAndMaterials(productId, config, tx) {
+  await tx.productColor.deleteMany({ where: { id: ORIGINAL_COLOR_ID } });
   await tx.productColor.deleteMany({ where: { productId } });
   const colors = Array.isArray(config.colors) ? config.colors : [];
   for (const color of colors) {
     if (!color.id) continue;
+    if (color.id === ORIGINAL_COLOR_ID && color.preserveOriginal === true) continue;
     await tx.productColor.create({
       data: {
         id: color.id,
@@ -436,14 +589,19 @@ export async function duplicateProduct(sourceProductId, newName, client = prisma
   });
 }
 
-function extractLiveFields(config, product) {
+async function extractLiveFields(config, product, client = prisma) {
   const fields = {};
   if (config.name) fields.name = config.name;
   if (config.slug) fields.slug = config.slug;
   if (config.description !== undefined) fields.description = config.description ?? null;
   if (config.modelAssetId) {
-    fields.modelAssetId = config.modelAssetId;
-    fields.modelUrl = config.modelAssetId;
+    const asset = await client.asset.findUnique({
+      where: { id: config.modelAssetId },
+      select: { id: true, key: true },
+    });
+    if (!asset) throw new ApiError(404, "Model asset not found");
+    fields.modelAssetId = asset.id;
+    fields.modelUrl = asset.key;
   }
   if (config.thumbnailAssetId !== undefined) fields.thumbnailAssetId = config.thumbnailAssetId ?? null;
   if (config.environmentConfig !== undefined) fields.environmentConfig = config.environmentConfig ?? null;

@@ -4,6 +4,8 @@ import {
   buildViewerRuntimeConfig,
   createViewerInitialState,
 } from "../src/viewer/viewerRuntimeConfig.js";
+import { resolveHotspotAction } from "../src/viewer/viewerConfig.js";
+import { validateProductConfigResponse } from "../src/api/responseValidation.js";
 
 test("buildViewerRuntimeConfig preserves admin-only viewer settings", () => {
   const source = {
@@ -50,4 +52,34 @@ test("buildViewerRuntimeConfig deep-clones mutable config data", () => {
   assert.equal(source.floorConfig.visible, true);
   assert.equal(source.hotspots[0].markerPosition[0], 0);
   assert.equal(runtime.modelUrl, "model.glb");
+});
+
+test("validateProductConfigResponse preserves serialized gallery URLs over raw snapshots", () => {
+  const product = validateProductConfigResponse({
+    id: "product-1",
+    name: "Product",
+    modelUrl: "https://assets.example/model.glb",
+    publishedConfig: {
+      publishedAt: "2026-01-01T00:00:00.000Z",
+      configSnapshot: {
+        gallery: [{ id: "hero", title: "Raw snapshot item" }],
+      },
+    },
+    gallery: [{
+      id: "hero",
+      title: "Serialized item",
+      url: "https://assets.example/images/hero.png",
+    }],
+  });
+
+  assert.equal(product.gallery[0].url, "https://assets.example/images/hero.png");
+  assert.equal(product.gallery[0].title, "Serialized item");
+});
+
+test("resolveHotspotAction prefers action object and falls back to info", () => {
+  assert.deepEqual(resolveHotspotAction({ action: { type: "toggle_variant", variantColorId: "red" } }), {
+    type: "toggle_variant",
+    variantColorId: "red",
+  });
+  assert.deepEqual(resolveHotspotAction({ title: "Legacy" }), { type: "info" });
 });

@@ -179,6 +179,193 @@ test("showroom editor serializes legacy HDR keys to the current environments R2 
   );
 });
 
+test("showroom status transitions enforce the lifecycle allow-list", async () => {
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Lifecycle ${randomUUID().slice(0, 8)}` }),
+  });
+  assert.equal(created.response.status, 201);
+  const id = created.body.id;
+
+  // DRAFT -> PUBLISHED is not allowed via the status endpoint (use /publish).
+  const illegal = await adminShowroomRequest(`/${id}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status: "PUBLISHED" }),
+  });
+  assert.equal(illegal.response.status, 409);
+
+  // DRAFT -> ARCHIVED -> DRAFT (restore) are allowed.
+  const archived = await adminShowroomRequest(`/${id}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status: "ARCHIVED" }),
+  });
+  assert.equal(archived.response.status, 200);
+  assert.equal(archived.body.status, "ARCHIVED");
+
+  const restored = await adminShowroomRequest(`/${id}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status: "DRAFT" }),
+  });
+  assert.equal(restored.response.status, 200);
+  assert.equal(restored.body.status, "DRAFT");
+
+  // Restore-to-draft guarantees an editable working copy.
+  const editor = await adminShowroomRequest(`/${id}/editor`);
+  assert.ok(editor.body.draft);
+});
+
+test("unpublishing a showroom removes it from the public listing", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const productId = `chair-lc-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({
+    data: {
+      id: productId,
+      name: "Lifecycle Chair",
+      slug: productId,
+      description: "Published product for lifecycle test",
+      modelUrl: asset.key,
+      modelAssetId: asset.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+    },
+  });
+
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Unpublish ${randomUUID().slice(0, 8)}` }),
+  });
+  const config = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "p1",
+      assetId: asset.id,
+      linkedProductId: productId,
+      instanceLabel: "Chair",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: true,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+  const published = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(published.body.status, "PUBLISHED");
+  const slug = published.body.slug;
+
+  // Publishing retains an editable working copy (P2-2: draft is kept, not deleted).
+  assert.ok(published.body.draft, "publish response should still expose a draft");
+
+  let list = await (await fetch(`${apiBaseUrl}/showrooms?limit=100`)).json();
+  assert.ok(list.data.some((item) => item.slug === slug));
+
+  const unpublished = await adminShowroomRequest(`/${created.body.id}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status: "DRAFT" }),
+  });
+  assert.equal(unpublished.response.status, 200);
+  assert.equal(unpublished.body.status, "DRAFT");
+
+  list = await (await fetch(`${apiBaseUrl}/showrooms?limit=100`)).json();
+  assert.equal(list.data.some((item) => item.slug === slug), false);
+});
+
+test("publish validation rejects a missing or non-ready HDR environment", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+
+  async function showroomWithEnvironment(environmentConfig) {
+    const created = await adminShowroomRequest("", {
+      method: "POST",
+      body: JSON.stringify({ name: `Env ${randomUUID().slice(0, 8)}` }),
+    });
+    const config = {
+      ...created.body.draft.configSnapshot,
+      placements: [{
+        localId: "p1",
+        assetId: asset.id,
+        linkedProductId: null,
+        instanceLabel: "Decoration",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        visible: true,
+        isInteractive: false,
+      }],
+      environmentConfig,
+    };
+    await adminShowroomRequest(`/${created.body.id}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config, version: created.body.draft.version }),
+    });
+    return created.body.id;
+  }
+
+  const missingId = await showroomWithEnvironment({
+    id: `env-missing-${randomUUID().slice(0, 8)}`,
+    showBackground: false,
+    intensity: 1,
+    backgroundBlurriness: 0.35,
+  });
+  const missing = await adminShowroomRequest(`/${missingId}/validate`, { method: "POST" });
+  assert.equal(missing.body.valid, false);
+  assert.ok(missing.body.errors.some((e) => e.code === "ENVIRONMENT_NOT_FOUND"));
+
+  const pendingHdr = await prisma.asset.create({
+    data: {
+      key: `environments/pending-${randomUUID().slice(0, 8)}.hdr`,
+      kind: "HDR",
+      status: "PENDING",
+    },
+  });
+  const environment = await prisma.environment.create({
+    data: {
+      id: `env-${randomUUID().slice(0, 8)}`,
+      name: "Pending Env",
+      hdrUrl: pendingHdr.key,
+      status: "PUBLIC",
+      hdrAssetId: pendingHdr.id,
+    },
+  });
+  const notReadyId = await showroomWithEnvironment({
+    id: environment.id,
+    name: environment.name,
+    showBackground: false,
+    intensity: 1,
+    backgroundBlurriness: 0.35,
+  });
+  const notReady = await adminShowroomRequest(`/${notReadyId}/validate`, { method: "POST" });
+  assert.equal(notReady.body.valid, false);
+  assert.ok(notReady.body.errors.some((e) => e.code === "ENVIRONMENT_NOT_READY"));
+
+  // A legacy config with no catalog row but a usable hdrUrl warns, not blocks.
+  const legacyId = await showroomWithEnvironment({
+    id: `env-legacy-${randomUUID().slice(0, 8)}`,
+    name: "Legacy Studio",
+    hdrUrl: "environments/studio.hdr",
+    showBackground: false,
+    intensity: 1,
+    backgroundBlurriness: 0.35,
+  });
+  const legacy = await adminShowroomRequest(`/${legacyId}/validate`, { method: "POST" });
+  assert.equal(legacy.body.errors.some((e) => e.code === "ENVIRONMENT_NOT_FOUND"), false);
+  assert.ok(legacy.body.warnings.some((e) => e.code === "ENVIRONMENT_UNLINKED"));
+});
+
+test("draft PATCH rejects a partial config that omits required keys", async () => {
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Partial ${randomUUID().slice(0, 8)}` }),
+  });
+  const partial = await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config: { description: "only description" }, version: created.body.draft.version }),
+  });
+  assert.equal(partial.response.status, 400);
+});
+
 async function adminShowroomRequest(path, options = {}) {
   const response = await fetch(`${apiBaseUrl}/admin/showrooms${path}`, {
     ...options,

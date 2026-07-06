@@ -12,17 +12,27 @@ const DEFAULT_CONFIG = {
     height: 4,
     wallColor: "#f3f4f6",
     floorColor: "#ffffff",
+    floorRoughness: 0.9,
+    floorPattern: "solid",
+    floorGridColor: "#64748b",
+    floorGridSize: 1,
     walkSpeed: 3,
     eyeHeight: 1.7,
+    lookSensitivity: 1,
     collisionDefault: true,
     spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
   },
   environmentConfig: { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 },
-  lightingConfig: { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true },
+  lightingConfig: { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true, ceilingIntensityScale: 1, ceilingLights: [] },
   startCamera: { position: [0, 2, 8], target: [0, 1, 0], fov: 60 },
   placements: [],
   uiConfig: { showProductList: true, allowScreenshot: true, allowFullscreen: true, allowHideUi: true },
 };
+
+// Consecutive edits with the same command label within this window collapse into
+// a single undo entry, so typing a name/number does not evict transform history
+// from the 50-entry cap. Transform commits use distinct labels and never coalesce.
+const COALESCE_MS = 500;
 
 function clone(value) {
   return value == null ? value : structuredClone(value);
@@ -54,6 +64,11 @@ export const useShowroomEditorStore = create((set, get) => ({
   isDirty: false,
   autosaveStatus: "idle",
   lastSavedAt: null,
+  // Monotonic counter bumped on every editing command (and undo/redo). A save
+  // captures this value when it is dispatched; if it advances before the save
+  // resolves, the response is stale and must not clobber the newer local edits.
+  editRevision: 0,
+  lastCommandAt: 0,
   undoStack: [],
   redoStack: [],
 
@@ -70,6 +85,8 @@ export const useShowroomEditorStore = create((set, get) => ({
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
+      editRevision: 0,
+      lastCommandAt: 0,
       undoStack: [],
       redoStack: [],
     });
@@ -79,15 +96,29 @@ export const useShowroomEditorStore = create((set, get) => ({
     set({ checklist });
   },
 
-  markSaved({ version, checklist, configSnapshot }) {
-    set((state) => ({
-      draftVersion: version ?? state.draftVersion,
-      checklist: checklist ?? state.checklist,
-      draftConfig: configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig,
-      isDirty: false,
-      autosaveStatus: "saved",
-      lastSavedAt: new Date(),
-    }));
+  markSaved({ version, checklist, configSnapshot }, dispatchedRevision = null) {
+    set((state) => {
+      const editedSinceDispatch = dispatchedRevision != null && dispatchedRevision !== state.editRevision;
+      if (editedSinceDispatch) {
+        // The operator edited while this save was in flight. Adopt the server
+        // version/checklist so the next save is not a conflict, but keep the
+        // newer local draftConfig and stay dirty so autosave persists it.
+        return {
+          draftVersion: version ?? state.draftVersion,
+          checklist: checklist ?? state.checklist,
+          isDirty: true,
+          autosaveStatus: "idle",
+        };
+      }
+      return {
+        draftVersion: version ?? state.draftVersion,
+        checklist: checklist ?? state.checklist,
+        draftConfig: configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig,
+        isDirty: false,
+        autosaveStatus: "saved",
+        lastSavedAt: new Date(),
+      };
+    });
   },
 
   setAutosaveStatus(status) {
@@ -100,8 +131,8 @@ export const useShowroomEditorStore = create((set, get) => ({
     }));
   },
 
-  updateRoomConfig(patch) {
-    pushCommand(set, "Update room", (state) => ({
+  updateRoomConfig(patch, label = "Update room") {
+    pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
         roomConfig: { ...(state.draftConfig.roomConfig ?? {}), ...clone(patch) },
@@ -216,6 +247,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       undoStack: state.undoStack.slice(0, -1),
       redoStack: [...state.redoStack, command],
       isDirty: true,
+      editRevision: state.editRevision + 1,
     });
   },
 
@@ -228,6 +260,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       undoStack: [...state.undoStack, command],
       redoStack: state.redoStack.slice(0, -1),
       isDirty: true,
+      editRevision: state.editRevision + 1,
     });
   },
 }));
@@ -245,12 +278,27 @@ function pushCommand(set, label, mutate) {
     const changed = mutate(state);
     const afterState = { ...state, ...changed };
     const after = commandState(afterState);
+    const now = Date.now();
+    const last = state.undoStack.at(-1);
+    // Merge into the previous entry when it is the same field burst: same label,
+    // nothing was undone in between, and it happened within the coalesce window.
+    // This keeps the original `before` so one undo reverts the whole burst.
+    const coalesce =
+      last != null &&
+      last.label === label &&
+      state.redoStack.length === 0 &&
+      now - state.lastCommandAt <= COALESCE_MS;
+    const undoStack = coalesce
+      ? [...state.undoStack.slice(0, -1), { ...last, after }]
+      : [...state.undoStack, { label, before, after }].slice(-50);
     return {
       ...changed,
-      undoStack: [...state.undoStack, { label, before, after }].slice(-50),
+      undoStack,
       redoStack: [],
       isDirty: true,
       autosaveStatus: "idle",
+      editRevision: state.editRevision + 1,
+      lastCommandAt: now,
     };
   });
 }

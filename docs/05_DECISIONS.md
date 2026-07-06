@@ -101,14 +101,32 @@ Impact: `TEMPLATE` requires a room template. `INFINITE_STUDIO` and
 ## 2026-06-14 - Showroom Publishing Is Database-Transactional
 
 Publishing a working copy validates first, then atomically replaces live
-database fields/placements and deletes the draft in one Prisma transaction.
+database fields/placements and upserts `ShowroomPublishedConfig` in one Prisma
+transaction.
 
 Reason: PostgreSQL is authoritative for showroom configuration, while R2 stores
 binary assets only.
 
-Impact: normal Save never writes R2. Thumbnail upload completes before its Asset
-ID is saved/published. A READY unreferenced thumbnail may be retained after
-later database failure.
+Impact: normal Save never writes R2 (Showroom V2 has no thumbnail feature).
+
+## 2026-07-02 - Publish Retains The Working Copy; Lifecycle Is A Status Endpoint
+
+Publish does NOT delete `ShowroomDraft` (an earlier note said it did; that was
+never implemented). The draft is retained so the draft snapshot equals the
+published snapshot right after publish and the editor keeps working. All
+post-publish lifecycle changes go through `POST /api/admin/showrooms/:id/status`,
+which enforces an allow-list (`PUBLISHED↔UNLISTED`, `PUBLISHED/UNLISTED→DRAFT`,
+`{DRAFT,PUBLISHED,UNLISTED}→ARCHIVED`, `ARCHIVED→DRAFT`) and re-creates an
+editable draft on restore-to-draft if one is missing. Publishing DRAFT still goes
+through `/publish` (which validates), never the status endpoint.
+
+Reason: the audit found no way to take a published showroom offline; a single
+guarded transition endpoint restores the documented
+`DRAFT → PUBLISHED ↔ UNLISTED → ARCHIVED` lifecycle without a schema change.
+
+Impact: publish validation now also blocks on a non-READY / non-PUBLIC selected
+HDR environment. The public direct-ID route still returns 404 for `UNLISTED`
+(pre-existing); broadening that is deferred pending a product decision.
 
 ## 2026-06-15 - Local Product Imports Use IndexedDB And Promotion Saga
 
@@ -201,6 +219,20 @@ Impact: the look-around effect is generic per edge, not directorially
 tunable per connection. The sway curve (`headSwayIntensityDeg`/
 `headSwayFrequency`) is the least-proven part of the feature and was
 confirmed acceptable by manual review; revisit if feedback suggests otherwise.
+
+## 2026-07-01 - Ceiling Lights Stored In lightingConfig JSON
+
+Invisible showroom ceiling lights live in `lightingConfig.ceilingLights`
+instead of a new table. Editor markers/helpers are authoring affordances only;
+public viewers render the light contribution without visible light objects.
+
+Reason: the existing draft autosave and publish snapshot flow already treats
+`lightingConfig` as JSON, and the expected light count is small. Keeping the
+MVP in JSON avoids a migration for editor-only authoring metadata.
+
+Impact: publish validation emits warnings for excessive or malformed lights
+but does not block publish. Revisit a relational model only if lights later
+need shared presets, analytics, or asset references.
 
 ## Pending Decisions
 

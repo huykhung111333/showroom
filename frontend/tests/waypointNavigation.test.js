@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 const {
   DEFAULT_NAVIGATION_CONFIG,
+  WAYPOINT_MARKER_SHAPES,
   normalizeNavigationConfig,
   setNavigationMode,
   createWaypoint,
@@ -18,6 +19,7 @@ const {
   computeTransitionDurationMs,
   shortestAngleDeltaDeg,
   interpolateFacingYawDeg,
+  interpolatePitchDeg,
   computeMarkerOpacity,
   shouldHideForOcclusion,
   yawPitchToDirection,
@@ -30,6 +32,14 @@ describe("waypoint navigation config helpers", () => {
     assert.equal(normalized.mode, "free_roam");
     assert.deepEqual(normalized.waypoints, []);
     assert.equal(normalized.easingId, "cinematic");
+  });
+
+  it("defaults marker appearance to the orb shape, amber-yellow color, and full light", () => {
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerShape, WAYPOINT_MARKER_SHAPES.ORB);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerColor, "#facc15");
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerLightIntensity, 1);
+    // A closed set, like CEILING_LIGHT_TYPES — not freeform.
+    assert.deepEqual(Object.values(WAYPOINT_MARKER_SHAPES), ["orb", "ring", "diamond"]);
   });
 
   it("normalizes a partial navigation config by filling in missing defaults", () => {
@@ -251,6 +261,26 @@ describe("waypoint graph analysis helpers", () => {
     assert.deepEqual(analysis.invalidEdges, [{ fromId: "a", toId: "missing" }]);
     assert.ok(analysis.issues.includes("invalid_edges"));
   });
+
+  it("flags waypoints placed outside the given movement bounds", () => {
+    const bounds = { minX: -5, maxX: 5, minZ: -5, maxZ: 5 };
+    const analysis = analyzeWaypointGraph({
+      waypoints: [
+        { id: "a", isEntry: true, connectsTo: [], position: [0, 0, 0] },
+        { id: "b", isEntry: false, connectsTo: [], position: [8, 0, 0] },
+      ],
+    }, bounds);
+    assert.deepEqual(analysis.outOfBoundsIds, ["b"]);
+    assert.ok(analysis.issues.includes("out_of_bounds"));
+  });
+
+  it("does not check bounds when none are supplied", () => {
+    const analysis = analyzeWaypointGraph({
+      waypoints: [{ id: "a", isEntry: true, connectsTo: [], position: [999, 0, 999] }],
+    });
+    assert.deepEqual(analysis.outOfBoundsIds, []);
+    assert.ok(!analysis.issues.includes("out_of_bounds"));
+  });
 });
 
 describe("waypoint transition math", () => {
@@ -291,6 +321,17 @@ describe("waypoint transition math", () => {
     const midpoint = interpolateFacingYawDeg(0, 90, 0.5, navigation);
     const expectedDelta = 90 * resolveEasing("smooth")(0.5);
     assert.ok(Math.abs(midpoint - expectedDelta) < 0.0001);
+  });
+
+  it("interpolatePitchDeg is a plain lerp with no wrap-around", () => {
+    assert.equal(interpolatePitchDeg(-20, 40, 0), -20);
+    assert.equal(interpolatePitchDeg(-20, 40, 1), 40);
+    assert.equal(interpolatePitchDeg(-20, 40, 0.5), 10);
+  });
+
+  it("interpolatePitchDeg clamps t to [0, 1]", () => {
+    assert.equal(interpolatePitchDeg(0, 30, -0.5), 0);
+    assert.equal(interpolatePitchDeg(0, 30, 1.5), 30);
   });
 });
 

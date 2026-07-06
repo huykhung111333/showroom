@@ -2784,14 +2784,14 @@ code {
   top: 0;
   right: 0;
   bottom: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   width: var(--pv-info-width);
   max-height: none;
   gap: 0.9rem;
-  align-content: start;
   padding: 1rem;
   box-sizing: border-box;
-  overflow-y: auto;
+  overflow: hidden;
   border-top: 0;
   border-right: 0;
   border-bottom: 0;
@@ -2975,6 +2975,12 @@ code {
 .pv-gallery {
   display: grid;
   gap: 0.6rem;
+  min-height: 0;
+}
+
+.pv-info-panel .pv-gallery {
+  flex: 1 1 auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .pv-gallery-header {
@@ -3008,6 +3014,18 @@ code {
   border: 0;
   border-radius: 6px;
   background: transparent;
+  animation: pv-gallery-frame-in 180ms ease-out;
+}
+
+.pv-gallery-media {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.35rem;
+  overflow: hidden;
+  border: 1px solid rgba(226, 232, 240, 0.12);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.46);
 }
 
 .pv-gallery-frame img,
@@ -3016,6 +3034,31 @@ code {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.pv-gallery-nav {
+  display: grid;
+  width: 2.1rem;
+  height: 2.65rem;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 1px solid rgba(226, 232, 240, 0.18);
+  border-radius: 7px;
+  color: #f8fafc;
+  background: rgba(2, 6, 23, 0.58);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.pv-gallery-nav:hover,
+.pv-gallery-nav:focus-visible {
+  border-color: rgba(125, 211, 252, 0.5);
+  background: rgba(14, 165, 233, 0.24);
+  transform: translateY(-1px);
 }
 
 .pv-gallery-empty {
@@ -3029,9 +3072,12 @@ code {
   display: grid;
   gap: 0.18rem;
   min-width: 0;
-  height: 2.85rem;
+  min-height: 0;
+  height: auto;
   align-content: start;
-  overflow: hidden;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+  scrollbar-width: thin;
 }
 
 .pv-gallery-caption .is-empty {
@@ -3048,22 +3094,28 @@ code {
 }
 
 .pv-gallery-caption span {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
+  overflow: visible;
   color: rgba(226, 232, 240, 0.68);
   font-size: 0.72rem;
   line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .pv-gallery-thumbnails {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
   overflow-x: auto;
   padding-bottom: 0.1rem;
   scrollbar-width: thin;
+}
+
+.pv-gallery-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .pv-gallery-thumbnails button {
@@ -3079,11 +3131,18 @@ code {
   background: rgba(148, 163, 184, 0.1);
   color: rgba(226, 232, 240, 0.62);
   cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease,
+    opacity 140ms ease;
 }
 
 .pv-gallery-thumbnails button.is-active {
   border-color: #8b5cf6;
   box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.55);
+  animation: pv-gallery-thumb-active 180ms ease-out;
+  transform: translateY(-1px);
 }
 
 .pv-gallery-thumbnails img {
@@ -3092,12 +3151,67 @@ code {
   object-fit: cover;
 }
 
+.public-product-viewer--embedded .pv-gallery {
+  gap: 0.45rem;
+}
+
+.public-product-viewer--embedded .pv-gallery-media {
+  gap: 0.4rem;
+  padding: 0.3rem;
+}
+
+.public-product-viewer--embedded .pv-gallery-frame {
+  aspect-ratio: 16 / 9;
+}
+
+.public-product-viewer--embedded .pv-gallery-caption {
+  min-height: 0;
+}
+
+.public-product-viewer--embedded .pv-gallery-thumbnails button {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+@keyframes pv-gallery-frame-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pv-gallery-thumb-active {
+  from {
+    transform: translateY(0) scale(0.96);
+  }
+  to {
+    transform: translateY(-1px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-gallery-frame,
+  .pv-gallery-thumbnails button.is-active {
+    animation: none;
+  }
+
+  .pv-gallery-nav,
+  .pv-gallery-thumbnails button {
+    transition: none;
+  }
+}
+
 .pv-toolbar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(1.95rem, 1.95rem));
   justify-content: start;
   gap: 0.32rem;
-  margin-top: 0.25rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
 }
 
 .pv-toolbar button,
@@ -3662,7 +3776,7 @@ code {
   }
 
   .pv-gallery {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .public-catalog-link {

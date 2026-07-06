@@ -6,6 +6,8 @@ import {
   productConfigInclude,
   serializeProduct,
 } from "../lib/productLifecycle.js";
+import { serializeGalleryItems } from "../lib/productGallery.js";
+import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
   ApiError,
@@ -43,6 +45,7 @@ const requireProduct = async (id) => {
 const requirePublicProduct = async (id) => {
   const product = await prisma.product.findFirst({
     where: { id, status: "PUBLISHED" },
+    include: productConfigInclude,
   });
 
   if (!product) {
@@ -262,6 +265,27 @@ router.post(
 router.get(
   "/:id/config",
   asyncHandler(async (req, res) => {
+    if (req.query.preview) {
+      const product = await prisma.product.findUnique({
+        where: { id: req.params.id },
+        include: {
+          modelAsset: true,
+          draft: true,
+          publishedConfig: true,
+        },
+      });
+
+      if (!product?.draft || product.draft.previewToken !== String(req.query.preview)) {
+        throw new ApiError(404, "Product not found");
+      }
+      if (product.draft.previewTokenExpiresAt && product.draft.previewTokenExpiresAt < new Date()) {
+        throw new ApiError(404, "Product not found");
+      }
+
+      res.json(await serializeDraftProductConfig(req, product));
+      return;
+    }
+
     const product = await prisma.product.findFirst({
       where: { id: req.params.id, status: "PUBLISHED" },
       include: productConfigInclude,
@@ -271,9 +295,89 @@ router.get(
       throw new ApiError(404, "Product not found");
     }
 
-    res.json(serializeProduct(req, product));
+    res.json(await serializePublishedProductConfig(req, product));
   }),
 );
+
+async function serializePublishedProductConfig(req, product) {
+  const serialized = serializeProduct(req, product);
+  const source = serialized.publishedConfig?.configSnapshot &&
+    typeof serialized.publishedConfig.configSnapshot === "object"
+    ? serialized.publishedConfig.configSnapshot
+    : {};
+  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+
+  return {
+    ...serialized,
+    environmentConfig: source.environmentConfig ?? serialized.environmentConfig ?? null,
+    floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
+    lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
+    cameraConfig: source.cameraConfig ?? serialized.cameraConfig ?? null,
+    introConfig: source.introConfig ?? serialized.introConfig ?? null,
+    viewMode: source.viewMode ?? serialized.viewMode ?? "orbit",
+    productInfo: source.productInfo ?? serialized.productInfo ?? {},
+    gallery: await serializeGalleryItems(req, gallerySource),
+    colors: Array.isArray(source.colors) ? source.colors : serialized.colors,
+    materials: Array.isArray(source.materials) ? source.materials : serialized.materials,
+    defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
+    defaultMaterialId: source.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
+    hotspots: Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots,
+    tour: source.tour ?? serialized.tour ?? null,
+    tourSteps: Array.isArray(source.tour?.steps) ? source.tour.steps : serialized.tourSteps,
+  };
+}
+
+async function serializeDraftProductConfig(req, product) {
+  const source = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+    ? product.draft.configSnapshot
+    : {};
+  const modelAssetId = source.modelAssetId ?? product.modelAssetId;
+  const modelAsset = modelAssetId
+    ? await prisma.asset.findUnique({ where: { id: modelAssetId } })
+    : product.modelAsset;
+  const modelKey = modelAsset?.key ?? product.modelUrl ?? null;
+  const hotspots = Array.isArray(source.hotspots) ? source.hotspots : [];
+  const tourSteps = Array.isArray(source.tour?.steps) ? source.tour.steps : [];
+
+  return {
+    id: product.id,
+    name: source.name ?? product.name,
+    description: source.description ?? product.description ?? null,
+    status: product.status,
+    publishedAt: product.publishedAt ?? null,
+    modelKey,
+    modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
+    modelAsset: modelAsset
+      ? {
+          id: modelAsset.id,
+          key: modelAsset.key,
+          kind: modelAsset.kind,
+          status: modelAsset.status,
+          validationErrors: modelAsset.validationErrors,
+          lastValidatedAt: modelAsset.lastValidatedAt,
+        }
+      : null,
+    thumbnailUrl: null,
+    publishedConfig: product.publishedConfig
+      ? { configSnapshot: source, publishedAt: product.publishedConfig.publishedAt }
+      : { configSnapshot: source, publishedAt: product.publishedAt },
+    environmentConfig: source.environmentConfig ?? product.environmentConfig ?? null,
+    floorConfig: source.floorConfig ?? product.floorConfig ?? null,
+    lightingConfig: source.lightingConfig ?? product.lightingConfig ?? null,
+    cameraConfig: source.cameraConfig ?? product.cameraConfig ?? null,
+    introConfig: source.introConfig ?? product.introConfig ?? null,
+    viewMode: source.viewMode ?? "orbit",
+    productInfo: source.productInfo ?? {},
+    gallery: await serializeGalleryItems(req, source.gallery),
+    colors: Array.isArray(source.colors) ? source.colors : [],
+    materials: Array.isArray(source.materials) ? source.materials : [],
+    defaultColorId: source.defaultColorId ?? null,
+    defaultMaterialId: source.defaultMaterialId ?? null,
+    hotspots,
+    tour: source.tour ?? { enabled: tourSteps.length > 0, autoPlay: false, loopMode: "none", steps: tourSteps },
+    tourSteps,
+  };
+}
 
 router.patch(
   "/:id/config",
@@ -398,9 +502,23 @@ router.get(
   "/:id",
   asyncHandler(async (req, res) => {
     const product = await requirePublicProduct(req.params.id);
-    res.json(serializeProduct(req, product));
+    res.json(await serializePublishedProductDetail(req, product));
   }),
 );
+
+async function serializePublishedProductDetail(req, product) {
+  const serialized = serializeProduct(req, product);
+  const source = serialized.publishedConfig?.configSnapshot &&
+    typeof serialized.publishedConfig.configSnapshot === "object"
+    ? serialized.publishedConfig.configSnapshot
+    : {};
+  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+
+  return {
+    ...serialized,
+    gallery: await serializeGalleryItems(req, gallerySource),
+  };
+}
 
 router.patch(
   "/:id",

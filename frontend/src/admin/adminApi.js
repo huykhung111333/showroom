@@ -34,6 +34,10 @@ export async function loadAdminProductsPage(adminApiKey, options = {}) {
   return { data: validateProductsResponse(response.data ?? []), total: response.total ?? 0 };
 }
 
+export function loadProductStatusCounts(adminApiKey, options = {}) {
+  return fetchJson("/admin/products/status-counts", { ...options, adminApiKey });
+}
+
 export async function loadAdminProductConfig(productId, adminApiKey, options = {}) {
   return fetchJson(`/admin/products/${productId}/config`, {
     ...options,
@@ -45,6 +49,8 @@ export function loadAdminAssets(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.kind) params.set("kind", options.kind);
   if (options.status) params.set("status", options.status);
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.offset !== undefined) params.set("offset", String(options.offset));
   const query = params.size > 0 ? `?${params}` : "";
   return fetchJson(`/admin/assets${query}`, { ...options, adminApiKey });
 }
@@ -205,6 +211,10 @@ export function loadAdminShowrooms(adminApiKey, options = {}) {
   return fetchJson(`/admin/showrooms${query}`, { ...options, adminApiKey });
 }
 
+export function loadShowroomStatusCounts(adminApiKey, options = {}) {
+  return fetchJson("/admin/showrooms/status-counts", { ...options, adminApiKey });
+}
+
 export function createEnvironment(payload, adminApiKey) {
   return fetchJson("/admin/environments", {
     method: "POST",
@@ -246,6 +256,14 @@ export function validateShowroomEditor(showroomId, adminApiKey) {
 export function publishShowroomEditor(showroomId, adminApiKey) {
   return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/publish`, {
     method: "POST",
+    adminApiKey,
+  });
+}
+
+export function setShowroomStatus(showroomId, status, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status }),
     adminApiKey,
   });
 }
@@ -454,11 +472,17 @@ async function fetchJson(path, options = {}) {
   let body = null;
 
   if (response.status !== 204) {
-    try {
-      body = await response.json();
-    } catch (error) {
-      captureApiError(error, { method: options.method, path });
-      throw error;
+    const text = await response.text();
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch (error) {
+        if (response.ok) {
+          captureApiError(error, { method: options.method, path });
+          throw error;
+        }
+        body = { message: text };
+      }
     }
   }
 

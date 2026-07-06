@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { HelpCircle } from "lucide-react";
 import { applyListControls, filterItems, paginateItems } from "./adminListControls.js";
+import { Tooltip } from "../components/ui/Tooltip";
 
 // ── Error / Validation ─────────────────────────────────────────────────────
 
@@ -346,6 +348,32 @@ export function useDraftRecovery(key) {
     catch { return null; }
   }, [storageKey]);
   return { save, clear, load };
+}
+
+// ── InfoHint ───────────────────────────────────────────────────────────────
+// A small "(?)" icon that shows a rich explanation on hover/focus, for
+// controls whose effect isn't obvious from their label alone (a native
+// `title` on a <select>/<input> is inconsistent across browsers).
+
+export function InfoHint({ text }) {
+  if (!text) return null;
+  return (
+    <Tooltip content={text}>
+      <span
+        className="admin-info-hint"
+        tabIndex={0}
+        role="img"
+        aria-label={text}
+        // Often placed inside a <label> next to a checkbox/select — swallow
+        // clicks so hovering/tapping the hint never toggles the control it's
+        // explaining.
+        onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <HelpCircle size={13} aria-hidden="true" />
+      </span>
+    </Tooltip>
+  );
 }
 
 // ── ShortcutHelp ───────────────────────────────────────────────────────────

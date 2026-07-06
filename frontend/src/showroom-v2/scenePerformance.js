@@ -54,10 +54,9 @@ export function shouldShowEditorBounds(display) {
   return normalized.bounds && normalized.mode !== "Preview";
 }
 
-export function visibleEditorPlacements(placements, { selectedPlacementId = null, isolateSelected = false, hideUnselected = false } = {}) {
+export function visibleEditorPlacements(placements, { selectedPlacementId = null, isolateSelected = false } = {}) {
   const list = Array.isArray(placements) ? placements : [];
-  if (!isolateSelected && !hideUnselected) return list;
-  if (!selectedPlacementId) return list;
+  if (!isolateSelected || !selectedPlacementId) return list;
   return list.filter((placement) => placement.id === selectedPlacementId);
 }
 

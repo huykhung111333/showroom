@@ -84,6 +84,24 @@ describe("Task 2.1 — entry gate", () => {
   });
 });
 
+describe("viewer asset-loading gate", () => {
+  const viewerSource = readFileSync(join(__dir, "../src/showroom-v2/viewer/ShowroomV2Viewer.jsx"), "utf8");
+
+  it(".v2-viewer-loading-overlay is fully opaque/non-interactive once not loading (regression: was previously left at opacity 0.98 with default pointer-events, so the CSS existed but never actually revealed the room)", () => {
+    const open = css.indexOf(".v2-viewer-loading-overlay:not(.is-loading) {");
+    assert.ok(open !== -1, ".v2-viewer-loading-overlay:not(.is-loading) rule not found");
+    const block = css.slice(open, css.indexOf("}", open) + 1);
+    assert.match(block, /opacity:\s*0\s*;/, "must fade fully to opacity 0, not just dim");
+    assert.match(block, /pointer-events:\s*none/, "must stop blocking clicks once faded out");
+  });
+
+  it("the CSS classes are actually wired into ShowroomV2Viewer.jsx, not dead styles", () => {
+    for (const cls of ["v2-viewer-loading-overlay", "is-loading", "v2-viewer-loading-content", "v2-loading-spinner"]) {
+      assert.ok(viewerSource.includes(cls), `ShowroomV2Viewer.jsx must use ${cls}`);
+    }
+  });
+});
+
 describe("Task 3.3 — crosshair dot", () => {
   it(".v2-crosshair::before provides a dot for the default (non-active) state", () => {
     assert.match(

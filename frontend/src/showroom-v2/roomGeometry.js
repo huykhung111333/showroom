@@ -17,6 +17,9 @@ export const DEFAULT_WALK_SPEED = 2;
 export const MIN_EYE_HEIGHT = 1;
 export const MAX_EYE_HEIGHT = 2.2;
 export const DEFAULT_EYE_HEIGHT = 1.7;
+export const MIN_LOOK_SENSITIVITY = 0.3;
+export const MAX_LOOK_SENSITIVITY = 2.5;
+export const DEFAULT_LOOK_SENSITIVITY = 1;
 export const DEFAULT_SPAWN_POINT = { position: [0, 0, 6], direction: [0, 0, -1] };
 
 export function getRoomDimensions(roomConfig) {
@@ -46,6 +49,13 @@ export function getEyeHeight(roomConfig) {
   return Number.isFinite(height) && height >= MIN_EYE_HEIGHT && height <= MAX_EYE_HEIGHT
     ? height
     : DEFAULT_EYE_HEIGHT;
+}
+
+export function getLookSensitivity(roomConfig) {
+  const sensitivity = Number(roomConfig?.lookSensitivity);
+  return Number.isFinite(sensitivity) && sensitivity >= MIN_LOOK_SENSITIVITY && sensitivity <= MAX_LOOK_SENSITIVITY
+    ? sensitivity
+    : DEFAULT_LOOK_SENSITIVITY;
 }
 
 export function directionToYawDegrees(direction) {

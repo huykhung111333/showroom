@@ -1,26 +1,63 @@
-import { useState } from "react";
-import { publishProductEditor } from "../adminApi";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Send } from "lucide-react";
+import { useToast } from "../AdminCommon";
+import { publishProductEditor, validateProductEditor } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function PublishButton({ adminApiKey, onPublished }) {
+  const toast = useToast();
   const productId = useProductEditorStore((s) => s.productId);
   const checklist = useProductEditorStore((s) => s.checklist);
   const setChecklist = useProductEditorStore((s) => s.setChecklist);
-  const productMeta = useProductEditorStore((s) => s.productMeta);
-  const [publishing, setPublishing] = useState(false);
+  const setChecklistValidating = useProductEditorStore((s) => s.setChecklistValidating);
+  const isDirty = useProductEditorStore((s) => s.isDirty);
+  const triggerSave = useProductEditorStore((s) => s._triggerImmediateSave);
+  const [phase, setPhase] = useState("idle");
   const [error, setError] = useState(null);
+  const [successMessage, setSuccessMessage] = useState(null);
+  const successTimerRef = useRef(null);
 
-  const isPublished = productMeta?.status === "PUBLISHED";
   const canPublish = checklist?.valid === true;
+  const canAttemptPublish = canPublish || isDirty;
   const blockingErrors = checklist?.errors ?? [];
+  const publishing = phase === "saving" || phase === "checking" || phase === "publishing";
+
+  useEffect(() => {
+    return () => clearTimeout(successTimerRef.current);
+  }, []);
 
   async function handlePublish() {
-    if (!canPublish || publishing) return;
-    setPublishing(true);
+    if (publishing) return;
+    clearTimeout(successTimerRef.current);
+    setPhase(isDirty ? "saving" : "checking");
     setError(null);
+    setSuccessMessage(null);
     try {
+      if (isDirty) {
+        const saveResult = await triggerSave();
+        if (!saveResult?.ok) {
+          setError("Save failed. Fix the connection and try again.");
+          return;
+        }
+      }
+      setPhase("checking");
+      setChecklistValidating(true);
+      const freshChecklist = await validateProductEditor(productId, adminApiKey);
+      setChecklist(freshChecklist);
+      if (!freshChecklist.valid) {
+        setError((freshChecklist.errors ?? []).map((e) => e.message).join("; "));
+        return;
+      }
+      setPhase("publishing");
       const body = await publishProductEditor(productId, adminApiKey);
-      onPublished?.(body);
+      await onPublished?.(body);
+      setPhase("published");
+      setSuccessMessage("Published successfully.");
+      toast?.("Product published.");
+      successTimerRef.current = setTimeout(() => {
+        setPhase("idle");
+        setSuccessMessage(null);
+      }, 3500);
     } catch (err) {
       const validationErrors = err.details?.validationErrors;
       if (validationErrors) {
@@ -29,27 +66,41 @@ export function PublishButton({ adminApiKey, onPublished }) {
       } else {
         setError(err.message);
       }
+      setPhase("idle");
     } finally {
-      setPublishing(false);
+      setChecklistValidating(false);
+      if (phase !== "published") {
+        setPhase((currentPhase) => currentPhase === "published" ? currentPhase : "idle");
+      }
     }
   }
 
   const tooltipText = !canPublish && blockingErrors.length > 0
-    ? blockingErrors.map((e) => e.message).join(" · ")
+    ? blockingErrors.map((e) => e.message).join(" - ")
     : undefined;
 
   return (
     <div className="pe-publish-btn-wrap">
       <button
         type="button"
-        className="pe-publish-btn"
-        disabled={!canPublish || publishing}
+        className={`pe-publish-btn${phase === "published" ? " pe-publish-btn--success" : ""}`}
+        disabled={!canAttemptPublish || publishing}
         title={tooltipText}
         onClick={handlePublish}
       >
-        {publishing ? "Publishing…" : isPublished ? "Republish" : "Publish"}
+        {phase === "published" ? <CheckCircle2 size={14} /> : <Send size={14} />}
+        {getPublishLabel(phase)}
       </button>
+      {successMessage && <p className="pe-publish-success" role="status">{successMessage}</p>}
       {error && <p className="pe-publish-error" role="alert">{error}</p>}
     </div>
   );
+}
+
+function getPublishLabel(phase) {
+  if (phase === "saving") return "Saving...";
+  if (phase === "checking") return "Checking...";
+  if (phase === "publishing") return "Publishing...";
+  if (phase === "published") return "Published";
+  return "Publish";
 }

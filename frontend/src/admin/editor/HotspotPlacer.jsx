@@ -22,6 +22,7 @@ export function HotspotPlacer() {
       {/* Invisible large click plane only while explicit floor placement is active. */}
       {isFloorPlacement && (
         <mesh
+          key="floor-placement-plane"
           visible={false}
           onClick={handleClick}
           rotation={[-Math.PI / 2, 0, 0]}
@@ -32,10 +33,11 @@ export function HotspotPlacer() {
         </mesh>
       )}
 
-      {/* Hotspot markers */}
-      {hotspots.map((hs) => (
-        <HotspotMarker key={hs.localId} hotspot={hs} />
-      ))}
+      <group key="hotspot-markers">
+        {hotspots.map((hs) => (
+          <HotspotMarker key={hs.localId ?? hs.id} hotspot={hs} />
+        ))}
+      </group>
     </>
   );
 }

@@ -11,6 +11,7 @@ import {
   EyeOff,
   Filter,
   Globe2,
+  LayoutDashboard,
   LogOut,
   Menu,
   Monitor,
@@ -39,6 +40,7 @@ import {
 const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
 const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
 const EnvironmentListPage = lazy(() => import("./EnvironmentPages").then((m) => ({ default: m.EnvironmentListPage })));
+const OpsOverviewPage = lazy(() => import("./OpsOverviewPage").then((m) => ({ default: m.OpsOverviewPage })));
 const ShowroomsPage = lazy(() => import("./ShowroomsPage").then((m) => ({ default: m.ShowroomsPage })));
 const ShowroomEditorPage = lazy(() => import("./ShowroomEditorPage").then((m) => ({ default: m.ShowroomEditorPage })));
 const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => ({ default: m.ProductEditorPage })));
@@ -46,6 +48,7 @@ const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorP
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
 
 const NAV_ITEMS = [
+  { kinds: ["ops-overview"], label: "Overview", href: "/admin", icon: LayoutDashboard },
   { kinds: ["products-list", "product-edit", "product-visual-editor"], label: "Products", href: "/admin/products", icon: Package },
   { kinds: ["showrooms-list", "showroom-editor"], label: "Showrooms", href: "/admin/showrooms", icon: Monitor },
   { kinds: ["environments-list"], label: "Environments", href: "/admin/environments", icon: Globe2 },
@@ -54,6 +57,7 @@ const NAV_ITEMS = [
 ];
 
 const PAGE_TITLES = {
+  "ops-overview": "Overview",
   "products-list": "Products",
   "product-edit": "Edit Product",
   "product-visual-editor": "Product Editor",
@@ -83,12 +87,6 @@ export function AdminApp({ onNavigate }) {
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
   }, [onNavigate, route.kind]);
 
-  useEffect(() => {
-    if (route.kind === "admin-root") {
-      navigateTo("/admin/products", { onNavigate, setLocation, replace: true });
-    }
-  }, [route.kind, onNavigate]);
-
   if (!adminApiKey) {
     return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
   }
@@ -107,7 +105,13 @@ export function AdminApp({ onNavigate }) {
     return (
       <ToastProvider>
         <Suspense fallback={<AdminRouteLoading label="Loading showroom editor..." />}>
-          <ShowroomEditorPage key={routeKey} showroomId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} />
+          <ShowroomEditorPage
+            key={routeKey}
+            showroomId={route.id}
+            adminApiKey={adminApiKey}
+            onNavigate={navigate}
+            onSessionExpired={() => { clearStoredAdminApiKey(); setAdminApiKey(""); }}
+          />
         </Suspense>
       </ToastProvider>
     );
@@ -182,6 +186,7 @@ export function AdminApp({ onNavigate }) {
 
         <main className="admin-main">
           <Suspense fallback={<AdminRouteLoading />}>
+          {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
@@ -649,7 +654,7 @@ function AdminLoginScreen({ onLogin }) {
 }
 
 function parseAdminRoute(pathname) {
-  if (pathname === "/admin") return { kind: "admin-root" };
+  if (pathname === "/admin") return { kind: "ops-overview" };
   if (pathname === "/admin/products") return { kind: "products-list" };
   if (pathname === "/admin/showrooms") return { kind: "showrooms-list" };
   const showroomEditor = pathname.match(/^\/admin\/showrooms\/([^/]+)\/edit$/);

@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { Library } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
 import { PresetPickerModal } from "./PresetPickerModal";
+import { EditorIconButton } from "./EditorIconButton";
 
 const ENVIRONMENT_PRESETS = [
   { value: "", label: "None" },
@@ -16,8 +19,8 @@ const ENVIRONMENT_PRESETS = [
 ];
 
 const VIEW_MODES = [
-  { value: "orbit",      label: "Orbit",      desc: "Free 360° rotation" },
-  { value: "showcase",   label: "Showcase",   desc: "Full sphere, blur background" },
+  { value: "orbit", label: "Orbit" },
+  { value: "showcase", label: "Showcase" },
 ];
 
 const DEFAULT_MIN_ZOOM = 0.5;
@@ -39,6 +42,8 @@ export function SettingsPanel({ adminApiKey }) {
   const floor = draftConfig.floorConfig ?? {};
   const lighting = draftConfig.lightingConfig ?? {};
   const camera = draftConfig.cameraConfig ?? {};
+  const hdrBackgroundVisible = Boolean(env.id) && env.showBackground !== false;
+  const hdrBlur = clamp(Number(env.backgroundBlurriness ?? DEFAULT_HDR_BACKGROUND_BLUR), 0, 1);
   const minZoom = normalizeZoom(camera.minDistance, DEFAULT_MIN_ZOOM);
   const maxZoom = normalizeZoom(camera.maxDistance, DEFAULT_MAX_ZOOM);
 
@@ -57,7 +62,7 @@ export function SettingsPanel({ adminApiKey }) {
   }
 
   return (
-    <div className="pe-settings-panel">
+    <div className="pe-view-panel">
       {presetModal && (
         <PresetPickerModal
           category={presetModal}
@@ -66,184 +71,198 @@ export function SettingsPanel({ adminApiKey }) {
         />
       )}
 
-      {/* Environment */}
-      <section className="pe-panel">
-        <h3 className="pe-panel-title">Environment</h3>
-        <label className="pe-label">
-          <span>HDR Preset</span>
+      <ViewGroup title="Environment">
+        <ControlRow label="HDR">
           <select
+            className="pe-view-select"
             value={env.id ?? ""}
             onChange={(e) => updateSection("environmentConfig", { id: e.target.value || null })}
           >
-            {ENVIRONMENT_PRESETS.map((p) => (
-              <option key={p.value} value={p.value}>{p.label}</option>
+            {ENVIRONMENT_PRESETS.map((preset) => (
+              <option key={preset.value} value={preset.value}>{preset.label}</option>
             ))}
           </select>
-        </label>
-        <label className="pe-label pe-label--inline">
-          <input
-            type="checkbox"
-            checked={env.showBackground !== false}
-            onChange={(e) => updateSection("environmentConfig", { showBackground: e.target.checked })}
-          />
-          <span>Show background</span>
-        </label>
-      </section>
+        </ControlRow>
+        <ToggleRow
+          checked={env.showBackground !== false}
+          label="Background"
+          onChange={(checked) => updateSection("environmentConfig", { showBackground: checked })}
+        />
+        <SliderRow
+          disabled={!hdrBackgroundVisible}
+          label="Blur"
+          max="1"
+          min="0"
+          step="0.05"
+          value={hdrBlur}
+          valueLabel={`${Math.round(hdrBlur * 100)}%`}
+          onChange={(value) => updateSection("environmentConfig", { backgroundBlurriness: clamp(value, 0, 1) })}
+        />
+      </ViewGroup>
 
-      {/* Floor */}
-      <section className="pe-panel">
-        <div className="pe-panel-header">
-          <h3 className="pe-panel-title">Floor</h3>
-          <button type="button" className="pe-btn pe-btn--link" onClick={() => setPresetModal("floor")}>Browse presets</button>
+      <ViewGroup title="Public view mode">
+        <div className="pe-view-segment" role="radiogroup" aria-label="Public view mode">
+          {VIEW_MODES.map((mode) => {
+            const active = (draftConfig.viewMode ?? "orbit") === mode.value;
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                className={active ? "is-active" : ""}
+                aria-pressed={active}
+                onClick={() => updateConfig({ viewMode: mode.value })}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
         </div>
-        <label className="pe-label pe-label--inline">
-          <input
-            type="checkbox"
-            checked={floor.visible !== false}
-            onChange={(e) => updateSection("floorConfig", { visible: e.target.checked })}
-          />
-          <span>Show floor</span>
-        </label>
+      </ViewGroup>
+
+      <ViewGroup
+        title="Floor"
+        action={
+          <EditorIconButton aria-label="Browse floor presets" tooltip="Browse floor presets" onClick={() => setPresetModal("floor")}>
+            <Library size={14} strokeWidth={1.9} />
+          </EditorIconButton>
+        }
+      >
+        <ToggleRow
+          checked={floor.visible !== false}
+          label="Floor"
+          onChange={(checked) => updateSection("floorConfig", { visible: checked })}
+        />
         {floor.visible !== false && (
-          <>
-            <label className="pe-label">
-              <span>Floor color</span>
-              <div className="pe-color-row">
-                <input
-                  type="color"
-                  value={floor.color ?? "#0f1117"}
-                  onChange={(e) => updateSection("floorConfig", { color: e.target.value })}
-                />
-                <code>{floor.color ?? "#0f1117"}</code>
-              </div>
-            </label>
-            <label className="pe-label pe-label--inline">
+          <ControlRow label="Color">
+            <div className="pe-view-color-control">
               <input
-                type="checkbox"
-                checked={floor.showGrid !== false}
-                onChange={(e) => updateSection("floorConfig", { showGrid: e.target.checked })}
+                aria-label="Floor color"
+                type="color"
+                value={floor.color ?? "#0f1117"}
+                onChange={(e) => updateSection("floorConfig", { color: e.target.value })}
               />
-              <span>Show grid</span>
-            </label>
-          </>
+              <code>{floor.color ?? "#0f1117"}</code>
+            </div>
+          </ControlRow>
         )}
-      </section>
+      </ViewGroup>
 
-      {/* Lighting */}
-      <section className="pe-panel">
-        <div className="pe-panel-header">
-          <h3 className="pe-panel-title">Lighting</h3>
-          <button type="button" className="pe-btn pe-btn--link" onClick={() => setPresetModal("lighting")}>Browse presets</button>
-        </div>
-        <label className="pe-label">
-          <span>Ambient intensity ({((lighting.ambientIntensity ?? 0.6) * 100).toFixed(0)}%)</span>
-          <input
-            type="range"
-            min="0" max="2" step="0.05"
-            value={lighting.ambientIntensity ?? 0.6}
-            onChange={(e) => updateSection("lightingConfig", { ambientIntensity: parseFloat(e.target.value) })}
-          />
-        </label>
-        <label className="pe-label">
-          <span>Key light intensity ({((lighting.dirIntensity ?? 1.0) * 100).toFixed(0)}%)</span>
-          <input
-            type="range"
-            min="0" max="3" step="0.05"
-            value={lighting.dirIntensity ?? 1.0}
-            onChange={(e) => updateSection("lightingConfig", { dirIntensity: parseFloat(e.target.value) })}
-          />
-        </label>
-        <label className="pe-label pe-label--inline">
-          <input
-            type="checkbox"
-            checked={lighting.shadowEnabled !== false}
-            onChange={(e) => updateSection("lightingConfig", { shadowEnabled: e.target.checked })}
-          />
-          <span>Cast shadows</span>
-        </label>
-      </section>
+      <ViewGroup
+        title="Lighting"
+        action={
+          <EditorIconButton aria-label="Browse lighting presets" tooltip="Browse lighting presets" onClick={() => setPresetModal("lighting")}>
+            <Library size={14} strokeWidth={1.9} />
+          </EditorIconButton>
+        }
+      >
+        <SliderRow
+          label="Ambient"
+          max="2"
+          min="0"
+          step="0.05"
+          value={lighting.ambientIntensity ?? 0.6}
+          valueLabel={`${((lighting.ambientIntensity ?? 0.6) * 100).toFixed(0)}%`}
+          onChange={(value) => updateSection("lightingConfig", { ambientIntensity: value })}
+        />
+        <SliderRow
+          label="Key light"
+          max="3"
+          min="0"
+          step="0.05"
+          value={lighting.dirIntensity ?? 1.0}
+          valueLabel={`${((lighting.dirIntensity ?? 1.0) * 100).toFixed(0)}%`}
+          onChange={(value) => updateSection("lightingConfig", { dirIntensity: value })}
+        />
+        <ToggleRow
+          checked={lighting.shadowEnabled !== false}
+          label="Shadows"
+          onChange={(checked) => updateSection("lightingConfig", { shadowEnabled: checked })}
+        />
+      </ViewGroup>
 
-      {/* Camera */}
-      <section className="pe-panel">
-        <h3 className="pe-panel-title">Camera</h3>
-        <label className="pe-label">
-          <span>Field of view ({camera.fov ?? 45}°)</span>
-          <input
-            type="range"
-            min="20" max="90" step="1"
-            value={camera.fov ?? 45}
-            onChange={(e) => updateSection("cameraConfig", { fov: parseInt(e.target.value, 10) })}
-          />
-        </label>
-        <div className="pe-camera-zoom-limits">
-          <label className="pe-range-field">
-            <span>Min zoom distance<strong>{minZoom.toFixed(1)}</strong></span>
-            <input
-              type="range"
-              min={MIN_ZOOM_LIMIT}
-              max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
-              step="0.1"
-              value={minZoom}
-              onChange={(e) => updateZoomLimit("minDistance", e.target.value)}
-            />
-          </label>
-          <label className="pe-range-field">
-            <span>Max zoom distance<strong>{maxZoom.toFixed(1)}</strong></span>
-            <input
-              type="range"
-              min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
-              max={MAX_ZOOM_LIMIT}
-              step="0.5"
-              value={maxZoom}
-              onChange={(e) => updateZoomLimit("maxDistance", e.target.value)}
-            />
-          </label>
-          <div className="pe-zoom-number-row">
-            <label>
-              <span>Min</span>
-              <input
-                type="number"
-                min={MIN_ZOOM_LIMIT}
-                max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
-                step="0.1"
-                value={minZoom}
-                onChange={(e) => updateZoomLimit("minDistance", e.target.value)}
-              />
-            </label>
-            <label>
-              <span>Max</span>
-              <input
-                type="number"
-                min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
-                max={MAX_ZOOM_LIMIT}
-                step="0.5"
-                value={maxZoom}
-                onChange={(e) => updateZoomLimit("maxDistance", e.target.value)}
-              />
-            </label>
-          </div>
-        </div>
-        <div className="pe-field-group">
-          <span className="pe-field-label">Default view mode</span>
-          <div className="pe-radio-group">
-            {VIEW_MODES.map((m) => (
-              <label key={m.value} className={`pe-radio-option${(draftConfig.viewMode ?? "orbit") === m.value ? " pe-radio-option--active" : ""}`}>
-                <input
-                  type="radio"
-                  name="viewMode"
-                  value={m.value}
-                  checked={(draftConfig.viewMode ?? "orbit") === m.value}
-                  onChange={() => updateConfig({ viewMode: m.value })}
-                />
-                <span className="pe-radio-title">{m.label}</span>
-                <span className="pe-radio-desc">{m.desc}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-      </section>
-
+      <ViewGroup title="Camera">
+        <SliderRow
+          label="FOV"
+          max="90"
+          min="20"
+          step="1"
+          value={camera.fov ?? 45}
+          valueLabel={`${camera.fov ?? 45}deg`}
+          onChange={(value) => updateSection("cameraConfig", { fov: parseInt(value, 10) })}
+        />
+        <SliderRow
+          label="Min zoom"
+          max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
+          min={MIN_ZOOM_LIMIT}
+          step="0.1"
+          value={minZoom}
+          valueLabel={minZoom.toFixed(1)}
+          onChange={(value) => updateZoomLimit("minDistance", value)}
+        />
+        <SliderRow
+          label="Max zoom"
+          max={MAX_ZOOM_LIMIT}
+          min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
+          step="0.5"
+          value={maxZoom}
+          valueLabel={maxZoom.toFixed(1)}
+          onChange={(value) => updateZoomLimit("maxDistance", value)}
+        />
+      </ViewGroup>
     </div>
+  );
+}
+
+function ViewGroup({ action = null, children, title }) {
+  return (
+    <section className="pe-view-group">
+      <div className="pe-view-group__header">
+        <h3 className="pe-panel-title">{title}</h3>
+        {action ? <div className="pe-view-group__action">{action}</div> : null}
+      </div>
+      <div className="pe-view-group__body">{children}</div>
+    </section>
+  );
+}
+
+function ControlRow({ children, label }) {
+  return (
+    <label className="pe-view-row">
+      <span className="pe-view-row__label">{label}</span>
+      <span className="pe-view-row__control">{children}</span>
+    </label>
+  );
+}
+
+function SliderRow({ disabled = false, label, max, min, onChange, step, value, valueLabel }) {
+  return (
+    <label className={`pe-view-row pe-view-row--slider${disabled ? " is-disabled" : ""}`}>
+      <span className="pe-view-row__label">{label}</span>
+      <input
+        type="range"
+        disabled={disabled}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+      <strong>{valueLabel}</strong>
+    </label>
+  );
+}
+
+function ToggleRow({ checked, disabled = false, label, onChange }) {
+  return (
+    <label className={`pe-view-toggle${disabled ? " is-disabled" : ""}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{label}</span>
+    </label>
   );
 }
 

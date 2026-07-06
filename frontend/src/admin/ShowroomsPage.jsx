@@ -1,14 +1,19 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Archive,
   ChevronLeft,
   ChevronRight,
   Copy,
+  EyeOff,
   Filter,
+  Globe2,
   Monitor,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import {
   AdminError,
@@ -16,7 +21,37 @@ import {
   StatusBadge,
   useToast,
 } from "./AdminCommon";
-import { createShowroom, deleteShowroom, duplicateShowroom, loadAdminShowrooms } from "./adminApi";
+import { createShowroom, deleteShowroom, duplicateShowroom, loadAdminShowrooms, setShowroomStatus } from "./adminApi";
+
+// Lifecycle transitions offered per current status, mirroring the backend
+// allow-list in showroomService.transitionShowroomStatus. `confirm` copy is set
+// for transitions that take a showroom offline.
+function statusActions(status) {
+  switch (status) {
+    case "PUBLISHED":
+      return [
+        { status: "UNLISTED", label: "Unlisted", aria: "Unlist showroom", Icon: EyeOff },
+        { status: "DRAFT", label: "Unpublished", aria: "Unpublish to draft", Icon: Undo2, confirm: "no longer be public" },
+        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived and taken offline" },
+      ];
+    case "UNLISTED":
+      return [
+        { status: "PUBLISHED", label: "Published", aria: "Relist showroom", Icon: Globe2 },
+        { status: "DRAFT", label: "Unpublished", aria: "Unpublish to draft", Icon: Undo2, confirm: "no longer be public" },
+        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived and taken offline" },
+      ];
+    case "DRAFT":
+      return [
+        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived" },
+      ];
+    case "ARCHIVED":
+      return [
+        { status: "DRAFT", label: "Restored to draft", aria: "Restore to draft", Icon: RotateCcw },
+      ];
+    default:
+      return [];
+  }
+}
 
 const PAGE_SIZE = 20;
 
@@ -41,6 +76,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
   const [actionId, setActionId] = useState(null);
   const [actionErrors, setActionErrors] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [statusTarget, setStatusTarget] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [query, setQuery] = useState("");
   const toast = useToast();
@@ -140,6 +176,37 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     }
   }
 
+  async function lifecycle(item, action) {
+    setActionId(item.id);
+    setActionErrors((current) => ({ ...current, [item.id]: null }));
+    try {
+      const updated = await setShowroomStatus(item.id, action.status, adminApiKey);
+      setItems((current) => current.map((entry) =>
+        entry.id === item.id ? { ...entry, status: updated.status, publishedAt: updated.publishedAt } : entry,
+      ));
+      toast?.(`${action.label} "${item.name}".`);
+    } catch (err) {
+      setActionErrors((current) => ({ ...current, [item.id]: err }));
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  function runLifecycle(item, action) {
+    if (action.confirm) {
+      setStatusTarget({ item, action });
+      return;
+    }
+    lifecycle(item, action);
+  }
+
+  async function confirmStatusChange() {
+    if (!statusTarget) return;
+    const { item, action } = statusTarget;
+    setStatusTarget(null);
+    await lifecycle(item, action);
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -170,6 +237,16 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
           confirmVariant="danger"
           onConfirm={confirmDelete}
           onCancel={() => setDeleteTarget(null)}
+        />
+      )}
+      {statusTarget && (
+        <ConfirmDialog
+          title={statusTarget.action.aria}
+          description={`"${statusTarget.item.name}" will ${statusTarget.action.confirm}. You can change it again later.`}
+          confirmLabel={statusTarget.action.aria.split(" ")[0]}
+          confirmVariant={statusTarget.action.status === "ARCHIVED" ? "danger" : undefined}
+          onConfirm={confirmStatusChange}
+          onCancel={() => setStatusTarget(null)}
         />
       )}
       {showCreateDialog && (
@@ -290,7 +367,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
           )}
           {displayed.length > 0 && (
             <div className="admin-table-wrapper">
-              <table className="admin-table admin-assets-table">
+              <table className="admin-table admin-assets-table admin-showrooms-table">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -347,6 +424,19 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                             >
                               <Copy size={14} />
                             </button>
+                            {statusActions(item.status).map((action) => (
+                              <button
+                                key={action.status}
+                                type="button"
+                                className="admin-assets-button admin-assets-button--icon"
+                                aria-label={action.aria}
+                                title={action.aria}
+                                disabled={actionId === item.id}
+                                onClick={() => runLifecycle(item, action)}
+                              >
+                                <action.Icon size={14} />
+                              </button>
+                            ))}
                             <button
                               type="button"
                               className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"

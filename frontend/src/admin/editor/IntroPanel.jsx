@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Play } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
   DIRECTION_OPTIONS,
@@ -8,6 +9,8 @@ import {
   createDefaultIntroConfig,
   resolveIntroConfig,
 } from "../../canvas/introPresets";
+import { EditorIconButton } from "./EditorIconButton";
+import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 
 const PRESET_ICONS = {
   dolly_in: "->",
@@ -51,8 +54,23 @@ export function IntroPanel() {
 
   return (
     <div className="pe-intro-panel">
-      <section className="pe-panel">
-        <h3 className="pe-panel-title">Intro Animation</h3>
+      <EditorSection>
+        <EditorSectionHeader
+          meta={enabled ? "Enabled" : "Disabled"}
+          actions={
+            <EditorIconButton
+              aria-label="Play intro preview"
+              className="pe-intro-play-preview"
+              tooltip="Play intro preview"
+              onClick={replayIntro}
+              disabled={!enabled}
+            >
+              <Play size={14} strokeWidth={2} />
+            </EditorIconButton>
+          }
+        >
+          Intro Animation
+        </EditorSectionHeader>
         <label className="pe-label pe-label--inline">
           <input type="checkbox" checked={enabled} onChange={handleToggle} />
           <span>Enable intro animation</span>
@@ -66,10 +84,12 @@ export function IntroPanel() {
           />
           <span>Auto play in showroom</span>
         </label>
-      </section>
+      </EditorSection>
 
-      <section className={`pe-panel${!enabled ? " pe-intro-disabled" : ""}`}>
-        <h3 className="pe-panel-title">Preset</h3>
+      {enabled && (
+      <>
+      <EditorSection>
+        <EditorSectionHeader>Preset</EditorSectionHeader>
         <div className="pe-intro-grid">
           {PRESET_IDS.map((id) => {
             const preset = INTRO_PRESETS[id];
@@ -88,13 +108,11 @@ export function IntroPanel() {
             );
           })}
         </div>
-      </section>
+      </EditorSection>
 
-      <section className={`pe-panel${!enabled ? " pe-intro-disabled" : ""}`}>
-        <div className="pe-panel-header">
-          <h3 className="pe-panel-title">Timing</h3>
-          <span className="pe-muted">{selectedPreset.label}</span>
-        </div>
+      <EditorSection>
+        <EditorSectionHeader meta={selectedPreset.label}>Controls</EditorSectionHeader>
+        <div className="pe-intro-control-grid">
         <RangeField
           label="Duration"
           value={intro.durationMs}
@@ -121,10 +139,6 @@ export function IntroPanel() {
             ))}
           </select>
         </label>
-      </section>
-
-      <section className={`pe-panel${!enabled ? " pe-intro-disabled" : ""}`}>
-        <h3 className="pe-panel-title">Motion</h3>
         <RangeField
           label="Intensity"
           value={intro.intensity}
@@ -141,10 +155,7 @@ export function IntroPanel() {
           step={0.1}
           onChange={(startHeightOffset) => patchIntro({ startHeightOffset })}
         />
-      </section>
-
-      <section className={`pe-panel${!enabled ? " pe-intro-disabled" : ""}`}>
-        <h3 className="pe-panel-title">Direction</h3>
+        </div>
         <div className="pe-segmented">
           {DIRECTION_OPTIONS.map((option) => (
             <button
@@ -168,19 +179,9 @@ export function IntroPanel() {
             onChange={(startAngleDeg) => patchIntro({ startAngleDeg })}
           />
         )}
-      </section>
-
-      <div className="pe-panel">
-        <button
-          type="button"
-          className="pe-btn pe-btn--secondary"
-          style={{ width: "100%" }}
-          onClick={replayIntro}
-          disabled={!enabled}
-        >
-          Play Preview
-        </button>
-      </div>
+      </EditorSection>
+      </>
+      )}
     </div>
   );
 }

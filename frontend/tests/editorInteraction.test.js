@@ -5,6 +5,7 @@ const {
   CANVAS_TOOLS,
   classifyPointerIntent,
   createPaddedBounds,
+  getOverlappingPlacementCandidates,
   resolveCanvasShortcut,
   shouldClearSelectionFromPointer,
 } = await import("../src/showroom-v2/editorInteraction.js");
@@ -52,5 +53,22 @@ describe("editor interaction helpers", () => {
       center: [0, 1, 0],
       size: [1.4, 2, 1.4],
     });
+  });
+
+  it("extracts distinct overlapping placement candidates nearest-first", () => {
+    const proxyHit = (placementId) => ({ object: { userData: { placementHitProxy: true, placementId } } });
+
+    assert.deepEqual(
+      getOverlappingPlacementCandidates([proxyHit("a"), proxyHit("b"), proxyHit("a")]),
+      ["a", "b"],
+    );
+    assert.deepEqual(getOverlappingPlacementCandidates([proxyHit("a")]), ["a"]);
+    assert.deepEqual(getOverlappingPlacementCandidates([]), []);
+    assert.deepEqual(getOverlappingPlacementCandidates(undefined), []);
+    // Non-proxy hits (e.g. floor/room meshes) are ignored.
+    assert.deepEqual(
+      getOverlappingPlacementCandidates([{ object: { userData: {} } }, proxyHit("a")]),
+      ["a"],
+    );
   });
 });

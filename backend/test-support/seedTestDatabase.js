@@ -158,6 +158,11 @@ async function seed() {
       update: { kind: "MODEL" },
       create: { key: "models/product.glb", kind: "MODEL" },
     });
+    const chairGalleryAsset = await tx.asset.upsert({
+      where: { key: "images/chair-gallery.png" },
+      update: { kind: "IMAGE" },
+      create: { key: "images/chair-gallery.png", kind: "IMAGE" },
+    });
     await tx.product.upsert({
       where: { id: productId },
       update: {
@@ -199,6 +204,36 @@ async function seed() {
     });
     await tx.productMaterial.createMany({
       data: materials.map((material) => ({ ...material, productId })),
+    });
+    await tx.productPublishedConfig.upsert({
+      where: { productId },
+      update: {
+        configSnapshot: {
+          gallery: [{
+            id: "chair-gallery-hero",
+            assetId: chairGalleryAsset.id,
+            key: chairGalleryAsset.key,
+            title: "Chair gallery hero",
+            description: "Primary product gallery image",
+            altText: "Modern Chair gallery image",
+          }],
+        },
+        publishedAt: new Date(),
+      },
+      create: {
+        productId,
+        configSnapshot: {
+          gallery: [{
+            id: "chair-gallery-hero",
+            assetId: chairGalleryAsset.id,
+            key: chairGalleryAsset.key,
+            title: "Chair gallery hero",
+            description: "Primary product gallery image",
+            altText: "Modern Chair gallery image",
+          }],
+        },
+        publishedAt: new Date(),
+      },
     });
 
     const tableProductId = tableConfig.product.id;

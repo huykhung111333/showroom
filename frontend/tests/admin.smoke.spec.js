@@ -12,6 +12,93 @@ async function openAdmin(page, path) {
   await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
+test("ops overview renders operational summary and shortcut filters", async ({ page }) => {
+  const products = [
+    { id: "chair", name: "Chair", status: "PUBLISHED", modelAsset: { status: "READY" }, updatedAt: "2026-07-01T10:00:00.000Z" },
+    { id: "draft-table", name: "Draft Table", status: "DRAFT", modelAsset: { status: "INVALID" }, updatedAt: "2026-06-20T10:00:00.000Z" },
+  ];
+  const showrooms = [
+    {
+      id: "studio",
+      name: "Studio",
+      status: "PUBLISHED",
+      draft: { updatedAt: "2026-07-01T10:00:00.000Z", configSnapshot: { placements: [] } },
+      publishedConfig: { publishedAt: "2026-06-30T10:00:00.000Z" },
+      updatedAt: "2026-07-01T10:00:00.000Z",
+    },
+  ];
+  const assets = [
+    {
+      id: "asset-invalid",
+      key: "models/broken.glb",
+      kind: "MODEL",
+      status: "INVALID",
+      sizeBytes: 12 * 1024 * 1024,
+      referencedBy: [{ type: "PRODUCT_MODEL", name: "Draft Table" }],
+      validationErrors: ["Broken GLB"],
+      updatedAt: "2026-07-01T10:00:00.000Z",
+    },
+    {
+      id: "asset-ready",
+      key: "models/chair.glb",
+      kind: "MODEL",
+      status: "READY",
+      previewImage: { publicUrl: "https://assets.example/chair.png" },
+      referencedBy: [],
+      updatedAt: "2026-07-01T10:00:00.000Z",
+    },
+  ];
+
+  await page.route("**/api/admin/products**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const url = new URL(route.request().url());
+    const status = url.searchParams.get("status");
+    const filtered = status ? products.filter((product) => product.status === status) : products;
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: filtered, total: filtered.length, limit: 100, offset: 0 }),
+    });
+  });
+  await page.route("**/api/admin/showrooms**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const url = new URL(route.request().url());
+    const status = url.searchParams.get("status");
+    const filtered = status ? showrooms.filter((showroom) => showroom.status === status) : showrooms;
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: filtered, total: filtered.length, limit: 100, offset: 0 }),
+    });
+  });
+  await page.route("**/api/admin/assets**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(assets) });
+  });
+  await page.route("**/api/admin/audit-events**", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [{
+          id: "audit-fail",
+          action: "product.publish",
+          targetType: "Product",
+          targetId: "draft-table",
+          actor: "testadmin",
+          success: false,
+          timestamp: "2026-07-01T10:00:00.000Z",
+        }],
+        pagination: { limit: 20, offset: 0, total: 1, nextOffset: null },
+      }),
+    });
+  });
+
+  await openAdmin(page, "/admin");
+  await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Asset issues/ })).toContainText("1");
+  await expect(page.getByText("Invalid asset is referenced")).toBeVisible();
+  await page.getByRole("button", { name: /Asset issues/ }).click();
+  await expect(page).toHaveURL(/\/admin\/assets\?status=INVALID/);
+});
+
 test("structured product editors render and protect references and JSON state", async ({ page }) => {
   await openAdmin(page, "/admin/products/chair/edit");
   await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
@@ -34,7 +121,7 @@ test("structured product editors render and protect references and JSON state", 
 
   const defaultColor = colors.locator(".admin-record").first();
   await defaultColor.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("alert")).toContainText("Default color must reference");
+  await expect(page.getByRole("alert").filter({ hasText: "Default color must reference" })).toBeVisible();
 
   await materials.getByRole("button", { name: "Add Material" }).click();
   const newMaterial = materials.locator(".admin-record").last();

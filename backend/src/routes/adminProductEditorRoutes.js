@@ -13,6 +13,7 @@ import {
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
+import { serializeGalleryItems } from "../lib/productGallery.js";
 import { storageProvider } from "../lib/storageProvider.js";
 
 const router = express.Router();
@@ -40,16 +41,57 @@ const applyPresetSchema = z
   })
   .strict();
 
+const vector3Schema = z.tuple([z.number(), z.number(), z.number()]);
+
+const hotspotMarkerSchema = z.object({
+  position: vector3Schema.optional(),
+  normal: vector3Schema.optional(),
+  anchorMode: z.enum(["surface", "floor"]).optional(),
+  anchor: z.record(z.unknown()).optional(),
+  objectName: z.string().max(200).nullable().optional(),
+  materialName: z.string().max(200).nullable().optional(),
+}).passthrough();
+
+const hotspotFocusSchema = z.object({
+  enabled: z.boolean().optional(),
+  cameraPosition: vector3Schema.optional(),
+  target: vector3Schema.optional(),
+  transitionPreset: z.string().max(64).optional(),
+  durationMs: z.number().int().min(300).max(4000).optional(),
+  easingId: z.string().max(64).optional(),
+}).passthrough();
+
+const hotspotActionSchema = z.object({
+  type: z.enum(["show_panel", "show_callout", "open_url", "play_tour_step", "toggle_variant", "none"]).optional(),
+  title: z.string().max(200).optional(),
+  body: z.string().max(2000).optional(),
+  url: z.string().max(2048).optional(),
+  variantColorId: z.string().max(128).nullable().optional(),
+  variantMaterialId: z.string().max(128).nullable().optional(),
+  tourStepId: z.string().max(128).nullable().optional(),
+}).passthrough();
+
 const hotspotSchema = z.object({
   localId: z.string().min(1).max(128),
-  markerPosition: z.tuple([z.number(), z.number(), z.number()]),
-  cameraPosition: z.tuple([z.number(), z.number(), z.number()]).optional(),
-  target: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  markerPosition: vector3Schema.optional(),
+  marker: hotspotMarkerSchema.optional(),
+  focus: hotspotFocusSchema.optional(),
+  action: hotspotActionSchema.optional(),
+  cameraPosition: vector3Schema.optional(),
+  target: vector3Schema.optional(),
   title: z.string().max(200).default(""),
   description: z.string().max(2000).default(""),
   iconType: z.string().max(64).default("info"),
   actionType: z.string().max(64).default("show_text"),
   visibilityRule: z.string().max(64).default("always"),
+}).passthrough().superRefine((hotspot, ctx) => {
+  if (!hotspot.markerPosition && !hotspot.marker?.position) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Hotspot requires markerPosition or marker.position",
+      path: ["markerPosition"],
+    });
+  }
 });
 
 const putHotspotsSchema = z
@@ -143,16 +185,37 @@ router.get(
 
     const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id);
 
+    const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+      ? {
+          ...product.draft.configSnapshot,
+          gallery: await serializeGalleryItems(req, product.draft.configSnapshot.gallery),
+        }
+      : null;
+
+    const rawPublishedSnapshot = product.publishedConfig?.configSnapshot ??
+      (product.publishedAt ? buildPublishedSnapshotFromProduct(product) : null);
+    const publishedSnapshot = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
+      ? {
+          ...rawPublishedSnapshot,
+          gallery: await serializeGalleryItems(req, rawPublishedSnapshot.gallery),
+        }
+      : null;
+
     const publishedConfig = product.publishedConfig
-      ? { configSnapshot: product.publishedConfig.configSnapshot, publishedAt: product.publishedConfig.publishedAt }
+      ? { configSnapshot: publishedSnapshot, publishedAt: product.publishedConfig.publishedAt }
       : product.publishedAt
-        ? { configSnapshot: buildPublishedSnapshotFromProduct(product), publishedAt: product.publishedAt }
+        ? { configSnapshot: publishedSnapshot, publishedAt: product.publishedAt }
         : null;
 
     res.json({
       product: serializeProductForEditor(req, product),
       draft: product.draft
-        ? { configSnapshot: product.draft.configSnapshot, updatedAt: product.draft.updatedAt }
+        ? {
+            configSnapshot: draftSnapshot,
+            previewToken: product.draft.previewToken,
+            previewTokenExpiresAt: product.draft.previewTokenExpiresAt,
+            updatedAt: product.draft.updatedAt,
+          }
         : null,
       publishedConfig,
       checklist: { valid, errors, warnings },
@@ -247,6 +310,10 @@ router.post(
   asyncHandler(async (req, res) => {
     const { presetId, mergeMode } = req.validatedBody;
     await requireProductExists(req.params.id);
+
+    if (!prisma.productPreset) {
+      throw new ApiError(404, "Product presets are not configured");
+    }
 
     const preset = await prisma.productPreset.findUnique({ where: { id: presetId } });
     if (!preset) throw new ApiError(404, "Preset not found");

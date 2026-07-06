@@ -185,6 +185,14 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/status$/))) {
+    return (body) => ({
+      action: `showroom.status.${String(req.body?.status ?? "change").toLowerCase()}`,
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft\/publish$/))) {
     return (body) => ({
       action: "showroom.publish-changes",

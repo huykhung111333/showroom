@@ -1,7 +1,9 @@
 import { Component, Suspense, useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
-import { useGLTF, Environment, ContactShadows } from "@react-three/drei";
+import { useGLTF, Environment } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
+import { createMeshSurfaceAnchor } from "../../canvas/hotspotAnchors";
+import { enableModelShadows } from "../../canvas/modelShadows";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -10,6 +12,11 @@ import {
   collectModelMaterialOptions,
   prepareVariantMaterials,
 } from "../../canvas/variantMaterials";
+import {
+  resolveHdrBackgroundBlurriness,
+  shouldShowHdrBackground,
+  shouldUseShowcaseFallbackBackground,
+} from "../../viewer/environmentDisplay";
 
 function ShowcaseBackground() {
   const { scene } = useThree();
@@ -33,7 +40,7 @@ function ShowcaseBackground() {
   return null;
 }
 
-function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selectedMaterialTargetName, url }) {
+function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMaterialTargetName, url }) {
   const { scene } = useGLTF(url);
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
@@ -41,12 +48,9 @@ function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selected
   const cloned = useMemo(() => {
     const next = scene.clone(true);
     prepareVariantMaterials(next);
+    enableModelShadows(next);
     return next;
   }, [scene]);
-
-  useEffect(() => {
-    onMaterialOptions?.(collectModelMaterialOptions(cloned));
-  }, [cloned, onMaterialOptions]);
 
   useEffect(() => {
     applyVariantOverrides(cloned, { color: activeColor, material: activeMaterial });
@@ -64,18 +68,27 @@ function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selected
       ? event.object.material
       : [event.object?.material].filter(Boolean);
     const materialName = materials[0]?.name ?? null;
+    const pointArray = [point.x, point.y, point.z];
+    const normalArray = normal ? [normal.x, normal.y, normal.z] : [0, 1, 0];
     addHotspot({
       x: point.x,
       y: point.y,
       z: point.z,
-      normal: normal ? [normal.x, normal.y, normal.z] : [0, 1, 0],
+      normal: normalArray,
       anchorMode: "surface",
+      anchor: createMeshSurfaceAnchor({
+        faceIndex: event.faceIndex,
+        materialName,
+        normal: normalArray,
+        object: event.object,
+        point: pointArray,
+      }),
       objectName: event.object?.name ?? null,
       materialName,
     });
   }
 
-  const { scale, offset } = useMemo(() => {
+  const { frame, offset, scale } = useMemo(() => {
     const box = new Box3().setFromObject(cloned);
     const size = new Vector3();
     const center = new Vector3();
@@ -83,11 +96,22 @@ function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selected
     box.getCenter(center);
     const largest = Math.max(size.x, size.y, size.z, 0.001);
     const s = 2 / largest;
+    const scaledSize = [size.x * s, size.y * s, size.z * s];
     return {
+      frame: {
+        center: [0, scaledSize[1] / 2, 0],
+        size: scaledSize,
+      },
       scale: s,
       offset: [-center.x * s, -box.min.y * s, -center.z * s],
     };
   }, [cloned]);
+
+  const materialOptions = useMemo(() => collectModelMaterialOptions(cloned), [cloned]);
+
+  useEffect(() => {
+    onModelReady?.({ frame, materialOptions, url });
+  }, [frame, materialOptions, onModelReady, url]);
 
   return (
     <group position={offset} scale={[scale, scale, scale]} onClick={handleSurfaceClick}>
@@ -98,7 +122,7 @@ function ProductModel({ activeColor, activeMaterial, onMaterialOptions, selected
 
 function ModelFallback() {
   return (
-    <mesh>
+    <mesh castShadow receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
       <meshStandardMaterial color="#334155" wireframe />
     </mesh>
@@ -131,12 +155,16 @@ class ModelErrorBoundary extends Component {
   }
 }
 
-export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onMaterialOptions, onModelError }) {
+export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onModelError, onModelReady }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
-  const envId = draftConfig?.environmentConfig?.id ?? null;
+  const environmentConfig = draftConfig?.environmentConfig ?? null;
+  const envId = environmentConfig?.id ?? null;
 
   const isShowcase = viewMode === "showcase";
+  const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
   const ambientIntensity = lighting.ambientIntensity ?? 0.6;
   const dirIntensity = lighting.dirIntensity ?? 1.0;
   const shadowEnabled = lighting.shadowEnabled !== false;
@@ -160,9 +188,14 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
 
       {/* Environment */}
-      {isShowcase && envId && <Environment preset={envId} background />}
-      {isShowcase && !envId && <ShowcaseBackground />}
-      {!isShowcase && envId && <Environment preset={envId} background={false} />}
+      {envId && (
+        <Environment
+          preset={envId}
+          background={showHdrBackground}
+          backgroundBlurriness={backgroundBlurriness}
+        />
+      )}
+      {showFallbackBackground && <ShowcaseBackground />}
 
       {/* Floor grid */}
       {showGrid && (
@@ -172,7 +205,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       {/* Floor plane for shadows */}
       {showFloor && (
         <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-          <planeGeometry args={[40, 40]} />
+          <planeGeometry args={[20, 20]} />
           <meshStandardMaterial
             color={floor.color ?? "#0f1117"}
             roughness={0.9}
@@ -185,16 +218,6 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       )}
 
       {/* Contact shadows — not in showcase (no floor) */}
-      {shadowEnabled && !isShowcase && (
-        <ContactShadows
-          position={[0, 0, 0]}
-          opacity={0.4}
-          scale={6}
-          blur={2}
-          far={4}
-        />
-      )}
-
       {/* Model */}
       {modelUrl && (
         <ModelErrorBoundary url={modelUrl} onError={onModelError}>
@@ -202,7 +225,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
             <ProductModel
               activeColor={activeColor}
               activeMaterial={activeMaterial}
-              onMaterialOptions={onMaterialOptions}
+              onModelReady={onModelReady}
               selectedMaterialTargetName={selectedMaterialTargetName}
               url={modelUrl}
             />

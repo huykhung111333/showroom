@@ -1,10 +1,11 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getEyeHeight, yawDegreesToDirection } from "../roomGeometry";
+import { getEyeHeight } from "../roomGeometry";
 import {
   clampPitchDeg,
   computeTransitionDurationMs,
   interpolateFacingYawDeg,
+  interpolatePitchDeg,
   normalizeNavigationConfig,
   resolveEasing,
   yawPitchToDirection,
@@ -13,9 +14,9 @@ import { WaypointMarker } from "./WaypointMarker";
 
 const LOOK_SENSITIVITY_DEG_PER_PX = 0.2;
 
-function applyCameraPose(camera, position, yawDeg) {
+function applyCameraPose(camera, position, yawDeg, pitchDeg = 0) {
   camera.position.set(position[0], position[1], position[2]);
-  const direction = yawDegreesToDirection(yawDeg);
+  const direction = yawPitchToDirection(yawDeg, pitchDeg);
   camera.lookAt(position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]);
 }
 
@@ -111,8 +112,15 @@ export function WaypointNavigation({ navigation, showroom }) {
     transitionRef.current = {
       fromPosition,
       toPosition,
-      fromYaw: from.facingYaw ?? 0,
+      // Start from wherever the visitor was actually looking (yawRef/pitchRef,
+      // live-updated by free-look), not the waypoint's authored facingYaw —
+      // using the authored value here made the camera snap to that fixed
+      // direction the instant a transition started, discarding whatever
+      // direction the visitor had freely looked toward.
+      fromYaw: yawRef.current ?? (from.facingYaw ?? 0),
       toYaw: to.facingYaw ?? 0,
+      fromPitch: pitchRef.current ?? 0,
+      toPitch: 0,
       toId: to.id,
       durationMs: computeTransitionDurationMs(distance, config),
       elapsedMs: 0,
@@ -133,11 +141,12 @@ export function WaypointNavigation({ navigation, showroom }) {
       transition.fromPosition[2] + (transition.toPosition[2] - transition.fromPosition[2]) * easedT,
     ];
     const yaw = interpolateFacingYawDeg(transition.fromYaw, transition.toYaw, t, config);
-    applyCameraPose(camera, position, yaw);
+    const pitch = interpolatePitchDeg(transition.fromPitch, transition.toPitch, easedT);
+    applyCameraPose(camera, position, yaw, pitch);
     if (t >= 1) {
       transitionRef.current = null;
       yawRef.current = transition.toYaw;
-      pitchRef.current = 0;
+      pitchRef.current = transition.toPitch;
       setCurrentWaypointId(transition.toId);
       setTransitioning(false);
     }
