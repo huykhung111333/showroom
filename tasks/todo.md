@@ -43,6 +43,16 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
     lifecycle status ("Archived") not appearing in the row. None of these
     are caused by this feature and none are fixed by this plan — pre-existing
     test debt, unrelated to viewer routing. Left as-is.
+
+    **Follow-up investigation (post-Phase-7):** confirmed this file tests an
+    entirely different, older UI - a product-switcher `<select>`, buttons
+    named "Customize product"/"Start guided tour"/"Capture and share", and a
+    `main.showroom-app` root element - none of which exist anywhere in the
+    current `ProductViewerExperience.jsx`/`PublicWebsite.jsx`. This predates
+    the current implementation entirely; it's not a handful of stale
+    assertions, it's full coverage for a UI that was already replaced before
+    this task started. Asked the user how to handle it (rewrite / delete /
+    leave); **decision: leave it as-is**, out of scope for this task.
   `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js`
 
 ---
