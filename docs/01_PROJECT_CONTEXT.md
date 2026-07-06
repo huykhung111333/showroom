@@ -26,7 +26,7 @@ Admin UI.
 
 | Role | Access | Current auth model |
 | --- | --- | --- |
-| Visitor | Public site, `/showroom/:productId`, `/showrooms`, `/showrooms/:id` | None |
+| Visitor | Public site, `/products`, `/products/:id`, `/products/:id/view`, `/showrooms`, `/showrooms/:id`, `/showrooms/:id/enter` | None |
 | Operator | `/admin/*` | Username/password login that receives a 24h JWT Bearer token |
 
 The legacy `x-admin-api-key` path is available only in `NODE_ENV=test` for test
@@ -47,15 +47,17 @@ staging/production auth mechanism.
 
 Visitor-facing:
 
-- Product listing and product detail pages.
-- Standalone V1 product showroom at `/showroom/:productId`.
-- Showroom V2 listing and FPS-style viewer at `/showrooms` and
-  `/showrooms/:id`.
+- Product catalog listing (with search) and a lightweight Product Detail
+  page at `/products/:id`, separate from the V1 3D viewer at
+  `/products/:id/view`. Legacy `/showroom/:productId` redirects to
+  `/products/:productId`.
+- Showroom V2 listing (with search/spaceType filter) and a lightweight
+  Showroom Detail page at `/showrooms/:id`, separate from the FPS-style
+  viewer at `/showrooms/:id/enter`.
 - Product colors/materials, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, and share URL.
 - V2 product hover/selection, V1 modal overlay, per-placement overrides,
-  dynamic social metadata after JS execution, empty-showroom state, and mobile
-  guard.
+  dynamic social metadata after JS execution, and empty-showroom state.
 
 Operator-facing:
 
@@ -84,8 +86,8 @@ backend/
   test/                   backend node:test suites
 frontend/
   src/admin/              Admin dashboard and APIs
-  src/app/                V1 showroom runtime
   src/canvas/             Shared R3F controllers and intro presets
+  src/public/             Public site: routing, catalog/detail pages, search
   src/showroom-v2/        V2 editor, viewer, geometry, local import helpers
   src/viewer/             Standalone product viewer runtime
   src/stores/             Zustand stores
@@ -107,6 +109,7 @@ skills/                   project-specific review checklists for AI agents
 | `05_DECISIONS.md` | Architectural/product decisions and rationale |
 | `06_DEPLOYMENT.md` | Environments, deployment, verification, rollback, ops commands |
 | `07_KNOWN_ISSUES.md` | Risks, unresolved gaps, documentation inventory, migration report |
+| `08_ACCOUNT_SYSTEM_SPEC.md` | Multi-tenant account, role, session, audit, and approval workflow spec |
 
 ## Non-Goals Already Decided
 

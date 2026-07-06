@@ -25,13 +25,29 @@ Entry: `frontend/src/main.jsx` -> `AppRoot`.
 
 Routes:
 
-- `/`: public website.
-- `/showroom/:productId`: V1 product showroom.
-- `/showrooms`: public V2 showroom listing.
-- `/showrooms/:id`: public V2 viewer.
+- `/`: public Home/Landing (product + showroom CTAs, hero search, featured
+  rails for both).
+- `/products`: public product catalog listing, with client-side name/
+  description search (`?q=`).
+- `/products/:id`: public Product Detail page (description, gallery,
+  status; CTA into the 3D viewer).
+- `/products/:id/view`: public V1 product 3D viewer.
+- `/showroom/:productId`: legacy alias, redirects to `/products/:productId`
+  preserving the query string.
+- `/showrooms`: public V2 showroom catalog listing, with client-side name/
+  description search (`?q=`) and a `spaceType` filter (`?type=`).
+- `/showrooms/:id`: public Showroom Detail page (description, spaceType,
+  linked-product list; CTA into the FPS viewer).
+- `/showrooms/:id/enter`: public V2 FPS/guided-waypoints viewer.
 - `/admin/showrooms/:id/edit`: full-screen V2 editor shell.
 - `/admin/*`: Admin dashboard.
-- Legacy `/?product=<id>` rewrites client-side to `/showroom/<id>`.
+- Legacy `/?product=<id>` rewrites client-side to `/products/<id>`,
+  preserving any other query params.
+
+Public-site routing uses `react-router`, mounted only inside the public
+branch (`frontend/src/public/PublicWebsite.jsx`). `AppRoot.jsx`'s
+admin-vs-public split and `AdminApp.jsx`'s own internal routing remain
+hand-rolled and unaffected.
 
 Frontend rules:
 
@@ -96,8 +112,8 @@ Layering:
 Cross-cutting backend behavior:
 
 - `x-request-id` is returned on every response and included in JSON errors.
-- General API rate limit: 100 requests/minute.
-- Admin API rate limit: 20 requests/minute.
+- General API rate limit: 180 requests/minute by default (`API_RATE_LIMIT_PER_MINUTE`).
+- Admin API rate limit: 60 requests/minute by default (`ADMIN_RATE_LIMIT_PER_MINUTE`).
 - Rate limits are skipped in `NODE_ENV=test`.
 - Error responses are sanitized; stack traces are not sent to clients.
 - Optional Sentry uses sensitive-field redaction.
@@ -216,23 +232,31 @@ Preview generation flow:
 Showroom V2 configuration is database-authoritative.
 
 - Live data: `Showroom` plus `ShowroomProduct`.
-- Working-copy data: `ShowroomDraft.snapshot`.
-- Thumbnail data: `thumbnailAssetId` references a READY IMAGE Asset.
+- Working-copy data: `ShowroomDraft.configSnapshot`.
 
-Normal editor Save writes PostgreSQL only. Thumbnail capture/upload is the only
-V2 editor path that writes R2 binary data.
+Showroom V2 has no thumbnail capture/upload feature and `Showroom` has no
+`thumbnailAssetId` column (only `Product` and `ShowroomTemplate` carry one). All
+editor Save/Publish work writes PostgreSQL only; the V2 editor never writes R2
+binary data.
 
-Publish workflow:
+Publish workflow (`validateShowroomDraftForPublish` then `publishShowroomDraft`):
 
-1. Validate complete snapshot shape and all references.
-2. Validate Product status and READY model assets.
-3. Validate room/template/thumbnail/override references.
+1. Validate complete snapshot shape and all references (name/slug, room,
+   navigation/waypoints, ceiling lights, spawn point).
+2. Validate Product status and READY model assets for each placement.
+3. Validate room/template references and the selected HDR environment (must be
+   PUBLIC with a READY HDR asset).
 4. In one Prisma transaction, replace live fields/placements, set lifecycle
-   state, assign thumbnail if present, and delete the working copy.
+   state, and upsert `ShowroomPublishedConfig`.
 
-If validation or transaction fails, live data and working copy remain unchanged.
-A READY image created before a later database failure may remain unreferenced;
-cleanup is manual and conservative.
+The working copy (`ShowroomDraft`) is retained after publish, not deleted, so the
+draft snapshot equals the published snapshot immediately after publish and the
+editor can keep working. Lifecycle changes after publish (unpublish/unlist/
+archive/restore) go through `POST /api/admin/showrooms/:id/status`, which enforces
+an allow-list of transitions and guarantees an editable draft on restore-to-draft.
+
+If validation or the transaction fails, live data and the working copy remain
+unchanged.
 
 ## Public API Summary
 

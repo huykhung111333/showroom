@@ -63,8 +63,10 @@ Showroom V2:
 - Room settings, spawn point editing, preview FPS parity, collision defaults.
 - Per-placement overrides for environment, color, material, hotspots, tour, and
   intro behavior.
-- Backend publish validation and transactional draft publish.
-- Thumbnail capture/upload via IMAGE Assets.
+- Backend publish validation (including HDR environment readiness) and
+  transactional draft publish.
+- Showroom lifecycle transitions via `POST /api/admin/showrooms/:id/status`
+  (unpublish/unlist/relist/archive/restore-to-draft) with an enforced allow-list.
 - Admin asset and environment surfaces show generated preview images when
   available.
 - Asset uploads from Admin write new flat keys under `models/`,
@@ -72,11 +74,13 @@ Showroom V2:
   the catalog.
 - Environment Admin editing treats environments as configurations linked to
   READY HDR Assets and warns on missing, unlinked, or non-ready HDR sources.
+- Showroom V2 supports invisible ceiling lights in `lightingConfig` with
+  editor-only helpers for panel lights and spotlights.
 - Audit Admin browsing requests up to 100 rows per page and keeps the page
   shell fixed while only the log table scrolls.
 - Public V2 listing and viewer.
 - Pointer-lock flow, product hover/click, V1 modal handoff, share button, empty
-  showroom state, mobile guard.
+  showroom state.
 - Local GLB import foundation with IndexedDB repository, validation,
   Object URL cleanup, promotion saga, save preflight, and retry state.
 - Editor UX hardening through Phase 5 of the editor UX task plan.
@@ -145,6 +149,11 @@ canonical:
 - "V2 viewer chunk is unsplit and preserveDrawingBuffer is always true" is
   outdated for the normal V2 viewer. The V2 viewer defaults the flag to false,
   while capture-specific flows can opt in.
+- "Public V2 viewer has a mobile guard" is outdated/was never accurate: the
+  `.v2-mobile-guard` CSS rules exist in `frontend/src/index.css` but no JSX
+  anywhere renders that class - confirmed no mobile-blocking behavior is
+  actually wired up. Consistent with the existing documented non-goal ("No
+  mobile Showroom V2 viewer controls yet").
 
 ## Current Risks That Are Real
 
