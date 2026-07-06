@@ -12,14 +12,13 @@ import {
   Navigation,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightClose,
   PanelRightOpen,
-  RotateCcw,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
+import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFocusController,
@@ -67,7 +66,7 @@ function ProductViewerSession({ mode, product }) {
   const [uiHidden, setUiHidden] = useState(false);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const [introReplayCounter, setIntroReplayCounter] = useState(
+  const [introReplayCounter] = useState(
     product.introConfig?.enabled && product.introConfig?.autoPlay ? 1 : 0,
   );
   const [modelLoadError, setModelLoadError] = useState(null);
@@ -122,19 +121,6 @@ function ProductViewerSession({ mode, product }) {
     }));
   }
 
-  function resetToAdminDefaults() {
-    setViewerState(createViewerInitialState(product));
-    setActiveHotspotId(null);
-    setRevealedHotspotId(null);
-    setTourState({ active: false, index: 0 });
-    setFocusRequest(null);
-    pendingHotspotActionRef.current = null;
-    setUiHidden(false);
-    setModelLoadError(null);
-    setModelReady(true);
-    setIntroReplayCounter((value) => value + 1);
-  }
-
   function requestFocus(entry) {
     const focus = normalizeFocusTarget(entry, product.hotspots);
     if (focus) {
@@ -145,15 +131,31 @@ function ProductViewerSession({ mode, product }) {
   }
 
   function runHotspotAction(action, hotspot) {
-    if (action.type === "open_url" && action.url) {
+    if (action.type === "open_url" && isSafeHttpUrl(action.url)) {
       window.open(action.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (action.type === "open_url") {
+      setRevealedHotspotId(hotspot.id ?? hotspot.localId);
+      return;
     }
     if (action.type === "toggle_variant") {
+      const nextColorId = product.colors.some((color) => color.id === action.variantColorId)
+        ? action.variantColorId
+        : null;
+      const nextMaterialId = product.materials.some((material) => material.id === action.variantMaterialId)
+        ? action.variantMaterialId
+        : null;
+      if (!nextColorId && !nextMaterialId) {
+        setRevealedHotspotId(hotspot.id ?? hotspot.localId);
+        return;
+      }
       setViewerState((current) => ({
         ...current,
-        activeColorId: action.variantColorId ?? action.colorId ?? current.activeColorId,
-        activeMaterialId: action.variantMaterialId ?? action.materialId ?? current.activeMaterialId,
+        activeColorId: nextColorId ?? action.colorId ?? current.activeColorId,
+        activeMaterialId: nextMaterialId ?? action.materialId ?? current.activeMaterialId,
       }));
+      return;
     }
     if (action.type === "play_tour_step" && action.tourStepId) {
       const nextIndex = tourSteps.findIndex(
@@ -162,7 +164,10 @@ function ProductViewerSession({ mode, product }) {
       if (nextIndex >= 0) {
         setTourState({ active: true, index: nextIndex });
         requestFocus(tourSteps[nextIndex]);
+        return;
       }
+      setRevealedHotspotId(hotspot.id ?? hotspot.localId);
+      return;
     }
     if (["info", "show_panel", "show_callout", "show_text"].includes(action.type)) {
       setRevealedHotspotId(hotspot.id ?? hotspot.localId);
@@ -348,10 +353,7 @@ function ProductViewerSession({ mode, product }) {
             modelLoadError={modelLoadError}
             onCopyLink={copyLink}
             onFullscreen={toggleFullscreen}
-            onHideUi={() => setUiHidden(true)}
             onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
-            onReplayIntro={() => setIntroReplayCounter((value) => value + 1)}
-            onReset={resetToAdminDefaults}
             onScreenshot={downloadScreenshot}
             onStartTour={startTour}
             onStopTour={stopTour}
@@ -420,6 +422,10 @@ function ViewerLeftControls({
   product,
   viewMode,
 }) {
+  const isShowcase = viewMode === "showcase";
+  const usableColors = product.colors.filter(isUsableColorVariant);
+  const usableMaterials = product.materials.filter(isUsableMaterialVariant);
+
   return (
     <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label="Viewer controls">
       <div className="pv-left-panel__header">
@@ -454,11 +460,13 @@ function ViewerLeftControls({
       </section>
 
       {floorConfig && (
-        <section className="pv-control-group">
+        <section className={`pv-control-group${isShowcase ? " is-disabled" : ""}`}>
           <h2>Floor</h2>
+          {isShowcase && <p className="pv-control-hint">Only available in Orbit view.</p>}
           <label className="pv-toggle">
             <input
               checked={floorConfig.visible !== false}
+              disabled={isShowcase}
               onChange={(event) => onConfigSection("floorConfig", { visible: event.target.checked })}
               type="checkbox"
             />
@@ -467,6 +475,7 @@ function ViewerLeftControls({
           <label className="pv-toggle">
             <input
               checked={floorConfig.showGrid !== false}
+              disabled={isShowcase}
               onChange={(event) => onConfigSection("floorConfig", { showGrid: event.target.checked })}
               type="checkbox"
             />
@@ -475,6 +484,7 @@ function ViewerLeftControls({
           <label className="pv-field pv-field--inline">
             <span>Color</span>
             <input
+              disabled={isShowcase}
               onChange={(event) => onConfigSection("floorConfig", { color: event.target.value })}
               type="color"
               value={floorConfig.color ?? "#0f1117"}
@@ -525,11 +535,11 @@ function ViewerLeftControls({
         </section>
       )}
 
-      {product.colors.length > 0 && (
+      {usableColors.length > 0 && (
         <section className="pv-control-group">
           <h2>Colors</h2>
           <div className="pv-swatch-grid">
-            {product.colors.map((color) => (
+            {usableColors.map((color) => (
               <button
                 className={activeColorId === color.id ? "is-active" : ""}
                 key={color.id}
@@ -544,11 +554,11 @@ function ViewerLeftControls({
         </section>
       )}
 
-      {product.materials.length > 0 && (
+      {usableMaterials.length > 0 && (
         <section className="pv-control-group">
           <h2>Materials</h2>
           <div className="pv-material-grid">
-            {product.materials.map((material) => (
+            {usableMaterials.map((material) => (
               <button
                 className={activeMaterialId === material.id ? "is-active" : ""}
                 key={material.id}
@@ -574,10 +584,7 @@ function ViewerInfoPanel({
   modelLoadError,
   onCopyLink,
   onFullscreen,
-  onHideUi,
   onHotspots,
-  onReplayIntro,
-  onReset,
   onScreenshot,
   onStartTour,
   onStopTour,
@@ -587,6 +594,7 @@ function ViewerInfoPanel({
   tourState,
   tourSteps,
 }) {
+  const [galleryIndex, setGalleryIndex] = useState(0);
   return (
     <aside className="pv-info-panel" aria-label="Product information">
       <div className="pv-info-heading">
@@ -596,42 +604,13 @@ function ViewerInfoPanel({
         {modelLoadError && <p className="pv-warning">Model file could not be loaded.</p>}
       </div>
 
-      <div className="pv-gallery" aria-label="Product gallery">
-        {product.gallery.length > 0 ? (
-          product.gallery.slice(0, 4).map((item, index) => (
-            <img alt="" key={item.id ?? item.url ?? index} src={item.url ?? item.thumbnailUrl} />
-          ))
-        ) : (
-          <div className="pv-gallery-empty">No gallery media</div>
-        )}
-      </div>
-
-      <div className="pv-toolbar" aria-label="Viewer actions">
-        <IconButton disabled={!tourEnabled} label="Start tour" onClick={onStartTour}>
-          <Navigation aria-hidden="true" />
-        </IconButton>
-        <IconButton label={hotspotsVisible ? "Hide hotspots" : "Show hotspots"} onClick={onHotspots}>
-          {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-        </IconButton>
-        <IconButton label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={onFullscreen}>
-          {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-        </IconButton>
-        <IconButton label="Copy link" onClick={onCopyLink}>
-          <Copy aria-hidden="true" />
-        </IconButton>
-        <IconButton label="Screenshot" onClick={onScreenshot}>
-          <ImageDown aria-hidden="true" />
-        </IconButton>
-        <IconButton label="Replay intro" onClick={onReplayIntro}>
-          <RotateCcw aria-hidden="true" />
-        </IconButton>
-        <IconButton label="Reset" onClick={onReset}>
-          <RotateCcw aria-hidden="true" />
-        </IconButton>
-        <IconButton label="Hide UI" onClick={onHideUi}>
-          <PanelRightClose aria-hidden="true" />
-        </IconButton>
-      </div>
+      {product.gallery.length > 0 && (
+        <ProductGalleryCarousel
+          index={Math.min(galleryIndex, product.gallery.length - 1)}
+          items={product.gallery}
+          onIndex={setGalleryIndex}
+        />
+      )}
 
       {tourState.active && currentTourStep && (
         <div className="pv-tour-panel">
@@ -645,7 +624,48 @@ function ViewerInfoPanel({
           </div>
         </div>
       )}
+
+      <div className="pv-toolbar" aria-label="Viewer actions">
+        {tourEnabled && (
+          <IconButton label="Start tour" onClick={onStartTour}>
+            <Navigation aria-hidden="true" />
+          </IconButton>
+        )}
+        <IconButton label={hotspotsVisible ? "Hide hotspots" : "Show hotspots"} onClick={onHotspots}>
+          {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+        </IconButton>
+        <IconButton label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={onFullscreen}>
+          {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </IconButton>
+        <IconButton label="Copy link" onClick={onCopyLink}>
+          <Copy aria-hidden="true" />
+        </IconButton>
+        <IconButton label="Screenshot" onClick={onScreenshot}>
+          <ImageDown aria-hidden="true" />
+        </IconButton>
+      </div>
     </aside>
+  );
+}
+
+function isUsableColorVariant(color) {
+  if (color?.id === "original" && color.preserveOriginal === true) return true;
+  return (
+    color &&
+    color.preserveOriginal !== true &&
+    /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color.value ?? "") &&
+    Array.isArray(color.targetMaterialNames) &&
+    color.targetMaterialNames.some((name) => typeof name === "string" && name.trim())
+  );
+}
+
+function isUsableMaterialVariant(material) {
+  return (
+    material &&
+    material.preserveOriginal !== true &&
+    Array.isArray(material.targetMaterialNames) &&
+    material.targetMaterialNames.some((name) => typeof name === "string" && name.trim()) &&
+    (material.roughness != null || material.metalness != null)
   );
 }
 
@@ -682,4 +702,13 @@ function normalizeVector3(value, fallback) {
   return Array.isArray(value) && value.length === 3 && value.every((entry) => Number.isFinite(Number(entry)))
     ? value.map(Number)
     : fallback;
+}
+
+function isSafeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }

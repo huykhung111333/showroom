@@ -15,7 +15,6 @@ import {
   ArrowRight,
   Box,
   Check,
-  ChevronRight,
   MapPinned,
   MousePointerClick,
   Share2,
@@ -23,6 +22,7 @@ import {
 import { Badge } from "../components/ui/Badge";
 import { ProductViewerExperience } from "../viewer/ProductViewerExperience";
 import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
+import { Breadcrumbs } from "./components/Breadcrumbs";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
@@ -449,28 +449,6 @@ function ProductState({ state, limit }) {
         </article>
       ))}
     </div>
-  );
-}
-
-function Breadcrumbs({ items }) {
-  return (
-    <nav className="public-breadcrumbs" aria-label="Breadcrumb">
-      <ol>
-        {items.map((item, index) => {
-          const current = index === items.length - 1;
-          return (
-            <li key={`${item.label}-${index}`}>
-              {index > 0 && <ChevronRight aria-hidden="true" />}
-              {item.href ? (
-                <Link to={item.href}>{item.label}</Link>
-              ) : (
-                <span aria-current={current ? "page" : undefined}>{item.label}</span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
   );
 }
 

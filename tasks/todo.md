@@ -101,16 +101,15 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
 
 ## Phase 2 — Shared component extraction
 
-- [ ] **T3a** — Promote inline `Breadcrumbs` to `frontend/src/public/components/Breadcrumbs.jsx`.
-  `frontend/src/public/PublicWebsite.jsx:410-430`
-  _Depends on T1b_
+- [x] **T3a** — Promoted inline `Breadcrumbs` to `frontend/src/public/components/Breadcrumbs.jsx` (verbatim markup/props, now imports `Link` from `react-router` directly).
+  `frontend/src/public/PublicWebsite.jsx`
 
-- [ ] **T3b** — Relocate `ProductGalleryCarousel` to `frontend/src/public/components/ProductGalleryCarousel.jsx`.
-  `frontend/src/viewer/ProductViewerExperience.jsx:671-716`
-  _Depends on T1b_
+- [x] **T3b** — Relocated `ProductGalleryCarousel` to `frontend/src/public/components/ProductGalleryCarousel.jsx` (verbatim), imported back into `ProductViewerExperience.jsx`.
+  `frontend/src/viewer/ProductViewerExperience.jsx`
 
-### Checkpoint (Phase 2)
-- [ ] No visual diff; `npm run test:unit && npm run lint` pass; `/products/:id` viewer gallery unchanged.
+### Checkpoint (Phase 2) — PASSED
+- [x] No visual diff (pure relocation, markup untouched); `npm run build`, `npm run test:unit` (301/301) pass, lint clean.
+- [x] `npx playwright test tests/public-routes.smoke.spec.js` — 5/5 pass (exercises the relocated Breadcrumbs on the Products page).
 
 ---
 

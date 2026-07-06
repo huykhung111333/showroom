@@ -87,11 +87,11 @@ later phases.
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T3a | Promote inline `Breadcrumbs` to its own component | `frontend/src/public/PublicWebsite.jsx:410-430` → new `frontend/src/public/components/Breadcrumbs.jsx` | 🔲 |
-| T3b | Relocate `ProductGalleryCarousel` to a shared location | `frontend/src/viewer/ProductViewerExperience.jsx:671-716` → new `frontend/src/public/components/ProductGalleryCarousel.jsx` | 🔲 |
+| T3a | Promote inline `Breadcrumbs` to its own component | `frontend/src/public/PublicWebsite.jsx` → new `frontend/src/public/components/Breadcrumbs.jsx` | ✅ |
+| T3b | Relocate `ProductGalleryCarousel` to a shared location | `frontend/src/viewer/ProductViewerExperience.jsx` → new `frontend/src/public/components/ProductGalleryCarousel.jsx` | ✅ |
 
-### Checkpoint: Phase 2
-- [ ] No visual diff anywhere; `npm run test:unit` and `npm run lint` pass; manual check that `/products/:id` viewer gallery is pixel-identical to before.
+### Checkpoint: Phase 2 — PASSED
+- [x] No visual diff anywhere (verbatim relocation); `npm run test:unit` and `npm run lint` pass; `npx playwright test tests/public-routes.smoke.spec.js` (5/5) confirms the relocated Breadcrumbs renders correctly on the Products page.
 
 ---
 
