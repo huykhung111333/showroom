@@ -2288,6 +2288,34 @@ code {
   background: rgba(37, 99, 235, 0.06);
 }
 
+.public-catalog-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
+}
+
+.public-catalog-search input,
+.public-catalog-search select {
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(24, 24, 27, 0.78);
+  color: #fafafa;
+  font-size: 0.85rem;
+}
+
+.public-catalog-search input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.public-catalog-search input:focus,
+.public-catalog-search select:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
 .public-breadcrumbs {
   margin-bottom: 2.5rem;
 }

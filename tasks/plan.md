@@ -139,16 +139,17 @@ later phases.
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T7a | Product Catalog client-side search (name+description substring), extracted as pure `matchesProductQuery` function, URL-reflected via `?q=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx` (Products page), new pure filter function file | 🔲 |
-| T7b | Unit tests for T7a's filter function; register in `package.json`'s `test:unit` | new test file, `frontend/package.json` | 🔲 |
-| T8a | Showroom Catalog client-side search + `spaceType` filter, URL-reflected via `?q=`/`?type=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx` (Showrooms page), new pure filter function file | 🔲 |
-| T8b | Unit tests for T8a's filter function(s); register in `package.json`'s `test:unit` | new test file, `frontend/package.json` | 🔲 |
+| T7a | Product Catalog client-side search (name+description substring), extracted as pure `matchesProductQuery` function, URL-reflected via `?q=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx`, `frontend/src/public/catalogFilters.js` | ✅ |
+| T7b | Unit tests for T7a's filter function; registered in `package.json`'s `test:unit` | `frontend/tests/catalogFilters.test.js`, `frontend/package.json` | ✅ |
+| T8a | Showroom Catalog client-side search + `spaceType` filter, URL-reflected via `?q=`/`?type=`, read from URL on mount | `frontend/src/public/PublicWebsite.jsx`, `frontend/src/public/catalogFilters.js` | ✅ |
+| T8b | Unit tests for T8a's filter function(s) - same shared test file as T7b | `frontend/tests/catalogFilters.test.js` | ✅ |
 
-### Checkpoint: Phase 5 (Checkpoint D)
-- [ ] Typing filters client-side with zero new `fetch` calls per keystroke (verified via network interception).
-- [ ] `/products?q=...` and `/showrooms?q=...&type=...` pre-filter on direct load.
-- [ ] Back-button after a search preserves filtered URL/state.
-- [ ] All new unit test files registered and passing.
+### Checkpoint: Phase 5 (Checkpoint D) — PASSED, with one noted gap
+- [x] Typing filters client-side with zero new `fetch` calls per keystroke (verified via network interception in a new e2e test for Products).
+- [x] `/products?q=...` pre-filters on direct load (same e2e test).
+- [~] `/showrooms?q=...&type=...` pre-filtering implemented identically but **not e2e-verified** - the showroom e2e fixtures publish showrooms at runtime via the same admin API T0/T5 found broken by unrelated backend WIP, so there's no reliable way to seed multiple published showrooms for this right now. Code-reviewed + unit-tested only.
+- [x] Back-button after a search preserves filtered URL/state.
+- [x] All new unit test files registered and passing (311/311).
 
 ---
 

@@ -72,3 +72,28 @@ test("public routes show an error state when the public API is unavailable", asy
 
   await expect(page.getByRole("alert")).toContainText("Unable to load products");
 });
+
+test("product catalog search filters client-side and reflects in the URL", async ({ page }) => {
+  const productRequests = [];
+  page.on("request", (request) => {
+    if (/\/api\/products(\?|$)/.test(request.url())) productRequests.push(request.url());
+  });
+
+  await page.goto("/products");
+  await expect(page.locator(".public-catalog-card")).toHaveCount(2);
+  const requestsAfterLoad = productRequests.length;
+
+  await page.getByLabel("Search products").fill("chair");
+  await expect(page).toHaveURL(/\?q=chair$/);
+  await expect(page.locator(".public-catalog-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
+  expect(productRequests.length).toBe(requestsAfterLoad);
+
+  await page.getByLabel("Search products").fill("no-such-product-xyz");
+  await expect(page.locator(".public-catalog-card")).toHaveCount(0);
+  await expect(page.getByText("No products match your search.")).toBeVisible();
+
+  await page.goto("/products?q=chair");
+  await expect(page.locator(".public-catalog-card")).toHaveCount(1);
+  await expect(page.getByLabel("Search products")).toHaveValue("chair");
+});

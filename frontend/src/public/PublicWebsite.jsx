@@ -26,7 +26,15 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
+import { matchesProductQuery, matchesShowroomQuery, matchesSpaceType } from "./catalogFilters";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
+
+const SPACE_TYPE_OPTIONS = [
+  { value: "", label: "All space types" },
+  { value: "INFINITE_STUDIO", label: "Infinite Studio" },
+  { value: "BOUNDED_ROOM", label: "Bounded Room" },
+  { value: "TEMPLATE", label: "Template" },
+];
 
 export default function PublicWebsite() {
   return (
@@ -299,6 +307,21 @@ function FeatureCard({ description, icon: Icon, title }) {
 
 function ProductsPage() {
   const productsState = usePublishedProducts();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") ?? "";
+
+  function handleQueryChange(event) {
+    const value = event.target.value;
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set("q", value);
+        else next.delete("q");
+        return next;
+      },
+      { replace: true },
+    );
+  }
 
   return (
     <section className="public-section public-page-intro">
@@ -308,13 +331,25 @@ function ProductsPage() {
         <h1>Explore our products</h1>
         <p>Discover published products in the interactive 3D viewer.</p>
       </div>
-      <ProductState state={productsState} />
+      <div className="public-catalog-search">
+        <input
+          aria-label="Search products"
+          onChange={handleQueryChange}
+          placeholder="Search products..."
+          type="search"
+          value={query}
+        />
+      </div>
+      <ProductState query={query} state={productsState} />
     </section>
   );
 }
 
 function ShowroomsPage() {
   const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") ?? "";
+  const spaceType = searchParams.get("type") ?? "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -326,6 +361,23 @@ function ShowroomsPage() {
     return () => controller.abort();
   }, []);
 
+  function updateParam(key, value) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  const filteredShowrooms = state.showrooms.filter(
+    (showroom) => matchesShowroomQuery(showroom, query) && matchesSpaceType(showroom, spaceType),
+  );
+  const isFiltered = Boolean(query || spaceType);
+
   return (
     <section className="public-section public-page-intro">
       <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Showrooms" }]} />
@@ -334,12 +386,30 @@ function ShowroomsPage() {
         <h1>Explore showrooms</h1>
         <p>Walk through multi-product 3D spaces.</p>
       </div>
+      <div className="public-catalog-search">
+        <input
+          aria-label="Search showrooms"
+          onChange={(event) => updateParam("q", event.target.value)}
+          placeholder="Search showrooms..."
+          type="search"
+          value={query}
+        />
+        <select aria-label="Filter by space type" onChange={(event) => updateParam("type", event.target.value)} value={spaceType}>
+          {SPACE_TYPE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
       {state.loading && <PublicStatus>Loading showrooms...</PublicStatus>}
       {state.error && <PublicStatus error>Unable to load showrooms.</PublicStatus>}
-      {!state.loading && !state.error && state.showrooms.length === 0 && <PublicStatus>No published showrooms are currently available.</PublicStatus>}
-      {!state.loading && state.showrooms.length > 0 && (
+      {!state.loading && !state.error && filteredShowrooms.length === 0 && (
+        <PublicStatus>
+          {isFiltered ? "No showrooms match your search." : "No published showrooms are currently available."}
+        </PublicStatus>
+      )}
+      {!state.loading && filteredShowrooms.length > 0 && (
         <div className="public-catalog-list">
-          {state.showrooms.map((showroom) => (
+          {filteredShowrooms.map((showroom) => (
             <article className="public-catalog-card" key={showroom.id}>
               <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
                 <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
@@ -417,7 +487,7 @@ function ProductGridSkeleton() {
   );
 }
 
-function ProductState({ state, limit }) {
+function ProductState({ limit, query, state }) {
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
@@ -426,9 +496,14 @@ function ProductState({ state, limit }) {
     return <PublicStatus error>Unable to load products. Please try again shortly.</PublicStatus>;
   }
 
-  const products = limit ? state.products.slice(0, limit) : state.products;
+  const filtered = query ? state.products.filter((product) => matchesProductQuery(product, query)) : state.products;
+  const products = limit ? filtered.slice(0, limit) : filtered;
   if (products.length === 0) {
-    return <PublicStatus>No published products are currently available.</PublicStatus>;
+    return (
+      <PublicStatus>
+        {query ? "No products match your search." : "No published products are currently available."}
+      </PublicStatus>
+    );
   }
 
   return (
