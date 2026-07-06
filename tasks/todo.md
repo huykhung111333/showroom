@@ -36,6 +36,24 @@ lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
     scope for this feature** — do not attempt to fix; this test's e2e
     verification will stay unreliable until that unrelated backend work is
     resolved by its owner. Flagged, not fixed, by this plan.
+
+    **Follow-up investigation (post-Phase-7, at user's request):** the
+    "unrelated backend work" framing was wrong in one specific way - traced
+    the 404 to its actual root cause and it was **not** the backend WIP at
+    all. `showroom-v2-viewer.spec.js` calls the publish endpoint with
+    `request.patch(...)`, but the route is `router.post("/:id/publish", ...)`
+    - confirmed via `git show HEAD:...` that this route was already POST
+    before any current uncommitted work touched it, and confirmed via
+    `adminApi.js`'s `publishShowroomEditor` (the real Admin UI's Publish
+    button) that POST is correct, matching production usage. Fixed the test
+    to POST (commit `33d88f4`). That unmasked a second pre-existing issue
+    (publishing 0 placements is disallowed - user decision: keep that rule,
+    fix the test) and a third (only DRAFT/ARCHIVED showrooms can be
+    deleted, never exercised before because publish always 404'd first).
+    All three fixed; `showroom-v2-viewer.spec.js` is now fully green (3/3).
+    See commit `33d88f4` for the full chain and three additional dead-UI
+    assertions removed along the way (`.v2-collision-btn`, `og:title`,
+    `.v2-empty-hint a`).
   - `showroom.smoke.spec.js` — 8 of 9 tests FAIL for reasons unrelated to
     routing: error-message text mismatches ("Product not found" vs.
     "Product service is unavailable"/"This product configuration is
