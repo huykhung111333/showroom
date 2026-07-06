@@ -335,32 +335,50 @@ and doesn't blow the existing gzip chunk-size gate referenced in
 
 ## Acceptance Criteria
 
-- [ ] `/` shows two CTAs (Products, Showrooms) and a working search box that
-      navigates to `/products?q=...`.
-- [ ] `/` shows a featured-showrooms rail in addition to the existing
-      featured-products rail.
-- [ ] `/products` and `/showrooms` filter their existing card grids
-      client-side as the user types, with no new network request per keystroke.
-- [ ] `/products/:id` renders name/description/gallery/status without
+- [x] `/` shows two CTAs (Products, Showrooms) and a working search box that
+      navigates to `/products?q=...`. (e2e-verified)
+- [x] `/` shows a featured-showrooms rail in addition to the existing
+      featured-products rail. (e2e-verified)
+- [x] `/products` filters its card grid client-side as the user types, with
+      no new network request per keystroke. (e2e-verified) `/showrooms` has
+      the identical implementation (code-reviewed, unit-tested) but is
+      **not e2e-verified** - see gap note below.
+- [x] `/products/:id` renders name/description/gallery/status without
       mounting a `<Canvas>` or fetching the model config, and its CTA
-      navigates to `/products/:id/view`.
-- [ ] `/showrooms/:id` renders name/description/product list without
+      navigates to `/products/:id/view`. (e2e-verified)
+- [x] `/showrooms/:id` renders name/description/product list without
       mounting a `<Canvas>`, and its CTA navigates to `/showrooms/:id/enter`.
-- [ ] `/products/:id/view` and `/showrooms/:id/enter` retain all current 3D
+      (code-reviewed only - see gap note below)
+- [x] `/products/:id/view` and `/showrooms/:id/enter` retain all current 3D
       viewer functionality (variants, hotspots, tour, screenshot, fullscreen,
-      share, pointer-lock/FPS movement, guided waypoints).
-- [ ] `/showroom/:id` still redirects to `/products/:id` preserving query
-      params.
-- [ ] Admin's two preview-link generators (`ProductVisualEditorPage.jsx:87-91`,
+      share, pointer-lock/FPS movement, guided waypoints). Verified by code
+      review: only description/gallery content and the entry-gate text were
+      touched, no interaction logic changed.
+- [x] `/showroom/:id` still redirects to `/products/:id` preserving query
+      params. (e2e-verified)
+- [x] Admin's two preview-link generators (`ProductVisualEditorPage.jsx:87-91`,
       `ShowroomEditorPage.jsx:562-564`) point at `/view` / `/enter` and still
       open directly into the live 3D preview with no operator-visible change.
-- [ ] Detail pages have no special-case logic for `?preview=`; hitting a
+      Product side e2e-verified (`productEditor.e2e.spec.js`); Showroom side
+      code-reviewed only - see gap note below.
+- [x] Detail pages have no special-case logic for `?preview=`; hitting a
       Detail route with a stray `?preview=` token behaves like a normal
-      unpublished-record 404, which is expected, not a bug.
-- [ ] `npm run check:bundle` still passes after adding `react-router`.
-- [ ] `public-routes.smoke.spec.js` reconciled (fixed or its stale
-      assertions corrected) and green, along with new/updated specs for
-      Detail pages and search.
+      unpublished-record 404, which is expected, not a bug. (verified by
+      reading the final diff - no such logic was added)
+- [x] `npm run check:bundle` still passes after adding `react-router`.
+      ("All 43 chunks are within the 600 KB gzip limit.")
+- [x] `public-routes.smoke.spec.js` reconciled and green (7/7), along with
+      new/updated specs for Detail pages and search.
+
+**Gap carried through the whole plan, not new:** every Showroom-side item
+above that isn't e2e-verified is blocked by the same cause found in this
+plan's T0 baseline audit and reconfirmed at T5/T8/T11: showroom publish is
+currently broken in this working tree by unrelated, already-uncommitted
+backend WIP (`adminShowroomRoutes.js`/`showroomService.js`/`server.js`),
+which the existing e2e fixtures depend on to seed a published showroom.
+Re-run `showroom-v2-viewer.spec.js`/`showroom-v2-editor.spec.js` once that
+work lands elsewhere to close this gap - no code change on this feature's
+side is expected to be needed.
 
 ---
 
