@@ -157,7 +157,17 @@ function withCode(error, code) {
   return error;
 }
 
-main().catch(async (error) => {
+main().then(() => {
+  // The renderer's internal HTTP server (previewRenderer.js) is intentionally
+  // cached and reused across jobs within one run, but that means it's never
+  // closed — its open listening socket keeps the event loop alive forever.
+  // That's harmless for the normal continuous-worker mode (this process is
+  // meant to run indefinitely), but with PREVIEW_WORKER_ONCE it means the
+  // process would hang after finishing instead of exiting, which schedulers
+  // (cron, CI) rely on. Force the exit explicitly, mirroring the crash path
+  // below.
+  process.exit(0);
+}).catch(async (error) => {
   console.error("Preview worker crashed:", error);
   try {
     const pendingJobId = process.env.PREVIEW_WORKER_JOB_ID;
