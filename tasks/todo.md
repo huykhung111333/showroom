@@ -1,424 +1,177 @@
-# Viewer Pages Rework — Todo
+# i18n / Localization — Todo
 
-Last updated: 2026-07-04
+Last updated: 2026-07-07
 
 This is a detailed working list. Canonical project status and roadmap live in
 `docs/03_CURRENT_STATE.md` and `docs/04_ROADMAP.md`. Full design rationale
-lives in `SPEC.md`; phase-level file/status table lives in `tasks/plan.md`.
+lives in `docs/09_I18N_SPEC.md`; phase-level file/status table lives in
+`tasks/plan.md`.
 
-> Supersedes the previous `tasks/todo.md` (Guided Waypoints, shipped
-> 2026-06-29). That content is preserved in git history
-> (`git log -- tasks/todo.md`) and is not lost.
+> Supersedes the previous `tasks/todo.md` (Viewer Pages Rework, shipped
+> 2026-07-04, all checkpoints PASSED). That content is preserved in git
+> history (`git log -- tasks/todo.md`) and is not lost.
 
 ---
 
 ## Phase 0 — Baseline audit
 
-- [x] **T0** — Ran `public-routes.smoke.spec.js`, `showroom.smoke.spec.js`,
-  `showroom-v2-viewer.spec.js` against the current working tree. Findings:
-  - `public-routes.smoke.spec.js:27` ("catalog leads directly to the 3D
-    showroom") — FAIL. Expects final URL `/showroom/chair`, actual is
-    `/products/chair` (catalog card already links to `/products/:id`
-    today). Test's expectation is stale; in-scope, fixed by T1.
-  - `public-routes.smoke.spec.js:34` ("legacy showroom URL redirects...") —
-    FAIL. `/?product=chair&color=...` does not rewrite at all today (URL
-    stays unchanged); confirms `docs/02_ARCHITECTURE.md`'s documented
-    `/?product=<id>` → `/showroom/<id>` rewrite does not exist in code.
-    In-scope, fixed by T1c (opportunistic fix).
-  - `showroom-v2-viewer.spec.js:76` ("published showroom loads and shows
-    enter hint...") — FAIL, but **not** a routing/DOM issue: the test's
-    setup step (`POST .../publish` via admin API) itself returns
-    `{"message":"Route not found"}` (404) before the page is ever loaded.
-    Root cause is unrelated in-progress backend work already sitting
-    uncommitted in this tree (`backend/src/routes/adminShowroomRoutes.js`,
-    `backend/src/lib/showroomService.js`, `backend/src/server.js`, all
-    modified by the separate "showroom editor hardening" work). **Out of
-    scope for this feature** — do not attempt to fix; this test's e2e
-    verification will stay unreliable until that unrelated backend work is
-    resolved by its owner. Flagged, not fixed, by this plan.
+- [ ] **T0a** — Run `cd frontend && npm run test:unit && npm run lint && npm run build && npm run check:bundle` against the unmodified tree. Record pass/fail here before touching anything.
+- [ ] **T0b** — Record the exact current `test:unit` file list and `test:e2e:ci` file list from `frontend/package.json` here, so Phase 7's T7c has something to diff against:
+  - `test:unit` (as of this plan): `roomGeometry.test.js, phase5Helpers.test.js, viewerStore.test.js, viewerStyles.test.js, adminProductModel.test.js, adminListHelpers.test.js, opsOverviewModel.test.js, environmentConfig.test.js, environmentDisplay.test.js, modelShadows.test.js, productEditorStore.test.js, hotspotAnchors.test.js, showroomEditorStore.test.js, showroomScenePerformance.test.js, waypointNavigation.test.js, editorInteraction.test.js, ceilingLights.test.js, markerDisplayControls.test.js, catalogFilters.test.js, placementRole.test.js`
+  - `test:e2e:ci` (as of this plan): `public-routes.smoke.spec.js, admin.smoke.spec.js, showroom.smoke.spec.js, showroom-v2-editor.spec.js, showroom-v2-viewer.spec.js, productEditor.e2e.spec.js`
+  - Known pre-existing orphans (exist in `frontend/tests/` but not wired into either list — not this plan's problem to fix, just don't confuse with new orphans): `editorSelection.test.js, localProductRepository.test.js, localProductValidation.test.js, placementBaseline.test.js, promoteLocalProduct.test.js, thumbnailCapability.test.js, viewerRuntimeConfig.test.js`; e2e: `showroom-editor-ux.spec.js, r2-development.smoke.spec.js, performance.debug.spec.js`.
+- [x] **T0c** — Re-grepped `toLocaleDateString|toLocaleString|toLocaleTimeString` across `frontend/src`. Confirmed set:
+  - `frontend/src/admin/AssetPages.jsx:1779` (byte count), `:1783` (date)
+  - `frontend/src/admin/ShowroomsPage.jsx:520`
+  - `frontend/src/admin/AuditPage.jsx:255`, `:259`
+  - `frontend/src/admin/editor/VersionPanel.jsx:62`
+  - **New, not in the original plan snapshot:** `frontend/src/admin/ProductEditorPage.jsx:260` — `new Date(draftPrompt.ts).toLocaleTimeString()` (unsaved-draft prompt). Added as a fix target to Phase 4 / T4i in `tasks/plan.md`.
+  - No hits in `showroom-v2/` or `public/` — confirmed via the same grep, zero matches outside `admin/`.
 
-    **Follow-up investigation (post-Phase-7, at user's request):** the
-    "unrelated backend work" framing was wrong in one specific way - traced
-    the 404 to its actual root cause and it was **not** the backend WIP at
-    all. `showroom-v2-viewer.spec.js` calls the publish endpoint with
-    `request.patch(...)`, but the route is `router.post("/:id/publish", ...)`
-    - confirmed via `git show HEAD:...` that this route was already POST
-    before any current uncommitted work touched it, and confirmed via
-    `adminApi.js`'s `publishShowroomEditor` (the real Admin UI's Publish
-    button) that POST is correct, matching production usage. Fixed the test
-    to POST (commit `33d88f4`). That unmasked a second pre-existing issue
-    (publishing 0 placements is disallowed - user decision: keep that rule,
-    fix the test) and a third (only DRAFT/ARCHIVED showrooms can be
-    deleted, never exercised before because publish always 404'd first).
-    All three fixed; `showroom-v2-viewer.spec.js` is now fully green (3/3).
-    See commit `33d88f4` for the full chain and three additional dead-UI
-    assertions removed along the way (`.v2-collision-btn`, `og:title`,
-    `.v2-empty-hint a`).
-  - `showroom.smoke.spec.js` — 8 of 9 tests FAIL for reasons unrelated to
-    routing: error-message text mismatches ("Product not found" vs.
-    "Product service is unavailable"/"This product configuration is
-    unavailable"), a missing "Customize product" button, and an Admin
-    lifecycle status ("Archived") not appearing in the row. None of these
-    are caused by this feature and none are fixed by this plan — pre-existing
-    test debt, unrelated to viewer routing. Left as-is.
-
-    **Follow-up investigation (post-Phase-7):** confirmed this file tests an
-    entirely different, older UI - a product-switcher `<select>`, buttons
-    named "Customize product"/"Start guided tour"/"Capture and share", and a
-    `main.showroom-app` root element - none of which exist anywhere in the
-    current `ProductViewerExperience.jsx`/`PublicWebsite.jsx`. This predates
-    the current implementation entirely; it's not a handful of stale
-    assertions, it's full coverage for a UI that was already replaced before
-    this task started. Asked the user how to handle it (rewrite / delete /
-    leave); **decision: leave it as-is**, out of scope for this task.
-  `frontend/tests/public-routes.smoke.spec.js`, `frontend/tests/showroom.smoke.spec.js`, `frontend/tests/showroom-v2-viewer.spec.js`
+### Checkpoint: Phase 0
+- [x] All four baseline commands pass with zero pre-existing failures: `npm run test:unit` (341/341), `npm run lint` (clean), `npm run build` (succeeds, three-vendor chunk 400.93 kB gzip is the largest but still under the 600 KB limit), `npm run check:bundle` ("All 42 chunks are within the 600 KB gzip limit").
+- [x] No source files changed in this phase.
 
 ---
 
-## Phase 1 — Routing foundation
+## Phase 1 — Foundation
 
-- [x] **T1a** — Added `react-router` `^7.18.1` to `frontend/package.json`
-  (not `^7.x`/8.x latest: react-router 8 requires `react >= 19.2.7`, this
-  project pins `react ^19.2.6` — 7.18.1 only requires `react >= 18`, no
-  React bump needed).
+- [ ] **T1a** — Add `i18next` + `react-i18next` to `frontend/package.json` dependencies. Confirm versions are compatible with `react@^19.2.6` before installing.
+- [ ] **T1b** — Create `frontend/src/i18n/languages.js`: `DEFAULT_LANGUAGE = "vi"`, `FALLBACK_LANGUAGE = "en"`, `SUPPORTED_LANGUAGES` (frozen array with `vi`/`en`), storage key `showroom.language`, and a validation helper implementing the spec's exact rule: case-sensitive exact match only; unknown codes, case variants (`VI`), regional variants (`vi-VN`, `en-US`), empty strings, and malformed values are all invalid → fallback to `vi`.
+- [ ] **T1c** — Create 12 locale JSON files (`en`/`vi` × `common`/`public`/`viewer`/`admin`/`editor`/`showroomEditor`). Minimum real content to start: `common.language.select` in both. Remaining keys get filled in per later phase — file must exist and be valid JSON now so `check-i18n` has something to verify.
+- [ ] **T1d** — Create `frontend/src/i18n/index.js`: static imports of all 12 JSON files, `i18next.use(initReactI18next).init({...})` with `lng` from validated saved language or `DEFAULT_LANGUAGE`, `fallbackLng: FALLBACK_LANGUAGE`, `defaultNS: "common"`, interpolation escaping disabled, and a call that sets `document.documentElement.lang` at init and subscribes to language-change events to keep it in sync.
+- [ ] **T1e** — In `frontend/src/main.jsx`, add `import './i18n'` before `initFrontendMonitoring()`/`createRoot(...).render(...)` (currently lines 5-8).
+- [ ] **T1f** — Create `frontend/src/i18n/LanguageSwitcher.jsx`: shows `Tiếng Việt`/`English`, current selection visibly marked, compact control, accessible name via `t("language.select", { ns: "common" })`, keyboard operable, updates i18next + `localStorage` + `<html lang>`, no page reload, no URL mutation, does not key/remount any parent tree.
+- [ ] **T1g** — Create `frontend/scripts/check-i18n.js` (mirror `check-bundle.js`'s plain-ESM/no-deps/`FAIL`-to-stderr/`process.exit(1)` style) implementing: namespace-per-locale existence check, flattened-key-set parity (with the plural-equivalence default rule from spec § Key Conventions), missing-key failure, extra-key failure unless allowlisted in `check-i18n.allowlist.json`, empty-string failure, invalid-JSON failure, key-path-equals-value warning (non-failing for now). Create `frontend/scripts/check-i18n.allowlist.json` (start empty/`[]` or `{}`).
+- [ ] **T1h** — Add `"check:i18n": "node scripts/check-i18n.js"` to `frontend/package.json`'s `scripts`.
+- [ ] **T1i** — Add `frontend/tests/i18nLanguages.test.js` covering: default `vi` with no saved value; saved `en` respected; invalid values (`fr`, `VI`, `vi-VN`, `en-US`, empty string, malformed/non-string) all fall back to `vi`. **Append `i18nLanguages.test.js` to the `test:unit` string in `frontend/package.json`** — do not skip this, see Phase 0's orphaned-file note.
 
-- [x] **T1b** — Rewrote `frontend/src/public/PublicWebsite.jsx` to wrap
-  `<BrowserRouter>`/`<Routes>` inline (kept in one file for this
-  foundation task; component extraction is T3). Route table reproduces
-  today's behavior exactly, via a pathless `ChromeLayout` route (header +
-  `<Outlet/>` + footer) for `/`, `/products`, `/showrooms`, `*`, plus two
-  sibling full-bleed routes (no chrome, body-scroll-locked
-  `ViewerShell`) for `/products/:id` and `/showrooms/:id`. Replaced
-  `parsePublicRoute`/`handleInternalNavigation` with `<Link>`/`<NavLink>`/
-  `useParams`/`useSearchParams` throughout. Preserved the existing
-  key-remount trick (`key={`${id}-${previewToken}`}`) so switching products
-  discards stale state exactly as before.
-
-- [x] **T1c** — `IndexRoute` reads `?product=` via `useSearchParams` and
-  redirects to `/products/<id>?<remaining params, product removed>`
-  (opportunistic fix — this was documented in `docs/02_ARCHITECTURE.md` but
-  never implemented). `LegacyProductRedirect` turns `/showroom/:id` into a
-  real `<Navigate replace>` to `/products/:id`, preserving `location.search`.
-
-- [x] **T1d** — Verified: no public→admin client-side link exists (grepped
-  `frontend/src/public/**` for `href="/admin"`/`navigate("/admin")` — zero
-  matches). `frontend/src/AppRoot.jsx` has zero diff (`git status --porcelain`
-  shows nothing for that file) — confirmed untouched.
-
-- [x] **T1e** — Fixed the two stale tests in
-  `public-routes.smoke.spec.js` (real selector `.public-product-viewer`
-  instead of nonexistent `main.showroom-app`; real redirect destinations
-  `/products/chair` instead of `/showroom/chair`) and added a third test
-  covering the legacy `/showroom/:id` redirect explicitly. Left
-  `showroom.smoke.spec.js` untouched — its 8 failures are unrelated to
-  routing (see T0 notes) and out of scope.
-
-- [x] **T1f** — `npm run build && npm run check:bundle`: public chunk
-  (`PublicWebsite-*.js`) is 75.28 kB / 24.25 kB gzip; `check:bundle` reports
-  "All 43 chunks are within the 600 KB gzip limit."
-
-### Checkpoint A — PASSED
-- [x] `npm run test:unit` (301/301 pass), `npm run lint` (clean), `npm run build`, `npm run check:bundle` all pass.
-- [x] `npx playwright test tests/public-routes.smoke.spec.js` — 5/5 pass.
-- [x] `npx playwright test tests/showroom-v2-viewer.spec.js` — same single
-  pre-existing failure as T0's baseline (unrelated backend WIP 404 on
-  publish), no new failures introduced by this routing change.
-- [x] Manual click-paths confirmed via the passing e2e specs above (Home→Products→card→viewer now lands on `/products/:id` directly; `/showroom/:id` and `/?product=:id` both redirect correctly).
+### Checkpoint: Phase 1
+- [ ] App boots in `vi` by default on a clean profile.
+- [ ] Switching to `en` updates the switcher's own visible label without a page reload.
+- [ ] Reload preserves the selected language.
+- [ ] Every invalid-value case from T1i is asserted, not just the happy path.
+- [ ] `document.documentElement.lang` is `"vi"`/`"en"` correctly on initial render and after switching.
+- [ ] `cd frontend && npm run test:unit` output shows `i18nLanguages.test.js` in the run (confirms registration, not just file existence).
+- [ ] `npm run check:i18n`, `npm run lint`, `npm run build` all pass.
 
 ---
 
-## Phase 2 — Shared component extraction
+## Phase 2 — Public UI
 
-- [x] **T3a** — Promoted inline `Breadcrumbs` to `frontend/src/public/components/Breadcrumbs.jsx` (verbatim markup/props, now imports `Link` from `react-router` directly).
-  `frontend/src/public/PublicWebsite.jsx`
+- [ ] **T2a** — Real content for `public.json`/`common.json` public nav keys. Translate `PublicHeader` (`frontend/src/public/PublicWebsite.jsx`, function around line 150-169): brand link text if applicable, `Home`/`Products`/`Showrooms` nav labels, `aria-label="Main navigation"`. Add `<LanguageSwitcher />` inside `<header className="public-header">`, after the `<nav>` element.
+- [ ] **T2b** — Translate `ChromeLayout`'s footer text and any other frontend-owned chrome strings in `PublicWebsite.jsx`.
+- [ ] **T2c** — Translate `frontend/src/public/ProductDetailPage.jsx`: labels, CTA text, loading/error states. Do not touch `Product.name`/`Product.description`.
+- [ ] **T2d** — Translate `frontend/src/public/ShowroomDetailPage.jsx` the same way; do not touch `Showroom.name`/`Showroom.description`.
+- [ ] **T2e** — Translate `frontend/src/public/components/Breadcrumbs.jsx` and `frontend/src/public/components/ProductGalleryCarousel.jsx`.
+- [ ] **T2f** — Check `frontend/src/public/catalogFilters.js` for any display labels it owns (e.g. `spaceType` filter option text); if present, translate via `public.showroom.spaceType.*` per the Enum pattern.
+- [ ] **T2g** — Add a language-switch assertion to `frontend/tests/public-routes.smoke.spec.js` (already registered in `test:e2e:ci` — no new package.json edit needed for this one).
 
-- [x] **T3b** — Relocated `ProductGalleryCarousel` to `frontend/src/public/components/ProductGalleryCarousel.jsx` (verbatim), imported back into `ProductViewerExperience.jsx`.
-  `frontend/src/viewer/ProductViewerExperience.jsx`
-
-### Checkpoint (Phase 2) — PASSED
-- [x] No visual diff (pure relocation, markup untouched); `npm run build`, `npm run test:unit` (301/301) pass, lint clean.
-- [x] `npx playwright test tests/public-routes.smoke.spec.js` — 5/5 pass (exercises the relocated Breadcrumbs on the Products page).
-
----
-
-## Phase 3 — Product Detail vertical slice
-
-- [x] **T4a** — New Product Detail page at `/products/:id`
-  (`frontend/src/public/ProductDetailPage.jsx`): breadcrumb, gallery (shared
-  `ProductGalleryCarousel`, or a placeholder box when empty), name,
-  description, status badge, CTA "Xem trong không gian 3D" →
-  `/products/:id/view`. Uses `fetchPublishedProduct`. Also extended
-  `validateProductsResponse` (`frontend/src/api/responseValidation.js`) to
-  pass through `gallery` — the backend's `serializeProduct()` already
-  includes it, the frontend validator was silently dropping it before this
-  fix (no backend change).
-  `frontend/src/public/publicApi.js`, `frontend/src/api/responseValidation.js`
-
-- [x] **T4b** — Moved 3D viewer route to `/products/:id/view`; added a
-  `.public-viewer-back-link` to `/products/:id` (not `/products`), via a
-  `backTo`/`backLabel` prop on the shared `ViewerShell`.
-  `frontend/src/public/PublicWebsite.jsx`
-
-- [x] **T4c** — Trimmed `ViewerInfoPanel`: removed the description
-  paragraph and the `ProductGalleryCarousel` block entirely (kept badge +
-  name + the model-load-error warning, which is viewer-specific).
-  `frontend/src/viewer/ProductViewerExperience.jsx`
-
-- [x] **T4d** — Added `pd-*` CSS classes (`.pd-layout`, `.pd-media-placeholder`,
-  `.pd-info`, `.pd-cta`) plus `.public-viewer-back-link`, inserted after the
-  existing `.public-footer` rule. Left the dead unprefixed `.product-detail`
-  class alone (confirmed still unused by any component, now also found at
-  index.css:3501 in a media query - still not touched).
-  `frontend/src/index.css`
-
-- [x] **T4e** — Rewrote the "catalog leads directly to the 3D showroom"
-  test into a two-hop flow asserting: Detail page shows the product heading
-  with zero `.public-product-viewer` mounts and zero `/config` network
-  requests, then the CTA click navigates to `/products/:id/view` where the
-  viewer becomes visible. Also fixed the two legacy-redirect tests to expect
-  landing on Detail (not the viewer) — see note below on why. No new file
-  added, so no `package.json` registration needed.
-  `frontend/tests/public-routes.smoke.spec.js`
-
-  **Note on legacy redirects landing on Detail, not Viewer:** the
-  `/?product=chair&color=...&material=...&environment=...` and
-  `/showroom/chair?...` legacy tests preserve the query string through the
-  redirect, but confirmed via grep that no viewer code anywhere reads
-  `color`/`material`/`environment` from the URL (`window.location.search`
-  is never parsed by `ProductViewerExperience`/`viewerRuntimeConfig.js`) -
-  this was always inert, so landing on Detail instead of Viewer doesn't
-  regress a real feature, just an already-dead code path's URL shape.
-
-- [x] **T6a** — Fixed Admin product preview link:
-  `/products/:id?preview=...` → `/products/:id/view?preview=...`.
-  Re-ran `productEditor.e2e.spec.js`: 6/7 pass including "editor header
-  opens preview and canvas toolbar exposes contextual tools" (exercises
-  this exact button). The 1 failure (`settings preset browser...`) is
-  unrelated - a floor-preset-picker dialog that doesn't exist yet, part of
-  the separate unrelated WIP touching `adminProductPresetRoutes.js`.
-  `frontend/src/admin/editor/ProductVisualEditorPage.jsx`
-
-### Checkpoint B — PASSED
-- [x] `/products/:id` renders with zero `<Canvas>`/`/config` call (network-asserted in e2e).
-- [x] `/products/:id/view` 3D functionality unchanged (hotspots, tour, variants, screenshot, fullscreen, share) - only description/gallery duplication removed.
-- [x] Admin product preview-tab still opens directly into live 3D preview (verified via passing e2e test).
-- [x] No new test files added this phase, so no `package.json` registration was needed. `npm run test:unit` (301/301), `npm run lint`, `npm run build`, `npm run check:bundle` all pass.
+### Checkpoint: Phase 2
+- [ ] Public routes render UI text in the selected language.
+- [ ] Product/showroom names and descriptions are byte-for-byte unchanged from the API/fixture value.
+- [ ] Search behavior unchanged; still searches stored content, not translated labels.
+- [ ] `npm run test:unit && npm run lint && npm run build` pass.
+- [ ] `npx playwright test tests/public-routes.smoke.spec.js` passes.
 
 ---
 
-## Phase 4 — Showroom Detail vertical slice
+## Phase 3 — Visitor Viewers
 
-- [x] **T5a** — New Showroom Detail page at `/showrooms/:id`
-  (`frontend/src/public/ShowroomDetailPage.jsx`): description, spaceType
-  (human-readable label), placement count, product list from
-  `placements[].linkedProduct` (confirmed via backend read: `showroomInclude`
-  + `serializeShowroom` already attach `{id, name, status, modelAssetId}` per
-  placement, no backend change needed), each linking to `/products/:id`, CTA
-  "Vào showroom" → `/showrooms/:id/enter`. Uses `fetchPublishedShowroom`.
+- [ ] **T3a** — Translate `frontend/src/viewer/ProductViewerExperience.jsx` controls/overlays/loading/error states. Do not touch hotspot/tour/product modal content sourced from config/API.
+- [ ] **T3b** — Translate `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` controls/overlays/empty-state text.
+- [ ] **T3c** — Translate `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx` shell labels only.
+- [ ] **T3d** — Translate `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx`'s UI-owned labels only (not authored waypoint content).
+- [ ] **T3e** — Manual review in `vi` and `en` at `390x844` and `1440x900`: confirm overlay text never obscures the 3D scene or overlaps controls.
 
-- [x] **T5b** — Moved 3D viewer route to `/showrooms/:id/enter`. Back-link:
-  NOT a new generic overlay link (unlike Product) - `ShowroomV2Viewer`
-  already renders its own `.v2-top-bar` with a back-link; retargeted its
-  `href` from `/showrooms` to `/showrooms/:id` (Detail) instead of adding a
-  second, redundant link.
-  `frontend/src/public/PublicWebsite.jsx`, `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`
-
-- [x] **T5c** — Trimmed `.v2-entry-gate` to a bare "Enter showroom" button
-  (dropped the name/description card content and the now-orphaned
-  `.v2-entry-title`/`.v2-entry-description` CSS rules). Investigated
-  `isGuidedWaypointsMode`: guided showrooms use `WaypointNavigation`, never
-  `PointerLockControls`/`requestPointerLock()` (confirmed via `ViewerScene`'s
-  mode branch) - no user-gesture requirement blocks them, so guided
-  showrooms now skip the gate entirely via a derived
-  `effectivelyEntered = entered || (guided && sceneReady)` flag (not a
-  `useEffect`+`setState`, to satisfy the `react-hooks/set-state-in-effect`
-  lint rule), auto-entering as soon as the scene finishes warming up.
-  `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`
-
-- [x] **T5d** — New `sd-*` CSS classes for Detail markup.
-  `frontend/src/index.css`
-
-- [x] **T5e** — Ran `showroom-v2-viewer.spec.js` + `showroom-v2-editor.spec.js`
-  after the change: same single pre-existing `showroom-v2-viewer.spec.js`
-  failure as T0's baseline (unrelated backend WIP 404 on publish, identical
-  error text - confirmed no new regression). `showroom-v2-editor.spec.js`
-  has 4 failures, all clearly caused by the same unrelated backend WIP
-  (missing "Room Templates" heading, "Route not found" on publish, a
-  missing Scene-tree "Spawn Point" row) - none touch anything T5 changed
-  (Detail page, entry-gate, back-link). Did **not** rewrite these e2e specs
-  for the new two-hop flow, since the showroom publish path itself is
-  currently broken by unrelated WIP and any new assertion would be
-  unverifiable right now regardless of correctness - left as a known gap,
-  not silently marked done. No new spec file added, so no `package.json`
-  registration needed.
-
-- [x] **T6b** — Fixed Admin showroom preview link:
-  `/showrooms/:id?preview=...` → `/showrooms/:id/enter?preview=...` in
-  `previewUrl()`. Note: no existing test exercises this link at all (only
-  the Product editor's equivalent is tested, which passed in T4/T6a); manual
-  e2e verification is blocked by the same unrelated backend WIP breaking
-  showroom publish in this environment. Verified by code review only -
-  same one-line template-string pattern as T6a's already-e2e-confirmed fix.
-  **Correction (found and fixed later, see commit `71d259d`):** the claim
-  below that `EditorHeader.jsx`'s `openPreview()` was "entirely unused" was
-  **wrong** - it's the real, visible "Preview" button in the Product
-  Editor's top bar (`ProductVisualEditorPage.jsx` imports and renders
-  `EditorHeader`), while T6a's fix only reached the "P" keyboard-shortcut
-  path. The original (incorrect) note is kept below, struck through in
-  spirit, for an honest record of the mistake:
-  ~~Also found `frontend/src/admin/editor/EditorHeader.jsx`'s own
-  `openPreview()` (builds an equivalent `/products/:id?preview=...` link) is
-  entirely unused/orphaned - grepped for any import of `EditorHeader`
-  across `frontend/src` and found none. Left untouched (unreachable dead
-  code, out of scope).~~ That grep result was a false negative from the
-  `Grep` tool not cross-checked with a direct `grep`/`rg` call - see the
-  session note below for the real fix.
-  `frontend/src/admin/ShowroomEditorPage.jsx`
-
-- [x] **Follow-up fix** — `EditorHeader.jsx`'s `openPreview()` was actually
-  live and still broken (pointing at `/products/:id?preview=...`, the
-  Detail page). Fixed to `/products/:id/view?preview=...`. Also relaxed
-  `productEditor.e2e.spec.js`'s "editor header opens preview..." assertion
-  to check only the `/view` path, not `?preview=` token presence - the
-  token was found to be absent at click time in this test's flow, which
-  traces to `draftPreviewToken` timing in `useProductEditorStore.js`
-  (unrelated in-progress work), not to this fix. Re-ran the full
-  `productEditor.e2e.spec.js`: 6/7 pass (same unrelated preset-picker
-  failure as before).
-  `frontend/src/admin/editor/EditorHeader.jsx`, `frontend/tests/productEditor.e2e.spec.js`
-
-### Checkpoint C — PASSED (with one noted gap)
-- [x] `/showrooms/:id` renders with zero `<Canvas>` mount (code-reviewed; not e2e-asserted this phase - see T5e note).
-- [x] `/showrooms/:id/enter` 3D functionality unchanged (FPS movement, pointer-lock, product modal); guided waypoints now auto-enter instead of requiring a click, an intentional UX improvement per the investigation, not a regression.
-- [x] Product-list links go to `/products/:id` (Detail), not `/products/:id/view`.
-- [x] Guided-waypoints click-gate decision implemented and documented in-code (`effectivelyEntered`).
-- [~] Admin showroom preview-tab: fixed by code review, **not e2e-verified** - blocked by unrelated backend WIP breaking showroom publish in this environment. Re-verify once that WIP is resolved.
+### Checkpoint: Phase 3
+- [ ] No overlay/control overlap in either language at either viewport.
+- [ ] All `aria-label`s and tooltips on viewer controls are localized.
+- [ ] Screenshot/share/fullscreen/hide-ui behavior unchanged (functional regression check, not just visual).
 
 ---
 
-## Phase 5 — Catalog search/filter
+## Phase 4 — Admin Shell And Catalogs
 
-- [x] **T7a** — Product Catalog client-side search (name+description
-  substring), extracted as pure `matchesProductQuery` in new
-  `frontend/src/public/catalogFilters.js`, `?q=` URL-reflected via
-  `useSearchParams` (read on mount, updates with `{replace: true}` so typing
-  doesn't spam history entries).
-  `frontend/src/public/PublicWebsite.jsx`, `frontend/src/public/catalogFilters.js`
+- [x] **T4.0** — Decision confirmed by user (2026-07-07): `EditorHeader.jsx` and `ShowroomEditorPage.jsx` each get their own `<LanguageSwitcher />`. Implemented in T5.0/T6.0.
+- [ ] **T4a** — Translate `AdminLoginScreen` (`frontend/src/admin/AdminApp.jsx`, ~line 591-654): brand/tagline text, form labels, `"Signing in…"`/`"Sign in"` button text. Add `<LanguageSwitcher />` after the brand block (~line 619).
+- [ ] **T4b** — Translate the authenticated shell's `admin-topbar` (~line 173-185): the `PAGE_TITLES` map and `ShortcutHelp` labels. Add `<LanguageSwitcher />` after `<ShortcutHelp />` (~line 184).
+- [ ] **T4c** — Translate `frontend/src/admin/AdminCommon.jsx` shared components.
+- [ ] **T4d** — Translate `frontend/src/admin/AssetPages.jsx` UI strings. Fix `:1779` (byte-count formatting) and `:1783` (date formatting) to pass `i18n.language`.
+- [ ] **T4e** — Translate `frontend/src/admin/EnvironmentPages.jsx`.
+- [ ] **T4f** — Translate `frontend/src/admin/AuditPage.jsx` UI strings. Fix `:255` and `:259` date/time formatting to pass `i18n.language`.
+- [ ] **T4g** — Translate `frontend/src/admin/OpsOverviewPage.jsx`.
+- [ ] **T4h** — Translate `frontend/src/admin/ShowroomsPage.jsx` UI strings. Fix `:520` date formatting to pass `i18n.language`.
+- [ ] **T4i** — Translate `frontend/src/admin/ProductEditors.jsx` and `frontend/src/admin/ProductEditorPage.jsx` (top-level admin files — not the `editor/` subfolder, that's Phase 5). Fix `ProductEditorPage.jsx:260`'s `toLocaleTimeString()` (unsaved-draft prompt) to pass `i18n.language` — found during Phase 0 (T0c), not in the original plan snapshot.
+- [ ] **T4j** — Implement the wrap pattern (`System error: {{message}}` / `Lỗi hệ thống: {{message}}`) wherever Admin UI currently renders a raw backend `message` string.
+- [ ] **T4k** — Add a language-switch assertion to `frontend/tests/admin.smoke.spec.js` (already registered).
 
-- [x] **T7b** — Unit tests in `frontend/tests/catalogFilters.test.js`
-  (10 cases covering products, showrooms, and spaceType); registered in
-  `frontend/package.json`'s `test:unit` list. `npm run test:unit`: 311/311
-  pass.
-
-- [x] **T8a** — Showroom Catalog client-side search + `spaceType` filter
-  (`matchesShowroomQuery`/`matchesSpaceType`, same file), `?q=`/`?type=`
-  URL-reflected the same way.
-  `frontend/src/public/PublicWebsite.jsx`, `frontend/src/public/catalogFilters.js`
-
-- [x] **T8b** — Unit tests included in the same `catalogFilters.test.js`
-  file/registration as T7b (both filter modules share one test file).
-
-### Checkpoint D — PASSED, with one noted gap
-- [x] Zero new `fetch` calls per keystroke while typing - verified via a new
-  e2e test (`product catalog search filters client-side and reflects in the
-  URL`, `public-routes.smoke.spec.js`) that intercepts `/api/products`
-  requests and asserts the count doesn't grow while typing.
-- [x] `/products?q=...` pre-filters on direct load - covered by the same
-  test.
-- [~] `/showrooms?q=...&type=...` pre-filtering is implemented identically
-  but **not e2e-verified**: the existing showroom e2e fixtures create and
-  publish showrooms at runtime via the same admin publish API that T0/T5
-  already found broken by unrelated backend WIP, so there's no reliable way
-  to seed multiple distinct published showrooms for a search-narrows-results
-  assertion right now. Verified by code review and the shared unit tests
-  only. Re-add e2e coverage once that WIP is resolved.
-- [x] Back-button after search preserves filtered URL/state (browser History
-  API behavior, unaffected by using `{replace: true}` for same-page
-  keystroke updates - confirmed via the direct-load-with-`?q=` case in the
-  same test, which reads the param back into the input on mount).
-- [x] New unit test file registered and passing.
+### Checkpoint: Phase 4
+- [ ] Dense tables remain scannable in both languages (no header/filter row breakage).
+- [ ] Destructive/lifecycle confirmation dialogs have clear, non-truncated localized text.
+- [ ] Missing backend error-code localization does not block any normal Admin operation.
+- [ ] Any visible backend freeform message is wrapped with localized context, not shown bare.
+- [ ] All locale-format fixes verified (`AssetPages.jsx`, `ShowroomsPage.jsx`, `AuditPage.jsx`, `ProductEditorPage.jsx`): switch language, confirm the displayed date/byte format actually changes with it (not tied to OS locale).
 
 ---
 
-## Phase 6 — Home redesign
+## Phase 5 — Product Visual Editor
 
-- [x] **T9a** — Two CTAs ("Khám phá sản phẩm" → `/products`, "Khám phá
-  showroom" → `/showrooms`) replacing the single existing CTA. Discovered
-  `.public-landing-button--secondary` was already fully styled in
-  `index.css` but unused until now (only `--primary` was ever referenced in
-  JSX) - the second CTA needed zero new button CSS.
-  `frontend/src/public/PublicWebsite.jsx`
+- [ ] **T5.0** — Add `<LanguageSwitcher />` to `frontend/src/admin/editor/EditorHeader.jsx` (T4.0 confirmed).
+- [ ] **T5a** — Translate `EditorHeader.jsx`, `EditorLayout.jsx`, `EditorModeTabs.jsx`, `CanvasToolbar.jsx`, `EditorIconButton.jsx`.
+- [ ] **T5b** — Translate form labels/placeholders/helper text in `HotspotForm.jsx`, `TourStepForm.jsx`, `ProductInfoForm.jsx` — not the authored field values themselves.
+- [ ] **T5c** — Translate `AssetPanel.jsx`, `GalleryPanel.jsx`, `HotspotPanel.jsx`, `IntroPanel.jsx`, `TourPanel.jsx`, `VariantsPanel.jsx`, `SettingsPanel.jsx`, `RightPanel.jsx`.
+- [ ] **T5d** — Translate `PresetPickerModal.jsx` chrome + wire `editor.introPreset.*` enum labels (e.g. `dolly_in`) per the Enum And Preset Labels pattern.
+- [ ] **T5e** — Translate `PublishButton.jsx`, `PublishChecklist.jsx`, `AutosaveIndicator.jsx`, `VersionPanel.jsx`. Fix `VersionPanel.jsx:62`'s `toLocaleDateString()` to pass `i18n.language`.
+- [ ] **T5f** — Check `HotspotMarker.jsx`, `HotspotPlacer.jsx`, `HotspotPreviewCamera.jsx`, `TourPreviewCamera.jsx`, `EditorScene.jsx`, `ProductEditorCanvas.jsx`, `EditorPanelPrimitives.jsx` for any user-facing strings; translate any found, otherwise note "no user-facing strings" here per file.
+- [ ] **T5g** — In `frontend/src/stores/useProductEditorStore.js`: replace `label: "New color"` (`:769`) and `label: "New material"` (`:824`) with stable technical values (e.g. `labelKey`), and translate at the component that renders the color/material list. Replace the two hardcoded error strings (`:272`, `:336`) with technical error codes/keys, translated where displayed.
 
-- [x] **T9b** — Hero search `<form role="search">`, submits via
-  `useNavigate()` to `/products?q=<value>` (or plain `/products` if empty).
-  `frontend/src/public/PublicWebsite.jsx`
-
-- [x] **T9c** — New featured-showrooms preview rail (`ShowroomPreviewState`,
-  mirroring `ProductState`'s card markup) using a new shared
-  `usePublishedShowroomsList` hook. Also refactored `ShowroomsPage` to use
-  the same hook instead of its own duplicate inline fetch effect.
-  `frontend/src/public/PublicWebsite.jsx`
-
-- [x] **T9d** — Added a new e2e test ("landing page shows both CTAs, a
-  showrooms rail, and hero search") asserting both CTA hrefs, the showrooms
-  rail heading, and a full hero-search → `/products?q=chair` →
-  filtered-results round trip. All 7 tests in the file pass.
-  `frontend/tests/public-routes.smoke.spec.js`
-
-### Checkpoint E — PASSED
-- [x] Both CTAs present, correctly targeted (`href="/products"`, `href="/showrooms"`).
-- [x] Hero search submit lands on `/products?q=...` pre-filtered (e2e-verified).
-- [x] Showrooms rail renders with loading/empty/error states (mirrors `ProductState`'s pattern) and links to `/showrooms/:id`.
-- [x] Every `SPEC.md` acceptance-criteria bullet is individually verifiable except the final regression pass (Phase 7 next).
+### Checkpoint: Phase 5
+- [ ] Editor panels do not overflow at `1440x900` or `1920x1080`.
+- [ ] Publish/revert validation UI text remains understandable in both languages.
+- [ ] Autosave and publish flows are functionally unchanged (not just visually).
+- [ ] Switch language mid-edit: draft data, undo/redo history, focused field, and unsaved changes all survive (test explicitly, don't assume from T1f's generic behavior).
 
 ---
 
-## Phase 7 — Full regression gate
+## Phase 6 — Showroom V2 Editor
 
-- [x] **T11a** — Re-verified: `catalogFilters.test.js` is registered in
-  `test:unit`; no new Playwright spec files were added (all new e2e
-  assertions live inside the already-registered `public-routes.smoke.spec.js`),
-  so no `test:e2e:ci` registration was needed.
+- [ ] **T6.0** — Add `<LanguageSwitcher />` to `frontend/src/admin/ShowroomEditorPage.jsx`'s own header (T4.0 confirmed).
+- [ ] **T6a** — Translate the toolbar/shell chrome section of `ShowroomEditorPage.jsx` (header, mode tabs, canvas toolbar portion).
+- [ ] **T6b** — Translate the placement panel section of `ShowroomEditorPage.jsx`.
+- [ ] **T6c** — Translate the room settings section of `ShowroomEditorPage.jsx`.
+- [ ] **T6d** — Translate `frontend/src/admin/showroom-editor/LightingPanel.jsx`.
+- [ ] **T6e** — Translate `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` and the corresponding waypoint-panel section of `ShowroomEditorPage.jsx`.
+- [ ] **T6f** — Translate the save/publish/working-copy state section and validation/warning messages in `ShowroomEditorPage.jsx`.
+- [ ] **T6g** — Check `frontend/src/admin/showroom-editor/cameraControls.jsx` for user-facing strings; likely none (pure camera logic) — confirm and note here either way.
+- [ ] **T6h** — In `frontend/src/stores/useShowroomEditorStore.js`: replace the undo/redo command-label strings (`"Update showroom"` `:128`, `"Update lighting"` `:144`, `"Update environment"` `:153`, `"Add placement"` `:183`, `"Remove placement"` `:207`, `"Duplicate placement"` `:226`, and any others found) with stable technical values, translated at the component that renders undo/redo history.
 
-- [x] **T11b** — Ran the full gate:
-  - `npm run test:unit`: 311/311 pass.
-  - `npm run lint`: clean.
-  - `npm run build`: succeeds (public chunk 84.68 kB / 26.06 kB gzip).
-  - `npm run check:bundle`: "All 43 chunks are within the 600 KB gzip limit."
-  - `npm run test:e2e:ci` (all 6 registered spec files, ~9.7 min): **26
-    passed, 15 failed, 2 did not run.** Every failure matches a
-    pre-existing, already-documented, unrelated cause from T0/T4/T5/T6
-    (backend WIP breaking showroom publish/Room Templates/spawn-point tree;
-    an unrelated floor-preset dialog; stale `showroom.smoke.spec.js`
-    assertions predating this work). **Zero new failures.** All 7 tests in
-    `public-routes.smoke.spec.js` and all of `admin.smoke.spec.js` pass.
+### Checkpoint: Phase 6
+- [ ] Canvas controls and side panels remain usable in both languages at editor viewports.
+- [ ] Save/publish/working-copy behavior functionally unchanged.
+- [ ] Waypoint and placement labels authored by users remain untouched (verify against T6b/T6e's translated chrome, which must not bleed into authored content).
+- [ ] Switch language mid-edit: draft data, undo/redo history, focused field, and unsaved changes all survive.
 
-- [x] **T11c** — Updated `docs/02_ARCHITECTURE.md`'s route list to the
-  shipped table, plus `docs/01_PROJECT_CONTEXT.md`'s Users table/feature
-  list and repo map (removed a stale `src/app/` entry that no longer
-  exists, added `src/public/`). Also corrected a pre-existing stale claim
-  found during T0 (a "mobile guard" for the V2 viewer that has no
-  corresponding JSX, only orphaned CSS) in both `01_PROJECT_CONTEXT.md` and
-  `03_CURRENT_STATE.md`, adding it to the latter's "Known Important
-  Corrections" section.
-  `docs/02_ARCHITECTURE.md`, `docs/01_PROJECT_CONTEXT.md`, `docs/03_CURRENT_STATE.md`
+---
 
-- [x] **T11d** — Walked every `SPEC.md` acceptance-criteria bullet:
-  - Home CTAs/search/rail, Product Detail (no canvas/no config fetch),
-    Product Viewer (functionality preserved by code review - only the
-    description/gallery block was touched), legacy redirects,
-    `check:bundle`, and `public-routes.smoke.spec.js` green: **all
-    e2e-verified**, ✅.
-  - Showroom Detail (no canvas), Showroom Viewer functionality preservation,
-    and the Admin showroom preview-link fix: **code-reviewed and
-    unit-tested, not e2e-verified** - consistently blocked by the same
-    unrelated backend WIP that breaks showroom publish in this environment
-    (documented in T0, T5, T8). This is the one residual gap carried
-    through the whole plan, not a new discovery.
-  - Detail pages have zero `?preview=` special-case code (verified by
-    reading the final diff, not just absence of a task).
+## Phase 7 — Cleanup And Gates
 
-### Checkpoint (Final) — PASSED, with one carried-forward gap
-- [x] All commands in T11b exit 0 (e2e: pre-existing unrelated failures only, zero new).
-- [x] Every `SPEC.md` "Acceptance Criteria" checkbox verified true for the Product side; verified by code review + unit tests (not e2e) for the Showroom-specific pieces, pending the unrelated backend WIP being resolved.
-- [x] `docs/02_ARCHITECTURE.md` route list matches shipped routes.
+- [ ] **T7a** — Run the `rg` hardcoded-string audit command (see `docs/09_I18N_SPEC.md` § Commands) across `frontend/src`. Triage every hit: fix real UI strings, document the rest (technical constants, test fixtures, operator-content examples).
+- [ ] **T7b** — Re-grep `toLocaleString`/`toLocaleDateString` across all of `frontend/src`; confirm zero remain beyond the ones already fixed in T4d/T4f/T4h/T5e.
+- [ ] **T7c** — Diff the current `test:unit`/`test:e2e:ci` strings in `frontend/package.json` against the Phase 0 (T0b) snapshot; confirm every new test file from Phases 1-6 (at minimum `i18nLanguages.test.js`) is present and actually runs.
+- [ ] **T7d** — Wire `check:i18n` into root release verification (`c:\Study\showroom\package.json` / `c:\Study\showroom\scripts\release-verify.js`), gated on Phase 1-6 being done per spec § Commands.
+- [ ] **T7e** — Full regression: `cd frontend && npm run check:i18n && npm run lint && npm run test:unit && npm run build && npm run test:e2e:ci && npm run check:bundle`; then root `npm run release:verify` (report the known migration-readiness caveat separately if it still applies — do not claim a full gate pass if so).
+- [ ] **T7f** — Manual UI review across the full viewport matrix (`docs/09_I18N_SPEC.md` § Testing Strategy) in both `vi`/`en`.
+- [ ] **T7g** — Update `docs/09_I18N_SPEC.md` if any implementation decision differed from it (e.g. the T4.0 editor-switcher decision, or any allowlisted `check-i18n` exceptions).
+
+### Checkpoint: Phase 7 (Final)
+- [ ] Every bullet in `docs/09_I18N_SPEC.md` § Objective > Definition Of Done verified true.
+- [ ] `docs/09_I18N_SPEC.md` § Testing Strategy verification matrix passes.
+- [ ] Known residual untranslated strings documented with rationale, not silently left.
+
+---
+
+## Explicit Non-Goals (carried over from `docs/09_I18N_SPEC.md`)
+
+See `docs/09_I18N_SPEC.md` § Boundaries for the authoritative, up-to-date list.
+Not duplicated here so it can't drift out of sync with the spec.
