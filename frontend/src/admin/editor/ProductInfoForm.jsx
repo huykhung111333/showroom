@@ -61,7 +61,7 @@ export function ProductInfoForm() {
           value={draftConfig.name ?? ""}
           onChange={(e) => updateConfig({ name: e.target.value })}
           placeholder={t("productInfoForm.namePlaceholder")}
-          aria-label={t("productInfoForm.name")}
+          aria-label={t("productInfoForm.namePlaceholder")}
         />
       </label>
 

@@ -425,6 +425,7 @@
   },
   "variantsPanel": {
     "originalModelColor": "Màu gốc của mô hình",
+    "originalLabel": "Gốc",
     "pickColor": "Chọn màu",
     "name": "Tên",
     "label": "Nhãn",
@@ -472,6 +473,8 @@
     "materials": "Chất liệu",
     "addMaterialVariant": "Thêm biến thể chất liệu",
     "noMaterialsDefined": "Chưa có chất liệu nào - nhấp Thêm để tạo mới.",
+    "newColorDefaultLabel": "Màu mới",
+    "newMaterialDefaultLabel": "Chất liệu mới",
     "errors": {
       "labelRequired": "Bắt buộc nhập nhãn.",
       "hexInvalid": "Mã Hex phải là #fff hoặc #ffffff.",

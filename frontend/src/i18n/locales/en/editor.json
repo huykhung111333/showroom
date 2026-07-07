@@ -441,6 +441,7 @@
   },
   "variantsPanel": {
     "originalModelColor": "Original model color",
+    "originalLabel": "Original",
     "pickColor": "Pick color",
     "name": "Name",
     "label": "Label",
@@ -493,6 +494,8 @@
     "materials": "Materials",
     "addMaterialVariant": "Add material variant",
     "noMaterialsDefined": "No materials defined - click Add to create one.",
+    "newColorDefaultLabel": "New color",
+    "newMaterialDefaultLabel": "New material",
     "errors": {
       "labelRequired": "Label is required.",
       "hexInvalid": "Hex must be #fff or #ffffff.",

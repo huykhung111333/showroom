@@ -52,7 +52,7 @@ function ColorRow({
           <input
             type="text"
             className="pe-input pe-variant-label"
-            value={color.label}
+            value={isOriginal ? t("variantsPanel.originalLabel") : color.label}
             disabled={isOriginal}
             onChange={(e) => onUpdate({ label: e.target.value })}
             placeholder={t("variantsPanel.label")}
@@ -548,7 +548,7 @@ export function VariantsPanel() {
       <div className="pe-variants-section">
         <div className="pe-variants-section-header">
           <h3 className="pe-panel-title">{t("variantsPanel.colors")}</h3>
-          <EditorIconButton aria-label={t("variantsPanel.addColorVariant")} className="pe-variant-toolbar-action" tooltip={t("variantsPanel.addColorVariant")} onClick={addColor}>
+          <EditorIconButton aria-label={t("variantsPanel.addColorVariant")} className="pe-variant-toolbar-action" tooltip={t("variantsPanel.addColorVariant")} onClick={() => addColor(t("variantsPanel.newColorDefaultLabel"))}>
             <Plus size={14} strokeWidth={2} />
           </EditorIconButton>
         </div>
@@ -585,7 +585,7 @@ export function VariantsPanel() {
       <div className="pe-variants-section">
         <div className="pe-variants-section-header">
           <h3 className="pe-panel-title">{t("variantsPanel.materials")}</h3>
-          <EditorIconButton aria-label={t("variantsPanel.addMaterialVariant")} className="pe-variant-toolbar-action" tooltip={t("variantsPanel.addMaterialVariant")} onClick={addMaterial}>
+          <EditorIconButton aria-label={t("variantsPanel.addMaterialVariant")} className="pe-variant-toolbar-action" tooltip={t("variantsPanel.addMaterialVariant")} onClick={() => addMaterial(t("variantsPanel.newMaterialDefaultLabel"))}>
             <Plus size={14} strokeWidth={2} />
           </EditorIconButton>
         </div>
