@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
   ArrowUp,
@@ -26,6 +27,7 @@ import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
 export function GalleryPanel({ adminApiKey }) {
+  const { t } = useTranslation("editor");
   const gallery = useProductEditorStore((s) => s.draftConfig.gallery ?? []);
   const thumbnailAssetId = useProductEditorStore((s) => s.draftConfig.thumbnailAssetId);
   const addGalleryImage = useProductEditorStore((s) => s.addGalleryImage);
@@ -43,7 +45,7 @@ export function GalleryPanel({ adminApiKey }) {
   const inputRef = useRef(null);
 
   const uploadKey = useMemo(() => suggestImageKey(upload.file), [upload.file]);
-  const uploadError = validateImageUpload(upload.file, uploadKey, capabilities);
+  const uploadError = validateImageUpload(t, upload.file, uploadKey, capabilities);
   const busy = ["checking", "creating", "uploading", "validating"].includes(upload.phase);
   const previewItem = Number.isInteger(previewIndex) ? gallery[previewIndex] : null;
 
@@ -76,7 +78,7 @@ export function GalleryPanel({ adminApiKey }) {
     try {
       const caps = await ensureCapabilities();
       if (caps?.maxBytesByKind?.IMAGE && file.size > caps.maxBytesByKind.IMAGE) {
-        throw new Error("Image exceeds the configured size limit.");
+        throw new Error(t("galleryPanel.errors.exceedsSizeLimit"));
       }
       const prepared = await createUpload({
         key: uploadKey,
@@ -144,12 +146,12 @@ export function GalleryPanel({ adminApiKey }) {
           actions={(
             <button className="pe-gallery-upload-trigger" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>
               <ImagePlus size={14} strokeWidth={2} />
-              <span>Upload</span>
+              <span>{t("galleryPanel.upload")}</span>
             </button>
           )}
-          meta={`${gallery.length} image${gallery.length === 1 ? "" : "s"}`}
+          meta={t("galleryPanel.imagesCount", { count: gallery.length })}
         >
-          Gallery
+          {t("galleryPanel.gallery")}
         </EditorSectionHeader>
         <div
           className={`pe-gallery-dropzone${busy ? " is-disabled" : ""}`}
@@ -169,7 +171,7 @@ export function GalleryPanel({ adminApiKey }) {
           }}
         >
           <ImagePlus size={18} strokeWidth={1.7} />
-          <span>Drop image or click to upload</span>
+          <span>{t("galleryPanel.dropOrClick")}</span>
           <small>PNG, JPG, JPEG, WEBP</small>
           <input
             ref={inputRef}
@@ -192,9 +194,9 @@ export function GalleryPanel({ adminApiKey }) {
             </div>
             <div className="pe-gallery-upload-actions">
               <button className="pe-btn pe-btn--xs" type="button" disabled={busy || Boolean(uploadError)} onClick={doUpload}>
-                {busy ? "Uploading..." : "Upload"}
+                {busy ? t("galleryPanel.uploading") : t("galleryPanel.upload")}
               </button>
-              <EditorIconButton aria-label="Clear selected image" tooltip="Clear selected image" disabled={busy} onClick={() => setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null })}>
+              <EditorIconButton aria-label={t("galleryPanel.clearSelectedImage")} tooltip={t("galleryPanel.clearSelectedImage")} disabled={busy} onClick={() => setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null })}>
                 <X size={14} strokeWidth={2} />
               </EditorIconButton>
             </div>
@@ -203,22 +205,22 @@ export function GalleryPanel({ adminApiKey }) {
         {busy && (
           <div className="pe-gallery-progress">
             <progress max="100" value={upload.progress} />
-            <EditorIconButton aria-label="Cancel image upload" tooltip="Cancel image upload" tone="danger" onClick={cancelCurrentUpload}>
+            <EditorIconButton aria-label={t("galleryPanel.cancelUpload")} tooltip={t("galleryPanel.cancelUpload")} tone="danger" onClick={cancelCurrentUpload}>
               <X size={14} strokeWidth={2} />
             </EditorIconButton>
           </div>
         )}
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
-        {upload.phase === "ready" && <p className="pe-muted">Image uploaded and added to the gallery.</p>}
-        {upload.phase === "invalid" && <p className="pe-error" role="alert">Image uploaded but is not READY yet.</p>}
-        {upload.phase === "cancelled" && <p className="pe-muted">Upload cancelled.</p>}
+        {upload.phase === "ready" && <p className="pe-muted">{t("galleryPanel.uploadedAndAdded")}</p>}
+        {upload.phase === "invalid" && <p className="pe-error" role="alert">{t("galleryPanel.uploadedNotReady")}</p>}
+        {upload.phase === "cancelled" && <p className="pe-muted">{t("galleryPanel.uploadCancelled")}</p>}
         {upload.error && <p className="pe-error" role="alert">{upload.error.message ?? String(upload.error)}</p>}
       </EditorSection>
 
       <EditorSection>
-        <EditorSectionHeader meta={thumbnailAssetId ? "Default selected" : "No default"}>Images</EditorSectionHeader>
+        <EditorSectionHeader meta={thumbnailAssetId ? t("galleryPanel.defaultSelected") : t("galleryPanel.noDefault")}>{t("galleryPanel.images")}</EditorSectionHeader>
         {gallery.length === 0 ? (
-          <p className="pe-muted pe-gallery-empty">No gallery images yet.</p>
+          <p className="pe-muted pe-gallery-empty">{t("galleryPanel.noGalleryImagesYet")}</p>
         ) : (
           <div className="pe-gallery-list" role="list">
             {gallery.map((item, index) => {
@@ -238,43 +240,43 @@ export function GalleryPanel({ adminApiKey }) {
                     <span className="pe-gallery-drag-handle" aria-hidden="true">
                       <GripVertical size={14} strokeWidth={2} />
                     </span>
-                    <button className="pe-gallery-thumb" type="button" onClick={() => setPreviewIndex(index)} aria-label={`Preview ${item.title || item.key || "gallery image"}`}>
-                      {item.url ? <img alt="" src={item.url} /> : <span>No image</span>}
+                    <button className="pe-gallery-thumb" type="button" onClick={() => setPreviewIndex(index)} aria-label={t("galleryPanel.previewNamed", { name: item.title || item.key || t("galleryPanel.galleryImage") })}>
+                      {item.url ? <img alt="" src={item.url} /> : <span>{t("galleryPanel.noImage")}</span>}
                       {isDefault ? (
-                        <span className="pe-gallery-default-corner" aria-hidden="true" title="Default thumbnail">
+                        <span className="pe-gallery-default-corner" aria-hidden="true" title={t("galleryPanel.defaultThumbnail")}>
                           <BadgeCheck size={13} strokeWidth={2.2} />
                         </span>
                       ) : null}
                     </button>
                     <div className="pe-gallery-fields">
                       <div className="pe-gallery-title-row">
-                        <strong>{item.title || filenameFromKey(item.key) || "Untitled image"}</strong>
+                        <strong>{item.title || filenameFromKey(item.key) || t("galleryPanel.untitledImage")}</strong>
                       </div>
-                      <span className="pe-gallery-alt">{item.altText || "No alt text"}</span>
-                      <span className="pe-gallery-key" title={item.key}>{item.key || item.assetId || "Unlinked image"}</span>
+                      <span className="pe-gallery-alt">{item.altText || t("galleryPanel.noAltText")}</span>
+                      <span className="pe-gallery-key" title={item.key}>{item.key || item.assetId || t("galleryPanel.unlinkedImage")}</span>
                     </div>
                     <div className="pe-gallery-actions">
-                      <EditorIconButton aria-label="Move image up" tooltip="Move image up" disabled={index === 0} onClick={() => moveImage(index, -1)}>
+                      <EditorIconButton aria-label={t("galleryPanel.moveImageUp")} tooltip={t("galleryPanel.moveImageUp")} disabled={index === 0} onClick={() => moveImage(index, -1)}>
                         <ArrowUp size={14} strokeWidth={2} />
                       </EditorIconButton>
-                      <EditorIconButton aria-label="Move image down" tooltip="Move image down" disabled={index === gallery.length - 1} onClick={() => moveImage(index, 1)}>
+                      <EditorIconButton aria-label={t("galleryPanel.moveImageDown")} tooltip={t("galleryPanel.moveImageDown")} disabled={index === gallery.length - 1} onClick={() => moveImage(index, 1)}>
                         <ArrowDown size={14} strokeWidth={2} />
                       </EditorIconButton>
-                      <EditorIconButton aria-label="Set default image" tooltip="Set as product thumbnail" disabled={isDefault || !item.assetId} onClick={() => setDefaultGalleryImage(item.id)}>
+                      <EditorIconButton aria-label={t("galleryPanel.setDefaultImage")} tooltip={t("galleryPanel.setAsProductThumbnail")} disabled={isDefault || !item.assetId} onClick={() => setDefaultGalleryImage(item.id)}>
                         {isDefault ? <Check size={14} strokeWidth={2} /> : <Star size={14} strokeWidth={2} />}
                       </EditorIconButton>
-                      <EditorIconButton aria-label="Preview image" tooltip="Preview image" onClick={() => setPreviewIndex(index)}>
+                      <EditorIconButton aria-label={t("galleryPanel.previewImage")} tooltip={t("galleryPanel.previewImage")} onClick={() => setPreviewIndex(index)}>
                         <Eye size={14} strokeWidth={2} />
                       </EditorIconButton>
                       <EditorIconButton
                         active={isExpanded}
-                        aria-label="Edit image description"
-                        tooltip="Edit description"
+                        aria-label={t("galleryPanel.editImageDescription")}
+                        tooltip={t("galleryPanel.editDescription")}
                         onClick={() => setExpandedImageId(isExpanded ? null : item.id)}
                       >
                         <ChevronDown className={isExpanded ? "is-rotated" : ""} size={14} strokeWidth={2} />
                       </EditorIconButton>
-                      <EditorIconButton aria-label="Remove image from gallery" tooltip="Remove from gallery" tone="danger" onClick={() => removeGalleryImage(item.id)}>
+                      <EditorIconButton aria-label={t("galleryPanel.removeImageFromGallery")} tooltip={t("galleryPanel.removeFromGallery")} tone="danger" onClick={() => removeGalleryImage(item.id)}>
                         <Trash2 size={14} strokeWidth={2} />
                       </EditorIconButton>
                     </div>
@@ -282,23 +284,23 @@ export function GalleryPanel({ adminApiKey }) {
                   {isExpanded ? (
                     <div className="pe-gallery-details">
                       <div className="pe-gallery-details-header">
-                        <span>Edit metadata</span>
+                        <span>{t("galleryPanel.editMetadata")}</span>
                       </div>
                       <input
-                        aria-label="Image title"
-                        placeholder="Image title"
+                        aria-label={t("galleryPanel.imageTitle")}
+                        placeholder={t("galleryPanel.imageTitle")}
                         value={item.title ?? ""}
                         onChange={(event) => updateGalleryImage(item.id, { title: event.target.value })}
                       />
                       <input
-                        aria-label="Alt text"
-                        placeholder="Alt text"
+                        aria-label={t("galleryPanel.altText")}
+                        placeholder={t("galleryPanel.altText")}
                         value={item.altText ?? ""}
                         onChange={(event) => updateGalleryImage(item.id, { altText: event.target.value })}
                       />
                       <textarea
-                        aria-label="Image description"
-                        placeholder="Optional description"
+                        aria-label={t("galleryPanel.imageDescription")}
+                        placeholder={t("galleryPanel.optionalDescription")}
                         rows={3}
                         value={item.description ?? ""}
                         onChange={(event) => updateGalleryImage(item.id, { description: event.target.value })}
@@ -323,25 +325,26 @@ export function GalleryPanel({ adminApiKey }) {
 }
 
 function GalleryPreviewModal({ item, onClose }) {
+  const { t } = useTranslation("editor");
   return (
-    <div className="pe-modal-overlay pe-gallery-lightbox" role="dialog" aria-modal="true" aria-label="Gallery image preview" onClick={onClose}>
-      <button className="pe-gallery-lightbox__close" type="button" aria-label="Close" onClick={onClose}>x</button>
+    <div className="pe-modal-overlay pe-gallery-lightbox" role="dialog" aria-modal="true" aria-label={t("galleryPanel.previewModalLabel")} onClick={onClose}>
+      <button className="pe-gallery-lightbox__close" type="button" aria-label={t("galleryPanel.close")} onClick={onClose}>x</button>
       {item.url ? (
         <img alt={item.altText || item.title || ""} src={item.url} onClick={(event) => event.stopPropagation()} />
       ) : (
-        <p className="pe-muted" onClick={(event) => event.stopPropagation()}>No image URL available.</p>
+        <p className="pe-muted" onClick={(event) => event.stopPropagation()}>{t("galleryPanel.noImageUrlAvailable")}</p>
       )}
     </div>
   );
 }
 
-function validateImageUpload(file, key, capabilities) {
+function validateImageUpload(t, file, key, capabilities) {
   if (!file) return null;
   const extension = getExtension(file.name);
-  if (!IMAGE_EXTENSIONS.has(extension)) return "File must be PNG, JPG, JPEG, or WEBP.";
-  if (!key) return "Could not generate a safe image key.";
+  if (!IMAGE_EXTENSIONS.has(extension)) return t("galleryPanel.errors.mustBeImageFormat");
+  if (!key) return t("galleryPanel.errors.couldNotGenerateKey");
   const maxSize = capabilities?.maxBytesByKind?.IMAGE;
-  if (maxSize && file.size > maxSize) return "Image exceeds the configured IMAGE size limit.";
+  if (maxSize && file.size > maxSize) return t("galleryPanel.errors.exceedsImageSizeLimit");
   return null;
 }
 
