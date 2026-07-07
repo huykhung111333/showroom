@@ -209,7 +209,7 @@ function LandingPage() {
               <ArrowRight aria-hidden="true" />
             </Link>
           </div>
-          <div className="public-landing-status" aria-label="Platform capabilities">
+          <div className="public-landing-status" aria-label={t("landing.platformCapabilities")}>
             <span><Check aria-hidden="true" /> {t("landing.capabilityBrowserBased")}</span>
             <span><Check aria-hidden="true" /> {t("landing.capabilityShareable")}</span>
             <span><Check aria-hidden="true" /> {t("landing.capabilityGuided")}</span>

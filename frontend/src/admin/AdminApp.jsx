@@ -415,7 +415,7 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
             </div>
           </div>
 
-          <section className="admin-assets-filters" aria-label="Product filters">
+          <section className="admin-assets-filters" aria-label={t("products.filtersAriaLabel")}>
             <div className="admin-assets-filters__header">
               <strong><Filter size={14} /> {t("products.filtersHeading")}</strong>
               <button

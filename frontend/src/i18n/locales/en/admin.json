@@ -62,6 +62,7 @@
     "paginationSummaryAriaLabel": "Pagination summary",
     "createProductDraft": "Create Product Draft",
     "filtersHeading": "Filters",
+    "filtersAriaLabel": "Product filters",
     "clearFilters": "Clear",
     "activeFiltersCount": "{{count}} active",
     "statusLabel": "Status",

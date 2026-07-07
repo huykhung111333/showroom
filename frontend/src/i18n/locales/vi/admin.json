@@ -62,6 +62,7 @@
     "paginationSummaryAriaLabel": "Tóm tắt phân trang",
     "createProductDraft": "Tạo Bản Nháp Sản Phẩm",
     "filtersHeading": "Bộ lọc",
+    "filtersAriaLabel": "Bộ lọc sản phẩm",
     "clearFilters": "Xóa lọc",
     "activeFiltersCount": "{{count}} đang áp dụng",
     "statusLabel": "Trạng thái",
