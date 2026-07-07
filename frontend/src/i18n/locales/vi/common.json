@@ -2,7 +2,69 @@
   "language": {
     "select": "Ngôn ngữ"
   },
+  "actions": {
+    "cancel": "Hủy",
+    "confirm": "Xác nhận",
+    "dismiss": "Đóng",
+    "close": "Đóng",
+    "actionsColumnLabel": "Thao tác"
+  },
+  "validation": {
+    "fixIssues": "Khắc phục các lỗi sau trước khi lưu:"
+  },
+  "error": {
+    "requestIdLabel": "Mã yêu cầu:",
+    "systemWrapped": "Lỗi hệ thống: {{message}}"
+  },
+  "time": {
+    "never": "Chưa từng"
+  },
+  "messages": {
+    "createdSuccessfully": "Đã tạo thành công."
+  },
+  "list": {
+    "defaultSearchPlaceholder": "Tìm kiếm…",
+    "allOption": "Tất cả"
+  },
+  "pagination": {
+    "ariaLabel": "Phân trang",
+    "previousPage": "Trang trước",
+    "nextPage": "Trang sau",
+    "prev": "← Trước",
+    "next": "Sau →",
+    "noItems": "Không có mục nào",
+    "showingAll": "Đang hiển thị tất cả {{count}} mục",
+    "rangeOfTotal": "{{start}}–{{end}} trong {{total}}"
+  },
+  "shortcuts": {
+    "trigger": "Phím tắt",
+    "panelTitle": "Phím tắt",
+    "toggleHelp": "Hiện/ẩn bảng phím tắt này",
+    "closeDialog": "Đóng hộp thoại"
+  },
+  "advancedJson": {
+    "close": "Đóng JSON nâng cao",
+    "open": "JSON nâng cao",
+    "apply": "Áp dụng JSON",
+    "invalid": "{{label}} phải là JSON hợp lệ."
+  },
   "status": {
-    "PUBLISHED": "Đã xuất bản"
+    "DRAFT": "Bản nháp",
+    "PUBLIC": "Công khai",
+    "PUBLISHED": "Đã xuất bản",
+    "UNLISTED": "Không niêm yết",
+    "ARCHIVED": "Đã lưu trữ",
+    "READY": "Sẵn sàng",
+    "SUCCESS": "Thành công",
+    "PROCESSING": "Đang xử lý",
+    "PENDING": "Đang chờ",
+    "FAILED": "Thất bại",
+    "FAILURE": "Lỗi"
+  },
+  "assetKind": {
+    "MODEL": "Mô hình",
+    "HDR": "HDR",
+    "IMAGE": "Hình ảnh",
+    "OTHER": "Khác"
   }
 }

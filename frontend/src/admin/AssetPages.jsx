@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -55,45 +56,17 @@ import {
   resolveContentType,
 } from "./assetUploadHelpers";
 
-const KIND_OPTIONS = [
-  { value: "MODEL", label: "Model" },
-  { value: "HDR", label: "HDR" },
-  { value: "IMAGE", label: "Image" },
-];
+const KIND_VALUES = ["MODEL", "HDR", "IMAGE"];
 
-const STATUS_OPTIONS = [
-  { value: "READY", label: "Ready" },
-  { value: "PROCESSING", label: "Processing" },
-  { value: "PENDING", label: "Pending" },
-  { value: "INVALID", label: "Invalid" },
-  { value: "MISSING", label: "Missing" },
-  { value: "FAILED", label: "Failed" },
-];
+const STATUS_VALUES = ["READY", "PROCESSING", "PENDING", "INVALID", "MISSING", "FAILED"];
 
-const IMAGE_FILTER_OPTIONS = [
-  { value: "ALL", label: "Preview" },
-  { value: "HAS_IMAGE", label: "Has preview" },
-  { value: "EMPTY", label: "No preview" },
-];
+const IMAGE_FILTER_VALUES = ["ALL", "HAS_IMAGE", "EMPTY"];
 
-const SIZE_FILTER_OPTIONS = [
-  { value: "ALL", label: "Size" },
-  { value: "EMPTY", label: "Empty" },
-  { value: "LT_1MB", label: "< 1 MB" },
-  { value: "GTE_1MB", label: ">= 1 MB" },
-];
+const SIZE_FILTER_VALUES = ["ALL", "EMPTY", "LT_1MB", "GTE_1MB"];
 
-const VALIDATED_FILTER_OPTIONS = [
-  { value: "ALL", label: "Validated" },
-  { value: "VALIDATED", label: "Validated" },
-  { value: "NEVER", label: "Never" },
-];
+const VALIDATED_FILTER_VALUES = ["ALL", "VALIDATED", "NEVER"];
 
-const REFERENCE_FILTER_OPTIONS = [
-  { value: "ALL", label: "References" },
-  { value: "REFERENCED", label: "Referenced" },
-  { value: "UNREFERENCED", label: "Unused" },
-];
+const REFERENCE_FILTER_VALUES = ["ALL", "REFERENCED", "UNREFERENCED"];
 
 const ASSET_NAME_MAX_LENGTH = 255;
 const ASSET_DESCRIPTION_MAX_LENGTH = 500;
@@ -192,20 +165,25 @@ const ASSET_LIST_OPTIONS = {
 
 const ASSET_FILTER_QUERY_KEYS = ["image", "kind", "status", "size", "lastValidated", "referencedBy"];
 const ASSET_FILTER_ALLOWED_VALUES = {
-  image: new Set(IMAGE_FILTER_OPTIONS.map((option) => option.value)),
-  kind: new Set(["ALL", ...KIND_OPTIONS.map((option) => option.value)]),
-  status: new Set(["ALL", ...STATUS_OPTIONS.map((option) => option.value), "INVALID", "MISSING"]),
-  size: new Set(SIZE_FILTER_OPTIONS.map((option) => option.value)),
-  lastValidated: new Set(VALIDATED_FILTER_OPTIONS.map((option) => option.value)),
-  referencedBy: new Set(REFERENCE_FILTER_OPTIONS.map((option) => option.value)),
+  image: new Set(IMAGE_FILTER_VALUES),
+  kind: new Set(["ALL", ...KIND_VALUES]),
+  status: new Set(["ALL", ...STATUS_VALUES, "INVALID", "MISSING"]),
+  size: new Set(SIZE_FILTER_VALUES),
+  lastValidated: new Set(VALIDATED_FILTER_VALUES),
+  referencedBy: new Set(REFERENCE_FILTER_VALUES),
 };
 
 export function AssetStatus({ asset }) {
-  if (!asset) return <span className="admin-muted">Unlinked</span>;
+  const { t } = useTranslation("admin");
+  if (!asset) return <span className="admin-muted">{t("assets.unlinked")}</span>;
   return <StatusBadge status={asset.status} />;
 }
 
 export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "assets-list", assetId = null }) {
+  const { t } = useTranslation("admin");
+  const formatSize = useFormatSize();
+  const formatDate = useFormatDate();
+  const formatReferenceCount = useFormatReferenceCount();
   const [state, setState] = useState({ items: [], loading: true, actionId: null, error: null });
   const [showDeleteInvalidConfirm, setShowDeleteInvalidConfirm] = useState(false);
   const [referenceDialog, setReferenceDialog] = useState(null);
@@ -307,7 +285,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
         actionId: null,
         items: current.items.map((item) => (item.id === updated.id ? withDisplayName(updated) : item)),
       }));
-      toast?.(`Validated ${asset.key}.`);
+      toast?.(t("assets.toastValidated", { key: asset.key }));
     } catch (error) {
       setState((current) => ({
         ...current,
@@ -323,7 +301,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     try {
       const result = await validateAllAssets(adminApiKey);
       await load();
-      toast?.(`Validated ${result.validated.length} assets.`);
+      toast?.(t("assets.toastValidatedAll", { count: result.validated.length }));
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -336,8 +314,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       const result = await deleteInvalidAssets(adminApiKey);
       await load();
       const message = result.skipped > 0
-        ? `Deleted ${result.deleted} invalid assets (${result.skipped} skipped - referenced).`
-        : `Deleted ${result.deleted} invalid assets.`;
+        ? t("assets.toastDeletedInvalidWithSkipped", { deleted: result.deleted, skipped: result.skipped })
+        : t("assets.toastDeletedInvalid", { deleted: result.deleted });
       toast?.(message);
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
@@ -350,7 +328,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       const result = await backfillAssetPreviews({ onlyMissing: true, limit: 50 }, adminApiKey);
       await load();
       pollAfterPreviewQueued();
-      toast?.(`Queued ${result.queued} preview job(s).`);
+      toast?.(t("assets.toastQueuedPreviewJobs", { count: result.queued }));
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -362,7 +340,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       await regenerateAssetPreview(asset.id, adminApiKey);
       await load();
       pollAfterPreviewQueued();
-      toast?.(`Queued preview regeneration for ${asset.key}.`);
+      toast?.(t("assets.toastQueuedPreviewRegen", { key: asset.key }));
     } catch (error) {
       setState((current) => ({ ...current, actionId: null, error }));
     }
@@ -377,9 +355,9 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     <section className="admin-card admin-assets-card">
       {showDeleteInvalidConfirm && (
         <ConfirmDialog
-          title="Delete all invalid assets?"
-          description="Deletes all INVALID and MISSING assets that are not referenced. This cannot be undone."
-          confirmLabel="Delete invalid"
+          title={t("assets.deleteAllInvalidTitle")}
+          description={t("assets.deleteAllInvalidDesc")}
+          confirmLabel={t("assets.deleteInvalidConfirm")}
           confirmVariant="danger"
           onConfirm={deleteInvalid}
           onCancel={() => setShowDeleteInvalidConfirm(false)}
@@ -387,7 +365,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       )}
       {referenceDialog && (
         <AssetModalFrame
-          title="Referenced by"
+          title={t("assets.referencedByTitle")}
           description={referenceDialog.assetName}
           dialogClassName="admin-assets-reference-dialog"
           onClose={() => setReferenceDialog(null)}
@@ -395,7 +373,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
           <section className="admin-asset-modal-panel">
             <div className="admin-asset-modal-scroll">
               <fieldset className="admin-fieldset">
-                <legend>References</legend>
+                <legend>{t("assets.referencesLegend")}</legend>
                 <div className="admin-assets-reference-list">
                   {referenceDialog.items.map((item) => (
                     <div key={`${item.type}-${item.id ?? item.name}`} className="admin-assets-reference-item">
@@ -417,8 +395,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       {isBatchValidating && (
         <div className="admin-batch-progress" role="status" aria-live="polite">
           <div className="admin-batch-progress__head">
-            <strong>Validating all assets</strong>
-            <span>Refreshing status across the current asset catalog.</span>
+            <strong>{t("assets.validatingAllHeading")}</strong>
+            <span>{t("assets.validatingAllDesc")}</span>
           </div>
           <div className="admin-batch-progress__bar" aria-hidden="true">
             <span />
@@ -426,7 +404,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
         </div>
       )}
 
-      {state.loading && <p className="admin-muted">Loading assets...</p>}
+      {state.loading && <p className="admin-muted">{t("assets.loading")}</p>}
       {state.error && <AdminError error={state.error} />}
 
       {!state.loading && !state.error && (
@@ -438,114 +416,136 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 <input
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
-                  placeholder="Search by name, key, or MIME type..."
+                  placeholder={t("assets.searchPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </span>
             </label>
-            <div className="admin-assets-toolbar__summary" aria-label="Search results summary">
-              <span>{filtered.length} result{filtered.length === 1 ? "" : "s"}</span>
-              <span>{state.items.length} total</span>
+            <div className="admin-assets-toolbar__summary" aria-label={t("assets.searchResultsSummaryAriaLabel")}>
+              <span>{t("assets.resultsCount", { count: filtered.length })}</span>
+              <span>{t("assets.totalCount", { count: state.items.length })}</span>
             </div>
             <div className="admin-assets-actions">
               <button
                 type="button"
                 className="admin-assets-button admin-assets-button--primary"
-                aria-label="Validate all assets"
-                title="Validate all assets"
+                aria-label={t("assets.validateAllAriaLabel")}
+                title={t("assets.validateAllAriaLabel")}
                 disabled={isBatchValidating || state.actionId === "delete-invalid"}
                 onClick={validateAll}
               >
                 <CheckCheck size={14} />
-                <span className="admin-assets-button__label">{isBatchValidating ? "Validating..." : "Validate all"}</span>
+                <span className="admin-assets-button__label">{isBatchValidating ? t("assets.validating") : t("assets.validateAll")}</span>
               </button>
               <button
                 type="button"
                 className="admin-assets-button"
-                aria-label="Generate missing previews"
-                title="Generate missing previews"
+                aria-label={t("assets.generateMissingPreviewsAriaLabel")}
+                title={t("assets.generateMissingPreviewsAriaLabel")}
                 disabled={isBatchValidating || state.actionId === "preview-backfill"}
                 onClick={generateMissingPreviews}
               >
                 <RefreshCcw size={14} />
-                <span className="admin-assets-button__label">{state.actionId === "preview-backfill" ? "Queueing..." : "Generate missing previews"}</span>
+                <span className="admin-assets-button__label">{state.actionId === "preview-backfill" ? t("assets.queueing") : t("assets.generateMissingPreviews")}</span>
               </button>
               <button
                 type="button"
                 className="admin-assets-button admin-assets-button--danger"
-                aria-label="Delete invalid assets"
-                title="Delete invalid assets"
+                aria-label={t("assets.deleteInvalidAriaLabel")}
+                title={t("assets.deleteInvalidAriaLabel")}
                 disabled={isBatchValidating || state.actionId === "delete-invalid"}
                 onClick={() => setShowDeleteInvalidConfirm(true)}
               >
                 <Trash2 size={14} />
-                <span className="admin-assets-button__label">{state.actionId === "delete-invalid" ? "Deleting..." : "Delete invalid"}</span>
+                <span className="admin-assets-button__label">{state.actionId === "delete-invalid" ? t("assets.deleting") : t("assets.deleteInvalid")}</span>
               </button>
               <button
                 type="button"
                 className="admin-assets-button"
-                aria-label="Upload Asset"
-                title="Upload Asset"
+                aria-label={t("assets.uploadAsset")}
+                title={t("assets.uploadAsset")}
                 disabled={isBatchValidating}
                 onClick={() => onNavigate("/admin/assets/upload")}
               >
                 <Upload size={14} />
-                <span className="admin-assets-button__label">Upload Asset</span>
+                <span className="admin-assets-button__label">{t("assets.uploadAsset")}</span>
               </button>
             </div>
           </div>
 
-          <section className="admin-assets-filters" aria-label="Asset filters">
+          <section className="admin-assets-filters" aria-label={t("assets.filtersAriaLabel")}>
             <div className="admin-assets-filters__header">
-              <strong><Filter size={14} /> Filters</strong>
+              <strong><Filter size={14} /> {t("products.filtersHeading")}</strong>
               <button
                 type="button"
                 className="admin-assets-filters__clear"
                 disabled={activeFilterCount === 0}
                 onClick={() => setFilters(ASSET_LIST_OPTIONS.initialFilters)}
               >
-                Clear
+                {t("products.clearFilters")}
               </button>
-              <span>{activeFilterCount} active</span>
+              <span>{t("products.activeFiltersCount", { count: activeFilterCount })}</span>
             </div>
             <div className="admin-assets-filters__grid">
               <label className="admin-assets-filter-field">
-                <span>Preview</span>
+                <span>{t("assets.previewFilterLabel")}</span>
                 <select className="admin-select" value={filters.image} onChange={(event) => updateFilter("image", event.target.value)}>
-                  {IMAGE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {IMAGE_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {value === "ALL" ? t("assets.imageFilter.preview") : value === "HAS_IMAGE" ? t("assets.imageFilter.hasPreview") : t("assets.imageFilter.noPreview")}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>Kind</span>
+                <span>{t("assets.kindFilterLabel")}</span>
                 <select className="admin-select" value={filters.kind} onChange={(event) => updateFilter("kind", event.target.value)}>
-                  <option value="ALL">All kinds</option>
-                  {KIND_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  <option value="ALL">{t("assets.allKinds")}</option>
+                  {KIND_VALUES.map((value) => <option key={value} value={value}>{t(`assetKind.${value}`, { ns: "common" })}</option>)}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>Status</span>
+                <span>{t("products.statusLabel")}</span>
                 <select className="admin-select" value={filters.status} onChange={(event) => updateFilter("status", event.target.value)}>
-                  <option value="ALL">All statuses</option>
-                  {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  <option value="ALL">{t("products.allStatuses")}</option>
+                  {STATUS_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {["READY", "PROCESSING", "PENDING", "FAILED"].includes(value)
+                        ? t(`status.${value}`, { ns: "common" })
+                        : t(`products.modelState.${value}`)}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>Size</span>
+                <span>{t("assets.sizeFilterLabel")}</span>
                 <select className="admin-select" value={filters.size} onChange={(event) => updateFilter("size", event.target.value)}>
-                  {SIZE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {SIZE_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {value === "ALL" ? t("assets.sizeFilter.size") : value === "EMPTY" ? t("assets.sizeFilter.empty") : value === "LT_1MB" ? t("assets.sizeFilter.lt1mb") : t("assets.sizeFilter.gte1mb")}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>Validated</span>
+                <span>{t("assets.validatedFilterLabel")}</span>
                 <select className="admin-select" value={filters.lastValidated} onChange={(event) => updateFilter("lastValidated", event.target.value)}>
-                  {VALIDATED_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {VALIDATED_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {value === "NEVER" ? t("assets.validatedFilter.never") : t("assets.validatedFilter.validated")}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>References</span>
+                <span>{t("assets.referencesFilterLabel")}</span>
                 <select className="admin-select" value={filters.referencedBy} onChange={(event) => updateFilter("referencedBy", event.target.value)}>
-                  {REFERENCE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {REFERENCE_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {value === "ALL" ? t("assets.referenceFilter.references") : value === "REFERENCED" ? t("assets.referenceFilter.referenced") : t("assets.referenceFilter.unused")}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -553,7 +553,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
 
           {filtered.length === 0 && (
             <p className="admin-muted">
-              {state.items.length === 0 ? "No assets in catalog." : "No assets match filters."}
+              {state.items.length === 0 ? t("assets.emptyNoAssets") : t("assets.emptyNoMatch")}
             </p>
           )}
           {filtered.length > 0 && (
@@ -561,14 +561,14 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
               <table className="admin-table admin-assets-table">
                 <thead>
                   <tr>
-                    <SortableHeader label="Image" column="image" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="Name" column="name" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="Type" column="kind" sort={sort} onToggle={toggleSort} />
-                    <th>Preview</th>
-                    <SortableHeader label="File" column="size" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="Last validated" column="lastValidated" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="Referenced by" column="referencedBy" sort={sort} onToggle={toggleSort} />
-                    <th aria-label="Actions" />
+                    <SortableHeader label={t("assets.colImage")} column="image" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("products.colName")} column="name" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("assets.colType")} column="kind" sort={sort} onToggle={toggleSort} />
+                    <th>{t("products.colPreview")}</th>
+                    <SortableHeader label={t("assets.colFile")} column="size" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("assets.colLastValidated")} column="lastValidated" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("assets.colReferencedBy")} column="referencedBy" sort={sort} onToggle={toggleSort} />
+                    <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                   </tr>
                 </thead>
                 <tbody>
@@ -616,8 +616,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                         <button
                           type="button"
                           className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                          aria-label={state.actionId === asset.id ? "Validating asset" : "Validate asset"}
-                          title={state.actionId === asset.id ? "Validating asset" : "Validate asset"}
+                          aria-label={state.actionId === asset.id ? t("assets.validatingAsset") : t("assets.validateAsset")}
+                          title={state.actionId === asset.id ? t("assets.validatingAsset") : t("assets.validateAsset")}
                           disabled={state.actionId === asset.id || isBatchValidating}
                           onClick={() => validateOne(asset)}
                         >
@@ -627,8 +627,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                           <button
                             type="button"
                             className="admin-assets-button admin-assets-button--icon"
-                            aria-label={state.actionId === `preview-${asset.id}` ? "Queueing preview regeneration" : "Regenerate preview"}
-                            title={state.actionId === `preview-${asset.id}` ? "Queueing preview regeneration" : "Regenerate preview"}
+                            aria-label={state.actionId === `preview-${asset.id}` ? t("assets.queueingPreviewRegen") : t("assets.regeneratePreview")}
+                            title={state.actionId === `preview-${asset.id}` ? t("assets.queueingPreviewRegen") : t("assets.regeneratePreview")}
                             disabled={isBatchValidating || !assetCanRegeneratePreview(asset) || state.actionId === `preview-${asset.id}`}
                             onClick={() => regeneratePreview(asset)}
                           >
@@ -638,8 +638,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                         <button
                           type="button"
                           className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon"
-                          aria-label="Edit asset"
-                          title="Edit asset"
+                          aria-label={t("assets.editAsset")}
+                          title={t("assets.editAsset")}
                           disabled={isBatchValidating}
                           onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}
                         >
@@ -657,8 +657,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
             <button
               type="button"
               className="admin-assets-backtotop"
-              aria-label="Back to top"
-              title="Back to top"
+              aria-label={t("assets.backToTop")}
+              title={t("assets.backToTop")}
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             >
               <ArrowUp size={16} />
@@ -686,6 +686,8 @@ function filtersEqual(a, b) {
 }
 
 export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClose = null }) {
+  const { t } = useTranslation("admin");
+  const formatSize = useFormatSize();
   const [capabilities, setCapabilities] = useState(null);
   const [file, setFile] = useState(null);
   const [keySuffix, setKeySuffix] = useState("");
@@ -764,13 +766,13 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
         setState({ phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, asset: completed, error: null });
         if (modal && completed.status === "READY") {
           closeAfterSuccess = true;
-          successMessage = "Asset uploaded.";
+          successMessage = t("assets.toastUploaded");
         }
       } else {
         setState({ phase: "pending", progress: 100, asset: prepared.asset, error: null });
         if (modal) {
           closeAfterSuccess = true;
-          successMessage = "Asset uploaded as pending.";
+          successMessage = t("assets.toastUploadedPending");
         }
       }
     } catch (error) {
@@ -809,13 +811,13 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
     <section className={modal ? "admin-asset-modal-panel" : "admin-card"}>
       {!modal && (
         <div className="admin-card-header">
-          <div><h2>Upload Asset</h2><p>Upload a file directly to storage.</p></div>
+          <div><h2>{t("assets.uploadHeading")}</h2><p>{t("assets.uploadTagline")}</p></div>
           {state.asset && <AssetStatus asset={state.asset} />}
         </div>
       )}
-      {!capabilities && !state.error && <p className="admin-muted">Loading...</p>}
+      {!capabilities && !state.error && <p className="admin-muted">{t("assets.loadingGeneric")}</p>}
       {capabilities && !capabilities.directUpload && (
-        <p className="admin-muted">Direct upload is not available with the {capabilities.provider} storage provider.</p>
+        <p className="admin-muted">{t("assets.directUploadUnavailable", { provider: capabilities.provider })}</p>
       )}
       {capabilities?.directUpload && (
         <form className="admin-form admin-asset-modal-form" onSubmit={startUpload}>
@@ -830,7 +832,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
               <input
                 id="asset-file-input"
                 type="file"
-                aria-label="File"
+                aria-label={t("assets.fileFieldAriaLabel")}
                 style={{ display: "none" }}
                 accept=".glb,.gltf,.hdr,.png,.jpg,.jpeg,.webp"
                 onChange={(event) => pickFile(event.target.files?.[0])}
@@ -851,38 +853,38 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
                       setState({ phase: "idle", progress: 0, asset: null, error: null });
                     }}
                   >
-                    Remove
+                    {t("assets.remove")}
                   </button>
                 </div>
               ) : (
                 <div className="asset-drop-zone__prompt">
-                  <p>Drag a file here or <button type="button" className="admin-link-button" onClick={(event) => { event.stopPropagation(); document.getElementById("asset-file-input")?.click(); }}>browse</button></p>
-                  <p className="admin-muted">GLB · HDR · PNG · JPG · WEBP</p>
+                  <p>{t("assets.dropPromptPrefix")}<button type="button" className="admin-link-button" onClick={(event) => { event.stopPropagation(); document.getElementById("asset-file-input")?.click(); }}>{t("assets.browse")}</button></p>
+                  <p className="admin-muted">{t("assets.allowedTypes")}</p>
                 </div>
               )}
             </div>
 
             {file && (
               <fieldset className="admin-fieldset admin-asset-form-grid">
-                {sizeTooLarge && <p className="admin-error" role="alert">File exceeds the configured size limit.</p>}
+                {sizeTooLarge && <p className="admin-error" role="alert">{t("assets.fileTooLarge")}</p>}
                 <label>
-                  <span className="admin-field-label-row">Asset name <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
-                  <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="binh-hoa" />
+                  <span className="admin-field-label-row">{t("assets.assetNameLabel")} <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
+                  <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder={t("assets.assetNamePlaceholder")} />
                 </label>
                 <label>
-                  <span>Status</span>
+                  <span>{t("products.statusLabel")}</span>
                   <select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}>
-                    <option value="READY">Ready - validate and publish</option>
-                    <option value="PENDING">Pending - upload only, review later</option>
+                    <option value="READY">{t("assets.statusReadyOption")}</option>
+                    <option value="PENDING">{t("assets.statusPendingOption")}</option>
                   </select>
                 </label>
                 <label className="admin-asset-form-grid__full admin-readonly-field">
-                  <span>Storage key <span className="admin-asset-readonly-tag">Auto</span></span>
+                  <span>{t("assets.storageKeyLabel")} <span className="admin-asset-readonly-tag">{t("assets.autoTag")}</span></span>
                   <input value={key} readOnly disabled />
                 </label>
                 <label className="admin-asset-form-grid__full">
-                  <span className="admin-field-label-row">Description <span className="admin-muted">(optional)</span> <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
-                  <textarea maxLength={ASSET_DESCRIPTION_MAX_LENGTH} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={2} placeholder="Brief notes about this asset" />
+                  <span className="admin-field-label-row">{t("assets.descriptionLabel")} <span className="admin-muted">{t("assets.optionalTag")}</span> <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
+                  <textarea maxLength={ASSET_DESCRIPTION_MAX_LENGTH} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={2} placeholder={t("assets.descriptionPlaceholder")} />
                 </label>
               </fieldset>
             )}
@@ -893,8 +895,8 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
                 <span>{state.phase} {state.progress}%</span>
               </div>
             )}
-            {state.phase === "cancelled" && <p className="admin-muted">Upload cancelled.</p>}
-            {state.phase === "pending" && <p className="admin-muted">File uploaded. Asset is pending - complete it from the asset page.</p>}
+            {state.phase === "cancelled" && <p className="admin-muted">{t("assets.uploadCancelled")}</p>}
+            {state.phase === "pending" && <p className="admin-muted">{t("assets.uploadPendingNotice")}</p>}
             {state.error && <AdminError error={state.error} />}
             {state.asset && ["ready", "invalid"].includes(state.phase) && <AssetDetails asset={state.asset} />}
           </div>
@@ -902,19 +904,19 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
           <div className="admin-form-actions">
             <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={!canSubmit}>
               <Upload size={14} />
-              Upload Asset
+              {t("assets.uploadAsset")}
             </button>
             {!isUploading && (
               <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? handleClose() : onNavigate("/admin/assets"))}>
                 <X size={14} />
-                Cancel
+                {t("actions.cancel", { ns: "common" })}
               </button>
             )}
-            {isUploading && <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={abort}><X size={14} />Abort</button>}
+            {isUploading && <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={abort}><X size={14} />{t("assets.abort")}</button>}
             {state.asset && ["invalid", "failed", "pending"].includes(state.phase) && (
               <button type="button" className="admin-assets-button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(state.asset.id)}/edit`)}>
                 <Pencil size={14} />
-                Open Asset
+                {t("assets.openAsset")}
               </button>
             )}
           </div>
@@ -927,8 +929,8 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
 
   return (
     <AssetModalFrame
-      title="Upload Asset"
-      description="Upload a file directly to storage and keep the workflow consistent with the asset catalog."
+      title={t("assets.uploadHeading")}
+      description={t("assets.uploadDialogDesc")}
       onClose={handleClose}
       status={state.asset ? <AssetStatus asset={state.asset} /> : null}
     >
@@ -938,6 +940,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
 }
 
 export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, modal = false, onClose = null }) {
+  const { t } = useTranslation("admin");
   const [form, setForm] = useState({ name: "", description: "", status: "READY", key: "", kind: "MODEL" });
   const [asset, setAsset] = useState(null);
   const [state, setState] = useState({ loading: true, saving: false, validating: false, completing: false, deleting: false, regenerating: false, error: null });
@@ -1002,7 +1005,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         kind: saved.kind,
       });
       setState((current) => ({ ...current, saving: false }));
-      toast?.("Saved successfully.");
+      toast?.(t("assets.toastSaved"));
       if (modal) onClose?.();
     } catch (error) {
       setState((current) => ({ ...current, saving: false, error }));
@@ -1016,7 +1019,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
       setAsset(completed);
       setForm((current) => ({ ...current, status: completed.status }));
       setState((current) => ({ ...current, completing: false }));
-      toast?.(`Upload completed - status: ${completed.status}.`);
+      toast?.(t("assets.toastUploadCompleted", { status: completed.status }));
     } catch (error) {
       setState((current) => ({ ...current, completing: false, error }));
     }
@@ -1037,7 +1040,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         kind: updated.kind,
       });
       setState((current) => ({ ...current, validating: false }));
-      toast?.("Validation completed.");
+      toast?.(t("assets.toastValidationCompleted"));
     } catch (error) {
       setState((current) => ({ ...current, validating: false, error }));
     }
@@ -1049,10 +1052,10 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
     try {
       await deleteAsset(asset.id, adminApiKey);
       if (modal) {
-        toast?.("Asset deleted.");
+        toast?.(t("assets.toastDeleted"));
         onClose?.();
       } else {
-        onNavigate("/admin/assets?message=Asset deleted.");
+        onNavigate(`/admin/assets?message=${encodeURIComponent(t("assets.toastDeleted"))}`);
       }
     } catch (error) {
       setState((current) => ({ ...current, deleting: false, error }));
@@ -1071,9 +1074,9 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
     <section className={modal ? "admin-asset-modal-panel" : "admin-card"}>
       {showDeleteConfirm && (
         <ConfirmDialog
-          title={`Delete asset "${asset?.key}"?`}
-          description="This cannot be undone."
-          confirmLabel="Delete"
+          title={t("assets.deleteAssetTitle", { key: asset?.key })}
+          description={t("assets.deleteAssetDesc")}
+          confirmLabel={t("assets.deleteConfirm")}
           confirmVariant="danger"
           onConfirm={remove}
           onCancel={() => setShowDeleteConfirm(false)}
@@ -1081,7 +1084,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
       )}
       {!modal && (
         <div className="admin-card-header">
-          <div><h2>Edit Asset</h2><p>{asset?.key ?? assetId}</p></div>
+          <div><h2>{t("assets.editHeading")}</h2><p>{asset?.key ?? assetId}</p></div>
           {asset && <AssetStatus asset={asset} />}
         </div>
       )}
@@ -1093,37 +1096,37 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
           <div className="admin-asset-modal-scroll">
             <fieldset className="admin-fieldset admin-asset-form-grid admin-asset-form-grid--summary">
               <label>
-                <span className="admin-field-label-row">Asset name <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
-                <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="binh-hoa" />
+                <span className="admin-field-label-row">{t("assets.assetNameLabel")} <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
+                <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder={t("assets.assetNamePlaceholder")} />
               </label>
               <label>
-                <span>Status</span>
+                <span>{t("products.statusLabel")}</span>
                 <select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}>
-                  <option value="READY" disabled={!canSetReady}>Ready{canSetReady ? "" : " (run Validate to set)"}</option>
-                  <option value="PENDING">Pending</option>
-                  <option value="INVALID">Invalid</option>
-                  <option value="MISSING">Missing</option>
+                  <option value="READY" disabled={!canSetReady}>{t("status.READY", { ns: "common" })}{canSetReady ? "" : t("assets.readyOptionLocked")}</option>
+                  <option value="PENDING">{t("assets.pendingOption")}</option>
+                  <option value="INVALID">{t("assets.invalidOption")}</option>
+                  <option value="MISSING">{t("assets.missingOption")}</option>
                 </select>
               </label>
               <label className="admin-asset-form-grid__full">
-                <span className="admin-field-label-row">Description <span className="admin-muted">(optional)</span> <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
-                <textarea maxLength={ASSET_DESCRIPTION_MAX_LENGTH} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={2} placeholder="Brief notes about this asset" />
+                <span className="admin-field-label-row">{t("assets.descriptionLabel")} <span className="admin-muted">{t("assets.optionalTag")}</span> <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
+                <textarea maxLength={ASSET_DESCRIPTION_MAX_LENGTH} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={2} placeholder={t("assets.descriptionPlaceholder")} />
               </label>
             </fieldset>
 
             <fieldset className="admin-fieldset admin-asset-form-grid admin-asset-form-grid--storage">
-              <legend>Storage</legend>
+              <legend>{t("assets.storageLegend")}</legend>
               <label className="admin-asset-form-grid__full admin-readonly-field">
-                <span>Key</span>
-                <input value={form.key} readOnly disabled placeholder="models/product.glb" />
+                <span>{t("assets.keyLabel")}</span>
+                <input value={form.key} readOnly disabled placeholder={t("assets.storageKeyPlaceholder")} />
               </label>
-              {invalidKey && <p className="admin-error admin-asset-form-grid__full" role="alert">Storage key must be a safe relative path.</p>}
+              {invalidKey && <p className="admin-error admin-asset-form-grid__full" role="alert">{t("assets.invalidKeyError")}</p>}
               <label>
-                <span>Kind</span>
+                <span>{t("assets.kindLabel")}</span>
                 <select
                   value={form.kind}
                   disabled={isReferenced}
-                  title={isReferenced ? "Kind cannot change while this asset is referenced by other content." : undefined}
+                  title={isReferenced ? t("assets.kindLockedTitle") : undefined}
                   onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value }))}
                 >
                   {kindOptions.map((kind) => <option key={kind}>{kind}</option>)}
@@ -1131,16 +1134,16 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
               </label>
               {isReferenced && (
                 <p className="admin-muted admin-asset-form-grid__full">
-                  Kind is locked because this asset is referenced by other content.
+                  {t("assets.kindLockedNotice")}
                 </p>
               )}
               {!isReferenced && kindChanged && (
                 <p className="admin-error admin-asset-form-grid__full" role="alert">
-                  Changing kind will reset this asset to PENDING and clear its validation status.
+                  {t("assets.kindChangeWarning")}
                 </p>
               )}
               <label className="admin-readonly-field">
-                <span>Public URL</span>
+                <span>{t("assets.publicUrlLabel")}</span>
                 <input value={asset?.publicUrl ?? ""} readOnly disabled />
               </label>
             </fieldset>
@@ -1166,11 +1169,11 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
           <div className="admin-form-actions admin-form-actions--modal-footer">
             <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={invalidKey || state.saving}>
               <CheckCheck size={14} />
-              {state.saving ? "Saving..." : "Save Changes"}
+              {state.saving ? t("assets.saving") : t("assets.saveChanges")}
             </button>
             <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? onClose?.() : onNavigate("/admin/assets"))}>
               <X size={14} />
-              {modal ? "Cancel" : "Back to list"}
+              {modal ? t("actions.cancel", { ns: "common" }) : t("assets.backToList")}
             </button>
           </div>
         </form>
@@ -1182,7 +1185,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
 
   return (
     <AssetModalFrame
-      title="Edit Asset"
+      title={t("assets.editHeading")}
       description={asset?.key ?? assetId}
       onClose={onClose}
       status={asset ? <AssetStatus asset={asset} /> : null}
@@ -1193,6 +1196,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
 }
 
 export function AssetCreatePage({ adminApiKey, onNavigate }) {
+  const { t } = useTranslation("admin");
   const [form, setForm] = useState({ key: "", kind: "MODEL", status: "READY", name: "", description: "" });
   const [state, setState] = useState({ saving: false, error: null });
 
@@ -1207,7 +1211,7 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
         ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
       }, adminApiKey);
-      onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit?message=Created successfully.`);
+      onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit?message=${encodeURIComponent(t("messages.createdSuccessfully", { ns: "common" }))}`);
     } catch (error) {
       setState({ saving: false, error });
     }
@@ -1216,44 +1220,44 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
   return (
     <section className="admin-card">
       <div className="admin-card-header">
-        <div><h2>Create Asset</h2><p>Register an existing storage object.</p></div>
+        <div><h2>{t("assets.createHeading")}</h2><p>{t("assets.createTagline")}</p></div>
       </div>
       {state.error && <AdminError error={state.error} />}
       <form className="admin-form" onSubmit={save}>
         <fieldset className="admin-fieldset">
           <label>
-            <span>Storage key</span>
-            <input value={form.key} onChange={(event) => setForm((current) => ({ ...current, key: event.target.value }))} placeholder="models/product.glb" />
+            <span>{t("assets.storageKeyLabel")}</span>
+            <input value={form.key} onChange={(event) => setForm((current) => ({ ...current, key: event.target.value }))} placeholder={t("assets.storageKeyPlaceholder")} />
           </label>
           <label>
-            <span>Kind</span>
+            <span>{t("assets.kindLabel")}</span>
             <select value={form.kind} onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value }))}>
               {["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}
             </select>
           </label>
           <label>
-            <span>Status</span>
+            <span>{t("products.statusLabel")}</span>
             <select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}>
               {["READY", "PENDING", "INVALID", "MISSING"].map((status) => <option key={status}>{status}</option>)}
             </select>
           </label>
           <label>
-            <span className="admin-field-label-row">Asset name <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
+            <span className="admin-field-label-row">{t("assets.assetNameLabel")} <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
             <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
           </label>
           <label>
-            <span className="admin-field-label-row">Description <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
+            <span className="admin-field-label-row">{t("assets.descriptionLabel")} <CharacterCounter value={form.description} max={ASSET_DESCRIPTION_MAX_LENGTH} /></span>
             <textarea maxLength={ASSET_DESCRIPTION_MAX_LENGTH} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={2} />
           </label>
         </fieldset>
         <div className="admin-form-actions">
           <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={state.saving || !form.key.trim()}>
             <Upload size={14} />
-            {state.saving ? "Creating..." : "Create Asset"}
+            {state.saving ? t("products.creating") : t("assets.createAssetButton")}
           </button>
           <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate("/admin/assets")}>
             <X size={14} />
-            Cancel
+            {t("actions.cancel", { ns: "common" })}
           </button>
         </div>
       </form>
@@ -1262,8 +1266,9 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
 }
 
 function SortableHeader({ label, column, sort, onToggle }) {
+  const { t } = useTranslation("admin");
   const state = sort.key === column ? sort.direction : null;
-  const directionLabel = state ? formatSortDirection(column, state) : "Not sorted";
+  const directionLabel = state ? formatSortDirection(t, column, state) : t("assets.notSorted");
   const SortIcon = state === "asc" ? ArrowUp : state === "desc" ? ArrowDown : ArrowDownUp;
 
   return (
@@ -1285,16 +1290,16 @@ function SortableHeader({ label, column, sort, onToggle }) {
   );
 }
 
-function formatSortDirection(column, direction) {
+function formatSortDirection(t, column, direction) {
   const labels = {
-    image: { asc: "No image first", desc: "Image first" },
-    name: { asc: "A-Z", desc: "Z-A" },
-    kind: { asc: "A-Z", desc: "Z-A" },
-    size: { asc: "Small-Large", desc: "Large-Small" },
-    lastValidated: { asc: "Oldest", desc: "Newest" },
-    referencedBy: { asc: "Fewest", desc: "Most" },
+    image: { asc: t("assets.sortImageAsc"), desc: t("assets.sortImageDesc") },
+    name: { asc: t("assets.sortAZ"), desc: t("assets.sortZA") },
+    kind: { asc: t("assets.sortAZ"), desc: t("assets.sortZA") },
+    size: { asc: t("assets.sortSizeAsc"), desc: t("assets.sortSizeDesc") },
+    lastValidated: { asc: t("assets.sortOldestFirst"), desc: t("assets.sortNewestFirst") },
+    referencedBy: { asc: t("assets.sortFewest"), desc: t("assets.sortMost") },
   };
-  return labels[column]?.[direction] ?? (direction === "asc" ? "Ascending" : "Descending");
+  return labels[column]?.[direction] ?? (direction === "asc" ? t("assets.sortAscending") : t("assets.sortDescending"));
 }
 
 function CharacterCounter({ value, max }) {
@@ -1303,6 +1308,7 @@ function CharacterCounter({ value, max }) {
 }
 
 function AssetModalFrame({ title, description, status = null, dialogClassName = "", onClose, children }) {
+  const { t } = useTranslation("common");
   useBodyScrollLock(true);
 
   useEffect(() => {
@@ -1336,7 +1342,7 @@ function AssetModalFrame({ title, description, status = null, dialogClassName = 
             </div>
             <div className="admin-asset-dialog__header-actions">
               {status}
-              <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label="Close" onClick={() => onClose?.()}>
+              <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label={t("actions.close")} onClick={() => onClose?.()}>
                 <X size={16} />
               </button>
             </div>
@@ -1359,6 +1365,9 @@ function AssetDetails({
   onDelete,
   onAssetUpdated,
 }) {
+  const { t } = useTranslation("admin");
+  const formatSize = useFormatSize();
+  const formatDate = useFormatDate();
   const references = asset.referencedBy ?? [];
   const showActions = hasStagedUpload || Boolean(onValidate) || Boolean(onDelete);
   const canUploadPreviewImage = Boolean(adminApiKey && onAssetUpdated);
@@ -1370,16 +1379,16 @@ function AssetDetails({
 
   return (
     <fieldset className="admin-fieldset admin-asset-details">
-      <legend>Inspection</legend>
+      <legend>{t("assets.inspectionLegend")}</legend>
       <div className="admin-asset-details__hero">
         <AssetImageState asset={asset} size="large" />
         <div className="admin-asset-details__facts">
-          <p><strong>Public URL</strong><code title={asset.publicUrl}>{asset.publicUrl}</code></p>
-          <p><strong>Size</strong><span>{formatSize(asset.sizeBytes)}</span></p>
-          <p><strong>MIME</strong><span>{asset.mimeType ?? "-"}</span></p>
-          <p><strong>Last validated</strong><span>{formatDate(asset.lastValidatedAt)}</span></p>
-          <p><strong>Preview status</strong><span>{formatPreviewStatus(asset)}</span></p>
-          {asset.previewError?.message && <p><strong>Preview error</strong><span>{asset.previewError.message}</span></p>}
+          <p><strong>{t("assets.publicUrlLabel")}</strong><code title={asset.publicUrl}>{asset.publicUrl}</code></p>
+          <p><strong>{t("assets.sizeFact")}</strong><span>{formatSize(asset.sizeBytes)}</span></p>
+          <p><strong>{t("assets.mimeFact")}</strong><span>{asset.mimeType ?? "-"}</span></p>
+          <p><strong>{t("assets.lastValidatedFact")}</strong><span>{formatDate(asset.lastValidatedAt)}</span></p>
+          <p><strong>{t("assets.previewStatusFact")}</strong><span><PreviewStatusFact asset={asset} /></span></p>
+          {asset.previewError?.message && <p><strong>{t("assets.previewErrorFact")}</strong><span>{asset.previewError.message}</span></p>}
         </div>
       </div>
       {showActions && (
@@ -1387,15 +1396,15 @@ function AssetDetails({
           {hasStagedUpload && (
             <button type="button" className="admin-assets-button" disabled={state.completing} onClick={onCompleteUpload}>
               <Upload size={14} />
-              {state.completing ? "Completing..." : "Complete upload"}
+              {state.completing ? t("assets.completingUpload") : t("assets.completeUpload")}
             </button>
           )}
           {onValidate && (
             <button
               type="button"
               className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-              aria-label={state.validating ? "Validating asset" : "Validate asset"}
-              title={state.validating ? "Validating asset" : "Validate asset"}
+              aria-label={state.validating ? t("assets.validatingAsset") : t("assets.validateAsset")}
+              title={state.validating ? t("assets.validatingAsset") : t("assets.validateAsset")}
               disabled={state.validating}
               onClick={onValidate}
             >
@@ -1406,8 +1415,8 @@ function AssetDetails({
             <button
               type="button"
               className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"
-              aria-label={references.length > 0 ? "Referenced asset cannot be deleted" : state.deleting ? "Deleting asset" : "Delete asset"}
-              title={references.length > 0 ? "Referenced asset cannot be deleted" : state.deleting ? "Deleting asset" : "Delete asset"}
+              aria-label={references.length > 0 ? t("assets.referencedCannotDelete") : state.deleting ? t("assets.deletingAsset") : t("assets.deleteAsset")}
+              title={references.length > 0 ? t("assets.referencedCannotDelete") : state.deleting ? t("assets.deletingAsset") : t("assets.deleteAsset")}
               disabled={references.length > 0 || state.deleting}
               onClick={onDelete}
             >
@@ -1433,6 +1442,8 @@ function AssetDetails({
 }
 
 function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
+  const { t } = useTranslation("admin");
+  const formatSize = useFormatSize();
   const [file, setFile] = useState(null);
   const [state, setState] = useState({ phase: "idle", progress: 0, error: null });
   const activeControllerRef = useRef(null);
@@ -1483,7 +1494,7 @@ function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
       onRetried(completed);
       setFile(null);
       setState({ phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, error: null });
-      toast?.(completed.status === "READY" ? "Retry upload succeeded." : "Retry upload completed but is still invalid.");
+      toast?.(completed.status === "READY" ? t("assets.toastRetrySucceeded") : t("assets.toastRetryStillInvalid"));
     } catch (error) {
       if (error.name === "AbortError") {
         setState({ phase: "cancelled", progress: 0, error: null });
@@ -1511,10 +1522,9 @@ function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
     <section className="admin-asset-preview-upload">
       <div className="admin-asset-preview-upload__header">
         <div>
-          <strong>Retry upload</strong>
+          <strong>{t("assets.retryHeading")}</strong>
           <p className="admin-muted">
-            This asset's file is {asset.status === "MISSING" ? "missing" : "invalid"}. Upload a replacement for the
-            same storage key instead of creating a new asset.
+            {t("assets.retryDescSuffix", { state: asset.status === "MISSING" ? t("assets.retryDescMissing") : t("assets.retryDescInvalid") })}
           </p>
         </div>
       </div>
@@ -1543,21 +1553,21 @@ function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
                   setState({ phase: "idle", progress: 0, error: null });
                 }}
               >
-                Remove
+                {t("assets.remove")}
               </button>
             </div>
           ) : (
             <div className="asset-drop-zone__prompt">
-              <p>Select a replacement file for <code>{asset.key}</code>.</p>
+              <p>{t("assets.selectReplacementFile", { key: asset.key })}</p>
               <button type="button" className="admin-assets-button admin-assets-button--ghost" disabled={busy} onClick={() => document.getElementById(inputId)?.click()}>
                 <Upload size={14} />
-                Choose file
+                {t("assets.chooseFile")}
               </button>
             </div>
           )}
         </div>
         {file && kindMismatch && (
-          <p className="admin-error" role="alert">File extension does not match this asset's kind ({asset.kind}).</p>
+          <p className="admin-error" role="alert">{t("assets.kindMismatchError", { kind: asset.kind })}</p>
         )}
         {busy && (
           <div className="admin-upload-progress">
@@ -1568,23 +1578,25 @@ function RetryUploadPanel({ asset, adminApiKey, onRetried }) {
         <div className="admin-asset-inline-actions">
           <button type="button" className="admin-assets-button" disabled={!canRetry} onClick={submitRetry}>
             <RefreshCcw size={14} />
-            {busy ? "Retrying..." : "Retry upload"}
+            {busy ? t("assets.retrying") : t("assets.retryUpload")}
           </button>
           {busy && (
             <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={abortRetry}>
               <X size={14} />
-              Abort
+              {t("assets.abort")}
             </button>
           )}
         </div>
       </div>
-      {state.phase === "cancelled" && <p className="admin-muted">Retry cancelled.</p>}
+      {state.phase === "cancelled" && <p className="admin-muted">{t("assets.retryCancelled")}</p>}
       {state.error && <AdminError error={state.error} />}
     </section>
   );
 }
 
 function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) {
+  const { t } = useTranslation("admin");
+  const formatSize = useFormatSize();
   const [capabilities, setCapabilities] = useState(null);
   const [file, setFile] = useState(null);
   const [previewKeySuffix, setPreviewKeySuffix] = useState("");
@@ -1647,7 +1659,7 @@ function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) 
       onAttached(updated);
       setFile(null);
       setState({ phase: "done", progress: 100, error: null });
-      toast?.("Preview image attached.");
+      toast?.(t("assets.toastPreviewAttached"));
     } catch (error) {
       if (error.name === "AbortError") {
         setState({ phase: "cancelled", progress: 0, error: null });
@@ -1678,15 +1690,15 @@ function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) 
     <section className="admin-asset-preview-upload">
       <div className="admin-asset-preview-upload__header">
         <div>
-          <strong>Preview image</strong>
-          <p className="admin-muted">Upload an IMAGE asset to override the thumbnail shown for this asset.</p>
+          <strong>{t("assets.previewImageHeading")}</strong>
+          <p className="admin-muted">{t("assets.previewImageTagline")}</p>
         </div>
-        {disabled && <span className="admin-asset-readonly-tag">In queue</span>}
+        {disabled && <span className="admin-asset-readonly-tag">{t("assets.inQueueTag")}</span>}
       </div>
-      {disabled && <p className="admin-muted">Preview job is in queue. Wait until it finishes before adding a manual image.</p>}
-      {!capabilities && !state.error && <p className="admin-muted">Checking upload support...</p>}
+      {disabled && <p className="admin-muted">{t("assets.previewInQueueNotice")}</p>}
+      {!capabilities && !state.error && <p className="admin-muted">{t("assets.checkingUploadSupport")}</p>}
       {capabilities && !capabilities.directUpload && (
-        <p className="admin-muted">Direct upload is not available with the {capabilities.provider} storage provider.</p>
+        <p className="admin-muted">{t("assets.directUploadUnavailable", { provider: capabilities.provider })}</p>
       )}
       {capabilities?.directUpload && (
         <div className="admin-asset-preview-upload__body">
@@ -1717,24 +1729,24 @@ function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) 
                     setState({ phase: "idle", progress: 0, error: null });
                   }}
                 >
-                  Remove
+                  {t("assets.remove")}
                 </button>
               </div>
             ) : (
               <div className="asset-drop-zone__prompt">
-                <p>Select a PNG, JPG, or WEBP preview image.</p>
+                <p>{t("assets.selectPreviewImagePrompt")}</p>
                 <button type="button" className="admin-assets-button admin-assets-button--ghost" disabled={disabled || busy} onClick={() => document.getElementById(inputId)?.click()}>
                   <Upload size={14} />
-                  Choose image
+                  {t("assets.chooseImage")}
                 </button>
               </div>
             )}
           </div>
           {file && (
             <div className="admin-asset-preview-upload__meta">
-              {!fileValid && <p className="admin-error" role="alert">Preview image must be PNG, JPG, JPEG, or WEBP.</p>}
-              {sizeTooLarge && <p className="admin-error" role="alert">Image exceeds the configured IMAGE size limit.</p>}
-              <p className="admin-muted">Upload key: <code>{previewKey}</code></p>
+              {!fileValid && <p className="admin-error" role="alert">{t("assets.previewImageInvalidType")}</p>}
+              {sizeTooLarge && <p className="admin-error" role="alert">{t("assets.previewImageTooLarge")}</p>}
+              <p className="admin-muted">{t("assets.uploadKeyLabel")} <code>{previewKey}</code></p>
             </div>
           )}
           {busy && (
@@ -1746,18 +1758,18 @@ function ManualPreviewImageUpload({ asset, adminApiKey, disabled, onAttached }) 
           <div className="admin-asset-inline-actions">
             <button type="button" className="admin-assets-button" disabled={!canUpload} onClick={submitImage}>
               <ImageIcon size={14} />
-              {busy ? "Uploading..." : "Add image"}
+              {busy ? t("assets.uploading") : t("assets.addImage")}
             </button>
             {busy && (
               <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={abortPreviewUpload}>
                 <X size={14} />
-                Abort
+                {t("assets.abort")}
               </button>
             )}
           </div>
         </div>
       )}
-      {state.phase === "cancelled" && <p className="admin-muted">Preview image upload cancelled.</p>}
+      {state.phase === "cancelled" && <p className="admin-muted">{t("assets.previewImageCancelled")}</p>}
       {state.error && <AdminError error={state.error} />}
     </section>
   );
@@ -1767,20 +1779,25 @@ function includesText(value, query) {
   return String(value ?? "").toLowerCase().includes(String(query ?? "").trim().toLowerCase());
 }
 
-function formatReferenceCount(items) {
-  const count = items?.length ?? 0;
-  if (count === 0) return "0 refs";
-  return `${count} ref${count === 1 ? "" : "s"}`;
+function useFormatReferenceCount() {
+  const { t } = useTranslation("admin");
+  return (items) => t("assets.refsCount", { count: items?.length ?? 0 });
 }
 
-function formatSize(value) {
-  if (value == null) return "-";
-  const bytes = Number(value);
-  return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(2)} MB` : `${bytes.toLocaleString()} B`;
+function useFormatSize() {
+  const { i18n } = useTranslation();
+  return (value) => {
+    if (value == null) return "-";
+    const bytes = Number(value);
+    return bytes >= 1_000_000
+      ? `${(bytes / 1_000_000).toLocaleString(i18n.language, { maximumFractionDigits: 2, minimumFractionDigits: 2 })} MB`
+      : `${bytes.toLocaleString(i18n.language)} B`;
+  };
 }
 
-function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "Never";
+function useFormatDate() {
+  const { t, i18n } = useTranslation("common");
+  return (value) => (value ? new Date(value).toLocaleString(i18n.language) : t("time.never"));
 }
 
 function isCatalogAsset(asset) {
@@ -1792,7 +1809,8 @@ function withDisplayName(item) {
 }
 
 function AssetImageState({ asset, size = "default" }) {
-  const preview = getAssetImageState(asset);
+  const { t } = useTranslation("admin");
+  const preview = useAssetImageState(asset);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   return (
@@ -1802,8 +1820,8 @@ function AssetImageState({ asset, size = "default" }) {
           <button
             type="button"
             className="admin-assets-preview-clickable"
-            aria-label="View full size"
-            title="Click to enlarge"
+            aria-label={t("assets.viewFullSize")}
+            title={t("assets.clickToEnlarge")}
             onClick={() => setLightboxOpen(true)}
           >
             <img className="admin-assets-image-thumb" src={preview.url} alt="" loading="lazy" />
@@ -1822,6 +1840,7 @@ function AssetImageState({ asset, size = "default" }) {
 }
 
 function ImageLightbox({ url, onClose }) {
+  const { t } = useTranslation("admin");
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -1833,7 +1852,7 @@ function ImageLightbox({ url, onClose }) {
       className="admin-lightbox-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Image preview"
+      aria-label={t("assets.imagePreviewAriaLabel")}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <img
@@ -1847,7 +1866,7 @@ function ImageLightbox({ url, onClose }) {
 }
 
 function PreviewStatusBadge({ asset }) {
-  const preview = getAssetImageState(asset);
+  const preview = useAssetImageState(asset);
   return (
     <span className={`admin-assets-preview-badge admin-assets-preview-badge--${preview.tone}`}>
       {preview.icon}
@@ -1861,22 +1880,25 @@ function resolveAssetPreviewUrl(asset) {
   return asset.previewImage?.publicUrl ?? null;
 }
 
-function formatPreviewStatus(asset) {
-  if (asset.kind === "IMAGE") return "N/A";
-  return asset.previewStatus ?? "None";
+function PreviewStatusFact({ asset }) {
+  const { t } = useTranslation("admin");
+  if (asset.kind === "IMAGE") return t("assets.notApplicable");
+  if (!asset.previewStatus) return t("assets.none");
+  return t(`status.${asset.previewStatus}`, { ns: "common", defaultValue: asset.previewStatus });
 }
 
 function assetCanRegeneratePreview(asset) {
   return ["MODEL", "HDR"].includes(asset.kind) && asset.status === "READY" && asset.previewStatus !== "PROCESSING";
 }
 
-function getAssetImageState(asset) {
+function useAssetImageState(asset) {
+  const { t } = useTranslation("admin");
   const previewUrl = resolveAssetPreviewUrl(asset);
   if (previewUrl) {
     return {
       url: previewUrl,
-      label: "Image ready",
-      badgeLabel: asset.kind === "IMAGE" ? "Source image" : "Preview ready",
+      label: t("assets.imageReady"),
+      badgeLabel: asset.kind === "IMAGE" ? t("assets.sourceImage") : t("assets.previewReady"),
       tone: "ready",
       icon: <ImageIcon size={16} />,
     };
@@ -1884,8 +1906,8 @@ function getAssetImageState(asset) {
   if (["PENDING", "PROCESSING"].includes(asset.previewStatus)) {
     return {
       url: null,
-      label: "In queue",
-      badgeLabel: "Queued",
+      label: t("assets.inQueueLabel"),
+      badgeLabel: t("assets.queuedBadge"),
       tone: "queue",
       icon: <Clock3 size={16} />,
     };
@@ -1893,16 +1915,16 @@ function getAssetImageState(asset) {
   if (asset.status === "MISSING" || asset.previewStatus === "FAILED" || asset.previewError || asset.status === "INVALID") {
     return {
       url: null,
-      label: asset.status === "MISSING" ? "Image missing" : "Image error",
-      badgeLabel: asset.status === "MISSING" ? "Missing" : "Error",
+      label: asset.status === "MISSING" ? t("assets.imageMissing") : t("assets.imageError"),
+      badgeLabel: asset.status === "MISSING" ? t("assets.missingBadge") : t("assets.errorBadge"),
       tone: "error",
       icon: asset.status === "MISSING" ? <ImageOff size={16} /> : <TriangleAlert size={16} />,
     };
   }
   return {
     url: null,
-    label: "No image",
-    badgeLabel: "No image",
+    label: t("assets.noImageLabel"),
+    badgeLabel: t("assets.noImageLabel"),
     tone: "empty",
     icon: <ShieldAlert size={16} />,
   };

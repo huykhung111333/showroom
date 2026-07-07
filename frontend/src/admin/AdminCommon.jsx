@@ -1,16 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { applyListControls, filterItems, paginateItems } from "./adminListControls.js";
 import { Tooltip } from "../components/ui/Tooltip";
 
 // ── Error / Validation ─────────────────────────────────────────────────────
 
 export function AdminError({ error }) {
+  const { t } = useTranslation("common");
   const validationErrors = error.details?.validationErrors;
   return (
     <div className="admin-error" role="alert">
       <div>{error.message}</div>
-      {error.requestId && <div>Request ID: <code>{error.requestId}</code></div>}
+      {error.requestId && <div>{t("error.requestIdLabel")} <code>{error.requestId}</code></div>}
       {Array.isArray(validationErrors) && validationErrors.length > 0 && (
         <ul>{validationErrors.map((message) => <li key={message}>{message}</li>)}</ul>
       )}
@@ -19,10 +21,11 @@ export function AdminError({ error }) {
 }
 
 export function ValidationSummary({ errors }) {
+  const { t } = useTranslation("common");
   if (!errors || errors.length === 0) return null;
   return (
     <div className="admin-error" role="alert">
-      <strong>Fix these issues before saving:</strong>
+      <strong>{t("validation.fixIssues")}</strong>
       <ul>{errors.map((message) => <li key={message}>{message}</li>)}</ul>
     </div>
   );
@@ -69,7 +72,8 @@ export function useBodyScrollLock(active = true) {
 
 // ── Confirm Dialog ─────────────────────────────────────────────────────────
 
-export function ConfirmDialog({ title, description, confirmLabel = "Confirm", confirmVariant = "default", onConfirm, onCancel }) {
+export function ConfirmDialog({ title, description, confirmLabel, confirmVariant = "default", onConfirm, onCancel }) {
+  const { t } = useTranslation("common");
   const ref = useRef(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
@@ -78,9 +82,9 @@ export function ConfirmDialog({ title, description, confirmLabel = "Confirm", co
         <h3 className="admin-dialog-title">{title}</h3>
         {description && <p className="admin-dialog-desc">{description}</p>}
         <div className="admin-dialog-actions">
-          <button type="button" onClick={onCancel}>Cancel</button>
+          <button type="button" onClick={onCancel}>{t("actions.cancel")}</button>
           <button type="button" className={confirmVariant === "danger" ? "admin-danger-button" : ""} onClick={onConfirm}>
-            {confirmLabel}
+            {confirmLabel ?? t("actions.confirm")}
           </button>
         </div>
       </div>
@@ -108,6 +112,7 @@ export function FormSkeleton({ rows = 4 }) {
 const ToastContext = createContext(null);
 
 export function ToastProvider({ children }) {
+  const { t } = useTranslation("common");
   const [toasts, setToasts] = useState([]);
   const timers = useRef({});
 
@@ -127,13 +132,13 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={addToast}>
       {children}
       <div className="admin-toast-stack" role="log" aria-live="polite" aria-atomic="false">
-        {toasts.map((t) => (
-          <div key={t.id} className={`admin-toast admin-toast--${t.variant}`} role="status">
-            <span>{t.message}</span>
+        {toasts.map((toastItem) => (
+          <div key={toastItem.id} className={`admin-toast admin-toast--${toastItem.variant}`} role="status">
+            <span>{toastItem.message}</span>
             <button
               className="admin-toast-close"
-              aria-label="Dismiss"
-              onClick={() => dismiss(t.id)}
+              aria-label={t("actions.dismiss")}
+              onClick={() => dismiss(toastItem.id)}
             >×</button>
           </div>
         ))}
@@ -210,19 +215,20 @@ export function useListControls(items, options) {
   return { query, setQuery, filters, setFilters, updateFilter, sort, setSort, toggleSort, filtered };
 }
 
-export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, placeholder = "Search…", children }) {
+export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, placeholder, children }) {
+  const { t } = useTranslation("common");
   return (
     <div className="admin-list-toolbar">
       <input
         className="admin-list-search"
         type="search"
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("list.defaultSearchPlaceholder")}
         value={query}
         onChange={(e) => onQuery(e.target.value)}
       />
       {filterOptions && (
         <select className="admin-select" value={filter} onChange={(e) => onFilter(e.target.value)}>
-          <option value="ALL">All</option>
+          <option value="ALL">{t("list.allOption")}</option>
           {filterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       )}
@@ -247,35 +253,36 @@ export function usePagination(items, pageSize = 20) {
 }
 
 export function Pagination({ page, pageCount, total, pageSize = 20, goTo }) {
+  const { t } = useTranslation("common");
   const start = total === 0 ? 0 : page * pageSize + 1;
   const end = total != null ? Math.min((page + 1) * pageSize, total) : Math.min((page + 1) * pageSize, pageCount * pageSize);
   const totalDisplay = total ?? pageCount * pageSize;
   const label = totalDisplay === 0
-    ? "No items"
+    ? t("pagination.noItems")
     : pageCount <= 1
-      ? `Showing all ${totalDisplay} item${totalDisplay === 1 ? "" : "s"}`
-      : `${start}–${end} of ${totalDisplay}`;
+      ? t("pagination.showingAll", { count: totalDisplay })
+      : t("pagination.rangeOfTotal", { start, end, total: totalDisplay });
 
   return (
-    <nav className="admin-pagination" role="navigation" aria-label="Pagination">
+    <nav className="admin-pagination" role="navigation" aria-label={t("pagination.ariaLabel")}>
       <button
         type="button"
-        aria-label="Previous page"
+        aria-label={t("pagination.previousPage")}
         aria-disabled={page === 0}
         disabled={page === 0}
         onClick={() => goTo(page - 1)}
       >
-        ← Prev
+        {t("pagination.prev")}
       </button>
       <span aria-live="polite" aria-atomic="true">{label}</span>
       <button
         type="button"
-        aria-label="Next page"
+        aria-label={t("pagination.nextPage")}
         aria-disabled={page >= pageCount - 1}
         disabled={page >= pageCount - 1}
         onClick={() => goTo(page + 1)}
       >
-        Next →
+        {t("pagination.next")}
       </button>
     </nav>
   );
@@ -378,12 +385,12 @@ export function InfoHint({ text }) {
 
 // ── ShortcutHelp ───────────────────────────────────────────────────────────
 
-const SHORTCUTS = [
-  { key: "?",      desc: "Show/hide this shortcuts panel" },
-  { key: "Escape", desc: "Close dialog or modal" },
-];
-
 export function ShortcutHelp() {
+  const { t } = useTranslation("common");
+  const SHORTCUTS = [
+    { key: "?", desc: t("shortcuts.toggleHelp") },
+    { key: "Escape", desc: t("shortcuts.closeDialog") },
+  ];
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const handler = (e) => {
@@ -402,16 +409,16 @@ export function ShortcutHelp() {
     <>
       <button
         className="admin-shortcut-trigger"
-        aria-label="Keyboard shortcuts"
+        aria-label={t("shortcuts.trigger")}
         onClick={() => setOpen((o) => !o)}
         type="button"
       >?</button>
       {open && (
-        <div className="admin-shortcut-overlay" role="dialog" aria-label="Keyboard shortcuts">
+        <div className="admin-shortcut-overlay" role="dialog" aria-label={t("shortcuts.trigger")}>
           <div className="admin-shortcut-panel">
             <div className="admin-shortcut-header">
-              <strong>Keyboard shortcuts</strong>
-              <button type="button" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+              <strong>{t("shortcuts.panelTitle")}</strong>
+              <button type="button" aria-label={t("actions.close")} onClick={() => setOpen(false)}>×</button>
             </div>
             <ul className="admin-shortcut-list">
               {SHORTCUTS.map((s) => (
@@ -428,26 +435,28 @@ export function ShortcutHelp() {
 // ── Status Badge ───────────────────────────────────────────────────────────
 
 const STATUS_BADGE_MAP = {
-  DRAFT:      { label: "Draft",      cls: "badge--draft" },
-  PUBLIC:     { label: "Public",     cls: "badge--ready" },
-  PUBLISHED:  { label: "Published",  cls: "badge--published" },
-  UNLISTED:   { label: "Unlisted",   cls: "badge--unlisted" },
-  ARCHIVED:   { label: "Archived",   cls: "badge--archived" },
-  READY:      { label: "Ready",      cls: "badge--ready" },
-  SUCCESS:    { label: "Success",    cls: "badge--ready" },
-  PROCESSING: { label: "Processing", cls: "badge--processing" },
-  PENDING:    { label: "Pending",    cls: "badge--processing" },
-  FAILED:     { label: "Failed",     cls: "badge--failed" },
-  FAILURE:    { label: "Failure",    cls: "badge--failed" },
-  MODEL:      { label: "Model",      cls: "badge--kind-model" },
-  HDR:        { label: "HDR",        cls: "badge--kind-hdr" },
-  IMAGE:      { label: "Image",      cls: "badge--kind-image" },
-  OTHER:      { label: "Other",      cls: "badge--kind-other" },
+  DRAFT:      { i18nKey: "status.DRAFT",      cls: "badge--draft" },
+  PUBLIC:     { i18nKey: "status.PUBLIC",     cls: "badge--ready" },
+  PUBLISHED:  { i18nKey: "status.PUBLISHED",  cls: "badge--published" },
+  UNLISTED:   { i18nKey: "status.UNLISTED",   cls: "badge--unlisted" },
+  ARCHIVED:   { i18nKey: "status.ARCHIVED",   cls: "badge--archived" },
+  READY:      { i18nKey: "status.READY",      cls: "badge--ready" },
+  SUCCESS:    { i18nKey: "status.SUCCESS",    cls: "badge--ready" },
+  PROCESSING: { i18nKey: "status.PROCESSING", cls: "badge--processing" },
+  PENDING:    { i18nKey: "status.PENDING",    cls: "badge--processing" },
+  FAILED:     { i18nKey: "status.FAILED",     cls: "badge--failed" },
+  FAILURE:    { i18nKey: "status.FAILURE",    cls: "badge--failed" },
+  MODEL:      { i18nKey: "assetKind.MODEL",   cls: "badge--kind-model" },
+  HDR:        { i18nKey: "assetKind.HDR",     cls: "badge--kind-hdr" },
+  IMAGE:      { i18nKey: "assetKind.IMAGE",   cls: "badge--kind-image" },
+  OTHER:      { i18nKey: "assetKind.OTHER",   cls: "badge--kind-other" },
 };
 
 export function StatusBadge({ status }) {
-  const { label, cls } = STATUS_BADGE_MAP[status] ?? { label: status ?? "—", cls: "" };
-  return <span className={`admin-badge ${cls}`}>{label}</span>;
+  const { t } = useTranslation("common");
+  const entry = STATUS_BADGE_MAP[status];
+  const label = entry ? t(entry.i18nKey, { defaultValue: status }) : (status ?? "—");
+  return <span className={`admin-badge ${entry?.cls ?? ""}`}>{label}</span>;
 }
 
 // ── Vector3 Fields ─────────────────────────────────────────────────────────
@@ -479,6 +488,7 @@ export function Vector3Fields({ label, value, onChange }) {
 // ── Advanced JSON Editor ───────────────────────────────────────────────────
 
 export function AdvancedJsonEditor({ label, value, onApply }) {
+  const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState(null);
@@ -499,18 +509,18 @@ export function AdvancedJsonEditor({ label, value, onApply }) {
       setError(null);
       setOpen(false);
     } catch {
-      setError(`${label} must be valid JSON.`);
+      setError(t("advancedJson.invalid", { label }));
     }
   }
 
   return (
     <div className="admin-advanced">
-      <button type="button" onClick={toggle}>{open ? "Close Advanced JSON" : "Advanced JSON"}</button>
+      <button type="button" onClick={toggle}>{open ? t("advancedJson.close") : t("advancedJson.open")}</button>
       {open && (
         <>
           <textarea aria-label={`${label} Advanced JSON`} rows={12} value={draft} onChange={(event) => setDraft(event.target.value)} spellCheck={false} />
           {error && <p className="admin-error" role="alert">{error}</p>}
-          <button type="button" onClick={apply}>Apply JSON</button>
+          <button type="button" onClick={apply}>{t("advancedJson.apply")}</button>
         </>
       )}
     </div>
