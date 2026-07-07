@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Filter, Search } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { loadAuditEvents } from "./adminApi";
 import { AdminError, StatusBadge } from "./AdminCommon";
 
@@ -27,6 +28,7 @@ const TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom"];
 const PAGE_SIZE = 100;
 
 export function AuditPage({ adminApiKey, search, onNavigate }) {
+  const { t, i18n } = useTranslation("admin");
   const filters = useMemo(() => parseFilters(search), [search]);
   const requestKey = search;
   const [state, setState] = useState({ items: [], pagination: null, loadedKey: null, error: null });
@@ -75,7 +77,7 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
     onNavigate(`/admin/audit-events${params.size ? `?${params}` : ""}`);
   }
 
-  const rangeLabel = formatRange(state.pagination, state.items.length);
+  const rangeLabel = formatRange(t, state.pagination, state.items.length);
 
   return (
     <section className="admin-card admin-assets-card admin-audit-card">
@@ -87,21 +89,21 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
               className="admin-list-search admin-assets-toolbar__search-input"
               value={targetIdInput}
               onChange={(event) => handleTargetIdChange(event.target.value)}
-              placeholder="Exact target ID"
-              aria-label="Target ID"
+              placeholder={t("audit.targetIdPlaceholder")}
+              aria-label={t("audit.targetIdAriaLabel")}
             />
           </span>
         </label>
-        <div className="admin-assets-toolbar__summary" aria-label="Audit range summary">
+        <div className="admin-assets-toolbar__summary" aria-label={t("audit.rangeSummaryAriaLabel")}>
           <span>{rangeLabel}</span>
-          <span>{state.pagination?.total ?? 0} total</span>
+          <span>{t("audit.totalCount", { count: state.pagination?.total ?? 0 })}</span>
         </div>
         <div className="admin-audit-pager">
           <button
             type="button"
             className="admin-assets-button admin-assets-button--icon"
-            aria-label="Previous audit page"
-            title="Previous audit page"
+            aria-label={t("audit.previousPage")}
+            title={t("audit.previousPage")}
             disabled={loading || !state.pagination || state.pagination.offset === 0}
             onClick={() => page(Math.max(0, state.pagination.offset - PAGE_SIZE))}
           >
@@ -110,8 +112,8 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
           <button
             type="button"
             className="admin-assets-button admin-assets-button--icon"
-            aria-label="Next audit page"
-            title="Next audit page"
+            aria-label={t("audit.nextPage")}
+            title={t("audit.nextPage")}
             disabled={loading || state.pagination?.nextOffset == null}
             onClick={() => page(state.pagination.nextOffset)}
           >
@@ -120,57 +122,57 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
         </div>
       </div>
 
-      <div className="admin-assets-filters admin-audit-filters" aria-label="Audit filters">
+      <div className="admin-assets-filters admin-audit-filters" aria-label={t("audit.filtersAriaLabel")}>
         <div className="admin-assets-filters__header">
-          <span><Filter size={14} /> Filters</span>
-          <strong>{activeFilterCount} active</strong>
+          <span><Filter size={14} /> {t("products.filtersHeading")}</span>
+          <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
           <button
             type="button"
             className="admin-assets-filters__clear"
             disabled={activeFilterCount === 0}
             onClick={clearFilters}
           >
-            Clear
+            {t("products.clearFilters")}
           </button>
         </div>
         <div className="admin-assets-filters__grid admin-audit-filters__grid">
-          <FilterSelect label="Action" value={filters.action} onChange={(value) => updateFilter("action", value)}>
-            <option value="">All actions</option>
+          <FilterSelect label={t("audit.actionLabel")} value={filters.action} onChange={(value) => updateFilter("action", value)}>
+            <option value="">{t("audit.allActions")}</option>
             {ACTIONS.map((action) => <option key={action}>{action}</option>)}
           </FilterSelect>
-          <FilterSelect label="Target type" value={filters.targetType} onChange={(value) => updateFilter("targetType", value)}>
-            <option value="">All targets</option>
-            {TARGET_TYPES.map((type) => <option key={type}>{type}</option>)}
+          <FilterSelect label={t("audit.targetTypeLabel")} value={filters.targetType} onChange={(value) => updateFilter("targetType", value)}>
+            <option value="">{t("audit.allTargets")}</option>
+            {TARGET_TYPES.map((type) => <option key={type} value={type}>{t(`audit.targetType.${type}`)}</option>)}
           </FilterSelect>
-          <FilterSelect label="Result" value={filters.success} onChange={(value) => updateFilter("success", value)}>
-            <option value="">All results</option>
-            <option value="true">Success</option>
-            <option value="false">Failure</option>
+          <FilterSelect label={t("audit.resultLabel")} value={filters.success} onChange={(value) => updateFilter("success", value)}>
+            <option value="">{t("audit.allResults")}</option>
+            <option value="true">{t("audit.success")}</option>
+            <option value="false">{t("audit.failure")}</option>
           </FilterSelect>
         </div>
       </div>
 
-      {loading && <p className="admin-muted">Loading audit events...</p>}
+      {loading && <p className="admin-muted">{t("audit.loading")}</p>}
       {!loading && state.error && <AdminError error={state.error} />}
-      {!loading && !state.error && state.items.length === 0 && <p className="admin-muted">No audit events found.</p>}
+      {!loading && !state.error && state.items.length === 0 && <p className="admin-muted">{t("audit.empty")}</p>}
       {!loading && !state.error && state.items.length > 0 && (
         <div className="admin-table-wrapper admin-audit-table-wrapper">
           <table className="admin-table admin-assets-table admin-audit-table">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Action</th>
-                <th>Target</th>
-                <th>Actor</th>
-                <th>Result</th>
-                <th>Request</th>
-                <th>Metadata</th>
+                <th>{t("audit.colTime")}</th>
+                <th>{t("audit.colAction")}</th>
+                <th>{t("audit.colTarget")}</th>
+                <th>{t("audit.colActor")}</th>
+                <th>{t("audit.colResult")}</th>
+                <th>{t("audit.colRequest")}</th>
+                <th>{t("audit.colMetadata")}</th>
               </tr>
             </thead>
             <tbody>
               {state.items.map((event) => (
                 <tr key={event.id}>
-                  <td className="admin-audit-time" title={formatFullDate(event.timestamp)}>{formatCompactDate(event.timestamp)}</td>
+                  <td className="admin-audit-time" title={formatFullDate(i18n.language, event.timestamp)}>{formatCompactDate(i18n.language, event.timestamp)}</td>
                   <td><code className="admin-audit-code">{event.action}</code></td>
                   <td className="admin-audit-target">
                     <span>{event.targetType}</span>
@@ -204,6 +206,7 @@ function FilterSelect({ label, value, onChange, children }) {
 }
 
 function MetadataCell({ metadata, expanded, onToggle }) {
+  const { t } = useTranslation("admin");
   const isEmpty = !metadata || Object.keys(metadata).length === 0;
   if (isEmpty) return <span className="admin-muted">{"{}"}</span>;
   const compact = formatMetadata(metadata);
@@ -213,10 +216,10 @@ function MetadataCell({ metadata, expanded, onToggle }) {
         type="button"
         className="admin-link-button"
         style={{ fontSize: "inherit", textAlign: "left" }}
-        title={expanded ? "Collapse metadata" : "Expand metadata"}
+        title={expanded ? t("audit.collapseMetadata") : t("audit.expandMetadata")}
         onClick={onToggle}
       >
-        {expanded ? "▾" : "▸"} {expanded ? "hide" : compact.slice(0, 40) + (compact.length > 40 ? "…" : "")}
+        {expanded ? "▾" : "▸"} {expanded ? t("audit.hide") : compact.slice(0, 40) + (compact.length > 40 ? "…" : "")}
       </button>
       {expanded && (
         <pre style={{ margin: "0.35rem 0 0", fontSize: "0.72rem", whiteSpace: "pre-wrap", wordBreak: "break-all", background: "var(--adm-surface-2, #f5f5f5)", padding: "0.4rem 0.5rem", borderRadius: "4px" }}>
@@ -242,21 +245,21 @@ function countActiveFilters(filters) {
   return ["action", "targetType", "targetId", "success"].filter((key) => Boolean(filters[key])).length;
 }
 
-function formatRange(pagination, itemCount) {
-  if (!pagination || pagination.total === 0) return "0 results";
+function formatRange(t, pagination, itemCount) {
+  if (!pagination || pagination.total === 0) return t("audit.zeroResults");
   const start = pagination.offset + 1;
   const end = Math.min(pagination.offset + itemCount, pagination.total);
   return `${start}-${end}`;
 }
 
-function formatCompactDate(value) {
+function formatCompactDate(language, value) {
   if (!value) return "-";
   const date = new Date(value);
-  return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+  return `${date.toLocaleDateString(language)} ${date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
 }
 
-function formatFullDate(value) {
-  return value ? new Date(value).toLocaleString() : "-";
+function formatFullDate(language, value) {
+  return value ? new Date(value).toLocaleString(language) : "-";
 }
 
 function formatMetadata(value) {

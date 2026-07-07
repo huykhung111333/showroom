@@ -41,6 +41,10 @@ export function buildOpsOverview(input = {}, options = {}) {
   };
 }
 
+// `problemKey`/`actionKey` index into the `opsOverview.problem`/`opsOverview.action`
+// i18n groups; `area` indexes into `opsOverview.area`. This module stays
+// technical (no t()) per the i18n spec's React Integration rule - translation
+// happens in OpsOverviewPage.jsx at render time.
 export function classifyAssetIssues(asset, now = new Date()) {
   const issues = [];
   const name = assetDisplayName(asset);
@@ -56,8 +60,8 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "critical",
       area: "Asset",
       item: name,
-      problem: referenced ? "Missing referenced asset" : "Missing asset file",
-      action: "Open asset",
+      problemKey: referenced ? "missingReferencedAsset" : "missingAssetFile",
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
@@ -69,8 +73,8 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: referenced ? "critical" : "warning",
       area: "Asset",
       item: name,
-      problem: referenced ? "Invalid asset is referenced" : "Invalid asset",
-      action: "Open asset",
+      problemKey: referenced ? "invalidReferencedAsset" : "invalidAsset",
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.lastValidatedAt ?? asset.updatedAt ?? asset.createdAt,
     }));
@@ -82,8 +86,9 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "warning",
       area: "Asset",
       item: name,
-      problem: `Pending for ${Math.floor(ageMinutes)} minutes`,
-      action: "Open asset",
+      problemKey: "pendingForMinutes",
+      problemParams: { minutes: Math.floor(ageMinutes) },
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
@@ -95,8 +100,8 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "info",
       area: "Asset",
       item: name,
-      problem: "Preview image is missing",
-      action: "Open assets",
+      problemKey: "previewImageMissing",
+      actionKey: "openAssets",
       href: "/admin/assets?image=EMPTY",
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
@@ -108,8 +113,8 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "warning",
       area: "Asset",
       item: name,
-      problem: "Preview generation failed",
-      action: "Open asset",
+      problemKey: "previewGenerationFailed",
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.previewCompletedAt ?? asset.previewRequestedAt ?? asset.updatedAt,
     }));
@@ -122,8 +127,9 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "warning",
       area: "Asset",
       item: name,
-      problem: `Model is ${formatBytes(size)}`,
-      action: "Open asset",
+      problemKey: "modelSize",
+      problemParams: { sizeBytes: size },
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
@@ -135,8 +141,9 @@ export function classifyAssetIssues(asset, now = new Date()) {
       severity: "warning",
       area: "Asset",
       item: name,
-      problem: `HDR is ${formatBytes(size)}`,
-      action: "Open asset",
+      problemKey: "hdrSize",
+      problemParams: { sizeBytes: size },
+      actionKey: "openAsset",
       href: assetHref(asset),
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
@@ -156,8 +163,8 @@ export function classifyProductIssues(product, now = new Date()) {
       severity: "critical",
       area: "Product",
       item: product.name ?? product.id,
-      problem: "Published product model is not ready",
-      action: "Open editor",
+      problemKey: "publishedModelNotReady",
+      actionKey: "openEditor",
       href: `/admin/products/${encodeURIComponent(product.id)}/editor`,
       timestamp,
     }));
@@ -169,8 +176,9 @@ export function classifyProductIssues(product, now = new Date()) {
       severity: "warning",
       area: "Product",
       item: product.name ?? product.id,
-      problem: `Draft model is ${modelStatus.toLowerCase()}`,
-      action: "Open editor",
+      problemKey: "draftModelState",
+      problemParams: { modelStatus },
+      actionKey: "openEditor",
       href: `/admin/products/${encodeURIComponent(product.id)}/editor`,
       timestamp,
     }));
@@ -182,8 +190,9 @@ export function classifyProductIssues(product, now = new Date()) {
       severity: "warning",
       area: "Product",
       item: product.name ?? product.id,
-      problem: `Draft inactive for ${Math.floor(daysSince(timestamp, now))} days`,
-      action: "Open editor",
+      problemKey: "draftInactiveForDays",
+      problemParams: { days: Math.floor(daysSince(timestamp, now)) },
+      actionKey: "openEditor",
       href: `/admin/products/${encodeURIComponent(product.id)}/editor`,
       timestamp,
     }));
@@ -206,8 +215,9 @@ export function classifyShowroomIssues(showroom, now = new Date()) {
       severity: "warning",
       area: "Showroom",
       item: showroom.name ?? showroom.id,
-      problem: `Draft inactive for ${Math.floor(daysSince(timestamp, now))} days`,
-      action: "Open editor",
+      problemKey: "draftInactiveForDays",
+      problemParams: { days: Math.floor(daysSince(timestamp, now)) },
+      actionKey: "openEditor",
       href: `/admin/showrooms/${encodeURIComponent(showroom.id)}/edit`,
       timestamp,
     }));
@@ -219,8 +229,8 @@ export function classifyShowroomIssues(showroom, now = new Date()) {
       severity: "info",
       area: "Showroom",
       item: showroom.name ?? showroom.id,
-      problem: "Has unpublished draft changes",
-      action: "Open editor",
+      problemKey: "unpublishedDraftChanges",
+      actionKey: "openEditor",
       href: `/admin/showrooms/${encodeURIComponent(showroom.id)}/edit`,
       timestamp: showroom.draft.updatedAt,
     }));
@@ -232,8 +242,9 @@ export function classifyShowroomIssues(showroom, now = new Date()) {
       severity: "critical",
       area: "Showroom",
       item: showroom.name ?? showroom.id,
-      problem: `${placementCount} placements may exceed viewer budget`,
-      action: "Open editor",
+      problemKey: "placementsExceedBudget",
+      problemParams: { count: placementCount },
+      actionKey: "openEditor",
       href: `/admin/showrooms/${encodeURIComponent(showroom.id)}/edit`,
       timestamp,
     }));
@@ -243,8 +254,9 @@ export function classifyShowroomIssues(showroom, now = new Date()) {
       severity: "warning",
       area: "Showroom",
       item: showroom.name ?? showroom.id,
-      problem: `${placementCount} placements need performance review`,
-      action: "Open editor",
+      problemKey: "placementsNeedReview",
+      problemParams: { count: placementCount },
+      actionKey: "openEditor",
       href: `/admin/showrooms/${encodeURIComponent(showroom.id)}/edit`,
       timestamp,
     }));
@@ -260,8 +272,9 @@ export function classifyAuditIssues(event) {
     severity: isHighRiskAuditAction(event.action) ? "critical" : "warning",
     area: "Audit",
     item: event.action ?? "Failed action",
-    problem: `Failed ${event.targetType ?? "admin"} action`,
-    action: "View audit",
+    problemKey: "failedAction",
+    problemParams: { targetType: event.targetType ?? "admin" },
+    actionKey: "viewAudit",
     href: "/admin/audit-events?success=false",
     timestamp: event.timestamp ?? event.createdAt,
   })];
@@ -296,9 +309,9 @@ export function sortIssuesBySeverityAndDate(issues = []) {
   });
 }
 
-export function formatBytes(value) {
+export function formatBytes(value, language) {
   const bytes = Number(value ?? 0);
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (!Number.isFinite(bytes) || bytes <= 0) return `${(0).toLocaleString(language)} B`;
   const units = ["B", "KB", "MB", "GB"];
   let size = bytes;
   let index = 0;
@@ -307,20 +320,20 @@ export function formatBytes(value) {
     index += 1;
   }
   const precision = size >= 10 || index === 0 ? 0 : 1;
-  return `${size.toFixed(precision)} ${units[index]}`;
+  return `${size.toLocaleString(language, { minimumFractionDigits: precision, maximumFractionDigits: precision })} ${units[index]}`;
 }
 
-export function formatRelativeTime(value, now = new Date()) {
-  if (!value) return "n/a";
+export function formatRelativeTime(t, value, now = new Date()) {
+  if (!value) return t("opsOverview.relativeTime.notAvailable");
   const diffMs = new Date(now).getTime() - new Date(value).getTime();
-  if (!Number.isFinite(diffMs)) return "n/a";
+  if (!Number.isFinite(diffMs)) return t("opsOverview.relativeTime.notAvailable");
   const minutes = Math.max(0, Math.floor(diffMs / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return t("opsOverview.relativeTime.justNow");
+  if (minutes < 60) return t("opsOverview.relativeTime.minutesAgo", { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("opsOverview.relativeTime.hoursAgo", { hours });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return t("opsOverview.relativeTime.daysAgo", { days });
 }
 
 function countStatuses(items = [], keys = STATUS_KEYS, overrides = null) {
@@ -348,8 +361,8 @@ function countKinds(assets = []) {
   return counts;
 }
 
-function issue({ id, severity, area, item, problem, action, href, timestamp }) {
-  return { id, severity, area, item, problem, action, href, timestamp: timestamp ?? null };
+function issue({ id, severity, area, item, problemKey, problemParams, actionKey, href, timestamp }) {
+  return { id, severity, area, item, problemKey, problemParams: problemParams ?? {}, actionKey, href, timestamp: timestamp ?? null };
 }
 
 function dedupeIssues(issues) {
