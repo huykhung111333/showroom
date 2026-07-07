@@ -268,5 +268,49 @@
       "environment": "Environment",
       "cameraAnimation": "Camera Animation"
     }
+  },
+  "autosaveIndicator": {
+    "saving": "Saving…",
+    "saveFailed": "Save failed",
+    "saved": "Saved",
+    "savedRelative": "Saved {{time}}",
+    "justNow": "just now",
+    "secondsAgo_one": "{{count}}s ago",
+    "secondsAgo_other": "{{count}}s ago",
+    "minutesAgo_one": "{{count}}m ago",
+    "minutesAgo_other": "{{count}}m ago"
+  },
+  "publishChecklist": {
+    "validating": "Validating...",
+    "title": "Publish Checklist",
+    "checkingLatest": "Checking latest draft...",
+    "readyToPublish": "Ready to publish",
+    "issuesMustBeResolved_one": "{{count}} issue must be resolved",
+    "issuesMustBeResolved_other": "{{count}} issues must be resolved"
+  },
+  "publishButton": {
+    "saveFailed": "Save failed. Fix the connection and try again.",
+    "publishedSuccessfully": "Published successfully.",
+    "productPublished": "Product published.",
+    "saving": "Saving...",
+    "checking": "Checking...",
+    "publishing": "Publishing...",
+    "published": "Published",
+    "publish": "Publish"
+  },
+  "versionPanel": {
+    "title": "Version",
+    "confirmRevert": "Revert all unsaved changes to the last published version?",
+    "lastPublished": "Last published: {{time}}",
+    "reverting": "Reverting...",
+    "revertToPublished": "Revert to published",
+    "neverPublished": "Never published",
+    "justNow": "just now",
+    "minutesAgo_one": "{{count}}m ago",
+    "minutesAgo_other": "{{count}}m ago",
+    "hoursAgo_one": "{{count}}h ago",
+    "hoursAgo_other": "{{count}}h ago",
+    "daysAgo_one": "{{count}} day ago",
+    "daysAgo_other": "{{count}} days ago"
   }
 }

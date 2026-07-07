@@ -267,5 +267,43 @@
       "environment": "Môi trường",
       "cameraAnimation": "Hoạt ảnh camera"
     }
+  },
+  "autosaveIndicator": {
+    "saving": "Đang lưu…",
+    "saveFailed": "Lưu thất bại",
+    "saved": "Đã lưu",
+    "savedRelative": "Đã lưu {{time}}",
+    "justNow": "vừa xong",
+    "secondsAgo": "{{count}} giây trước",
+    "minutesAgo": "{{count}} phút trước"
+  },
+  "publishChecklist": {
+    "validating": "Đang xác thực...",
+    "title": "Danh sách kiểm tra xuất bản",
+    "checkingLatest": "Đang kiểm tra bản nháp mới nhất...",
+    "readyToPublish": "Sẵn sàng xuất bản",
+    "issuesMustBeResolved": "Cần xử lý {{count}} vấn đề"
+  },
+  "publishButton": {
+    "saveFailed": "Lưu thất bại. Kiểm tra kết nối và thử lại.",
+    "publishedSuccessfully": "Đã xuất bản thành công.",
+    "productPublished": "Đã xuất bản sản phẩm.",
+    "saving": "Đang lưu...",
+    "checking": "Đang kiểm tra...",
+    "publishing": "Đang xuất bản...",
+    "published": "Đã xuất bản",
+    "publish": "Xuất bản"
+  },
+  "versionPanel": {
+    "title": "Phiên bản",
+    "confirmRevert": "Hoàn tác mọi thay đổi chưa lưu về phiên bản đã xuất bản gần nhất?",
+    "lastPublished": "Xuất bản lần cuối: {{time}}",
+    "reverting": "Đang hoàn tác...",
+    "revertToPublished": "Hoàn tác về bản đã xuất bản",
+    "neverPublished": "Chưa từng xuất bản",
+    "justNow": "vừa xong",
+    "minutesAgo": "{{count}} phút trước",
+    "hoursAgo": "{{count}} giờ trước",
+    "daysAgo": "{{count}} ngày trước"
   }
 }
