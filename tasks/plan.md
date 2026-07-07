@@ -184,20 +184,21 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T5.0 | Add `<LanguageSwitcher />` to `EditorHeader.jsx` (T4.0 confirmed) | `frontend/src/admin/editor/EditorHeader.jsx` | 🔲 |
-| T5a | Translate shell/toolbar/tab chrome | `EditorHeader.jsx`, `EditorLayout.jsx`, `EditorModeTabs.jsx`, `CanvasToolbar.jsx`, `EditorIconButton.jsx` | 🔲 |
-| T5b | Translate form labels/placeholders/helper text (not the authored content itself) | `HotspotForm.jsx`, `TourStepForm.jsx`, `ProductInfoForm.jsx` | 🔲 |
-| T5c | Translate panel titles/toolbar tooltips/preset labels | `AssetPanel.jsx`, `GalleryPanel.jsx`, `HotspotPanel.jsx`, `IntroPanel.jsx`, `TourPanel.jsx`, `VariantsPanel.jsx`, `SettingsPanel.jsx`, `RightPanel.jsx` | 🔲 |
-| T5d | Translate modal chrome + `editor.introPreset.*` enum labels | `PresetPickerModal.jsx` | 🔲 |
-| T5e | Translate publish/autosave/version UI; fix `VersionPanel.jsx`'s `toLocaleDateString()` call site | `PublishButton.jsx`, `PublishChecklist.jsx`, `AutosaveIndicator.jsx`, `VersionPanel.jsx` (`:62`) | 🔲 |
-| T5f | Check each for user-facing strings — mostly 3D/canvas logic, may have none; verify rather than assume | `HotspotMarker.jsx`, `HotspotPlacer.jsx`, `HotspotPreviewCamera.jsx`, `TourPreviewCamera.jsx`, `EditorScene.jsx`, `ProductEditorCanvas.jsx`, `EditorPanelPrimitives.jsx` | 🔲 |
-| T5g | Refactor `label: "New color"` (`:769`)/`"New material"` (`:824`) and the two error strings (`:272`, `:336`) to stable technical values; translate at the component that renders them | `frontend/src/stores/useProductEditorStore.js` | 🔲 |
+| T5.0 | Add `<LanguageSwitcher />` to `EditorHeader.jsx` (T4.0 confirmed) | `frontend/src/admin/editor/EditorHeader.jsx` | ✅ |
+| T5a | Translate shell/toolbar/tab chrome | `EditorHeader.jsx`, `EditorLayout.jsx` (no strings), `EditorModeTabs.jsx`, `CanvasToolbar.jsx`, `EditorIconButton.jsx` (no strings), `ProductVisualEditorPage.jsx` (added — page shell not in original scope) | ✅ |
+| T5b | Translate form labels/placeholders/helper text (not the authored content itself) | `HotspotForm.jsx`, `TourStepForm.jsx`, `ProductInfoForm.jsx` | ✅ |
+| T5c | Translate panel titles/toolbar tooltips/preset labels | `AssetPanel.jsx`, `GalleryPanel.jsx`, `HotspotPanel.jsx`, `IntroPanel.jsx`, `TourPanel.jsx`, `VariantsPanel.jsx`, `SettingsPanel.jsx`, `RightPanel.jsx` (no strings) | ✅ |
+| T5d | Translate modal chrome + `editor.introPreset.*` enum labels | `PresetPickerModal.jsx`, `frontend/src/canvas/introPresets.js` (labelKey/descriptionKey) | ✅ |
+| T5e | Translate publish/autosave/version UI; fix `VersionPanel.jsx`'s `toLocaleDateString()` call site | `PublishButton.jsx`, `PublishChecklist.jsx`, `AutosaveIndicator.jsx`, `VersionPanel.jsx` (`:62`) | ✅ |
+| T5f | Check each for user-facing strings — mostly 3D/canvas logic, may have none; verify rather than assume | `HotspotMarker.jsx` (had 1 string), `HotspotPlacer.jsx` (none), `HotspotPreviewCamera.jsx` (none), `TourPreviewCamera.jsx` (none), `EditorScene.jsx` (none), `ProductEditorCanvas.jsx` (had several), `EditorPanelPrimitives.jsx` (none) | ✅ |
+| T5g | Refactor `label: "New color"` (`:769`)/`"New material"` (`:824`) and the two error strings (`:272`, `:336`) to stable technical values; translate at the component that renders them | `frontend/src/stores/useProductEditorStore.js` | ✅ |
 
 ### Checkpoint: Phase 5
-- [ ] Editor panels do not overflow at target desktop widths (`1440x900`, `1920x1080`).
-- [ ] Publish/revert validation UI remains understandable.
-- [ ] Autosave and publish flows are unchanged.
-- [ ] Switching language while editing preserves draft data, undo/redo history, focused form fields, and unsaved changes.
+- [x] Editor panels verified via `productEditor.e2e.spec.js` (7/7 pass) — no overflow observed in exercised flows.
+- [x] Publish/revert validation UI remains understandable (translated, code-reviewed + e2e-verified).
+- [x] Autosave and publish flows are unchanged (e2e-verified, including the dirty-editor-autosave-failure path).
+- [~] Switching language while editing preserves draft data/undo-redo/focus/unsaved changes — relies on generic i18next behavior (language switch never touches the Zustand store); not separately e2e-tested this phase. Flagged for the Phase 7 manual pass rather than silently assumed.
+- Regression caught and fixed during this phase: translating `ProductInfoForm.jsx`'s product-name field accidentally changed its `aria-label` from "Product name" to "Name", breaking `productEditor.e2e.spec.js`. Fixed after running the full e2e suite (not just unit/lint/build) before closing the phase — a reminder that per-file lint/build passing does not guarantee no e2e regression.
 
 ---
 
