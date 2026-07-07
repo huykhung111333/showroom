@@ -134,21 +134,23 @@ lives in `docs/09_I18N_SPEC.md`; phase-level file/status table lives in
 
 ## Phase 6 — Showroom V2 Editor
 
-- [ ] **T6.0** — Add `<LanguageSwitcher />` to `frontend/src/admin/ShowroomEditorPage.jsx`'s own header (T4.0 confirmed).
-- [ ] **T6a** — Translate the toolbar/shell chrome section of `ShowroomEditorPage.jsx` (header, mode tabs, canvas toolbar portion).
-- [ ] **T6b** — Translate the placement panel section of `ShowroomEditorPage.jsx`.
-- [ ] **T6c** — Translate the room settings section of `ShowroomEditorPage.jsx`.
-- [ ] **T6d** — Translate `frontend/src/admin/showroom-editor/LightingPanel.jsx`.
-- [ ] **T6e** — Translate `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` and the corresponding waypoint-panel section of `ShowroomEditorPage.jsx`.
-- [ ] **T6f** — Translate the save/publish/working-copy state section and validation/warning messages in `ShowroomEditorPage.jsx`.
-- [ ] **T6g** — Check `frontend/src/admin/showroom-editor/cameraControls.jsx` for user-facing strings; likely none (pure camera logic) — confirm and note here either way.
-- [ ] **T6h** — In `frontend/src/stores/useShowroomEditorStore.js`: replace the undo/redo command-label strings (`"Update showroom"` `:128`, `"Update lighting"` `:144`, `"Update environment"` `:153`, `"Add placement"` `:183`, `"Remove placement"` `:207`, `"Duplicate placement"` `:226`, and any others found) with stable technical values, translated at the component that renders undo/redo history.
+- [x] **T6.0** — Added `<LanguageSwitcher />` to `ShowroomEditorPage.jsx`'s topbar (`v2-topbar-right`, after the Publish button).
+- [x] **T6a** — Translated the toolbar/shell chrome section of `ShowroomEditorPage.jsx`: topbar (back/save-status/title/workspace chips/preview/save/unpublish/publish), `FloatingCanvasToolbar`, `CanvasShortcutsPopover`, `CanvasAssetLoadingOverlay`, `ViewGizmo`, `CanvasGuidance`, canvas coach mark, statusbar, `canvasHint` computed strings.
+- [x] **T6b** — Translated the placement panel section: `ScenePanel`'s tab bar, scene tree (placements, filters, search, badges), `AssetPreviewThumb`, `PlacementActionMenu`, `ShowroomAssetUpload` (incl. the WIP's model/image upload-kind chrome), and the Placement Inspector (identity/role, product link, transform, bounding box).
+- [x] **T6c** — Translated the room settings section: `ShowroomInspector` (overview, space, floor, environment, publish readiness) and `PublishReadinessSummary`.
+- [x] **T6d** — Translated `frontend/src/admin/showroom-editor/LightingPanel.jsx` (global lighting, ceiling lights, auto-distribute, presets, `KelvinPicker`).
+- [x] **T6e** — Translated `frontend/src/admin/showroom-editor/WaypointsPanel.jsx` (navigation mode, waypoint graph, free-roam settings, marker display controls) and the corresponding sections of `ShowroomEditorPage.jsx` (`WaypointInspector`, `EditorWaypointMarker`'s canvas label, `SpawnPointGizmo`'s canvas badge, the default-waypoint-label generator).
+- [x] **T6f** — Translated the save/publish/working-copy toasts, confirm dialogs (leave/conflict/unpublish/session-expired), save-error dismiss, and `PublishReadinessSummary` in `ShowroomEditorPage.jsx`.
+- [x] **T6g** — Checked `frontend/src/admin/showroom-editor/cameraControls.jsx`: confirmed zero user-facing strings (only `"Space"`/`"Alt"` keycode comparisons) — no change needed.
+- [x] **T6h** — In `frontend/src/stores/useShowroomEditorStore.js`: replaced all undo/redo command-label strings (`updateConfig`'s `"Update showroom"`, `updateRoomConfig`'s `"Update room"`, `updateLightingConfig`'s `"Update lighting"`, `updateEnvironmentConfig`'s `"Update environment"`, `addPlacement`'s `"Add placement"`, `updatePlacement`'s `"Update placement"`, `removePlacement`'s `"Remove placement"`, `duplicatePlacement`'s `"Duplicate placement"`, plus the `ShowroomEditorPage.jsx` call-site overrides — `"Transform placement"`, `"Move spawn point"`, `"Place placement on floor"`, `"Lock/Unlock placement"`, `"Toggle placement"`, `"Add/Update waypoint"`, `"Set navigation mode"`, `"Set/Remove entry waypoint"`, `"Connect/Disconnect waypoints"`, `"Remove waypoint"`, `"Set/Update spawn point"`, `"Update eye height"`) with stable snake_case technical values (e.g. `update_showroom`, `add_placement`). Confirmed via grep that no call site ever reads `.label` for display — only for same-label coalescing in `pushCommand`.
 
 ### Checkpoint: Phase 6
-- [ ] Canvas controls and side panels remain usable in both languages at editor viewports.
-- [ ] Save/publish/working-copy behavior functionally unchanged.
-- [ ] Waypoint and placement labels authored by users remain untouched (verify against T6b/T6e's translated chrome, which must not bleed into authored content).
-- [ ] Switch language mid-edit: draft data, undo/redo history, focused field, and unsaved changes all survive.
+- [x] Canvas controls and side panels verified via code review — every hardcoded string in the touched files now routes through `t()`.
+- [x] Save/publish/working-copy behavior functionally unchanged — `check:i18n`, `lint`, `test:unit` (370/370), and `build` all pass; e2e regression check shows the same 7 pre-existing failures as the Phase 5 baseline (none new), all traced to stale tests expecting UI/routes that don't exist in current source (`.v2-draft-banner`, "Danger zone", "Frame selected (F)", "/admin/room-templates", "Spawn Point" tree row).
+- [x] Waypoint and placement labels authored by users remain untouched — `waypoint.label`/`placement.instanceLabel` pass through raw everywhere they're rendered.
+- [~] Switch language mid-edit: not separately e2e-tested this phase; relies on i18next's generic behavior (language switch never touches the Zustand store). Same caveat carried from Phase 5 — flagged for Phase 7's manual pass rather than silently assumed.
+
+**Staging note:** `ShowroomEditorPage.jsx`, `useShowroomEditorStore.js`, and the untracked `placementRole.js`/`placementRole.test.js` already had unrelated in-progress "image placement" work (adding IMAGE-kind asset support to showroom placements) uncommitted before this session started. Per explicit user direction, staged only the i18n-related hunks via `git add -p`, plus 3 WIP hunks my translated code required for referential integrity (the `resolvePlacementRoleState` import, the derived `kindRules` constant, and the `selectKind` function) — verified by grepping the staged-only file content for every symbol referenced. 3 purely-WIP hunks (asset-kind filter predicate, kind-aware upload size/type validation, the upload's kind/name completion) remain deliberately unstaged for that feature's owner to commit separately. `resolvePlacementRoleState()` was refactored to return a `summaryKey` instead of pre-formatted English text, translated at the `Inspector` call site, matching the domain-module-purity pattern from Phases 4-5.
 
 ---
 

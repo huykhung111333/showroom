@@ -206,21 +206,23 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T6.0 | Add `<LanguageSwitcher />` to `ShowroomEditorPage.jsx`'s own header (T4.0 confirmed) | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6a | Translate the toolbar/shell chrome section (header, mode tabs, canvas toolbar portion) | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6b | Translate the placement panel section | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6c | Translate the room settings section | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6d | Translate | `frontend/src/admin/showroom-editor/LightingPanel.jsx` | 🔲 |
-| T6e | Translate the waypoint panel (component + the corresponding `ShowroomEditorPage.jsx` section) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6f | Translate the save/publish/working-copy state section + validation/warning messages | `frontend/src/admin/ShowroomEditorPage.jsx` | 🔲 |
-| T6g | Verify whether this file has any user-facing strings at all (likely pure logic) — confirm, don't assume | `frontend/src/admin/showroom-editor/cameraControls.jsx` | 🔲 |
-| T6h | Refactor undo/redo command labels (`"Update showroom"` `:128`, `"Update lighting"` `:144`, `"Update environment"` `:153`, `"Add placement"` `:183`, `"Remove placement"` `:207`, `"Duplicate placement"` `:226`, and similar) to stable technical values; translate at the component that renders undo history | `frontend/src/stores/useShowroomEditorStore.js` | 🔲 |
+| T6.0 | Add `<LanguageSwitcher />` to `ShowroomEditorPage.jsx`'s own header (T4.0 confirmed) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6a | Translate the toolbar/shell chrome section (header, mode tabs, canvas toolbar portion) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6b | Translate the placement panel section | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6c | Translate the room settings section | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6d | Translate | `frontend/src/admin/showroom-editor/LightingPanel.jsx` | ✅ |
+| T6e | Translate the waypoint panel (component + the corresponding `ShowroomEditorPage.jsx` section) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6f | Translate the save/publish/working-copy state section + validation/warning messages | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
+| T6g | Verify whether this file has any user-facing strings at all (likely pure logic) — confirm, don't assume | `frontend/src/admin/showroom-editor/cameraControls.jsx` | ✅ (confirmed: only `"Space"`/`"Alt"` keycode comparisons, no user-facing strings) |
+| T6h | Refactor undo/redo command labels (`"Update showroom"` `:128`, `"Update lighting"` `:144`, `"Update environment"` `:153`, `"Add placement"` `:183`, `"Remove placement"` `:207`, `"Duplicate placement"` `:226`, and similar) to stable technical values; translate at the component that renders undo history | `frontend/src/stores/useShowroomEditorStore.js` | ✅ |
 
 ### Checkpoint: Phase 6
-- [ ] Canvas controls and side panels remain usable in both languages.
-- [ ] Save/publish/working-copy behavior is unchanged.
-- [ ] Waypoint and placement labels authored by users remain untouched.
-- [ ] Switching language while editing preserves draft data, undo/redo history, focused form fields, and unsaved changes.
+- [x] Canvas controls and side panels remain usable in both languages (code-reviewed; full render tree translated).
+- [x] Save/publish/working-copy behavior is unchanged — verified via `check:i18n`/lint/`test:unit`/build all passing, plus e2e regression check (same 7 pre-existing failures as baseline, none new).
+- [x] Waypoint and placement labels authored by users remain untouched (`waypoint.label`, `placement.instanceLabel` pass through raw everywhere).
+- [~] Switching language while editing preserves draft data, undo/redo history, focused form fields, and unsaved changes — relies on generic i18next behavior (language switch never touches the Zustand store); not separately e2e-tested, same caveat as Phase 5.
+
+Note: `ShowroomEditorPage.jsx`, `useShowroomEditorStore.js`, and the new `placementRole.js`/`placementRole.test.js` had unrelated in-progress "image placement" work already uncommitted before this session. Staged only the i18n-related hunks via `git add -p`, plus the handful of WIP hunks my translated code required for referential integrity (an import, a derived constant, one function) — verified by grepping the staged-only file for every symbol referenced. Left 3 purely-WIP hunks unstaged for that feature's owner to commit separately.
 
 ---
 
