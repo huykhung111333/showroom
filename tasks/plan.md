@@ -96,22 +96,22 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T1a | Add `i18next` + `react-i18next` dependencies | `frontend/package.json` | 🔲 |
-| T1b | Create `languages.js` (`DEFAULT_LANGUAGE`/`FALLBACK_LANGUAGE`/`SUPPORTED_LANGUAGES`/storage key + exact-match validation helper per spec) | `frontend/src/i18n/languages.js` | 🔲 |
-| T1c | Create the 12 locale JSON skeletons (6 namespaces × `en`/`vi`), starting with at least `common.language.select` in both so `check-i18n` has something real to verify | `frontend/src/i18n/locales/en/*.json`, `frontend/src/i18n/locales/vi/*.json` | 🔲 |
-| T1d | Create `i18n/index.js` (static imports, `initReactI18next`, `lng`/`fallbackLng`/`defaultNS`, sync `document.documentElement.lang` on init + change) | `frontend/src/i18n/index.js` | 🔲 |
-| T1e | Wire `import './i18n'` into `main.jsx` before `createRoot(...).render(...)` | `frontend/src/main.jsx` | 🔲 |
-| T1f | Create `LanguageSwitcher.jsx` (compact control; accessible name from `common.language.select`; updates i18next + `localStorage` + `<html lang>`; no reload/URL mutation/remount) | `frontend/src/i18n/LanguageSwitcher.jsx` | 🔲 |
-| T1g | Create `check-i18n.js` + `check-i18n.allowlist.json`, mirroring `check-bundle.js`'s style; implement the plural-equivalence default rule from spec exactly | `frontend/scripts/check-i18n.js`, `frontend/scripts/check-i18n.allowlist.json` | 🔲 |
-| T1h | Add `"check:i18n": "node scripts/check-i18n.js"` script | `frontend/package.json` | 🔲 |
-| T1i | Add unit tests for the `languages.js` validation/storage helper; **append the new file to the `test:unit` explicit string** | `frontend/tests/i18nLanguages.test.js`, `frontend/package.json` | 🔲 |
+| T1a | Add `i18next` + `react-i18next` dependencies | `frontend/package.json` | ✅ (`i18next@^26.3.4`, `react-i18next@^17.0.8`) |
+| T1b | Create `languages.js` (`DEFAULT_LANGUAGE`/`FALLBACK_LANGUAGE`/`SUPPORTED_LANGUAGES`/storage key + exact-match validation helper per spec) | `frontend/src/i18n/languages.js` | ✅ |
+| T1c | Create the 12 locale JSON skeletons (6 namespaces × `en`/`vi`), starting with at least `common.language.select` in both so `check-i18n` has something real to verify | `frontend/src/i18n/locales/en/*.json`, `frontend/src/i18n/locales/vi/*.json` | ✅ |
+| T1d | Create `i18n/index.js` (static imports, `initReactI18next`, `lng`/`fallbackLng`/`defaultNS`, sync `document.documentElement.lang` on init + change) | `frontend/src/i18n/index.js` | ✅ |
+| T1e | Wire `import './i18n'` into `main.jsx` before `createRoot(...).render(...)` | `frontend/src/main.jsx` | ✅ |
+| T1f | Create `LanguageSwitcher.jsx` (compact control; accessible name from `common.language.select`; updates i18next + `localStorage` + `<html lang>`; no reload/URL mutation/remount) | `frontend/src/i18n/LanguageSwitcher.jsx` | ✅ (not yet rendered anywhere — placement starts in Phase 2) |
+| T1g | Create `check-i18n.js` + `check-i18n.allowlist.json`, mirroring `check-bundle.js`'s style; implement the plural-equivalence default rule from spec exactly | `frontend/scripts/check-i18n.js`, `frontend/scripts/check-i18n.allowlist.json`, `frontend/scripts/i18nCheckLogic.js` | ✅ (logic extracted to a pure, unit-tested module) |
+| T1h | Add `"check:i18n": "node scripts/check-i18n.js"` script | `frontend/package.json` | ✅ |
+| T1i | Add unit tests for the `languages.js` validation/storage helper; **append the new file to the `test:unit` explicit string** | `frontend/tests/i18nLanguages.test.js`, `frontend/tests/i18nCheckLogic.test.js`, `frontend/package.json` | ✅ (370/370 total, up from 341) |
 
 ### Checkpoint: Phase 1
-- [ ] App boots in `vi` by default; switching to `en` updates visible sample UI (the switcher's own label) without reload; reload preserves selection.
-- [ ] Invalid saved language (unknown code, case variant, regional variant, malformed value) falls back to `vi` — each case covered by a test in T1i.
-- [ ] `document.documentElement.lang` is correct on initial render and after switching.
-- [ ] `npm run test:unit` output shows `i18nLanguages.test.js` actually ran (not just that the file exists).
-- [ ] `npm run check:i18n`, `npm run lint`, `npm run build` all pass.
+- [x] Invalid saved language (unknown code, case variant, regional variant, malformed value) falls back to `vi` — each case covered by a test in T1i.
+- [x] `document.documentElement.lang` sync logic wired (init + `languageChanged` listener); code-reviewed, not yet e2e-observable.
+- [x] `npm run test:unit` output shows the new test files actually ran (341 → 370 passing).
+- [x] `npm run check:i18n`, `npm run lint`, `npm run build`, `npm run check:bundle` all pass.
+- [~] "App boots in `vi` by default" / "switching to `en` updates visible sample UI" is **not yet e2e-verifiable** — `LanguageSwitcher` isn't rendered on any page yet. Carried to Phase 2's T2g, the first task that actually places it. See `tasks/todo.md` for the full note.
 
 ---
 
