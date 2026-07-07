@@ -305,5 +305,32 @@
     "minutesAgo": "{{count}} phút trước",
     "hoursAgo": "{{count}} giờ trước",
     "daysAgo": "{{count}} ngày trước"
+  },
+  "hotspotMarker": {
+    "selectNamed": "Chọn {{title}}",
+    "selectHotspot": "Chọn điểm nhấn"
+  },
+  "productEditorCanvas": {
+    "startingDownload": "Đang bắt đầu tải xuống...",
+    "downloadingModel": "Đang tải mô hình...",
+    "preparingModel": "Đang chuẩn bị mô hình...",
+    "warmingCanvas": "Đang khởi động canvas...",
+    "modelFailedToLoad": "Tải mô hình thất bại",
+    "loading3dModel": "Đang tải mô hình 3D",
+    "working": "Đang xử lý...",
+    "assetsFailedToLoad": "{{count}} tài nguyên tải thất bại",
+    "modelFileFailedToLoad": "Tải file mô hình thất bại.",
+    "canvasStatus": "Trạng thái canvas sản phẩm",
+    "modelError": "Lỗi mô hình",
+    "loadingModel": "Đang tải mô hình",
+    "modelReady": "Mô hình sẵn sàng",
+    "noModel": "Không có mô hình",
+    "materialTargets": "{{count}} vị trí chất liệu",
+    "colorsCount": "{{count}} màu",
+    "materialsCount": "{{count}} chất liệu",
+    "hotspotsCount": "{{count}} điểm nhấn",
+    "tourStepsCount": "{{count}} bước tham quan",
+    "noModelAssigned": "Chưa gán mô hình — chọn một tài nguyên 3D trong tab Tài nguyên",
+    "modelFileNotFound": "Không tìm thấy file mô hình trên lưu trữ — tải lên mô hình mới trong tab Tài nguyên"
   }
 }

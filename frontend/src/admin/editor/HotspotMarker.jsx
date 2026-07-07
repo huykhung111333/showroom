@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useThree } from "@react-three/fiber";
 import { resolveHotspotAnchor } from "../../canvas/hotspotAnchors";
 import { HotspotPin3D } from "../../canvas/HotspotPin3D";
@@ -7,6 +8,7 @@ import { useProductEditorStore } from "../../stores/useProductEditorStore";
 const MARKER_OFFSET = 0.075;
 
 export function HotspotMarker({ hotspot }) {
+  const { t } = useTranslation("editor");
   const { scene } = useThree();
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
@@ -16,7 +18,7 @@ export function HotspotMarker({ hotspot }) {
   const isSelected = selectedId === hotspotId;
   const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
   const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
-  const label = hotspot.title ? `Select ${hotspot.title}` : "Select hotspot";
+  const label = hotspot.title ? t("hotspotMarker.selectNamed", { title: hotspot.title }) : t("hotspotMarker.selectHotspot");
 
   useEffect(() => {
     setHotspotAnchorStatus(hotspotId, {

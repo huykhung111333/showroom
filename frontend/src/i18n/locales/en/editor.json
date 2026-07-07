@@ -312,5 +312,38 @@
     "hoursAgo_other": "{{count}}h ago",
     "daysAgo_one": "{{count}} day ago",
     "daysAgo_other": "{{count}} days ago"
+  },
+  "hotspotMarker": {
+    "selectNamed": "Select {{title}}",
+    "selectHotspot": "Select hotspot"
+  },
+  "productEditorCanvas": {
+    "startingDownload": "Starting download...",
+    "downloadingModel": "Downloading model...",
+    "preparingModel": "Preparing model...",
+    "warmingCanvas": "Warming canvas...",
+    "modelFailedToLoad": "Model failed to load",
+    "loading3dModel": "Loading 3D model",
+    "working": "Working...",
+    "assetsFailedToLoad_one": "{{count}} asset failed to load",
+    "assetsFailedToLoad_other": "{{count}} assets failed to load",
+    "modelFileFailedToLoad": "Model file failed to load.",
+    "canvasStatus": "Product canvas status",
+    "modelError": "Model error",
+    "loadingModel": "Loading model",
+    "modelReady": "Model ready",
+    "noModel": "No model",
+    "materialTargets_one": "{{count}} material target",
+    "materialTargets_other": "{{count}} material targets",
+    "colorsCount_one": "{{count}} color",
+    "colorsCount_other": "{{count}} colors",
+    "materialsCount_one": "{{count}} material",
+    "materialsCount_other": "{{count}} materials",
+    "hotspotsCount_one": "{{count}} hotspot",
+    "hotspotsCount_other": "{{count}} hotspots",
+    "tourStepsCount_one": "{{count}} tour step",
+    "tourStepsCount_other": "{{count}} tour steps",
+    "noModelAssigned": "No model assigned — select a 3D asset in the Assets tab",
+    "modelFileNotFound": "Model file not found on storage — upload a new model in the Assets tab"
   }
 }
