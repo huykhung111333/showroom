@@ -217,5 +217,56 @@
       "rise": { "label": "Rise", "description": "Lifts from below to eye level" },
       "zoomBurst": { "label": "Zoom Burst", "description": "Pulls back from an extreme close-up" }
     }
+  },
+  "settingsPanel": {
+    "environment": "Environment",
+    "hdr": "HDR",
+    "background": "Background",
+    "blur": "Blur",
+    "publicViewMode": "Public view mode",
+    "floor": "Floor",
+    "browseFloorPresets": "Browse floor presets",
+    "color": "Color",
+    "floorColor": "Floor color",
+    "lighting": "Lighting",
+    "browseLightingPresets": "Browse lighting presets",
+    "ambient": "Ambient",
+    "keyLight": "Key light",
+    "shadows": "Shadows",
+    "camera": "Camera",
+    "setCurrentViewAsDefault": "Set current view as default",
+    "resetToAutoFit": "Reset to auto-fit",
+    "fov": "FOV",
+    "minZoom": "Min zoom",
+    "maxZoom": "Max zoom",
+    "environments": {
+      "none": "None",
+      "studio": "Studio",
+      "sunset": "Sunset",
+      "dawn": "Dawn",
+      "night": "Night",
+      "forest": "Forest",
+      "apartment": "Apartment",
+      "lobby": "Lobby",
+      "warehouse": "Warehouse",
+      "city": "City"
+    },
+    "viewModes": {
+      "orbit": "Orbit",
+      "showcase": "Showcase"
+    }
+  },
+  "presetPickerModal": {
+    "browsePresets": "Browse presets",
+    "browseCategoryPresets": "Browse {{category}} presets",
+    "close": "Close",
+    "couldNotLoad": "Could not load presets.",
+    "noPresetsAvailable": "No presets available.",
+    "categories": {
+      "lighting": "Lighting",
+      "floor": "Floor",
+      "environment": "Environment",
+      "cameraAnimation": "Camera Animation"
+    }
   }
 }

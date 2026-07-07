@@ -216,5 +216,56 @@
       "rise": { "label": "Nâng lên", "description": "Nâng từ dưới lên tầm mắt" },
       "zoomBurst": { "label": "Bung xa", "description": "Kéo ra từ cận cảnh cực gần" }
     }
+  },
+  "settingsPanel": {
+    "environment": "Môi trường",
+    "hdr": "HDR",
+    "background": "Nền",
+    "blur": "Độ mờ",
+    "publicViewMode": "Chế độ xem công khai",
+    "floor": "Sàn",
+    "browseFloorPresets": "Duyệt mẫu sàn dựng sẵn",
+    "color": "Màu",
+    "floorColor": "Màu sàn",
+    "lighting": "Ánh sáng",
+    "browseLightingPresets": "Duyệt mẫu ánh sáng dựng sẵn",
+    "ambient": "Ánh sáng môi trường",
+    "keyLight": "Đèn chính",
+    "shadows": "Đổ bóng",
+    "camera": "Camera",
+    "setCurrentViewAsDefault": "Đặt góc nhìn hiện tại làm mặc định",
+    "resetToAutoFit": "Đặt lại về tự động khớp khung hình",
+    "fov": "Góc nhìn (FOV)",
+    "minZoom": "Zoom tối thiểu",
+    "maxZoom": "Zoom tối đa",
+    "environments": {
+      "none": "Không có",
+      "studio": "Studio",
+      "sunset": "Hoàng hôn",
+      "dawn": "Bình minh",
+      "night": "Ban đêm",
+      "forest": "Rừng",
+      "apartment": "Căn hộ",
+      "lobby": "Sảnh",
+      "warehouse": "Nhà kho",
+      "city": "Thành phố"
+    },
+    "viewModes": {
+      "orbit": "Xoay quanh",
+      "showcase": "Trưng bày"
+    }
+  },
+  "presetPickerModal": {
+    "browsePresets": "Duyệt mẫu dựng sẵn",
+    "browseCategoryPresets": "Duyệt mẫu {{category}} dựng sẵn",
+    "close": "Đóng",
+    "couldNotLoad": "Không thể tải mẫu dựng sẵn.",
+    "noPresetsAvailable": "Không có mẫu dựng sẵn nào.",
+    "categories": {
+      "lighting": "Ánh sáng",
+      "floor": "Sàn",
+      "environment": "Môi trường",
+      "cameraAnimation": "Hoạt ảnh camera"
+    }
   }
 }
