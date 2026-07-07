@@ -1,1 +1,46 @@
-{}
+{
+  "canvasCrashed": "3D canvas crashed: {{message}}",
+  "retry": "Retry",
+  "backToProducts": "← Back to Products",
+  "autosaveFailed": "Autosave failed. Fix the connection or retry before leaving this editor.",
+  "previewPanelTitle": "Preview",
+  "previewModeHint": "Preview mode — use the canvas to view the product.",
+  "untitledProduct": "Untitled product",
+  "saveFailed": "Save failed",
+  "backToProductsTitle": "Back to products",
+  "back": "Back",
+  "statusAriaLabel": "Product editor status",
+  "publishLabel": "Publish",
+  "ready": "Ready",
+  "issues": "Issues",
+  "modelLabel": "Model",
+  "missing": "Missing",
+  "preview": "Preview",
+  "save": "Save",
+  "modeTabs": {
+    "ariaLabel": "Editor modes",
+    "assets": "Assets",
+    "view": "View",
+    "gallery": "Gallery",
+    "variants": "Variants",
+    "hotspots": "Hotspots",
+    "tour": "Tour",
+    "intro": "Intro"
+  },
+  "canvasToolbar": {
+    "ariaLabel": "Canvas controls",
+    "undo": "Undo",
+    "redo": "Redo",
+    "toggleGrid": "Toggle grid",
+    "resetView": "Reset view",
+    "placeHotspotOnModel": "Place hotspot on model",
+    "placeHotspotOnFloor": "Place hotspot on floor",
+    "cancelHotspotPlacement": "Cancel hotspot placement",
+    "undoHotspot": "Undo hotspot",
+    "redoHotspot": "Redo hotspot",
+    "captureTourStep": "Capture tour step from current view",
+    "moveCameraFirst": "Move the camera before capturing a tour step",
+    "playIntroPreview": "Play intro preview",
+    "resetVariantPreview": "Reset variant preview"
+  }
+}

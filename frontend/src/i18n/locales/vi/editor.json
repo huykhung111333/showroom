@@ -1,1 +1,46 @@
-{}
+{
+  "canvasCrashed": "Canvas 3D bị lỗi: {{message}}",
+  "retry": "Thử lại",
+  "backToProducts": "← Quay lại danh sách sản phẩm",
+  "autosaveFailed": "Tự động lưu thất bại. Kiểm tra kết nối hoặc thử lại trước khi rời khỏi trình chỉnh sửa này.",
+  "previewPanelTitle": "Xem trước",
+  "previewModeHint": "Chế độ xem trước — dùng canvas để xem sản phẩm.",
+  "untitledProduct": "Sản phẩm chưa đặt tên",
+  "saveFailed": "Lưu thất bại",
+  "backToProductsTitle": "Quay lại danh sách sản phẩm",
+  "back": "Quay lại",
+  "statusAriaLabel": "Trạng thái trình chỉnh sửa sản phẩm",
+  "publishLabel": "Xuất bản",
+  "ready": "Sẵn sàng",
+  "issues": "Có vấn đề",
+  "modelLabel": "Mô hình",
+  "missing": "Thiếu",
+  "preview": "Xem trước",
+  "save": "Lưu",
+  "modeTabs": {
+    "ariaLabel": "Chế độ trình chỉnh sửa",
+    "assets": "Tài nguyên",
+    "view": "Hiển thị",
+    "gallery": "Thư viện ảnh",
+    "variants": "Biến thể",
+    "hotspots": "Điểm nhấn",
+    "tour": "Tham quan",
+    "intro": "Giới thiệu"
+  },
+  "canvasToolbar": {
+    "ariaLabel": "Điều khiển canvas",
+    "undo": "Hoàn tác",
+    "redo": "Làm lại",
+    "toggleGrid": "Bật/tắt lưới",
+    "resetView": "Đặt lại góc nhìn",
+    "placeHotspotOnModel": "Đặt điểm nhấn lên mô hình",
+    "placeHotspotOnFloor": "Đặt điểm nhấn lên sàn",
+    "cancelHotspotPlacement": "Hủy đặt điểm nhấn",
+    "undoHotspot": "Hoàn tác điểm nhấn",
+    "redoHotspot": "Làm lại điểm nhấn",
+    "captureTourStep": "Chụp bước tham quan từ góc nhìn hiện tại",
+    "moveCameraFirst": "Di chuyển camera trước khi chụp bước tham quan",
+    "playIntroPreview": "Phát thử giới thiệu",
+    "resetVariantPreview": "Đặt lại xem trước biến thể"
+  }
+}
