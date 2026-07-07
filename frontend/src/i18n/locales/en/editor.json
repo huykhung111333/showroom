@@ -142,5 +142,80 @@
     "moveCameraFirst": "Move the camera in the canvas first",
     "dwell": "Dwell",
     "cameraPosition": "Camera position"
+  },
+  "hotspotPanel": {
+    "title": "Hotspots",
+    "undo": "Undo hotspot change",
+    "redo": "Redo hotspot change",
+    "place": "Place",
+    "model": "Model",
+    "floor": "Floor",
+    "cancelPlacement": "Cancel hotspot placement",
+    "clickModelToCreate": "Click model to create.",
+    "clickFloorToCreate": "Click floor to create.",
+    "items": "Items",
+    "noHotspotsYet": "No hotspots yet.",
+    "untitledHotspot": "Untitled hotspot",
+    "hotspot": "hotspot",
+    "removeHotspot": "Remove {{title}}",
+    "actionLabels": {
+      "panel": "Panel",
+      "callout": "Callout",
+      "url": "URL",
+      "tour": "Tour",
+      "variant": "Variant",
+      "focus": "Focus",
+      "none": "None"
+    }
+  },
+  "tourPanel": {
+    "title": "Tour Guide",
+    "stepsCount_one": "{{count}}/50 step",
+    "stepsCount_other": "{{count}}/50 steps",
+    "captureCurrentView": "Capture current view as tour step",
+    "enableTour": "Enable tour",
+    "autoPlayOnLoad": "Auto-play on load",
+    "loopMode": "Loop mode",
+    "noLoop": "No loop",
+    "loop": "Loop",
+    "pingPong": "Ping-pong",
+    "steps": "Steps",
+    "captureHint": "Capture the current camera view to create a tour stop.",
+    "untitledStep": "Untitled step"
+  },
+  "introPanel": {
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "playPreview": "Play intro preview",
+    "introAnimation": "Intro Animation",
+    "enableIntro": "Enable intro animation",
+    "autoPlay": "Auto play in showroom",
+    "preset": "Preset",
+    "controls": "Controls",
+    "duration": "Duration",
+    "delay": "Delay",
+    "easing": "Easing",
+    "intensity": "Intensity",
+    "startHeight": "Start Height",
+    "angle": "Angle",
+    "easings": {
+      "smooth": "Smooth",
+      "easeInOut": "Ease In Out",
+      "cinematic": "Cinematic",
+      "snappy": "Snappy"
+    },
+    "directions": {
+      "front": "Front",
+      "right": "Right",
+      "back": "Back",
+      "left": "Left",
+      "custom": "Custom"
+    },
+    "presets": {
+      "dollyIn": { "label": "Dolly In", "description": "Camera glides in from distance" },
+      "arcReveal": { "label": "Arc Reveal", "description": "Sweeps around from the side" },
+      "rise": { "label": "Rise", "description": "Lifts from below to eye level" },
+      "zoomBurst": { "label": "Zoom Burst", "description": "Pulls back from an extreme close-up" }
+    }
   }
 }

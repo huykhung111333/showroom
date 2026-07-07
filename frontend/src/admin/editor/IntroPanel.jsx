@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Play } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -20,6 +21,7 @@ const PRESET_ICONS = {
 };
 
 export function IntroPanel() {
+  const { t } = useTranslation("editor");
   const draftConfig  = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const replayIntro  = useProductEditorStore((s) => s.replayIntro);
@@ -56,12 +58,12 @@ export function IntroPanel() {
     <div className="pe-intro-panel">
       <EditorSection>
         <EditorSectionHeader
-          meta={enabled ? "Enabled" : "Disabled"}
+          meta={enabled ? t("introPanel.enabled") : t("introPanel.disabled")}
           actions={
             <EditorIconButton
-              aria-label="Play intro preview"
+              aria-label={t("introPanel.playPreview")}
               className="pe-intro-play-preview"
-              tooltip="Play intro preview"
+              tooltip={t("introPanel.playPreview")}
               onClick={replayIntro}
               disabled={!enabled}
             >
@@ -69,11 +71,11 @@ export function IntroPanel() {
             </EditorIconButton>
           }
         >
-          Intro Animation
+          {t("introPanel.introAnimation")}
         </EditorSectionHeader>
         <label className="pe-label pe-label--inline">
           <input type="checkbox" checked={enabled} onChange={handleToggle} />
-          <span>Enable intro animation</span>
+          <span>{t("introPanel.enableIntro")}</span>
         </label>
         <label className="pe-label pe-label--inline">
           <input
@@ -82,14 +84,14 @@ export function IntroPanel() {
             disabled={!enabled}
             onChange={(e) => patchIntro({ autoPlay: e.target.checked }, { preview: false })}
           />
-          <span>Auto play in showroom</span>
+          <span>{t("introPanel.autoPlay")}</span>
         </label>
       </EditorSection>
 
       {enabled && (
       <>
       <EditorSection>
-        <EditorSectionHeader>Preset</EditorSectionHeader>
+        <EditorSectionHeader>{t("introPanel.preset")}</EditorSectionHeader>
         <div className="pe-intro-grid">
           {PRESET_IDS.map((id) => {
             const preset = INTRO_PRESETS[id];
@@ -102,8 +104,8 @@ export function IntroPanel() {
                 disabled={!enabled}
               >
                 <span className="pe-intro-card__icon">{PRESET_ICONS[id]}</span>
-                <span className="pe-intro-card__name">{preset.label}</span>
-                <span className="pe-intro-card__desc">{preset.description}</span>
+                <span className="pe-intro-card__name">{t(preset.labelKey)}</span>
+                <span className="pe-intro-card__desc">{t(preset.descriptionKey)}</span>
               </button>
             );
           })}
@@ -111,10 +113,10 @@ export function IntroPanel() {
       </EditorSection>
 
       <EditorSection>
-        <EditorSectionHeader meta={selectedPreset.label}>Controls</EditorSectionHeader>
+        <EditorSectionHeader meta={t(selectedPreset.labelKey)}>{t("introPanel.controls")}</EditorSectionHeader>
         <div className="pe-intro-control-grid">
         <RangeField
-          label="Duration"
+          label={t("introPanel.duration")}
           value={intro.durationMs}
           min={800}
           max={5000}
@@ -123,7 +125,7 @@ export function IntroPanel() {
           onChange={(durationMs) => patchIntro({ durationMs })}
         />
         <RangeField
-          label="Delay"
+          label={t("introPanel.delay")}
           value={intro.delayMs}
           min={0}
           max={2000}
@@ -132,15 +134,15 @@ export function IntroPanel() {
           onChange={(delayMs) => patchIntro({ delayMs })}
         />
         <label className="pe-label">
-          <span>Easing</span>
+          <span>{t("introPanel.easing")}</span>
           <select value={intro.easingId} onChange={(e) => patchIntro({ easingId: e.target.value })}>
             {Object.entries(INTRO_EASINGS).map(([id, easing]) => (
-              <option key={id} value={id}>{easing.label}</option>
+              <option key={id} value={id}>{t(easing.labelKey)}</option>
             ))}
           </select>
         </label>
         <RangeField
-          label="Intensity"
+          label={t("introPanel.intensity")}
           value={intro.intensity}
           min={0.25}
           max={2.5}
@@ -148,7 +150,7 @@ export function IntroPanel() {
           onChange={(intensity) => patchIntro({ intensity })}
         />
         <RangeField
-          label="Start Height"
+          label={t("introPanel.startHeight")}
           value={intro.startHeightOffset}
           min={-4}
           max={4}
@@ -164,13 +166,13 @@ export function IntroPanel() {
               className={intro.directionId === option.id ? "is-active" : ""}
               onClick={() => patchIntro({ directionId: option.id, startAngleDeg: option.angleDeg })}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
         {intro.directionId === "custom" && (
           <RangeField
-            label="Angle"
+            label={t("introPanel.angle")}
             value={intro.startAngleDeg}
             min={-180}
             max={180}

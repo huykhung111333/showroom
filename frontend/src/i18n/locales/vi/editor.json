@@ -142,5 +142,79 @@
     "moveCameraFirst": "Di chuyển camera trong canvas trước",
     "dwell": "Thời gian dừng",
     "cameraPosition": "Vị trí camera"
+  },
+  "hotspotPanel": {
+    "title": "Điểm nhấn",
+    "undo": "Hoàn tác thay đổi điểm nhấn",
+    "redo": "Làm lại thay đổi điểm nhấn",
+    "place": "Đặt",
+    "model": "Mô hình",
+    "floor": "Sàn",
+    "cancelPlacement": "Hủy đặt điểm nhấn",
+    "clickModelToCreate": "Nhấp vào mô hình để tạo.",
+    "clickFloorToCreate": "Nhấp vào sàn để tạo.",
+    "items": "Danh sách",
+    "noHotspotsYet": "Chưa có điểm nhấn nào.",
+    "untitledHotspot": "Điểm nhấn chưa đặt tên",
+    "hotspot": "điểm nhấn",
+    "removeHotspot": "Xóa {{title}}",
+    "actionLabels": {
+      "panel": "Bảng",
+      "callout": "Chú thích",
+      "url": "URL",
+      "tour": "Tham quan",
+      "variant": "Biến thể",
+      "focus": "Lấy nét",
+      "none": "Không"
+    }
+  },
+  "tourPanel": {
+    "title": "Hướng dẫn tham quan",
+    "stepsCount": "{{count}}/50 bước",
+    "captureCurrentView": "Chụp góc nhìn hiện tại làm bước tham quan",
+    "enableTour": "Bật tham quan",
+    "autoPlayOnLoad": "Tự động phát khi tải trang",
+    "loopMode": "Chế độ lặp",
+    "noLoop": "Không lặp",
+    "loop": "Lặp",
+    "pingPong": "Lặp qua lại",
+    "steps": "Các bước",
+    "captureHint": "Chụp góc nhìn camera hiện tại để tạo một điểm dừng tham quan.",
+    "untitledStep": "Bước chưa đặt tên"
+  },
+  "introPanel": {
+    "enabled": "Đang bật",
+    "disabled": "Đang tắt",
+    "playPreview": "Phát thử giới thiệu",
+    "introAnimation": "Hoạt ảnh giới thiệu",
+    "enableIntro": "Bật hoạt ảnh giới thiệu",
+    "autoPlay": "Tự động phát trong showroom",
+    "preset": "Mẫu dựng sẵn",
+    "controls": "Điều khiển",
+    "duration": "Thời lượng",
+    "delay": "Độ trễ",
+    "easing": "Kiểu chuyển động",
+    "intensity": "Cường độ",
+    "startHeight": "Độ cao ban đầu",
+    "angle": "Góc",
+    "easings": {
+      "smooth": "Mượt",
+      "easeInOut": "Vào-ra êm",
+      "cinematic": "Điện ảnh",
+      "snappy": "Nhanh gọn"
+    },
+    "directions": {
+      "front": "Phía trước",
+      "right": "Phải",
+      "back": "Phía sau",
+      "left": "Trái",
+      "custom": "Tùy chỉnh"
+    },
+    "presets": {
+      "dollyIn": { "label": "Tiến gần", "description": "Camera lướt vào từ xa" },
+      "arcReveal": { "label": "Quét vòng cung", "description": "Quét quanh từ một bên" },
+      "rise": { "label": "Nâng lên", "description": "Nâng từ dưới lên tầm mắt" },
+      "zoomBurst": { "label": "Bung xa", "description": "Kéo ra từ cận cảnh cực gần" }
+    }
   }
 }
