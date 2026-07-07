@@ -1,1 +1,89 @@
-{}
+{
+  "loading": {
+    "title": "Loading model",
+    "detail": "Preparing the 3D preview..."
+  },
+  "controls": {
+    "ariaLabel": "Viewer controls",
+    "showUi": "Show UI",
+    "heading": "Controls",
+    "expand": "Expand viewer controls",
+    "collapse": "Collapse viewer controls",
+    "expandTitle": "Expand controls",
+    "collapseTitle": "Collapse controls",
+    "viewHeading": "View",
+    "viewModeAriaLabel": "View mode",
+    "floorHeading": "Floor",
+    "floorOrbitOnly": "Only available in Orbit view.",
+    "floorVisible": "Visible",
+    "floorGrid": "Grid",
+    "floorColor": "Color",
+    "lightingHeading": "Lighting",
+    "lightingAmbient": "Ambient {{percent}}%",
+    "lightingKey": "Key {{percent}}%",
+    "environmentHeading": "Environment",
+    "colorsHeading": "Colors",
+    "materialsHeading": "Materials"
+  },
+  "viewMode": {
+    "orbit": "Orbit",
+    "showcase": "Showcase"
+  },
+  "environmentPreset": {
+    "none": "None",
+    "studio": "Studio",
+    "sunset": "Sunset",
+    "dawn": "Dawn",
+    "night": "Night",
+    "forest": "Forest",
+    "apartment": "Apartment",
+    "lobby": "Lobby",
+    "warehouse": "Warehouse",
+    "city": "City"
+  },
+  "info": {
+    "ariaLabel": "Product information",
+    "badge": "Published product",
+    "modelLoadError": "Model file could not be loaded.",
+    "tourStopFallback": "Tour stop",
+    "tourPrevious": "Previous",
+    "tourNext": "Next",
+    "tourStop": "Stop",
+    "toolbarAriaLabel": "Viewer actions",
+    "startTour": "Start tour",
+    "hideHotspots": "Hide hotspots",
+    "showHotspots": "Show hotspots",
+    "exitFullscreen": "Exit fullscreen",
+    "fullscreen": "Fullscreen",
+    "copyLink": "Copy link",
+    "screenshot": "Screenshot"
+  },
+  "hotspot": {
+    "ariaLabel": "Hotspot details",
+    "meta": "Hotspot",
+    "close": "Close hotspot details",
+    "fallbackTitle": "Hotspot"
+  },
+  "showroomViewer": {
+    "loading": "Loading showroom...",
+    "notAvailable": "This showroom is not available.",
+    "preparingAriaLabel": "Preparing showroom",
+    "preparingTitle": "Preparing showroom…",
+    "backToShowrooms": "Showrooms",
+    "share": "Share",
+    "enterShowroom": "Enter showroom",
+    "resumeExploring": "Click to resume exploring",
+    "guidedHint": "Drag to look around · Click a glowing marker to move",
+    "clickToOpen": "Click to open",
+    "noModal": "No modal",
+    "startSuffix": " · Start",
+    "clickToWalkHere": "Click to walk here",
+    "emptyHint": "This showroom is currently empty."
+  },
+  "productModal": {
+    "ariaLabel": "Product showroom",
+    "close": "Close product showroom",
+    "loading": "Loading product...",
+    "loadError": "Product could not be loaded."
+  }
+}

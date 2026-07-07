@@ -164,8 +164,8 @@ test("published showroom loads and shows top bar, back link, and share button", 
 
   // Share and Fullscreen buttons both use .v2-share-btn - target by
   // accessible name to avoid a strict-mode locator collision.
-  await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Fullscreen" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Chia sẻ" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Toàn màn hình" })).toBeVisible();
 
   // Back link now points to the Detail page, not the Catalog.
   await expect(page.locator(".v2-back-link")).toBeVisible();
@@ -197,7 +197,7 @@ test("nonexistent showroom shows error state", async ({ page }) => {
   await expect(page.locator(".v2-viewer-status--error")).toBeVisible({ timeout: 10_000 });
 
   const text = await page.locator(".v2-viewer-status--error").textContent();
-  expect(text).toMatch(/not available|unable to load/i);
+  expect(text).toMatch(/không khả dụng|không thể tải/i);
 });
 
 test("empty showroom shows empty-state hint", async ({ page }) => {
@@ -218,7 +218,7 @@ test("empty showroom shows empty-state hint", async ({ page }) => {
 
   // Empty hint should be visible when pointer is not locked and placements = 0
   await expect(page.locator(".v2-empty-hint")).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator(".v2-empty-hint")).toContainText(/empty/i);
+  await expect(page.locator(".v2-empty-hint")).toContainText(/trống/i);
 
   // Back navigation is via the top bar's .v2-back-link (asserted in the
   // "published showroom loads..." test) - .v2-empty-hint itself has never

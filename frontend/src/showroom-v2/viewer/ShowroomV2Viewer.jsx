@@ -2,6 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PointerLockControls, useProgress } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Vector2, Vector3, PCFShadowMap } from "three";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
@@ -119,6 +120,12 @@ function CenterRaycaster({ placements, enabled }) {
     raycaster.setFromCamera(center, camera);
     const pairs = [];
     placements.forEach((placement) => {
+      // Decoration/Room shell placements aren't clickable — skip them so the
+      // crosshair never treats them as hovered (which otherwise showed their
+      // name/"No modal" hint and let a click try to open a product modal
+      // that doesn't exist), matching PlacementHitProxy's canInteract gating
+      // used for mouse-hover selection elsewhere.
+      if (placement.isInteractive === false) return;
       const group = scene.getObjectByName(`placement-${placement.id}`);
       group?.traverse((object) => {
         if (object.isMesh) pairs.push({ id: placement.id, object });
@@ -169,6 +176,7 @@ function ViewerScene({ onModelLoad, showroom, placements, locked, setLocked }) {
 }
 
 export function ShowroomV2Viewer({ slugOrId, previewToken }) {
+  const { t } = useTranslation("viewer");
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -184,6 +192,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const hoveredWaypoint = useShowroomV2ViewerStore((state) => state.hoveredWaypoint);
+  const hasDraggedLook = useShowroomV2ViewerStore((state) => state.hasDraggedLook);
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const closeProductModal = useShowroomV2ViewerStore((state) => state.closeProductModal);
 
@@ -269,8 +278,8 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     useShowroomV2ViewerStore.getState().openProductModal(hoveredPlacementId);
   }
 
-  if (loadState.loading) return <div className="v2-viewer-status">Loading showroom...</div>;
-  if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">This showroom is not available.</div>;
+  if (loadState.loading) return <div className="v2-viewer-status">{t("showroomViewer.loading")}</div>;
+  if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
 
   return (
     <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer}>
@@ -280,10 +289,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
         <ViewerScene showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} />
       </Canvas>
-      <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label="Preparing showroom" aria-hidden={sceneReady}>
+      <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">
           <span className="v2-loading-spinner" />
-          <div className="v2-viewer-loading-title">Preparing showroom…</div>
+          <div className="v2-viewer-loading-title">{t("showroomViewer.preparingTitle")}</div>
           {expectedModelUrls.length > 0 && (
             <>
               <div className="v2-viewer-loading-percent">{loadingPercent}%</div>
@@ -298,11 +307,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         </div>
       </div>
       <div className={`v2-top-bar${locked ? " v2-top-bar--locked" : ""}`}>
-        <a href={`/showrooms/${encodeURIComponent(slugOrId)}`} className="v2-back-link">Showrooms</a>
+        <a href={`/showrooms/${encodeURIComponent(slugOrId)}`} className="v2-back-link">{t("showroomViewer.backToShowrooms")}</a>
         <span className="v2-top-bar-title">{showroom?.name}</span>
         <div className="v2-top-bar-actions">
-          <button type="button" className="v2-share-btn" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 size={13} /> Share</button>
-          <button type="button" className="v2-share-btn" onClick={() => document.documentElement.requestFullscreen?.()}><Maximize2 size={13} /> Fullscreen</button>
+          <button type="button" className="v2-share-btn" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 size={13} /> {t("showroomViewer.share")}</button>
+          <button type="button" className="v2-share-btn" onClick={() => document.documentElement.requestFullscreen?.()}><Maximize2 size={13} /> {t("info.fullscreen")}</button>
         </div>
       </div>
       {/* Name/description used to be repeated here - now only on
@@ -313,20 +322,25 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       {!guided && sceneReady && !entered && placements.length > 0 && (
         <div className="v2-entry-gate">
           <div className="v2-entry-card">
-            <button type="button" className="v2-entry-cta" onClick={enter}>Enter showroom</button>
+            <button type="button" className="v2-entry-cta" onClick={enter}>{t("showroomViewer.enterShowroom")}</button>
           </div>
         </div>
       )}
       {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
-      {!guided && locked && hovered && <div className="v2-hover-label">{hovered.instanceLabel || hovered.linkedProduct?.name}<span className="v2-hover-hint">{hovered.linkedProductId ? "Click to open" : "No modal"}</span></div>}
-      {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">Click to resume exploring</div>}
-      {guided && effectivelyEntered && !activePlacement && <div className="v2-enter-hint">Drag to look around · Click a glowing marker to move</div>}
-      {guided && effectivelyEntered && hovered && !activePlacement && (
+      {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">{t("showroomViewer.resumeExploring")}</div>}
+      {guided && effectivelyEntered && !activePlacement && !hasDraggedLook && <div className="v2-enter-hint">{t("showroomViewer.guidedHint")}</div>}
+      {/* Same fixed corner-hint style in both modes (see comment below on why
+          it's fixed rather than 3D-anchored) — free-roam used to also show
+          a screen-center ".v2-hover-label" here, which sat almost exactly on
+          top of the object's own 3D-anchored label (ShowroomV2Scene's
+          Placement) because in FPS mode the crosshair IS screen-center, i.e.
+          exactly where a centered/aimed-at object renders. */}
+      {((guided && effectivelyEntered) || (!guided && locked)) && hovered && !activePlacement && (
         <div className="v2-corner-hint v2-corner-hint--product">
           <span className="v2-corner-hint-icon"><Package size={13} /></span>
           <span className="v2-corner-hint-text">
             <strong>{hovered.instanceLabel || hovered.linkedProduct?.name}</strong>
-            <span>{hovered.linkedProductId ? "Click to open" : "No modal"}</span>
+            <span>{hovered.linkedProductId ? t("showroomViewer.clickToOpen") : t("showroomViewer.noModal")}</span>
           </span>
         </div>
       )}
@@ -338,12 +352,12 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         <div className="v2-corner-hint v2-corner-hint--waypoint">
           <span className="v2-corner-hint-icon"><Navigation size={13} /></span>
           <span className="v2-corner-hint-text">
-            {hoveredWaypoint.label && <strong>{hoveredWaypoint.label}{hoveredWaypoint.isEntry ? " · Start" : ""}</strong>}
-            <span>Click to walk here</span>
+            {hoveredWaypoint.label && <strong>{hoveredWaypoint.label}{hoveredWaypoint.isEntry ? t("showroomViewer.startSuffix") : ""}</strong>}
+            <span>{t("showroomViewer.clickToWalkHere")}</span>
           </span>
         </div>
       )}
-      {placements.length === 0 && <div className="v2-empty-hint">This showroom is currently empty.</div>}
+      {placements.length === 0 && <div className="v2-empty-hint">{t("showroomViewer.emptyHint")}</div>}
       {activePlacement && <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />}
     </div>
   );

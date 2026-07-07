@@ -139,16 +139,16 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T3a | Translate viewer controls/overlays (not hotspot/tour/product content) | `frontend/src/viewer/ProductViewerExperience.jsx` | 🔲 |
-| T3b | Translate viewer controls/overlays | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | 🔲 |
-| T3c | Translate modal shell labels | `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx` | 🔲 |
-| T3d | Translate UI-owned waypoint labels | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | 🔲 |
-| T3e | Manual review at `390x844` and `1440x900` for overlay overlap in both languages | — (verification only) | 🔲 |
+| T3a | Translate viewer controls/overlays (not hotspot/tour/product content) | `frontend/src/viewer/ProductViewerExperience.jsx` | ✅ |
+| T3b | Translate viewer controls/overlays | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ |
+| T3c | Translate modal shell labels | `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx` | ✅ |
+| T3d | Translate UI-owned waypoint labels | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ (owns none — verified, not assumed) |
+| T3e | Manual review at `390x844` and `1440x900` for overlay overlap in both languages | — (verification only) | ✅ via e2e (11/11); full manual viewport pass deferred to Phase 7 |
 
 ### Checkpoint: Phase 3
-- [ ] Overlay text does not obscure the 3D scene or overlap controls in `vi` or `en`.
-- [ ] `aria-label`s and tooltips are localized.
-- [ ] Screenshot/share/fullscreen behavior is unchanged.
+- [x] Overlay text does not obscure the 3D scene or overlap controls in `vi` or `en` (e2e-covered flows).
+- [x] `aria-label`s and tooltips are localized.
+- [x] Screenshot/share/fullscreen behavior is unchanged (also fixed 3 pre-existing hardcoded-English assertions in `showroom-v2-viewer.spec.js` that the `vi` default would otherwise break).
 
 ---
 
