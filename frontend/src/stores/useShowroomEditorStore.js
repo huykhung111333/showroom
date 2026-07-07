@@ -125,13 +125,13 @@ export const useShowroomEditorStore = create((set, get) => ({
     set({ autosaveStatus: status });
   },
 
-  updateConfig(patch, label = "Update showroom") {
+  updateConfig(patch, label = "update_showroom") {
     pushCommand(set, label, (state) => ({
       draftConfig: { ...state.draftConfig, ...clone(patch) },
     }));
   },
 
-  updateRoomConfig(patch, label = "Update room") {
+  updateRoomConfig(patch, label = "update_room") {
     pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
@@ -141,7 +141,7 @@ export const useShowroomEditorStore = create((set, get) => ({
   },
 
   updateLightingConfig(patch) {
-    pushCommand(set, "Update lighting", (state) => ({
+    pushCommand(set, "update_lighting", (state) => ({
       draftConfig: {
         ...state.draftConfig,
         lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(patch) },
@@ -150,7 +150,7 @@ export const useShowroomEditorStore = create((set, get) => ({
   },
 
   updateEnvironmentConfig(patch) {
-    pushCommand(set, "Update environment", (state) => ({
+    pushCommand(set, "update_environment", (state) => ({
       draftConfig: {
         ...state.draftConfig,
         environmentConfig: { ...(state.draftConfig.environmentConfig ?? {}), ...clone(patch) },
@@ -179,7 +179,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       labelConfig: null,
       overrides: null,
     };
-    pushCommand(set, "Add placement", (state) => ({
+    pushCommand(set, "add_placement", (state) => ({
       draftConfig: {
         ...state.draftConfig,
         placements: [...(state.draftConfig.placements ?? []), placement],
@@ -188,7 +188,7 @@ export const useShowroomEditorStore = create((set, get) => ({
     }));
   },
 
-  updatePlacement(id, patch, label = "Update placement") {
+  updatePlacement(id, patch, label = "update_placement") {
     const source = get().draftConfig.placements?.find((placement) => placement.id === id);
     const nextPatch = source?.editorLocked ? filterLockedPlacementPatch(patch) : patch;
     if (!nextPatch || Object.keys(nextPatch).length === 0) return;
@@ -203,7 +203,7 @@ export const useShowroomEditorStore = create((set, get) => ({
   },
 
   removePlacement(id) {
-    pushCommand(set, "Remove placement", (state) => ({
+    pushCommand(set, "remove_placement", (state) => ({
       draftConfig: {
         ...state.draftConfig,
         placements: (state.draftConfig.placements ?? []).filter((placement) => placement.id !== id),
@@ -222,7 +222,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       instanceLabel: `${source.instanceLabel ?? "Placement"} copy`,
       position: [(source.position?.[0] ?? 0) + 0.6, source.position?.[1] ?? 0, (source.position?.[2] ?? 0) + 0.6],
     };
-    pushCommand(set, "Duplicate placement", (state) => ({
+    pushCommand(set, "duplicate_placement", (state) => ({
       draftConfig: {
         ...state.draftConfig,
         placements: [...(state.draftConfig.placements ?? []), duplicate],
