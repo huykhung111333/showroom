@@ -1,5 +1,6 @@
 import { Bookmark, Copy, LayoutGrid, MousePointer2, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
 import {
   CEILING_LIGHT_TYPES,
@@ -43,6 +44,7 @@ export function LightingPanel({
   onPlaceOnSurface,
   placingOnSurface,
 }) {
+  const { t } = useTranslation("showroomEditor");
   const [autoCount, setAutoCount] = useState(4);
   const [autoType, setAutoType] = useState(CEILING_LIGHT_TYPES.PANEL);
   const [presetName, setPresetName] = useState("");
@@ -64,7 +66,7 @@ export function LightingPanel({
   }
 
   function handleSavePreset() {
-    const name = presetName.trim() || `Preset ${presets.length + 1}`;
+    const name = presetName.trim() || t("lighting.presetDefaultName", { count: presets.length + 1 });
     const next = [
       ...presets,
       { id: `preset-${Date.now()}`, name, config: { ...lightingConfig }, savedAt: new Date().toISOString() },
@@ -84,13 +86,13 @@ export function LightingPanel({
     <div className="v2-lighting-panel">
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
-          <span>Global</span>
+          <span>{t("lighting.global")}</span>
         </div>
         <div className="v2-compact-field-grid">
           <label className="v2-prop-group">
             <span>
-              Ambient
-              <InfoHint text="A flat, even glow with no direction and no shadows, applied to the whole room. Raises the overall brightness so nothing goes pitch black. Higher values wash out contrast; 0 lets shadows go fully dark." />
+              {t("lighting.ambient")}
+              <InfoHint text={t("lighting.ambientHint")} />
             </span>
             <input
               type="number" step={0.05} min={0} max={3}
@@ -100,8 +102,8 @@ export function LightingPanel({
           </label>
           <label className="v2-prop-group">
             <span>
-              Key light
-              <InfoHint text="The room's main directional light, like sunlight through a window — it comes from one angle and casts shadows, giving products visible highlights and depth. Combine with Ambient for overall brightness and Ceiling Lights for local highlights." />
+              {t("lighting.keyLight")}
+              <InfoHint text={t("lighting.keyLightHint")} />
             </span>
             <input
               type="number" step={0.05} min={0} max={3}
@@ -116,12 +118,12 @@ export function LightingPanel({
             checked={shadowEnabled}
             onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
           />
-          Shadows
+          {t("lighting.shadows")}
         </label>
         <div className="v2-lp-scale-row">
           <span className="v2-lp-scale-label">
-            Ceiling scale
-            <InfoHint text="A single multiplier applied on top of every ceiling light's own Intensity value — use it to brighten/dim all ceiling lights together without editing each one. 1.00× = each light's individual intensity, unchanged." />
+            {t("lighting.ceilingScale")}
+            <InfoHint text={t("lighting.ceilingScaleHint")} />
           </span>
           <input
             type="range" min={0} max={3} step={0.05}
@@ -136,8 +138,8 @@ export function LightingPanel({
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
           <span>
-            Ceiling Lights
-            <InfoHint text="Invisible light sources only — visitors see their lighting effect on the room, never a visible panel or fixture. The marker shown here is an editor-only helper." />
+            {t("lighting.ceilingLights")}
+            <InfoHint text={t("lighting.ceilingLightsHint")} />
           </span>
           <div className="v2-lp-header-actions">
             <small>{ceilingLights.length}/{MAX_CEILING_LIGHTS}</small>
@@ -146,8 +148,8 @@ export function LightingPanel({
               className="v2-lp-header-add is-panel"
               disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
               onClick={() => onAddLight(CEILING_LIGHT_TYPES.PANEL)}
-              aria-label="Add panel light at view center"
-              title="Add panel light at view center"
+              aria-label={t("lighting.addPanelLight")}
+              title={t("lighting.addPanelLight")}
             >
               <Plus size={12} />
             </button>
@@ -156,15 +158,15 @@ export function LightingPanel({
               className="v2-lp-header-add is-spot"
               disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
               onClick={() => onAddLight(CEILING_LIGHT_TYPES.SPOT)}
-              aria-label="Add spotlight at view center"
-              title="Add spotlight at view center"
+              aria-label={t("lighting.addSpotlight")}
+              title={t("lighting.addSpotlight")}
             >
               <Plus size={12} />
             </button>
           </div>
         </div>
         {ceilingLights.length === 0 && (
-          <p className="v2-ceiling-empty">Add panel lights or spotlights above the scene.</p>
+          <p className="v2-ceiling-empty">{t("lighting.addLightsHint")}</p>
         )}
         <div className="v2-lp-light-list">
           {ceilingLights.map((light) => (
@@ -186,23 +188,23 @@ export function LightingPanel({
             className={`v2-toolbar-btn${placingOnSurface ? " v2-toolbar-btn--active" : ""}`}
             disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
             onClick={() => onPlaceOnSurface?.(CEILING_LIGHT_TYPES.PANEL)}
-            title="Click on ceiling surface to place panel light"
+            title={t("lighting.clickCeilingForPanel")}
           >
-            <MousePointer2 size={13} /> Panel on ceiling
+            <MousePointer2 size={13} /> {t("lighting.panelOnCeiling")}
           </button>
           <button
             type="button"
             className={`v2-toolbar-btn${placingOnSurface ? " v2-toolbar-btn--active" : ""}`}
             disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
             onClick={() => onPlaceOnSurface?.(CEILING_LIGHT_TYPES.SPOT)}
-            title="Click on ceiling surface to place spotlight"
+            title={t("lighting.clickCeilingForSpot")}
           >
-            <MousePointer2 size={13} /> Spot on ceiling
+            <MousePointer2 size={13} /> {t("lighting.spotOnCeiling")}
           </button>
         </div>
         {placingOnSurface && (
           <p className="v2-lp-warn" style={{ color: "#38bdf8", borderColor: "rgba(56,189,248,0.3)", background: "rgba(56,189,248,0.06)" }}>
-            Click on a ceiling surface in the viewport · Esc to cancel
+            {t("lighting.clickCeilingSurfaceHint")}
           </p>
         )}
       </section>
@@ -210,13 +212,13 @@ export function LightingPanel({
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
           <span>
-            Auto-distribute
-            <InfoHint text="Fills the ceiling with an evenly spaced grid of lights, replacing any lights you already have." />
+            {t("lighting.autoDistribute")}
+            <InfoHint text={t("lighting.autoDistributeHint")} />
           </span>
         </div>
         <div className="v2-lp-auto-row">
           <label className="v2-prop-group">
-            <span>Count</span>
+            <span>{t("lighting.count")}</span>
             <input
               type="number" min={1} max={MAX_CEILING_LIGHTS}
               value={autoCount}
@@ -227,44 +229,44 @@ export function LightingPanel({
             />
           </label>
           <label className="v2-prop-group">
-            <span>Type</span>
+            <span>{t("lighting.type")}</span>
             <select value={autoType} onChange={(e) => { setAutoType(e.target.value); setConfirmDistribute(false); }}>
-              <option value={CEILING_LIGHT_TYPES.PANEL}>Panel</option>
-              <option value={CEILING_LIGHT_TYPES.SPOT}>Spot</option>
+              <option value={CEILING_LIGHT_TYPES.PANEL}>{t("lighting.panel")}</option>
+              <option value={CEILING_LIGHT_TYPES.SPOT}>{t("lighting.spot")}</option>
             </select>
           </label>
         </div>
         {confirmDistribute && (
-          <p className="v2-lp-warn">This will replace {ceilingLights.length} existing light{ceilingLights.length !== 1 ? "s" : ""}. Click again to confirm.</p>
+          <p className="v2-lp-warn">{t("lighting.confirmReplace", { count: ceilingLights.length })}</p>
         )}
         <button
           type="button"
           className={`v2-toolbar-btn v2-toolbar-btn--wide${confirmDistribute ? " v2-toolbar-btn--danger" : ""}`}
           onClick={handleDistribute}
         >
-          <LayoutGrid size={13} /> Distribute {autoCount} {autoType === CEILING_LIGHT_TYPES.SPOT ? "spot" : "panel"} light{autoCount !== 1 ? "s" : ""}
+          <LayoutGrid size={13} /> {t("lighting.distributeLights", { count: autoCount, type: autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot").toLowerCase() : t("lighting.panel").toLowerCase() })}
         </button>
       </section>
 
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
-          <span>Presets</span>
+          <span>{t("lighting.presets")}</span>
         </div>
         <div className="v2-lp-preset-save">
           <input
             type="text"
             className="v2-lp-preset-input"
-            placeholder="Preset name..."
+            placeholder={t("lighting.presetNamePlaceholder")}
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") handleSavePreset(); }}
           />
           <button type="button" className="v2-toolbar-btn" onClick={handleSavePreset}>
-            <Bookmark size={13} /> Save
+            <Bookmark size={13} /> {t("lighting.save")}
           </button>
         </div>
         {presets.length === 0 && (
-          <p className="v2-ceiling-empty">No saved presets yet.</p>
+          <p className="v2-ceiling-empty">{t("lighting.noSavedPresets")}</p>
         )}
         <div className="v2-lp-preset-list">
           {presets.map((preset) => (
@@ -272,7 +274,7 @@ export function LightingPanel({
               <button
                 type="button"
                 className="v2-lp-preset-name"
-                title={`Load "${preset.name}"`}
+                title={t("lighting.loadPreset", { name: preset.name })}
                 onClick={() => onLighting(preset.config)}
               >
                 {preset.name}
@@ -280,7 +282,7 @@ export function LightingPanel({
               <button
                 type="button"
                 className="v2-lp-light-action danger"
-                title="Delete preset"
+                title={t("lighting.deletePreset")}
                 onClick={() => handleDeletePreset(preset.id)}
               >
                 <Trash2 size={12} />
@@ -294,12 +296,13 @@ export function LightingPanel({
 }
 
 function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, onDuplicate, onRemove }) {
+  const { t } = useTranslation("showroomEditor");
   return (
     <div className={`v2-lp-light-row${selected ? " is-selected" : ""}${!light.enabled ? " is-disabled" : ""}`}>
       <button
         type="button"
         className="v2-lp-light-toggle"
-        title={light.enabled ? "Disable" : "Enable"}
+        title={light.enabled ? t("lighting.disable") : t("lighting.enable")}
         onClick={onToggleEnabled}
       >
         <span
@@ -309,12 +312,12 @@ function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, on
       </button>
       <button type="button" className="v2-lp-light-label" onClick={onSelect}>
         <span>{light.label}</span>
-        <small>{light.type === CEILING_LIGHT_TYPES.SPOT ? "Spot" : "Panel"} · {light.intensity.toFixed(1)}</small>
+        <small>{light.type === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot") : t("lighting.panel")} · {light.intensity.toFixed(1)}</small>
       </button>
       <button
         type="button"
         className="v2-lp-light-action"
-        title="Duplicate"
+        title={t("lighting.duplicate")}
         disabled={!canDuplicate}
         onClick={onDuplicate}
       >
@@ -323,7 +326,7 @@ function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, on
       <button
         type="button"
         className="v2-lp-light-action danger"
-        title="Delete"
+        title={t("lighting.delete")}
         onClick={onRemove}
       >
         <Trash2 size={12} />
@@ -333,9 +336,10 @@ function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, on
 }
 
 export function KelvinPicker({ color, onUpdate }) {
+  const { t } = useTranslation("showroomEditor");
   return (
     <div className="v2-kelvin-row">
-      <span className="v2-kelvin-label">Color temp</span>
+      <span className="v2-kelvin-label">{t("lighting.colorTemp")}</span>
       <div className="v2-kelvin-presets">
         {KELVIN_PRESETS.map(({ label, value }) => {
           const hex = kelvinToHex(value);
