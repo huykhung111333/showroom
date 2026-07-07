@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Package } from "lucide-react";
 import { Link, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 import { Badge } from "../components/ui/Badge";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { fetchPublishedShowroom } from "./publicApi";
-
-const SPACE_TYPE_LABELS = {
-  INFINITE_STUDIO: "Infinite Studio",
-  BOUNDED_ROOM: "Bounded Room",
-  TEMPLATE: "Template",
-};
 
 // Route element stays a thin wrapper so `key={id}` forces a full remount on
 // showroom-id change, same convention as ProductDetailPage/ProductViewerRoute.
@@ -20,6 +15,7 @@ export function ShowroomDetailPage() {
 }
 
 function ShowroomDetailPageContent({ showroomId }) {
+  const { t } = useTranslation("public");
   const [state, setState] = useState({ showroom: null, loading: true, error: null });
 
   useEffect(() => {
@@ -35,7 +31,7 @@ function ShowroomDetailPageContent({ showroomId }) {
   if (state.loading) {
     return (
       <section className="public-section public-page-intro sd-page">
-        <PublicStatus>Loading showroom...</PublicStatus>
+        <PublicStatus>{t("showroomDetail.loading")}</PublicStatus>
       </section>
     );
   }
@@ -43,7 +39,7 @@ function ShowroomDetailPageContent({ showroomId }) {
   if (state.error || !state.showroom) {
     return (
       <section className="public-section public-page-intro sd-page">
-        <PublicStatus error>This showroom is not available.</PublicStatus>
+        <PublicStatus error>{t("showroomDetail.notAvailable")}</PublicStatus>
       </section>
     );
   }
@@ -57,35 +53,35 @@ function ShowroomDetailPageContent({ showroomId }) {
     <section className="public-section public-page-intro sd-page">
       <Breadcrumbs
         items={[
-          { label: "Home", href: "/" },
-          { label: "Showrooms", href: "/showrooms" },
+          { label: t("nav.home"), href: "/" },
+          { label: t("nav.showrooms"), href: "/showrooms" },
           { label: showroom.name },
         ]}
       />
       <div className="sd-layout">
         <div className="sd-info">
-          <Badge className="public-content-badge" variant="info">Published space</Badge>
+          <Badge className="public-content-badge" variant="info">{t("showroomDetail.badge")}</Badge>
           <h1>{showroom.name}</h1>
-          <p>{showroom.description || `${placements.length} products to explore`}</p>
+          <p>{showroom.description || t("showroomDetail.fallbackDescription", { count: placements.length })}</p>
           <dl className="sd-meta">
             <div>
-              <dt>Space type</dt>
-              <dd>{SPACE_TYPE_LABELS[showroom.spaceType] ?? showroom.spaceType}</dd>
+              <dt>{t("showroomDetail.spaceTypeLabel")}</dt>
+              <dd>{t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}</dd>
             </div>
             <div>
-              <dt>Products</dt>
+              <dt>{t("nav.products")}</dt>
               <dd>{placements.length}</dd>
             </div>
           </dl>
           <Link className="sd-cta" to={enterHref}>
-            Vào showroom
+            {t("showrooms.enterShowroom")}
             <ArrowRight aria-hidden="true" />
           </Link>
         </div>
         <div className="sd-products">
-          <h2>Products in this showroom</h2>
+          <h2>{t("showroomDetail.productsHeading")}</h2>
           {linkedPlacements.length === 0 ? (
-            <p className="sd-products-empty">No linked products yet.</p>
+            <p className="sd-products-empty">{t("showroomDetail.noLinkedProducts")}</p>
           ) : (
             <ul className="sd-product-list">
               {linkedPlacements.map((placement) => (

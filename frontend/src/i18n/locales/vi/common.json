@@ -1,5 +1,8 @@
 {
   "language": {
     "select": "Ngôn ngữ"
+  },
+  "status": {
+    "PUBLISHED": "Đã xuất bản"
   }
 }

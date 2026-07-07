@@ -111,7 +111,7 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 - [x] `document.documentElement.lang` sync logic wired (init + `languageChanged` listener); code-reviewed, not yet e2e-observable.
 - [x] `npm run test:unit` output shows the new test files actually ran (341 → 370 passing).
 - [x] `npm run check:i18n`, `npm run lint`, `npm run build`, `npm run check:bundle` all pass.
-- [~] "App boots in `vi` by default" / "switching to `en` updates visible sample UI" is **not yet e2e-verifiable** — `LanguageSwitcher` isn't rendered on any page yet. Carried to Phase 2's T2g, the first task that actually places it. See `tasks/todo.md` for the full note.
+- [x] "App boots in `vi` by default" / "switching to `en` updates visible sample UI" — closed in Phase 2 (T2g), see below.
 
 ---
 
@@ -119,19 +119,19 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T2a | Populate real `public.json`/`common.json` content for Public nav; translate `PublicHeader`'s brand/nav labels; slot `<LanguageSwitcher />` inside `<header className="public-header">`, after the `<nav>` block | `frontend/src/public/PublicWebsite.jsx` (`PublicHeader`, ~line 150-169) | 🔲 |
-| T2b | Translate `ChromeLayout`'s footer and any other frontend-owned chrome text | `frontend/src/public/PublicWebsite.jsx` | 🔲 |
-| T2c | Translate `ProductDetailPage.jsx` (labels/CTA/loading/error only — `Product.name`/`description` untouched) | `frontend/src/public/ProductDetailPage.jsx` | 🔲 |
-| T2d | Translate `ShowroomDetailPage.jsx` likewise | `frontend/src/public/ShowroomDetailPage.jsx` | 🔲 |
-| T2e | Translate `frontend/src/public/components/*` | `frontend/src/public/components/Breadcrumbs.jsx`, `frontend/src/public/components/ProductGalleryCarousel.jsx` | 🔲 |
-| T2f | Translate `catalogFilters.js` display labels if it owns any (e.g. `spaceType` filter labels via `public.showroom.spaceType.*`) | `frontend/src/public/catalogFilters.js` | 🔲 |
-| T2g | Extend `public-routes.smoke.spec.js` (already registered in `test:e2e:ci`, no new registration needed) with a language-switch assertion | `frontend/tests/public-routes.smoke.spec.js` | 🔲 |
+| T2a | Populate real `public.json`/`common.json` content for Public nav; translate `PublicHeader`'s brand/nav labels; slot `<LanguageSwitcher />` inside `<header className="public-header">`, after the `<nav>` block | `frontend/src/public/PublicWebsite.jsx` (`PublicHeader`, ~line 150-169) | ✅ |
+| T2b | Translate `ChromeLayout`'s footer and any other frontend-owned chrome text | `frontend/src/public/PublicWebsite.jsx` | ✅ |
+| T2c | Translate `ProductDetailPage.jsx` (labels/CTA/loading/error only — `Product.name`/`description` untouched) | `frontend/src/public/ProductDetailPage.jsx` | ✅ |
+| T2d | Translate `ShowroomDetailPage.jsx` likewise | `frontend/src/public/ShowroomDetailPage.jsx` | ✅ (also removed a duplicate local `SPACE_TYPE_LABELS` map) |
+| T2e | Translate `frontend/src/public/components/*` | `frontend/src/public/components/Breadcrumbs.jsx`, `frontend/src/public/components/ProductGalleryCarousel.jsx` | ✅ |
+| T2f | Translate `catalogFilters.js` display labels if it owns any (e.g. `spaceType` filter labels via `public.showroom.spaceType.*`) | `frontend/src/public/catalogFilters.js` | ✅ (owns none — pure predicate functions) |
+| T2g | Extend `public-routes.smoke.spec.js` (already registered in `test:e2e:ci`, no new registration needed) with a language-switch assertion | `frontend/tests/public-routes.smoke.spec.js` | ✅ (rewrote all 7 existing assertions to the new `vi`-default text + added an 8th language-switch test; added `data-testid="language-switcher"` to `LanguageSwitcher.jsx` for stable targeting) |
 
 ### Checkpoint: Phase 2
-- [ ] Public routes render UI text in the selected language.
-- [ ] Product/showroom names and descriptions remain unchanged.
-- [ ] Search behavior is unchanged and still searches stored content.
-- [ ] `npm run test:unit && npm run lint && npm run build` pass; `npx playwright test tests/public-routes.smoke.spec.js` passes.
+- [x] Public routes render UI text in the selected language.
+- [x] Product/showroom names and descriptions remain unchanged.
+- [x] Search behavior is unchanged and still searches stored content.
+- [x] `npm run test:unit` (370/370), `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` all pass; `npx playwright test tests/public-routes.smoke.spec.js` — 8/8 pass.
 
 ---
 

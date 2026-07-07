@@ -50,26 +50,26 @@ lives in `docs/09_I18N_SPEC.md`; phase-level file/status table lives in
 - [x] `npm run check:i18n`, `npm run lint`, `npm run test:unit` (370/370), `npm run build`, `npm run check:bundle` (42/42 chunks) all pass.
 - [x] Invalid-value fallback to `vi` is unit-tested for every case (`fr`, `VI`, `vi-VN`, `en-US`, empty string, non-string, throwing storage).
 - [x] `document.documentElement.lang` sync logic is wired in `i18n/index.js` (init + `languageChanged` listener) — verified by code review; not yet e2e-observable in a real page.
-- [~] **Known gap, not a silent pass:** "App boots in `vi` by default" and "switching to `en` updates visible sample UI without reload" from the spec's Phase 1 exit criteria **cannot be e2e-verified yet** — `LanguageSwitcher` exists but isn't rendered anywhere in the app tree yet (that's Phase 2's T2a, the very next task). This project has no component-testing harness (no `@testing-library/react`/jsdom, only `node --test` for pure logic and Playwright for full pages), so the render-and-switch behavior is proven unit-test-only for now (`isValidLanguage`/`readStoredLanguage`/`writeStoredLanguage`) and will get its first real e2e proof in Phase 2's T2g. Carried forward, not dropped.
+- [x] **Gap closed in Phase 2 (T2g):** "App boots in `vi` by default" and "switching to `en` updates visible sample UI without reload" are now e2e-verified — see the new `public-routes.smoke.spec.js` test "switching language updates public UI chrome without changing the URL or touching product content". `LanguageSwitcher` is rendered in `PublicHeader` as of T2a.
 
 ---
 
 ## Phase 2 — Public UI
 
-- [ ] **T2a** — Real content for `public.json`/`common.json` public nav keys. Translate `PublicHeader` (`frontend/src/public/PublicWebsite.jsx`, function around line 150-169): brand link text if applicable, `Home`/`Products`/`Showrooms` nav labels, `aria-label="Main navigation"`. Add `<LanguageSwitcher />` inside `<header className="public-header">`, after the `<nav>` element.
-- [ ] **T2b** — Translate `ChromeLayout`'s footer text and any other frontend-owned chrome strings in `PublicWebsite.jsx`.
-- [ ] **T2c** — Translate `frontend/src/public/ProductDetailPage.jsx`: labels, CTA text, loading/error states. Do not touch `Product.name`/`Product.description`.
-- [ ] **T2d** — Translate `frontend/src/public/ShowroomDetailPage.jsx` the same way; do not touch `Showroom.name`/`Showroom.description`.
-- [ ] **T2e** — Translate `frontend/src/public/components/Breadcrumbs.jsx` and `frontend/src/public/components/ProductGalleryCarousel.jsx`.
-- [ ] **T2f** — Check `frontend/src/public/catalogFilters.js` for any display labels it owns (e.g. `spaceType` filter option text); if present, translate via `public.showroom.spaceType.*` per the Enum pattern.
-- [ ] **T2g** — Add a language-switch assertion to `frontend/tests/public-routes.smoke.spec.js` (already registered in `test:e2e:ci` — no new package.json edit needed for this one).
+- [x] **T2a** — Populated real `public.json`/`common.json` content (nav, footer, landing, products, showrooms, gallery, breadcrumbs — much larger than originally scoped, since the whole page is one file). Translated `PublicHeader`'s brand/nav labels; added `<LanguageSwitcher />` inside `<header className="public-header">`, after `<nav>`. Note: the two landing CTA buttons ("Khám phá sản phẩm"/"Khám phá showroom") were *already* hardcoded Vietnamese in source (pre-existing, all other UI text was English) — kept as the `vi` translation verbatim, added "Explore products"/"Explore showrooms" as the new `en` translation.
+- [x] **T2b** — Translated `ChromeLayout`'s footer tagline.
+- [x] **T2c** — Translated `ProductDetailPage.jsx` (badge, fallback description, "View in 3D space" CTA, breadcrumbs, loading/not-found states reusing `viewerGate.*`). `Product.name`/`description` untouched.
+- [x] **T2d** — Translated `ShowroomDetailPage.jsx`. Removed its module-level `SPACE_TYPE_LABELS` English-only map in favor of the shared `showroom.spaceType.*` enum keys (same pattern as `ShowroomsPage`'s filter). `Showroom.name`/`description` untouched.
+- [x] **T2e** — Translated `Breadcrumbs.jsx` (`aria-label`) and `ProductGalleryCarousel.jsx` (heading, nav button labels, thumbnail `aria-label` with `{{index}}` interpolation, empty/fallback text).
+- [x] **T2f** — Checked `catalogFilters.js`: confirmed it owns no display labels (pure `matches*` predicate functions only) — no change needed.
+- [x] **T2g** — Rewrote `public-routes.smoke.spec.js`'s existing assertions to match the new Vietnamese *default* text (the app now boots in `vi`, so the old English-text assertions would otherwise all fail — this was the first real collision between "add i18n" and "existing tests assumed hardcoded English"). Added a new 8th test, "switching language updates public UI chrome without changing the URL or touching product content," using a `data-testid="language-switcher"` added to `LanguageSwitcher.jsx` (aria-label text is language-dependent, so tests target the stable test id instead). All 8 tests pass against real dev servers.
 
 ### Checkpoint: Phase 2
-- [ ] Public routes render UI text in the selected language.
-- [ ] Product/showroom names and descriptions are byte-for-byte unchanged from the API/fixture value.
-- [ ] Search behavior unchanged; still searches stored content, not translated labels.
-- [ ] `npm run test:unit && npm run lint && npm run build` pass.
-- [ ] `npx playwright test tests/public-routes.smoke.spec.js` passes.
+- [x] Public routes render UI text in the selected language (verified default `vi` + switched `en` via e2e).
+- [x] Product/showroom names and descriptions are byte-for-byte unchanged from the API/fixture value (`"Modern Chair"` asserted unchanged in both languages).
+- [x] Search behavior unchanged; still searches stored content, not translated labels.
+- [x] `npm run test:unit` (370/370), `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` all pass.
+- [x] `npx playwright test tests/public-routes.smoke.spec.js` — 8/8 pass, including the new language-switch test. This also retroactively closes the Phase 1 checkpoint gap (see above).
 
 ---
 

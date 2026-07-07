@@ -14,6 +14,7 @@ export function LanguageSwitcher({ className }) {
     <select
       className={className ? `language-switcher ${className}` : "language-switcher"}
       aria-label={t("language.select")}
+      data-testid="language-switcher"
       value={i18n.language}
       onChange={handleChange}
     >

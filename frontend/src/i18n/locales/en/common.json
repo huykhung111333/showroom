@@ -1,5 +1,8 @@
 {
   "language": {
     "select": "Language"
+  },
+  "status": {
+    "PUBLISHED": "Published"
   }
 }
