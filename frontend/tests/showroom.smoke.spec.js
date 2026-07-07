@@ -4,6 +4,14 @@ import { env } from "node:process";
 const API_BASE_URL =
   env.VITE_API_BASE_URL ?? `http://localhost:${env.E2E_BACKEND_PORT ?? "4100"}`;
 
+// This suite asserts on hardcoded English text throughout; pin the app to
+// English so it doesn't break now that vi is the i18n default. Dedicated
+// vi-default + language-switch coverage lives in public-routes.smoke.spec.js
+// and showroom-v2-viewer.spec.js instead of rewriting every assertion here.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+});
+
 test("loads products, selected config, environments and runtime UI", async ({
   page,
 }) => {
