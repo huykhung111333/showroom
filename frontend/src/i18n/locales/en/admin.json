@@ -405,5 +405,51 @@
       "hoursAgo": "{{hours}}h ago",
       "daysAgo": "{{days}}d ago"
     }
+  },
+  "showrooms": {
+    "loading": "Loading showrooms...",
+    "emptyTitle": "No showrooms yet.",
+    "emptyDesc": "A showroom is a space that groups multiple products together.",
+    "newShowroom": "New Showroom",
+    "searchPlaceholder": "Search by name, slug, or ID (current page)...",
+    "filtersAriaLabel": "Showroom filters",
+    "spaceTypeLabel": "Space type",
+    "allSpaceTypes": "All space types",
+    "emptySearchMatch": "No showrooms match the search on this page.",
+    "emptyFilterMatch": "No showrooms match filters.",
+    "colName": "Name",
+    "colSlug": "Slug",
+    "colSpaceType": "Space type",
+    "colPlacements": "Placements",
+    "colUpdated": "Updated",
+    "colPublic": "Public",
+    "open": "Open",
+    "notPublic": "Not public",
+    "editShowroom": "Edit showroom",
+    "duplicatingShowroom": "Duplicating showroom",
+    "duplicateShowroom": "Duplicate showroom",
+    "cannotDelete": "Cannot delete — status is {{status}}",
+    "deleteDialogTitle": "Delete Showroom",
+    "deleteDialogDesc": "Delete \"{{name}}\"? This cannot be undone.",
+    "toastDuplicated": "Duplicated \"{{name}}\".",
+    "toastDeleted": "Deleted \"{{name}}\".",
+    "createDialogTitle": "New Showroom",
+    "createDialogDesc": "Enter a name for the new showroom. You can configure space type and settings in the editor.",
+    "nameLabel": "Showroom name",
+    "namePlaceholder": "e.g. Summer Collection",
+    "createShowroom": "Create Showroom",
+    "spaceType": {
+      "INFINITE_STUDIO": "Infinite studio",
+      "BOUNDED_ROOM": "Bounded room",
+      "TEMPLATE": "Template"
+    },
+    "action": {
+      "unlist": { "aria": "Unlist showroom", "toastMessage": "Unlisted \"{{name}}\"." },
+      "unpublish": { "aria": "Unpublish to draft", "confirmBody": "\"{{name}}\" will no longer be public. You can change it again later.", "confirmButton": "Unpublish", "toastMessage": "Unpublished \"{{name}}\"." },
+      "archiveLive": { "aria": "Archive showroom", "confirmBody": "\"{{name}}\" will be archived and taken offline. You can change it again later.", "confirmButton": "Archive", "toastMessage": "Archived \"{{name}}\"." },
+      "archiveDraft": { "aria": "Archive showroom", "confirmBody": "\"{{name}}\" will be archived. You can change it again later.", "confirmButton": "Archive", "toastMessage": "Archived \"{{name}}\"." },
+      "relist": { "aria": "Relist showroom", "toastMessage": "Published \"{{name}}\"." },
+      "restore": { "aria": "Restore to draft", "toastMessage": "Restored to draft \"{{name}}\"." }
+    }
   }
 }

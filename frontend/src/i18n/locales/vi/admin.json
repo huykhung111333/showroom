@@ -399,5 +399,51 @@
       "hoursAgo": "{{hours}} giờ trước",
       "daysAgo": "{{days}} ngày trước"
     }
+  },
+  "showrooms": {
+    "loading": "Đang tải showroom...",
+    "emptyTitle": "Chưa có showroom nào.",
+    "emptyDesc": "Showroom là không gian nhóm nhiều sản phẩm lại với nhau.",
+    "newShowroom": "Showroom Mới",
+    "searchPlaceholder": "Tìm theo tên, slug hoặc ID (trang hiện tại)...",
+    "filtersAriaLabel": "Bộ lọc showroom",
+    "spaceTypeLabel": "Loại không gian",
+    "allSpaceTypes": "Tất cả loại không gian",
+    "emptySearchMatch": "Không có showroom nào khớp tìm kiếm trên trang này.",
+    "emptyFilterMatch": "Không có showroom nào khớp bộ lọc.",
+    "colName": "Tên",
+    "colSlug": "Slug",
+    "colSpaceType": "Loại không gian",
+    "colPlacements": "Vị trí đặt",
+    "colUpdated": "Cập nhật",
+    "colPublic": "Công khai",
+    "open": "Mở",
+    "notPublic": "Chưa công khai",
+    "editShowroom": "Sửa showroom",
+    "duplicatingShowroom": "Đang nhân bản showroom",
+    "duplicateShowroom": "Nhân bản showroom",
+    "cannotDelete": "Không thể xóa — trạng thái hiện tại là {{status}}",
+    "deleteDialogTitle": "Xóa Showroom",
+    "deleteDialogDesc": "Xóa \"{{name}}\"? Không thể hoàn tác.",
+    "toastDuplicated": "Đã nhân bản \"{{name}}\".",
+    "toastDeleted": "Đã xóa \"{{name}}\".",
+    "createDialogTitle": "Showroom Mới",
+    "createDialogDesc": "Nhập tên cho showroom mới. Bạn có thể cấu hình loại không gian và cài đặt trong trình chỉnh sửa.",
+    "nameLabel": "Tên showroom",
+    "namePlaceholder": "vd. Bộ Sưu Tập Mùa Hè",
+    "createShowroom": "Tạo Showroom",
+    "spaceType": {
+      "INFINITE_STUDIO": "Studio vô hạn",
+      "BOUNDED_ROOM": "Phòng giới hạn",
+      "TEMPLATE": "Mẫu dựng sẵn"
+    },
+    "action": {
+      "unlist": { "aria": "Bỏ niêm yết showroom", "toastMessage": "Đã bỏ niêm yết \"{{name}}\"." },
+      "unpublish": { "aria": "Gỡ xuất bản về bản nháp", "confirmBody": "\"{{name}}\" sẽ không còn công khai. Bạn có thể đổi lại sau.", "confirmButton": "Gỡ xuất bản", "toastMessage": "Đã gỡ xuất bản \"{{name}}\"." },
+      "archiveLive": { "aria": "Lưu trữ showroom", "confirmBody": "\"{{name}}\" sẽ được lưu trữ và ngừng hoạt động. Bạn có thể đổi lại sau.", "confirmButton": "Lưu trữ", "toastMessage": "Đã lưu trữ \"{{name}}\"." },
+      "archiveDraft": { "aria": "Lưu trữ showroom", "confirmBody": "\"{{name}}\" sẽ được lưu trữ. Bạn có thể đổi lại sau.", "confirmButton": "Lưu trữ", "toastMessage": "Đã lưu trữ \"{{name}}\"." },
+      "relist": { "aria": "Niêm yết lại showroom", "toastMessage": "Đã xuất bản \"{{name}}\"." },
+      "restore": { "aria": "Khôi phục về bản nháp", "toastMessage": "Đã khôi phục về bản nháp \"{{name}}\"." }
+    }
   }
 }
