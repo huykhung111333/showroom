@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Archive,
   CheckCheck,
@@ -45,25 +46,35 @@ const emptyForm = {
   isDefault: false,
 };
 
-const ENVIRONMENT_FILTER_OPTIONS = {
-  status: [
-    { value: "ALL", label: "Status" },
-    { value: "PUBLIC", label: "Public" },
-    { value: "DRAFT", label: "Draft" },
-    { value: "ARCHIVED", label: "Archived" },
-  ],
-  hdrState: [
-    { value: "ALL", label: "HDR state" },
-    { value: "READY", label: "Ready" },
-    { value: "WARNING", label: "Warning" },
-    { value: "UNLINKED", label: "Unlinked" },
-  ],
-  defaultState: [
-    { value: "ALL", label: "Default" },
-    { value: "DEFAULT", label: "Default" },
-    { value: "NON_DEFAULT", label: "Non-default" },
-  ],
+const ENVIRONMENT_FILTER_VALUES = {
+  status: ["ALL", "PUBLIC", "DRAFT", "ARCHIVED"],
+  hdrState: ["ALL", "READY", "WARNING", "UNLINKED"],
+  defaultState: ["ALL", "DEFAULT", "NON_DEFAULT"],
 };
+
+function useEnvironmentFilterOptions() {
+  const { t } = useTranslation("admin");
+  return {
+    status: ENVIRONMENT_FILTER_VALUES.status.map((value) => ({
+      value,
+      label: value === "ALL" ? t("environments.filterStatusLabel") : t(`status.${value}`, { ns: "common" }),
+    })),
+    hdrState: ENVIRONMENT_FILTER_VALUES.hdrState.map((value) => ({
+      value,
+      label: value === "ALL"
+        ? t("environments.filterHdrStateLabel")
+        : value === "READY"
+          ? t("environments.hdrStateReady")
+          : value === "WARNING"
+            ? t("environments.hdrStateWarning")
+            : t("environments.hdrStateUnlinked"),
+    })),
+    defaultState: ENVIRONMENT_FILTER_VALUES.defaultState.map((value) => ({
+      value,
+      label: value === "ALL" || value === "DEFAULT" ? t("environments.defaultOnly") : t("environments.nonDefault"),
+    })),
+  };
+}
 
 const ENVIRONMENT_LIST_OPTIONS = {
   searchFields: ["_searchName", "_searchId", "_searchHdr"],
@@ -115,6 +126,8 @@ const ENVIRONMENT_LIST_OPTIONS = {
 };
 
 export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
+  const { t } = useTranslation("admin");
+  const filterOptions = useEnvironmentFilterOptions();
   const [state, setState] = useState({ items: [], loading: true, error: null });
   const [assets, setAssets] = useState([]);
   const [archiveTarget, setArchiveTarget] = useState(null);
@@ -256,7 +269,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     try {
       await updateEnvironment(archiveTarget.id, { status: "ARCHIVED" }, adminApiKey);
       await refreshEnvironments();
-      toast?.(`Archived "${archiveTarget.name}".`);
+      toast?.(t("environments.toastArchived", { name: archiveTarget.name }));
       setArchiveTarget(null);
     } catch (error) {
       setState((current) => ({ ...current, error }));
@@ -283,7 +296,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       await refreshEnvironments();
       setShowCreateDialog(false);
       setCreateState({ saving: false, error: null });
-      toast?.("Environment created.");
+      toast?.(t("environments.toastCreated"));
     } catch (error) {
       setCreateState({ saving: false, error });
     }
@@ -312,7 +325,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 
       await refreshEnvironments();
       setEditor((current) => ({ ...current, saving: false }));
-      toast?.("Environment saved.");
+      toast?.(t("environments.toastSaved"));
       closeEditor();
     } catch (error) {
       setEditor((current) => ({ ...current, saving: false, error }));
@@ -323,9 +336,9 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     <section className="admin-card admin-assets-card admin-environments-card">
       {archiveTarget && (
         <ConfirmDialog
-          title="Archive Environment"
-          description={`Archive "${archiveTarget.name}"? It will stay in the catalog but no longer appear in environment pickers.`}
-          confirmLabel={archivingId === archiveTarget.id ? "Archiving..." : "Archive"}
+          title={t("environments.archiveDialogTitle")}
+          description={t("environments.archiveDialogDesc", { name: archiveTarget.name })}
+          confirmLabel={archivingId === archiveTarget.id ? t("environments.archiving") : t("environments.archiveConfirm")}
           confirmVariant="danger"
           onConfirm={confirmArchive}
           onCancel={() => (archivingId ? null : setArchiveTarget(null))}
@@ -352,7 +365,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       )}
 
       {searchParams.get("message") && <p className="admin-success">{searchParams.get("message")}</p>}
-      {state.loading && <p className="admin-muted">Loading environments...</p>}
+      {state.loading && <p className="admin-muted">{t("environments.loading")}</p>}
       {state.error && <AdminError error={state.error} />}
 
       {!state.loading && !state.error && (
@@ -364,15 +377,15 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 <input
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
-                  placeholder="Search by name, ID, or HDR key..."
+                  placeholder={t("environments.searchPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </span>
             </label>
-            <div className="admin-assets-toolbar__summary" aria-label="Search results summary">
-              <span>{filtered.length} result{filtered.length === 1 ? "" : "s"}</span>
-              <span>{state.items.length} total</span>
+            <div className="admin-assets-toolbar__summary" aria-label={t("environments.searchResultsSummaryAriaLabel")}>
+              <span>{t("assets.resultsCount", { count: filtered.length })}</span>
+              <span>{t("assets.totalCount", { count: state.items.length })}</span>
             </div>
             <div className="admin-assets-actions">
               <button
@@ -381,45 +394,45 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 onClick={() => setShowCreateDialog(true)}
               >
                 <Plus size={14} />
-                <span className="admin-assets-button__label">New Environment</span>
+                <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
               </button>
             </div>
           </div>
 
-          <div className="admin-assets-filters" aria-label="Environment filters">
+          <div className="admin-assets-filters" aria-label={t("environments.filtersAriaLabel")}>
             <div className="admin-assets-filters__header">
-              <span><Filter size={14} /> Filters</span>
-              <strong>{activeFilterCount} active</strong>
+              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
+              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
               <button
                 type="button"
                 className="admin-assets-filters__clear"
                 disabled={activeFilterCount === 0}
                 onClick={() => setFilters(ENVIRONMENT_LIST_OPTIONS.initialFilters)}
               >
-                Clear
+                {t("products.clearFilters")}
               </button>
             </div>
             <div className="admin-assets-filters__grid">
-              <FilterSelect label="Status" value={filters.status} options={ENVIRONMENT_FILTER_OPTIONS.status} onChange={(value) => updateFilter("status", value)} />
-              <FilterSelect label="HDR state" value={filters.hdrState} options={ENVIRONMENT_FILTER_OPTIONS.hdrState} onChange={(value) => updateFilter("hdrState", value)} />
-              <FilterSelect label="Default" value={filters.defaultState} options={ENVIRONMENT_FILTER_OPTIONS.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
+              <FilterSelect label={t("environments.filterStatusLabel")} value={filters.status} options={filterOptions.status} onChange={(value) => updateFilter("status", value)} />
+              <FilterSelect label={t("environments.filterHdrStateLabel")} value={filters.hdrState} options={filterOptions.hdrState} onChange={(value) => updateFilter("hdrState", value)} />
+              <FilterSelect label={t("environments.filterDefaultLabel")} value={filters.defaultState} options={filterOptions.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
             </div>
           </div>
 
-          {state.items.length === 0 && <p className="admin-muted">No environments configured.</p>}
-          {state.items.length > 0 && filtered.length === 0 && <p className="admin-muted">No environments match filters.</p>}
+          {state.items.length === 0 && <p className="admin-muted">{t("environments.emptyNoEnvironments")}</p>}
+          {state.items.length > 0 && filtered.length === 0 && <p className="admin-muted">{t("environments.emptyNoMatch")}</p>}
           {filtered.length > 0 && (
             <div className="admin-table-wrapper">
               <table className="admin-table admin-assets-table admin-environments-table">
                 <thead>
                   <tr>
-                    <th>Preview</th>
-                    <SortableHeader label="Environment" column="name" sort={sort} onToggle={toggleSort} />
-                    <th>HDR source</th>
-                    <SortableHeader label="Status" column="status" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="Lighting" column="lighting" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label="HDR state" column="hdrState" sort={sort} onToggle={toggleSort} />
-                    <th aria-label="Actions" />
+                    <th>{t("environments.colPreview")}</th>
+                    <SortableHeader label={t("environments.colEnvironment")} column="name" sort={sort} onToggle={toggleSort} />
+                    <th>{t("environments.colHdrSource")}</th>
+                    <SortableHeader label={t("products.statusLabel")} column="status" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("environments.colLighting")} column="lighting" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("environments.colHdrState")} column="hdrState" sort={sort} onToggle={toggleSort} />
+                    <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                   </tr>
                 </thead>
                 <tbody>
@@ -441,7 +454,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                       <td>
                         <div className="admin-assets-type-stack">
                           <StatusBadge status={environment.status ?? "PUBLIC"} />
-                          {environment.isDefault && <span className="admin-badge badge--ready">Default</span>}
+                          {environment.isDefault && <span className="admin-badge badge--ready">{t("environments.defaultBadge")}</span>}
                         </div>
                       </td>
                       <td>
@@ -460,8 +473,8 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                         <button
                           type="button"
                           className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon"
-                          aria-label="Edit environment"
-                          title="Edit environment"
+                          aria-label={t("environments.editEnvironment")}
+                          title={t("environments.editEnvironment")}
                           onClick={() => openEditor(environment.id)}
                         >
                           <Pencil size={14} />
@@ -469,8 +482,8 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                         <button
                           type="button"
                           className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"
-                          aria-label={archiveButtonLabel(environment, archivingId)}
-                          title={archiveButtonLabel(environment, archivingId)}
+                          aria-label={archiveButtonLabel(t, environment, archivingId)}
+                          title={archiveButtonLabel(t, environment, archivingId)}
                           disabled={environment.isDefault || environment.status === "ARCHIVED" || archivingId === environment.id}
                           onClick={() => setArchiveTarget(environment)}
                         >
@@ -491,6 +504,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 }
 
 function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, onSave, onUpdate }) {
+  const { t } = useTranslation("admin");
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   useBodyScrollLock(open);
 
@@ -527,9 +541,9 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
     <>
     {showDiscardConfirm && (
       <ConfirmDialog
-        title="Discard unsaved changes?"
-        description="Your changes to this environment will be lost."
-        confirmLabel="Discard"
+        title={t("environments.discardDialogTitle")}
+        description={t("environments.discardDialogDesc")}
+        confirmLabel={t("environments.discardConfirm")}
         confirmVariant="danger"
         onConfirm={() => { setShowDiscardConfirm(false); onClose(); }}
         onCancel={() => setShowDiscardConfirm(false)}
@@ -539,20 +553,20 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
       className="admin-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit Environment"
+      aria-label={t("environments.editEnvironmentDialogTitle")}
       onMouseDown={handleBackdropPointerDown}
     >
       <div className="admin-dialog admin-dialog--wide admin-asset-dialog admin-environment-dialog">
         <div className="admin-dialog-inner admin-dialog-inner--modal">
           <div className="admin-dialog-header admin-asset-dialog__header">
             <div>
-              <h3 className="admin-dialog-title">Edit Environment</h3>
-              <p className="admin-dialog-desc">Link a READY HDR asset and tune runtime lighting.</p>
+              <h3 className="admin-dialog-title">{t("environments.editEnvironmentDialogTitle")}</h3>
+              <p className="admin-dialog-desc">{t("environments.editEnvironmentTagline")}</p>
             </div>
             <div className="admin-asset-dialog__header-actions">
               {!state.loading && <StatusBadge status={state.form.isDefault ? "PUBLIC" : state.form.status} />}
-              {state.form.isDefault && <span className="admin-badge badge--ready">Default</span>}
-              <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label="Close" onClick={requestClose}>
+              {state.form.isDefault && <span className="admin-badge badge--ready">{t("environments.defaultBadge")}</span>}
+              <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label={t("actions.close", { ns: "common" })} onClick={requestClose}>
                 <X size={16} />
               </button>
             </div>
@@ -565,18 +579,18 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
               <div className="admin-environment-modal-scroll">
                 <section className="admin-fieldset admin-environment-panel">
                   <div className="admin-environment-grid admin-environment-grid--summary">
-                    <FieldBlock label="Name">
-                      <input aria-label="Name" value={state.form.name} onChange={(event) => onUpdate("name", event.target.value)} />
+                    <FieldBlock label={t("environments.nameLabel")}>
+                      <input aria-label={t("environments.nameLabel")} value={state.form.name} onChange={(event) => onUpdate("name", event.target.value)} />
                     </FieldBlock>
-                    <FieldBlock className="admin-readonly-field" label="Environment ID">
-                      <input aria-label="Environment ID" value={state.form.id} disabled readOnly />
+                    <FieldBlock className="admin-readonly-field" label={t("environments.environmentIdLabel")}>
+                      <input aria-label={t("environments.environmentIdLabel")} value={state.form.id} disabled readOnly />
                     </FieldBlock>
                   </div>
 
                   <div className="admin-environment-grid admin-environment-grid--asset">
-                    <FieldBlock label="HDR source asset">
+                    <FieldBlock label={t("environments.hdrSourceAssetLabel")}>
                       <select
-                        aria-label="HDR source asset"
+                        aria-label={t("environments.hdrSourceAssetLabel")}
                         value={selectedAsset?.id ?? ""}
                         onChange={(event) => {
                           const asset = assets.find((item) => item.id === event.target.value);
@@ -584,66 +598,66 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
                           onUpdate("hdrUrl", asset?.key ?? state.form.hdrUrl);
                         }}
                       >
-                        <option value="">Select HDR asset...</option>
+                        <option value="">{t("environments.selectHdrAsset")}</option>
                         {assets.map((asset) => (
                           <option key={asset.id} value={asset.id}>{asset.key}</option>
                         ))}
                       </select>
                       {assets.length === 0 && (
                         <p className="admin-muted" style={{ marginTop: "0.35rem" }}>
-                          No READY HDR assets available. Upload and validate an HDR asset in Assets first.
+                          {t("environments.noReadyHdrAssets")}
                         </p>
                       )}
                     </FieldBlock>
-                    <FieldBlock className="admin-readonly-field" label="Resolved HDR key">
-                      <input aria-label="Resolved HDR key" value={state.form.hdrUrl} disabled readOnly />
+                    <FieldBlock className="admin-readonly-field" label={t("environments.resolvedHdrKeyLabel")}>
+                      <input aria-label={t("environments.resolvedHdrKeyLabel")} value={state.form.hdrUrl} disabled readOnly />
                     </FieldBlock>
-                    <FieldBlock className="admin-asset-form-grid__full admin-readonly-field" label="Public URL">
-                      <input aria-label="Public URL" value={state.environment?.hdrPublicUrl ?? ""} disabled readOnly placeholder="Available when the linked HDR asset is READY" />
+                    <FieldBlock className="admin-asset-form-grid__full admin-readonly-field" label={t("assets.publicUrlLabel")}>
+                      <input aria-label={t("assets.publicUrlLabel")} value={state.environment?.hdrPublicUrl ?? ""} disabled readOnly placeholder={t("environments.publicUrlPlaceholder")} />
                     </FieldBlock>
                   </div>
 
                   {warnings.length > 0 && (
                     <div className="admin-environment-warning" role="alert">
                       <TriangleAlert size={15} />
-                      <span>{warnings.map(formatEnvironmentWarning).join(", ")}</span>
+                      <span>{warnings.map((warning) => formatEnvironmentWarning(t, warning)).join(", ")}</span>
                     </div>
                   )}
 
                   <div className="admin-environment-grid admin-environment-grid--metrics">
-                    <FieldBlock label="Ambient">
-                      <NumberField label="Ambient" value={state.form.ambientIntensity} step={0.1} onChange={(value) => onUpdate("ambientIntensity", value)} />
+                    <FieldBlock label={t("environments.ambientLabel")}>
+                      <NumberField label={t("environments.ambientLabel")} value={state.form.ambientIntensity} step={0.1} onChange={(value) => onUpdate("ambientIntensity", value)} />
                     </FieldBlock>
-                    <FieldBlock label="Directional">
-                      <NumberField label="Directional" value={state.form.directionalIntensity} step={0.1} onChange={(value) => onUpdate("directionalIntensity", value)} />
+                    <FieldBlock label={t("environments.directionalLabel")}>
+                      <NumberField label={t("environments.directionalLabel")} value={state.form.directionalIntensity} step={0.1} onChange={(value) => onUpdate("directionalIntensity", value)} />
                     </FieldBlock>
-                    <FieldBlock label="Environment">
-                      <NumberField label="Environment" value={state.form.environmentIntensity} step={0.1} onChange={(value) => onUpdate("environmentIntensity", value)} />
+                    <FieldBlock label={t("environments.environmentIntensityLabel")}>
+                      <NumberField label={t("environments.environmentIntensityLabel")} value={state.form.environmentIntensity} step={0.1} onChange={(value) => onUpdate("environmentIntensity", value)} />
                     </FieldBlock>
-                    <FieldBlock label="Blur">
-                      <NumberField label="Blur" value={state.form.backgroundBlurriness} step={0.05} min={0} onChange={(value) => onUpdate("backgroundBlurriness", value)} />
+                    <FieldBlock label={t("environments.blurLabel")}>
+                      <NumberField label={t("environments.blurLabel")} value={state.form.backgroundBlurriness} step={0.05} min={0} onChange={(value) => onUpdate("backgroundBlurriness", value)} />
                     </FieldBlock>
                   </div>
 
                   <div className="admin-environment-grid admin-environment-grid--state">
                     <FieldBlock
-                      label="Status"
-                      meta={state.form.isDefault ? "Default environments stay public." : ""}
+                      label={t("products.statusLabel")}
+                      meta={state.form.isDefault ? t("environments.defaultStaysPublicHint") : ""}
                       className={state.form.isDefault ? "admin-readonly-field" : ""}
                     >
                       <select
-                        aria-label="Status"
+                        aria-label={t("products.statusLabel")}
                         value={state.form.isDefault ? "PUBLIC" : state.form.status}
                         disabled={state.form.isDefault}
                         onChange={(event) => onUpdate("status", event.target.value)}
                       >
-                        <option value="DRAFT">Draft</option>
-                        <option value="PUBLIC">Public</option>
-                        <option value="ARCHIVED">Archived</option>
+                        <option value="DRAFT">{t("status.DRAFT", { ns: "common" })}</option>
+                        <option value="PUBLIC">{t("status.PUBLIC", { ns: "common" })}</option>
+                        <option value="ARCHIVED">{t("status.ARCHIVED", { ns: "common" })}</option>
                       </select>
                     </FieldBlock>
                     <div className="admin-environment-toggle-row">
-                      <FieldLabel text="Default" />
+                      <FieldLabel text={t("environments.filterDefaultLabel")} />
                       <label className="admin-checkbox admin-checkbox--panel">
                         <input
                           type="checkbox"
@@ -651,14 +665,14 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
                           disabled={state.originalIsDefault}
                           onChange={(event) => onUpdate("isDefault", event.target.checked)}
                         />
-                        <span>Set as default environment</span>
+                        <span>{t("environments.setAsDefaultLabel")}</span>
                       </label>
                       <p className="admin-environment-toggle-meta">
-                        Fallback when product or showroom config does not override it.
+                        {t("environments.defaultFallbackHint")}
                       </p>
                       {state.originalIsDefault && (
                         <p className="admin-muted" style={{ marginTop: "0.25rem", fontSize: "0.75rem" }}>
-                          To remove default status, set another environment as default first.
+                          {t("environments.removeDefaultHint")}
                         </p>
                       )}
                     </div>
@@ -666,7 +680,7 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
                 </section>
 
                 <div className="admin-environment-source-note">
-                  <strong>Current source</strong>
+                  <strong>{t("environments.currentSourceLabel")}</strong>
                   <EnvironmentPreview environment={state.environment ?? { hdrAsset: selectedAsset, hdrReady: Boolean(selectedAsset), warnings: [] }} large />
                   <span>{selectedAsset?.key ?? state.form.hdrUrl}</span>
                 </div>
@@ -675,11 +689,11 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
               <div className="admin-form-actions admin-form-actions--modal-footer">
                 <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={!canSave}>
                   <CheckCheck size={14} />
-                  {state.saving ? "Saving..." : "Save changes"}
+                  {state.saving ? t("assets.saving") : t("environments.saveChanges")}
                 </button>
                 <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={requestClose}>
                   <X size={14} />
-                  Cancel
+                  {t("actions.cancel", { ns: "common" })}
                 </button>
               </div>
             </form>
@@ -692,6 +706,7 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
 }
 
 function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel }) {
+  const { t } = useTranslation("admin");
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [hdrAssetId, setHdrAssetId] = useState("");
@@ -706,28 +721,28 @@ function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel })
   }
 
   return (
-    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label="New Environment" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("environments.createDialogTitle")} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="admin-dialog">
         <div className="admin-dialog-inner">
-          <h3 className="admin-dialog-title">New Environment</h3>
-          <p className="admin-dialog-desc">Create an environment that products and showrooms can reference for HDR lighting.</p>
+          <h3 className="admin-dialog-title">{t("environments.createDialogTitle")}</h3>
+          <p className="admin-dialog-desc">{t("environments.createDialogDesc")}</p>
           <form onSubmit={handleSubmit}>
             <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
               <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Environment ID <span style={{ color: "var(--adm-muted)", fontWeight: 400 }}>(unique slug, e.g. studio)</span></span>
+                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.environmentIdLabel")} <span style={{ color: "var(--adm-muted)", fontWeight: 400 }}>{t("environments.environmentIdHint")}</span></span>
                 <input type="text" value={id} autoFocus placeholder="studio" onChange={(e) => setId(e.target.value)} />
               </label>
               <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Name</span>
+                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.nameLabel")}</span>
                 <input type="text" value={name} placeholder="Studio" onChange={(e) => setName(e.target.value)} />
               </label>
               <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>HDR asset</span>
+                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.hdrAssetLabel")}</span>
                 {assets.length === 0 ? (
-                  <p className="admin-muted">No READY HDR assets. Upload and validate one in Assets first.</p>
+                  <p className="admin-muted">{t("environments.noReadyHdrAssetsShort")}</p>
                 ) : (
                   <select value={hdrAssetId} onChange={(e) => setHdrAssetId(e.target.value)}>
-                    <option value="">Select READY HDR asset...</option>
+                    <option value="">{t("environments.selectReadyHdrAsset")}</option>
                     {assets.map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}
                   </select>
                 )}
@@ -735,8 +750,8 @@ function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel })
             </div>
             {error && <AdminError error={error} />}
             <div className="admin-dialog-actions">
-              <button type="button" onClick={onCancel} disabled={saving}>Cancel</button>
-              <button type="submit" disabled={!canSubmit}>{saving ? "Creating..." : "Create Environment"}</button>
+              <button type="button" onClick={onCancel} disabled={saving}>{t("actions.cancel", { ns: "common" })}</button>
+              <button type="submit" disabled={!canSubmit}>{saving ? t("products.creating") : t("environments.createEnvironment")}</button>
             </div>
           </form>
         </div>
@@ -759,6 +774,7 @@ function FilterSelect({ label, value, options, onChange }) {
 }
 
 function SortableHeader({ label, column, sort, onToggle }) {
+  const { t } = useTranslation("admin");
   const active = sort.key === column;
   const direction = active ? sort.direction : null;
   return (
@@ -767,7 +783,7 @@ function SortableHeader({ label, column, sort, onToggle }) {
         type="button"
         className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
         aria-pressed={active}
-        title={active ? `${label}: ${direction}` : `${label}: not sorted`}
+        title={active ? `${label}: ${direction}` : t("products.sortNoneTitle", { label })}
         onClick={() => onToggle(column)}
       >
         <span className="admin-table-sort__label">{label}</span>
@@ -781,6 +797,7 @@ function SortableHeader({ label, column, sort, onToggle }) {
 }
 
 function EnvironmentPreview({ environment, large = false }) {
+  const { t } = useTranslation("admin");
   const url = environment?.hdrAsset?.previewImage?.publicUrl ?? null;
   const ready = environment?.hdrReady === true || Boolean(url);
   const tone = ready ? "ready" : getEnvironmentWarnings(environment).length > 0 ? "error" : "empty";
@@ -789,9 +806,9 @@ function EnvironmentPreview({ environment, large = false }) {
       {url ? (
         <img className="admin-assets-image-thumb" src={url} alt="" loading="lazy" />
       ) : (
-        <div className="admin-assets-preview__empty" role="status" aria-label={ready ? "HDR ready" : "No HDR preview"}>
+        <div className="admin-assets-preview__empty" role="status" aria-label={ready ? t("environments.hdrReadyAriaLabel") : t("environments.noHdrPreviewAriaLabel")}>
           {tone === "error" ? <TriangleAlert size={16} /> : <Filter size={16} />}
-          <span>{ready ? "HDR" : "No image"}</span>
+          <span>{ready ? t("environments.hdrBadge") : t("environments.noImageBadge")}</span>
         </div>
       )}
     </div>
@@ -799,14 +816,15 @@ function EnvironmentPreview({ environment, large = false }) {
 }
 
 function EnvironmentWarningState({ environment }) {
+  const { t } = useTranslation("admin");
   const warnings = getEnvironmentWarnings(environment);
   if (environment._hdrState === "READY") {
-    return <span className="admin-assets-preview-badge admin-assets-preview-badge--ready">Ready</span>;
+    return <span className="admin-assets-preview-badge admin-assets-preview-badge--ready">{t("status.READY", { ns: "common" })}</span>;
   }
   return (
-    <span className="admin-assets-preview-badge admin-assets-preview-badge--error" title={warnings.map(formatEnvironmentWarning).join(", ")}>
+    <span className="admin-assets-preview-badge admin-assets-preview-badge--error" title={warnings.map((warning) => formatEnvironmentWarning(t, warning)).join(", ")}>
       <TriangleAlert size={14} />
-      {environment._hdrState === "UNLINKED" ? "Unlinked" : "Warning"}
+      {environment._hdrState === "UNLINKED" ? t("environments.hdrStateUnlinked") : t("environments.warningBadge")}
     </span>
   );
 }
@@ -843,6 +861,7 @@ function FieldBlock({ label, hint = null, meta = "", className = "", children })
 }
 
 function NumberField({ label, value, step, min = null, onChange }) {
+  const { t } = useTranslation("admin");
   function nudge(direction) {
     const current = Number(value);
     const base = Number.isFinite(current) ? current : 0;
@@ -862,10 +881,10 @@ function NumberField({ label, value, step, min = null, onChange }) {
         onChange={(event) => onChange(event.target.value)}
       />
       <div className="admin-number-stepper-controls" aria-hidden="false">
-        <button type="button" aria-label="Increase value" onClick={() => nudge(1)}>
+        <button type="button" aria-label={t("environments.increaseValue")} onClick={() => nudge(1)}>
           <ChevronUp size={13} />
         </button>
-        <button type="button" aria-label="Decrease value" onClick={() => nudge(-1)}>
+        <button type="button" aria-label={t("environments.decreaseValue")} onClick={() => nudge(-1)}>
           <ChevronDown size={13} />
         </button>
       </div>
@@ -916,17 +935,8 @@ function getEnvironmentWarnings(environment) {
   return environment?.warnings ?? [];
 }
 
-function formatEnvironmentWarning(warning) {
-  const labels = {
-    HDR_ASSET_NOT_LINKED: "HDR asset not linked",
-    HDR_ASSET_MISSING: "HDR asset missing",
-    HDR_ASSET_WRONG_KIND: "Linked asset is not HDR",
-    HDR_ASSET_PENDING: "HDR asset pending",
-    HDR_ASSET_INVALID: "HDR asset invalid",
-    HDR_ASSET_MISSING_STATUS: "HDR asset missing",
-    HDR_URL_ASSET_MISMATCH: "HDR key mismatch",
-  };
-  return labels[warning] ?? warning.replaceAll("_", " ").toLowerCase();
+function formatEnvironmentWarning(t, warning) {
+  return t(`environments.warning.${warning}`, { defaultValue: warning.replaceAll("_", " ").toLowerCase() });
 }
 
 function formatLightingSummary(environment) {
@@ -938,11 +948,11 @@ function formatLightingSummary(environment) {
   ];
 }
 
-function archiveButtonLabel(environment, archivingId) {
-  if (environment.isDefault) return "Default environment cannot be archived";
-  if (environment.status === "ARCHIVED") return "Environment is already archived";
-  if (archivingId === environment.id) return "Archiving environment";
-  return "Archive environment";
+function archiveButtonLabel(t, environment, archivingId) {
+  if (environment.isDefault) return t("environments.archiveDefaultDisabled");
+  if (environment.status === "ARCHIVED") return t("environments.archiveAlreadyArchived");
+  if (archivingId === environment.id) return t("environments.archivingEnvironment");
+  return t("environments.archiveEnvironment");
 }
 
 function normalizeKey(value) {
