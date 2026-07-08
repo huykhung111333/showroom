@@ -18,6 +18,7 @@ import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import adminAuthRoutes from "./routes/adminAuthRoutes.js";
+import adminOrganizationRoutes from "./routes/adminOrganizationRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
@@ -107,6 +108,7 @@ app.get("/", (req, res) => {
 });
 app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
+app.use("/api/admin/organizations", adminOrganizationRoutes);
 app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/admin/products", adminProductEditorRoutes);
 app.use("/api/admin/product-presets", adminProductPresetRoutes);

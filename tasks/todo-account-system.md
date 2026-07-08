@@ -30,7 +30,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] ▣ CHECKPOINT C — cross-org bị chặn server-side (product/showroom/asset scoping tests), public routes KHÔNG bị đụng (productRoutes/showroomRoutes public GET giữ nguyên), publish/regression backend 210/210 xanh. Legacy Bearer = SYSTEM_ADMIN giữ dual-auth. Cần người duyệt trước Phase 4.
 
 ## Phase 4 — User/Organization (API + UI)
-- [ ] T4.1 Organizations API
+- [x] T4.1 Organizations API — `adminOrganizationRoutes.js` (list/create/detail/patch/disable/enable, no DELETE), gate `system.organizations.manage`; `validation/organizationSchemas.js`; test `backend/test/organizationRoutes.integration.test.js` (213/213). Org actor → 403; duplicate slug → 409.
 - [ ] T4.2 Users API + scope
 - [ ] T4.3 Frontend /admin/organizations
 - [ ] T4.4 Frontend /admin/users + nav + 401/403
