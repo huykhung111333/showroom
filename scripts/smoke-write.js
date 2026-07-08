@@ -170,6 +170,10 @@ async function main() {
     if (completedAsset.status !== "READY") {
       throw new Error(`asset status after complete: ${completedAsset.status} — ${JSON.stringify(completedAsset.validationErrors)}`);
     }
+    // The server appends a uniqueness suffix to new asset keys (see
+    // uploadService.js uniquifyKey), so the stored key can differ from the
+    // one requested. Use the server's actual key for any public URL checks.
+    const storedAssetKey = completedAsset.key;
     done(`status=${completedAsset.status}`);
 
     // Step 4: Verify DB record is READY
@@ -182,7 +186,7 @@ async function main() {
     // Step 5: Verify Worker Range read (optional)
     if (WORKER_URL) {
       step("verify Worker Range read");
-      const rangeRes = await fetch(`${WORKER_URL}/${assetKey}`, {
+      const rangeRes = await fetch(`${WORKER_URL}/${storedAssetKey}`, {
         headers: { Range: "bytes=0-11" },
       });
       if (rangeRes.status !== 206 && rangeRes.status !== 200) {
@@ -252,7 +256,7 @@ async function main() {
     // Step 8: Verify Worker returns 404 (optional)
     if (WORKER_URL) {
       step("verify Worker returns 404 after delete");
-      const afterWorkerRes = await fetch(`${WORKER_URL}/${assetKey}`);
+      const afterWorkerRes = await fetch(`${WORKER_URL}/${storedAssetKey}`);
       if (afterWorkerRes.status !== 404) {
         throw new Error(`expected Worker 404, got ${afterWorkerRes.status}`);
       }
