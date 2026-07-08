@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -36,8 +37,8 @@ class CanvasErrorBoundary extends Component {
     if (this.state.error) {
       return (
         <div className="pe-canvas-error">
-          <p className="pe-error">3D canvas crashed: {this.state.error.message}</p>
-          <button type="button" onClick={() => this.setState({ error: null })}>Retry</button>
+          <p className="pe-error">{this.props.t("canvasCrashed", { message: this.state.error.message })}</p>
+          <button type="button" onClick={() => this.setState({ error: null })}>{this.props.t("retry")}</button>
         </div>
       );
     }
@@ -63,6 +64,7 @@ function EditorSkeleton() {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "" }) {
+  const { t } = useTranslation("editor");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [navigationSaveError, setNavigationSaveError] = useState(null);
@@ -165,7 +167,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     if (isDirty) {
       const result = await triggerSave();
       if (!result?.ok) {
-        setNavigationSaveError("Autosave failed. Fix the connection or retry before leaving this editor.");
+        setNavigationSaveError(t("autosaveFailed"));
         return;
       }
     }
@@ -203,7 +205,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     return (
       <div className="pe-loading">
         <AdminError error={loadError} />
-        <button type="button" onClick={() => onNavigate("/admin/products")}>← Back to Products</button>
+        <button type="button" onClick={() => onNavigate("/admin/products")}>{t("backToProducts")}</button>
       </div>
     );
   }
@@ -221,8 +223,8 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         {editorMode === "tour" && <TourPanel />}
         {previewMode && (
           <div className="pe-panel pe-panel--placeholder">
-            <h3 className="pe-panel-title">Preview</h3>
-            <p className="pe-muted">Preview mode — use the canvas to view the product.</p>
+            <h3 className="pe-panel-title">{t("previewPanelTitle")}</h3>
+            <p className="pe-muted">{t("previewModeHint")}</p>
           </div>
         )}
       </div>
@@ -231,7 +233,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
 
   const center = (
     <>
-      <CanvasErrorBoundary>
+      <CanvasErrorBoundary t={t}>
         {navigationSaveError && (
           <div className="pe-error pe-editor-save-error" role="alert">
             {navigationSaveError}

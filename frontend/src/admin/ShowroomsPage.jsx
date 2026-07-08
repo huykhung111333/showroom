@@ -15,6 +15,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
   AdminError,
   ConfirmDialog,
@@ -24,29 +25,30 @@ import {
 import { createShowroom, deleteShowroom, duplicateShowroom, loadAdminShowrooms, setShowroomStatus } from "./adminApi";
 
 // Lifecycle transitions offered per current status, mirroring the backend
-// allow-list in showroomService.transitionShowroomStatus. `confirm` copy is set
-// for transitions that take a showroom offline.
+// allow-list in showroomService.transitionShowroomStatus. `confirmKey` is set
+// for transitions that take a showroom offline (see admin.showrooms.action.*
+// in the i18n locale files for aria/confirm/toast text per key).
 function statusActions(status) {
   switch (status) {
     case "PUBLISHED":
       return [
-        { status: "UNLISTED", label: "Unlisted", aria: "Unlist showroom", Icon: EyeOff },
-        { status: "DRAFT", label: "Unpublished", aria: "Unpublish to draft", Icon: Undo2, confirm: "no longer be public" },
-        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived and taken offline" },
+        { status: "UNLISTED", key: "unlist", Icon: EyeOff },
+        { status: "DRAFT", key: "unpublish", Icon: Undo2, hasConfirm: true },
+        { status: "ARCHIVED", key: "archiveLive", Icon: Archive, hasConfirm: true },
       ];
     case "UNLISTED":
       return [
-        { status: "PUBLISHED", label: "Published", aria: "Relist showroom", Icon: Globe2 },
-        { status: "DRAFT", label: "Unpublished", aria: "Unpublish to draft", Icon: Undo2, confirm: "no longer be public" },
-        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived and taken offline" },
+        { status: "PUBLISHED", key: "relist", Icon: Globe2 },
+        { status: "DRAFT", key: "unpublish", Icon: Undo2, hasConfirm: true },
+        { status: "ARCHIVED", key: "archiveLive", Icon: Archive, hasConfirm: true },
       ];
     case "DRAFT":
       return [
-        { status: "ARCHIVED", label: "Archived", aria: "Archive showroom", Icon: Archive, confirm: "be archived" },
+        { status: "ARCHIVED", key: "archiveDraft", Icon: Archive, hasConfirm: true },
       ];
     case "ARCHIVED":
       return [
-        { status: "DRAFT", label: "Restored to draft", aria: "Restore to draft", Icon: RotateCcw },
+        { status: "DRAFT", key: "restore", Icon: RotateCcw },
       ];
     default:
       return [];
@@ -55,20 +57,12 @@ function statusActions(status) {
 
 const PAGE_SIZE = 20;
 
-const SHOWROOM_STATUS_OPTIONS = [
-  { value: "DRAFT",     label: "Draft" },
-  { value: "PUBLISHED", label: "Published" },
-  { value: "UNLISTED",  label: "Unlisted" },
-  { value: "ARCHIVED",  label: "Archived" },
-];
-
-const SHOWROOM_SPACE_TYPE_OPTIONS = [
-  { value: "INFINITE_STUDIO", label: "Infinite studio" },
-  { value: "BOUNDED_ROOM",    label: "Bounded room" },
-  { value: "TEMPLATE",        label: "Template" },
-];
+const SHOWROOM_STATUS_VALUES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
+const SHOWROOM_SPACE_TYPE_VALUES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"];
 
 export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
+  const { t } = useTranslation("admin");
+  const formatDate = useFormatDate();
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loadedKey, setLoadedKey] = useState(null);
@@ -168,7 +162,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
       // Reload to reflect server sort order rather than prepending optimistically.
       const next = new URLSearchParams(search);
       onNavigate(`/admin/showrooms${next.size ? `?${next}` : ""}`);
-      toast?.(`Duplicated "${item.name}".`);
+      toast?.(t("showrooms.toastDuplicated", { name: item.name }));
     } catch (err) {
       setActionErrors((current) => ({ ...current, [item.id]: err }));
     } finally {
@@ -176,15 +170,16 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     }
   }
 
-  async function lifecycle(item, action) {
+  async function lifecycle(item, actionKey) {
     setActionId(item.id);
     setActionErrors((current) => ({ ...current, [item.id]: null }));
     try {
-      const updated = await setShowroomStatus(item.id, action.status, adminApiKey);
+      const targetStatus = statusActions(item.status).find((a) => a.key === actionKey)?.status;
+      const updated = await setShowroomStatus(item.id, targetStatus, adminApiKey);
       setItems((current) => current.map((entry) =>
         entry.id === item.id ? { ...entry, status: updated.status, publishedAt: updated.publishedAt } : entry,
       ));
-      toast?.(`${action.label} "${item.name}".`);
+      toast?.(t(`showrooms.action.${actionKey}.toastMessage`, { name: item.name }));
     } catch (err) {
       setActionErrors((current) => ({ ...current, [item.id]: err }));
     } finally {
@@ -193,18 +188,18 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
   }
 
   function runLifecycle(item, action) {
-    if (action.confirm) {
+    if (action.hasConfirm) {
       setStatusTarget({ item, action });
       return;
     }
-    lifecycle(item, action);
+    lifecycle(item, action.key);
   }
 
   async function confirmStatusChange() {
     if (!statusTarget) return;
     const { item, action } = statusTarget;
     setStatusTarget(null);
-    await lifecycle(item, action);
+    await lifecycle(item, action.key);
   }
 
   async function confirmDelete() {
@@ -216,8 +211,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     try {
       await deleteShowroom(target.id, adminApiKey);
       setItems((current) => current.filter((entry) => entry.id !== target.id));
-      setTotal((t) => Math.max(0, t - 1));
-      toast?.(`Deleted "${target.name}".`);
+      setTotal((current) => Math.max(0, current - 1));
+      toast?.(t("showrooms.toastDeleted", { name: target.name }));
     } catch (err) {
       setActionErrors((current) => ({ ...current, [target.id]: err }));
     } finally {
@@ -231,9 +226,9 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     <section className="admin-card admin-assets-card">
       {deleteTarget && (
         <ConfirmDialog
-          title="Delete Showroom"
-          description={`Delete "${deleteTarget.name}"? This cannot be undone.`}
-          confirmLabel="Delete"
+          title={t("showrooms.deleteDialogTitle")}
+          description={t("showrooms.deleteDialogDesc", { name: deleteTarget.name })}
+          confirmLabel={t("assets.deleteConfirm")}
           confirmVariant="danger"
           onConfirm={confirmDelete}
           onCancel={() => setDeleteTarget(null)}
@@ -241,9 +236,9 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
       )}
       {statusTarget && (
         <ConfirmDialog
-          title={statusTarget.action.aria}
-          description={`"${statusTarget.item.name}" will ${statusTarget.action.confirm}. You can change it again later.`}
-          confirmLabel={statusTarget.action.aria.split(" ")[0]}
+          title={t(`showrooms.action.${statusTarget.action.key}.aria`)}
+          description={t(`showrooms.action.${statusTarget.action.key}.confirmBody`, { name: statusTarget.item.name })}
+          confirmLabel={t(`showrooms.action.${statusTarget.action.key}.confirmButton`)}
           confirmVariant={statusTarget.action.status === "ARCHIVED" ? "danger" : undefined}
           onConfirm={confirmStatusChange}
           onCancel={() => setStatusTarget(null)}
@@ -259,13 +254,13 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
       )}
 
       {error && actionId !== "new" && <AdminError error={error} />}
-      {loading && <p className="admin-muted">Loading showrooms...</p>}
+      {loading && <p className="admin-muted">{t("showrooms.loading")}</p>}
 
       {isEmpty && (
         <div className="admin-empty-state">
           <Monitor size={40} aria-hidden="true" />
-          <p>No showrooms yet.</p>
-          <small>A showroom is a space that groups multiple products together.</small>
+          <p>{t("showrooms.emptyTitle")}</p>
+          <small>{t("showrooms.emptyDesc")}</small>
           <button
             type="button"
             className="admin-assets-button admin-assets-button--primary"
@@ -273,7 +268,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
             onClick={() => setShowCreateDialog(true)}
           >
             <Plus size={14} />
-            New Showroom
+            {t("showrooms.newShowroom")}
           </button>
         </div>
       )}
@@ -287,21 +282,21 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                 <input
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
-                  placeholder="Search by name, slug, or ID (current page)..."
+                  placeholder={t("showrooms.searchPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </span>
             </label>
-            <div className="admin-assets-toolbar__summary" aria-label="Pagination summary">
-              <span>{loading ? "…" : `${rangeStart}–${rangeEnd} of ${total}`}</span>
+            <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
+              <span>{loading ? "…" : t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
             <div className="admin-audit-pager">
               <button
                 type="button"
                 className="admin-assets-button admin-assets-button--icon"
-                aria-label="Previous page"
-                title="Previous page"
+                aria-label={t("pagination.previousPage", { ns: "common" })}
+                title={t("pagination.previousPage", { ns: "common" })}
                 disabled={loading || !hasPrev}
                 onClick={() => paginate(Math.max(0, offset - PAGE_SIZE))}
               >
@@ -310,8 +305,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
               <button
                 type="button"
                 className="admin-assets-button admin-assets-button--icon"
-                aria-label="Next page"
-                title="Next page"
+                aria-label={t("pagination.nextPage", { ns: "common" })}
+                title={t("pagination.nextPage", { ns: "common" })}
                 disabled={loading || !hasNext}
                 onClick={() => paginate(offset + PAGE_SIZE)}
               >
@@ -326,58 +321,62 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                 onClick={() => setShowCreateDialog(true)}
               >
                 <Plus size={14} />
-                <span className="admin-assets-button__label">{actionId === "new" ? "Creating..." : "New Showroom"}</span>
+                <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}</span>
               </button>
             </div>
           </div>
 
-          <section className="admin-assets-filters" aria-label="Showroom filters">
+          <section className="admin-assets-filters" aria-label={t("showrooms.filtersAriaLabel")}>
             <div className="admin-assets-filters__header">
-              <strong><Filter size={14} /> Filters</strong>
+              <strong><Filter size={14} /> {t("products.filtersHeading")}</strong>
               <button
                 type="button"
                 className="admin-assets-filters__clear"
                 disabled={activeFilterCount === 0}
                 onClick={clearFilters}
               >
-                Clear
+                {t("products.clearFilters")}
               </button>
-              <span>{activeFilterCount} active</span>
+              <span>{t("products.activeFiltersCount", { count: activeFilterCount })}</span>
             </div>
             <div className="admin-assets-filters__grid">
               <label className="admin-assets-filter-field">
-                <span>Status</span>
+                <span>{t("products.statusLabel")}</span>
                 <select className="admin-select" value={statusFilter} onChange={(e) => updateServerFilter("status", e.target.value)}>
-                  <option value="">All statuses</option>
-                  {SHOWROOM_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  <option value="">{t("products.allStatuses")}</option>
+                  {SHOWROOM_STATUS_VALUES.map((value) => (
+                    <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
+                  ))}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
-                <span>Space type</span>
+                <span>{t("showrooms.spaceTypeLabel")}</span>
                 <select className="admin-select" value={spaceTypeFilter} onChange={(e) => updateServerFilter("spaceType", e.target.value)}>
-                  <option value="">All space types</option>
-                  {SHOWROOM_SPACE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  <option value="">{t("showrooms.allSpaceTypes")}</option>
+                  {SHOWROOM_SPACE_TYPE_VALUES.map((value) => (
+                    <option key={value} value={value}>{t(`showrooms.spaceType.${value}`)}</option>
+                  ))}
                 </select>
               </label>
             </div>
           </section>
 
           {!loading && displayed.length === 0 && (
-            <p className="admin-muted">{query.trim() ? "No showrooms match the search on this page." : "No showrooms match filters."}</p>
+            <p className="admin-muted">{query.trim() ? t("showrooms.emptySearchMatch") : t("showrooms.emptyFilterMatch")}</p>
           )}
           {displayed.length > 0 && (
             <div className="admin-table-wrapper">
               <table className="admin-table admin-assets-table admin-showrooms-table">
                 <thead>
                   <tr>
-                    <th>Name</th>
-                    <th>Slug</th>
-                    <th>Status</th>
-                    <th>Space type</th>
-                    <th>Placements</th>
-                    <th>Updated</th>
-                    <th>Public</th>
-                    <th aria-label="Actions" />
+                    <th>{t("showrooms.colName")}</th>
+                    <th>{t("showrooms.colSlug")}</th>
+                    <th>{t("products.statusLabel")}</th>
+                    <th>{t("showrooms.colSpaceType")}</th>
+                    <th>{t("showrooms.colPlacements")}</th>
+                    <th>{t("showrooms.colUpdated")}</th>
+                    <th>{t("showrooms.colPublic")}</th>
+                    <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                   </tr>
                 </thead>
                 <tbody>
@@ -394,22 +393,22 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                           </td>
                           <td><code>{item.slug ?? <span className="admin-muted">—</span>}</code></td>
                           <td><StatusBadge status={item.status} /></td>
-                          <td><span className="admin-assets-data-pill">{formatSpaceType(item.spaceType)}</span></td>
+                          <td><span className="admin-assets-data-pill">{t(`showrooms.spaceType.${item.spaceType}`, { defaultValue: item.spaceType ?? "-" })}</span></td>
                           <td>{item.placements?.length ?? 0}</td>
                           <td><span className="admin-assets-data-pill">{formatDate(item.updatedAt)}</span></td>
                           <td>
                             {item.status === "PUBLISHED" ? (
-                              <a href={`/showrooms/${encodeURIComponent(item.slug || item.id)}`} target="_blank" rel="noreferrer">Open</a>
+                              <a href={`/showrooms/${encodeURIComponent(item.slug || item.id)}`} target="_blank" rel="noreferrer">{t("showrooms.open")}</a>
                             ) : (
-                              <span className="admin-muted">Not public</span>
+                              <span className="admin-muted">{t("showrooms.notPublic")}</span>
                             )}
                           </td>
                           <td className="admin-row-actions admin-row-actions--icon">
                             <button
                               type="button"
                               className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                              aria-label="Edit showroom"
-                              title="Edit showroom"
+                              aria-label={t("showrooms.editShowroom")}
+                              title={t("showrooms.editShowroom")}
                               onClick={() => onNavigate(`/admin/showrooms/${encodeURIComponent(item.id)}/edit`)}
                             >
                               <Pencil size={14} />
@@ -417,8 +416,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                             <button
                               type="button"
                               className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon"
-                              aria-label={actionId === item.id ? "Duplicating showroom" : "Duplicate showroom"}
-                              title={actionId === item.id ? "Duplicating showroom" : "Duplicate showroom"}
+                              aria-label={actionId === item.id ? t("showrooms.duplicatingShowroom") : t("showrooms.duplicateShowroom")}
+                              title={actionId === item.id ? t("showrooms.duplicatingShowroom") : t("showrooms.duplicateShowroom")}
                               disabled={actionId === item.id}
                               onClick={() => duplicate(item)}
                             >
@@ -429,8 +428,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                                 key={action.status}
                                 type="button"
                                 className="admin-assets-button admin-assets-button--icon"
-                                aria-label={action.aria}
-                                title={action.aria}
+                                aria-label={t(`showrooms.action.${action.key}.aria`)}
+                                title={t(`showrooms.action.${action.key}.aria`)}
                                 disabled={actionId === item.id}
                                 onClick={() => runLifecycle(item, action)}
                               >
@@ -440,8 +439,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                             <button
                               type="button"
                               className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"
-                              aria-label={canDelete ? "Delete showroom" : `Cannot delete — status is ${item.status}`}
-                              title={canDelete ? "Delete showroom" : `Cannot delete — status is ${item.status}`}
+                              aria-label={canDelete ? t("assets.deleteAsset") : t("showrooms.cannotDelete", { status: item.status })}
+                              title={canDelete ? t("assets.deleteAsset") : t("showrooms.cannotDelete", { status: item.status })}
                               disabled={actionId === item.id || !canDelete}
                               onClick={() => setDeleteTarget(item)}
                             >
@@ -470,6 +469,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
 }
 
 function CreateShowroomDialog({ creating, error, onConfirm, onCancel }) {
+  const { t } = useTranslation("admin");
   const [name, setName] = useState("");
   const trimmed = name.trim();
 
@@ -480,28 +480,28 @@ function CreateShowroomDialog({ creating, error, onConfirm, onCancel }) {
   }
 
   return (
-    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label="New Showroom" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("showrooms.createDialogTitle")} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="admin-dialog">
         <div className="admin-dialog-inner">
-          <h3 className="admin-dialog-title">New Showroom</h3>
-          <p className="admin-dialog-desc">Enter a name for the new showroom. You can configure space type and settings in the editor.</p>
+          <h3 className="admin-dialog-title">{t("showrooms.createDialogTitle")}</h3>
+          <p className="admin-dialog-desc">{t("showrooms.createDialogDesc")}</p>
           <form onSubmit={handleSubmit}>
             <label style={{ display: "block", marginBottom: "0.75rem" }}>
-              <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>Showroom name</span>
+              <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("showrooms.nameLabel")}</span>
               <input
                 type="text"
                 value={name}
                 autoFocus
-                placeholder="e.g. Summer Collection"
+                placeholder={t("showrooms.namePlaceholder")}
                 onChange={(e) => setName(e.target.value)}
                 style={{ width: "100%" }}
               />
             </label>
             {error && <AdminError error={error} />}
             <div className="admin-dialog-actions">
-              <button type="button" onClick={onCancel} disabled={creating}>Cancel</button>
+              <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
               <button type="submit" disabled={!trimmed || creating}>
-                {creating ? "Creating..." : "Create Showroom"}
+                {creating ? t("products.creating") : t("showrooms.createShowroom")}
               </button>
             </div>
           </form>
@@ -511,11 +511,7 @@ function CreateShowroomDialog({ creating, error, onConfirm, onCancel }) {
   );
 }
 
-
-function formatSpaceType(value) {
-  return SHOWROOM_SPACE_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? value ?? "-";
-}
-
-function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "Never";
+function useFormatDate() {
+  const { t, i18n } = useTranslation("common");
+  return (value) => (value ? new Date(value).toLocaleString(i18n.language) : t("time.never"));
 }

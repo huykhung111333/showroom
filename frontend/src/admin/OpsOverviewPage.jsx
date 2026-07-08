@@ -14,6 +14,7 @@ import {
   RefreshCcw,
   ShieldAlert,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { AdminError, StatusBadge } from "./AdminCommon";
 import {
   loadAdminAssets,
@@ -32,6 +33,7 @@ import {
 const PAGE_LIMIT = 100;
 
 export function OpsOverviewPage({ adminApiKey, onNavigate }) {
+  const { t } = useTranslation("admin");
   const [state, setState] = useState({
     loading: true,
     refreshing: false,
@@ -83,11 +85,11 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
     <section className="admin-ops">
       <div className="admin-card admin-ops-header">
         <div>
-          <h2>Operations Overview</h2>
-          <p>Content health, publish blockers, asset readiness, and recent admin activity.</p>
+          <h2>{t("opsOverview.heading")}</h2>
+          <p>{t("opsOverview.tagline")}</p>
         </div>
         <div className="admin-ops-header__actions">
-          <span>Updated {formatRelativeTime(overview.generatedAt)}</span>
+          <span>{t("opsOverview.updated", { time: formatRelativeTime(t, overview.generatedAt) })}</span>
           <button
             type="button"
             className="admin-assets-button admin-assets-button--ghost"
@@ -95,7 +97,7 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
             disabled={state.refreshing}
           >
             <RefreshCcw size={14} />
-            <span className="admin-assets-button__label">{state.refreshing ? "Refreshing" : "Refresh"}</span>
+            <span className="admin-assets-button__label">{state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}</span>
           </button>
         </div>
       </div>
@@ -124,34 +126,35 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
 }
 
 function SummaryStrip({ overview, onNavigate }) {
+  const { t } = useTranslation("admin");
   const { products, showrooms, assets, audit } = overview.summary;
   const cards = [
     {
-      label: "Products",
+      label: t("opsOverview.cardProducts"),
       value: products.total,
-      detail: `${products.published} published / ${products.draft} draft`,
+      detail: t("opsOverview.cardProductsDetail", { published: products.published, draft: products.draft }),
       icon: Package,
       href: "/admin/products",
     },
     {
-      label: "Showrooms",
+      label: t("opsOverview.cardShowrooms"),
       value: showrooms.total,
-      detail: `${showrooms.published} published / ${showrooms.draft} draft`,
+      detail: t("opsOverview.cardShowroomsDetail", { published: showrooms.published, draft: showrooms.draft }),
       icon: Gauge,
       href: "/admin/showrooms",
     },
     {
-      label: "Asset issues",
+      label: t("opsOverview.cardAssetIssues"),
       value: assets.invalid + assets.missing,
-      detail: `${assets.pending} pending`,
+      detail: t("opsOverview.cardAssetIssuesDetail", { pending: assets.pending }),
       icon: FileWarning,
       href: assets.invalid > 0 ? "/admin/assets?status=INVALID" : "/admin/assets?status=MISSING",
       tone: assets.invalid + assets.missing > 0 ? "danger" : "ok",
     },
     {
-      label: "Audit failures",
+      label: t("opsOverview.cardAuditFailures"),
       value: audit.recentFailures,
-      detail: `${audit.recentTotal} recent events`,
+      detail: t("opsOverview.cardAuditFailuresDetail", { count: audit.recentTotal }),
       icon: Activity,
       href: "/admin/audit-events?success=false",
       tone: audit.recentFailures > 0 ? "danger" : "ok",
@@ -159,7 +162,7 @@ function SummaryStrip({ overview, onNavigate }) {
   ];
 
   return (
-    <div className="admin-ops-summary" aria-label="Operations summary">
+    <div className="admin-ops-summary" aria-label={t("opsOverview.summaryAriaLabel")}>
       {cards.map(({ label, value, detail, icon: Icon, href, tone }) => (
         <button
           key={label}
@@ -179,54 +182,60 @@ function SummaryStrip({ overview, onNavigate }) {
   );
 }
 
+function useIssueText(entry) {
+  const { t } = useTranslation("admin");
+  const { i18n } = useTranslation();
+  const params = { ...entry.problemParams };
+  if (params.sizeBytes != null) {
+    params.size = formatBytes(params.sizeBytes, i18n.language);
+    delete params.sizeBytes;
+  }
+  if (params.modelStatus != null) {
+    params.state = t(`products.modelState.${params.modelStatus}`).toLowerCase();
+    delete params.modelStatus;
+  }
+  if (params.targetType != null) {
+    params.targetType = t(`audit.targetType.${params.targetType}`, { defaultValue: params.targetType });
+  }
+  return {
+    area: t(`opsOverview.area.${entry.area}`, { defaultValue: entry.area }),
+    problem: t(`opsOverview.problem.${entry.problemKey}`, params),
+    action: t(`opsOverview.action.${entry.actionKey}`),
+  };
+}
+
 function NeedsAttention({ issues, onNavigate }) {
+  const { t } = useTranslation("admin");
   const visible = issues.slice(0, 12);
   return (
     <section className="admin-card admin-ops-panel admin-ops-panel--wide">
       <div className="admin-card-header">
         <div>
-          <h2>Needs Attention</h2>
-          <p>{issues.length === 0 ? "No operational issues detected." : `${issues.length} issue${issues.length === 1 ? "" : "s"} detected.`}</p>
+          <h2>{t("opsOverview.needsAttentionHeading")}</h2>
+          <p>{issues.length === 0 ? t("opsOverview.noIssuesDetected") : t("opsOverview.issuesDetected", { count: issues.length })}</p>
         </div>
       </div>
       {visible.length === 0 ? (
         <div className="admin-ops-empty">
           <CheckCircle2 size={20} />
-          <span>No publish or asset blockers found in the loaded data.</span>
+          <span>{t("opsOverview.noBlockersFound")}</span>
         </div>
       ) : (
         <div className="admin-table-wrapper">
           <table className="admin-table admin-assets-table admin-ops-issues-table">
             <thead>
               <tr>
-                <th>Severity</th>
-                <th>Area</th>
-                <th>Item</th>
-                <th>Problem</th>
-                <th>Updated</th>
-                <th>Action</th>
+                <th>{t("opsOverview.colSeverity")}</th>
+                <th>{t("opsOverview.colArea")}</th>
+                <th>{t("opsOverview.colItem")}</th>
+                <th>{t("opsOverview.colProblem")}</th>
+                <th>{t("opsOverview.colUpdated")}</th>
+                <th>{t("opsOverview.colAction")}</th>
               </tr>
             </thead>
             <tbody>
               {visible.map((entry) => (
-                <tr key={entry.id}>
-                  <td><SeverityPill severity={entry.severity} /></td>
-                  <td>{entry.area}</td>
-                  <td className="admin-ops-item-cell">{entry.item}</td>
-                  <td>{entry.problem}</td>
-                  <td>{formatRelativeTime(entry.timestamp)}</td>
-                  <td className="admin-row-actions admin-row-actions--icon">
-                    <button
-                      type="button"
-                      className="admin-assets-button admin-assets-button--icon"
-                      aria-label={entry.action}
-                      title={entry.action}
-                      onClick={() => onNavigate(entry.href)}
-                    >
-                      <ExternalLink size={14} />
-                    </button>
-                  </td>
-                </tr>
+                <IssueRow key={entry.id} entry={entry} onNavigate={onNavigate} />
               ))}
             </tbody>
           </table>
@@ -236,49 +245,70 @@ function NeedsAttention({ issues, onNavigate }) {
   );
 }
 
+function IssueRow({ entry, onNavigate }) {
+  const { t } = useTranslation("admin");
+  const { area, problem, action } = useIssueText(entry);
+  return (
+    <tr>
+      <td><SeverityPill severity={entry.severity} /></td>
+      <td>{area}</td>
+      <td className="admin-ops-item-cell">{entry.item}</td>
+      <td>{problem}</td>
+      <td>{formatRelativeTime(t, entry.timestamp)}</td>
+      <td className="admin-row-actions admin-row-actions--icon">
+        <button
+          type="button"
+          className="admin-assets-button admin-assets-button--icon"
+          aria-label={action}
+          title={action}
+          onClick={() => onNavigate(entry.href)}
+        >
+          <ExternalLink size={14} />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 function AssetHealth({ overview, onNavigate }) {
+  const { t } = useTranslation("admin");
   const { assetHealth, summary } = overview;
   const status = assetHealth.byStatus;
   return (
     <section className="admin-card admin-ops-panel">
       <div className="admin-card-header">
         <div>
-          <h2>Asset Health</h2>
-          <p>{summary.assets.total} assets across {summary.assetKinds.model} models, {summary.assetKinds.hdr} HDRs, and {summary.assetKinds.image} images.</p>
+          <h2>{t("opsOverview.assetHealthHeading")}</h2>
+          <p>{t("opsOverview.assetHealthSummary", { total: summary.assets.total, model: summary.assetKinds.model, hdr: summary.assetKinds.hdr, image: summary.assetKinds.image })}</p>
         </div>
       </div>
 
       <div className="admin-ops-health-grid">
-        <HealthButton label="Ready" value={status.ready} status="READY" href="/admin/assets?status=READY" onNavigate={onNavigate} />
-        <HealthButton label="Pending" value={status.pending} status="PENDING" href="/admin/assets?status=PENDING" onNavigate={onNavigate} />
-        <HealthButton label="Invalid" value={status.invalid} status="INVALID" href="/admin/assets?status=INVALID" onNavigate={onNavigate} />
-        <HealthButton label="Missing" value={status.missing} status="MISSING" href="/admin/assets?status=MISSING" onNavigate={onNavigate} />
+        <HealthButton labelKey="READY" value={status.ready} status="READY" href="/admin/assets?status=READY" onNavigate={onNavigate} />
+        <HealthButton labelKey="PENDING" value={status.pending} status="PENDING" href="/admin/assets?status=PENDING" onNavigate={onNavigate} />
+        <HealthButton labelKey="INVALID" value={status.invalid} status="INVALID" href="/admin/assets?status=INVALID" onNavigate={onNavigate} />
+        <HealthButton labelKey="MISSING" value={status.missing} status="MISSING" href="/admin/assets?status=MISSING" onNavigate={onNavigate} />
       </div>
 
       <div className="admin-ops-health-notes">
         <button type="button" onClick={() => onNavigate("/admin/assets?image=EMPTY")}>
           <Box size={14} />
-          <span>{assetHealth.missingPreviews} missing previews</span>
+          <span>{t("opsOverview.missingPreviews", { count: assetHealth.missingPreviews })}</span>
         </button>
         <button type="button" onClick={() => onNavigate("/admin/assets?status=FAILED")}>
           <ShieldAlert size={14} />
-          <span>{assetHealth.failedPreviews} failed previews</span>
+          <span>{t("opsOverview.failedPreviews", { count: assetHealth.failedPreviews })}</span>
         </button>
       </div>
 
       <div className="admin-ops-large-assets">
-        <h3>Largest Asset Warnings</h3>
+        <h3>{t("opsOverview.largestAssetWarningsHeading")}</h3>
         {assetHealth.largeAssets.length === 0 ? (
-          <p>No MODEL or HDR asset exceeds the current readiness thresholds.</p>
+          <p>{t("opsOverview.noLargeAssets")}</p>
         ) : (
           <ul>
             {assetHealth.largeAssets.map((asset) => (
-              <li key={asset.id}>
-                <button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>
-                  <span>{asset.metadata?.name ?? asset.name ?? asset.key}</span>
-                  <small>{asset.kind} - {formatBytes(asset.sizeBytes)}</small>
-                </button>
-              </li>
+              <LargeAssetRow key={asset.id} asset={asset} onNavigate={onNavigate} />
             ))}
           </ul>
         )}
@@ -287,7 +317,20 @@ function AssetHealth({ overview, onNavigate }) {
   );
 }
 
+function LargeAssetRow({ asset, onNavigate }) {
+  const { i18n } = useTranslation();
+  return (
+    <li>
+      <button type="button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`)}>
+        <span>{asset.metadata?.name ?? asset.name ?? asset.key}</span>
+        <small>{asset.kind} - {formatBytes(asset.sizeBytes, i18n.language)}</small>
+      </button>
+    </li>
+  );
+}
+
 function PublishReadiness({ overview, onNavigate }) {
+  const { t } = useTranslation("admin");
   const { products, showrooms } = overview.summary;
   const productIssues = overview.issues.filter((issue) => issue.area === "Product");
   const showroomIssues = overview.issues.filter((issue) => issue.area === "Showroom");
@@ -295,61 +338,68 @@ function PublishReadiness({ overview, onNavigate }) {
     <section className="admin-card admin-ops-panel">
       <div className="admin-card-header">
         <div>
-          <h2>Publish Readiness</h2>
-          <p>Drafts, published content, and editor follow-ups from the loaded catalog pages.</p>
+          <h2>{t("opsOverview.publishReadinessHeading")}</h2>
+          <p>{t("opsOverview.publishReadinessTagline")}</p>
         </div>
       </div>
       <div className="admin-ops-readiness">
-        <ReadinessRow icon={Package} label="Product drafts" value={products.draft} href="/admin/products?status=DRAFT" onNavigate={onNavigate} />
-        <ReadinessRow icon={Archive} label="Archived products" value={products.archived} href="/admin/products?status=ARCHIVED" onNavigate={onNavigate} />
-        <ReadinessRow icon={Gauge} label="Showroom drafts" value={showrooms.draft} href="/admin/showrooms?status=DRAFT" onNavigate={onNavigate} />
-        <ReadinessRow icon={Clock3} label="Unlisted showrooms" value={showrooms.unlisted} href="/admin/showrooms?status=UNLISTED" onNavigate={onNavigate} />
+        <ReadinessRow icon={Package} label={t("opsOverview.productDrafts")} value={products.draft} href="/admin/products?status=DRAFT" onNavigate={onNavigate} />
+        <ReadinessRow icon={Archive} label={t("opsOverview.archivedProducts")} value={products.archived} href="/admin/products?status=ARCHIVED" onNavigate={onNavigate} />
+        <ReadinessRow icon={Gauge} label={t("opsOverview.showroomDrafts")} value={showrooms.draft} href="/admin/showrooms?status=DRAFT" onNavigate={onNavigate} />
+        <ReadinessRow icon={Clock3} label={t("opsOverview.unlistedShowrooms")} value={showrooms.unlisted} href="/admin/showrooms?status=UNLISTED" onNavigate={onNavigate} />
       </div>
       <div className="admin-ops-readiness-footer">
-        <span>{productIssues.length} product issue{productIssues.length === 1 ? "" : "s"}</span>
-        <span>{showroomIssues.length} showroom issue{showroomIssues.length === 1 ? "" : "s"}</span>
+        <span>{t("opsOverview.productIssues", { count: productIssues.length })}</span>
+        <span>{t("opsOverview.showroomIssues", { count: showroomIssues.length })}</span>
       </div>
     </section>
   );
 }
 
 function RecentActivity({ events, onNavigate }) {
+  const { t } = useTranslation("admin");
   return (
     <section className="admin-card admin-ops-panel">
       <div className="admin-card-header">
         <div>
-          <h2>Recent Activity</h2>
-          <p>Latest admin audit events.</p>
+          <h2>{t("opsOverview.recentActivityHeading")}</h2>
+          <p>{t("opsOverview.recentActivityTagline")}</p>
         </div>
         <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate("/admin/audit-events")}>
-          Audit Log
+          {t("opsOverview.auditLogButton")}
         </button>
       </div>
       {events.length === 0 ? (
         <div className="admin-ops-empty">
           <Database size={18} />
-          <span>No audit events loaded.</span>
+          <span>{t("opsOverview.noAuditEvents")}</span>
         </div>
       ) : (
         <div className="admin-ops-activity-list">
           {events.slice(0, 8).map((event) => (
-            <button
-              key={event.id ?? `${event.action}-${event.timestamp}`}
-              type="button"
-              className="admin-ops-activity"
-              onClick={() => onNavigate(`/admin/audit-events?targetType=${encodeURIComponent(event.targetType ?? "")}`)}
-            >
-              <span className={`admin-ops-activity__dot${event.success === false ? " admin-ops-activity__dot--failed" : ""}`} />
-              <span>
-                <strong>{event.action ?? "admin.action"}</strong>
-                <small>{event.actor ?? "admin"} - {formatRelativeTime(event.timestamp ?? event.createdAt)}</small>
-              </span>
-              <StatusBadge status={event.success === false ? "FAILURE" : "SUCCESS"} />
-            </button>
+            <ActivityRow key={event.id ?? `${event.action}-${event.timestamp}`} event={event} onNavigate={onNavigate} />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function ActivityRow({ event, onNavigate }) {
+  const { t } = useTranslation("admin");
+  return (
+    <button
+      type="button"
+      className="admin-ops-activity"
+      onClick={() => onNavigate(`/admin/audit-events?targetType=${encodeURIComponent(event.targetType ?? "")}`)}
+    >
+      <span className={`admin-ops-activity__dot${event.success === false ? " admin-ops-activity__dot--failed" : ""}`} />
+      <span>
+        <strong>{event.action ?? t("opsOverview.fallbackAction")}</strong>
+        <small>{event.actor ?? t("opsOverview.fallbackActor")} - {formatRelativeTime(t, event.timestamp ?? event.createdAt)}</small>
+      </span>
+      <StatusBadge status={event.success === false ? "FAILURE" : "SUCCESS"} />
+    </button>
   );
 }
 
@@ -364,7 +414,11 @@ function SeverityPill({ severity }) {
   );
 }
 
-function HealthButton({ label, value, status, href, onNavigate }) {
+function HealthButton({ labelKey, value, status, href, onNavigate }) {
+  const { t } = useTranslation("admin");
+  const label = ["READY", "PENDING"].includes(labelKey)
+    ? t(`status.${labelKey}`, { ns: "common" })
+    : t(`products.modelState.${labelKey}`);
   return (
     <button type="button" className="admin-ops-health" onClick={() => onNavigate(href)}>
       <StatusBadge status={status} />

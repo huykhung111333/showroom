@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Camera, Library, RotateCcw } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
@@ -6,21 +7,21 @@ import { PresetPickerModal } from "./PresetPickerModal";
 import { EditorIconButton } from "./EditorIconButton";
 
 const ENVIRONMENT_PRESETS = [
-  { value: "", label: "None" },
-  { value: "studio", label: "Studio" },
-  { value: "sunset", label: "Sunset" },
-  { value: "dawn", label: "Dawn" },
-  { value: "night", label: "Night" },
-  { value: "forest", label: "Forest" },
-  { value: "apartment", label: "Apartment" },
-  { value: "lobby", label: "Lobby" },
-  { value: "warehouse", label: "Warehouse" },
-  { value: "city", label: "City" },
+  { value: "", labelKey: "settingsPanel.environments.none" },
+  { value: "studio", labelKey: "settingsPanel.environments.studio" },
+  { value: "sunset", labelKey: "settingsPanel.environments.sunset" },
+  { value: "dawn", labelKey: "settingsPanel.environments.dawn" },
+  { value: "night", labelKey: "settingsPanel.environments.night" },
+  { value: "forest", labelKey: "settingsPanel.environments.forest" },
+  { value: "apartment", labelKey: "settingsPanel.environments.apartment" },
+  { value: "lobby", labelKey: "settingsPanel.environments.lobby" },
+  { value: "warehouse", labelKey: "settingsPanel.environments.warehouse" },
+  { value: "city", labelKey: "settingsPanel.environments.city" },
 ];
 
 const VIEW_MODES = [
-  { value: "orbit", label: "Orbit" },
-  { value: "showcase", label: "Showcase" },
+  { value: "orbit", labelKey: "settingsPanel.viewModes.orbit" },
+  { value: "showcase", labelKey: "settingsPanel.viewModes.showcase" },
 ];
 
 const DEFAULT_MIN_ZOOM = 0.5;
@@ -30,6 +31,7 @@ const MAX_ZOOM_LIMIT = 100;
 const ZOOM_GAP = 0.1;
 
 export function SettingsPanel({ adminApiKey }) {
+  const { t } = useTranslation("editor");
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
@@ -81,26 +83,26 @@ export function SettingsPanel({ adminApiKey }) {
         />
       )}
 
-      <ViewGroup title="Environment">
-        <ControlRow label="HDR">
+      <ViewGroup title={t("settingsPanel.environment")}>
+        <ControlRow label={t("settingsPanel.hdr")}>
           <select
             className="pe-view-select"
             value={env.id ?? ""}
             onChange={(e) => updateSection("environmentConfig", { id: e.target.value || null })}
           >
             {ENVIRONMENT_PRESETS.map((preset) => (
-              <option key={preset.value} value={preset.value}>{preset.label}</option>
+              <option key={preset.value} value={preset.value}>{t(preset.labelKey)}</option>
             ))}
           </select>
         </ControlRow>
         <ToggleRow
           checked={env.showBackground !== false}
-          label="Background"
+          label={t("settingsPanel.background")}
           onChange={(checked) => updateSection("environmentConfig", { showBackground: checked })}
         />
         <SliderRow
           disabled={!hdrBackgroundVisible}
-          label="Blur"
+          label={t("settingsPanel.blur")}
           max="1"
           min="0"
           step="0.05"
@@ -110,8 +112,8 @@ export function SettingsPanel({ adminApiKey }) {
         />
       </ViewGroup>
 
-      <ViewGroup title="Public view mode">
-        <div className="pe-view-segment" role="radiogroup" aria-label="Public view mode">
+      <ViewGroup title={t("settingsPanel.publicViewMode")}>
+        <div className="pe-view-segment" role="radiogroup" aria-label={t("settingsPanel.publicViewMode")}>
           {VIEW_MODES.map((mode) => {
             const active = (draftConfig.viewMode ?? "orbit") === mode.value;
             return (
@@ -122,7 +124,7 @@ export function SettingsPanel({ adminApiKey }) {
                 aria-pressed={active}
                 onClick={() => updateConfig({ viewMode: mode.value })}
               >
-                {mode.label}
+                {t(mode.labelKey)}
               </button>
             );
           })}
@@ -130,23 +132,23 @@ export function SettingsPanel({ adminApiKey }) {
       </ViewGroup>
 
       <ViewGroup
-        title="Floor"
+        title={t("settingsPanel.floor")}
         action={
-          <EditorIconButton aria-label="Browse floor presets" tooltip="Browse floor presets" onClick={() => setPresetModal("floor")}>
+          <EditorIconButton aria-label={t("settingsPanel.browseFloorPresets")} tooltip={t("settingsPanel.browseFloorPresets")} onClick={() => setPresetModal("floor")}>
             <Library size={14} strokeWidth={1.9} />
           </EditorIconButton>
         }
       >
         <ToggleRow
           checked={floor.visible !== false}
-          label="Floor"
+          label={t("settingsPanel.floor")}
           onChange={(checked) => updateSection("floorConfig", { visible: checked })}
         />
         {floor.visible !== false && (
-          <ControlRow label="Color">
+          <ControlRow label={t("settingsPanel.color")}>
             <div className="pe-view-color-control">
               <input
-                aria-label="Floor color"
+                aria-label={t("settingsPanel.floorColor")}
                 type="color"
                 value={floor.color ?? "#0f1117"}
                 onChange={(e) => updateSection("floorConfig", { color: e.target.value })}
@@ -158,15 +160,15 @@ export function SettingsPanel({ adminApiKey }) {
       </ViewGroup>
 
       <ViewGroup
-        title="Lighting"
+        title={t("settingsPanel.lighting")}
         action={
-          <EditorIconButton aria-label="Browse lighting presets" tooltip="Browse lighting presets" onClick={() => setPresetModal("lighting")}>
+          <EditorIconButton aria-label={t("settingsPanel.browseLightingPresets")} tooltip={t("settingsPanel.browseLightingPresets")} onClick={() => setPresetModal("lighting")}>
             <Library size={14} strokeWidth={1.9} />
           </EditorIconButton>
         }
       >
         <SliderRow
-          label="Ambient"
+          label={t("settingsPanel.ambient")}
           max="2"
           min="0"
           step="0.05"
@@ -175,7 +177,7 @@ export function SettingsPanel({ adminApiKey }) {
           onChange={(value) => updateSection("lightingConfig", { ambientIntensity: value })}
         />
         <SliderRow
-          label="Key light"
+          label={t("settingsPanel.keyLight")}
           max="3"
           min="0"
           step="0.05"
@@ -185,26 +187,26 @@ export function SettingsPanel({ adminApiKey }) {
         />
         <ToggleRow
           checked={lighting.shadowEnabled !== false}
-          label="Shadows"
+          label={t("settingsPanel.shadows")}
           onChange={(checked) => updateSection("lightingConfig", { shadowEnabled: checked })}
         />
       </ViewGroup>
 
       <ViewGroup
-        title="Camera"
+        title={t("settingsPanel.camera")}
         action={
           <>
             <EditorIconButton
-              aria-label="Set current view as default"
-              tooltip="Set current view as default"
+              aria-label={t("settingsPanel.setCurrentViewAsDefault")}
+              tooltip={t("settingsPanel.setCurrentViewAsDefault")}
               onClick={setCameraViewFromCurrent}
               disabled={!currentCameraState?.position}
             >
               <Camera size={14} strokeWidth={2} />
             </EditorIconButton>
             <EditorIconButton
-              aria-label="Reset to auto-fit"
-              tooltip="Reset to auto-fit"
+              aria-label={t("settingsPanel.resetToAutoFit")}
+              tooltip={t("settingsPanel.resetToAutoFit")}
               onClick={resetCameraViewToAutoFit}
               disabled={!camera.position}
             >
@@ -214,7 +216,7 @@ export function SettingsPanel({ adminApiKey }) {
         }
       >
         <SliderRow
-          label="FOV"
+          label={t("settingsPanel.fov")}
           max="90"
           min="20"
           step="1"
@@ -223,7 +225,7 @@ export function SettingsPanel({ adminApiKey }) {
           onChange={(value) => updateSection("cameraConfig", { fov: parseInt(value, 10) })}
         />
         <SliderRow
-          label="Min zoom"
+          label={t("settingsPanel.minZoom")}
           max={Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP)}
           min={MIN_ZOOM_LIMIT}
           step="0.1"
@@ -232,7 +234,7 @@ export function SettingsPanel({ adminApiKey }) {
           onChange={(value) => updateZoomLimit("minDistance", value)}
         />
         <SliderRow
-          label="Max zoom"
+          label={t("settingsPanel.maxZoom")}
           max={MAX_ZOOM_LIMIT}
           min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
           step="0.5"

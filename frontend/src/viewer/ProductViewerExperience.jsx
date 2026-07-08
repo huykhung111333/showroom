@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
+import { useTranslation } from "react-i18next";
 import {
   Copy,
   Eye,
@@ -58,6 +59,7 @@ export function ProductViewerExperience({
 }
 
 function ProductViewerSession({ mode, product }) {
+  const { t } = useTranslation("viewer");
   const [viewerState, setViewerState] = useState(() => createViewerInitialState(product));
   const [activeHotspotId, setActiveHotspotId] = useState(null);
   const [revealedHotspotId, setRevealedHotspotId] = useState(null);
@@ -346,8 +348,8 @@ function ProductViewerSession({ mode, product }) {
             <div className="pv-loading-card">
               <div className="pv-loading-spinner" aria-hidden="true" />
               <div>
-                <div className="pv-loading-title">Loading model</div>
-                <div className="pv-loading-detail">Preparing the 3D preview...</div>
+                <div className="pv-loading-title">{t("loading.title")}</div>
+                <div className="pv-loading-detail">{t("loading.detail")}</div>
               </div>
             </div>
           </div>
@@ -355,7 +357,7 @@ function ProductViewerSession({ mode, product }) {
       </div>
 
       {modelReady && uiHidden ? (
-        <button className="pv-restore-ui" type="button" onClick={() => setUiHidden(false)} title="Show UI">
+        <button className="pv-restore-ui" type="button" onClick={() => setUiHidden(false)} title={t("controls.showUi")}>
           <PanelRightOpen aria-hidden="true" />
         </button>
       ) : modelReady ? (
@@ -451,19 +453,20 @@ function ViewerLeftControls({
   product,
   viewMode,
 }) {
+  const { t } = useTranslation("viewer");
   const isShowcase = viewMode === "showcase";
   const usableColors = product.colors.filter(isUsableColorVariant);
   const usableMaterials = product.materials.filter(isUsableMaterialVariant);
 
   return (
-    <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label="Viewer controls">
+    <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label={t("controls.ariaLabel")}>
       <div className="pv-left-panel__header">
-        {!collapsed && <span>Controls</span>}
+        {!collapsed && <span>{t("controls.heading")}</span>}
         <button
           aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand viewer controls" : "Collapse viewer controls"}
+          aria-label={collapsed ? t("controls.expand") : t("controls.collapse")}
           onClick={onToggleCollapsed}
-          title={collapsed ? "Expand controls" : "Collapse controls"}
+          title={collapsed ? t("controls.expandTitle") : t("controls.collapseTitle")}
           type="button"
         >
           {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
@@ -473,8 +476,8 @@ function ViewerLeftControls({
       {!collapsed && (
         <>
       <section className="pv-control-group">
-        <h2>View</h2>
-        <div className="pv-segmented" role="group" aria-label="View mode">
+        <h2>{t("controls.viewHeading")}</h2>
+        <div className="pv-segmented" role="group" aria-label={t("controls.viewModeAriaLabel")}>
           {VIEW_MODES.map((mode) => (
             <button
               className={viewMode === mode.value ? "is-active" : ""}
@@ -482,7 +485,7 @@ function ViewerLeftControls({
               onClick={() => onState({ viewMode: mode.value })}
               type="button"
             >
-              {mode.label}
+              {t(`viewMode.${mode.value}`, { defaultValue: mode.label })}
             </button>
           ))}
         </div>
@@ -490,8 +493,8 @@ function ViewerLeftControls({
 
       {floorConfig && (
         <section className={`pv-control-group${isShowcase ? " is-disabled" : ""}`}>
-          <h2>Floor</h2>
-          {isShowcase && <p className="pv-control-hint">Only available in Orbit view.</p>}
+          <h2>{t("controls.floorHeading")}</h2>
+          {isShowcase && <p className="pv-control-hint">{t("controls.floorOrbitOnly")}</p>}
           <label className="pv-toggle">
             <input
               checked={floorConfig.visible !== false}
@@ -499,7 +502,7 @@ function ViewerLeftControls({
               onChange={(event) => onConfigSection("floorConfig", { visible: event.target.checked })}
               type="checkbox"
             />
-            <span>Visible</span>
+            <span>{t("controls.floorVisible")}</span>
           </label>
           <label className="pv-toggle">
             <input
@@ -508,10 +511,10 @@ function ViewerLeftControls({
               onChange={(event) => onConfigSection("floorConfig", { showGrid: event.target.checked })}
               type="checkbox"
             />
-            <span>Grid</span>
+            <span>{t("controls.floorGrid")}</span>
           </label>
           <label className="pv-field pv-field--inline">
-            <span>Color</span>
+            <span>{t("controls.floorColor")}</span>
             <input
               disabled={isShowcase}
               onChange={(event) => onConfigSection("floorConfig", { color: event.target.value })}
@@ -524,9 +527,9 @@ function ViewerLeftControls({
 
       {lightingConfig && (
         <section className="pv-control-group">
-          <h2>Lighting</h2>
+          <h2>{t("controls.lightingHeading")}</h2>
           <label className="pv-field">
-            <span>Ambient {Math.round((lightingConfig.ambientIntensity ?? 0.6) * 100)}%</span>
+            <span>{t("controls.lightingAmbient", { percent: Math.round((lightingConfig.ambientIntensity ?? 0.6) * 100) })}</span>
             <input
               max="2"
               min="0"
@@ -537,7 +540,7 @@ function ViewerLeftControls({
             />
           </label>
           <label className="pv-field">
-            <span>Key {Math.round((lightingConfig.dirIntensity ?? 1) * 100)}%</span>
+            <span>{t("controls.lightingKey", { percent: Math.round((lightingConfig.dirIntensity ?? 1) * 100) })}</span>
             <input
               max="3"
               min="0"
@@ -552,13 +555,15 @@ function ViewerLeftControls({
 
       {environmentConfig && (
         <section className="pv-control-group">
-          <h2>Environment</h2>
+          <h2>{t("controls.environmentHeading")}</h2>
           <select
             onChange={(event) => onConfigSection("environmentConfig", { id: event.target.value || null })}
             value={environmentConfig.id ?? ""}
           >
             {ENVIRONMENT_PRESETS.map((preset) => (
-              <option key={preset.value} value={preset.value}>{preset.label}</option>
+              <option key={preset.value} value={preset.value}>
+                {t(`environmentPreset.${preset.value || "none"}`, { defaultValue: preset.label })}
+              </option>
             ))}
           </select>
         </section>
@@ -566,7 +571,7 @@ function ViewerLeftControls({
 
       {usableColors.length > 0 && (
         <section className="pv-control-group">
-          <h2>Colors</h2>
+          <h2>{t("controls.colorsHeading")}</h2>
           <div className="pv-swatch-grid">
             {usableColors.map((color) => (
               <button
@@ -585,7 +590,7 @@ function ViewerLeftControls({
 
       {usableMaterials.length > 0 && (
         <section className="pv-control-group">
-          <h2>Materials</h2>
+          <h2>{t("controls.materialsHeading")}</h2>
           <div className="pv-material-grid">
             {usableMaterials.map((material) => (
               <button
@@ -625,16 +630,17 @@ function ViewerInfoPanel({
   tourState,
   tourSteps,
 }) {
+  const { t } = useTranslation("viewer");
   const gallery = product.gallery ?? [];
   const activeGalleryIndex = Math.min(galleryIndex, Math.max(0, gallery.length - 1));
 
   return (
-    <aside className="pv-info-panel" aria-label="Product information">
+    <aside className="pv-info-panel" aria-label={t("info.ariaLabel")}>
       <div className="pv-info-heading">
-        <Badge className="public-content-badge" variant="info">Published product</Badge>
+        <Badge className="public-content-badge" variant="info">{t("info.badge")}</Badge>
         <h1>{product.name}</h1>
         {product.description && <p>{product.description}</p>}
-        {modelLoadError && <p className="pv-warning">Model file could not be loaded.</p>}
+        {modelLoadError && <p className="pv-warning">{t("info.modelLoadError")}</p>}
       </div>
 
       {gallery.length > 0 && (
@@ -648,32 +654,32 @@ function ViewerInfoPanel({
       {tourState.active && currentTourStep && (
         <div className="pv-tour-panel">
           <span>{tourState.index + 1} / {tourSteps.length}</span>
-          <h2>{currentTourStep.title || "Tour stop"}</h2>
+          <h2>{currentTourStep.title || t("info.tourStopFallback")}</h2>
           <p>{currentTourStep.description}</p>
           <div className="pv-tour-actions">
-            <button disabled={tourState.index === 0} onClick={() => onTourMove(-1)} type="button">Previous</button>
-            <button disabled={tourState.index === tourSteps.length - 1} onClick={() => onTourMove(1)} type="button">Next</button>
-            <button onClick={onStopTour} type="button">Stop</button>
+            <button disabled={tourState.index === 0} onClick={() => onTourMove(-1)} type="button">{t("info.tourPrevious")}</button>
+            <button disabled={tourState.index === tourSteps.length - 1} onClick={() => onTourMove(1)} type="button">{t("info.tourNext")}</button>
+            <button onClick={onStopTour} type="button">{t("info.tourStop")}</button>
           </div>
         </div>
       )}
 
-      <div className="pv-toolbar" aria-label="Viewer actions">
+      <div className="pv-toolbar" aria-label={t("info.toolbarAriaLabel")}>
         {tourEnabled && (
-          <IconButton label="Start tour" onClick={onStartTour}>
+          <IconButton label={t("info.startTour")} onClick={onStartTour}>
             <Navigation aria-hidden="true" />
           </IconButton>
         )}
-        <IconButton label={hotspotsVisible ? "Hide hotspots" : "Show hotspots"} onClick={onHotspots}>
+        <IconButton label={hotspotsVisible ? t("info.hideHotspots") : t("info.showHotspots")} onClick={onHotspots}>
           {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
         </IconButton>
-        <IconButton label={isFullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={onFullscreen}>
+        <IconButton label={isFullscreen ? t("info.exitFullscreen") : t("info.fullscreen")} onClick={onFullscreen}>
           {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </IconButton>
-        <IconButton label="Copy link" onClick={onCopyLink}>
+        <IconButton label={t("info.copyLink")} onClick={onCopyLink}>
           <Copy aria-hidden="true" />
         </IconButton>
-        <IconButton label="Screenshot" onClick={onScreenshot}>
+        <IconButton label={t("info.screenshot")} onClick={onScreenshot}>
           <ImageDown aria-hidden="true" />
         </IconButton>
       </div>
@@ -703,14 +709,15 @@ function isUsableMaterialVariant(material) {
 }
 
 function HotspotDetailPanel({ hotspot, onClose }) {
-  const title = hotspot.action?.title || hotspot.title || "Hotspot";
+  const { t } = useTranslation("viewer");
+  const title = hotspot.action?.title || hotspot.title || t("hotspot.fallbackTitle");
   const body = hotspot.action?.body || hotspot.description || "";
 
   return (
-    <aside className="pv-hotspot-detail" aria-label="Hotspot details" aria-live="polite">
-      <div className="pv-hotspot-detail__meta">Hotspot</div>
+    <aside className="pv-hotspot-detail" aria-label={t("hotspot.ariaLabel")} aria-live="polite">
+      <div className="pv-hotspot-detail__meta">{t("hotspot.meta")}</div>
       <button
-        aria-label="Close hotspot details"
+        aria-label={t("hotspot.close")}
         className="pv-hotspot-detail__close"
         onClick={onClose}
         type="button"

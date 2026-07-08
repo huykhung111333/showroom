@@ -12,6 +12,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router";
+import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   Box,
@@ -22,6 +23,7 @@ import {
   Share2,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { ProductViewerExperience } from "../viewer/ProductViewerExperience";
 import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
 import { Breadcrumbs } from "./components/Breadcrumbs";
@@ -30,13 +32,6 @@ import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
 import { matchesProductQuery, matchesShowroomQuery, matchesSpaceType } from "./catalogFilters";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
-
-const SPACE_TYPE_OPTIONS = [
-  { value: "", label: "All space types" },
-  { value: "INFINITE_STUDIO", label: "Infinite Studio" },
-  { value: "BOUNDED_ROOM", label: "Bounded Room" },
-  { value: "TEMPLATE", label: "Template" },
-];
 
 export default function PublicWebsite() {
   return (
@@ -83,6 +78,7 @@ function LegacyProductRedirect() {
 }
 
 function ChromeLayout() {
+  const { t } = useTranslation("public");
   const location = useLocation();
   const variant = location.pathname === "/" ? "landing" : "content";
   return (
@@ -91,7 +87,7 @@ function ChromeLayout() {
       <main>
         <Outlet />
       </main>
-      <footer className="public-footer">Interactive 3D product experiences, built for the web.</footer>
+      <footer className="public-footer">{t("footer.tagline")}</footer>
     </div>
   );
 }
@@ -123,11 +119,12 @@ function ViewerShell({ backLabel, backTo, children }) {
 }
 
 function ProductViewerRoute() {
+  const { t } = useTranslation("public");
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const previewToken = searchParams.get("preview");
   return (
-    <ViewerShell backLabel="< Back to product" backTo={`/products/${encodeURIComponent(id)}`}>
+    <ViewerShell backLabel={t("viewerGate.backToProduct")} backTo={`/products/${encodeURIComponent(id)}`}>
       <PublicProductViewerPage key={`${id}-${previewToken ?? ""}`} productId={id} previewToken={previewToken} />
     </ViewerShell>
   );
@@ -148,27 +145,30 @@ function ShowroomViewerRoute() {
 }
 
 function PublicHeader() {
+  const { t } = useTranslation("public");
   return (
     <header className="public-header">
       <Link className="public-brand" to="/">
         SHOWROOM / 3D
       </Link>
-      <nav aria-label="Main navigation">
+      <nav aria-label={t("nav.mainNavigation")}>
         <NavLink end to="/">
-          Home
+          {t("nav.home")}
         </NavLink>
         <NavLink to="/products">
-          Products
+          {t("nav.products")}
         </NavLink>
         <NavLink to="/showrooms">
-          Showrooms
+          {t("nav.showrooms")}
         </NavLink>
       </nav>
+      <LanguageSwitcher />
     </header>
   );
 }
 
 function LandingPage() {
+  const { t } = useTranslation("public");
   const productsState = usePublishedProducts();
   const showroomsState = usePublishedShowroomsList();
   const navigate = useNavigate();
@@ -185,37 +185,34 @@ function LandingPage() {
       <section className="public-landing-hero">
         <div className="public-landing-hero-copy">
           <Badge className="public-landing-badge" variant="info">
-            Interactive showroom platform
+            {t("landing.badge")}
           </Badge>
-          <h1>Interactive 3D Product Experiences</h1>
-          <p>
-            Present products in immersive 3D with guided tours, hotspots,
-            configurable materials, screenshots, and shareable views.
-          </p>
+          <h1>{t("landing.heroTitle")}</h1>
+          <p>{t("landing.heroDescription")}</p>
           <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
             <input
-              aria-label="Search products"
+              aria-label={t("landing.searchAriaLabel")}
               onChange={(event) => setHeroQuery(event.target.value)}
-              placeholder="Search products..."
+              placeholder={t("landing.searchPlaceholder")}
               type="search"
               value={heroQuery}
             />
-            <button type="submit">Search</button>
+            <button type="submit">{t("landing.searchButton")}</button>
           </form>
           <div className="public-landing-actions">
             <Link className="public-landing-button public-landing-button--primary" to="/products">
-              Khám phá sản phẩm
+              {t("landing.ctaExploreProducts")}
               <ArrowRight aria-hidden="true" />
             </Link>
             <Link className="public-landing-button public-landing-button--secondary" to="/showrooms">
-              Khám phá showroom
+              {t("landing.ctaExploreShowrooms")}
               <ArrowRight aria-hidden="true" />
             </Link>
           </div>
-          <div className="public-landing-status" aria-label="Platform capabilities">
-            <span><Check aria-hidden="true" /> Browser-based 3D</span>
-            <span><Check aria-hidden="true" /> Shareable configurations</span>
-            <span><Check aria-hidden="true" /> Guided product stories</span>
+          <div className="public-landing-status" aria-label={t("landing.platformCapabilities")}>
+            <span><Check aria-hidden="true" /> {t("landing.capabilityBrowserBased")}</span>
+            <span><Check aria-hidden="true" /> {t("landing.capabilityShareable")}</span>
+            <span><Check aria-hidden="true" /> {t("landing.capabilityGuided")}</span>
           </div>
         </div>
         <ProductsPreview productsState={productsState} />
@@ -223,72 +220,69 @@ function LandingPage() {
 
       <section className="public-landing-section" aria-labelledby="landing-features">
         <div className="public-landing-section-heading">
-          <p>Built for product storytelling</p>
-          <h2 id="landing-features">A clearer way to present every detail.</h2>
-          <span>
-            Give teams and customers one focused experience for exploring products,
-            understanding key features, and sharing configured views.
-          </span>
+          <p>{t("landing.featuresKicker")}</p>
+          <h2 id="landing-features">{t("landing.featuresTitle")}</h2>
+          <span>{t("landing.featuresDescription")}</span>
         </div>
         <div className="public-landing-feature-grid">
           <FeatureCard
             icon={Box}
-            title="Immersive 3D viewing"
-            description="Inspect products from every angle in a responsive browser-based viewer."
+            title={t("landing.feature1Title")}
+            description={t("landing.feature1Description")}
           />
           <FeatureCard
             icon={MapPinned}
-            title="Guided product tours"
-            description="Lead viewers through an intentional sequence of product highlights."
+            title={t("landing.feature2Title")}
+            description={t("landing.feature2Description")}
           />
           <FeatureCard
             icon={MousePointerClick}
-            title="Interactive hotspots"
-            description="Connect precise product details with clear contextual information."
+            title={t("landing.feature3Title")}
+            description={t("landing.feature3Description")}
           />
           <FeatureCard
             icon={Share2}
-            title="Shareable configurations"
-            description="Capture screenshots and share links that preserve the selected product view."
+            title={t("landing.feature4Title")}
+            description={t("landing.feature4Description")}
           />
         </div>
       </section>
 
       <section className="public-landing-section public-landing-value">
         <div>
-          <p className="public-landing-kicker">Designed for internal demos</p>
-          <h2>Move from product list to meaningful review, without the handoff friction.</h2>
+          <p className="public-landing-kicker">{t("landing.valueKicker")}</p>
+          <h2>{t("landing.valueTitle")}</h2>
         </div>
         <ul>
-          <li><Check aria-hidden="true" /> Consistent product presentation</li>
-          <li><Check aria-hidden="true" /> Faster visual review</li>
-          <li><Check aria-hidden="true" /> Fewer manual links</li>
+          <li><Check aria-hidden="true" /> {t("landing.valueItem1")}</li>
+          <li><Check aria-hidden="true" /> {t("landing.valueItem2")}</li>
+          <li><Check aria-hidden="true" /> {t("landing.valueItem3")}</li>
         </ul>
       </section>
 
       <section className="public-landing-section" aria-labelledby="landing-products">
         <div className="public-landing-section-heading">
-          <p>Products</p>
-          <h2 id="landing-products">Jump straight into product viewing.</h2>
-          <span>Browse the published product catalog.</span>
+          <p>{t("landing.productsKicker")}</p>
+          <h2 id="landing-products">{t("landing.productsTitle")}</h2>
+          <span>{t("landing.productsDescription")}</span>
         </div>
         <ProductState state={productsState} limit={3} />
       </section>
 
       <section className="public-landing-section" aria-labelledby="landing-showrooms">
         <div className="public-landing-section-heading">
-          <p>Showrooms</p>
-          <h2 id="landing-showrooms">Walk through multi-product spaces.</h2>
-          <span>Browse the published showroom catalog.</span>
+          <p>{t("landing.showroomsKicker")}</p>
+          <h2 id="landing-showrooms">{t("landing.showroomsTitle")}</h2>
+          <span>{t("landing.showroomsDescription")}</span>
         </div>
         <ShowroomPreviewState limit={3} state={showroomsState} />
       </section>
 
       <section className="public-landing-cta">
-        <p>Ready to explore?</p>
-        <h2>See products in a viewer built for interaction.</h2>
+        <p>{t("landing.ctaKicker")}</p>
+        <h2>{t("landing.ctaTitle")}</h2>
         <Link className="public-landing-button public-landing-button--primary" to="/products">
-          View all products
+          {t("landing.ctaButton")}
           <ArrowRight aria-hidden="true" />
         </Link>
       </section>
@@ -297,13 +291,14 @@ function LandingPage() {
 }
 
 function ProductsPreview({ productsState }) {
+  const { t } = useTranslation("public");
   const featuredProducts = productsState.products.slice(0, 3);
 
   return (
-    <div className="public-landing-preview" aria-label="Published products preview">
+    <div className="public-landing-preview" aria-label={t("landing.previewLabel")}>
       <div className="public-landing-preview-bar">
-        <span>Published products</span>
-        <span className="public-landing-preview-status">Live</span>
+        <span>{t("landing.previewHeading")}</span>
+        <span className="public-landing-preview-status">{t("landing.previewLive")}</span>
       </div>
       <div className="public-landing-preview-stage" aria-hidden="true">
         <div className="public-landing-preview-orbit" />
@@ -314,16 +309,16 @@ function ProductsPreview({ productsState }) {
         <span className="public-landing-preview-hotspot public-landing-preview-hotspot--two" />
       </div>
       <div className="public-landing-preview-products">
-        {productsState.loading && <span>Loading published products...</span>}
-        {productsState.error && <span>Browse the product catalog to get started.</span>}
+        {productsState.loading && <span>{t("landing.previewLoading")}</span>}
+        {productsState.error && <span>{t("landing.previewError")}</span>}
         {!productsState.loading && !productsState.error && featuredProducts.length === 0 && (
-          <span>No published products are currently available.</span>
+          <span>{t("products.emptyDefault")}</span>
         )}
         {featuredProducts.map((product) => (
           <Link className="public-landing-product-card" key={product.id} to={`/products/${encodeURIComponent(product.id)}`}>
             <span>
               <strong>{product.name}</strong>
-              <small>View product</small>
+              <small>{t("products.viewProduct")}</small>
             </span>
             <ArrowRight aria-hidden="true" />
           </Link>
@@ -344,6 +339,7 @@ function FeatureCard({ description, icon: Icon, title }) {
 }
 
 function ProductsPage() {
+  const { t } = useTranslation("public");
   const productsState = usePublishedProducts();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
@@ -363,17 +359,17 @@ function ProductsPage() {
 
   return (
     <section className="public-section public-page-intro">
-      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Products" }]} />
+      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.products") }]} />
       <div className="public-section-heading">
-        <Badge className="public-content-badge" variant="info">Published catalog</Badge>
-        <h1>Explore our products</h1>
-        <p>Discover published products in the interactive 3D viewer.</p>
+        <Badge className="public-content-badge" variant="info">{t("products.badge")}</Badge>
+        <h1>{t("products.title")}</h1>
+        <p>{t("products.description")}</p>
       </div>
       <div className="public-catalog-search">
         <input
-          aria-label="Search products"
+          aria-label={t("products.searchAriaLabel")}
           onChange={handleQueryChange}
-          placeholder="Search products..."
+          placeholder={t("products.searchPlaceholder")}
           type="search"
           value={query}
         />
@@ -384,10 +380,18 @@ function ProductsPage() {
 }
 
 function ShowroomsPage() {
+  const { t } = useTranslation("public");
   const state = usePublishedShowroomsList();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const spaceType = searchParams.get("type") ?? "";
+
+  const spaceTypeOptions = [
+    { value: "", label: t("showroom.spaceType.all") },
+    { value: "INFINITE_STUDIO", label: t("showroom.spaceType.INFINITE_STUDIO") },
+    { value: "BOUNDED_ROOM", label: t("showroom.spaceType.BOUNDED_ROOM") },
+    { value: "TEMPLATE", label: t("showroom.spaceType.TEMPLATE") },
+  ];
 
   function updateParam(key, value) {
     setSearchParams(
@@ -408,31 +412,31 @@ function ShowroomsPage() {
 
   return (
     <section className="public-section public-page-intro">
-      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Showrooms" }]} />
+      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.showrooms") }]} />
       <div className="public-section-heading">
-        <Badge className="public-content-badge" variant="info">Published spaces</Badge>
-        <h1>Explore showrooms</h1>
-        <p>Walk through multi-product 3D spaces.</p>
+        <Badge className="public-content-badge" variant="info">{t("showrooms.badge")}</Badge>
+        <h1>{t("showrooms.title")}</h1>
+        <p>{t("showrooms.description")}</p>
       </div>
       <div className="public-catalog-search">
         <input
-          aria-label="Search showrooms"
+          aria-label={t("showrooms.searchAriaLabel")}
           onChange={(event) => updateParam("q", event.target.value)}
-          placeholder="Search showrooms..."
+          placeholder={t("showrooms.searchPlaceholder")}
           type="search"
           value={query}
         />
-        <select aria-label="Filter by space type" onChange={(event) => updateParam("type", event.target.value)} value={spaceType}>
-          {SPACE_TYPE_OPTIONS.map((option) => (
+        <select aria-label={t("showrooms.filterAriaLabel")} onChange={(event) => updateParam("type", event.target.value)} value={spaceType}>
+          {spaceTypeOptions.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
       </div>
-      {state.loading && <PublicStatus>Loading showrooms...</PublicStatus>}
-      {state.error && <PublicStatus error>Unable to load showrooms.</PublicStatus>}
+      {state.loading && <PublicStatus>{t("showrooms.loading")}</PublicStatus>}
+      {state.error && <PublicStatus error>{t("showrooms.loadError")}</PublicStatus>}
       {!state.loading && !state.error && filteredShowrooms.length === 0 && (
         <PublicStatus>
-          {isFiltered ? "No showrooms match your search." : "No published showrooms are currently available."}
+          {isFiltered ? t("showrooms.emptyFiltered") : t("showrooms.emptyDefault")}
         </PublicStatus>
       )}
       {!state.loading && filteredShowrooms.length > 0 && (
@@ -443,13 +447,13 @@ function ShowroomsPage() {
                 <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
                 <div className="public-catalog-main">
                   <div className="public-catalog-meta">
-                    <Badge className="public-content-badge" size="sm" variant="info">Published</Badge>
-                    <span>{showroom.placements?.length ?? 0} placements</span>
+                    <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
+                    <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
                   </div>
                   <h2>{showroom.name}</h2>
-                  <p>{showroom.description ?? "Walk through this showroom."}</p>
+                  <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
                 </div>
-                <span className="public-catalog-action">Enter showroom <ArrowRight aria-hidden="true" /></span>
+                <span className="public-catalog-action">{t("showrooms.enterShowroom")} <ArrowRight aria-hidden="true" /></span>
               </Link>
             </article>
           ))}
@@ -460,6 +464,7 @@ function ShowroomsPage() {
 }
 
 function PublicProductViewerPage({ productId, previewToken }) {
+  const { t } = useTranslation("public");
   const [state, setState] = useState({ product: null, loading: true, error: null });
 
   useEffect(() => {
@@ -475,11 +480,11 @@ function PublicProductViewerPage({ productId, previewToken }) {
   }, [productId, previewToken]);
 
   if (state.loading) {
-    return <ViewerStatus>Loading product...</ViewerStatus>;
+    return <ViewerStatus>{t("viewerGate.loadingProduct")}</ViewerStatus>;
   }
 
   if (state.error || !state.product) {
-    return <ViewerStatus error>Product not found.</ViewerStatus>;
+    return <ViewerStatus error>{t("viewerGate.productNotFound")}</ViewerStatus>;
   }
 
   return <ProductViewerExperience sourceConfig={state.product} />;
@@ -494,8 +499,9 @@ function ViewerStatus({ children, error = false }) {
 }
 
 function ProductGridSkeleton() {
+  const { t } = useTranslation("public");
   return (
-    <div className="public-catalog-list" aria-busy="true" aria-label="Loading products">
+    <div className="public-catalog-list" aria-busy="true" aria-label={t("products.loadingSkeletonAriaLabel")}>
       {Array.from({ length: 4 }).map((_, i) => (
         <article key={i} className="public-catalog-card" aria-hidden="true">
           <span className="public-catalog-thumb skeleton" />
@@ -516,12 +522,14 @@ function ProductGridSkeleton() {
 }
 
 function ProductState({ limit, query, state }) {
+  const { t } = useTranslation("public");
+
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
 
   if (state.error) {
-    return <PublicStatus error>Unable to load products. Please try again shortly.</PublicStatus>;
+    return <PublicStatus error>{t("products.loadError")}</PublicStatus>;
   }
 
   const filtered = query ? state.products.filter((product) => matchesProductQuery(product, query)) : state.products;
@@ -529,7 +537,7 @@ function ProductState({ limit, query, state }) {
   if (products.length === 0) {
     return (
       <PublicStatus>
-        {query ? "No products match your search." : "No published products are currently available."}
+        {query ? t("products.emptyFiltered") : t("products.emptyDefault")}
       </PublicStatus>
     );
   }
@@ -553,15 +561,15 @@ function ProductState({ limit, query, state }) {
               <div className="public-catalog-meta">
                 <span>{String(index + 1).padStart(2, "0")}</span>
                 <Badge className="public-content-badge" size="sm" variant="info">
-                  Published
+                  {t("status.PUBLISHED", { ns: "common" })}
                 </Badge>
                 <span>{product.id}</span>
               </div>
               <h2>{product.name}</h2>
-              <p>{product.description ?? "Explore this product in detail."}</p>
+              <p>{product.description ?? t("products.fallbackDescription")}</p>
             </div>
             <span className="public-catalog-action">
-              View product <ArrowRight aria-hidden="true" />
+              {t("products.viewProduct")} <ArrowRight aria-hidden="true" />
             </span>
           </Link>
         </article>
@@ -571,9 +579,10 @@ function ProductState({ limit, query, state }) {
 }
 
 function NotFoundPage() {
+  const { t } = useTranslation("public");
   return (
     <PublicStatus error>
-      Page not found. <Link to="/">Return home</Link>
+      {t("notFound.message")} <Link to="/">{t("notFound.returnHome")}</Link>
     </PublicStatus>
   );
 }
@@ -613,17 +622,19 @@ function usePublishedShowroomsList() {
 }
 
 function ShowroomPreviewState({ limit, state }) {
+  const { t } = useTranslation("public");
+
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
 
   if (state.error) {
-    return <PublicStatus error>Unable to load showrooms. Please try again shortly.</PublicStatus>;
+    return <PublicStatus error>{t("showrooms.previewLoadError")}</PublicStatus>;
   }
 
   const showrooms = limit ? state.showrooms.slice(0, limit) : state.showrooms;
   if (showrooms.length === 0) {
-    return <PublicStatus>No published showrooms are currently available.</PublicStatus>;
+    return <PublicStatus>{t("showrooms.emptyDefault")}</PublicStatus>;
   }
 
   return (
@@ -634,13 +645,13 @@ function ShowroomPreviewState({ limit, state }) {
             <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
             <div className="public-catalog-main">
               <div className="public-catalog-meta">
-                <Badge className="public-content-badge" size="sm" variant="info">Published</Badge>
-                <span>{showroom.placements?.length ?? 0} placements</span>
+                <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
+                <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
               </div>
               <h2>{showroom.name}</h2>
-              <p>{showroom.description ?? "Walk through this showroom."}</p>
+              <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
             </div>
-            <span className="public-catalog-action">Enter showroom <ArrowRight aria-hidden="true" /></span>
+            <span className="public-catalog-action">{t("showrooms.enterShowroom")} <ArrowRight aria-hidden="true" /></span>
           </Link>
         </article>
       ))}

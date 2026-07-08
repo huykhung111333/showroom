@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, ArrowRight } from "lucide-react";
 import { Link, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 import { Badge } from "../components/ui/Badge";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
@@ -17,6 +18,7 @@ export function ProductDetailPage() {
 }
 
 function ProductDetailPageContent({ productId }) {
+  const { t } = useTranslation("public");
   const [state, setState] = useState({ product: null, loading: true, error: null });
   const [galleryIndex, setGalleryIndex] = useState(0);
 
@@ -33,7 +35,7 @@ function ProductDetailPageContent({ productId }) {
   if (state.loading) {
     return (
       <section className="public-section public-page-intro pd-page">
-        <PublicStatus>Loading product...</PublicStatus>
+        <PublicStatus>{t("viewerGate.loadingProduct")}</PublicStatus>
       </section>
     );
   }
@@ -41,7 +43,7 @@ function ProductDetailPageContent({ productId }) {
   if (state.error || !state.product) {
     return (
       <section className="public-section public-page-intro pd-page">
-        <PublicStatus error>Product not found.</PublicStatus>
+        <PublicStatus error>{t("viewerGate.productNotFound")}</PublicStatus>
       </section>
     );
   }
@@ -53,8 +55,8 @@ function ProductDetailPageContent({ productId }) {
     <section className="public-section public-page-intro pd-page">
       <Breadcrumbs
         items={[
-          { label: "Home", href: "/" },
-          { label: "Products", href: "/products" },
+          { label: t("nav.home"), href: "/" },
+          { label: t("nav.products"), href: "/products" },
           { label: product.name },
         ]}
       />
@@ -73,11 +75,11 @@ function ProductDetailPageContent({ productId }) {
           )}
         </div>
         <div className="pd-info">
-          <Badge className="public-content-badge" variant="info">Published product</Badge>
+          <Badge className="public-content-badge" variant="info">{t("productDetail.badge")}</Badge>
           <h1>{product.name}</h1>
-          <p>{product.description || "Explore this product in 3D."}</p>
+          <p>{product.description || t("productDetail.fallbackDescription")}</p>
           <Link className="pd-cta" to={`/products/${encodeURIComponent(product.id)}/view`}>
-            Xem trong không gian 3D
+            {t("productDetail.viewIn3D")}
             <ArrowRight aria-hidden="true" />
           </Link>
         </div>

@@ -269,7 +269,7 @@ export const useProductEditorStore = create((set, get) => ({
           modelUrl,
           phase: modelUrl ? "starting" : "error",
           progress: null,
-          error: modelUrl ? null : "Asset has no public model URL.",
+          error: modelUrl ? null : "model_missing_public_url",
         },
         modelMaterialOptions: [],
         selectedMaterialTargetName: null,
@@ -333,7 +333,7 @@ export const useProductEditorStore = create((set, get) => ({
           ...state.modelLoadState,
           modelUrl: modelUrl ?? state.modelLoadState.modelUrl,
           phase: "error",
-          error: error?.message ?? String(error ?? "Model failed to load."),
+          error: error?.message ?? (error ? String(error) : "model_load_failed"),
         },
       };
     });
@@ -764,9 +764,9 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Variant actions
 
-  addColor() {
+  addColor(label = "New color") {
     const id = `color-${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 8)}`;
-    const newColor = { id, label: "New color", value: "#ffffff", preserveOriginal: false, targetMaterialNames: [] };
+    const newColor = { id, label, value: "#ffffff", preserveOriginal: false, targetMaterialNames: [] };
     set((state) => ({
       draftConfig: { ...state.draftConfig, colors: [...normalizeColors(state.draftConfig.colors), newColor] },
       previewColorId: id,
@@ -819,9 +819,9 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
-  addMaterial() {
+  addMaterial(label = "New material") {
     const id = `mat-${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 8)}`;
-    const newMaterial = { id, label: "New material", roughness: 0.5, metalness: 0, preserveOriginal: false, targetMaterialNames: [] };
+    const newMaterial = { id, label, roughness: 0.5, metalness: 0, preserveOriginal: false, targetMaterialNames: [] };
     set((state) => ({
       draftConfig: { ...state.draftConfig, materials: [...(state.draftConfig.materials ?? []), newMaterial] },
       previewMaterialId: id,

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Box, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -5,6 +6,7 @@ import { EditorIconButton } from "./EditorIconButton";
 import { HotspotForm } from "./HotspotForm";
 
 export function HotspotPanel() {
+  const { t } = useTranslation("editor");
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
@@ -22,14 +24,14 @@ export function HotspotPanel() {
     <div className="pe-hotspot-inspector">
       <div className="pe-hotspot-head">
         <div>
-          <h3 className="pe-panel-title">Hotspots</h3>
+          <h3 className="pe-panel-title">{t("hotspotPanel.title")}</h3>
           <span>{hotspots.length}/50</span>
         </div>
         <div className="pe-hotspot-head__actions">
-          <EditorIconButton aria-label="Undo hotspot change" tooltip="Undo hotspot change" disabled={undoStack.length === 0} onClick={undoHotspot}>
+          <EditorIconButton aria-label={t("hotspotPanel.undo")} tooltip={t("hotspotPanel.undo")} disabled={undoStack.length === 0} onClick={undoHotspot}>
             <Undo2 size={14} strokeWidth={2} />
           </EditorIconButton>
-          <EditorIconButton aria-label="Redo hotspot change" tooltip="Redo hotspot change" disabled={redoStack.length === 0} onClick={redoHotspot}>
+          <EditorIconButton aria-label={t("hotspotPanel.redo")} tooltip={t("hotspotPanel.redo")} disabled={redoStack.length === 0} onClick={redoHotspot}>
             <Redo2 size={14} strokeWidth={2} />
           </EditorIconButton>
         </div>
@@ -37,7 +39,7 @@ export function HotspotPanel() {
 
       <section className="pe-hotspot-group">
         <div className="pe-hotspot-group__header">
-          <h3 className="pe-panel-title">Place</h3>
+          <h3 className="pe-panel-title">{t("hotspotPanel.place")}</h3>
         </div>
         <div className="pe-hotspot-place-card">
           <button
@@ -47,7 +49,7 @@ export function HotspotPanel() {
             onClick={() => setHotspotPlacementMode("surface")}
           >
             <MapPin size={14} strokeWidth={2} />
-            <span>Model</span>
+            <span>{t("hotspotPanel.model")}</span>
           </button>
           <button
             type="button"
@@ -56,28 +58,28 @@ export function HotspotPanel() {
             onClick={() => setHotspotPlacementMode("floor")}
           >
             <Box size={14} strokeWidth={2} />
-            <span>Floor</span>
+            <span>{t("hotspotPanel.floor")}</span>
           </button>
           {isPlacing && (
-            <EditorIconButton aria-label="Cancel hotspot placement" tooltip="Cancel hotspot placement" onClick={() => setHotspotPlacementMode("idle")}>
+            <EditorIconButton aria-label={t("hotspotPanel.cancelPlacement")} tooltip={t("hotspotPanel.cancelPlacement")} onClick={() => setHotspotPlacementMode("idle")}>
               <X size={14} strokeWidth={2} />
             </EditorIconButton>
           )}
         </div>
         {isPlacing && (
           <p className="pe-hotspot-inline-hint">
-            {placementMode === "surface" ? "Click model to create." : "Click floor to create."}
+            {placementMode === "surface" ? t("hotspotPanel.clickModelToCreate") : t("hotspotPanel.clickFloorToCreate")}
           </p>
         )}
       </section>
 
       <section className="pe-hotspot-group">
         <div className="pe-hotspot-group__header">
-          <h3 className="pe-panel-title">Items</h3>
+          <h3 className="pe-panel-title">{t("hotspotPanel.items")}</h3>
           <span>{hotspots.length}</span>
         </div>
         {hotspots.length === 0 ? (
-          <p className="pe-hotspot-empty">No hotspots yet.</p>
+          <p className="pe-hotspot-empty">{t("hotspotPanel.noHotspotsYet")}</p>
         ) : (
           <ul className="pe-hotspot-card-list">
             {hotspots.map((hotspot, index) => (
@@ -101,8 +103,10 @@ export function HotspotPanel() {
 }
 
 function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHotspot, selected }) {
+  const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
+  const title = hotspot.title || t("hotspotPanel.untitledHotspot");
   return (
     <li
       className={`pe-hotspot-card-item${selected ? " is-active" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
@@ -118,13 +122,13 @@ function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHo
     >
       <span className="pe-hotspot-card-index">{index + 1}</span>
       <span className="pe-hotspot-card-main">
-        <strong>{hotspot.title || "Untitled hotspot"}</strong>
-        <small>{resolveActionLabel(hotspot)} - {anchorLabel}</small>
+        <strong>{title}</strong>
+        <small>{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
       </span>
       <EditorIconButton
         className="pe-hotspot-card-remove"
-        aria-label={`Remove ${hotspot.title || "hotspot"}`}
-        tooltip={`Remove ${hotspot.title || "hotspot"}`}
+        aria-label={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
+        tooltip={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
         tone="danger"
         onClick={(event) => {
           event.stopPropagation();
@@ -137,16 +141,16 @@ function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHo
   );
 }
 
-function resolveActionLabel(hotspot) {
+function resolveActionLabelKey(hotspot) {
   const rawType = hotspot.action?.type ?? hotspot.actionType ?? "show_panel";
   const type = rawType === "show_text" ? "show_panel" : rawType;
   return {
-    show_panel: "Panel",
-    show_callout: "Callout",
-    open_url: "URL",
-    play_tour_step: "Tour",
-    toggle_variant: "Variant",
-    zoom_in: "Focus",
-    none: "None",
+    show_panel: "hotspotPanel.actionLabels.panel",
+    show_callout: "hotspotPanel.actionLabels.callout",
+    open_url: "hotspotPanel.actionLabels.url",
+    play_tour_step: "hotspotPanel.actionLabels.tour",
+    toggle_variant: "hotspotPanel.actionLabels.variant",
+    zoom_in: "hotspotPanel.actionLabels.focus",
+    none: "hotspotPanel.actionLabels.none",
   }[type] ?? type;
 }

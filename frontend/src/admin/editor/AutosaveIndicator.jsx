@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function AutosaveIndicator() {
+  const { t } = useTranslation("editor");
   const autosaveStatus = useProductEditorStore((s) => s.autosaveStatus);
   const lastSavedAt = useProductEditorStore((s) => s.lastSavedAt);
   const [, setTick] = useState(0);
@@ -13,24 +15,24 @@ export function AutosaveIndicator() {
   }, [autosaveStatus, lastSavedAt]);
 
   if (autosaveStatus === "saving") {
-    return <span className="pe-autosave pe-autosave--saving">Saving…</span>;
+    return <span className="pe-autosave pe-autosave--saving">{t("autosaveIndicator.saving")}</span>;
   }
   if (autosaveStatus === "error") {
-    return <span className="pe-autosave pe-autosave--error">Save failed</span>;
+    return <span className="pe-autosave pe-autosave--error">{t("autosaveIndicator.saveFailed")}</span>;
   }
   if (autosaveStatus === "saved" && lastSavedAt) {
     return (
       <span className="pe-autosave pe-autosave--saved">
-        Saved {formatRelative(lastSavedAt)}
+        {t("autosaveIndicator.savedRelative", { time: formatRelative(t, lastSavedAt) })}
       </span>
     );
   }
-  return <span className="pe-autosave">Saved</span>;
+  return <span className="pe-autosave">{t("autosaveIndicator.saved")}</span>;
 }
 
-function formatRelative(date) {
+function formatRelative(t, date) {
   const secs = Math.round((Date.now() - date.getTime()) / 1000);
-  if (secs < 5) return "just now";
-  if (secs < 60) return `${secs}s ago`;
-  return `${Math.round(secs / 60)}m ago`;
+  if (secs < 5) return t("autosaveIndicator.justNow");
+  if (secs < 60) return t("autosaveIndicator.secondsAgo", { count: secs });
+  return t("autosaveIndicator.minutesAgo", { count: Math.round(secs / 60) });
 }

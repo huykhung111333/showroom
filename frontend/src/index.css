@@ -9145,6 +9145,13 @@ label.v2-panel-search {
   white-space: nowrap;
 }
 
+.v2-library-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 /* local imported-file rows: 4-column grid to fit the extra delete button */
 .v2-library-item--local {
   grid-template-columns: 36px minmax(0, 1fr) auto auto;
@@ -10086,6 +10093,12 @@ label.v2-panel-search {
   padding: 0 0 2px;
 }
 
+.v2-inline-upload-kind {
+  display: flex;
+  gap: 6px;
+  padding: 8px 8px 0;
+}
+
 .v2-product-link-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 30px;
@@ -10880,19 +10893,19 @@ label.v2-panel-search {
 
 .v2-enter-hint {
   position: fixed;
-  bottom: 80px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 14px 24px;
+  gap: 2px;
+  padding: 8px 16px;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(13, 17, 23, 0.78);
   color: #e2e8f0;
-  font-size: 0.92rem;
+  font-size: 0.78rem;
   text-align: center;
   pointer-events: none;
   z-index: 10;
@@ -10905,7 +10918,7 @@ label.v2-panel-search {
 
 .v2-hint-keys {
   color: rgba(226, 232, 240, 0.55);
-  font-size: 0.78rem;
+  font-size: 0.68rem;
 }
 
 /* ── Re-lock prompt (after modal close) — centered, single CTA ───────────── */
@@ -11174,12 +11187,19 @@ label.v2-panel-search {
   cursor: default;
 }
 
+.v2-modal-shell {
+  position: relative;
+  width: 100%;
+  max-width: min(1400px, 92vw);
+  height: 88vh;
+  max-height: 88vh;
+  margin: 0 auto;
+}
+
 .v2-modal-content {
   position: relative;
   width: 100%;
-  max-width: min(1600px, 98vw);
-  height: 94vh;
-  max-height: 94vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -11188,25 +11208,27 @@ label.v2-panel-search {
   box-shadow:
     rgba(0, 0, 0, 0.5) 0 20px 40px -8px,
     rgba(0, 0, 0, 0.3) 0 8px 16px -4px;
-  margin: 0 auto;
 }
 
+/* Floats above the modal box in the dimmed backdrop (not inside
+   .v2-modal-content, which clips via overflow:hidden) so it never overlaps
+   the embedded product panel's own header/title content. */
 .v2-modal-close {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: -44px;
+  right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  background: rgba(13, 17, 23, 0.9);
-  color: rgba(226, 232, 240, 0.7);
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(13, 17, 23, 0.92);
+  color: rgba(226, 232, 240, 0.75);
   cursor: pointer;
-  z-index: 1;
-  transition: color 0.15s, border-color 0.15s;
+  z-index: 2;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 
 .v2-modal-close:hover {

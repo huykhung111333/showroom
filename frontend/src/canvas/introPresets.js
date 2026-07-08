@@ -2,37 +2,37 @@ import * as THREE from "three";
 
 export const INTRO_EASINGS = {
   smooth: {
-    label: "Smooth",
+    labelKey: "introPanel.easings.smooth",
     fn: (t) => 1 - Math.pow(1 - t, 3),
   },
   ease_in_out: {
-    label: "Ease In Out",
+    labelKey: "introPanel.easings.easeInOut",
     fn: (t) => t < 0.5
       ? 4 * t * t * t
       : 1 - Math.pow(-2 * t + 2, 3) / 2,
   },
   cinematic: {
-    label: "Cinematic",
+    labelKey: "introPanel.easings.cinematic",
     fn: (t) => 0.5 - Math.cos(Math.PI * t) / 2,
   },
   snappy: {
-    label: "Snappy",
+    labelKey: "introPanel.easings.snappy",
     fn: (t) => 1 - Math.pow(1 - t, 5),
   },
 };
 
 export const DIRECTION_OPTIONS = [
-  { id: "front", label: "Front", angleDeg: 0 },
-  { id: "right", label: "Right", angleDeg: 90 },
-  { id: "back", label: "Back", angleDeg: 180 },
-  { id: "left", label: "Left", angleDeg: -90 },
-  { id: "custom", label: "Custom", angleDeg: 45 },
+  { id: "front", labelKey: "introPanel.directions.front", angleDeg: 0 },
+  { id: "right", labelKey: "introPanel.directions.right", angleDeg: 90 },
+  { id: "back", labelKey: "introPanel.directions.back", angleDeg: 180 },
+  { id: "left", labelKey: "introPanel.directions.left", angleDeg: -90 },
+  { id: "custom", labelKey: "introPanel.directions.custom", angleDeg: 45 },
 ];
 
 export const INTRO_PRESETS = {
   dolly_in: {
-    label: "Dolly In",
-    description: "Camera glides in from distance",
+    labelKey: "introPanel.presets.dollyIn.label",
+    descriptionKey: "introPanel.presets.dollyIn.description",
     durationMs: 2000,
     intensity: 1,
     easingId: "smooth",
@@ -50,8 +50,8 @@ export const INTRO_PRESETS = {
     },
   },
   arc_reveal: {
-    label: "Arc Reveal",
-    description: "Sweeps around from the side",
+    labelKey: "introPanel.presets.arcReveal.label",
+    descriptionKey: "introPanel.presets.arcReveal.description",
     durationMs: 2200,
     intensity: 1,
     easingId: "smooth",
@@ -70,8 +70,8 @@ export const INTRO_PRESETS = {
     },
   },
   rise: {
-    label: "Rise",
-    description: "Lifts from below to eye level",
+    labelKey: "introPanel.presets.rise.label",
+    descriptionKey: "introPanel.presets.rise.description",
     durationMs: 1800,
     intensity: 1,
     easingId: "smooth",
@@ -90,8 +90,8 @@ export const INTRO_PRESETS = {
     },
   },
   zoom_burst: {
-    label: "Zoom Burst",
-    description: "Pulls back from an extreme close-up",
+    labelKey: "introPanel.presets.zoomBurst.label",
+    descriptionKey: "introPanel.presets.zoomBurst.description",
     durationMs: 1600,
     intensity: 1,
     easingId: "ease_in_out",

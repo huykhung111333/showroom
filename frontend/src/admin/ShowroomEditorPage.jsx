@@ -1,9 +1,11 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ArrowLeft, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
 import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, InfoHint, useToast } from "./AdminCommon";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   cancelUpload,
   completeUpload,
@@ -41,9 +43,11 @@ import {
   uniqueVisibleModelUrls,
   visibleEditorPlacements,
 } from "../showroom-v2/scenePerformance";
+import { resolvePlacementRoleState } from "../showroom-v2/placementRole";
 import {
   CANVAS_TOOLS,
   TRANSFORM_TOOL_MODES,
+  boundsEqual,
   getOverlappingPlacementCandidates,
   resolveCanvasShortcut,
   shouldClearSelectionFromPointer,
@@ -85,6 +89,7 @@ const UP_AXIS = Object.freeze(new Vector3(0, 1, 0));
 
 
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired }) {
+  const { t } = useTranslation("showroomEditor");
   const toast = useToast();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [conflict, setConflict] = useState(false);
@@ -241,16 +246,16 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const activeTransformMode = TRANSFORM_TOOL_MODES[activeCanvasTool] ?? null;
   const cameraNavigationActive = activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.rightMouse;
   const canvasHint = useMemo(() => {
-    if (placingLightOnSurface) return "Click on ceiling to place light · Esc cancel";
-    if (placingWaypoint) return "Click floor to place waypoint - Esc cancel";
-    if (activeCanvasTool === CANVAS_TOOLS.CAMERA) return "Drag to orbit - WASD move - Scroll zoom - Esc return to Select";
-    if (selectedLight) return "Edit ceiling light in inspector - F focus - Esc clear";
-    if (selectedWaypoint) return "Drag to move - Shift-click another waypoint to connect - F focus - Alt-drag orbit";
+    if (placingLightOnSurface) return t("canvasHints.placingLight");
+    if (placingWaypoint) return t("canvasHints.placingWaypoint");
+    if (activeCanvasTool === CANVAS_TOOLS.CAMERA) return t("canvasHints.cameraTool");
+    if (selectedLight) return t("canvasHints.selectedLight");
+    if (selectedWaypoint) return t("canvasHints.selectedWaypoint");
     if (selectedPlacement) return selectedPlacement.editorLocked
-      ? "Locked product selected - Unlock to transform - F focus - Esc clear"
-      : "Use Move/Rotate/Scale handles - F focus - Alt-drag orbit - Esc clear";
-    return "Click product to select - Scroll zoom - Space-drag pan - Alt-drag orbit";
-  }, [activeCanvasTool, placingLightOnSurface, placingWaypoint, selectedLight, selectedPlacement, selectedWaypoint]);
+      ? t("canvasHints.lockedPlacementSelected")
+      : t("canvasHints.selectedPlacement");
+    return t("canvasHints.defaultHint");
+  }, [activeCanvasTool, placingLightOnSurface, placingWaypoint, selectedLight, selectedPlacement, selectedWaypoint, t]);
   const viewportInteractionClass = [
     activeCanvasTool === CANVAS_TOOLS.CAMERA ? "is-camera-tool" : "",
     placingWaypoint ? "is-placing-waypoint" : "",
@@ -341,11 +346,12 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     const controller = new AbortController();
     async function load() {
       try {
-        const [editorData, modelAssets, environmentItems] = await Promise.all([
+        const [editorData, modelAssets, imageAssets, environmentItems] = await Promise.all([
           getShowroomEditorData(showroomId, adminApiKey, { signal: controller.signal }),
           loadAdminAssets(adminApiKey, { kind: "MODEL", status: "READY", signal: controller.signal }),
+          loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", excludePreviewOutputs: true, signal: controller.signal }),
           loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch((error) => {
-            if (error.name !== "AbortError") toast?.("Environment presets failed to load. HDR selection will be unavailable.");
+            if (error.name !== "AbortError") toast?.(t("toasts.environmentPresetsFailedToLoad"));
             return [];
           }),
         ]);
@@ -355,13 +361,13 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           const recovered = window.sessionStorage.getItem(recoveryKey(showroomId));
           if (recovered) {
             window.sessionStorage.removeItem(recoveryKey(showroomId));
-            updateConfig(JSON.parse(recovered), "Restore recovered changes");
-            toast?.("Restored your unsaved changes.");
+            updateConfig(JSON.parse(recovered), "restore_recovered_changes");
+            toast?.(t("toasts.restoredUnsavedChanges"));
           }
         } catch {
           // Ignore corrupt/unavailable recovery snapshots.
         }
-        setAssets(modelAssets);
+        setAssets([...modelAssets, ...imageAssets]);
         setEnvironments(environmentItems);
         setLoadState({ loading: false, error: null });
         void refreshChecklist();
@@ -371,7 +377,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     }
     load();
     return () => controller.abort();
-  }, [adminApiKey, initEditor, refreshChecklist, showroomId, toast, updateConfig]);
+  }, [adminApiKey, initEditor, refreshChecklist, showroomId, t, toast, updateConfig]);
 
   useEffect(() => {
     if (!selectedPlacement?.assetId) return;
@@ -413,7 +419,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     try {
       const body = await patchShowroomDraft(showroomStoreId, config, draftVersion, adminApiKey);
       markSaved(body, dispatchedRevision);
-      if (showToast) toast?.("Showroom saved.");
+      if (showToast) toast?.(t("toasts.showroomSaved"));
       return true;
     } catch (error) {
       if (error.status === 401) {
@@ -468,7 +474,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       const body = await patchShowroomDraft(showroomStoreId, config, latestVersion, adminApiKey);
       markSaved(body, dispatchedRevision);
       setConflict(false);
-      toast?.("Your changes were kept.");
+      toast?.(t("toasts.yourChangesWereKept"));
     } catch (error) {
       if (error.status === 401) handleSessionExpired();
       else setSaveError(error);
@@ -483,7 +489,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     try {
       const updated = await setShowroomStatus(showroomId, status, adminApiKey);
       initEditor(showroomId, updated, updated.draft, checklist);
-      toast?.(status === "DRAFT" ? "Showroom unpublished." : status === "UNLISTED" ? "Showroom unlisted." : "Showroom updated.");
+      toast?.(status === "DRAFT" ? t("toasts.showroomUnpublished") : status === "UNLISTED" ? t("toasts.showroomUnlisted") : t("toasts.showroomUpdated"));
     } catch (error) {
       if (error.status === 401) handleSessionExpired();
       else setSaveError(error);
@@ -505,7 +511,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       }
       const updated = await publishShowroomEditor(showroomId, adminApiKey);
       initEditor(showroomId, updated, updated.draft, checklist);
-      toast?.("Showroom published.");
+      toast?.(t("toasts.showroomPublished"));
     } catch (error) {
       if (error.status === 401) handleSessionExpired();
       else setSaveError(error);
@@ -522,7 +528,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       position: object.position.toArray(),
       rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
       scale: object.scale.toArray(),
-    }, "Transform placement");
+    }, "transform_placement");
   }, [selectedPlacement, updatePlacement]);
 
   const setSpawnFromObject = useCallback(() => {
@@ -533,7 +539,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       position: [roundTransform(object.position.x), 0, roundTransform(object.position.z)],
     }, config.spaceType, config.roomConfig, true);
     object.position.set(nextSpawn.position[0], 0, nextSpawn.position[2]);
-    updateRoomConfig({ spawnPoint: nextSpawn }, "Move spawn point");
+    updateRoomConfig({ spawnPoint: nextSpawn }, "move_spawn_point");
   }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
 
   const placeSelectedOnFloor = useCallback(() => {
@@ -547,7 +553,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         roundTransform(nextY),
         selectedObject.position.z,
       ],
-    }, "Place placement on floor");
+    }, "place_placement_on_floor");
   }, [selectedModel, selectedObject, selectedPlacement, updatePlacement]);
 
   const toggleFullscreen = useCallback(async () => {
@@ -593,17 +599,17 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const createProductForPlacement = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
-    const suggestedName = selectedPlacement.instanceLabel || selectedPlacement.asset?.metadata?.name || "New product";
-    const name = window.prompt("Product name:", suggestedName);
+    const suggestedName = selectedPlacement.instanceLabel || selectedPlacement.asset?.metadata?.name || t("createProduct.newProductDefaultName");
+    const name = window.prompt(t("createProduct.productNamePrompt"), suggestedName);
     if (!name?.trim()) return;
 
     const popup = window.open("about:blank", "_blank");
     if (!popup) {
-      setSaveError(new Error("The browser blocked the product editor tab. Allow popups and try again."));
+      setSaveError(new Error(t("createProduct.popupBlocked")));
       return;
     }
-    popup.document.title = "Creating product…";
-    popup.document.body.textContent = "Creating product…";
+    popup.document.title = t("createProduct.creatingProduct");
+    popup.document.body.textContent = t("createProduct.creatingProduct");
 
     try {
       const created = await createProductDraft(name.trim(), adminApiKey, {
@@ -614,14 +620,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       popup.close();
       setSaveError(error);
     }
-  }, [adminApiKey, selectedPlacement]);
+  }, [adminApiKey, selectedPlacement, t]);
 
   const handleToggleLock = useCallback((id, editorLocked) => {
-    updatePlacement(id, { editorLocked }, editorLocked ? "Lock placement" : "Unlock placement");
+    updatePlacement(id, { editorLocked }, editorLocked ? "lock_placement" : "unlock_placement");
   }, [updatePlacement]);
 
   const handleToggleVisible = useCallback((id, visible) => {
-    updatePlacement(id, { visible }, "Toggle placement");
+    updatePlacement(id, { visible }, "toggle_placement");
   }, [updatePlacement]);
 
   const handlePlacementPatch = useCallback((patch) => {
@@ -629,7 +635,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   }, [selectedPlacement, updatePlacement]);
 
   const handleUnlockPlacement = useCallback(() => {
-    if (selectedPlacement) updatePlacement(selectedPlacement.id, { editorLocked: false }, "Unlock placement");
+    if (selectedPlacement) updatePlacement(selectedPlacement.id, { editorLocked: false }, "unlock_placement");
   }, [selectedPlacement, updatePlacement]);
 
   const clearEditorSelection = useCallback(() => {
@@ -889,11 +895,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           handlePlaceLightAtPoint(hit.point);
           suppressMissedRef.current = true;
         } else {
-          toast?.("Couldn't find a ceiling point there — try clicking closer to the room.");
+          toast?.(t("toasts.couldNotFindCeilingPoint"));
         }
       }
     }
-  }, [config.roomConfig, config.spaceType, handlePlaceLightAtPoint, modifierState.dragging, placingLightOnSurface, toast]);
+  }, [config.roomConfig, config.spaceType, handlePlaceLightAtPoint, modifierState.dragging, placingLightOnSurface, t, toast]);
 
   const handlePointerMissed = useCallback((event) => {
     if (suppressMissedRef.current) {
@@ -1051,14 +1057,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       navigation: addWaypoint(navigation, {
         position,
         facingYaw: 0,
-        label: `Waypoint ${navigation.waypoints.length + 1}`,
+        label: t("waypoints.defaultWaypointLabel", { count: navigation.waypoints.length + 1 }),
       }),
-    }, "Add waypoint");
+    }, "add_waypoint");
     setPlacingWaypoint(false);
-  }, [navigation, updateRoomConfig]);
+  }, [navigation, t, updateRoomConfig]);
 
   const handleUpdateWaypoint = useCallback((waypointId, patch) => {
-    updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) }, "Update waypoint");
+    updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) }, "update_waypoint");
   }, [navigation, updateRoomConfig]);
 
   const setTransformFromWaypoint = useCallback(() => {
@@ -1087,19 +1093,19 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     } else {
       setSelectedWaypointId(null);
     }
-    updateRoomConfig({ navigation: setNavigationMode(navigation, mode) }, "Set navigation mode");
+    updateRoomConfig({ navigation: setNavigationMode(navigation, mode) }, "set_navigation_mode");
   }, [navigation, updateRoomConfig]);
 
   const handleSetEntryWaypoint = useCallback((waypointId) => {
-    updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) }, "Set entry waypoint");
+    updateRoomConfig({ navigation: setEntryWaypoint(navigation, waypointId) }, "set_entry_waypoint");
   }, [navigation, updateRoomConfig]);
 
   const handleConnectWaypoints = useCallback((fromId, toId, options) => {
-    updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) }, "Connect waypoints");
+    updateRoomConfig({ navigation: connectWaypoints(navigation, fromId, toId, options) }, "connect_waypoints");
   }, [navigation, updateRoomConfig]);
 
   const handleDisconnectWaypoints = useCallback((fromId, toId, options) => {
-    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId, options) }, "Disconnect waypoints");
+    updateRoomConfig({ navigation: disconnectWaypoints(navigation, fromId, toId, options) }, "disconnect_waypoints");
   }, [navigation, updateRoomConfig]);
 
   // Shift-click a second waypoint marker while one is already selected to toggle a
@@ -1121,7 +1127,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const handleRemoveWaypoint = useCallback((waypointId) => {
     if (selectedWaypointId === waypointId) setSelectedWaypointId(null);
-    updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) }, "Remove waypoint");
+    updateRoomConfig({ navigation: removeWaypoint(navigation, waypointId) }, "remove_waypoint");
   }, [navigation, selectedWaypointId, updateRoomConfig]);
 
   const setSpawnFromCamera = useCallback(() => {
@@ -1136,7 +1142,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       position: [roundTransform(camera.position.x), 0, roundTransform(camera.position.z)],
       direction: [roundTransform(direction.x), 0, roundTransform(direction.z)],
     }, config.spaceType, config.roomConfig, true);
-    updateRoomConfig({ spawnPoint: nextSpawn }, "Set spawn point");
+    updateRoomConfig({ spawnPoint: nextSpawn }, "set_spawn_point");
     invalidateCanvas();
   }, [config.roomConfig, config.spaceType, invalidateCanvas, updateRoomConfig]);
 
@@ -1146,12 +1152,12 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       ...patch,
       direction: patch.direction ? normalizeSpawnDirection(patch.direction) : spawnPoint.direction,
     }, config.spaceType, config.roomConfig, true);
-    updateRoomConfig({ spawnPoint: nextSpawn }, "Update spawn point");
+    updateRoomConfig({ spawnPoint: nextSpawn }, "update_spawn_point");
   }, [config.roomConfig, config.spaceType, spawnPoint, updateRoomConfig]);
 
   const handleEyeHeightChange = useCallback((eyeHeightValue) => {
     const next = Math.max(1, Math.min(2.2, Number(eyeHeightValue) || 1.7));
-    updateRoomConfig({ eyeHeight: roundTransform(next) }, "Update eye height");
+    updateRoomConfig({ eyeHeight: roundTransform(next) }, "update_eye_height");
   }, [updateRoomConfig]);
 
   const toggleIsolateSelected = useCallback(() => {
@@ -1185,18 +1191,21 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const handlePlacementBounds = useCallback((id, bounds) => {
     if (!id || !bounds) return;
-    setBoundsByPlacementId((current) => ({ ...current, [id]: bounds }));
+    setBoundsByPlacementId((current) => {
+      if (boundsEqual(current[id], bounds)) return current;
+      return { ...current, [id]: bounds };
+    });
   }, []);
 
   if (loadState.loading) {
-    return <div className="v2-editor-loading"><p className="admin-muted">Loading showroom editor...</p></div>;
+    return <div className="v2-editor-loading"><p className="admin-muted">{t("shell.loadingEditor")}</p></div>;
   }
 
   if (loadState.error) {
     return (
       <div className="v2-editor-loading">
         <AdminError error={loadState.error} />
-        <button type="button" className="v2-toolbar-btn" onClick={() => onNavigate("/admin/showrooms")}>Back</button>
+        <button type="button" className="v2-toolbar-btn" onClick={() => onNavigate("/admin/showrooms")}>{t("shell.back")}</button>
       </div>
     );
   }
@@ -1205,29 +1214,28 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     <div className="v2-editor-shell">
       {confirmLeave && (
         <ConfirmDialog
-          title="Leave without saving?"
-          description="Unsaved showroom changes will be lost."
-          confirmLabel="Leave"
+          title={t("shell.leaveWithoutSavingTitle")}
+          description={t("shell.leaveWithoutSavingDescription")}
+          confirmLabel={t("shell.leave")}
           confirmVariant="danger"
           onConfirm={() => onNavigate("/admin/showrooms")}
           onCancel={() => setConfirmLeave(false)}
         />
       )}
       {conflict && (
-        <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label="Showroom changed elsewhere">
+        <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("shell.showroomChangedElsewhere")}>
           <div className="admin-dialog">
             <div className="admin-dialog-inner">
-              <h3 className="admin-dialog-title">This showroom changed elsewhere</h3>
+              <h3 className="admin-dialog-title">{t("shell.showroomChangedElsewhere")}</h3>
               <p className="admin-dialog-desc">
-                Someone (or another tab) saved a newer version. Reload the latest version and discard your
-                unsaved changes here, or overwrite it with your current changes.
+                {t("shell.conflictDescription")}
               </p>
               <div className="admin-dialog-actions">
                 <button type="button" disabled={conflictBusy} onClick={reloadLatestDraft}>
-                  Reload latest
+                  {t("shell.reloadLatest")}
                 </button>
                 <button type="button" className="v2-toolbar-btn--danger" disabled={conflictBusy} onClick={keepMyChanges}>
-                  Keep my changes
+                  {t("shell.keepMyChanges")}
                 </button>
               </div>
             </div>
@@ -1236,9 +1244,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       )}
       {confirmUnpublish && (
         <ConfirmDialog
-          title="Unpublish showroom?"
-          description="This showroom will be taken offline and returned to draft. You can publish it again later."
-          confirmLabel="Unpublish"
+          title={t("shell.unpublishTitle")}
+          description={t("shell.unpublishDescription")}
+          confirmLabel={t("shell.unpublish")}
           confirmVariant="danger"
           onConfirm={() => { setConfirmUnpublish(false); changeStatus("DRAFT"); }}
           onCancel={() => setConfirmUnpublish(false)}
@@ -1246,81 +1254,82 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       )}
       {sessionExpired && (
         <ConfirmDialog
-          title="Session expired"
-          description="Your admin session expired. Your unsaved changes have been kept and will be restored after you sign in again."
-          confirmLabel="Sign in again"
+          title={t("shell.sessionExpiredTitle")}
+          description={t("shell.sessionExpiredDescription")}
+          confirmLabel={t("shell.signInAgain")}
           onConfirm={() => (onSessionExpired ? onSessionExpired() : onNavigate("/admin"))}
           onCancel={() => setSessionExpired(false)}
         />
       )}
       <header className="v2-editor-topbar">
         <div className="v2-topbar-left">
-          <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> Back</button>
+          <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> {t("shell.back")}</button>
           <span className={`v2-save-status v2-save-status--${autosaveStatus === "saving" ? "saving" : autosaveStatus === "conflict" ? "conflict" : isDirty ? "dirty" : "saved"}`}>
-            {autosaveStatus === "saving" ? "Saving..." : autosaveStatus === "conflict" ? "Version conflict" : isDirty ? "Unsaved changes" : "Saved"}
+            {autosaveStatus === "saving" ? t("shell.savingEllipsis") : autosaveStatus === "conflict" ? t("shell.versionConflict") : isDirty ? t("shell.unsavedChanges") : t("shell.saved")}
           </span>
         </div>
 
         <div className="v2-editor-title">
-          <strong>{config.name || "Untitled showroom"}</strong>
+          <strong>{config.name || t("shell.untitledShowroom")}</strong>
         </div>
 
         <div className="v2-topbar-right">
-          <div className="v2-workspace-status" aria-label="Workspace status">
+          <div className="v2-workspace-status" aria-label={t("shell.workspaceStatus")}>
             <button
               type="button"
               className="v2-workspace-chip"
-              aria-label="Open visitor movement settings"
+              aria-label={t("shell.openVisitorMovementSettings")}
               onClick={() => {
                 clearEditorSelection();
                 setLeftPanelTab("waypoints");
               }}
             >
-              Navigation: {navigation.mode === "guided_waypoints" ? "Guided" : "Free roam"}
+              {t("shell.navigationLabel")}: {navigation.mode === "guided_waypoints" ? t("shell.guided") : t("waypoints.freeRoam")}
             </button>
             <button
               type="button"
               className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`}
-              aria-label="Open publish readiness"
-              title={checklist?.valid ? "All required fields are set — safe to publish." : "Some required fields are missing or invalid — check the Showroom Inspector's Publish Readiness section before publishing."}
+              aria-label={t("shell.openPublishReadiness")}
+              title={checklist?.valid ? t("shell.publishReadyTitle") : t("shell.publishNotReadyTitle")}
               onClick={clearEditorSelection}
             >
-              Publish: {checklist?.valid ? "Ready" : "Issues"}
+              {t("shell.publishLabel")}: {checklist?.valid ? t("shell.ready") : t("shell.issues")}
             </button>
             <button
               type="button"
               className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`}
-              aria-label="Open performance status"
-              title="Estimated rendering load for visitors (based on draw calls, triangle count, and texture count). Heavy or Critical scenes may load slowly or lag on lower-end devices — consider removing unused placements or simplifying assets."
+              aria-label={t("shell.openPerformanceStatus")}
+              title={t("shell.sceneHealthTitle")}
               onClick={clearEditorSelection}
             >
-              Scene: {sceneHealth.label}
+              {t("shell.sceneLabel")}: {sceneHealth.label}
             </button>
           </div>
-          <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title="Open a live preview of this showroom in a new tab — visible only to you, not yet public">Preview</a>
-          <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"} title="Save your draft changes (auto-saves periodically too)">
-            <Save size={15} /> Save
+          <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title={t("shell.previewTitle")}>{t("shell.preview")}</a>
+          <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"} title={t("shell.saveTitle")}>
+            <Save size={15} /> {t("shell.save")}
           </button>
           {["PUBLISHED", "UNLISTED"].includes(showroomMeta?.status) && (
-            <button type="button" className="v2-toolbar-btn" onClick={() => setConfirmUnpublish(true)} disabled={publishing} title="Take this showroom offline and return it to draft">
-              <EyeOff size={15} /> Unpublish
+            <button type="button" className="v2-toolbar-btn" onClick={() => setConfirmUnpublish(true)} disabled={publishing} title={t("shell.unpublishTitleAction")}>
+              <EyeOff size={15} /> {t("shell.unpublish")}
             </button>
           )}
-          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title="Make this showroom publicly visible at its live URL">
-            <Send size={15} /> {publishing ? "Publishing..." : "Publish"}
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
+            <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.publish")}
           </button>
+          <LanguageSwitcher />
         </div>
       </header>
 
       {saveError && (
         <div className="v2-save-error" role="alert">
           <AdminError error={saveError} />
-          <button type="button" className="v2-save-error-dismiss" onClick={() => setSaveError(null)} aria-label="Dismiss error">x</button>
+          <button type="button" className="v2-save-error-dismiss" onClick={() => setSaveError(null)} aria-label={t("shell.dismissError")}>x</button>
         </div>
       )}
 
       <div className="v2-body">
-        <aside className="v2-sidebar" aria-label="Showroom assets and scene">
+        <aside className="v2-sidebar" aria-label={t("shell.showroomAssetsAndScene")}>
           <ScenePanel
             adminApiKey={adminApiKey}
             assets={assets}
@@ -1391,7 +1400,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             onToggleHelpers={() => toggleEditorDisplayFlag("helpers")}
             onUndo={undo}
           />
-          <div className="v2-editor-fps" title="Canvas rendering frames per second">
+          <div className="v2-editor-fps" title={t("shell.fpsTitle")}>
             <FpsCounter fps={sceneMetrics.fps} />
           </div>
           {/* Rendered outside <Canvas> so useProgress() Zustand updates don't
@@ -1610,8 +1619,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           </Canvas>
           {!coachDismissed && (
             <div className="v2-canvas-coach" role="note">
-              <span>Click products to select. Use Alt-drag to orbit.</span>
-              <button type="button" onClick={dismissCoachMark}>Dismiss</button>
+              <span>{t("shell.coachMarkHint")}</span>
+              <button type="button" onClick={dismissCoachMark}>{t("shell.dismiss")}</button>
             </div>
           )}
           {!sceneReady && placements.length > 0 && (
@@ -1630,26 +1639,26 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           <div className="v2-statusbar">
             <span className="v2-statusbar-item v2-statusbar-item--hint">{canvasHint}</span>
             <span className="v2-statusbar-sep" />
-            <span>{placements.length} placements</span>
+            <span>{t("shell.placementsCount", { count: placements.length })}</span>
             <span className="v2-statusbar-sep" />
             <span className={`v2-statusbar-item v2-scene-health v2-scene-health--${sceneHealth.level}`}>{sceneHealth.label}</span>
             <span className="v2-statusbar-sep" />
-            <span>{sceneMetrics.drawCalls} calls</span>
-            <span>{formatMetric(sceneMetrics.triangles)} tris</span>
-            <span>{sceneMetrics.textures} textures</span>
+            <span>{t("shell.callsCount", { count: sceneMetrics.drawCalls })}</span>
+            <span>{t("shell.trisCount", { count: formatMetric(sceneMetrics.triangles) })}</span>
+            <span>{t("shell.texturesCount", { count: sceneMetrics.textures })}</span>
             <span className="v2-statusbar-sep" />
-            <span>{sceneMetrics.p95FrameTimeMs == null ? "- ms" : `${sceneMetrics.p95FrameTimeMs} ms p95`}</span>
+            <span>{sceneMetrics.p95FrameTimeMs == null ? t("shell.msDash") : t("shell.msP95", { value: sceneMetrics.p95FrameTimeMs })}</span>
             <span className="v2-statusbar-sep" />
             <span className="v2-statusbar-item v2-statusbar-item--highlight">{display.mode}</span>
-            <span>{display.grid ? "Grid" : "No grid"}</span>
-            <span>{display.bounds ? "Bounds" : "No bounds"}</span>
+            <span>{display.grid ? t("shell.grid") : t("shell.noGrid")}</span>
+            <span>{display.bounds ? t("shell.bounds") : t("shell.noBounds")}</span>
             <span className="v2-statusbar-sep" />
-            <span>{combinedLoading ? `Loading ${loadedCriticalAssets}/${expectedModelUrls.length}` : "Assets ready"}</span>
+            <span>{combinedLoading ? t("shell.loadingCount", { loaded: loadedCriticalAssets, total: expectedModelUrls.length }) : t("shell.assetsReady")}</span>
             <span className="v2-statusbar-sep" />
             <span>{config.spaceType?.replaceAll("_", " ")}</span>
           </div>
         </main>
-        <aside className="v2-inspector" aria-label="Showroom inspector">
+        <aside className="v2-inspector" aria-label={t("shell.showroomInspector")}>
           <Inspector
             config={config}
             placement={selectedPlacement}
@@ -1748,6 +1757,7 @@ function CanvasResourceBridge({ onProgress }) {
 }
 
 function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position }) {
+  const { t } = useTranslation("showroomEditor");
   const ref = useRef(null);
   const yaw = directionToYaw(direction);
   useEffect(() => {
@@ -1790,7 +1800,7 @@ function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, position
         <meshBasicMaterial color="#22c55e" />
       </mesh>
       <Html center position={[0, eyeHeight + 0.35, 0]} distanceFactor={10}>
-        <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">Spawn</span>
+        <span className="v2-placement-canvas-badge v2-placement-canvas-badge--spawn">{t("waypoints.spawnBadge")}</span>
       </Html>
     </group>
   );
@@ -1910,6 +1920,7 @@ function EditorWaypointConnections({ active, highlightedWaypointId, invalidEdges
 }
 
 function EditorWaypointMarker({ active, highlighted, navigation, onSelect, selected, warning, waypoint }) {
+  const { t } = useTranslation("showroomEditor");
   // Selected/highlighted/warning are editor UI states, not decorative choices,
   // so they always override the admin's chosen marker color — only the
   // resting color reflects navigation.markerColor.
@@ -1977,7 +1988,7 @@ function EditorWaypointMarker({ active, highlighted, navigation, onSelect, selec
       )}
       <Html center position={[0, 0.55, 0]} distanceFactor={10}>
         <span className={`v2-placement-canvas-badge${warning ? " v2-placement-canvas-badge--warning" : ""}`}>
-          {waypoint.label || "Waypoint"}{waypoint.isEntry ? " · Entry" : ""}
+          {waypoint.label || t("waypoints.waypointLabel")}{waypoint.isEntry ? t("waypointInspector.entrySuffix") : ""}
         </span>
       </Html>
     </group>
@@ -1985,11 +1996,11 @@ function EditorWaypointMarker({ active, highlighted, navigation, onSelect, selec
 }
 
 const CANVAS_TOOL_BUTTONS = [
-  { tool: CANVAS_TOOLS.SELECT, Icon: MousePointer2, title: "Select (V)" },
-  { tool: CANVAS_TOOLS.MOVE, Icon: Move, title: "Move (W)", requiresSelection: true },
-  { tool: CANVAS_TOOLS.ROTATE, Icon: RotateCcw, title: "Rotate (E)", requiresSelection: true },
-  { tool: CANVAS_TOOLS.SCALE, Icon: Scale, title: "Scale (R)", requiresSelection: true },
-  { tool: CANVAS_TOOLS.CAMERA, Icon: Camera, title: "Camera (C)" },
+  { tool: CANVAS_TOOLS.SELECT, Icon: MousePointer2, titleKey: "canvasToolbar.selectTool" },
+  { tool: CANVAS_TOOLS.MOVE, Icon: Move, titleKey: "canvasToolbar.moveTool", requiresSelection: true },
+  { tool: CANVAS_TOOLS.ROTATE, Icon: RotateCcw, titleKey: "canvasToolbar.rotateTool", requiresSelection: true },
+  { tool: CANVAS_TOOLS.SCALE, Icon: Scale, titleKey: "canvasToolbar.scaleTool", requiresSelection: true },
+  { tool: CANVAS_TOOLS.CAMERA, Icon: Camera, titleKey: "canvasToolbar.cameraTool" },
 ];
 
 const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
@@ -2016,36 +2027,40 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   onToggleHelpers,
   onUndo,
 }) {
+  const { t } = useTranslation("showroomEditor");
   return (
-    <div className="v2-floating-toolbar" role="toolbar" aria-label="Canvas tools">
-      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canUndo} onClick={onUndo} title="Undo" aria-label="Undo">
+    <div className="v2-floating-toolbar" role="toolbar" aria-label={t("canvasToolbar.canvasTools")}>
+      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canUndo} onClick={onUndo} title={t("canvasToolbar.undo")} aria-label={t("canvasToolbar.undo")}>
         <Undo2 size={15} aria-hidden="true" />
       </button>
-      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canRedo} onClick={onRedo} title="Redo" aria-label="Redo">
+      <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canRedo} onClick={onRedo} title={t("canvasToolbar.redo")} aria-label={t("canvasToolbar.redo")}>
         <Redo2 size={15} aria-hidden="true" />
       </button>
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
-      {CANVAS_TOOL_BUTTONS.map(({ tool, Icon, title, requiresSelection }) => (
-        <button
-          key={tool}
-          type="button"
-          className={`v2-floating-tool v2-floating-tool--tool${activeTool === tool ? " is-active" : ""}`}
-          disabled={requiresSelection && !canUseSelectionTools}
-          onClick={() => onSetTool(tool)}
-          title={title}
-          aria-label={title}
-          aria-pressed={activeTool === tool || Boolean(TRANSFORM_TOOL_MODES[tool] && transformMode === TRANSFORM_TOOL_MODES[tool])}
-        >
-          <Icon size={15} aria-hidden="true" />
-        </button>
-      ))}
+      {CANVAS_TOOL_BUTTONS.map(({ tool, Icon, titleKey, requiresSelection }) => {
+        const title = t(titleKey);
+        return (
+          <button
+            key={tool}
+            type="button"
+            className={`v2-floating-tool v2-floating-tool--tool${activeTool === tool ? " is-active" : ""}`}
+            disabled={requiresSelection && !canUseSelectionTools}
+            onClick={() => onSetTool(tool)}
+            title={title}
+            aria-label={title}
+            aria-pressed={activeTool === tool || Boolean(TRANSFORM_TOOL_MODES[tool] && transformMode === TRANSFORM_TOOL_MODES[tool])}
+          >
+            <Icon size={15} aria-hidden="true" />
+          </button>
+        );
+      })}
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
         className="v2-floating-tool v2-floating-tool--view-mode"
         onClick={onCycleViewMode}
-        title="Cycle editor viewport style: Studio (normal editing view) → Technical (emphasized reference grid) → Preview (hides grid/bounds/helpers so you see the scene roughly as visitors will)"
-        aria-label={`Viewport mode: ${display.mode}. Click to cycle Studio / Technical / Preview.`}
+        title={t("canvasToolbar.cycleViewportTitle")}
+        aria-label={t("canvasToolbar.viewportModeLabel", { mode: display.mode })}
       >
         <span>{display.mode}</span>
         <ChevronDown size={12} aria-hidden="true" />
@@ -2054,8 +2069,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.grid ? " is-active" : ""}`}
         onClick={onToggleGrid}
-        title="Show/hide the floor reference grid (editor only — visitors never see it)"
-        aria-label="Toggle grid"
+        title={t("canvasToolbar.toggleGridTitle")}
+        aria-label={t("canvasToolbar.toggleGrid")}
       >
         <Grid3X3 size={15} aria-hidden="true" />
       </button>
@@ -2063,8 +2078,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.bounds ? " is-active" : ""}`}
         onClick={onToggleBounds}
-        title="Show/hide the wireframe bounding box around selected, hovered, locked, or hidden placements (editor only)"
-        aria-label="Toggle bounds"
+        title={t("canvasToolbar.toggleBoundsTitle")}
+        aria-label={t("canvasToolbar.toggleBounds")}
       >
         <Ruler size={15} aria-hidden="true" />
       </button>
@@ -2072,8 +2087,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--toggle${display.helpers ? " is-active" : ""}`}
         onClick={onToggleHelpers}
-        title="Show/hide editor-only helper icons (pivot markers, light and waypoint gizmos). Doesn't affect what visitors see"
-        aria-label="Toggle helpers"
+        title={t("canvasToolbar.toggleHelpersTitle")}
+        aria-label={t("canvasToolbar.toggleHelpers")}
       >
         <MousePointer2 size={15} aria-hidden="true" />
       </button>
@@ -2082,8 +2097,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className="v2-floating-tool v2-floating-tool--command"
         onClick={onResetView}
-        title="Reset view"
-        aria-label="Reset view"
+        title={t("canvasToolbar.resetView")}
+        aria-label={t("canvasToolbar.resetView")}
       >
         <RefreshCw size={15} aria-hidden="true" />
       </button>
@@ -2092,8 +2107,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         className="v2-floating-tool v2-floating-tool--command"
         disabled={!canFocusSelected}
         onClick={onFocusSelected}
-        title="Focus selected"
-        aria-label="Focus selected"
+        title={t("canvasToolbar.focusSelected")}
+        aria-label={t("canvasToolbar.focusSelected")}
       >
         <Box size={15} aria-hidden="true" />
       </button>
@@ -2102,8 +2117,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         className={`v2-floating-tool v2-floating-tool--toggle${isolateSelected ? " is-active" : ""}`}
         disabled={!canUseSelectionTools}
         onClick={onIsolateSelected}
-        title="Editor-only: temporarily render just the selected placement, hiding every other object in the viewport. Doesn't change what visitors see"
-        aria-label="Isolate selected"
+        title={t("canvasToolbar.isolateSelectedTitle")}
+        aria-label={t("canvasToolbar.isolateSelected")}
       >
         <Eye size={15} aria-hidden="true" />
       </button>
@@ -2112,8 +2127,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className="v2-floating-tool v2-floating-tool--command"
         onClick={onFullscreen}
-        title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+        title={isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}
+        aria-label={isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}
       >
         {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
       </button>
@@ -2121,8 +2136,8 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         type="button"
         className={`v2-floating-tool v2-floating-tool--command${shortcutsOpen ? " is-active" : ""}`}
         onClick={onToggleShortcuts}
-        title="Keyboard shortcuts"
-        aria-label="Keyboard shortcuts"
+        title={t("canvasToolbar.keyboardShortcuts")}
+        aria-label={t("canvasToolbar.keyboardShortcuts")}
         aria-expanded={shortcutsOpen}
       >
         <HelpCircle size={15} aria-hidden="true" />
@@ -2133,39 +2148,41 @@ const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
 });
 
 function CanvasShortcutsPopover() {
+  const { t } = useTranslation("showroomEditor");
   return (
-    <div className="v2-canvas-shortcuts" role="dialog" aria-label="Canvas shortcuts">
-      <strong>Canvas controls</strong>
+    <div className="v2-canvas-shortcuts" role="dialog" aria-label={t("canvasToolbar.canvasShortcuts")}>
+      <strong>{t("canvasToolbar.canvasControls")}</strong>
       <dl>
-        <div><dt>Click</dt><dd>Select product</dd></div>
-        <div><dt>Space + drag</dt><dd>Pan camera</dd></div>
-        <div><dt>Alt + drag</dt><dd>Orbit camera</dd></div>
-        <div><dt>Middle drag</dt><dd>Pan camera</dd></div>
-        <div><dt>Scroll</dt><dd>Zoom</dd></div>
-        <div><dt>F</dt><dd>Focus selected</dd></div>
-        <div><dt>V / W / E / R</dt><dd>Select / Move / Rotate / Scale</dd></div>
-        <div><dt>C / Esc</dt><dd>Camera mode / return</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutClick")}</dt><dd>{t("canvasToolbar.shortcutSelectProduct")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutSpaceDrag")}</dt><dd>{t("canvasToolbar.shortcutPanCamera")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutAltDrag")}</dt><dd>{t("canvasToolbar.shortcutOrbitCamera")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutMiddleDrag")}</dt><dd>{t("canvasToolbar.shortcutPanCamera")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutScroll")}</dt><dd>{t("canvasToolbar.shortcutZoom")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutF")}</dt><dd>{t("canvasToolbar.focusSelected")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutVWER")}</dt><dd>{t("canvasToolbar.shortcutVWERAction")}</dd></div>
+        <div><dt>{t("canvasToolbar.shortcutCEsc")}</dt><dd>{t("canvasToolbar.shortcutCEscAction")}</dd></div>
       </dl>
     </div>
   );
 }
 
 function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
+  const { t } = useTranslation("showroomEditor");
   const pct = Math.max(0, Math.min(100, percent));
   const totalCount = total || 0;
 
-  let phase = 'Initialising scene…';
-  if (totalCount > 0 && pct === 0) phase = 'Preparing assets…';
-  else if (pct > 0 && pct < 100) phase = 'Loading 3D models…';
-  else if (pct >= 100) phase = 'Finalising…';
+  let phase = t("canvasToolbar.initialisingScene");
+  if (totalCount > 0 && pct === 0) phase = t("canvasToolbar.preparingAssets");
+  else if (pct > 0 && pct < 100) phase = t("canvasToolbar.loading3dModels");
+  else if (pct >= 100) phase = t("canvasToolbar.finalising");
 
   return (
-    <div className="v2-canvas-asset-loading" role="status" aria-label="Loading 3D assets">
+    <div className="v2-canvas-asset-loading" role="status" aria-label={t("canvasToolbar.loading3dAssets")}>
       <div className="v2-cal-spinner" aria-hidden="true" />
       <div className="v2-cal-text">
         <strong>{phase}</strong>
         {totalCount > 0 && (
-          <span>{pct}% · {loaded}/{totalCount} ready</span>
+          <span>{t("canvasToolbar.percentReady", { pct, loaded, total: totalCount })}</span>
         )}
       </div>
       <progress
@@ -2177,41 +2194,43 @@ function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
         aria-valuemax="100"
       />
       {errors?.length > 0 && (
-        <small className="v2-cal-error">⚠️ {errors.length} asset{errors.length > 1 ? 's' : ''} failed to load</small>
+        <small className="v2-cal-error">⚠️ {t("canvasToolbar.assetsFailedToLoad", { count: errors.length })}</small>
       )}
     </div>
   );
 }
 
 const ViewGizmo = memo(function ViewGizmo({ onReset, onView }) {
+  const { t } = useTranslation("showroomEditor");
   return (
-    <div className="v2-view-gizmo" aria-label="View orientation controls">
-      <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--y" onClick={() => onView("top")} aria-label="Top view">Y</button>
+    <div className="v2-view-gizmo" aria-label={t("canvasToolbar.viewOrientationControls")}>
+      <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--y" onClick={() => onView("top")} aria-label={t("canvasToolbar.topView")}>Y</button>
       <div>
-        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--x" onClick={() => onView("right")} aria-label="Right view">X</button>
-        <button type="button" className="v2-view-gizmo-home" onClick={onReset} aria-label="Reset view">•</button>
-        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--z" onClick={() => onView("front")} aria-label="Front view">Z</button>
+        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--x" onClick={() => onView("right")} aria-label={t("canvasToolbar.rightView")}>X</button>
+        <button type="button" className="v2-view-gizmo-home" onClick={onReset} aria-label={t("canvasToolbar.resetView")}>•</button>
+        <button type="button" className="v2-view-gizmo-axis v2-view-gizmo-axis--z" onClick={() => onView("front")} aria-label={t("canvasToolbar.frontView")}>Z</button>
       </div>
     </div>
   );
 });
 
 const CanvasGuidance = memo(function CanvasGuidance({ empty, onBrowseAssets }) {
+  const { t } = useTranslation("showroomEditor");
   if (empty) {
     return (
       <div className="v2-canvas-empty">
         <div className="v2-canvas-empty-icon"><Box size={22} /></div>
-        <strong>Start building your showroom</strong>
-        <span>Add a 3D model from the asset library, then position it in the scene.</span>
+        <strong>{t("canvasToolbar.startBuildingShowroom")}</strong>
+        <span>{t("canvasToolbar.addModelFromLibraryHint")}</span>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={onBrowseAssets}>
-          <Plus size={14} /> Browse assets
+          <Plus size={14} /> {t("canvasToolbar.browseAssets")}
         </button>
       </div>
     );
   }
   return (
     <div className="v2-canvas-hint" aria-hidden="true">
-      Drag to orbit <span /> Scroll to zoom <span /> Click object to select
+      {t("canvasToolbar.dragToOrbit")} <span /> {t("canvasToolbar.scrollToZoom")} <span /> {t("canvasToolbar.clickObjectToSelect")}
     </div>
   );
 });
@@ -2260,6 +2279,7 @@ const ScenePanel = memo(function ScenePanel({
   onPlaceOnSurface,
   placingOnSurface,
 }) {
+  const { t } = useTranslation("showroomEditor");
   const [query, setQuery] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
@@ -2274,6 +2294,8 @@ const ScenePanel = memo(function ScenePanel({
   const filteredAssets = useMemo(() => {
     return assets
       .filter((asset) => {
+        if (assetFilter === "model") return asset.kind === "MODEL";
+        if (assetFilter === "image") return asset.kind === "IMAGE";
         if (assetFilter === "preview") return Boolean(asset.previewImage?.publicUrl);
         if (assetFilter === "no-preview") return !asset.previewImage?.publicUrl;
         if (assetFilter === "used") return usedAssetIds.has(asset.id);
@@ -2309,14 +2331,14 @@ const ScenePanel = memo(function ScenePanel({
           type="button"
           className={tab === "scene" ? "active" : ""}
           disabled={assetUploadBusy}
-          title={assetUploadBusy ? "Finish or cancel the upload first" : "Scene"}
+          title={assetUploadBusy ? t("scenePanel.finishOrCancelUpload") : t("scenePanel.sceneTab")}
           onClick={() => { onTabChange("scene"); resetFilters(); }}
         >
           <Box size={16} />
         </button>
-        <button type="button" className={tab === "assets" ? "active" : ""} title="Assets" onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={16} /></button>
-        <button type="button" className={tab === "waypoints" ? "active" : ""} title="Navigation" onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={16} /></button>
-        <button type="button" className={tab === "lighting" ? "active" : ""} title="Lights" onClick={() => { onTabChange("lighting"); resetFilters(); }}><Lightbulb size={16} /></button>
+        <button type="button" className={tab === "assets" ? "active" : ""} title={t("scenePanel.assetsTab")} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={16} /></button>
+        <button type="button" className={tab === "waypoints" ? "active" : ""} title={t("scenePanel.navigationTab")} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={16} /></button>
+        <button type="button" className={tab === "lighting" ? "active" : ""} title={t("scenePanel.lightsTab")} onClick={() => { onTabChange("lighting"); resetFilters(); }}><Lightbulb size={16} /></button>
       </div>
       {tab === "lighting" ? (
         <LightingPanel
@@ -2363,34 +2385,34 @@ const ScenePanel = memo(function ScenePanel({
           >
             <Box size={15} />
             <span>
-              <strong>Showroom</strong>
-              <small>General settings</small>
+              <strong>{t("scenePanel.showroom")}</strong>
+              <small>{t("scenePanel.generalSettings")}</small>
             </span>
           </button>
-          <div className="v2-tree-heading"><span>Placements ({placements.length})</span></div>
+          <div className="v2-tree-heading"><span>{t("scenePanel.placementsCount", { count: placements.length })}</span></div>
           {showSearch && (
             <div className="v2-panel-search-row">
               <label className="v2-panel-search">
                 <Search size={13} aria-hidden="true" />
                 <input
                   type="search"
-                  aria-label="Search placements"
-                  placeholder="Search placements..."
+                  aria-label={t("scenePanel.searchPlacements")}
+                  placeholder={t("scenePanel.searchPlacementsPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
               <select
                 className="v2-panel-filter"
-                aria-label="Filter placements"
+                aria-label={t("scenePanel.filterPlacements")}
                 value={placementFilter}
                 onChange={(event) => setPlacementFilter(event.target.value)}
               >
-                <option value="all">All</option>
-                <option value="product">Products</option>
-                <option value="decoration">Decorations</option>
-                <option value="locked">Locked</option>
-                <option value="hidden">Hidden</option>
+                <option value="all">{t("scenePanel.all")}</option>
+                <option value="product">{t("scenePanel.products")}</option>
+                <option value="decoration">{t("scenePanel.decorations")}</option>
+                <option value="locked">{t("scenePanel.locked")}</option>
+                <option value="hidden">{t("scenePanel.hidden")}</option>
               </select>
             </div>
           )}
@@ -2403,31 +2425,33 @@ const ScenePanel = memo(function ScenePanel({
                     {placement.instanceLabel || placement.asset?.key}
                   </span>
                   <span className="v2-tree-meta">
-                    {placement.isInteractive === false
-                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> Decoration</span>
-                      : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? "Product" : "No product"}</span>}
-                    {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> Locked</span>}
+                    {placement.asset?.kind === "IMAGE"
+                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.image")}</span>
+                      : placement.isInteractive === false
+                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.decoration")}</span>
+                      : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? t("scenePanel.product") : t("scenePanel.noProduct")}</span>}
+                    {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> {t("scenePanel.lockedBadge")}</span>}
                   </span>
                 </span>
               </button>
               <button
                 type="button"
-                aria-label={placement.visible === false ? "Show placement" : "Hide placement"}
-                title={placement.visible === false ? "Hidden from visitors — click to show" : "Visible to visitors — click to hide"}
+                aria-label={placement.visible === false ? t("scenePanel.showPlacement") : t("scenePanel.hidePlacement")}
+                title={placement.visible === false ? t("scenePanel.hiddenFromVisitors") : t("scenePanel.visibleToVisitors")}
                 onClick={() => onToggleVisible(placement.id, placement.visible === false)}
               >
                 {placement.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>
               <button
                 type="button"
-                aria-label={placement.editorLocked ? "Unlock placement" : "Lock placement"}
-                title={placement.editorLocked ? "Unlock placement" : "Lock placement"}
+                aria-label={placement.editorLocked ? t("scenePanel.unlockPlacement") : t("scenePanel.lockPlacement")}
+                title={placement.editorLocked ? t("scenePanel.unlockPlacement") : t("scenePanel.lockPlacement")}
                 onClick={() => onToggleLock(placement.id, !placement.editorLocked)}
               >
                 {placement.editorLocked ? <Lock size={13} /> : <Unlock size={13} />}
               </button>
               <PlacementActionMenu
-                placementLabel={placement.instanceLabel || placement.asset?.key || "placement"}
+                placementLabel={placement.instanceLabel || placement.asset?.key || t("scenePanel.placementFallback")}
                 onDuplicate={() => onDuplicate(placement.id)}
                 onRemove={() => onRemove(placement.id)}
               />
@@ -2436,16 +2460,16 @@ const ScenePanel = memo(function ScenePanel({
           {placements.length === 0 && (
             <div className="v2-panel-empty">
               <Box size={20} />
-              <strong>No placements yet</strong>
-              <span>Add a model asset to start composing the scene.</span>
+              <strong>{t("scenePanel.noPlacementsYet")}</strong>
+              <span>{t("scenePanel.addAssetHint")}</span>
               <button type="button" className="v2-toolbar-btn" onClick={() => onTabChange("assets")}>
-                <Plus size={13} /> Browse assets
+                <Plus size={13} /> {t("canvasToolbar.browseAssets")}
               </button>
             </div>
           )}
           {placements.length > 0 && filteredPlacements.length === 0 && (
             <p className="v2-panel-msg">
-              {query ? `No placements match “${query}”.` : "No placements match this filter."}
+              {query ? t("scenePanel.noPlacementsMatchQuery", { query }) : t("scenePanel.noPlacementsMatchFilter")}
             </p>
           )}
         </div>
@@ -2466,23 +2490,25 @@ const ScenePanel = memo(function ScenePanel({
                 <Search size={13} aria-hidden="true" />
                 <input
                   type="search"
-                  aria-label="Search assets"
-                  placeholder="Search assets..."
+                  aria-label={t("scenePanel.searchAssets")}
+                  placeholder={t("scenePanel.searchAssetsPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
               <select
                 className="v2-panel-filter"
-                aria-label="Filter assets"
+                aria-label={t("scenePanel.filterAssets")}
                 value={assetFilter}
                 onChange={(event) => setAssetFilter(event.target.value)}
               >
-                <option value="all">All</option>
-                <option value="used">Used in scene</option>
-                <option value="unused">Not used</option>
-                <option value="preview">With preview</option>
-                <option value="no-preview">No preview</option>
+                <option value="all">{t("scenePanel.all")}</option>
+                <option value="model">{t("scenePanel.model")}</option>
+                <option value="image">{t("scenePanel.image")}</option>
+                <option value="used">{t("scenePanel.usedInScene")}</option>
+                <option value="unused">{t("scenePanel.notUsed")}</option>
+                <option value="preview">{t("scenePanel.withPreview")}</option>
+                <option value="no-preview">{t("scenePanel.noPreview")}</option>
               </select>
             </div>
           )}
@@ -2492,19 +2518,26 @@ const ScenePanel = memo(function ScenePanel({
                 <AssetPreviewThumb url={assetPreviewById.get(asset.id) ?? null} />
                 <div className="v2-library-meta">
                   <strong title={asset.metadata?.name || asset.key}>{asset.metadata?.name || asset.key?.split("/").at(-1)}</strong>
-                  <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
-                    {asset.status}
+                  <span className="v2-library-badges">
+                    <span className="v2-placement-badge v2-placement-badge--background">
+                      {asset.kind === "IMAGE" ? <Image size={10} /> : <Box size={10} />} {asset.kind === "IMAGE" ? t("scenePanel.image") : t("scenePanel.model")}
+                    </span>
+                    <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
+                      {asset.status}
+                    </span>
                   </span>
                 </div>
-                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={() => { onAddAsset(asset); onTabChange("scene"); }}><Plus size={13} /> Add</button>
+                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={() => { onAddAsset(asset); onTabChange("scene"); }}>
+                  <Plus size={13} /> {asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                </button>
               </li>
             ))}
             {assets.length > 0 && filteredAssets.length === 0 && (
-              <p className="v2-panel-msg">
-                {query ? `No assets match “${query}”.` : "No assets match this filter."}
-              </p>
+              <li key="asset-empty-filtered" className="v2-panel-msg">
+                {query ? t("scenePanel.noAssetsMatchQuery", { query }) : t("scenePanel.noAssetsMatchFilter")}
+              </li>
             )}
-            {assets.length === 0 && <p className="v2-panel-msg">No ready model assets found.</p>}
+            {assets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</li>}
           </ul>
         </>
       )}
@@ -2524,6 +2557,7 @@ function AssetPreviewThumb({ url }) {
 }
 
 function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
+  const { t } = useTranslation("showroomEditor");
   const [open, setOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const rootRef = useRef(null);
@@ -2558,10 +2592,10 @@ function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
       <button
         ref={triggerRef}
         type="button"
-        aria-label={`More actions for ${placementLabel}`}
+        aria-label={t("scenePanel.moreActionsFor", { label: placementLabel })}
         aria-expanded={open}
         aria-haspopup="menu"
-        title="More actions"
+        title={t("scenePanel.moreActions")}
         onClick={() => setOpen((value) => !value)}
       >
         <Ellipsis size={15} />
@@ -2569,18 +2603,18 @@ function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
       {open && (
         <div className="v2-row-menu-popover" role="menu">
           <button type="button" role="menuitem" onClick={() => run(onDuplicate)}>
-            <Copy size={13} /> Duplicate
+            <Copy size={13} /> {t("scenePanel.duplicate")}
           </button>
           <button type="button" role="menuitem" className="danger" onClick={() => { setOpen(false); setConfirmRemove(true); }}>
-            <Trash2 size={13} /> Remove
+            <Trash2 size={13} /> {t("scenePanel.remove")}
           </button>
         </div>
       )}
       {confirmRemove && (
         <ConfirmDialog
-          title="Remove placement?"
-          description={`Remove "${placementLabel}" from the scene? You can undo this in the editor.`}
-          confirmLabel="Remove"
+          title={t("scenePanel.removePlacementTitle")}
+          description={t("scenePanel.removePlacementDescription", { label: placementLabel })}
+          confirmLabel={t("scenePanel.remove")}
           confirmVariant="danger"
           onConfirm={() => { setConfirmRemove(false); onRemove(); }}
           onCancel={() => setConfirmRemove(false)}
@@ -2590,10 +2624,17 @@ function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
   );
 }
 
+const UPLOAD_KIND_RULES = {
+  MODEL: { extensions: [".glb", ".gltf"], accept: ".glb,.gltf", labelKey: "assetUpload.modelKind", typesLabelKey: "assetUpload.modelTypesLabel", dropSubKey: "assetUpload.modelDropSub" },
+  IMAGE: { extensions: [".png", ".jpg", ".jpeg", ".webp"], accept: ".png,.jpg,.jpeg,.webp", labelKey: "assetUpload.imageKind", typesLabelKey: "assetUpload.imageTypesLabel", dropSubKey: "assetUpload.imageDropSub" },
+};
+
 function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
+  const { t } = useTranslation("showroomEditor");
   const inputRef = useRef(null);
   const controllerRef = useRef(null);
   const pendingAssetIdRef = useRef(null);
+  const [kind, setKind] = useState("MODEL");
   const [capabilities, setCapabilities] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [upload, setUpload] = useState({
@@ -2603,6 +2644,7 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
     asset: null,
     error: null,
   });
+  const kindRules = UPLOAD_KIND_RULES[kind];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2636,11 +2678,11 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
   const uploadUnavailable = Boolean(capabilities && !capabilities.directUpload);
   const dropzoneDisabled = busy || uploadUnavailable;
   const extension = upload.file ? fileExtension(upload.file.name) : "";
-  const invalidType = Boolean(upload.file && ![".glb", ".gltf"].includes(extension));
+  const invalidType = Boolean(upload.file && !kindRules.extensions.includes(extension));
   const tooLarge = Boolean(
     upload.file &&
-    capabilities?.maxBytesByKind?.MODEL &&
-    upload.file.size > capabilities.maxBytesByKind.MODEL,
+    capabilities?.maxBytesByKind?.[kind] &&
+    upload.file.size > capabilities.maxBytesByKind[kind],
   );
 
   function selectFile(file) {
@@ -2648,11 +2690,17 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
     setUpload({ file, phase: "idle", progress: 0, asset: null, error: null });
   }
 
+  function selectKind(nextKind) {
+    if (nextKind === kind || busy) return;
+    setKind(nextKind);
+    setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null });
+  }
+
   async function startUpload() {
     if (!upload.file || invalidType || tooLarge || busy || !capabilities?.directUpload) return;
     const file = upload.file;
     const extension = fileExtension(file.name);
-    const key = buildAssetStorageKey("MODEL", file.name);
+    const key = buildAssetStorageKey(kind, file.name);
     const controller = new AbortController();
     controllerRef.current = controller;
 
@@ -2660,11 +2708,11 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
     try {
       const prepared = await createUpload({
         key,
-        kind: "MODEL",
+        kind,
         filename: file.name,
         declaredSizeBytes: file.size,
         declaredContentType: resolveContentType(file, extension),
-        name: file.name.slice(0, -extension.length) || "Model",
+        name: file.name.slice(0, -extension.length) || (kind === "IMAGE" ? "Image" : "Model"),
       }, adminApiKey);
       pendingAssetIdRef.current = prepared.asset.id;
       setUpload((current) => ({ ...current, phase: "uploading", asset: prepared.asset }));
@@ -2708,7 +2756,25 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
   }
 
   return (
-    <section className="v2-inline-upload" aria-label="Upload local model">
+    <section className="v2-inline-upload" aria-label={t("assetUpload.uploadLocalKind", { kind: t(kindRules.labelKey) })}>
+      <div className="v2-inline-upload-kind" role="group" aria-label={t("assetUpload.uploadType")}>
+        <button
+          type="button"
+          className={`v2-toolbar-btn${kind === "MODEL" ? " v2-toolbar-btn--primary" : ""}`}
+          disabled={busy}
+          onClick={() => selectKind("MODEL")}
+        >
+          {t("scenePanel.model")}
+        </button>
+        <button
+          type="button"
+          className={`v2-toolbar-btn${kind === "IMAGE" ? " v2-toolbar-btn--primary" : ""}`}
+          disabled={busy}
+          onClick={() => selectKind("IMAGE")}
+        >
+          {t("scenePanel.image")}
+        </button>
+      </div>
       <div
         className={`v2-dropzone${dragging ? " v2-dropzone--over" : ""}${dropzoneDisabled ? " v2-dropzone--disabled" : ""}`}
         role="button"
@@ -2727,13 +2793,13 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
         }}
       >
         <Upload size={20} />
-        <strong>{upload.file ? upload.file.name : "Drop a local 3D model"}</strong>
-        <span className="v2-dropzone-sub">GLB or GLTF · click to browse</span>
+        <strong>{upload.file ? upload.file.name : t("assetUpload.dropLocalKind", { kind: t(kindRules.labelKey) })}</strong>
+        <span className="v2-dropzone-sub">{t(kindRules.dropSubKey)}</span>
         <input
           ref={inputRef}
           hidden
           type="file"
-          accept=".glb,.gltf"
+          accept={kindRules.accept}
           disabled={dropzoneDisabled}
           onChange={(event) => {
             selectFile(event.target.files?.[0]);
@@ -2743,23 +2809,23 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
       </div>
       {uploadUnavailable && (
         <div className="v2-upload-unavailable">
-          <span>Direct upload is unavailable with the {capabilities.provider} storage provider.</span>
+          <span>{t("assetUpload.directUploadUnavailable", { provider: capabilities.provider })}</span>
           <a className="v2-toolbar-btn" href="/admin/assets/upload" target="_blank" rel="noreferrer">
-            Open Asset Upload
+            {t("assetUpload.openAssetUpload")}
           </a>
         </div>
       )}
-      {invalidType && <p className="v2-panel-msg v2-panel-msg--error">Choose a .glb or .gltf file.</p>}
-      {tooLarge && <p className="v2-panel-msg v2-panel-msg--error">File exceeds the configured model size limit.</p>}
+      {invalidType && <p className="v2-panel-msg v2-panel-msg--error">{t("assetUpload.chooseFileType", { types: kindRules.typesLabel })}</p>}
+      {tooLarge && <p className="v2-panel-msg v2-panel-msg--error">{t("assetUpload.exceedsSizeLimit", { kind: kind === "IMAGE" ? t("scenePanel.image").toLowerCase() : t("scenePanel.model").toLowerCase() })}</p>}
       {upload.error && <AdminError error={upload.error} />}
       {busy && <progress max="100" value={upload.progress} />}
       {upload.file && (
         <div className="v2-inline-upload-actions">
           <button type="button" className="v2-toolbar-btn" disabled={invalidType || tooLarge || busy || !capabilities?.directUpload} onClick={startUpload}>
-            {busy ? `${upload.phase}…` : "Upload and add"}
+            {busy ? `${upload.phase}…` : kind === "IMAGE" ? t("assetUpload.uploadImage") : t("assetUpload.uploadAndAdd")}
           </button>
           <button type="button" className="v2-toolbar-btn" onClick={busy ? cancel : () => setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null })}>
-            {busy ? "Cancel" : "Clear"}
+            {busy ? t("assetUpload.cancel") : t("assetUpload.clear")}
           </button>
         </div>
       )}
@@ -2767,8 +2833,8 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
         <div className="v2-upload-unavailable v2-panel-msg--error">
           <span>
             {upload.asset?.validationErrors?.length
-              ? `Model validation failed: ${upload.asset.validationErrors.map((item) => item.message).join("; ")}`
-              : "Upload completed, but model validation failed."}
+              ? t("assetUpload.validationFailed", { messages: upload.asset.validationErrors.map((item) => item.message).join("; ") })
+              : t("assetUpload.uploadCompletedValidationFailed")}
           </span>
           {upload.asset?.id && (
             <a
@@ -2777,7 +2843,7 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
               target="_blank"
               rel="noreferrer"
             >
-              Open Asset
+              {t("assetUpload.openAsset")}
             </a>
           )}
         </div>
@@ -2822,6 +2888,7 @@ const Inspector = memo(function Inspector({
   canAimLightAtSelectedProduct,
   autoBounds,
 }) {
+  const { t } = useTranslation("showroomEditor");
   const [openSections, setOpenSections] = useState({
     identity: true,
     product: true,
@@ -2833,20 +2900,22 @@ const Inspector = memo(function Inspector({
   }
 
   const roomSummary = config.spaceType === "BOUNDED_ROOM"
-    ? `Bounded room · ${config.roomConfig?.width ?? 12} × ${config.roomConfig?.depth ?? 12} × ${config.roomConfig?.height ?? 4}`
-    : `Infinite studio · ${config.roomConfig?.visitorRadius ?? 50}m radius`;
-  const roleSummary = placement?.isRoomShell ? "Room shell" : placement?.isInteractive === false ? "Decoration" : "Product";
+    ? t("inspector.boundedRoomSummary", { width: config.roomConfig?.width ?? 12, depth: config.roomConfig?.depth ?? 12, height: config.roomConfig?.height ?? 4 })
+    : t("inspector.infiniteStudioSummary", { radius: config.roomConfig?.visitorRadius ?? 50 });
   const placementLocked = Boolean(placement?.editorLocked);
+  const placementRole = resolvePlacementRoleState(placement, { locked: placementLocked });
+  const isImagePlacement = placementRole.isImagePlacement;
+  const roleSummary = t(`inspector.role.${placementRole.summaryKey}`);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
   const environmentConfig = config.environmentConfig ?? {};
   const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
   const environmentSummary = environmentConfig.id
-    ? selectedEnvironment?.name ?? `${environmentConfig.name ?? environmentConfig.id} (missing)`
-    : "No HDR";
+    ? selectedEnvironment?.name ?? t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })
+    : t("inspector.noHdr");
   if (light) {
     return (
       <div className="v2-panel">
-        <h2 className="v2-inspector-title">Light Inspector</h2>
+        <h2 className="v2-inspector-title">{t("inspector.lightInspector")}</h2>
         <LightInspector
           canAimAtSelectedProduct={canAimLightAtSelectedProduct}
           light={light}
@@ -2863,7 +2932,7 @@ const Inspector = memo(function Inspector({
   if (!waypoint && !placement) {
     return (
       <div className="v2-panel">
-        <h2 className="v2-inspector-title">Showroom Inspector</h2>
+        <h2 className="v2-inspector-title">{t("inspector.showroomInspector")}</h2>
         <ShowroomInspector
           checklist={checklist}
           checklistLoading={checklistLoading}
@@ -2884,7 +2953,7 @@ const Inspector = memo(function Inspector({
   return (
     <div className="v2-panel">
       <h2 className="v2-inspector-title">
-        {waypoint ? "Waypoint Inspector" : placement?.instanceLabel || "Placement Inspector"}
+        {waypoint ? t("inspector.waypointInspector") : placement?.instanceLabel || t("inspector.placementInspector")}
       </h2>
       {waypoint ? (
         <WaypointInspector
@@ -2904,20 +2973,22 @@ const Inspector = memo(function Inspector({
         <>
           <InspectorSection
             id="identity"
-            title="Identity & role"
+            title={t("inspector.identityAndRole")}
             summary={roleSummary}
             open={openSections.identity}
             onToggle={toggleSection}
           >
-            <Field label="Label" value={placement.instanceLabel ?? ""} disabled={placementLocked} onChange={(instanceLabel) => onPlacement({ instanceLabel })} />
+            <Field label={t("inspector.label")} value={placement.instanceLabel ?? ""} disabled={placementLocked} onChange={(instanceLabel) => onPlacement({ instanceLabel })} />
             <label className="v2-prop-group">
               <span>
-                Placement role
-                <InfoHint text="Product modal: visitors can click this object to open a product info popup (requires linking a product below). Decoration only: the object is purely visual and cannot be clicked. Room shell: this object is the room's own walls/floor/ceiling — selecting it hides the generic Bounded room floor and walls so they don't overlap." />
+                {t("inspector.placementRole")}
+                <InfoHint text={isImagePlacement
+                  ? t("inspector.imagePlacementRoleHint")
+                  : t("inspector.placementRoleHint")} />
               </span>
               <select
-                value={placement.isRoomShell ? "ROOM_SHELL" : placement.isInteractive === false ? "DECORATION" : "PRODUCT"}
-                disabled={placementLocked}
+                value={placementRole.value}
+                disabled={placementRole.disabled}
                 onChange={(event) => {
                   const role = event.target.value;
                   if (role === "ROOM_SHELL") {
@@ -2931,26 +3002,26 @@ const Inspector = memo(function Inspector({
                     : { isRoomShell: false, isInteractive: true });
                 }}
               >
-                <option value="PRODUCT">Product modal</option>
-                <option value="DECORATION">Decoration only</option>
-                <option value="ROOM_SHELL">Room shell</option>
+                <option value="PRODUCT">{t("inspector.productModal")}</option>
+                <option value="DECORATION">{t("inspector.decorationOnly")}</option>
+                {placementRole.canBeRoomShell && <option value="ROOM_SHELL">{t("inspector.role.roomShell")}</option>}
               </select>
             </label>
           </InspectorSection>
           {placement.isInteractive !== false && (
             <InspectorSection
               id="product"
-              title="Product link"
-              summary={placement.linkedProductId ? "Linked" : "No product linked"}
+              title={t("inspector.productLink")}
+              summary={placement.linkedProductId ? t("inspector.linked") : t("inspector.noProductLinked")}
               tone={placement.linkedProductId ? "success" : "warning"}
               open={openSections.product}
               onToggle={toggleSection}
             >
               <div className="v2-product-link-row">
                 <label className="v2-prop-group">
-                  <span>Product modal</span>
+                  <span>{t("inspector.productModal")}</span>
                   <select value={placement.linkedProductId ?? ""} disabled={placementLocked} onChange={(event) => onPlacement({ linkedProductId: event.target.value || null })}>
-                    <option value="">No modal</option>
+                    <option value="">{t("inspector.noModal")}</option>
                     {linkedProducts.map((product) => (
                       <option key={product.id} value={product.id}>{product.name}</option>
                     ))}
@@ -2959,8 +3030,8 @@ const Inspector = memo(function Inspector({
                 <button
                   type="button"
                   className="v2-icon-btn"
-                  aria-label="Refresh published products"
-                  title="Refresh published products"
+                  aria-label={t("inspector.refreshPublishedProducts")}
+                  title={t("inspector.refreshPublishedProducts")}
                   disabled={productsLoading || placementLocked}
                   onClick={onRefreshProducts}
                 >
@@ -2969,9 +3040,9 @@ const Inspector = memo(function Inspector({
               </div>
               {linkedProducts.length === 0 && (
                 <div className="v2-panel-msg">
-                  <p>No published product uses this model yet.</p>
+                  <p>{t("inspector.noPublishedProductUsesModel")}</p>
                   <button type="button" className="v2-toolbar-btn" disabled={placementLocked} onClick={onCreateProduct}>
-                    <Plus size={13} /> Create product from asset
+                    <Plus size={13} /> {t("inspector.createProductFromAsset")}
                   </button>
                 </div>
               )}
@@ -2982,41 +3053,41 @@ const Inspector = memo(function Inspector({
           ) : (
             <InspectorSection
               id="transform"
-              title="Transform"
-              summary={`Pos ${formatVectorSummary(placement.position)}`}
+              title={t("inspector.transform")}
+              summary={t("inspector.posSummary", { position: formatVectorSummary(placement.position) })}
               open={openSections.transform}
               onToggle={toggleSection}
             >
               <VectorField
-                label="Position"
+                label={t("inspector.position")}
                 value={placement.position}
                 onChange={(position) => onPlacement({ position })}
-                hint="Where the object sits in the room, in meters from center: X = left/right, Y = up/down, Z = forward/back. You can also drag the Move handle directly in the viewport instead of typing numbers."
+                hint={t("inspector.positionHint")}
               />
               <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" disabled={!canPlaceOnFloor} onClick={onPlaceOnFloor}>
-                Place on floor
+                {t("inspector.placeOnFloor")}
               </button>
               <VectorField
-                label="Rotation"
+                label={t("inspector.rotation")}
                 value={placement.rotation}
                 step={0.05}
                 onChange={(rotation) => onPlacement({ rotation })}
-                hint="How the object is turned around each axis, in radians (not degrees) — about 3.14 is a half turn, 6.28 is a full turn. Typing exact numbers is error-prone; it's usually easier to use the Rotate handle in the viewport and watch the object turn."
+                hint={t("inspector.rotationHint")}
               />
               <VectorField
-                label="Scale"
+                label={t("inspector.scale")}
                 value={placement.scale}
                 step={0.05}
                 onChange={(scale) => onPlacement({ scale })}
-                hint="Resizes the object as a multiplier of its original size: 1 = original size, 2 = twice as big, 0.5 = half size. Keep X/Y/Z equal to resize without distorting the shape; uneven values will stretch or squash it. A value of 0 or negative makes the object invisible or mirrored — avoid those."
+                hint={t("inspector.scaleHint")}
               />
             </InspectorSection>
           )}
           {!placement.editorLocked && (
             <InspectorSection
               id="bounds"
-              title="Bounding box"
-              summary={placement.overrides?.boundsOverride ? "Custom" : "Auto"}
+              title={t("inspector.boundingBox")}
+              summary={placement.overrides?.boundsOverride ? t("inspector.custom") : t("inspector.auto")}
               open={openSections.bounds}
               onToggle={toggleSection}
             >
@@ -3034,24 +3105,24 @@ const Inspector = memo(function Inspector({
                     onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride } });
                   }}
                 />
-                Custom bounding box
-                <InfoHint text="Rare case: for some models, the selection outline and invisible click area (auto-detected from the file) come out much bigger than what's actually visible — usually because the file contains extra hidden geometry. Turn this on to type in the real center/size yourself." />
+                {t("inspector.customBoundingBox")}
+                <InfoHint text={t("inspector.customBoundingBoxHint")} />
               </label>
               {placement.overrides?.boundsOverride && (
                 <>
                   <VectorField
-                    label="Center"
+                    label={t("inspector.center")}
                     value={placement.overrides.boundsOverride.center}
                     step={0.05}
                     onChange={(center) => onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride: { ...placement.overrides.boundsOverride, center } } })}
-                    hint="Middle point of the selection outline, in meters relative to this placement's own position."
+                    hint={t("inspector.centerHint")}
                   />
                   <VectorField
-                    label="Size"
+                    label={t("inspector.size")}
                     value={placement.overrides.boundsOverride.size}
                     step={0.05}
                     onChange={(size) => onPlacement({ overrides: { ...(placement.overrides ?? {}), boundsOverride: { ...placement.overrides.boundsOverride, size } } })}
-                    hint="Width/height/depth of the selection outline, in meters. Adjust until the outline matches the part of the model you actually see."
+                    hint={t("inspector.sizeHint")}
                   />
                 </>
               )}
@@ -3076,42 +3147,43 @@ function ShowroomInspector({
   roomSummary,
   selectedEnvironment,
 }) {
+  const { t } = useTranslation("showroomEditor");
   return (
     <div className="v2-showroom-inspector">
       <section className="v2-inspector-card v2-inspector-card--primary">
         <header>
           <span>
-            <strong>Overview</strong>
-            <small>{config.slug || "Name and slug"}</small>
+            <strong>{t("showroomInspector.overview")}</strong>
+            <small>{config.slug || t("showroomInspector.nameAndSlug")}</small>
           </span>
         </header>
-        <Field label="Name" value={config.name} onChange={(name) => onConfig({ name })} />
-        <Field label="Slug" value={config.slug} onChange={(slug) => onConfig({ slug })} />
+        <Field label={t("showroomInspector.name")} value={config.name} onChange={(name) => onConfig({ name })} />
+        <Field label={t("showroomInspector.slug")} value={config.slug} onChange={(slug) => onConfig({ slug })} />
       </section>
 
       <section className="v2-inspector-card">
         <header>
           <span>
-            <strong>Space</strong>
+            <strong>{t("showroomInspector.space")}</strong>
             <small>{roomSummary}</small>
           </span>
         </header>
         <label className="v2-prop-group">
           <span>
-            Space type
-            <InfoHint text="Infinite studio: open floor with no walls or ceiling, visitors can move freely within the visitor radius below. Bounded room: an enclosed box with 3 walls, sized by Width/Depth/Height below — this affects waypoint placement, walking collision, and where ceiling lights can go." />
+            {t("showroomInspector.spaceType")}
+            <InfoHint text={t("showroomInspector.spaceTypeHint")} />
           </span>
           <select value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
-            <option value="INFINITE_STUDIO">Infinite studio</option>
-            <option value="BOUNDED_ROOM">Bounded room</option>
+            <option value="INFINITE_STUDIO">{t("showroomInspector.infiniteStudio")}</option>
+            <option value="BOUNDED_ROOM">{t("showroomInspector.boundedRoom")}</option>
           </select>
         </label>
         {config.spaceType === "BOUNDED_ROOM" ? (
           <>
             <div className="v2-compact-field-grid">
-              <NumberField label="Width" min={1} value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
-              <NumberField label="Depth" min={1} value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
-              <NumberField label="Height" min={1} value={config.roomConfig?.height ?? 4} onChange={(height) => onRoom({ height })} />
+              <NumberField label={t("showroomInspector.width")} min={1} value={config.roomConfig?.width ?? 12} onChange={(width) => onRoom({ width })} />
+              <NumberField label={t("showroomInspector.depth")} min={1} value={config.roomConfig?.depth ?? 12} onChange={(depth) => onRoom({ depth })} />
+              <NumberField label={t("showroomInspector.height")} min={1} value={config.roomConfig?.height ?? 4} onChange={(height) => onRoom({ height })} />
             </div>
             <label className="v2-toggle v2-toggle--compact">
               <input
@@ -3119,39 +3191,39 @@ function ShowroomInspector({
                 checked={config.roomConfig?.wallsVisible !== false}
                 onChange={(event) => onRoom({ wallsVisible: event.target.checked })}
               />
-              Show walls
-              <InfoHint text="Off: the generic 3-wall box is hidden. Use this when a Room shell placement (see the placement's Identity & role) already provides real walls, so they don't overlap. Width/Depth/Height above still define the walking boundary either way." />
+              {t("showroomInspector.showWalls")}
+              <InfoHint text={t("showroomInspector.showWallsHint")} />
             </label>
           </>
         ) : (
           <>
             <div className="v2-compact-field-grid">
               <NumberField
-                label="Visitor radius"
+                label={t("showroomInspector.visitorRadius")}
                 min={0.5}
                 value={config.roomConfig?.visitorRadius ?? 50}
                 onChange={(visitorRadius) => onRoom({ visitorRadius })}
-                hint="How far from center (in meters) a visitor can walk before hitting an invisible boundary. Keep this at or below Workspace radius so visitors never walk past your placed products."
+                hint={t("showroomInspector.visitorRadiusHint")}
               />
               <NumberField
-                label="Workspace radius"
+                label={t("showroomInspector.workspaceRadius")}
                 min={0.5}
                 value={config.roomConfig?.workspaceRadius ?? 80}
                 onChange={(workspaceRadius) => onRoom({ workspaceRadius })}
-                hint="How large the visible studio floor is (in meters from center) and how far the editor camera can zoom out. It's a visual/camera setting, not a wall — it doesn't limit where visitors can walk (that's Visitor radius)."
+                hint={t("showroomInspector.workspaceRadiusHint")}
               />
             </div>
             <label className="v2-prop-group">
               <span>
-                Visitor area shape
-                <InfoHint text="Changes both the actual walking boundary and the highlighted outline drawn on the floor in the editor (toggle it with the Grid button). Square matches the boundary's previous behavior; Circle makes Visitor radius a true radius." />
+                {t("showroomInspector.visitorAreaShape")}
+                <InfoHint text={t("showroomInspector.visitorAreaShapeHint")} />
               </span>
               <select
                 value={config.roomConfig?.visitorShape ?? "square"}
                 onChange={(event) => onRoom({ visitorShape: event.target.value })}
               >
-                <option value="square">Square</option>
-                <option value="circle">Circle</option>
+                <option value="square">{t("showroomInspector.square")}</option>
+                <option value="circle">{t("showroomInspector.circle")}</option>
               </select>
             </label>
           </>
@@ -3161,8 +3233,8 @@ function ShowroomInspector({
       <section className="v2-inspector-card">
         <header>
           <span>
-            <strong>Floor</strong>
-            <small>{config.roomConfig?.floorPattern === "grid" ? "Grid lines" : "Solid color"}</small>
+            <strong>{t("showroomInspector.floor")}</strong>
+            <small>{config.roomConfig?.floorPattern === "grid" ? t("showroomInspector.gridLines") : t("showroomInspector.solidColor")}</small>
           </span>
         </header>
         <label className="v2-toggle v2-toggle--compact">
@@ -3171,11 +3243,11 @@ function ShowroomInspector({
             checked={config.roomConfig?.floorVisible !== false}
             onChange={(event) => onRoom({ floorVisible: event.target.checked })}
           />
-          Show floor
-          <InfoHint text="Off: the generic floor plane is hidden. Use this when a Room shell placement already provides its own floor. Visitors still can't walk past the room bounds either way." />
+          {t("showroomInspector.showFloor")}
+          <InfoHint text={t("showroomInspector.showFloorHint")} />
         </label>
         <label className="v2-prop-group v2-color-row">
-          <span>Floor color</span>
+          <span>{t("showroomInspector.floorColor")}</span>
           <input
             type="color"
             value={config.roomConfig?.floorColor ?? "#ffffff"}
@@ -3184,8 +3256,8 @@ function ShowroomInspector({
         </label>
         <label className="v2-prop-group">
           <span>
-            Finish
-            <InfoHint text="How glossy the floor looks: 0 is a polished, reflective surface (like marble); 1 is fully matte (like carpet or raw concrete)." />
+            {t("showroomInspector.finish")}
+            <InfoHint text={t("showroomInspector.finishHint")} />
           </span>
           <input
             type="range" min={0} max={1} step={0.05}
@@ -3194,19 +3266,19 @@ function ShowroomInspector({
           />
         </label>
         <label className="v2-prop-group">
-          <span>Pattern</span>
+          <span>{t("showroomInspector.pattern")}</span>
           <select
             value={config.roomConfig?.floorPattern === "grid" ? "grid" : "solid"}
             onChange={(event) => onRoom({ floorPattern: event.target.value })}
           >
-            <option value="solid">Solid color</option>
-            <option value="grid">Grid lines</option>
+            <option value="solid">{t("showroomInspector.solidColor")}</option>
+            <option value="grid">{t("showroomInspector.gridLines")}</option>
           </select>
         </label>
         {config.roomConfig?.floorPattern === "grid" && (
           <div className="v2-compact-field-grid">
             <label className="v2-prop-group v2-color-row">
-              <span>Grid color</span>
+              <span>{t("showroomInspector.gridColor")}</span>
               <input
                 type="color"
                 value={config.roomConfig?.floorGridColor ?? "#64748b"}
@@ -3214,7 +3286,7 @@ function ShowroomInspector({
               />
             </label>
             <NumberField
-              label="Cell size (m)"
+              label={t("showroomInspector.cellSize")}
               min={0.1}
               step={0.1}
               value={config.roomConfig?.floorGridSize ?? 1}
@@ -3227,14 +3299,14 @@ function ShowroomInspector({
       <section className="v2-inspector-card">
         <header>
           <span>
-            <strong>Environment</strong>
+            <strong>{t("showroomInspector.environment")}</strong>
             <small>{environmentSummary}</small>
           </span>
         </header>
         <label className="v2-prop-group">
           <span>
-            HDR preset
-            <InfoHint text="A 360° photo of a real environment (studio, sky, room, etc.) used to light and reflect off your scene, giving products realistic highlights and ambient light without placing extra lights. Choose 'No HDR' to light the scene using only the Ambient/Key light and Ceiling Lights settings instead." />
+            {t("showroomInspector.hdrPreset")}
+            <InfoHint text={t("showroomInspector.hdrPresetHint")} />
           </span>
           <select
             value={selectedEnvironment?.id ?? ""}
@@ -3249,9 +3321,9 @@ function ShowroomInspector({
               });
             }}
           >
-            <option value="">No HDR</option>
+            <option value="">{t("inspector.noHdr")}</option>
             {environmentConfig.id && !selectedEnvironment && (
-              <option value="" disabled>{environmentConfig.name ?? environmentConfig.id} (missing)</option>
+              <option value="" disabled>{t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })}</option>
             )}
             {environments.map((environment) => (
               <option key={environment.id} value={environment.id}>{environment.name}</option>
@@ -3265,27 +3337,27 @@ function ShowroomInspector({
             disabled={!selectedEnvironment}
             onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
           />
-          Show HDR image
-          <InfoHint text="On: the HDR photo is visible behind the room as the backdrop, like a sky or studio wall. Off: the HDR is still used to light and reflect off products (see HDR preset above) — it's just invisible, replaced by the room's own floor/walls." />
+          {t("showroomInspector.showHdrImage")}
+          <InfoHint text={t("showroomInspector.showHdrImageHint")} />
         </label>
         <div className="v2-compact-field-grid">
           <NumberField
-            label="Intensity"
+            label={t("showroomInspector.intensity")}
             min={0} max={3}
             value={environmentConfig.intensity ?? 1}
             step={0.05}
             disabled={!selectedEnvironment}
             onChange={(intensity) => onEnvironment({ intensity })}
-            hint="How strongly the HDR lights and reflects off the scene. 1.00 = as captured; higher brightens everything it touches, 0 turns its lighting contribution off (but keeps the backdrop image if shown)."
+            hint={t("showroomInspector.intensityHint")}
           />
           <NumberField
-            label="Blur"
+            label={t("showroomInspector.blur")}
             min={0} max={1}
             value={environmentConfig.backgroundBlurriness ?? 0.35}
             step={0.05}
             disabled={!selectedEnvironment}
             onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })}
-            hint="Softens only the visible backdrop image (when 'Show HDR image' is on) so it doesn't distract from the products in front of it. 0 = sharp photo, 1 = fully soft/blurred. Does not affect lighting or reflections."
+            hint={t("showroomInspector.blurHint")}
           />
         </div>
       </section>
@@ -3293,8 +3365,8 @@ function ShowroomInspector({
       <section className={`v2-inspector-card v2-inspector-card--${checklist?.valid ? "success" : "warning"}`}>
         <header>
           <span>
-            <strong>Publish Readiness</strong>
-            <small>{checklistLoading ? "Checking..." : checklist?.valid ? "Ready to publish" : `${checklist?.errors?.length ?? 0} blocking issues`}</small>
+            <strong>{t("showroomInspector.publishReadiness")}</strong>
+            <small>{checklistLoading ? t("showroomInspector.checkingEllipsis") : checklist?.valid ? t("showroomInspector.readyToPublish") : t("showroomInspector.blockingIssuesCount", { count: checklist?.errors?.length ?? 0 })}</small>
           </span>
         </header>
         <PublishReadinessSummary checklist={checklist} loading={checklistLoading} />
@@ -3312,6 +3384,7 @@ function LightInspector({
   onRemove,
   onUpdate,
 }) {
+  const { t } = useTranslation("showroomEditor");
   const [openSections, setOpenSections] = useState({
     "light-identity": true,
     "light-position": true,
@@ -3329,110 +3402,110 @@ function LightInspector({
   };
   return (
     <div className="v2-light-inspector">
-      <InspectorSection id="light-identity" title="Identity" summary={light.enabled ? "Enabled" : "Disabled"} open={openSections["light-identity"]} onToggle={toggleSection}>
-        <Field label="Label" value={light.label} onChange={(label) => onUpdate({ label })} />
+      <InspectorSection id="light-identity" title={t("lightInspector.identity")} summary={light.enabled ? t("lightInspector.enabled") : t("lightInspector.disabled")} open={openSections["light-identity"]} onToggle={toggleSection}>
+        <Field label={t("inspector.label")} value={light.label} onChange={(label) => onUpdate({ label })} />
         <label className="v2-prop-group">
-          <span>Type</span>
+          <span>{t("lightInspector.type")}</span>
           <select value={light.type} onChange={(event) => onUpdate({ type: event.target.value })}>
-            <option value={CEILING_LIGHT_TYPES.PANEL}>Panel light</option>
-            <option value={CEILING_LIGHT_TYPES.SPOT}>Spotlight</option>
+            <option value={CEILING_LIGHT_TYPES.PANEL}>{t("lightInspector.panelLight")}</option>
+            <option value={CEILING_LIGHT_TYPES.SPOT}>{t("lightInspector.spotlight")}</option>
           </select>
         </label>
         <label className="v2-toggle">
           <input type="checkbox" checked={light.enabled} onChange={(event) => onUpdate({ enabled: event.target.checked })} />
-          Enabled
+          {t("lightInspector.enabled")}
         </label>
       </InspectorSection>
 
-      <InspectorSection id="light-position" title="Position" summary={formatVectorSummary(light.position)} open={openSections["light-position"]} onToggle={toggleSection}>
+      <InspectorSection id="light-position" title={t("lightInspector.position")} summary={formatVectorSummary(light.position)} open={openSections["light-position"]} onToggle={toggleSection}>
         <div className="v2-compact-field-grid">
           <NumberField label="X" value={light.position[0]} step={0.1} onChange={(value) => updateVector("position", 0, value)} />
           <NumberField label="Y" value={light.position[1]} step={0.1} onChange={(value) => updateVector("position", 1, value)} />
           <NumberField label="Z" value={light.position[2]} step={0.1} onChange={(value) => updateVector("position", 2, value)} />
         </div>
         <div className="v2-compact-field-grid">
-          <button type="button" className="v2-toolbar-btn" onClick={onCenterInView} title="Move to center of current orbit view, at ceiling height">
-            <Crosshair size={13} /> Center in view
+          <button type="button" className="v2-toolbar-btn" onClick={onCenterInView} title={t("lightInspector.centerInViewTitle")}>
+            <Crosshair size={13} /> {t("lightInspector.centerInView")}
           </button>
-          <button type="button" className="v2-toolbar-btn" onClick={onAttachToCeiling} title="Keep this light's X/Z position but snap its height to the room's ceiling">
-            Attach to ceiling
+          <button type="button" className="v2-toolbar-btn" onClick={onAttachToCeiling} title={t("lightInspector.attachToCeilingTitle")}>
+            {t("lightInspector.attachToCeiling")}
           </button>
         </div>
       </InspectorSection>
 
-      <InspectorSection id="light-quality" title="Light" summary={`${light.intensity} intensity`} open={openSections["light-quality"]} onToggle={toggleSection}>
+      <InspectorSection id="light-quality" title={t("lightInspector.light")} summary={t("lightInspector.intensitySummary", { value: light.intensity })} open={openSections["light-quality"]} onToggle={toggleSection}>
         <label className="v2-prop-group v2-color-row">
-          <span>Color</span>
+          <span>{t("lightInspector.color")}</span>
           <input type="color" value={light.color} onChange={(event) => onUpdate({ color: event.target.value })} />
         </label>
         <KelvinPicker color={light.color} onUpdate={onUpdate} />
-        <NumberField label="Intensity" value={light.intensity} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
+        <NumberField label={t("lightInspector.intensity")} value={light.intensity} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
         {light.type === CEILING_LIGHT_TYPES.PANEL ? (
           <>
             <div className="v2-compact-field-grid">
-              <NumberField label="Width" value={light.width} step={0.1} onChange={(width) => onUpdate({ width })} />
-              <NumberField label="Height" value={light.height} step={0.1} onChange={(height) => onUpdate({ height })} />
+              <NumberField label={t("lightInspector.width")} value={light.width} step={0.1} onChange={(width) => onUpdate({ width })} />
+              <NumberField label={t("lightInspector.height")} value={light.height} step={0.1} onChange={(height) => onUpdate({ height })} />
             </div>
             <NumberField
-              label="Yaw"
+              label={t("lightInspector.yaw")}
               value={light.rotation?.[1] ?? 0}
               step={0.05}
               onChange={(yaw) => onUpdate({ rotation: [light.rotation?.[0] ?? Math.PI / 2, yaw, light.rotation?.[2] ?? 0] })}
-              hint="Spins this flat panel light around, in radians (not degrees) — this only matters if the panel is not square, since it changes which way the rectangle points."
+              hint={t("lightInspector.yawHint")}
             />
           </>
         ) : (
           <>
             <div className="v2-compact-field-grid">
-              <NumberField label="Target X" value={light.target[0]} step={0.1} onChange={(value) => updateVector("target", 0, value)} />
-              <NumberField label="Target Y" value={light.target[1]} step={0.1} onChange={(value) => updateVector("target", 1, value)} />
-              <NumberField label="Target Z" value={light.target[2]} step={0.1} onChange={(value) => updateVector("target", 2, value)} />
+              <NumberField label={t("lightInspector.targetX")} value={light.target[0]} step={0.1} onChange={(value) => updateVector("target", 0, value)} />
+              <NumberField label={t("lightInspector.targetY")} value={light.target[1]} step={0.1} onChange={(value) => updateVector("target", 1, value)} />
+              <NumberField label={t("lightInspector.targetZ")} value={light.target[2]} step={0.1} onChange={(value) => updateVector("target", 2, value)} />
             </div>
             <div className="v2-compact-field-grid">
               <NumberField
-                label="Angle"
+                label={t("lightInspector.angle")}
                 value={light.angle}
                 step={0.05}
                 onChange={(angle) => onUpdate({ angle })}
-                hint="How wide the spotlight's cone is, in radians. Smaller = a tight, focused beam (like a laser pointer); larger = a wide floodlight covering more of the room."
+                hint={t("lightInspector.angleHint")}
               />
               <NumberField
-                label="Penumbra"
+                label={t("lightInspector.penumbra")}
                 value={light.penumbra}
                 step={0.05}
                 onChange={(penumbra) => onUpdate({ penumbra })}
-                hint="How soft the edge of the spotlight's beam looks. 0 = a hard-edged circle of light; 1 = the edge fades out gradually, like a real-world spotlight."
+                hint={t("lightInspector.penumbraHint")}
               />
               <NumberField
-                label="Distance"
+                label={t("lightInspector.distance")}
                 value={light.distance}
                 step={0.5}
                 onChange={(distance) => onUpdate({ distance })}
-                hint="How far (in meters) the spotlight's light reaches before fading to nothing. 0 means the light has no distance limit and keeps reaching as far as its Intensity allows."
+                hint={t("lightInspector.distanceHint")}
               />
             </div>
             <label className="v2-toggle">
               <input type="checkbox" checked={light.castShadow === true} onChange={(event) => onUpdate({ castShadow: event.target.checked })} />
-              Cast shadow
+              {t("lightInspector.castShadow")}
             </label>
             <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" disabled={!canAimAtSelectedProduct} onClick={onAimAtSelectedProduct}>
-              Aim at selected product
+              {t("lightInspector.aimAtSelectedProduct")}
             </button>
           </>
         )}
       </InspectorSection>
 
-      <InspectorSection id="light-actions" title="Actions" summary="Editor helper only" open={openSections["light-actions"]} onToggle={toggleSection}>
-        <p className="v2-panel-msg">The marker is visible only in the editor. Visitors see the lighting effect, not the helper.</p>
+      <InspectorSection id="light-actions" title={t("lightInspector.actions")} summary={t("lightInspector.editorHelperOnly")} open={openSections["light-actions"]} onToggle={toggleSection}>
+        <p className="v2-panel-msg">{t("lightInspector.markerVisibleOnlyInEditor")}</p>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide v2-toolbar-btn--danger" onClick={() => setConfirmDelete(true)}>
-          <Trash2 size={13} /> Delete light
+          <Trash2 size={13} /> {t("lightInspector.deleteLight")}
         </button>
       </InspectorSection>
       {confirmDelete && (
         <ConfirmDialog
-          title="Delete light?"
-          description={`Remove "${light.label}" from the scene? You can undo this in the editor.`}
-          confirmLabel="Delete"
+          title={t("lightInspector.deleteLightTitle")}
+          description={t("lightInspector.deleteLightDescription", { label: light.label })}
+          confirmLabel={t("lightInspector.delete")}
           confirmVariant="danger"
           onConfirm={() => { setConfirmDelete(false); onRemove(); }}
           onCancel={() => setConfirmDelete(false)}
@@ -3455,6 +3528,7 @@ function WaypointInspector({
   onUpdate,
   waypoint,
 }) {
+  const { t } = useTranslation("showroomEditor");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const others = allWaypoints.filter((item) => item.id !== waypoint.id);
   const references = getReferences(waypoint.id);
@@ -3471,44 +3545,44 @@ function WaypointInspector({
 
   return (
     <>
-      <InspectorSection id="waypoint-identity" title="Waypoint" summary={waypoint.isEntry ? "Entry point" : "Navigation point"} open onToggle={() => {}}>
-        <Field label="Label" value={waypoint.label ?? ""} onChange={(label) => onUpdate(waypoint.id, { label })} />
+      <InspectorSection id="waypoint-identity" title={t("waypointInspector.waypoint")} summary={waypoint.isEntry ? t("waypointInspector.entryPoint") : t("waypointInspector.navigationPoint")} open onToggle={() => {}}>
+        <Field label={t("inspector.label")} value={waypoint.label ?? ""} onChange={(label) => onUpdate(waypoint.id, { label })} />
         <label className="v2-toggle">
           <input
             type="checkbox"
             checked={Boolean(waypoint.isEntry)}
             onChange={() => onSetEntry(waypoint.id)}
           />
-          Entry waypoint
-          <InfoHint text="Where visitors spawn when they enter Guided waypoints mode. Only one waypoint can be the entry point — checking this unchecks it on any other waypoint." />
+          {t("waypointInspector.entryWaypoint")}
+          <InfoHint text={t("waypointInspector.entryWaypointHint")} />
         </label>
       </InspectorSection>
-      <InspectorSection id="waypoint-position" title="Position & facing" summary={formatVectorSummary(waypoint.position)} open onToggle={() => {}}>
+      <InspectorSection id="waypoint-position" title={t("waypointInspector.positionAndFacing")} summary={formatVectorSummary(waypoint.position)} open onToggle={() => {}}>
         <div className="v2-compact-field-grid">
           <NumberField label="X" value={waypoint.position[0]} onChange={(x) => onUpdate(waypoint.id, { position: [x, waypoint.position[1], waypoint.position[2]] })} />
           <NumberField label="Z" value={waypoint.position[2]} onChange={(z) => onUpdate(waypoint.id, { position: [waypoint.position[0], waypoint.position[1], z] })} />
           <NumberField
-            label="Facing yaw"
+            label={t("waypointInspector.facingYaw")}
             value={waypoint.facingYaw ?? 0}
             step={1}
             onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })}
-            hint="Which direction the visitor looks when they arrive at this waypoint, in degrees (0-360). Typing a number is trial and error — use 'Set facing from camera' below to just look where you want in the viewport and save that direction instead."
+            hint={t("waypointInspector.facingYawHint")}
           />
         </div>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={() => onPreview(waypoint.id)}>
-          Preview from waypoint
+          {t("waypointInspector.previewFromWaypoint")}
         </button>
         <button
           type="button"
           className="v2-toolbar-btn v2-toolbar-btn--wide"
           onClick={onSetFacingFromCamera}
-          title="Preview from this waypoint, orbit to the direction you want, then click this to save it as the facing yaw"
+          title={t("waypointInspector.setFacingFromCameraTitle")}
         >
-          <Camera size={13} /> Set facing from camera
+          <Camera size={13} /> {t("waypointInspector.setFacingFromCamera")}
         </button>
       </InspectorSection>
-      <InspectorSection id="waypoint-connections" title="Connections" summary={`${waypoint.connectsTo.length} outgoing`} open onToggle={() => {}}>
-        {others.length === 0 && <p className="v2-panel-msg">Add another waypoint before creating connections.</p>}
+      <InspectorSection id="waypoint-connections" title={t("waypointInspector.connections")} summary={t("waypointInspector.outgoingCount", { count: waypoint.connectsTo.length })} open onToggle={() => {}}>
+        {others.length === 0 && <p className="v2-panel-msg">{t("waypointInspector.addAnotherWaypointHint")}</p>}
         {others.map((other) => {
           const connected = waypoint.connectsTo.includes(other.id);
           const twoWay = other.connectsTo.includes(waypoint.id);
@@ -3516,13 +3590,13 @@ function WaypointInspector({
             <label key={other.id} className="v2-toggle v2-waypoint-connection-row">
               <input type="checkbox" checked={connected} onChange={() => toggleConnection(other.id, connected)} />
               <button type="button" className="v2-waypoint-link-button" onClick={() => onSelect(other.id)}>
-                {other.label || "Waypoint"}
+                {other.label || t("waypoints.waypointLabel")}
               </button>
               {connected && (
                 <button
                   type="button"
-                  aria-label="Toggle one-way"
-                  title={twoWay ? "Two-way - click to make one-way" : "One-way - click to make two-way"}
+                  aria-label={t("waypointInspector.toggleOneWay")}
+                  title={twoWay ? t("waypointInspector.twoWayTitle") : t("waypointInspector.oneWayTitle")}
                   onClick={(event) => {
                     event.preventDefault();
                     if (twoWay) onDisconnect(other.id, waypoint.id, { bothWays: false });
@@ -3536,20 +3610,20 @@ function WaypointInspector({
           );
         })}
       </InspectorSection>
-      <InspectorSection id="waypoint-actions" title="Actions" summary={references.length > 0 ? `${references.length} incoming connection${references.length === 1 ? "" : "s"}` : "No incoming connections"} open onToggle={() => {}}>
+      <InspectorSection id="waypoint-actions" title={t("waypointInspector.actions")} summary={references.length > 0 ? t("waypointInspector.incomingConnectionsCount", { count: references.length }) : t("waypointInspector.noIncomingConnections")} open onToggle={() => {}}>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger v2-toolbar-btn--wide" onClick={() => setConfirmDelete(true)}>
-          <Trash2 size={13} /> Delete waypoint
+          <Trash2 size={13} /> {t("waypointInspector.deleteWaypoint")}
         </button>
       </InspectorSection>
       {confirmDelete && (
         <ConfirmDialog
-          title="Remove this waypoint?"
+          title={t("waypoints.removeWaypointTitle")}
           description={
             references.length > 0
-              ? `${references.length} other waypoint(s) connect to this one (${references.map((item) => item.label || item.id).join(", ")}). Removing it will also remove those connections.`
-              : "This waypoint has no incoming connections from other waypoints."
+              ? t("waypoints.removeWaypointDescriptionWithRefs", { count: references.length, names: references.map((item) => item.label || item.id).join(", ") })
+              : t("waypointInspector.noIncomingConnectionsDescription")
           }
-          confirmLabel="Remove"
+          confirmLabel={t("waypoints.remove")}
           confirmVariant="danger"
           onConfirm={remove}
           onCancel={() => setConfirmDelete(false)}
@@ -3582,21 +3656,22 @@ function InspectorSection({ id, title, summary, tone, open, onToggle, children }
 }
 
 function LockedTransformSummary({ placement, onUnlock }) {
+  const { t } = useTranslation("showroomEditor");
   return (
     <section className="v2-inspector-group v2-locked-transform">
       <div className="v2-locked-transform-header">
         <span>
-          <strong>Placement</strong>
-          <small><Lock size={11} /> Locked</small>
+          <strong>{t("inspector.placementHeading")}</strong>
+          <small><Lock size={11} /> {t("scenePanel.lockedBadge")}</small>
         </span>
         <button type="button" className="v2-toolbar-btn" onClick={onUnlock}>
-          <Unlock size={13} /> Unlock placement
+          <Unlock size={13} /> {t("scenePanel.unlockPlacement")}
         </button>
       </div>
       <dl>
-        <div><dt>Position</dt><dd>{formatVectorSummary(placement.position)}</dd></div>
-        <div><dt>Rotation</dt><dd>{formatVectorSummary(placement.rotation)}</dd></div>
-        <div><dt>Scale</dt><dd>{formatVectorSummary(placement.scale)}</dd></div>
+        <div><dt>{t("inspector.position")}</dt><dd>{formatVectorSummary(placement.position)}</dd></div>
+        <div><dt>{t("inspector.rotation")}</dt><dd>{formatVectorSummary(placement.rotation)}</dd></div>
+        <div><dt>{t("inspector.scale")}</dt><dd>{formatVectorSummary(placement.scale)}</dd></div>
       </dl>
     </section>
   );
@@ -3646,8 +3721,9 @@ function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled 
 }
 
 function PublishReadinessSummary({ checklist, loading = false }) {
-  if (loading && !checklist) return <p className="admin-muted v2-publish-summary-note">Checking publish readiness...</p>;
-  if (!checklist) return <p className="admin-muted v2-publish-summary-note">Publish readiness has not been checked yet.</p>;
+  const { t } = useTranslation("showroomEditor");
+  if (loading && !checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.checkingReadiness")}</p>;
+  if (!checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.notCheckedYet")}</p>;
 
   const errors = checklist.errors ?? [];
   const warnings = checklist.warnings ?? [];
@@ -3657,8 +3733,8 @@ function PublishReadinessSummary({ checklist, loading = false }) {
   if (checklist.valid) {
     return (
       <div className="v2-publish-summary v2-publish-summary--ready">
-        <span>Ready</span>
-        <p>All required checks passed.</p>
+        <span>{t("shell.ready")}</span>
+        <p>{t("publishReadiness.allChecksPassed")}</p>
       </div>
     );
   }
@@ -3666,8 +3742,8 @@ function PublishReadinessSummary({ checklist, loading = false }) {
   return (
     <div className="v2-publish-summary">
       <div className="v2-publish-summary-row">
-        <span>{errors.length} blocking</span>
-        {warnings.length > 0 && <small>{warnings.length} warning{warnings.length === 1 ? "" : "s"}</small>}
+        <span>{t("publishReadiness.blockingCount", { count: errors.length })}</span>
+        {warnings.length > 0 && <small>{t("publishReadiness.warningCount", { count: warnings.length })}</small>}
       </div>
       <ul className="v2-publish-issue-list">
         {visibleIssues.map((item) => (
@@ -3676,7 +3752,7 @@ function PublishReadinessSummary({ checklist, loading = false }) {
           </li>
         ))}
       </ul>
-      {remainingCount > 0 && <p className="v2-publish-summary-note">+{remainingCount} more issue{remainingCount === 1 ? "" : "s"}</p>}
+      {remainingCount > 0 && <p className="v2-publish-summary-note">{t("publishReadiness.moreIssuesCount", { count: remainingCount })}</p>}
     </div>
   );
 }

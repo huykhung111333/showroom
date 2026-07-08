@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { PCFShadowMap, Vector3 } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-three/drei";
@@ -111,21 +112,22 @@ function CanvasResourceBridge({ modelUrl, onProgress }) {
 }
 
 function CanvasAssetLoadingOverlay({ errors, indeterminate = false, item, percent, phase }) {
+  const { t } = useTranslation("editor");
   const pct = Math.max(0, Math.min(100, Math.round(percent ?? 0)));
   const label = {
-    starting: "Starting download...",
-    downloading: "Downloading model...",
-    preparing: "Preparing model...",
-    warming: "Warming canvas...",
-    error: "Model failed to load",
-  }[phase] ?? "Preparing model...";
+    starting: t("productEditorCanvas.startingDownload"),
+    downloading: t("productEditorCanvas.downloadingModel"),
+    preparing: t("productEditorCanvas.preparingModel"),
+    warming: t("productEditorCanvas.warmingCanvas"),
+    error: t("productEditorCanvas.modelFailedToLoad"),
+  }[phase] ?? t("productEditorCanvas.preparingModel");
 
   return (
-    <div className="pe-canvas-asset-loading" role="status" aria-label="Loading 3D model">
+    <div className="pe-canvas-asset-loading" role="status" aria-label={t("productEditorCanvas.loading3dModel")}>
       <div className="pe-canvas-loading-spinner" aria-hidden="true" />
       <div className="pe-canvas-loading-text">
         <strong>{label}</strong>
-        <span>{indeterminate ? (item || "Working...") : `${pct}%${item ? ` - ${item}` : ""}`}</span>
+        <span>{indeterminate ? (item || t("productEditorCanvas.working")) : `${pct}%${item ? ` - ${item}` : ""}`}</span>
       </div>
       {indeterminate ? (
         <progress className="pe-canvas-loading-progress" aria-label={label} />
@@ -140,7 +142,7 @@ function CanvasAssetLoadingOverlay({ errors, indeterminate = false, item, percen
         />
       )}
       {errors?.length > 0 && (
-        <small className="pe-canvas-loading-error">{errors.length} asset{errors.length > 1 ? "s" : ""} failed to load</small>
+        <small className="pe-canvas-loading-error">{t("productEditorCanvas.assetsFailedToLoad", { count: errors.length })}</small>
       )}
     </div>
   );
@@ -231,6 +233,7 @@ function CameraStateTracker() {
 }
 
 export function ProductEditorCanvas() {
+  const { t } = useTranslation("editor");
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
   const productMeta    = useProductEditorStore((s) => s.productMeta);
   const editorMode     = useProductEditorStore((s) => s.editorMode);
@@ -273,7 +276,7 @@ export function ProductEditorCanvas() {
 
   function handleModelError(error) {
     setModelLoadError(modelUrl);
-    failModelLoad(modelUrl, error ?? "Model file failed to load.");
+    failModelLoad(modelUrl, error ?? t("productEditorCanvas.modelFileFailedToLoad"));
   }
 
   const viewMode = draftConfig.viewMode ?? "orbit";
@@ -373,23 +376,23 @@ export function ProductEditorCanvas() {
           />
         )}
       </div>
-      <div className="pe-canvas-statusbar" role="status" aria-label="Product canvas status">
+      <div className="pe-canvas-statusbar" role="status" aria-label={t("productEditorCanvas.canvasStatus")}>
         <span>{viewMode}</span>
-        <span>{showLoadError ? "Model error" : showAssetLoading ? "Loading model" : modelUrl ? "Model ready" : "No model"}</span>
-        <span>{modelMaterialOptions.length} material targets</span>
-        <span>{draftConfig.colors?.length ?? 0} colors</span>
-        <span>{draftConfig.materials?.length ?? 0} materials</span>
-        <span>{draftConfig.hotspots?.length ?? 0} hotspots</span>
-        <span>{draftConfig.tour?.steps?.length ?? 0} tour steps</span>
+        <span>{showLoadError ? t("productEditorCanvas.modelError") : showAssetLoading ? t("productEditorCanvas.loadingModel") : modelUrl ? t("productEditorCanvas.modelReady") : t("productEditorCanvas.noModel")}</span>
+        <span>{t("productEditorCanvas.materialTargets", { count: modelMaterialOptions.length })}</span>
+        <span>{t("productEditorCanvas.colorsCount", { count: draftConfig.colors?.length ?? 0 })}</span>
+        <span>{t("productEditorCanvas.materialsCount", { count: draftConfig.materials?.length ?? 0 })}</span>
+        <span>{t("productEditorCanvas.hotspotsCount", { count: draftConfig.hotspots?.length ?? 0 })}</span>
+        <span>{t("productEditorCanvas.tourStepsCount", { count: draftConfig.tour?.steps?.length ?? 0 })}</span>
       </div>
       {showNoModel && (
         <div className="pe-canvas-no-model">
-          <p>No model assigned — select a 3D asset in the Assets tab</p>
+          <p>{t("productEditorCanvas.noModelAssigned")}</p>
         </div>
       )}
       {showLoadError && (
         <div className="pe-canvas-no-model">
-          <p>Model file not found on storage — upload a new model in the Assets tab</p>
+          <p>{t("productEditorCanvas.modelFileNotFound")}</p>
         </div>
       )}
     </div>

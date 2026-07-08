@@ -7,6 +7,7 @@ import {
   createDefaultShowroomConfig,
   createShowroomDraft,
   patchShowroomDraft,
+  preloadEnvironmentsForShowrooms,
   publishShowroomDraft,
   serializeShowroomConfig,
   serializeShowroom,
@@ -69,7 +70,9 @@ router.get(
       }),
       prisma.showroom.count({ where }),
     ]);
-    res.json({ data: items.map((item) => serializeShowroom(req, item)), total, limit, offset });
+    const environmentCache = await preloadEnvironmentsForShowrooms(items);
+    const data = await Promise.all(items.map((item) => serializeShowroom(req, item, { environmentCache })));
+    res.json({ data, total, limit, offset });
   }),
 );
 
@@ -102,7 +105,7 @@ router.post(
       });
       return tx.showroom.findUnique({ where: { id: created.id }, include: showroomInclude });
     });
-    res.status(201).json(serializeShowroom(req, showroom));
+    res.status(201).json(await serializeShowroom(req, showroom));
   }),
 );
 
@@ -114,22 +117,14 @@ router.get(
       await createShowroomDraft(showroom.id);
     }
     const refreshed = await requireShowroom(req.params.id);
+    // serializeShowroom() already resolves draft/publishedConfig config
+    // snapshots (with includeDraft defaulting to true) — reuse them here
+    // instead of re-running the same environment lookups a second time.
+    const showroomJson = await serializeShowroom(req, refreshed);
     res.json({
-      showroom: serializeShowroom(req, refreshed),
-      draft: refreshed.draft
-        ? {
-            configSnapshot: serializeShowroomConfig(req, refreshed.draft.configSnapshot),
-            version: refreshed.draft.version,
-            updatedAt: refreshed.draft.updatedAt,
-            previewToken: refreshed.draft.previewToken,
-          }
-        : null,
-      publishedConfig: refreshed.publishedConfig
-        ? {
-            configSnapshot: serializeShowroomConfig(req, refreshed.publishedConfig.configSnapshot),
-            publishedAt: refreshed.publishedConfig.publishedAt,
-          }
-        : null,
+      showroom: showroomJson,
+      draft: showroomJson.draft,
+      publishedConfig: showroomJson.publishedConfig,
       checklist: null,
     });
   }),
@@ -138,7 +133,7 @@ router.get(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    res.json(serializeShowroom(req, await requireShowroom(req.params.id)));
+    res.json(await serializeShowroom(req, await requireShowroom(req.params.id)));
   }),
 );
 
@@ -149,7 +144,7 @@ router.patch(
     await requireShowroom(req.params.id);
     const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version);
     res.json({
-      configSnapshot: serializeShowroomConfig(req, draft.configSnapshot),
+      configSnapshot: await serializeShowroomConfig(req, draft.configSnapshot),
       version: draft.version,
       updatedAt: draft.updatedAt,
     });
@@ -169,7 +164,7 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id);
     const updated = await publishShowroomDraft(req.params.id);
-    res.json(serializeShowroom(req, updated));
+    res.json(await serializeShowroom(req, updated));
   }),
 );
 
@@ -179,7 +174,7 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id);
     const updated = await transitionShowroomStatus(req.params.id, req.validatedBody.status);
-    res.json(serializeShowroom(req, updated));
+    res.json(await serializeShowroom(req, updated));
   }),
 );
 
@@ -221,7 +216,7 @@ router.post(
       });
       return tx.showroom.findUnique({ where: { id: created.id }, include: showroomInclude });
     });
-    res.status(201).json(serializeShowroom(req, showroom));
+    res.status(201).json(await serializeShowroom(req, showroom));
   }),
 );
 

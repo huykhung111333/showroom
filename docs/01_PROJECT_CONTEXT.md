@@ -110,6 +110,7 @@ skills/                   project-specific review checklists for AI agents
 | `06_DEPLOYMENT.md` | Environments, deployment, verification, rollback, ops commands |
 | `07_KNOWN_ISSUES.md` | Risks, unresolved gaps, documentation inventory, migration report |
 | `08_ACCOUNT_SYSTEM_SPEC.md` | Multi-tenant account, role, session, audit, and approval workflow spec |
+| `09_I18N_SPEC.md` | Frontend localization scope, source structure, translation ownership, UI risk controls, verification gates |
 
 ## Non-Goals Already Decided
 

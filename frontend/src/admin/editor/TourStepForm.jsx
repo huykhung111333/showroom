@@ -1,15 +1,17 @@
+import { useTranslation } from "react-i18next";
 import { Camera, Trash2 } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
 const TRANSITION_PRESETS = [
-  { value: "smooth_orbit", label: "Smooth orbit" },
-  { value: "fly_in", label: "Fly in" },
-  { value: "pan_across", label: "Pan across" },
-  { value: "cut", label: "Cut (instant)" },
+  { value: "smooth_orbit", labelKey: "tourStepForm.transitions.smoothOrbit" },
+  { value: "fly_in", labelKey: "tourStepForm.transitions.flyIn" },
+  { value: "pan_across", labelKey: "tourStepForm.transitions.panAcross" },
+  { value: "cut", labelKey: "tourStepForm.transitions.cut" },
 ];
 
 export function TourStepForm({ localId }) {
+  const { t } = useTranslation("editor");
   const step = useProductEditorStore((s) =>
     s.draftConfig.tour?.steps?.find((st) => st.localId === localId),
   );
@@ -27,50 +29,50 @@ export function TourStepForm({ localId }) {
   return (
     <div className="pe-tour-step-form">
       <div className="pe-hotspot-form-header">
-        <span className="pe-panel-title">Edit Step</span>
-        <EditorIconButton aria-label="Remove tour step" tooltip="Remove tour step" tone="danger" onClick={() => removeTourStep(localId)}>
+        <span className="pe-panel-title">{t("tourStepForm.editStep")}</span>
+        <EditorIconButton aria-label={t("tourStepForm.removeStep")} tooltip={t("tourStepForm.removeStep")} tone="danger" onClick={() => removeTourStep(localId)}>
           <Trash2 size={14} strokeWidth={2} />
         </EditorIconButton>
       </div>
 
       <label className="pe-label">
-        <span>Step title</span>
+        <span>{t("tourStepForm.stepTitle")}</span>
         <input
           value={step.title ?? ""}
           onChange={(e) => field("title")(e.target.value)}
-          placeholder="What to show at this step"
+          placeholder={t("tourStepForm.stepTitlePlaceholder")}
           maxLength={200}
         />
       </label>
 
       <label className="pe-label">
-        <span>Description</span>
+        <span>{t("tourStepForm.description")}</span>
         <textarea
           rows={1}
           value={step.description ?? ""}
           onChange={(e) => field("description")(e.target.value)}
-          placeholder="Narration or caption"
+          placeholder={t("tourStepForm.descriptionPlaceholder")}
           maxLength={2000}
         />
       </label>
 
       <div className="pe-dense-grid">
         <label className="pe-label">
-          <span>Transition</span>
+          <span>{t("tourStepForm.transition")}</span>
           <select
             value={step.transitionPreset ?? "smooth_orbit"}
             onChange={(e) => field("transitionPreset")(e.target.value)}
           >
-            {TRANSITION_PRESETS.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
+            {TRANSITION_PRESETS.map((preset) => (
+              <option key={preset.value} value={preset.value}>{t(preset.labelKey)}</option>
             ))}
           </select>
         </label>
         <div className="pe-capture-row">
           <EditorIconButton
             disabled={!currentCameraState}
-            aria-label="Capture current camera for this step"
-            tooltip={currentCameraState ? "Capture current camera for this step" : "Move the camera in the canvas first"}
+            aria-label={t("tourStepForm.captureCamera")}
+            tooltip={currentCameraState ? t("tourStepForm.captureCamera") : t("tourStepForm.moveCameraFirst")}
             onClick={() => setCurrentCameraAsStep(localId, {
               cameraPosition: currentCameraState?.position,
               cameraTarget: currentCameraState?.target,
@@ -82,7 +84,7 @@ export function TourStepForm({ localId }) {
       </div>
 
       <label className="pe-range-field">
-        <span>Transition<strong>{step.duration ?? 2000}ms</strong></span>
+        <span>{t("tourStepForm.transition")}<strong>{step.duration ?? 2000}ms</strong></span>
         <input
           type="range"
           min="0" max="5000" step="100"
@@ -92,7 +94,7 @@ export function TourStepForm({ localId }) {
       </label>
 
       <label className="pe-range-field">
-        <span>Dwell<strong>{step.dwellDuration ?? 3000}ms</strong></span>
+        <span>{t("tourStepForm.dwell")}<strong>{step.dwellDuration ?? 3000}ms</strong></span>
         <input
           type="range"
           min="0" max="15000" step="500"
@@ -103,7 +105,7 @@ export function TourStepForm({ localId }) {
 
       {step.cameraPosition && (
         <div className="pe-pos-display">
-          <span className="pe-muted pe-pos-label">Camera position</span>
+          <span className="pe-muted pe-pos-label">{t("tourStepForm.cameraPosition")}</span>
           <code className="pe-pos-code">[{step.cameraPosition.map((v) => v.toFixed(2)).join(", ")}]</code>
         </div>
       )}

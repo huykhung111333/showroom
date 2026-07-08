@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { ProductViewerExperience } from "../../viewer/ProductViewerExperience";
 import { fetchPublishedProductConfig } from "../../public/publicApi";
 
 export function ProductModalOverlay({ placement, onClose }) {
+  const { t } = useTranslation("viewer");
   const productId = placement?.linkedProductId;
   const [state, setState] = useState({ product: null, loading: true, error: null });
 
@@ -29,14 +31,16 @@ export function ProductModalOverlay({ placement, onClose }) {
   if (!productId) return null;
 
   return (
-    <div className="v2-modal-overlay" role="dialog" aria-modal="true" aria-label="Product showroom" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="v2-modal-content" onClick={(event) => event.stopPropagation()}>
-        <button type="button" className="v2-modal-close" aria-label="Close product showroom" onClick={onClose}>
+    <div className="v2-modal-overlay" role="dialog" aria-modal="true" aria-label={t("productModal.ariaLabel")} onClick={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="v2-modal-shell">
+        <button type="button" className="v2-modal-close" aria-label={t("productModal.close")} onClick={onClose}>
           <X size={20} aria-hidden="true" />
         </button>
-        {state.loading && <div className="v2-modal-loading">Loading product...</div>}
-        {state.error && <div className="v2-modal-loading">Product could not be loaded.</div>}
-        {state.product && <ProductViewerExperience sourceConfig={state.product} />}
+        <div className="v2-modal-content" onClick={(event) => event.stopPropagation()}>
+          {state.loading && <div className="v2-modal-loading">{t("productModal.loading")}</div>}
+          {state.error && <div className="v2-modal-loading">{t("productModal.loadError")}</div>}
+          {state.product && <ProductViewerExperience sourceConfig={state.product} />}
+        </div>
       </div>
     </div>
   );

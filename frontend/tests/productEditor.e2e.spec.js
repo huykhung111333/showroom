@@ -18,6 +18,11 @@ const SNAPSHOTS_DIR = join(fileURLToPath(import.meta.url), "..", "snapshots");
 
 /** Sign in and wait for the admin key screen to disappear. */
 async function loginAdmin(page, path = "/admin") {
+  // This suite asserts on hardcoded English text throughout; pin the app to
+  // English so it doesn't break now that vi is the i18n default. Dedicated
+  // vi-default + language-switch coverage lives in public-routes.smoke.spec.js
+  // and showroom-v2-viewer.spec.js instead of rewriting every assertion here.
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");

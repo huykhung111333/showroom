@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 const {
   CANVAS_TOOLS,
+  boundsEqual,
   classifyPointerIntent,
   createPaddedBounds,
   getOverlappingPlacementCandidates,
@@ -71,6 +72,27 @@ describe("editor interaction helpers", () => {
   it("resolvePlacementBounds returns null when neither an override nor auto bounds exist", () => {
     assert.equal(resolvePlacementBounds({ overrides: null }, null), null);
     assert.equal(resolvePlacementBounds(null, null), null);
+  });
+
+  it("boundsEqual treats bounds with equal center/size values as equal regardless of object identity", () => {
+    const a = { center: [0, 1, 0], size: [2, 3, 4] };
+    const b = { center: [0, 1, 0], size: [2, 3, 4] };
+    assert.equal(boundsEqual(a, b), true);
+    assert.equal(boundsEqual(a, a), true);
+  });
+
+  it("boundsEqual detects differing center or size values", () => {
+    const base = { center: [0, 1, 0], size: [2, 3, 4] };
+    assert.equal(boundsEqual(base, { center: [0, 1, 0.01], size: [2, 3, 4] }), false);
+    assert.equal(boundsEqual(base, { center: [0, 1, 0], size: [2, 3, 4.5] }), false);
+  });
+
+  it("boundsEqual treats missing bounds as unequal unless both are the same nullish value", () => {
+    const bounds = { center: [0, 1, 0], size: [2, 3, 4] };
+    assert.equal(boundsEqual(null, bounds), false);
+    assert.equal(boundsEqual(bounds, null), false);
+    assert.equal(boundsEqual(null, null), true);
+    assert.equal(boundsEqual(undefined, undefined), true);
   });
 
   it("extracts distinct overlapping placement candidates nearest-first", () => {

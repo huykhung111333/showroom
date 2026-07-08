@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const DIACRITIC_RE = new RegExp("[\\u0300-\\u036f]", "g");
@@ -15,6 +16,7 @@ function toSlug(name) {
 }
 
 export function ProductInfoForm() {
+  const { t } = useTranslation("editor");
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
 
@@ -46,28 +48,28 @@ export function ProductInfoForm() {
 
   const slugValue = draftConfig.slug ?? "";
   const slugFormatError = slugValue && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugValue)
-    ? "Lowercase letters, numbers, and hyphens only (e.g. my-product)"
+    ? t("productInfoForm.slugFormatError")
     : null;
 
   return (
     <div className="pe-panel pe-panel--info">
-      <h3 className="pe-panel-title">Product Info</h3>
+      <h3 className="pe-panel-title">{t("productInfoForm.title")}</h3>
 
       <label className="pe-label">
-        <span>Name</span>
+        <span>{t("productInfoForm.name")}</span>
         <input
           value={draftConfig.name ?? ""}
           onChange={(e) => updateConfig({ name: e.target.value })}
-          placeholder="Product name"
-          aria-label="Product name"
+          placeholder={t("productInfoForm.namePlaceholder")}
+          aria-label={t("productInfoForm.namePlaceholder")}
         />
       </label>
 
       <div className="pe-label">
         <div className="pe-slug-header">
-          <span>Slug</span>
+          <span>{t("productInfoForm.slug")}</span>
           <button type="button" className="pe-btn pe-btn--link" onClick={handleGenerateSlug}>
-            ↺ from name
+            {t("productInfoForm.slugFromName")}
           </button>
         </div>
         <input
@@ -75,46 +77,46 @@ export function ProductInfoForm() {
           value={slugValue}
           onChange={(e) => updateConfig({ slug: e.target.value })}
           placeholder="my-product-name"
-          aria-label="Product slug"
+          aria-label={t("productInfoForm.slugAriaLabel")}
           spellCheck={false}
         />
         {slugFormatError
           ? <span className="pe-slug-error" role="alert">{slugFormatError}</span>
-          : <span className="pe-hint">Used in the public URL — lowercase, hyphens only</span>
+          : <span className="pe-hint">{t("productInfoForm.slugHint")}</span>
         }
       </div>
 
       <label className="pe-label">
-        <span>Tagline</span>
+        <span>{t("productInfoForm.tagline")}</span>
         <input
           value={productInfo.tagline ?? ""}
           onChange={(e) => updateInfo({ tagline: e.target.value })}
-          placeholder="Short headline for the product"
+          placeholder={t("productInfoForm.taglinePlaceholder")}
         />
       </label>
 
       <label className="pe-label">
-        <span>Description</span>
+        <span>{t("productInfoForm.description")}</span>
         <textarea
           rows={3}
           value={draftConfig.description ?? ""}
           onChange={(e) => updateConfig({ description: e.target.value })}
-          placeholder="Short product description"
+          placeholder={t("productInfoForm.descriptionPlaceholder")}
         />
       </label>
 
       <fieldset className="pe-fieldset">
-        <legend className="pe-label-text">Call to Action</legend>
+        <legend className="pe-label-text">{t("productInfoForm.callToAction")}</legend>
         <label className="pe-label">
-          <span>Label</span>
+          <span>{t("productInfoForm.ctaLabel")}</span>
           <input
             value={productInfo.cta?.label ?? ""}
             onChange={(e) => updateInfo({ cta: { ...productInfo.cta, label: e.target.value } })}
-            placeholder="Buy Now"
+            placeholder={t("productInfoForm.ctaLabelPlaceholder")}
           />
         </label>
         <label className="pe-label">
-          <span>URL</span>
+          <span>{t("productInfoForm.ctaUrl")}</span>
           <input
             type="url"
             value={productInfo.cta?.url ?? ""}
@@ -126,24 +128,24 @@ export function ProductInfoForm() {
 
       <div className="pe-specs">
         <div className="pe-specs__header">
-          <span className="pe-label-text">Specs</span>
-          <button type="button" className="pe-btn pe-btn--xs" onClick={addSpec}>+ Add</button>
+          <span className="pe-label-text">{t("productInfoForm.specs")}</span>
+          <button type="button" className="pe-btn pe-btn--xs" onClick={addSpec}>{t("productInfoForm.addSpec")}</button>
         </div>
         {specs.map((spec, i) => (
           <div key={i} className="pe-specs__row">
             <input
               value={spec.label}
               onChange={(e) => updateSpec(i, "label", e.target.value)}
-              placeholder="Label"
+              placeholder={t("productInfoForm.specLabelPlaceholder")}
               className="pe-specs__label"
             />
             <input
               value={spec.value}
               onChange={(e) => updateSpec(i, "value", e.target.value)}
-              placeholder="Value"
+              placeholder={t("productInfoForm.specValuePlaceholder")}
               className="pe-specs__value"
             />
-            <button type="button" className="pe-btn pe-btn--xs pe-btn--danger" onClick={() => removeSpec(i)}>×</button>
+            <button type="button" className="pe-btn pe-btn--xs pe-btn--danger" onClick={() => removeSpec(i)} aria-label={t("productInfoForm.removeSpec")}>×</button>
           </div>
         ))}
       </div>

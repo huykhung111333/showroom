@@ -1,0 +1,129 @@
+{
+  "nav": {
+    "mainNavigation": "Điều hướng chính",
+    "home": "Trang chủ",
+    "products": "Sản phẩm",
+    "showrooms": "Showroom"
+  },
+  "breadcrumbs": {
+    "ariaLabel": "Đường dẫn điều hướng"
+  },
+  "gallery": {
+    "ariaLabel": "Thư viện ảnh sản phẩm",
+    "heading": "Ảnh sản phẩm",
+    "noImageUrl": "Không có đường dẫn ảnh",
+    "previousImage": "Ảnh trước",
+    "nextImage": "Ảnh tiếp theo",
+    "thumbnailsAriaLabel": "Ảnh trong thư viện",
+    "showImage": "Xem ảnh {{index}}",
+    "fallbackTitle": "Ảnh thư viện",
+    "fallbackDescription": "Không có mô tả ảnh"
+  },
+  "footer": {
+    "tagline": "Trải nghiệm sản phẩm 3D tương tác, xây dựng cho nền tảng web."
+  },
+  "landing": {
+    "badge": "Nền tảng showroom tương tác",
+    "heroTitle": "Trải Nghiệm Sản Phẩm 3D Tương Tác",
+    "heroDescription": "Trình bày sản phẩm trong không gian 3D sống động với chuyến tham quan hướng dẫn, điểm nhấn, vật liệu tùy chỉnh, ảnh chụp màn hình và các góc nhìn có thể chia sẻ.",
+    "searchAriaLabel": "Tìm sản phẩm",
+    "searchPlaceholder": "Tìm sản phẩm...",
+    "searchButton": "Tìm kiếm",
+    "ctaExploreProducts": "Khám phá sản phẩm",
+    "ctaExploreShowrooms": "Khám phá showroom",
+    "platformCapabilities": "Tính năng nền tảng",
+    "capabilityBrowserBased": "3D chạy ngay trên trình duyệt",
+    "capabilityShareable": "Cấu hình có thể chia sẻ",
+    "capabilityGuided": "Câu chuyện sản phẩm có hướng dẫn",
+    "featuresKicker": "Xây dựng cho việc kể chuyện sản phẩm",
+    "featuresTitle": "Một cách rõ ràng hơn để trình bày từng chi tiết.",
+    "featuresDescription": "Mang đến cho đội ngũ và khách hàng một trải nghiệm tập trung để khám phá sản phẩm, hiểu các tính năng chính và chia sẻ góc nhìn đã cấu hình.",
+    "feature1Title": "Xem 3D sống động",
+    "feature1Description": "Quan sát sản phẩm từ mọi góc độ trong trình xem đáp ứng ngay trên trình duyệt.",
+    "feature2Title": "Chuyến tham quan sản phẩm có hướng dẫn",
+    "feature2Description": "Dẫn dắt người xem qua một chuỗi điểm nhấn sản phẩm có chủ đích.",
+    "feature3Title": "Điểm nhấn tương tác",
+    "feature3Description": "Kết nối chi tiết sản phẩm chính xác với thông tin ngữ cảnh rõ ràng.",
+    "feature4Title": "Cấu hình có thể chia sẻ",
+    "feature4Description": "Chụp ảnh màn hình và chia sẻ liên kết giữ nguyên góc nhìn sản phẩm đã chọn.",
+    "valueKicker": "Thiết kế cho các buổi demo nội bộ",
+    "valueTitle": "Chuyển từ danh sách sản phẩm sang đánh giá thực chất, không còn ma sát khi bàn giao.",
+    "valueItem1": "Trình bày sản phẩm nhất quán",
+    "valueItem2": "Đánh giá trực quan nhanh hơn",
+    "valueItem3": "Ít liên kết thủ công hơn",
+    "productsKicker": "Sản phẩm",
+    "productsTitle": "Vào thẳng phần xem sản phẩm.",
+    "productsDescription": "Duyệt danh mục sản phẩm đã xuất bản.",
+    "showroomsKicker": "Showroom",
+    "showroomsTitle": "Tham quan không gian nhiều sản phẩm.",
+    "showroomsDescription": "Duyệt danh mục showroom đã xuất bản.",
+    "ctaKicker": "Sẵn sàng khám phá?",
+    "ctaTitle": "Xem sản phẩm trong trình xem được xây dựng cho tương tác.",
+    "ctaButton": "Xem tất cả sản phẩm",
+    "previewLabel": "Xem trước sản phẩm đã xuất bản",
+    "previewHeading": "Sản phẩm đã xuất bản",
+    "previewLive": "Đang hoạt động",
+    "previewLoading": "Đang tải sản phẩm đã xuất bản...",
+    "previewError": "Duyệt danh mục sản phẩm để bắt đầu."
+  },
+  "products": {
+    "badge": "Danh mục đã xuất bản",
+    "title": "Khám phá sản phẩm của chúng tôi",
+    "description": "Khám phá sản phẩm đã xuất bản trong trình xem 3D tương tác.",
+    "searchAriaLabel": "Tìm sản phẩm",
+    "searchPlaceholder": "Tìm sản phẩm...",
+    "emptyFiltered": "Không có sản phẩm nào khớp với tìm kiếm của bạn.",
+    "emptyDefault": "Hiện chưa có sản phẩm nào được xuất bản.",
+    "loadError": "Không thể tải sản phẩm. Vui lòng thử lại sau.",
+    "loadingSkeletonAriaLabel": "Đang tải sản phẩm",
+    "viewProduct": "Xem sản phẩm",
+    "fallbackDescription": "Khám phá chi tiết sản phẩm này."
+  },
+  "showroom": {
+    "spaceType": {
+      "all": "Tất cả loại không gian",
+      "INFINITE_STUDIO": "Studio vô hạn",
+      "BOUNDED_ROOM": "Phòng giới hạn",
+      "TEMPLATE": "Mẫu dựng sẵn"
+    }
+  },
+  "showrooms": {
+    "badge": "Không gian đã xuất bản",
+    "title": "Khám phá showroom",
+    "description": "Tham quan không gian 3D nhiều sản phẩm.",
+    "searchAriaLabel": "Tìm showroom",
+    "searchPlaceholder": "Tìm showroom...",
+    "filterAriaLabel": "Lọc theo loại không gian",
+    "loading": "Đang tải showroom...",
+    "loadError": "Không thể tải showroom.",
+    "previewLoadError": "Không thể tải showroom. Vui lòng thử lại sau.",
+    "emptyFiltered": "Không có showroom nào khớp với tìm kiếm của bạn.",
+    "emptyDefault": "Hiện chưa có showroom nào được xuất bản.",
+    "placementsCount": "{{count}} vị trí đặt",
+    "enterShowroom": "Vào showroom",
+    "fallbackDescription": "Tham quan showroom này."
+  },
+  "viewerGate": {
+    "backToProduct": "< Quay lại sản phẩm",
+    "loadingProduct": "Đang tải sản phẩm...",
+    "productNotFound": "Không tìm thấy sản phẩm."
+  },
+  "productDetail": {
+    "badge": "Sản phẩm đã xuất bản",
+    "fallbackDescription": "Khám phá sản phẩm này trong không gian 3D.",
+    "viewIn3D": "Xem trong không gian 3D"
+  },
+  "showroomDetail": {
+    "loading": "Đang tải showroom...",
+    "notAvailable": "Showroom này hiện không khả dụng.",
+    "badge": "Không gian đã xuất bản",
+    "fallbackDescription": "{{count}} sản phẩm để khám phá",
+    "spaceTypeLabel": "Loại không gian",
+    "productsHeading": "Sản phẩm trong showroom này",
+    "noLinkedProducts": "Chưa có sản phẩm nào được liên kết."
+  },
+  "notFound": {
+    "message": "Không tìm thấy trang.",
+    "returnHome": "Về trang chủ"
+  }
+}

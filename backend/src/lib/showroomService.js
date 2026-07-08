@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
-import { normalizeEnvironmentHdrKey } from "./environmentAssets.js";
+import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "./environmentAssets.js";
 import { storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 
@@ -269,16 +269,28 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
 
   placements.forEach((placement, index) => {
     const prefix = `placements.${index}`;
+    let asset = null;
     if (!placement?.assetId) {
-      errors.push(issue("PLACEMENT_MISSING_ASSET", `${prefix}.assetId`, "Placement must reference a model asset"));
+      errors.push(issue("PLACEMENT_MISSING_ASSET", `${prefix}.assetId`, "Placement must reference an asset"));
     } else {
-      const asset = assetById.get(placement.assetId);
-      const assetError = assertReadyAsset(asset, "MODEL", "placement asset");
-      if (assetError) {
-        errors.push(issue("PLACEMENT_ASSET_NOT_READY", `${prefix}.assetId`, assetError));
-      } else if (asset?.sizeBytes && Number(asset.sizeBytes) > MODEL_WARNING_BYTES) {
-        warnings.push(issue("MODEL_LARGE", `${prefix}.assetId`, `Model is ${(Number(asset.sizeBytes) / 1_000_000).toFixed(1)} MB; consider optimizing below 10 MB`));
+      asset = assetById.get(placement.assetId);
+      if (asset && asset.kind !== "MODEL" && asset.kind !== "IMAGE") {
+        errors.push(issue("PLACEMENT_ASSET_INVALID_KIND", `${prefix}.assetId`, `Placement asset must be MODEL or IMAGE (got ${asset.kind})`));
+      } else {
+        // kind is already narrowed to MODEL/IMAGE (or asset is null) by the
+        // check above, so assertReadyAsset's kind-mismatch branch can never
+        // fire here — this only exists to trigger its !asset/status checks.
+        const assetError = assertReadyAsset(asset, asset?.kind, "placement asset");
+        if (assetError) {
+          errors.push(issue("PLACEMENT_ASSET_NOT_READY", `${prefix}.assetId`, assetError));
+        } else if (asset.kind === "MODEL" && asset.sizeBytes && Number(asset.sizeBytes) > MODEL_WARNING_BYTES) {
+          warnings.push(issue("MODEL_LARGE", `${prefix}.assetId`, `Model is ${(Number(asset.sizeBytes) / 1_000_000).toFixed(1)} MB; consider optimizing below 10 MB`));
+        }
       }
+    }
+
+    if (placement?.isRoomShell === true && asset && asset.kind !== "MODEL") {
+      errors.push(issue("ROOM_SHELL_REQUIRES_MODEL", `${prefix}.isRoomShell`, "Only a MODEL placement can be marked as Room shell"));
     }
 
     if (!isVec3(placement?.position)) errors.push(issue("PLACEMENT_INVALID_POSITION", `${prefix}.position`, "Placement position must be [x,y,z]"));
@@ -369,9 +381,21 @@ export async function publishShowroomDraft(showroomId, client = prisma) {
   });
 }
 
-export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
+export async function serializeShowroom(req, showroom, { includeDraft = true, environmentCache = new Map() } = {}) {
   const draftConfig = showroom.draft?.configSnapshot ? objectOrEmpty(showroom.draft.configSnapshot) : null;
-  const baseConfig = serializeShowroomConfig(req, draftConfig ?? createDefaultShowroomConfig(showroom));
+  // Only serialize the draft config (which may need an environment lookup)
+  // when it's actually going to be returned — includeDraft=false callers
+  // (the public showroom routes) used to pay for this and throw it away.
+  const needsDraftConfig = includeDraft && Boolean(showroom.draft);
+  const [baseConfig, environmentConfig, publishedConfigSnapshot] = await Promise.all([
+    needsDraftConfig
+      ? serializeShowroomConfig(req, draftConfig ?? createDefaultShowroomConfig(showroom), environmentCache)
+      : null,
+    serializeEnvironmentConfig(req, showroom.environmentConfig, { cache: environmentCache }),
+    showroom.publishedConfig
+      ? serializeShowroomConfig(req, showroom.publishedConfig.configSnapshot, environmentCache)
+      : null,
+  ]);
   return {
     id: showroom.id,
     name: showroom.name,
@@ -382,7 +406,7 @@ export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
     templateId: showroom.templateId,
     template: serializeTemplate(req, showroom.template),
     roomConfig: showroom.roomConfig,
-    environmentConfig: serializeEnvironmentConfig(req, showroom.environmentConfig),
+    environmentConfig,
     lightingConfig: showroom.lightingConfig,
     backgroundConfig: showroom.backgroundConfig,
     floorConfig: showroom.floorConfig,
@@ -395,7 +419,7 @@ export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
     publishedAt: showroom.publishedAt,
     createdAt: showroom.createdAt,
     updatedAt: showroom.updatedAt,
-    draft: includeDraft && showroom.draft
+    draft: needsDraftConfig
       ? {
           configSnapshot: baseConfig,
           version: showroom.draft.version,
@@ -405,19 +429,45 @@ export function serializeShowroom(req, showroom, { includeDraft = true } = {}) {
       : null,
     publishedConfig: showroom.publishedConfig
       ? {
-          configSnapshot: serializeShowroomConfig(req, showroom.publishedConfig.configSnapshot),
+          configSnapshot: publishedConfigSnapshot,
           publishedAt: showroom.publishedConfig.publishedAt,
         }
       : null,
   };
 }
 
-export function serializeShowroomConfig(req, config) {
+export async function serializeShowroomConfig(req, config, environmentCache = new Map()) {
   const snapshot = objectOrEmpty(config);
   return {
     ...snapshot,
-    environmentConfig: serializeEnvironmentConfig(req, snapshot.environmentConfig),
+    environmentConfig: await serializeEnvironmentConfig(req, snapshot.environmentConfig, { cache: environmentCache }),
   };
+}
+
+// Batch-preloads every catalog Environment (+ its linked HDR Asset)
+// referenced by a page of showrooms — across their live environmentConfig,
+// draft configSnapshot, and publishedConfig configSnapshot — in a single
+// query. Pass the resulting Map as `environmentCache` to serializeShowroom()
+// for each item so list endpoints don't issue one environment lookup per
+// showroom per config (draft/live/published).
+export async function preloadEnvironmentsForShowrooms(showrooms, client = prisma) {
+  const ids = new Set();
+  for (const showroom of showrooms) {
+    collectEnvironmentId(ids, showroom.environmentConfig);
+    collectEnvironmentId(ids, showroom.draft?.configSnapshot?.environmentConfig);
+    collectEnvironmentId(ids, showroom.publishedConfig?.configSnapshot?.environmentConfig);
+  }
+  if (ids.size === 0) return new Map();
+  const environments = await client.environment.findMany({
+    where: { id: { in: [...ids] } },
+    include: { hdrAsset: true },
+  });
+  return new Map(environments.map((environment) => [environment.id, environment]));
+}
+
+function collectEnvironmentId(ids, environmentConfig) {
+  const id = objectOrEmpty(environmentConfig).id;
+  if (id) ids.add(id);
 }
 
 export function serializeTemplate(req, template) {
@@ -436,9 +486,43 @@ export function serializeTemplate(req, template) {
   };
 }
 
-function serializeEnvironmentConfig(req, environmentConfig) {
+async function serializeEnvironmentConfig(req, environmentConfig, { client = prisma, cache } = {}) {
   const config = objectOrEmpty(environmentConfig);
   if (!config.id && !config.hdrUrl) return environmentConfig ?? null;
+
+  // Catalog-linked environment: id is the only trustworthy field. Always
+  // re-resolve hdrUrl/hdrPublicUrl fresh from the Environment (+ its linked
+  // HDR Asset) rather than trusting whatever was last cached in this JSON —
+  // a cached copy silently goes stale the moment the catalog's HDR changes.
+  if (config.id) {
+    // `cache` dedupes repeated lookups of the same environment id within one
+    // serializeShowroom() call (draft/live/published configs usually share
+    // it) and, when preloaded via preloadEnvironmentsForShowrooms(), across
+    // an entire list-endpoint page. `undefined` means "not seen"; an entry
+    // explicitly set to `null` means "looked up, doesn't exist" — both are
+    // distinguished via has(), so a missing environment isn't re-queried.
+    let environment;
+    if (cache?.has(config.id)) {
+      environment = cache.get(config.id);
+    } else {
+      environment = await client.environment.findUnique({
+        where: { id: config.id },
+        include: { hdrAsset: true },
+      });
+      cache?.set(config.id, environment ?? null);
+    }
+    if (environment) {
+      const { hdrUrl, hdrReady } = resolveEnvironmentHdrSource(environment);
+      return {
+        ...config,
+        hdrUrl,
+        hdrPublicUrl: hdrReady ? storageProvider.resolvePublicUrl(hdrUrl, req) : null,
+      };
+    }
+    // Environment row is gone — fall through to the legacy path below, which
+    // still renders from a directly-stored hdrUrl if one exists.
+  }
+
   const hdrUrl = config.hdrUrl ? normalizeEnvironmentHdrKey(config.hdrUrl) : null;
   return {
     ...config,

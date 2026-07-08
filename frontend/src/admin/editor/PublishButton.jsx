@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, Send } from "lucide-react";
 import { useToast } from "../AdminCommon";
 import { publishProductEditor, validateProductEditor } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function PublishButton({ adminApiKey, onPublished }) {
+  const { t } = useTranslation("editor");
   const toast = useToast();
   const productId = useProductEditorStore((s) => s.productId);
   const checklist = useProductEditorStore((s) => s.checklist);
@@ -36,7 +38,7 @@ export function PublishButton({ adminApiKey, onPublished }) {
       if (isDirty) {
         const saveResult = await triggerSave();
         if (!saveResult?.ok) {
-          setError("Save failed. Fix the connection and try again.");
+          setError(t("publishButton.saveFailed"));
           return;
         }
       }
@@ -52,8 +54,8 @@ export function PublishButton({ adminApiKey, onPublished }) {
       const body = await publishProductEditor(productId, adminApiKey);
       await onPublished?.(body);
       setPhase("published");
-      setSuccessMessage("Published successfully.");
-      toast?.("Product published.");
+      setSuccessMessage(t("publishButton.publishedSuccessfully"));
+      toast?.(t("publishButton.productPublished"));
       successTimerRef.current = setTimeout(() => {
         setPhase("idle");
         setSuccessMessage(null);
@@ -89,7 +91,7 @@ export function PublishButton({ adminApiKey, onPublished }) {
         onClick={handlePublish}
       >
         {phase === "published" ? <CheckCircle2 size={14} /> : <Send size={14} />}
-        {getPublishLabel(phase)}
+        {getPublishLabel(t, phase)}
       </button>
       {successMessage && <p className="pe-publish-success" role="status">{successMessage}</p>}
       {error && <p className="pe-publish-error" role="alert">{error}</p>}
@@ -97,10 +99,10 @@ export function PublishButton({ adminApiKey, onPublished }) {
   );
 }
 
-function getPublishLabel(phase) {
-  if (phase === "saving") return "Saving...";
-  if (phase === "checking") return "Checking...";
-  if (phase === "publishing") return "Publishing...";
-  if (phase === "published") return "Published";
-  return "Publish";
+function getPublishLabel(t, phase) {
+  if (phase === "saving") return t("publishButton.saving");
+  if (phase === "checking") return t("publishButton.checking");
+  if (phase === "publishing") return t("publishButton.publishing");
+  if (phase === "published") return t("publishButton.published");
+  return t("publishButton.publish");
 }

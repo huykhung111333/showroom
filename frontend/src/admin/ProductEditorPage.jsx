@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AdminError, CollapsibleSection, ConfirmDialog, FormSkeleton, ValidationSummary, useNavigationGuard, useDraftRecovery, useToast } from "./AdminCommon";
 import {
   cancelUpload,
@@ -28,6 +29,7 @@ import {
 } from "./productEditorModel";
 
 export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }) {
+  const { t, i18n } = useTranslation("admin");
   const [form, setForm] = useState(createEmptyProductForm);
   const [state, setState] = useState({ loading: true, saving: false, deleting: false, error: null });
   const [assets, setAssets] = useState([]);
@@ -56,7 +58,7 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
     () => suggestModelAssetKey(form.id || form.name, modelUpload.file?.name),
     [form.id, form.name, modelUpload.file],
   );
-  const modelUploadError = validateModelUpload(modelUpload.file, modelUploadKey, modelUpload.capabilities);
+  const modelUploadError = validateModelUpload(t, modelUpload.file, modelUploadKey, modelUpload.capabilities);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,7 +110,7 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
       const updated = await validateAsset(asset.id, adminApiKey);
       setAssets((current) => current.map((item) => item.id === updated.id ? updated : item));
       update({ modelAsset: updated });
-      toast("Model asset validation completed.");
+      toast(t("productEdit.toastModelValidated"));
       setState((current) => ({ ...current, error: null }));
     } catch (error) { setState((current) => ({ ...current, error })); }
     finally { setValidatingAssetId(null); }
@@ -145,7 +147,7 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
         asset: completed,
         error: null,
       }));
-      toast(completed.status === "READY" ? "Model uploaded and selected." : "Model uploaded but needs review.");
+      toast(completed.status === "READY" ? t("productEdit.toastModelUploaded") : t("productEdit.toastModelNeedsReview"));
     } catch (error) {
       if (error.name !== "AbortError") {
         setModelUpload((current) => ({ ...current, phase: "failed", error }));
@@ -184,7 +186,7 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
       savedFormRef.current = newForm;
       setState((current) => ({ ...current, saving: false }));
       clearDraft();
-      toast("Saved successfully.");
+      toast(t("assets.toastSaved"));
     } catch (error) {
       setState((current) => ({ ...current, saving: false, error }));
     }
@@ -219,7 +221,10 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
   async function remove() {
     setShowDeleteConfirm(false);
     setState((current) => ({ ...current, deleting: true, error: null }));
-    try { await deleteProduct(productId, adminApiKey); onNavigate("/admin/products?message=Product deleted."); }
+    try {
+      await deleteProduct(productId, adminApiKey);
+      onNavigate(`/admin/products?message=${encodeURIComponent(t("productEdit.toastProductDeleted"))}`);
+    }
     catch (error) { setState((current) => ({ ...current, deleting: false, error })); }
   }
 
@@ -227,9 +232,9 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
     <section className="admin-card">
       {pendingPath && (
         <ConfirmDialog
-          title="Leave without saving?"
-          description="Your changes will be lost if you leave now."
-          confirmLabel="Leave"
+          title={t("productEdit.leaveDialogTitle")}
+          description={t("productEdit.leaveDialogDesc")}
+          confirmLabel={t("productEdit.leaveConfirm")}
           confirmVariant="danger"
           onConfirm={confirmLeave}
           onCancel={cancelLeave}
@@ -237,9 +242,9 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
       )}
       {showDeleteConfirm && (
         <ConfirmDialog
-          title={`Delete product "${productId}"?`}
-          description="This will delete the product and all nested metadata. This cannot be undone."
-          confirmLabel="Delete"
+          title={t("productEdit.deleteProductTitle", { id: productId })}
+          description={t("productEdit.deleteProductDesc")}
+          confirmLabel={t("assets.deleteConfirm")}
           confirmVariant="danger"
           onConfirm={remove}
           onCancel={() => setShowDeleteConfirm(false)}
@@ -247,24 +252,24 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
       )}
       <div className="admin-card-header">
         <div>
-          <h2>Edit Product: {productId}</h2>
-          <p>Structured mode is the source of truth. Advanced JSON is applied only after validation.</p>
+          <h2>{t("productEdit.heading", { id: productId })}</h2>
+          <p>{t("productEdit.tagline")}</p>
         </div>
-        {form.id && <a href={`/showroom/${encodeURIComponent(form.id)}`} target="_blank" rel="noreferrer">Open showroom</a>}
+        {form.id && <a href={`/showroom/${encodeURIComponent(form.id)}`} target="_blank" rel="noreferrer">{t("products.openShowroom")}</a>}
       </div>
       {state.loading && <FormSkeleton rows={5} />}
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {state.error && <AdminError error={state.error} />}
       {draftPrompt && (
         <div className="admin-draft-recovery-bar">
-          <span>Unsaved draft from {new Date(draftPrompt.ts).toLocaleTimeString()} found.</span>
-          <button type="button" onClick={() => { setForm(draftPrompt.form); setDraftPrompt(null); }}>Restore</button>
-          <button type="button" onClick={() => { clearDraft(); setDraftPrompt(null); }}>Dismiss</button>
+          <span>{t("productEdit.draftFound", { time: new Date(draftPrompt.ts).toLocaleTimeString(i18n.language) })}</span>
+          <button type="button" onClick={() => { setForm(draftPrompt.form); setDraftPrompt(null); }}>{t("productEdit.restore")}</button>
+          <button type="button" onClick={() => { clearDraft(); setDraftPrompt(null); }}>{t("actions.dismiss", { ns: "common" })}</button>
         </div>
       )}
       {!state.loading && (
         <form className="admin-form" noValidate onSubmit={submit}>
-          <CollapsibleSection title="Basic Info" defaultOpen>
+          <CollapsibleSection title={t("productForm.basicInfoLegend")} defaultOpen>
             <BasicProductFields
               assets={assets}
               fieldErrors={fieldErrors}
@@ -289,35 +294,35 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
               validating={Boolean(validatingAssetId)}
             />
           </CollapsibleSection>
-          <CollapsibleSection title="Colors" badge={form.colors.length}>
+          <CollapsibleSection title={t("productForm.colorsLegend")} badge={form.colors.length}>
             <ColorsEditor form={form} update={update} />
           </CollapsibleSection>
-          <CollapsibleSection title="Materials" badge={form.materials.length}>
+          <CollapsibleSection title={t("productForm.materialsLegend")} badge={form.materials.length}>
             <MaterialsEditor form={form} update={update} />
           </CollapsibleSection>
-          <CollapsibleSection title="Hotspots" badge={form.hotspots.length}>
+          <CollapsibleSection title={t("productForm.hotspotsLegend")} badge={form.hotspots.length}>
             <HotspotsEditor form={form} update={update} />
           </CollapsibleSection>
-          <CollapsibleSection title="Tour Steps" badge={form.tourSteps.length}>
+          <CollapsibleSection title={t("productForm.tourStepsLegend")} badge={form.tourSteps.length}>
             <TourStepsEditor form={form} update={update} />
           </CollapsibleSection>
           <fieldset className="admin-fieldset">
-              <legend>Replace Model Asset</legend>
-              <p className="admin-hint">Atomically swap the model asset reference. The old asset is not deleted — it can be rolled back or cleaned up separately.</p>
-              {isDirty && <p className="admin-error" role="alert">You have unsaved changes. Save first to avoid losing them when the form refreshes after replacement.</p>}
-              {replaceState.previousAsset && <p className="admin-success">Replaced — previous asset: <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? "Rolling back..." : "Rollback"}</button></p>}
+              <legend>{t("productEdit.replaceModelLegend")}</legend>
+              <p className="admin-hint">{t("productEdit.replaceModelHint")}</p>
+              {isDirty && <p className="admin-error" role="alert">{t("productEdit.unsavedChangesWarning")}</p>}
+              {replaceState.previousAsset && <p className="admin-success">{t("productEdit.replacedPreviousAsset")} <code>{replaceState.previousAsset.key}</code> <button type="button" disabled={replaceState.replacing} onClick={rollbackModelAsset}>{replaceState.replacing ? t("productEdit.rollingBack") : t("productEdit.rollback")}</button></p>}
               {replaceState.error && <AdminError error={replaceState.error} />}
-              <label><span>Replace with READY MODEL asset</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">Select a READY asset...</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
-              <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? "Replacing..." : "Replace Asset"}</button></div>
+              <label><span>{t("productEdit.replaceWithReadyLabel")}</span><select value={replaceState.selectedAssetId} onChange={(e) => setReplaceState((curr) => ({ ...curr, selectedAssetId: e.target.value, error: null }))}><option value="">{t("productEdit.selectReadyAssetOption")}</option>{assets.filter((a) => a.status === "READY").map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}</select></label>
+              <div className="admin-form-actions"><button type="button" disabled={!replaceState.selectedAssetId || replaceState.replacing} onClick={replaceModelAsset}>{replaceState.replacing ? t("productEdit.replacing") : t("productEdit.replaceAsset")}</button></div>
             </fieldset>
           <ValidationSummary errors={formErrors} />
           <div className="admin-form-actions">
             <button type="submit" disabled={state.saving || state.deleting || hasErrors}>
-              {state.saving ? "Saving..." : "Save Changes"}
+              {state.saving ? t("assets.saving") : t("assets.saveChanges")}
             </button>
-            <button type="button" onClick={() => onNavigate("/admin/products")}>Back to list</button>
+            <button type="button" onClick={() => onNavigate("/admin/products")}>{t("assets.backToList")}</button>
             <button type="button" className="admin-danger-button" disabled={state.saving || state.deleting} onClick={() => setShowDeleteConfirm(true)}>
-              {state.deleting ? "Deleting..." : "Delete Product"}
+              {state.deleting ? t("productEdit.deleting") : t("productEdit.deleteProductButton")}
             </button>
           </div>
         </form>
@@ -327,32 +332,33 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
 }
 
 function ModelUploadField({ capabilities, error, file, phase, progress, selectedKey, validationError, onCancel, onFile, onUpload }) {
+  const { t } = useTranslation("admin");
   const busy = ["creating", "uploading", "validating"].includes(phase);
-  if (!capabilities && !error) return <p className="admin-muted">Checking upload support...</p>;
+  if (!capabilities && !error) return <p className="admin-muted">{t("assets.checkingUploadSupport")}</p>;
   if (capabilities && !capabilities.directUpload) {
-    return <p className="admin-muted">Direct upload is not available for this storage provider. Use Assets &gt; Upload Asset, then select the MODEL asset here.</p>;
+    return <p className="admin-muted">{t("productEdit.directUploadUnavailableGeneric")}</p>;
   }
   return (
     <div className="admin-inline-upload">
       <div className="admin-inline-upload-grid">
         <label>
-          <span>Upload model file</span>
+          <span>{t("productEdit.uploadModelFileLabel")}</span>
           <input type="file" accept=".glb,.gltf" disabled={busy} onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
         </label>
         <div className="admin-upload-status">
-          <span className="admin-muted">{file ? file.name : "No file selected"}</span>
+          <span className="admin-muted">{file ? file.name : t("productEdit.noFileSelected")}</span>
           <button type="button" disabled={busy || !file || Boolean(validationError) || ["invalid", "failed"].includes(phase)} onClick={onUpload}>
-            {busy ? "Uploading..." : "Upload and select"}
+            {busy ? t("productEdit.uploading") : t("productEdit.uploadAndSelect")}
           </button>
-          {phase === "uploading" && <button type="button" onClick={onCancel}>Cancel</button>}
-          {["invalid", "failed"].includes(phase) && <p className="admin-muted">Pick a different file to try again.</p>}
+          {phase === "uploading" && <button type="button" onClick={onCancel}>{t("actions.cancel", { ns: "common" })}</button>}
+          {["invalid", "failed"].includes(phase) && <p className="admin-muted">{t("productEdit.pickDifferentFile")}</p>}
         </div>
       </div>
-      {selectedKey && <p className="admin-muted">Will upload to <code>{selectedKey}</code></p>}
+      {selectedKey && <p className="admin-muted">{t("productEdit.willUploadTo")} <code>{selectedKey}</code></p>}
       {busy && <div className="admin-upload-progress"><progress max="100" value={progress} /><span>{phase}: {progress}%</span></div>}
-      {phase === "ready" && <p className="admin-success">Model uploaded and selected for this product.</p>}
-      {phase === "invalid" && <p className="admin-error" role="alert">Upload completed, but validation did not mark this model READY.</p>}
-      {phase === "cancelled" && <p className="admin-muted">Upload cancelled.</p>}
+      {phase === "ready" && <p className="admin-success">{t("productEdit.modelUploadedSelected")}</p>}
+      {phase === "invalid" && <p className="admin-error" role="alert">{t("productEdit.modelUploadInvalid")}</p>}
+      {phase === "cancelled" && <p className="admin-muted">{t("assets.uploadCancelled")}</p>}
       {validationError && <p className="admin-field-error" role="alert">{validationError}</p>}
       {error && <AdminError error={error} />}
     </div>
@@ -366,15 +372,15 @@ function suggestModelAssetKey(slugSource, filename) {
   return `products/${slug}/models/model-v1${getExtension(filename)}`;
 }
 
-function validateModelUpload(file, key, capabilities) {
+function validateModelUpload(t, file, key, capabilities) {
   if (!file) return null;
-  if (!key) return "Enter an ID / slug before uploading a model.";
-  if (!isSafeRelativeKey(key)) return "Model key must be a safe relative path.";
+  if (!key) return t("productEdit.enterIdBeforeUpload");
+  if (!isSafeRelativeKey(key)) return t("productEdit.modelKeyMustBeSafe");
   const extension = getExtension(key);
-  if (![".glb", ".gltf"].includes(extension)) return "Model file must be .glb or .gltf.";
-  if (getExtension(file.name) !== extension) return "Filename extension must match the generated model key.";
+  if (![".glb", ".gltf"].includes(extension)) return t("productEdit.modelFileMustBeGlb");
+  if (getExtension(file.name) !== extension) return t("productEdit.extensionMismatch");
   if (capabilities?.maxBytesByKind?.MODEL && file.size > capabilities.maxBytesByKind.MODEL) {
-    return "MODEL file exceeds the configured size limit.";
+    return t("productEdit.modelFileTooLarge");
   }
   return null;
 }

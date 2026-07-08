@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { getProductPresets } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
@@ -11,15 +12,16 @@ const PRESET_CATEGORY_KEY = {
   camera_animation: "cameraConfig",
 };
 
-const CATEGORY_LABEL = {
-  lighting: "Lighting",
-  floor: "Floor",
-  environment: "Environment",
-  camera_animation: "Camera Animation",
+const CATEGORY_LABEL_KEY = {
+  lighting: "presetPickerModal.categories.lighting",
+  floor: "presetPickerModal.categories.floor",
+  environment: "presetPickerModal.categories.environment",
+  camera_animation: "presetPickerModal.categories.cameraAnimation",
 };
 
 export function PresetPickerModal({ category, adminApiKey, onClose }) {
-  const label = CATEGORY_LABEL[category] ?? category;
+  const { t } = useTranslation("editor");
+  const label = CATEGORY_LABEL_KEY[category] ? t(CATEGORY_LABEL_KEY[category]) : category;
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const [state, setState] = useState({ status: "loading", presets: [] });
@@ -59,13 +61,13 @@ export function PresetPickerModal({ category, adminApiKey, onClose }) {
       className="pe-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Browse presets"
+      aria-label={t("presetPickerModal.browsePresets")}
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <div className="pe-modal">
         <div className="pe-modal__header">
-          <h2 className="pe-modal__title">Browse {label} presets</h2>
-          <button type="button" className="pe-modal__close" aria-label="Close" onClick={onClose}>x</button>
+          <h2 className="pe-modal__title">{t("presetPickerModal.browseCategoryPresets", { category: label })}</h2>
+          <button type="button" className="pe-modal__close" aria-label={t("presetPickerModal.close")} onClick={onClose}>x</button>
         </div>
         <div className="pe-modal__body">
           {state.status === "loading" && (
@@ -78,15 +80,15 @@ export function PresetPickerModal({ category, adminApiKey, onClose }) {
 
           {state.status === "error" && (
             <div className="pe-preset-error">
-              <span>Could not load presets.</span>
+              <span>{t("presetPickerModal.couldNotLoad")}</span>
               <button type="button" className="pe-btn pe-btn--sm" onClick={retry}>
-                Retry
+                {t("retry")}
               </button>
             </div>
           )}
 
           {state.status === "ready" && state.presets.length === 0 && (
-            <div className="pe-preset-notice" role="status">No presets available.</div>
+            <div className="pe-preset-notice" role="status">{t("presetPickerModal.noPresetsAvailable")}</div>
           )}
 
           {state.status === "ready" && state.presets.length > 0 && (

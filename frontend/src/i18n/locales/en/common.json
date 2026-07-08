@@ -1,0 +1,71 @@
+{
+  "language": {
+    "select": "Language"
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "actionsColumnLabel": "Actions"
+  },
+  "validation": {
+    "fixIssues": "Fix these issues before saving:"
+  },
+  "error": {
+    "requestIdLabel": "Request ID:",
+    "systemWrapped": "System error: {{message}}"
+  },
+  "time": {
+    "never": "Never"
+  },
+  "messages": {
+    "createdSuccessfully": "Created successfully."
+  },
+  "list": {
+    "defaultSearchPlaceholder": "Search…",
+    "allOption": "All"
+  },
+  "pagination": {
+    "ariaLabel": "Pagination",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "prev": "← Prev",
+    "next": "Next →",
+    "noItems": "No items",
+    "showingAll_one": "Showing all {{count}} item",
+    "showingAll_other": "Showing all {{count}} items",
+    "rangeOfTotal": "{{start}}–{{end}} of {{total}}"
+  },
+  "shortcuts": {
+    "trigger": "Keyboard shortcuts",
+    "panelTitle": "Keyboard shortcuts",
+    "toggleHelp": "Show/hide this shortcuts panel",
+    "closeDialog": "Close dialog or modal"
+  },
+  "advancedJson": {
+    "close": "Close Advanced JSON",
+    "open": "Advanced JSON",
+    "apply": "Apply JSON",
+    "invalid": "{{label}} must be valid JSON."
+  },
+  "status": {
+    "DRAFT": "Draft",
+    "PUBLIC": "Public",
+    "PUBLISHED": "Published",
+    "UNLISTED": "Unlisted",
+    "ARCHIVED": "Archived",
+    "READY": "Ready",
+    "SUCCESS": "Success",
+    "PROCESSING": "Processing",
+    "PENDING": "Pending",
+    "FAILED": "Failed",
+    "FAILURE": "Failure"
+  },
+  "assetKind": {
+    "MODEL": "Model",
+    "HDR": "HDR",
+    "IMAGE": "Image",
+    "OTHER": "Other"
+  }
+}

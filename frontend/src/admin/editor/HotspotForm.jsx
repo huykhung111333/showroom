@@ -1,26 +1,28 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Camera, Eye } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
 const ACTION_TYPES = [
-  { value: "show_panel", label: "Info panel" },
-  { value: "show_callout", label: "Callout" },
-  { value: "open_url", label: "Open URL" },
-  { value: "play_tour_step", label: "Tour step" },
-  { value: "toggle_variant", label: "Variant" },
-  { value: "none", label: "Focus only" },
+  { value: "show_panel", labelKey: "hotspotForm.actionTypes.showPanel" },
+  { value: "show_callout", labelKey: "hotspotForm.actionTypes.showCallout" },
+  { value: "open_url", labelKey: "hotspotForm.actionTypes.openUrl" },
+  { value: "play_tour_step", labelKey: "hotspotForm.actionTypes.playTourStep" },
+  { value: "toggle_variant", labelKey: "hotspotForm.actionTypes.toggleVariant" },
+  { value: "none", labelKey: "hotspotForm.actionTypes.none" },
 ];
 
 const TRANSITIONS = [
-  { value: "smooth_orbit", label: "Smooth orbit" },
-  { value: "dolly_in", label: "Dolly in" },
-  { value: "fly_in", label: "Fly in" },
-  { value: "cut", label: "Cut" },
+  { value: "smooth_orbit", labelKey: "hotspotForm.transitions.smoothOrbit" },
+  { value: "dolly_in", labelKey: "hotspotForm.transitions.dollyIn" },
+  { value: "fly_in", labelKey: "hotspotForm.transitions.flyIn" },
+  { value: "cut", labelKey: "hotspotForm.transitions.cut" },
 ];
 
 export function HotspotForm({ localId }) {
+  const { t } = useTranslation("editor");
   const hotspot = useProductEditorStore((s) =>
     s.draftConfig.hotspots?.find((h) => (h.localId ?? h.id) === localId),
   );
@@ -116,39 +118,39 @@ export function HotspotForm({ localId }) {
 
   return (
     <div className="pe-hotspot-editor">
-      <HotspotGroup title="Content">
-        <HotspotRow label="Title">
-          <input value={hotspot.title ?? ""} onChange={(e) => updateTitle(e.target.value)} placeholder="Hotspot title" maxLength={200} />
+      <HotspotGroup title={t("hotspotForm.content")}>
+        <HotspotRow label={t("hotspotForm.titleLabel")}>
+          <input value={hotspot.title ?? ""} onChange={(e) => updateTitle(e.target.value)} placeholder={t("hotspotForm.titlePlaceholder")} maxLength={200} />
         </HotspotRow>
         {(action.type === "show_panel" || action.type === "show_callout") && (
-          <HotspotTextArea label="Description" value={hotspot.description ?? ""} onChange={updateDescription} placeholder="What should the user see?" />
+          <HotspotTextArea label={t("hotspotForm.description")} value={hotspot.description ?? ""} onChange={updateDescription} placeholder={t("hotspotForm.descriptionPlaceholder")} />
         )}
       </HotspotGroup>
 
       <HotspotGroup
-        title="Action"
+        title={t("hotspotForm.action")}
         action={
-          <EditorIconButton aria-label="Preview hotspot interaction" tooltip="Preview hotspot interaction" onClick={previewInteraction}>
+          <EditorIconButton aria-label={t("hotspotForm.previewInteraction")} tooltip={t("hotspotForm.previewInteraction")} onClick={previewInteraction}>
             <Eye size={14} strokeWidth={2} />
           </EditorIconButton>
         }
       >
-        <HotspotRow label="Action">
+        <HotspotRow label={t("hotspotForm.action")}>
           <select value={action.type} onChange={(e) => updateAction({ type: e.target.value })}>
-            {ACTION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+            {ACTION_TYPES.map((type) => <option key={type.value} value={type.value}>{t(type.labelKey)}</option>)}
           </select>
         </HotspotRow>
 
         {action.type === "open_url" && (
-          <HotspotRow label="URL">
+          <HotspotRow label={t("hotspotForm.url")}>
             <input type="url" value={action.url ?? ""} onChange={(e) => updateAction({ url: e.target.value })} placeholder="https://example.com" />
           </HotspotRow>
         )}
 
         {action.type === "play_tour_step" && (
-          <HotspotRow label="Step">
+          <HotspotRow label={t("hotspotForm.step")}>
             <select value={action.tourStepId ?? ""} onChange={(e) => updateAction({ tourStepId: e.target.value || null })}>
-              <option value="">Select tour step</option>
+              <option value="">{t("hotspotForm.selectTourStep")}</option>
               {tourSteps.map((step) => <option key={step.localId} value={step.localId}>{step.title || step.localId}</option>)}
             </select>
           </HotspotRow>
@@ -156,15 +158,15 @@ export function HotspotForm({ localId }) {
 
         {action.type === "toggle_variant" && (
           <>
-            <HotspotRow label="Color">
+            <HotspotRow label={t("hotspotForm.color")}>
               <select value={action.variantColorId ?? ""} onChange={(e) => updateAction({ variantColorId: e.target.value || null })}>
-                <option value="">No color</option>
+                <option value="">{t("hotspotForm.noColor")}</option>
                 {colors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
               </select>
             </HotspotRow>
-            <HotspotRow label="Material">
+            <HotspotRow label={t("hotspotForm.material")}>
               <select value={action.variantMaterialId ?? ""} onChange={(e) => updateAction({ variantMaterialId: e.target.value || null })}>
-                <option value="">No material</option>
+                <option value="">{t("hotspotForm.noMaterial")}</option>
                 {materials.map((mat) => <option key={mat.id} value={mat.id}>{mat.label}</option>)}
               </select>
             </HotspotRow>
@@ -173,48 +175,48 @@ export function HotspotForm({ localId }) {
 
         {actionErrors.length > 0 && (
           <ul className="pe-hotspot-validation" role="alert">
-            {actionErrors.map((error) => <li key={error}>{error}</li>)}
+            {actionErrors.map((error) => <li key={error.key}>{t(error.key)}</li>)}
           </ul>
         )}
         {showActionPreview && <ActionPreview hotspot={hotspot} action={action} />}
       </HotspotGroup>
 
       <HotspotGroup
-        title="Focus"
+        title={t("hotspotForm.focus")}
         action={
           <>
-            <EditorIconButton aria-label="Set focus from current camera" tooltip="Set focus from current camera" onClick={setFocusFromCurrentCamera} disabled={!currentCameraState?.position}>
+            <EditorIconButton aria-label={t("hotspotForm.setFocusFromCamera")} tooltip={t("hotspotForm.setFocusFromCamera")} onClick={setFocusFromCurrentCamera} disabled={!currentCameraState?.position}>
               <Camera size={14} strokeWidth={2} />
             </EditorIconButton>
-            <EditorIconButton aria-label="Preview hotspot focus" tooltip="Preview hotspot focus" onClick={() => previewHotspot(localId, "focus")}>
+            <EditorIconButton aria-label={t("hotspotForm.previewFocus")} tooltip={t("hotspotForm.previewFocus")} onClick={() => previewHotspot(localId, "focus")}>
               <Eye size={14} strokeWidth={2} />
             </EditorIconButton>
           </>
         }
       >
-        <HotspotToggle checked={focus.enabled !== false} label="Focus first" onChange={(checked) => updateFocus({ enabled: checked })} />
+        <HotspotToggle checked={focus.enabled !== false} label={t("hotspotForm.focusFirst")} onChange={(checked) => updateFocus({ enabled: checked })} />
       </HotspotGroup>
 
       <details className="pe-hotspot-advanced">
-        <summary>Anchor</summary>
+        <summary>{t("hotspotForm.anchor")}</summary>
         <div className="pe-hotspot-placement-data">
-          <HotspotRow label="Move">
+          <HotspotRow label={t("hotspotForm.move")}>
             <select value={focus.transitionPreset} onChange={(e) => updateFocus({ transitionPreset: e.target.value })}>
-              {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{transition.label}</option>)}
+              {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{t(transition.labelKey)}</option>)}
             </select>
           </HotspotRow>
-          <HotspotSlider label="Duration" max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
+          <HotspotSlider label={t("hotspotForm.duration")} max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
         </div>
         <div className="pe-hotspot-placement-data">
           <span>{getAnchorLabel(hotspot, anchorStatus)}</span>
           {anchorStatus?.resolved === false && (
             <small className="pe-hotspot-anchor-warning">
-              Anchor could not resolve on the current model. Using fallback world position.
+              {t("hotspotForm.anchorFallbackWarning")}
             </small>
           )}
           <code>[{marker.position.map((v) => Number(v).toFixed(2)).join(", ")}]</code>
-          {marker.objectName && <small>Object: {marker.objectName}</small>}
-          {marker.materialName && <small>Material: {marker.materialName}</small>}
+          {marker.objectName && <small>{t("hotspotForm.object", { name: marker.objectName })}</small>}
+          {marker.materialName && <small>{t("hotspotForm.materialName", { name: marker.materialName })}</small>}
         </div>
       </details>
     </div>
@@ -271,15 +273,16 @@ function HotspotSlider({ label, max, min, onChange, step, value, valueLabel }) {
 }
 
 function ActionPreview({ action, hotspot }) {
-  const title = action.title || hotspot.title || "Hotspot";
-  const body = action.body || hotspot.description || "No content configured.";
+  const { t } = useTranslation("editor");
+  const title = action.title || hotspot.title || t("hotspotForm.defaultTitle");
+  const body = action.body || hotspot.description || t("hotspotForm.noContentConfigured");
 
   return (
     <div className="pe-hotspot-action-preview" role="status">
-      <strong>Interaction preview</strong>
+      <strong>{t("hotspotForm.interactionPreview")}</strong>
       {action.type === "show_panel" && (
         <div className="pe-hotspot-action-preview-panel">
-          <span>Info panel</span>
+          <span>{t("hotspotForm.actionTypes.showPanel")}</span>
           <h5>{title}</h5>
           <p>{body}</p>
         </div>
@@ -290,10 +293,10 @@ function ActionPreview({ action, hotspot }) {
           {body && <p>{body}</p>}
         </div>
       )}
-      {action.type === "open_url" && <p className="pe-hotspot-action-preview-note">Opens {action.url || "the configured URL"} after focus.</p>}
-      {action.type === "play_tour_step" && <p className="pe-hotspot-action-preview-note">Continues to {action.tourStepId || "a selected tour step"} after focus.</p>}
-      {action.type === "toggle_variant" && <p className="pe-hotspot-action-preview-note">Applies the selected color/material variant after focus.</p>}
-      {action.type === "none" && <p className="pe-hotspot-action-preview-note">No extra action. Camera focus only.</p>}
+      {action.type === "open_url" && <p className="pe-hotspot-action-preview-note">{t("hotspotForm.previewOpensUrl", { url: action.url || t("hotspotForm.theConfiguredUrl") })}</p>}
+      {action.type === "play_tour_step" && <p className="pe-hotspot-action-preview-note">{t("hotspotForm.previewContinuesTo", { step: action.tourStepId || t("hotspotForm.aSelectedTourStep") })}</p>}
+      {action.type === "toggle_variant" && <p className="pe-hotspot-action-preview-note">{t("hotspotForm.previewAppliesVariant")}</p>}
+      {action.type === "none" && <p className="pe-hotspot-action-preview-note">{t("hotspotForm.previewNoExtraAction")}</p>}
     </div>
   );
 }
@@ -337,27 +340,27 @@ function validateAction(action, { colors, materials, tourSteps }) {
   const errors = [];
   if (action.type === "open_url") {
     if (!action.url) {
-      errors.push("URL is required.");
+      errors.push({ key: "hotspotForm.errors.urlRequired" });
     } else if (!isSafeUrl(action.url)) {
-      errors.push("URL must start with http:// or https://.");
+      errors.push({ key: "hotspotForm.errors.urlMustBeHttp" });
     }
   }
   if (action.type === "play_tour_step") {
     if (!action.tourStepId) {
-      errors.push("Select a tour step.");
+      errors.push({ key: "hotspotForm.errors.selectTourStep" });
     } else if (!tourSteps.some((step) => step.localId === action.tourStepId || step.id === action.tourStepId)) {
-      errors.push("Selected tour step no longer exists.");
+      errors.push({ key: "hotspotForm.errors.tourStepMissing" });
     }
   }
   if (action.type === "toggle_variant") {
     if (!action.variantColorId && !action.variantMaterialId) {
-      errors.push("Select at least one color or material.");
+      errors.push({ key: "hotspotForm.errors.selectColorOrMaterial" });
     }
     if (action.variantColorId && !colors.some((color) => color.id === action.variantColorId)) {
-      errors.push("Selected color no longer exists.");
+      errors.push({ key: "hotspotForm.errors.colorMissing" });
     }
     if (action.variantMaterialId && !materials.some((material) => material.id === action.variantMaterialId)) {
-      errors.push("Selected material no longer exists.");
+      errors.push({ key: "hotspotForm.errors.materialMissing" });
     }
   }
   return errors;

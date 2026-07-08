@@ -1,6 +1,6 @@
 # Roadmap
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-08.
 
 This roadmap is canonical. `SPEC.md` and `tasks/plan.md`/`tasks/todo.md` remain
 tracked as historical implementation notes and may contain lower-level status
@@ -79,6 +79,8 @@ Showroom V2 deferred improvements:
   showrooms without explicit radii.
 - Decide whether same-browser recovery is enough for imported files.
 - Decide whether camera look sensitivity is a real visitor requirement.
+- Decide whether Image Placement needs richer authoring controls beyond the
+  implemented decoration-only textured-plane MVP.
 - Add optional image optimization/versioning/provenance workflow.
 - Add READY thumbnail orphan reporting before automatic cleanup.
 
@@ -111,7 +113,8 @@ model. Before broad production operator access:
   camera-capture tools.
 - Per-mesh/material variant mapping.
 - Richer room collision, quality presets, and custom collision meshes.
-- Localization/i18n.
+- Localization/i18n. The first frontend-only UI pass is specified in
+  `docs/09_I18N_SPEC.md`.
 - Visitor favorites.
 - Analytics and content lifecycle dashboards.
 - Collaborative editing and version history beyond one live version plus one

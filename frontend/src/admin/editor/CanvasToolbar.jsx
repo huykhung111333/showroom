@@ -11,9 +11,11 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function CanvasToolbar() {
+  const { t } = useTranslation("editor");
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const resetCamera = useProductEditorStore((s) => s.resetCamera);
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
@@ -50,12 +52,12 @@ export function CanvasToolbar() {
   }
 
   return (
-    <div className="pe-canvas-toolbar" role="toolbar" aria-label="Canvas controls">
+    <div className="pe-canvas-toolbar" role="toolbar" aria-label={t("canvasToolbar.ariaLabel")}>
       <button
         type="button"
         className="pe-canvas-tool"
-        aria-label="Undo"
-        title="Undo"
+        aria-label={t("canvasToolbar.undo")}
+        title={t("canvasToolbar.undo")}
         disabled={!canUndo}
         onClick={undoDraft}
       >
@@ -64,8 +66,8 @@ export function CanvasToolbar() {
       <button
         type="button"
         className="pe-canvas-tool"
-        aria-label="Redo"
-        title="Redo"
+        aria-label={t("canvasToolbar.redo")}
+        title={t("canvasToolbar.redo")}
         disabled={!canRedo}
         onClick={redoDraft}
       >
@@ -77,8 +79,8 @@ export function CanvasToolbar() {
       <button
         type="button"
         className={`pe-canvas-tool${draftConfig.floorConfig?.showGrid !== false ? " pe-canvas-tool--active" : ""}`}
-        aria-label="Toggle grid"
-        title="Toggle grid"
+        aria-label={t("canvasToolbar.toggleGrid")}
+        title={t("canvasToolbar.toggleGrid")}
         onClick={toggleGrid}
       >
         <Grid3X3 size={14} strokeWidth={1.75} />
@@ -87,8 +89,8 @@ export function CanvasToolbar() {
       <button
         type="button"
         className="pe-canvas-tool"
-        aria-label="Reset view"
-        title="Reset view"
+        aria-label={t("canvasToolbar.resetView")}
+        title={t("canvasToolbar.resetView")}
         onClick={resetCamera}
       >
         <RotateCcw size={14} strokeWidth={1.75} />
@@ -100,8 +102,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className={`pe-canvas-tool${placementMode === "surface" ? " pe-canvas-tool--active" : ""}`}
-            aria-label="Place hotspot on model"
-            title="Place hotspot on model"
+            aria-label={t("canvasToolbar.placeHotspotOnModel")}
+            title={t("canvasToolbar.placeHotspotOnModel")}
             disabled={hotspotLimitReached}
             onClick={() => setHotspotPlacementMode("surface")}
           >
@@ -110,8 +112,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className={`pe-canvas-tool${placementMode === "floor" ? " pe-canvas-tool--active" : ""}`}
-            aria-label="Place hotspot on floor"
-            title="Place hotspot on floor"
+            aria-label={t("canvasToolbar.placeHotspotOnFloor")}
+            title={t("canvasToolbar.placeHotspotOnFloor")}
             disabled={hotspotLimitReached}
             onClick={() => setHotspotPlacementMode("floor")}
           >
@@ -121,8 +123,8 @@ export function CanvasToolbar() {
             <button
               type="button"
               className="pe-canvas-tool"
-              aria-label="Cancel hotspot placement"
-              title="Cancel hotspot placement"
+              aria-label={t("canvasToolbar.cancelHotspotPlacement")}
+              title={t("canvasToolbar.cancelHotspotPlacement")}
               onClick={() => setHotspotPlacementMode("idle")}
             >
               <X size={14} strokeWidth={1.75} />
@@ -131,8 +133,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className="pe-canvas-tool"
-            aria-label="Undo hotspot"
-            title="Undo hotspot"
+            aria-label={t("canvasToolbar.undoHotspot")}
+            title={t("canvasToolbar.undoHotspot")}
             disabled={!canUndoHotspot}
             onClick={undoHotspot}
           >
@@ -141,8 +143,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className="pe-canvas-tool"
-            aria-label="Redo hotspot"
-            title="Redo hotspot"
+            aria-label={t("canvasToolbar.redoHotspot")}
+            title={t("canvasToolbar.redoHotspot")}
             disabled={!canRedoHotspot}
             onClick={redoHotspot}
           >
@@ -157,8 +159,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className="pe-canvas-tool pe-canvas-tool--wide"
-            aria-label="Capture tour step from current view"
-            title={currentCameraState ? "Capture tour step from current view" : "Move the camera before capturing a tour step"}
+            aria-label={t("canvasToolbar.captureTourStep")}
+            title={currentCameraState ? t("canvasToolbar.captureTourStep") : t("canvasToolbar.moveCameraFirst")}
             disabled={tourLimitReached || !currentCameraState}
             onClick={() => addTourStep(currentCameraState)}
           >
@@ -174,8 +176,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className="pe-canvas-tool"
-            aria-label="Play intro preview"
-            title="Play intro preview"
+            aria-label={t("canvasToolbar.playIntroPreview")}
+            title={t("canvasToolbar.playIntroPreview")}
             disabled={!introEnabled}
             onClick={replayIntro}
           >
@@ -190,8 +192,8 @@ export function CanvasToolbar() {
           <button
             type="button"
             className="pe-canvas-tool"
-            aria-label="Reset variant preview"
-            title="Reset variant preview"
+            aria-label={t("canvasToolbar.resetVariantPreview")}
+            title={t("canvasToolbar.resetVariantPreview")}
             disabled={!hasVariantPreview}
             onClick={resetVariantPreview}
           >

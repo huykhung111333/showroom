@@ -6,22 +6,22 @@ test("landing and product list render published products", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "Interactive 3D Product Experiences" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "A clearer way to present every detail." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trải Nghiệm Sản Phẩm 3D Tương Tác" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Một cách rõ ràng hơn để trình bày từng chi tiết." })).toBeVisible();
   await expect(page.locator(".public-landing-product-card")).toHaveCount(2);
   expect(moduleRequests.some((url) => url.includes("/src/ShowroomBootstrap.jsx"))).toBe(false);
   expect(moduleRequests.some((url) => url.includes("/src/admin/"))).toBe(false);
 
-  await page.getByRole("link", { name: "Products", exact: true }).click();
+  await page.getByRole("link", { name: "Sản phẩm", exact: true }).click();
   await expect(page).toHaveURL(/\/products$/);
-  await expect(page.getByRole("heading", { name: "Explore our products" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Products", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("heading", { name: "Khám phá sản phẩm của chúng tôi" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sản phẩm", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(page.getByLabel("Breadcrumb")).toContainText("Home");
+  await expect(page.getByLabel("Đường dẫn điều hướng")).toContainText("Trang chủ");
   await expect(page.locator(".public-catalog-card")).toHaveCount(2);
-  await expect(page.getByRole("link", { name: /View product/ })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: /Xem sản phẩm/ })).toHaveCount(2);
 });
 
 test("landing page shows both CTAs, a showrooms rail, and hero search", async ({ page }) => {
@@ -29,10 +29,10 @@ test("landing page shows both CTAs, a showrooms rail, and hero search", async ({
 
   await expect(page.getByRole("link", { name: /Khám phá sản phẩm/ })).toHaveAttribute("href", "/products");
   await expect(page.getByRole("link", { name: /Khám phá showroom/ })).toHaveAttribute("href", "/showrooms");
-  await expect(page.getByRole("heading", { name: "Walk through multi-product spaces." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tham quan không gian nhiều sản phẩm." })).toBeVisible();
 
-  await page.getByLabel("Search products").fill("chair");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByLabel("Tìm sản phẩm").fill("chair");
+  await page.getByRole("button", { name: "Tìm kiếm", exact: true }).click();
   await expect(page).toHaveURL(/\/products\?q=chair$/);
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
@@ -45,7 +45,7 @@ test("catalog leads to a product detail page, then into the 3D viewer", async ({
   });
 
   await page.goto("/products");
-  await page.getByRole("link", { name: /Modern Chair.*View product/ }).click();
+  await page.getByRole("link", { name: /Modern Chair.*Xem sản phẩm/ }).click();
   await expect(page).toHaveURL(/\/products\/chair$/);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.getByText("Demo showroom product")).toBeVisible();
@@ -90,7 +90,7 @@ test("public routes show an error state when the public API is unavailable", asy
   await page.route("**/api/products", (route) => route.abort());
   await page.goto("/products");
 
-  await expect(page.getByRole("alert")).toContainText("Unable to load products");
+  await expect(page.getByRole("alert")).toContainText("Không thể tải sản phẩm");
 });
 
 test("product catalog search filters client-side and reflects in the URL", async ({ page }) => {
@@ -103,17 +103,32 @@ test("product catalog search filters client-side and reflects in the URL", async
   await expect(page.locator(".public-catalog-card")).toHaveCount(2);
   const requestsAfterLoad = productRequests.length;
 
-  await page.getByLabel("Search products").fill("chair");
+  await page.getByLabel("Tìm sản phẩm").fill("chair");
   await expect(page).toHaveURL(/\?q=chair$/);
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   expect(productRequests.length).toBe(requestsAfterLoad);
 
-  await page.getByLabel("Search products").fill("no-such-product-xyz");
+  await page.getByLabel("Tìm sản phẩm").fill("no-such-product-xyz");
   await expect(page.locator(".public-catalog-card")).toHaveCount(0);
-  await expect(page.getByText("No products match your search.")).toBeVisible();
+  await expect(page.getByText("Không có sản phẩm nào khớp với tìm kiếm của bạn.")).toBeVisible();
 
   await page.goto("/products?q=chair");
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
-  await expect(page.getByLabel("Search products")).toHaveValue("chair");
+  await expect(page.getByLabel("Tìm sản phẩm")).toHaveValue("chair");
+});
+
+test("switching language updates public UI chrome without changing the URL or touching product content", async ({ page }) => {
+  await page.goto("/products");
+  await expect(page.getByRole("heading", { name: "Khám phá sản phẩm của chúng tôi" })).toBeVisible();
+
+  await page.getByTestId("language-switcher").selectOption("en");
+
+  await expect(page).toHaveURL(/\/products$/);
+  await expect(page.getByRole("heading", { name: "Explore our products" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Products", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Explore our products" })).toBeVisible();
 });

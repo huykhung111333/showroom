@@ -248,4 +248,3 @@ need shared presets, analytics, or asset references.
 | Whether imported-file recovery must work cross-device | Product |
 | Whether public viewer needs configurable look sensitivity | Product |
 | Whether Guided Waypoints' `introMode: "play_intro"` should actually be implemented (data model field exists, never wired in `WaypointNavigation`) | Product |
-| `npm run release:verify`'s migration-readiness check (`verify-migrations.js`) fails because its R3 baseline predates the intentional `f3c78cb` legacy-layer wipe — needs either the baseline rolled forward past that reset, or the in-progress, still-uncommitted `Environment`-catalog-restore migrations finished and reconciled with it. Whoever owns that work should resolve before relying on the full release gate again. | Whoever owns the environment-catalog rebuild |

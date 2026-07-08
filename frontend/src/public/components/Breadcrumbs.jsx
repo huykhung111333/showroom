@@ -1,9 +1,11 @@
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
+import { useTranslation } from "react-i18next";
 
 export function Breadcrumbs({ items }) {
+  const { t } = useTranslation("public");
   return (
-    <nav className="public-breadcrumbs" aria-label="Breadcrumb">
+    <nav className="public-breadcrumbs" aria-label={t("breadcrumbs.ariaLabel")}>
       <ol>
         {items.map((item, index) => {
           const current = index === items.length - 1;

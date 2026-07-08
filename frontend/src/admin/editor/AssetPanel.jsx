@@ -1,4 +1,5 @@
 import { useMemo, useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useGLTF } from "@react-three/drei";
 import { Check, ChevronDown, RefreshCw, Upload, X } from "lucide-react";
 import {
@@ -17,6 +18,7 @@ import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 const PAGE_SIZE = 5;
 
 function DropZone({ disabled, onFile }) {
+  const { t } = useTranslation("editor");
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef(null);
 
@@ -54,15 +56,15 @@ function DropZone({ disabled, onFile }) {
       onKeyDown={handleKeyDown}
       role="button"
       tabIndex={disabled ? -1 : 0}
-      aria-label="Drop model file or click to browse"
+      aria-label={t("assetPanel.dropModelFile")}
       aria-disabled={disabled}
     >
       <Upload size={22} className="pe-dropzone-icon" strokeWidth={1.5} />
       <p className="pe-dropzone-text">
-        Drag &amp; drop <span className="pe-ext-badge">.glb</span>{" "}
+        {t("assetPanel.dragAndDrop")} <span className="pe-ext-badge">.glb</span>{" "}
         <span className="pe-ext-badge">.gltf</span>
         <br />
-        or <span className="pe-dropzone-link">click to browse</span>
+        {t("assetPanel.orText")} <span className="pe-dropzone-link">{t("assetPanel.clickToBrowse")}</span>
       </p>
       <input
         ref={inputRef}
@@ -115,6 +117,7 @@ function PreviewThumb({ url, size = 40 }) {
 }
 
 function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetId, loadingPhase, onAssign, onRetry }) {
+  const { t } = useTranslation("editor");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const preloadedRef = useRef(new Set());
@@ -144,10 +147,10 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
 
   if (loading) {
     return (
-      <div className="pe-asset-list-state" role="status" aria-label="Loading model library">
+      <div className="pe-asset-list-state" role="status" aria-label={t("assetPanel.loadingModelLibrary")}>
         <div className="pe-asset-skeleton" />
         <div className="pe-asset-skeleton" />
-        <span>Loading model library...</span>
+        <span>{t("assetPanel.loadingModelLibraryEllipsis")}</span>
       </div>
     );
   }
@@ -156,7 +159,7 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
     return (
       <div className="pe-asset-list-state pe-asset-list-state--error" role="alert">
         <span>{error}</span>
-        <EditorIconButton aria-label="Retry loading models" tooltip="Retry loading models" onClick={onRetry}>
+        <EditorIconButton aria-label={t("assetPanel.retryLoadingModels")} tooltip={t("assetPanel.retryLoadingModels")} onClick={onRetry}>
           <RefreshCw size={14} strokeWidth={2} />
         </EditorIconButton>
       </div>
@@ -164,7 +167,7 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
   }
 
   if (assets.length === 0) {
-    return <p className="pe-muted pe-asset-empty">No ready model assets yet.</p>;
+    return <p className="pe-muted pe-asset-empty">{t("assetPanel.noReadyModelsYet")}</p>;
   }
 
   return (
@@ -172,12 +175,12 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
       <input
         type="search"
         className="pe-asset-search"
-        placeholder="Search by key..."
+        placeholder={t("assetPanel.searchByKey")}
         value={search}
         onChange={handleSearch}
       />
       {filtered.length === 0 ? (
-        <p className="pe-muted" style={{ padding: "0.4rem 0" }}>No results</p>
+        <p className="pe-muted" style={{ padding: "0.4rem 0" }}>{t("assetPanel.noResults")}</p>
       ) : (
         <ul className="pe-asset-list" role="listbox">
           {visible.map((a) => {
@@ -198,16 +201,16 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
                 {isLoading ? (
                   <span className="pe-asset-list-loading" role="status">
                     <RefreshCw size={12} strokeWidth={2} />
-                    Loading
+                    {t("assetPanel.loading")}
                   </span>
                 ) : isActive ? (
-                  <span className="pe-asset-list-assigned">Assigned</span>
+                  <span className="pe-asset-list-assigned">{t("assetPanel.assigned")}</span>
                 ) : (
                   <EditorIconButton
-                    aria-label={`Assign ${a.metadata?.name ?? a.key}`}
+                    aria-label={t("assetPanel.assignNamed", { name: a.metadata?.name ?? a.key })}
                     className="pe-asset-list-assign"
                     disabled={!canAssign}
-                    tooltip={a.publicUrl ? "Assign model" : "Asset has no public URL"}
+                    tooltip={a.publicUrl ? t("assetPanel.assignModel") : t("assetPanel.assetHasNoPublicUrl")}
                     onClick={() => onAssign(a)}
                   >
                     <Check size={14} strokeWidth={2} />
@@ -221,8 +224,8 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
       {hasMore && (
         <EditorIconButton
           className="pe-asset-list-more"
-          aria-label={`Load ${filtered.length - visibleCount} more assets`}
-          tooltip={`Load ${filtered.length - visibleCount} more assets`}
+          aria-label={t("assetPanel.loadMoreAssets", { count: filtered.length - visibleCount })}
+          tooltip={t("assetPanel.loadMoreAssets", { count: filtered.length - visibleCount })}
           onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
         >
           <ChevronDown size={14} strokeWidth={2} />
@@ -233,6 +236,7 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
 }
 
 export function AssetPanel({ adminApiKey }) {
+  const { t } = useTranslation("editor");
   const draftModelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
   const modelLoadState = useProductEditorStore((s) => s.modelLoadState);
   const selectModelAsset = useProductEditorStore((s) => s.selectModelAsset);
@@ -262,7 +266,7 @@ export function AssetPanel({ adminApiKey }) {
       })
       .catch((error) => {
         if (error.name !== "AbortError") {
-          setLoadState((state) => ({ ...state, assets: "error", assetsError: formatErrorMessage(error) }));
+          setLoadState((state) => ({ ...state, assets: "error", assetsError: formatErrorMessage(t, error) }));
         }
       });
     loadUploadCapabilities(adminApiKey, { signal: ctrl.signal })
@@ -272,11 +276,11 @@ export function AssetPanel({ adminApiKey }) {
       })
       .catch((error) => {
         if (error.name !== "AbortError") {
-          setLoadState((state) => ({ ...state, capabilities: "error", capabilitiesError: formatErrorMessage(error) }));
+          setLoadState((state) => ({ ...state, capabilities: "error", capabilitiesError: formatErrorMessage(t, error) }));
         }
       });
     return () => ctrl.abort();
-  }, [adminApiKey, loadState.retryNonce]);
+  }, [adminApiKey, loadState.retryNonce, t]);
 
   const suggestedKey = useMemo(() => {
     if (!upload.file) return "";
@@ -287,17 +291,17 @@ export function AssetPanel({ adminApiKey }) {
 
   const uploadError = useMemo(() => {
     if (!upload.file) return null;
-    if (!suggestedKey) return "Invalid file name - cannot generate storage key.";
+    if (!suggestedKey) return t("assetPanel.errors.invalidFileName");
     const ext = getExt(suggestedKey);
-    if (![".glb", ".gltf"].includes(ext)) return "File must be .glb or .gltf";
-    if (loadState.capabilities === "loading") return "Upload limits are still loading.";
-    if (loadState.capabilities === "error") return "Upload support could not be checked.";
-    if (capabilities && capabilities.directUpload === false) return "Direct upload is not available.";
+    if (![".glb", ".gltf"].includes(ext)) return t("assetPanel.errors.mustBeGlbOrGltf");
+    if (loadState.capabilities === "loading") return t("assetPanel.errors.uploadLimitsLoading");
+    if (loadState.capabilities === "error") return t("assetPanel.errors.uploadSupportUnchecked");
+    if (capabilities && capabilities.directUpload === false) return t("assetPanel.errors.directUploadUnavailable");
     if (capabilities?.maxBytesByKind?.MODEL && upload.file.size > capabilities.maxBytesByKind.MODEL) {
-      return "File exceeds configured size limit.";
+      return t("assetPanel.errors.exceedsSizeLimit");
     }
     return null;
-  }, [upload.file, suggestedKey, capabilities, loadState.capabilities]);
+  }, [upload.file, suggestedKey, capabilities, loadState.capabilities, t]);
 
   const busy = ["creating", "uploading", "validating"].includes(upload.phase);
   const assetsLoading = loadState.assets === "loading";
@@ -374,7 +378,7 @@ export function AssetPanel({ adminApiKey }) {
   return (
     <div className="pe-panel pe-asset-panel">
       <EditorSection className="pe-editor-section--flush">
-        <EditorSectionHeader meta={currentAsset ? "Selected" : "Required"}>Model</EditorSectionHeader>
+        <EditorSectionHeader meta={currentAsset ? t("assetPanel.selected") : t("assetPanel.required")}>{t("assetPanel.model")}</EditorSectionHeader>
 
       {currentAsset && (
         <div className="pe-asset-current">
@@ -385,19 +389,19 @@ export function AssetPanel({ adminApiKey }) {
           )}
           <code className="pe-asset-key">{currentAsset.key}</code>
           {modelLoadState.assetId === currentAsset.id && !["idle", "ready"].includes(modelLoadState.phase) && (
-            <span className="pe-asset-current-status" role="status">Loading model...</span>
+            <span className="pe-asset-current-status" role="status">{t("assetPanel.loadingModelEllipsis")}</span>
           )}
         </div>
       )}
-      {!currentAsset && <p className="pe-muted">No model selected.</p>}
+      {!currentAsset && <p className="pe-muted">{t("assetPanel.noModelSelected")}</p>}
       <div className="pe-asset-upload">
         {capabilitiesLoading && (
-          <p className="pe-asset-inline-status" role="status">Checking upload limits...</p>
+          <p className="pe-asset-inline-status" role="status">{t("assetPanel.checkingUploadLimits")}</p>
         )}
         {loadState.capabilities === "error" && (
           <div className="pe-asset-inline-error" role="alert">
             <span>{loadState.capabilitiesError}</span>
-            <EditorIconButton aria-label="Retry upload support check" tooltip="Retry upload support check" onClick={retryDataLoad}>
+            <EditorIconButton aria-label={t("assetPanel.retryUploadSupportCheck")} tooltip={t("assetPanel.retryUploadSupportCheck")} onClick={retryDataLoad}>
               <RefreshCw size={14} strokeWidth={2} />
             </EditorIconButton>
           </div>
@@ -407,8 +411,8 @@ export function AssetPanel({ adminApiKey }) {
             <span className="pe-dropzone-filename">{upload.file.name}</span>
             <EditorIconButton
               className="pe-dropzone-clear"
-              aria-label="Clear file"
-              tooltip="Clear file"
+              aria-label={t("assetPanel.clearFile")}
+              tooltip={t("assetPanel.clearFile")}
               onClick={() => setUpload((u) => ({ ...u, file: null, phase: "idle", error: null }))}
             >
               <X size={14} strokeWidth={2} />
@@ -417,28 +421,28 @@ export function AssetPanel({ adminApiKey }) {
         ) : (
           <DropZone disabled={busy || capabilitiesLoading || loadState.capabilities === "error"} onFile={handleFileSelected} />
         )}
-        {suggestedKey && <p className="pe-hint">Key: <code>{suggestedKey}</code></p>}
+        {suggestedKey && <p className="pe-hint">{t("assetPanel.keyLabel")}: <code>{suggestedKey}</code></p>}
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
         <div className="pe-row">
           <button type="button" disabled={busy || !upload.file || Boolean(uploadError)} onClick={doUpload}>
-            {busy ? "Uploading..." : "Upload and select"}
+            {busy ? t("assetPanel.uploading") : t("assetPanel.uploadAndSelect")}
           </button>
           {(upload.phase === "creating" || upload.phase === "uploading") && (
-            <EditorIconButton aria-label="Cancel upload" tooltip="Cancel upload" tone="danger" onClick={doCancel}>
+            <EditorIconButton aria-label={t("assetPanel.cancelUpload")} tooltip={t("assetPanel.cancelUpload")} tone="danger" onClick={doCancel}>
               <X size={14} strokeWidth={2} />
             </EditorIconButton>
           )}
         </div>
         {busy && <progress max="100" value={upload.progress} />}
-        {upload.phase === "ready" && <p className="pe-success">Model uploaded and selected.</p>}
-        {upload.phase === "invalid" && <p className="pe-error" role="alert">Upload completed but validation failed.</p>}
-        {upload.phase === "cancelled" && <p className="pe-muted">Upload cancelled.</p>}
+        {upload.phase === "ready" && <p className="pe-success">{t("assetPanel.modelUploadedAndSelected")}</p>}
+        {upload.phase === "invalid" && <p className="pe-error" role="alert">{t("assetPanel.validationFailed")}</p>}
+        {upload.phase === "cancelled" && <p className="pe-muted">{t("assetPanel.uploadCancelled")}</p>}
         {upload.error && <AdminError error={upload.error} />}
       </div>
       </EditorSection>
 
       <EditorSection>
-        <EditorSectionHeader meta={assetsLoading ? "Loading" : `${readyAssets.length} ready`}>Library</EditorSectionHeader>
+        <EditorSectionHeader meta={assetsLoading ? t("assetPanel.loading") : t("assetPanel.readyCount", { count: readyAssets.length })}>{t("assetPanel.library")}</EditorSectionHeader>
       <AssetSearchList
         assets={readyAssets}
         currentAssetId={draftModelAssetId}
@@ -454,8 +458,8 @@ export function AssetPanel({ adminApiKey }) {
   );
 }
 
-function formatErrorMessage(error) {
-  return error?.message || "Could not load this data.";
+function formatErrorMessage(t, error) {
+  return error?.message || t("assetPanel.errors.couldNotLoadData");
 }
 
 function getExt(filename) {

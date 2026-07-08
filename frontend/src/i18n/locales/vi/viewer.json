@@ -1,0 +1,89 @@
+{
+  "loading": {
+    "title": "Đang tải mô hình",
+    "detail": "Đang chuẩn bị bản xem trước 3D..."
+  },
+  "controls": {
+    "ariaLabel": "Điều khiển trình xem",
+    "showUi": "Hiện giao diện",
+    "heading": "Điều khiển",
+    "expand": "Mở rộng điều khiển trình xem",
+    "collapse": "Thu gọn điều khiển trình xem",
+    "expandTitle": "Mở rộng điều khiển",
+    "collapseTitle": "Thu gọn điều khiển",
+    "viewHeading": "Chế độ xem",
+    "viewModeAriaLabel": "Chế độ xem",
+    "floorHeading": "Sàn",
+    "floorOrbitOnly": "Chỉ khả dụng ở chế độ Xoay quanh.",
+    "floorVisible": "Hiển thị",
+    "floorGrid": "Lưới",
+    "floorColor": "Màu",
+    "lightingHeading": "Ánh sáng",
+    "lightingAmbient": "Ánh sáng nền {{percent}}%",
+    "lightingKey": "Ánh sáng chính {{percent}}%",
+    "environmentHeading": "Môi trường",
+    "colorsHeading": "Màu sắc",
+    "materialsHeading": "Vật liệu"
+  },
+  "viewMode": {
+    "orbit": "Xoay quanh",
+    "showcase": "Trưng bày"
+  },
+  "environmentPreset": {
+    "none": "Không có",
+    "studio": "Studio",
+    "sunset": "Hoàng hôn",
+    "dawn": "Bình minh",
+    "night": "Đêm",
+    "forest": "Rừng",
+    "apartment": "Căn hộ",
+    "lobby": "Sảnh",
+    "warehouse": "Nhà kho",
+    "city": "Thành phố"
+  },
+  "info": {
+    "ariaLabel": "Thông tin sản phẩm",
+    "badge": "Sản phẩm đã xuất bản",
+    "modelLoadError": "Không thể tải tệp mô hình.",
+    "tourStopFallback": "Điểm dừng tham quan",
+    "tourPrevious": "Trước",
+    "tourNext": "Tiếp theo",
+    "tourStop": "Dừng",
+    "toolbarAriaLabel": "Thao tác trình xem",
+    "startTour": "Bắt đầu tham quan",
+    "hideHotspots": "Ẩn điểm nhấn",
+    "showHotspots": "Hiện điểm nhấn",
+    "exitFullscreen": "Thoát toàn màn hình",
+    "fullscreen": "Toàn màn hình",
+    "copyLink": "Sao chép liên kết",
+    "screenshot": "Chụp màn hình"
+  },
+  "hotspot": {
+    "ariaLabel": "Chi tiết điểm nhấn",
+    "meta": "Điểm nhấn",
+    "close": "Đóng chi tiết điểm nhấn",
+    "fallbackTitle": "Điểm nhấn"
+  },
+  "showroomViewer": {
+    "loading": "Đang tải showroom...",
+    "notAvailable": "Showroom này hiện không khả dụng.",
+    "preparingAriaLabel": "Đang chuẩn bị showroom",
+    "preparingTitle": "Đang chuẩn bị showroom…",
+    "backToShowrooms": "Showroom",
+    "share": "Chia sẻ",
+    "enterShowroom": "Vào showroom",
+    "resumeExploring": "Nhấn để tiếp tục khám phá",
+    "guidedHint": "Kéo để nhìn xung quanh · Nhấn vào điểm sáng để di chuyển",
+    "clickToOpen": "Nhấn để mở",
+    "noModal": "Không có cửa sổ chi tiết",
+    "startSuffix": " · Bắt đầu",
+    "clickToWalkHere": "Nhấn để di chuyển đến đây",
+    "emptyHint": "Showroom này hiện đang trống."
+  },
+  "productModal": {
+    "ariaLabel": "Showroom sản phẩm",
+    "close": "Đóng showroom sản phẩm",
+    "loading": "Đang tải sản phẩm...",
+    "loadError": "Không thể tải sản phẩm."
+  }
+}

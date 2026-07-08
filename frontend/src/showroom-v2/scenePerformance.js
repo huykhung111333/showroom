@@ -67,7 +67,10 @@ export function groupPlacementsForRendering(placements, { selectedPlacementId = 
 
   for (const placement of visible) {
     const url = placementModelUrl(placement);
-    if (!url || placement.id === selectedPlacementId) {
+    // IMAGE placements render as a textured plane, not a GLTF scene — they can
+    // never go through the instancedMesh/useGLTF path below, no matter how
+    // many placements share the same image asset.
+    if (!url || placement.id === selectedPlacementId || placement.asset?.kind === "IMAGE") {
       clonePlacements.push(placement);
       continue;
     }

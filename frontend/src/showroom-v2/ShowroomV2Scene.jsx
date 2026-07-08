@@ -1,4 +1,4 @@
-import { ContactShadows, Edges, Environment, Grid, Html, useGLTF } from "@react-three/drei";
+import { ContactShadows, Edges, Environment, Grid, Html, useGLTF, useTexture } from "@react-three/drei";
 import { Component, memo, Suspense, useEffect, useMemo, useRef } from "react";
 import { BackSide, Box3, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
@@ -37,6 +37,34 @@ function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, url }) {
     return () => onModelRef?.(null);
   }, [cloned, onBounds, onLoad, onModelRef, scene, url]);
   return <primitive object={cloned} />;
+}
+
+const IMAGE_PLANE_DEFAULT_WIDTH = 2;
+
+// Renders an IMAGE-kind placement as a textured plane instead of a GLTF
+// scene. Pivot sits at the plane's base (like a model resting on the floor)
+// so default bounds/selection behavior matches Model's convention.
+// No dispose-on-unmount here: useTexture caches the loaded texture by URL
+// across the whole app, so if two placements share the same image asset
+// they share one texture instance. Disposing it when the first placement
+// unmounts would break every other placement still rendering that texture.
+function ImagePlane({ disableRaycast = false, onBounds, onLoad, url, width = IMAGE_PLANE_DEFAULT_WIDTH }) {
+  const texture = useTexture(url);
+  const height = useMemo(() => {
+    const image = texture.image;
+    const aspect = image?.width && image?.height ? image.height / image.width : 1;
+    return width * aspect;
+  }, [texture, width]);
+  useEffect(() => {
+    onBounds?.({ center: [0, height / 2, 0], size: [width, height, 0.05] });
+    onLoad?.(url);
+  }, [height, onBounds, onLoad, url, width]);
+  return (
+    <mesh position={[0, height / 2, 0]} raycast={disableRaycast ? noopRaycast : undefined}>
+      <planeGeometry args={[width, height]} />
+      <meshBasicMaterial map={texture} transparent />
+    </mesh>
+  );
 }
 
 // Placeholder shown via Suspense while a model streams in. This used to also
@@ -264,13 +292,22 @@ const Placement = memo(function Placement({
       )}
       {!hidden && url ? (
         <Suspense fallback={<ModelFallback />}>
-          <Model
-            disableRaycast={mode === "editor"}
-            onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
-            onLoad={onModelLoad}
-            onModelRef={(object) => onModelRef?.(placement.id, object)}
-            url={url}
-          />
+          {placement.asset?.kind === "IMAGE" ? (
+            <ImagePlane
+              disableRaycast={mode === "editor"}
+              onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
+              onLoad={onModelLoad}
+              url={url}
+            />
+          ) : (
+            <Model
+              disableRaycast={mode === "editor"}
+              onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
+              onLoad={onModelLoad}
+              onModelRef={(object) => onModelRef?.(placement.id, object)}
+              url={url}
+            />
+          )}
         </Suspense>
       ) : !hidden ? (
         <MissingModelPlaceholder label={label} />
@@ -512,7 +549,14 @@ export function ShowroomV2Scene({
         />
       ))}
       {instancedGroups.map((group) => (
-        <Suspense key={group.key} fallback={group.placements.map((placement) => <ModelFallback key={placement.id} />)}>
+        <Suspense
+          key={group.key}
+          fallback={(
+            <group name={`instanced-fallback-${group.key}`}>
+              {group.placements.map((placement) => <ModelFallback key={placement.id} />)}
+            </group>
+          )}
+        >
           <InstancedPlacementGroup
             boundsByPlacementId={boundsByPlacementId}
             display={display}
