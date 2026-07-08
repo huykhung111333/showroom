@@ -2,6 +2,20 @@ import prisma from "../lib/prisma.js";
 import { ApiError } from "./errors.js";
 import { canAccessResource, hasPermission } from "../lib/authz.js";
 
+/**
+ * Throw the right ApiError if the actor may not perform `action` on a loaded
+ * resource ({ organizationId, deletedAt }). 404 for reads (don't leak
+ * cross-org existence), 403 for writes.
+ */
+export function assertResourceAccess(actor, resource, action, label = "Resource") {
+  if (!resource || resource.deletedAt) throw new ApiError(404, `${label} not found`);
+  if (!canAccessResource(actor, resource, action)) {
+    throw action === "read"
+      ? new ApiError(404, `${label} not found`)
+      : new ApiError(403, "Insufficient permissions");
+  }
+}
+
 export function requirePermission(permission) {
   return (req, res, next) => {
     if (hasPermission(req.actor, permission)) return next();

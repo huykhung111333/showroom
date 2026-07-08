@@ -23,7 +23,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 
 ## Phase 3 — Authorization & Scoping
 - [x] T3.1 Actor resolution + permission/resource middleware — `src/lib/authz.js` (`canAccessResource`/`resourceScopeWhere`/`hasPermission`/`legacySystemActor`), `src/middleware/authz.js` (`requirePermission`/`requireSystemRole`/`requireOrgRole`/`requireResourceAccess`), legacy Bearer/api-key → SYSTEM_ADMIN actor trong auth.js; test `backend/test/authz.test.js` (194/194 pass)
-- [ ] T3.2 Scope Product routes
+- [x] T3.2 Scope Product routes — list lọc `resourceScopeWhere(actor)`, detail/mutation check `assertResourceAccess` (adminProductRoutes + adminProductEditorRoutes), create gán `organizationId`/`createdByUserId` từ actor; test `backend/test/productScoping.integration.test.js` (198/198). Cross-org detail 404 / mutation 403; legacy admin thấy tất cả.
 - [ ] T3.3 Scope Showroom routes
 - [ ] T3.4 Scope Asset + Upload; shared asset read/use
 - [ ] T3.5 SYSTEM-only guard cho Environment/Template/Preset

@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+
+process.env.ADMIN_API_KEY ??= "test-admin-key";
+
+const [{ default: prisma }, { SESSION_COOKIE_NAME }, { CSRF_COOKIE_NAME }, { generateSessionToken }, { shutdownServer, startServer }] =
+  await Promise.all([
+    import("../src/lib/prisma.js"),
+    import("../src/lib/sessionService.js"),
+    import("../src/lib/csrf.js"),
+    import("../src/lib/sessionToken.js"),
+    import("../src/server.js"),
+  ]);
+
+let server;
+let base;
+const orgIds = [];
+const userIds = [];
+const productIds = [];
+
+async function makeOrg(name) {
+  const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
+  orgIds.push(org.id);
+  return org;
+}
+
+async function makeOrgUser(orgId, role = "ORG_ADMIN") {
+  const user = await prisma.user.create({
+    data: {
+      email: `${role}-${randomUUID()}@example.com`,
+      displayName: role,
+      passwordHash: "hash",
+      memberships: { create: { organizationId: orgId, role } },
+    },
+  });
+  userIds.push(user.id);
+  const { token, tokenHash } = generateSessionToken();
+  await prisma.session.create({
+    data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 3_600_000) },
+  });
+  const csrf = "csrf-" + randomUUID();
+  return {
+    cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`,
+    csrf,
+  };
+}
+
+async function makeProduct({ organizationId = null } = {}) {
+  const id = `scoped-${randomUUID()}`;
+  await prisma.product.create({
+    data: { id, name: "Scoped", modelUrl: "models/product.glb", organizationId },
+  });
+  productIds.push(id);
+  return id;
+}
+
+function api(path, { method = "GET", auth, body } = {}) {
+  return fetch(`${base}${path}`, {
+    method,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(auth ? { Cookie: auth.cookieHeader, "X-CSRF-Token": auth.csrf } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+before(async () => {
+  server = startServer(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  base = `http://localhost:${server.address().port}/api`;
+});
+
+after(async () => {
+  await prisma.product.deleteMany({ where: { id: { in: productIds } } });
+  await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+  await shutdownServer(server);
+});
+
+test("org actor sees own-org + shared products, never another org's", async () => {
+  const orgA = await makeOrg("orgA");
+  const orgB = await makeOrg("orgB");
+  const authA = await makeOrgUser(orgA.id);
+
+  const sharedProduct = await makeProduct({ organizationId: null });
+  const orgAProduct = await makeProduct({ organizationId: orgA.id });
+  const orgBProduct = await makeProduct({ organizationId: orgB.id });
+
+  const res = await api("/admin/products?limit=100&offset=0", { auth: authA });
+  assert.equal(res.status, 200);
+  const ids = (await res.json()).data.map((p) => p.id);
+  assert.ok(ids.includes(sharedProduct), "sees shared/system products");
+  assert.ok(ids.includes(orgAProduct), "sees own org products");
+  assert.ok(!ids.includes(orgBProduct), "must NOT see another org's products");
+});
+
+test("cross-org detail is 404 and cross-org mutation is blocked", async () => {
+  const orgA = await makeOrg("orgA2");
+  const orgB = await makeOrg("orgB2");
+  const authA = await makeOrgUser(orgA.id);
+  const orgBProduct = await makeProduct({ organizationId: orgB.id });
+
+  assert.equal((await api(`/admin/products/${orgBProduct}/config`, { auth: authA })).status, 404);
+  const archived = await api(`/admin/products/${orgBProduct}/archive`, { method: "PATCH", auth: authA });
+  assert.equal(archived.status, 403);
+
+  const stillDraft = await prisma.product.findUnique({ where: { id: orgBProduct } });
+  assert.notEqual(stillDraft.status, "ARCHIVED");
+});
+
+test("a product created by an org actor is owned by that org", async () => {
+  const orgA = await makeOrg("orgA3");
+  const authA = await makeOrgUser(orgA.id);
+  const res = await api("/admin/products", { method: "POST", auth: authA, body: { name: "Org A Product" } });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  productIds.push(created.id);
+  const row = await prisma.product.findUnique({ where: { id: created.id } });
+  assert.equal(row.organizationId, orgA.id);
+});
+
+test("legacy system admin (api key) still sees every org's products", async () => {
+  const orgB = await makeOrg("orgB4");
+  const orgBProduct = await makeProduct({ organizationId: orgB.id });
+  const res = await fetch(`${base}/admin/products?limit=100&offset=0`, {
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  const ids = (await res.json()).data.map((p) => p.id);
+  assert.ok(ids.includes(orgBProduct), "system admin sees all orgs");
+});

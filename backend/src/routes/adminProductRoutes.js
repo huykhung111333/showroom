@@ -9,6 +9,8 @@ import {
 import { assertReadyAsset } from "../lib/assetService.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { assertResourceAccess } from "../middleware/authz.js";
+import { resourceScopeWhere } from "../lib/authz.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
 const PRODUCT_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"];
@@ -33,6 +35,7 @@ router.get(
     // response stays as a plain array for backward-compat callers (editor).
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const where = {
+      ...resourceScopeWhere(req.actor),
       ...(req.query.status ? { status: req.query.status } : {}),
       ...(req.query.assetId ? { modelAssetId: req.query.assetId } : {}),
     };
@@ -65,7 +68,7 @@ router.get(
 router.get(
   "/:id/config",
   asyncHandler(async (req, res) => {
-    const product = await findProductConfig(req.params.id);
+    const product = await findProductConfig(req.params.id, req.actor, "read");
     res.json(serializeProduct(req, product));
   }),
 );
@@ -73,7 +76,7 @@ router.get(
 router.patch(
   "/:id/publish",
   asyncHandler(async (req, res) => {
-    const product = await findProductConfig(req.params.id);
+    const product = await findProductConfig(req.params.id, req.actor, "write");
     assertProductCanBePublished(product);
 
     const updated = await prisma.product.update({
@@ -92,7 +95,7 @@ router.patch(
 router.patch(
   "/:id/unpublish",
   asyncHandler(async (req, res) => {
-    const product = await requireProduct(req.params.id);
+    const product = await requireProduct(req.params.id, req.actor, "write");
     const updated = await updateProductStatus(product.id, "DRAFT", null);
 
     res.json(serializeProduct(req, updated));
@@ -102,7 +105,7 @@ router.patch(
 router.patch(
   "/:id/archive",
   asyncHandler(async (req, res) => {
-    const product = await requireProduct(req.params.id);
+    const product = await requireProduct(req.params.id, req.actor, "write");
     const updated = await updateProductStatus(product.id, "ARCHIVED", null);
 
     res.json(serializeProduct(req, updated));
@@ -117,7 +120,7 @@ router.patch(
       throw new ApiError(400, "assetId is required");
     }
 
-    const product = await findProductConfig(req.params.id);
+    const product = await findProductConfig(req.params.id, req.actor, "write");
 
     const newAsset = await prisma.asset.findUnique({ where: { id: assetId } });
     const assetError = assertReadyAsset(newAsset, "MODEL", "model asset");
@@ -137,26 +140,20 @@ router.patch(
   }),
 );
 
-async function findProductConfig(id) {
+async function findProductConfig(id, actor, action = "read") {
   const product = await prisma.product.findUnique({
     where: { id },
     include: productConfigInclude,
   });
 
-  if (!product) {
-    throw new ApiError(404, "Product not found");
-  }
-
+  assertResourceAccess(actor, product, action, "Product");
   return product;
 }
 
-async function requireProduct(id) {
+async function requireProduct(id, actor, action = "read") {
   const product = await prisma.product.findUnique({ where: { id } });
 
-  if (!product) {
-    throw new ApiError(404, "Product not found");
-  }
-
+  assertResourceAccess(actor, product, action, "Product");
   return product;
 }
 
