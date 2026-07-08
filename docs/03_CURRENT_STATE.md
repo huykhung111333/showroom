@@ -1,6 +1,6 @@
 # Current State
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-08.
 
 ## Maturity Snapshot
 
@@ -70,6 +70,10 @@ Showroom V2:
   outline and the invisible click/hover area) can be overridden per placement
   via `placement.overrides.boundsOverride` when a model's file contains hidden
   geometry that inflates the auto-computed size.
+- IMAGE assets can be added as Showroom V2 placements without a schema change:
+  they render as textured planes, stay decoration-only, save/reload through the
+  normal placement snapshot, publish to the public viewer, and never enter the
+  GLTF instancing path.
 - Infinite studio's visitor radius is visualized in the editor as a
   circle/square outline on the floor (toggles with the Grid button) and its
   shape is configurable via `roomConfig.visitorShape` (`square` default,
@@ -101,10 +105,9 @@ Showroom V2:
   Object URL cleanup, promotion saga, save preflight, and retry state.
 - Editor UX hardening through Phase 5 of the editor UX task plan.
 
-The multi-product showroom editor/viewer, Product Visual Editor, and Admin
-catalog hardening changes were merged through 2026-06-28. The latest full
-release gate should be rerun before claiming a deployable release from the
-current checkout.
+The multi-product showroom editor/viewer, Product Visual Editor, Admin catalog
+hardening, and Image Placement changes are implemented in the current checkout.
+As of 2026-07-08, the local root release gate passes from this checkout.
 
 ## Current Verification Commands
 

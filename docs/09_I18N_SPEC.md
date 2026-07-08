@@ -599,8 +599,7 @@ Run the commands in [Commands](#2-commands) in this order:
 2. `test:e2e:ci`, `check:bundle` before considering the full i18n feature
    complete.
 3. `release:verify` once release verification includes i18n and the broader
-   repo is ready — see the migration-readiness caveat in
-   [Commands](#2-commands).
+   repo is ready.
 
 ### Manual UI Review
 
@@ -945,15 +944,6 @@ future spec readers need, not a rebuild of those working documents.
   rendered in any UI. They became stable snake_case technical values
   (`update_showroom`, `add_placement`) rather than translated strings.
 - **Known pre-existing, non-i18n issues surfaced during Phase 7's regression
-  pass** (not fixed, as they predate and are unrelated to this feature):
-  - `docs/05_DECISIONS.md`'s already-documented `release:verify`
-    migration-readiness gate failure.
-  - Several e2e specs (`showroom-v2-editor.spec.js`,
-    `showroom-editor-ux.spec.js`, `showroom.smoke.spec.js`) assert against
-    routes/UI that no longer exist in current source (a removed
-    `/admin/room-templates` page, a removed "Spawn Point" tree row, a
-    `/showroom/:id` route that now redirects via `LegacyProductRedirect`,
-    and removed Publish/Unpublish/Archive product-list row buttons).
-  - The 3D product viewer's mobile Controls panel header overlaps its back
-    button at 390px width in both `vi` and `en` — a pre-existing responsive
-    CSS bug, not a translation-length regression.
+  pass**: the 3D product viewer's mobile Controls panel header overlaps its
+  back button at 390px width in both `vi` and `en` - a pre-existing responsive
+  CSS bug, not a translation-length regression.
