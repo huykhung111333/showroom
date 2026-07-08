@@ -1,0 +1,46 @@
+# Account System MVP — Todo
+
+Nguồn: [tasks/plan-account-system.md](plan-account-system.md) ·
+Spec: [docs/08_ACCOUNT_SYSTEM_SPEC.md](../docs/08_ACCOUNT_SYSTEM_SPEC.md).
+Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
+
+## Phase 1 — Additive Schema & Seed
+- [ ] T1.1 Schema account + ownership + AuditEvent additive (`schema.prisma`)
+- [ ] T1.2 Backfill dữ liệu cũ = system/shared
+- [ ] T1.3 Seed SYSTEM_ADMIN đầu tiên (`seed.js`)
+- [ ] ▣ CHECKPOINT A — migrate+seed giữ nguyên Admin/Public; `release:verify`; duyệt
+
+## Phase 2 — Auth Runtime (cookie, dual-compat)
+- [ ] T2.1 Lib: password policy + session token + permission derive
+- [ ] T2.2 Middleware `requireAuth` (session-first, Bearer fallback)
+- [ ] T2.3 Endpoint login/logout/logout-all/me + lockout
+- [ ] T2.4 CORS credentials + cookie-parser + CSRF (`server.js`)
+- [ ] T2.5 Frontend cookie auth (bỏ localStorage token)
+- [ ] ▣ CHECKPOINT B — login/logout/refresh qua cookie, hai auth path sống; duyệt
+
+## Phase 3 — Authorization & Scoping
+- [ ] T3.1 Actor resolution + permission/resource middleware
+- [ ] T3.2 Scope Product routes
+- [ ] T3.3 Scope Showroom routes
+- [ ] T3.4 Scope Asset + Upload; shared asset read/use
+- [ ] T3.5 SYSTEM-only guard cho Environment/Template/Preset
+- [ ] ▣ CHECKPOINT C — cross-org bị chặn, public + publish smoke pass; duyệt
+
+## Phase 4 — User/Organization (API + UI)
+- [ ] T4.1 Organizations API
+- [ ] T4.2 Users API + scope
+- [ ] T4.3 Frontend /admin/organizations
+- [ ] T4.4 Frontend /admin/users + nav + 401/403
+- [ ] ▣ CHECKPOINT D — SYSTEM_ADMIN tạo org+admin, org admin thấy đúng org; duyệt
+
+## Phase 5 — Audit Attribution (song song P4)
+- [ ] T5.1 Audit write-path → req.actor + org/IP/UA, giữ redaction
+- [ ] ▣ CHECKPOINT E — audit đúng user thật, không lộ secret; duyệt
+
+## Phase 6 — Cleanup
+- [ ] T6.1 Gỡ legacy Bearer/env-login khỏi runtime
+- [ ] T6.2 Cập nhật docs + smoke/deploy
+- [ ] ▣ CHECKPOINT F — staging smoke xanh không còn JWT/localStorage; duyệt
+
+## Deferred (ngoài MVP)
+- [ ] Phase 7 Publish Approval — spec riêng, chỉ mở sau khi MVP qua staging

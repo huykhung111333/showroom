@@ -1,10 +1,18 @@
 # Account System Spec
 
-Last revised: 2026-07-06.
+Last revised: 2026-07-08.
 
 ## Review Verdict
 
-Verdict: `NEEDS REVISION` before implementation.
+Verdict (2026-07-06): `NEEDS REVISION` before implementation.
+
+Update (2026-07-08): các "Open Decisions Before Coding" từng chặn đã được chốt
+trong spec (xem §Resolved Decisions Before Coding), grounded vào một lần đọc
+trực tiếp code auth/CORS/audit hiện tại (`backend/src/middleware/auth.js`,
+`server.js`, `prisma/schema.prisma`) và lộ trình hosting đã xác nhận: demo
+Vercel + Render miễn phí bây giờ → VPS riêng về sau. Với các quyết định đó đã
+khóa, spec sẵn sàng cho `/plan`; phần còn lại là implementation, không phải
+tranh luận kiến trúc thêm.
 
 Lý do: spec account system ban đầu đi đúng hướng nhưng đang trộn quá nhiều
 phạm vi vào một lần triển khai: auth/session, organization tenancy, ownership
@@ -86,25 +94,43 @@ hoặc advanced audit permissions.
 | Delete behavior | MVP chỉ archive/soft delete cho org resources. Hard delete để phase sau. |
 | Client audit log | Phase đầu có org-scoped audit cơ bản; advanced permissions để sau. |
 | Email service | Chưa có; phase đầu không phụ thuộc email invite/reset. |
+| Auth transport | httpOnly cookie session, tham số hoá bằng env (`SESSION_COOKIE_SAMESITE`/`SECURE`/`DOMAIN`). Demo cross-site: `None`+`Secure`+CSRF. VPS same-site sau này: `Lax`. Một code path, không rewrite khi đổi hosting. |
+| Session store | Server-side `Session`, token opaque ngẫu nhiên, chỉ lưu hash; revoke/logout được. |
+| CSRF | Bắt buộc trong MVP vì demo hiện tại cross-site; có thể nới trên VPS same-site sau. |
+| Lockout | Per-user (`User.lockedUntil`) + throttle per-IP riêng; backoff thay vì chỉ hard-lock để giảm DoS khóa-chủ-đích. |
+| Membership schema | `@@unique([userId, organizationId])`; single-org enforce ở application logic, không dùng `userId` unique cứng. |
+| Temp password | Bắt đổi lần đầu qua status `PENDING_PASSWORD_CHANGE`. |
 | MFA/SSO | Không làm phase đầu; có thể thêm sau. |
 | Billing/subscription | Không nằm trong phạm vi. |
 
-## Open Decisions Before Coding
+## Resolved Decisions Before Coding (2026-07-08)
 
-Các câu hỏi sau phải được chốt trước khi implement:
+Các câu hỏi chặn trước đây đã được chốt. Grounded vào code hiện tại
+(`backend/src/middleware/auth.js`, `server.js` CORS, `prisma/schema.prisma`
+`AuditEvent`) và lộ trình hosting (demo Vercel + Render miễn phí bây giờ → VPS
+riêng sau).
 
-1. Dữ liệu cũ sau migration có phải tất cả là system-owned/shared không?
-2. Có cần một default organization cho dữ liệu cũ không, hay để
-   `organizationId=null`?
-3. `SYSTEM_EDITOR` có được sửa org-owned content hay chỉ được sửa shared/system
-   content?
-4. Cookie auth trên Vercel frontend + Render backend dùng domain/SameSite nào?
-5. Có cần CSRF token ngay trong MVP nếu dùng cookie cross-origin không?
-6. User tạo bằng temporary password có bắt đổi mật khẩu lần đầu không?
-7. Audit retention/export có yêu cầu sản phẩm hoặc vận hành nào không?
-8. Staging/production smoke scripts sẽ đăng nhập bằng user nào sau migration?
+1. **Dữ liệu cũ = system/shared?** Có. Backfill `organizationId=null`,
+   `visibility=SYSTEM`. Không tạo tenant giả.
+2. **Default org hay null?** `organizationId=null`. Không tạo default
+   organization — nó đẻ ra tenant ma và làm phức tạp scoping.
+3. **SYSTEM_EDITOR sửa org content?** Không. Chỉ shared/system content. MVP để
+   schema-only, chưa mở UI.
+4. **Cookie transport trên hosting hiện tại?** Demo Vercel + Render là
+   **cross-site** (khác registrable domain, đều trên Public Suffix List). Dùng
+   httpOnly cookie với SameSite/Secure/Domain **tham số hoá bằng env**: demo
+   chạy `SameSite=None; Secure`, VPS same-site sau này chạy `SameSite=Lax`. Một
+   code path duy nhất, đổi hosting không phải viết lại auth.
+5. **CSRF trong MVP?** Có, bắt buộc — vì demo hiện tại cross-site và dùng
+   cookie. Trên VPS same-site có thể nới sau (không phá contract).
+6. **Temp password bắt đổi?** Có. `PENDING_PASSWORD_CHANGE` chặn mọi hành động
+   tới khi user đổi mật khẩu lần đầu.
+7. **Audit retention/export?** Ngoài MVP. Giữ append-only, xét lại sau.
+8. **Smoke login bằng user nào?** Seed một `SYSTEM_ADMIN` chuyên cho smoke;
+   credential lưu dạng env var vận hành (không commit).
 
-Nếu các câu hỏi này chưa chốt, không bắt đầu code migration/runtime auth.
+Chi tiết kỹ thuật ở §Auth And Session Design, §Data Model, và
+§Permission Catalog.
 
 ## Role Model
 
@@ -150,6 +176,37 @@ UI nếu chưa có use case vận hành rõ.
 
 Hard delete, approval submit/approve/reject, override approval là phase sau.
 
+## Permission Catalog
+
+`/me` trả `permissions: string[]` và middleware dùng
+`requirePermission(permission)`, nên cần một danh mục chuỗi permission cố định
+(không để mỗi dev tự bịa). MVP dùng tập tối thiểu sau; role → permissions được
+derive server-side, client chỉ đọc kết quả.
+
+| Permission | Ý nghĩa |
+| --- | --- |
+| `system.organizations.manage` | Tạo/sửa/disable/enable organization |
+| `system.users.manage` | Tạo/sửa/disable user ở mọi org + gán system role |
+| `system.shared.manage` | Sửa/archive shared/system asset/content |
+| `system.audit.read` | Xem system-wide audit |
+| `org.users.manage` | Quản lý user trong org của mình |
+| `org.content.write` | Tạo/sửa/archive product/showroom/asset của org |
+| `org.content.publish` | Publish trực tiếp content của org |
+| `org.audit.read` | Xem audit trong org của mình |
+
+Derive (MVP):
+
+- `SYSTEM_ADMIN` → tất cả `system.*` + mọi quyền org (cross-org).
+- `SYSTEM_EDITOR` → `system.shared.manage` + `system.audit.read` (optional);
+  KHÔNG có `org.content.write` mặc định.
+- `ORG_ADMIN` → `org.users.manage`, `org.content.write`, `org.content.publish`,
+  `org.audit.read` (trong org).
+- `ORG_EDITOR` → `org.content.write`, `org.content.publish` (trong org).
+- `ORG_VIEWER` → chỉ read.
+
+Chuỗi permission là contract API; thêm mới thì thêm vào bảng này trong cùng
+change, không rải rác trong code.
+
 ## Public URL Strategy
 
 MVP không đổi public URL.
@@ -174,6 +231,108 @@ Ràng buộc:
 - `Product.slug` và `Showroom.slug` vẫn unique global nếu đang dùng.
 - Nếu sau này cần tránh tranh chấp slug theo org, tạo spec riêng cho public URL
   migration, redirect và share URL compatibility.
+
+## Project Structure
+
+Account system chạm vào cả ba deployable unit. Các file/thư mục trọng tâm:
+
+```txt
+backend/
+  prisma/
+    schema.prisma            # Thêm User/Organization/OrganizationMembership/
+                             #   SystemRoleAssignment/Session/LoginAttempt;
+                             #   thêm ownership vào Product/Showroom/Asset;
+                             #   mở rộng AuditEvent (§Data Model).
+    migrations/              # Migration additive Phase 1 (§Migration Plan).
+    seed.js                  # Seed SYSTEM_ADMIN đầu tiên từ env hiện tại.
+  src/
+    middleware/
+      auth.js                # requireAdminApiKeyForAllMethods (JWT Bearer) →
+                             #   thay bằng requireAuth + actor resolution.
+      audit.js               # Đổi write-path actor: req.adminActor → req.actor.
+    routes/
+      adminAuthRoutes.js     # login/logout/logout-all/me (§API Contract → Auth).
+      adminUserRoutes.js     # MỚI: quản lý user (§API Contract → Users).
+      adminOrganizationRoutes.js  # MỚI: quản lý org (§API Contract → Orgs).
+      adminProductRoutes.js  # Scope theo req.actor.
+      adminShowroomRoutes.js # Scope theo req.actor.
+      adminAssetRoutes.js    # Scope theo req.actor.
+      adminUploadRoutes.js   # Scope theo req.actor.
+      adminEnvironmentRoutes.js       # Guard SYSTEM-only (§Resource Ownership).
+      adminShowroomTemplateRoutes.js  # Guard SYSTEM-only (đang cho mọi admin sửa).
+      adminAuditRoutes.js    # Filter org/user (§Frontend UX → Audit Log).
+    server.js                # CORS credentials:true + cookie-parser + CSRF.
+    lib/, validation/        # Zod password policy, permission catalog helper.
+frontend/
+  src/
+    admin/
+      adminAuth.js           # Bỏ token trong localStorage → cookie-based.
+      adminApi.js            # fetch dùng credentials:"include".
+      AdminApp.jsx           # Boot gọi /me; login screen; permission-aware nav.
+      AuditPage.jsx          # Filter org/user.
+      # MỚI: trang /admin/users, /admin/organizations.
+workers/
+  asset-proxy/               # KHÔNG đổi trong MVP (regression smoke phải pass).
+```
+
+Quy tắc phạm vi: chỉ các file trên nằm trong MVP. Không đổi public route/viewer,
+không đổi worker. Route/module mới đặt cùng convention với file admin hiện có.
+
+## Code Style
+
+Bám theo convention đang có trong repo, không đặt ra style mới:
+
+- **Backend**: Node.js ESM (`import`/`export`, không CommonJS). Express 4 router
+  một-file-một-domain trong `backend/src/routes/`. Prisma 7 client. Validation
+  bằng Zod trong `backend/src/validation/`; password policy (tối thiểu 12 ký tự)
+  là helper dùng chung, không lặp inline mỗi route.
+- **Frontend**: React 19 function components + hooks, Zustand cho state. Auth
+  state ở tầng Admin shell/API — **không** nhét vào Three.js/R3F scene store
+  (§Frontend UX). Không thêm dependency chỉ để lưu token.
+- **Naming**: enum role/permission dùng chuỗi cố định UPPER_SNAKE cho role
+  (`SYSTEM_ADMIN`, `ORG_EDITOR`) và dotted-lowercase cho permission
+  (`org.content.write`) đúng như §Permission Catalog; không tự chế chuỗi mới
+  ngoài bảng catalog.
+- **Error shape**: mọi endpoint trả `{ message, details, requestId }` như backend
+  hiện tại (§API Contract). Không đổi format lỗi.
+- **Secrets/logging**: không log password/token/cookie/authorization/secret/
+  presigned URL/R2 credential; audit metadata phải redact (§AuditEvent). Không
+  commit secret — dùng placeholder `<REDACTED>` / env var.
+- **Lint/format**: chạy `npm run lint` (frontend) trước khi coi phần frontend là
+  xong; không disable rule để né lỗi trừ khi có lý do ghi rõ.
+
+## Commands
+
+Lệnh dùng để build / test / verify trong quá trình triển khai spec này (chạy từ
+project root nếu không nói khác):
+
+```powershell
+# Release gate đầy đủ (chạy trước khi coi một phase là done)
+npm run release:verify
+
+# Backend
+cd backend
+npm ci
+npm run prisma:generate         # sau khi đổi schema.prisma
+npm test
+
+# Frontend
+cd frontend
+npm ci
+npm run test:unit
+npm run lint
+npm run build
+npm run check:bundle
+npm run test:e2e:ci
+
+# Worker (chỉ để regression, không đổi code)
+cd workers/asset-proxy
+npm ci
+npm test
+```
+
+Migration/seed (Phase 1) chạy trong `backend/` theo script Prisma của repo; xem
+§Migration Plan cho thứ tự và điều kiện "done" của từng phase.
 
 ## Data Model
 
@@ -238,16 +397,19 @@ OrganizationMembership
 - updatedAt
 
 Unique:
-- userId unique
+- (userId, organizationId)
 
 Indexes:
 - organizationId, role
 - organizationId, status
+- userId
 ```
 
-Vì MVP chốt user client không thuộc nhiều org, `userId` là unique trong
-membership. Nếu sau này cần multi-org user, đây là migration phá contract và
-phải có spec riêng.
+MVP chốt user client chỉ thuộc một org. Ràng buộc đó được **enforce ở
+application logic** (từ chối tạo membership thứ hai cho cùng user), KHÔNG bằng
+`userId` unique cứng. Dùng composite `@@unique([userId, organizationId])` để
+khi multi-org được duyệt sau này thì mở rộng được với **zero migration** thay
+vì phá contract schema.
 
 ### SystemRoleAssignment
 
@@ -351,6 +513,13 @@ Phase sau hoặc separate spec cần quyết định ownership cho:
 - Product preset.
 - AssetPreviewJob output assets.
 
+MVP guard cho các tài nguyên chưa có ownership: coi là **SYSTEM-only**. Org
+actor KHÔNG được mutate Environment, ShowroomTemplate/RoomTemplate, hay Product
+preset — chỉ đọc/dùng. Điều này đặc biệt quan trọng với
+`backend/src/routes/adminShowroomTemplateRoutes.js` (hiện cho bất kỳ admin nào
+sửa template): trong MVP route đó phải yêu cầu system permission, tránh org A
+sửa template mà org B phụ thuộc.
+
 ### AuditEvent
 
 Audit event should include:
@@ -396,6 +565,19 @@ Sensitive fields must be redacted:
 - presigned upload URLs
 - R2 credentials
 
+Migration safety (KHÔNG thuần additive):
+
+- Bảng `AuditEvent` hiện có cột `actor String` NOT NULL đang được ghi bởi
+  `backend/src/middleware/audit.js`. Đổi sang `actorUserId`/`actorEmail` + thêm
+  `organizationId`/`ipAddress`/`userAgent` không phải additive: cột mới phải
+  **nullable** (hoặc kèm backfill), giữ `actor` cũ nullable cho tới khi
+  write-path đã chuyển hẳn, rồi mới cân nhắc bỏ ở phase cleanup.
+- Phải sửa write-path trong `audit.js` (đang set `actor: req.adminActor`) sang
+  lấy từ `req.actor`.
+- `requestId @unique` hiện an toàn vì middleware ghi đúng 1 event/request
+  (`res.once("finish")`). Chỉ bỏ unique nếu MVP bắt đầu ghi nhiều
+  event/request; nếu giữ, phải đảm bảo bất biến 1-event/request.
+
 ### PublishReview
 
 `PublishReview` is phase sau, not MVP.
@@ -430,28 +612,56 @@ Constraints:
 
 ## Auth And Session Design
 
-MVP dùng httpOnly cookie + server-side session.
+MVP dùng httpOnly cookie + server-side session, với thuộc tính cookie **tham
+số hoá bằng env** để cùng một code chạy được cả demo cross-site lẫn VPS
+same-site về sau.
 
-Cookie:
+Hosting context (đã xác nhận): demo hiện tại là frontend Vercel
+(`*.vercel.app`) + backend Render (`*.onrender.com`) — **cross-site** (khác
+registrable domain, đều trên Public Suffix List, nên `SameSite=Lax` sẽ KHÔNG
+gửi cookie qua request cross-site). Về sau chuyển sang VPS riêng, có thể đặt
+frontend/backend same-site (ví dụ `app.` + `api.` cùng một domain) và nới
+cấu hình.
 
-- `HttpOnly`.
-- `Secure` outside local dev.
-- `SameSite=Lax` if frontend/backend same-site.
-- If frontend/backend are cross-site in staging/production, product/ops must
-  explicitly approve `SameSite=None; Secure` plus CSRF protection.
-- Session duration default 24h; remember-me 7 days only if explicitly enabled.
+Cookie (env-driven):
+
+- `HttpOnly` luôn bật.
+- `Secure` bật ngoài local dev.
+- `SameSite` lấy từ `SESSION_COOKIE_SAMESITE`:
+  - Demo cross-site: `None` (bắt buộc kèm `Secure`).
+  - VPS same-site: `Lax`.
+- `Domain` lấy từ `SESSION_COOKIE_DOMAIN` (bỏ trống ở demo cross-site).
+- Session duration default 24h; remember-me 7 ngày chỉ khi bật rõ ràng.
+- `Session.lastUsedAt` cập nhật mỗi request; chốt sliding-vs-fixed expiry
+  trước khi code (đề xuất: fixed 24h cho MVP, đơn giản).
+- Cần một job/định kỳ dọn session hết hạn (`expiresAt < now` hoặc `revokedAt`
+  đã set).
 
 CSRF:
 
-- If Admin API uses cookie auth cross-origin, add CSRF token for unsafe methods
-  (`POST`, `PATCH`, `PUT`, `DELETE`) or keep frontend/backend same-site.
-- Do not rely on CORS alone as CSRF protection.
+- **Bắt buộc trong MVP** vì demo hiện tại là cookie cross-site. Thêm CSRF token
+  cho mọi method unsafe (`POST`, `PATCH`, `PUT`, `DELETE`).
+- Không dựa vào CORS làm CSRF protection.
+- Trên VPS same-site (`SameSite=Lax`) sau này có thể nới, nhưng giữ CSRF là mặc
+  định an toàn.
 
-CORS/fetch:
+CORS/fetch (hiện trạng cần đổi):
 
-- Backend must enable `credentials: true` only for allowlisted origins.
-- Frontend admin API must use `credentials: "include"`.
-- Frontend must stop storing auth token in `localStorage`.
+- CORS hiện tại (`backend/src/server.js`) chưa có `credentials: true` và
+  `exposedHeaders` chỉ có `x-request-id`; backend chưa có `cookie-parser`.
+  Phase 2 phải: bật `credentials: true` cho origin trong allowlist, thêm cookie
+  parsing, và expose header CSRF nếu cần.
+- Frontend admin API phải dùng `credentials: "include"`.
+- Frontend phải bỏ lưu auth token trong `localStorage`
+  (`frontend/src/admin/adminAuth.js`).
+
+Considered and rejected — bearer-session (token opaque qua `Authorization`,
+hash trong DB): né được CSRF/SameSite hoàn toàn và chạy như nhau ở mọi hosting,
+nhưng token phải nằm ở JS-accessible storage nên yếu hơn trước XSS. Vì
+end-state là VPS same-site (nơi httpOnly cookie là lựa chọn an toàn nhất), chọn
+cookie env-driven làm primary. Giữ ghi chú này để quyết định truy vết được; nếu
+timeline demo quá gấp cho CSRF, bearer-session là fallback đã được cân nhắc,
+không phải hướng mới.
 
 Login:
 
@@ -475,10 +685,16 @@ Logout all devices:
 
 Lockout:
 
-- 5 lần sai trong 15 phút.
-- Lock 15 phút.
-- Ghi audit/login attempt.
-- Error message không được tiết lộ email/user có tồn tại hay không.
+- Ngưỡng: 5 lần sai trong 15 phút → lock 15 phút.
+- **Cơ chế chính là per-user** (`User.failedLoginCount` + `User.lockedUntil`),
+  đặt cạnh một throttle **per-IP** riêng (từ `LoginAttempt`) để chặn spray
+  nhiều account từ một IP. Hai cơ chế độc lập, đừng để chồng lấn mơ hồ.
+- Rủi ro DoS khóa-chủ-đích (kẻ tấn công cố tình khóa email admin đã biết): MVP
+  chấp nhận nhưng giảm thiểu bằng backoff lũy tiến thay vì hard-lock cứng, và
+  bằng throttle per-IP để lockout chỉ thật sự kích hoạt bởi lưu lượng tập
+  trung. Không dùng lockout per-user làm hàng rào duy nhất.
+- Ghi `LoginAttempt` + audit cho mọi lần.
+- Error message không tiết lộ user có tồn tại hay không.
 
 Session expiry:
 
@@ -667,8 +883,11 @@ requireResourceAccess(resourceType, id, action)
 
 Migration rule:
 
-- Existing `requireAdminApiKey` naming should be replaced in runtime admin
-  paths.
+- The middleware actually mounted on every admin router today is
+  `requireAdminApiKeyForAllMethods` (`backend/src/middleware/auth.js`), which
+  does JWT Bearer verification — replace THAT in runtime admin paths with
+  session-based `requireAuth` + actor resolution. (The `requireAdminApiKey`
+  variant that only gates POST/PATCH/DELETE is currently unused by any router.)
 - Test-only auth helper may remain only under `NODE_ENV=test`.
 - Do not extend `x-admin-api-key` into staging/production.
 
@@ -747,9 +966,10 @@ Org admin/editor:
 Output:
 
 - This spec accepted.
-- Open decisions answered.
-- Route-action permission matrix reviewed.
-- Cookie/CORS/CSRF decision documented.
+- Open decisions answered (xong 2026-07-08 — xem §Resolved Decisions Before
+  Coding).
+- Route-action permission matrix reviewed (xem §Permission Catalog).
+- Cookie/CORS/CSRF decision documented (xem §Auth And Session Design).
 
 Done when dev can implement without guessing auth, scoping, or migration
 semantics.
@@ -771,12 +991,18 @@ Done when local migration + seed preserves current Admin/Public behavior.
 
 ### Phase 2 - Auth Runtime
 
-1. Implement login/logout/me with session cookie.
-2. Add session lookup middleware.
-3. Add login attempts and lockout.
-4. Configure CORS credentials and CSRF if required.
+1. Implement login/logout/me with session cookie (env-driven cookie attrs).
+2. Add session lookup middleware + session pruning.
+3. Add login attempts and lockout (per-user + per-IP throttle).
+4. Configure CORS `credentials: true`, cookie parsing, and CSRF (**required**
+   for the current cross-site demo, not optional).
 5. Replace frontend token storage with cookie-based auth.
 6. Update tests/smoke client.
+
+Non-atomic deploy: frontend (Vercel) và backend (Render) deploy độc lập, nên
+phải giữ **cả hai auth path (Bearer cũ + session mới) cùng hoạt động qua ít
+nhất một chu kỳ deploy**. Đây là bắt buộc cho hosting tách rời hiện tại, không
+phải "nếu được duyệt". Bỏ Bearer cũ chỉ ở Phase 6 sau khi cả hai service đã ổn.
 
 Done when Admin can login/logout, refresh page, and call existing admin APIs
 without Bearer token/localStorage token.
@@ -839,7 +1065,9 @@ Rollout:
 
 1. Deploy additive migration first.
 2. Seed first `SYSTEM_ADMIN`.
-3. Deploy backend with dual-compatible auth only if fallback is approved.
+3. Deploy backend với **dual-compatible auth (Bearer cũ + session mới cùng
+   chạy)** — bắt buộc vì frontend/backend deploy không atomic trên hosting tách
+   rời, không phải tuỳ chọn.
 4. Deploy frontend cookie auth.
 5. Verify login, `/me`, admin list reads, one safe write on staging.
 6. Remove legacy runtime auth only after staging passes.
@@ -906,25 +1134,8 @@ Local/staging:
 - Staging write smoke on non-production target.
 - Verify no `localStorage` admin token is required.
 
-Suggested commands:
-
-```powershell
-cd backend
-npm test
-
-cd ../frontend
-npm run test:unit
-npm run lint
-npm run build
-npm run check:bundle
-npm run test:e2e:ci
-
-cd ../workers/asset-proxy
-npm test
-
-cd ..
-npm run release:verify
-```
+Suggested commands: xem §Commands cho danh sách build/test/verify đầy đủ. Gate
+tổng: `npm run release:verify` từ project root.
 
 ## Acceptance Criteria
 
@@ -947,7 +1158,7 @@ MVP is complete only when:
 | Risk | Severity | Why it matters | Mitigation |
 | --- | --- | --- | --- |
 | Scope creep account + approval + hard delete | High | Large blast radius across auth, data, UI, publish | MVP excludes approval and hard delete |
-| Cookie auth without CSRF decision | High | Admin mutations may be vulnerable or broken cross-origin | Chốt SameSite/CORS/CSRF before code |
+| Cookie auth without CSRF decision | High | Admin mutations may be vulnerable or broken cross-origin | Đã chốt: cookie env-driven, CSRF bắt buộc cho demo cross-site (§Auth And Session Design) |
 | Ownership backfill wrong | High | Existing resources disappear or leak to wrong org | Backfill existing rows as system/shared unless approved otherwise |
 | Hard delete breaks 3D references | High | Asset/Product deletion can break placements/drafts/public scenes | MVP soft delete/archive only |
 | Public URL changes bundled with auth | Medium | Breaks share URLs and public smoke tests | No public route migration in MVP |
