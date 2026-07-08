@@ -27,7 +27,7 @@ async function loginAdmin(page, path = "/admin") {
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 /** Navigate to /admin/products/:id/editor and wait for editor shell to settle. */

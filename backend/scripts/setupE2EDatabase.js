@@ -74,6 +74,9 @@ const env = {
 
 await run("npx", ["prisma", "migrate", "deploy"], backendDir, env);
 await run("node", ["test-support/seedTestDatabase.js"], backendDir, env);
+// Seed the SYSTEM_ADMIN (testadmin) from ADMIN_USERNAME/ADMIN_PASSWORD_HASH so
+// the session login flow works in e2e, matching the login helper credentials.
+await run("node", ["prisma/seedSystemAdmin.js"], backendDir, env);
 
 console.log(`E2E database '${E2E_DATABASE}' ready: ${E2E_DATABASE_URL}`);
 
