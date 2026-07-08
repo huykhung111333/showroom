@@ -19,6 +19,9 @@ import { parsePagination } from "../lib/pagination.js";
 import prisma from "../lib/prisma.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { resourceScopeWhere } from "../lib/authz.js";
+import { PERMISSIONS } from "../lib/permissions.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import {
   assetCreateSchema,
@@ -40,6 +43,7 @@ router.get(
       throw new ApiError(400, "Invalid asset status filter");
     }
     const where = {
+      ...resourceScopeWhere(req.actor),
       ...(req.query.kind ? { kind: req.query.kind } : {}),
       ...(req.query.status ? { status: req.query.status } : {}),
       // Preview thumbnails are real Asset rows (see AssetPreviewJob.outputImageAsset)
@@ -65,6 +69,7 @@ router.get(
 
 router.post(
   "/validate-all",
+  requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE),
   asyncHandler(async (req, res) => {
     const result = await validateAllAssets();
     res.json({
@@ -76,6 +81,7 @@ router.post(
 
 router.post(
   "/delete-invalid",
+  requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE),
   asyncHandler(async (req, res) => {
     const result = await deleteInvalidAssets();
     res.json(result);
@@ -84,6 +90,7 @@ router.post(
 
 router.post(
   "/preview/backfill",
+  requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE),
   validateBody(assetPreviewBackfillSchema),
   asyncHandler(async (req, res) => {
     const result = await backfillPrimaryPreviewJobs({
@@ -98,7 +105,7 @@ router.post(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    res.json(serializeAsset(req, await requireAsset(req.params.id)));
+    res.json(serializeAsset(req, await requireAsset(req.params.id, req.actor, "read")));
   }),
 );
 
@@ -112,10 +119,14 @@ router.post(
       ...(name !== undefined ? { name } : {}),
       ...(description !== undefined ? { description } : {}),
     };
+    const organizationId = req.actor?.organizationId ?? null;
     const asset = await prisma.asset.create({
       data: {
         key,
         kind,
+        organizationId,
+        visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
+        createdByUserId: req.actor?.userId ?? null,
         ...(status !== undefined ? { status } : {}),
         ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
       },
@@ -129,7 +140,7 @@ router.patch(
   "/:id",
   validateBody(assetUpdateSchema),
   asyncHandler(async (req, res) => {
-    const existing = await requireAsset(req.params.id);
+    const existing = await requireAsset(req.params.id, req.actor, "write");
     const { key, kind, name, description, status } = req.validatedBody;
     const nextKey = key === undefined ? existing.key : storageProvider.validateKey(key);
     const nextKind = kind ?? existing.kind;
@@ -175,6 +186,7 @@ router.patch(
 router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
+    await requireAsset(req.params.id, req.actor, "write");
     res.json(serializeAsset(req, await validateAsset(req.params.id)));
   }),
 );
@@ -183,19 +195,19 @@ router.post(
   "/:id/preview/image",
   validateBody(assetPreviewImageSchema),
   asyncHandler(async (req, res) => {
-    const asset = await requireAsset(req.params.id);
-    const imageAsset = await requireAsset(req.validatedBody.imageAssetId);
+    const asset = await requireAsset(req.params.id, req.actor, "write");
+    const imageAsset = await requireAsset(req.validatedBody.imageAssetId, req.actor, "read");
     const imageError = assertReadyAsset(imageAsset, "IMAGE", "Preview image");
     if (imageError) throw new ApiError(409, imageError);
     await attachPrimaryPreviewImage(asset, imageAsset);
-    res.json(serializeAsset(req, await requireAsset(asset.id)));
+    res.json(serializeAsset(req, await requireAsset(asset.id, req.actor, "read")));
   }),
 );
 
 router.post(
   "/:id/preview/regenerate",
   asyncHandler(async (req, res) => {
-    const asset = await requireAsset(req.params.id);
+    const asset = await requireAsset(req.params.id, req.actor, "write");
     assertPreviewableSourceAsset(asset);
     const job = await enqueuePrimaryPreviewJob(asset, "manual-regenerate");
     res.json({
@@ -210,6 +222,7 @@ router.post(
 router.delete(
   "/:id",
   asyncHandler(async (req, res) => {
+    await requireAsset(req.params.id, req.actor, "write");
     const asset = await assertAssetCanBeDeleted(req.params.id);
     if (storageProvider.deleteObject) {
       const uploadKey = asset.metadata?.upload?.uploadKey;
@@ -223,12 +236,12 @@ router.delete(
   }),
 );
 
-async function requireAsset(id) {
+async function requireAsset(id, actor, action = "read") {
   const asset = await prisma.asset.findUnique({
     where: { id },
     include: assetReferenceInclude,
   });
-  if (!asset) throw new ApiError(404, "Asset not found");
+  assertResourceAccess(actor, asset, action, "Asset");
   return asset;
 }
 
