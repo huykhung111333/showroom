@@ -27,7 +27,7 @@ Admin UI.
 | Role | Access | Current auth model |
 | --- | --- | --- |
 | Visitor | Public site, `/products`, `/products/:id`, `/products/:id/view`, `/showrooms`, `/showrooms/:id`, `/showrooms/:id/enter` | None |
-| Operator | `/admin/*` | Username/password login that receives a 24h JWT Bearer token |
+| Operator | `/admin/*` | Username/password login backed by httpOnly session cookies |
 
 The legacy `x-admin-api-key` path is available only in `NODE_ENV=test` for test
 fixtures and migration verification. Do not document or extend it as a real

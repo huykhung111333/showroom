@@ -118,10 +118,11 @@ async function checkProducts() {
 
 async function checkEnvironments() {
   console.log("\n[environments]");
-  const res = await get(`${BACKEND_URL}/api/environments`);
+  if (!hasAdminCreds) { skip("environment catalog", "ADMIN_USERNAME not set"); return; }
+  const res = await adminFetch("/api/admin/environments");
 
-  if (res.status !== 200) { fail("GET /api/environments → 200", `got ${res.status}`); return; }
-  ok("GET /api/environments → 200");
+  if (res.status !== 200) { fail("GET /api/admin/environments → 200", `got ${res.status}`); return; }
+  ok("GET /api/admin/environments → 200");
 
   const items = res.body;
   if (!Array.isArray(items)) { fail("response is array", typeof items); return; }

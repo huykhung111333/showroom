@@ -26,9 +26,10 @@ API and validation:
 
 Auth and rate limits:
 
-- Non-test Admin access requires `Authorization: Bearer`.
+- Non-test Admin access requires a valid session cookie; unsafe methods require
+  CSRF.
 - `x-admin-api-key` remains test-only and is not expanded.
-- `POST /api/admin/auth` does not leak credential distinction.
+- `POST /api/admin/auth/login` does not leak credential distinction.
 - Rate limits remain active outside `NODE_ENV=test`.
 
 Database:
@@ -42,7 +43,8 @@ Database:
 Storage and uploads:
 
 - Asset keys remain safe relative paths.
-- Upload keys start with `public/`, `products/`, or `hdr/`.
+- Upload keys start with an allowed public/upload prefix documented in
+  `docs/02_ARCHITECTURE.md`.
 - R2 credentials remain backend-only.
 - Direct upload completion validates actual object metadata/header before READY.
 - Staged object cleanup and idempotent retry behavior are preserved.
@@ -71,4 +73,3 @@ npm run release:verify
 
 Prioritize data loss, auth bypass, broken lifecycle, migration, and storage
 risks. Give concrete fixes. Mention tests that should be added or updated.
-

@@ -12,24 +12,28 @@
  *
  * Required env:
  *   BACKEND_URL    — backend API origin
- *   ADMIN_API_KEY  — admin API key
+ *   ADMIN_USERNAME — admin username or email
+ *   ADMIN_PASSWORD — admin password
  *
  * Usage:
- *   BACKEND_URL=https://... ADMIN_API_KEY=... node scripts/analyze-assets.js
+ *   BACKEND_URL=https://... ADMIN_USERNAME=... ADMIN_PASSWORD=... node scripts/analyze-assets.js
  */
+import { createAdminClient } from "./lib/adminClient.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY ?? "";
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
 
 if (!BACKEND_URL) {
   console.error("ERROR: BACKEND_URL is required and must point to a readable showroom backend.");
-  console.error("Usage: BACKEND_URL=https://... ADMIN_API_KEY=... node scripts/analyze-assets.js");
+  console.error("Usage: BACKEND_URL=https://... ADMIN_USERNAME=... ADMIN_PASSWORD=... node scripts/analyze-assets.js");
   process.exit(1);
 }
-if (!ADMIN_API_KEY) {
-  console.error("ERROR: ADMIN_API_KEY is required.");
+if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+  console.error("ERROR: ADMIN_USERNAME and ADMIN_PASSWORD are required.");
   process.exit(1);
 }
+const { adminFetch } = createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
 
 // ── Compression estimate ratios (conservative, based on typical GLB/HDR content) ─
 
@@ -65,7 +69,7 @@ function savings(current, ratio) {
 
 console.log(`analyze-assets — ${new Date().toISOString()}`);
 console.log(`  BACKEND_URL : ${BACKEND_URL}`);
-console.log(`  ADMIN_API_KEY: [set]\n`);
+console.log(`  ADMIN_USERNAME: [set]\n`);
 
 const assets = await loadReadyAssets();
 
@@ -158,18 +162,14 @@ async function loadReadyAssets() {
   const assets = [];
 
   for (let offset = 0; ; offset += limit) {
-    const res = await fetch(
-      `${BACKEND_URL}/api/admin/assets?status=READY&limit=${limit}&offset=${offset}`,
-      { headers: { "x-admin-api-key": ADMIN_API_KEY } },
-    );
+    const res = await adminFetch(`/api/admin/assets?status=READY&limit=${limit}&offset=${offset}`);
 
     if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      console.error(`ERROR: GET /api/admin/assets failed: HTTP ${res.status} — ${body}`);
+      console.error(`ERROR: GET /api/admin/assets failed: HTTP ${res.status} — ${JSON.stringify(res.body)}`);
       process.exit(1);
     }
 
-    const page = await res.json();
+    const page = res.body;
     if (!Array.isArray(page)) {
       console.error("ERROR: Unexpected response format from GET /api/admin/assets.");
       process.exit(1);

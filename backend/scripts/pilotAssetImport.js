@@ -2,6 +2,7 @@ import "dotenv/config";
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { createAdminClient } from "../../scripts/lib/adminClient.js";
 import { storageConfig } from "../src/lib/storageProvider.js";
 import { validateStorageKey } from "../src/lib/storageKey.js";
 
@@ -59,18 +60,17 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   }
 
   if (storageConfig.provider !== "r2") throw new Error("Execute mode requires STORAGE_PROVIDER=r2");
-  if (!env.ADMIN_API_KEY || !env.PILOT_ADMIN_API_BASE_URL) {
-    throw new Error("Execute mode requires ADMIN_API_KEY and PILOT_ADMIN_API_BASE_URL");
+  if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD || !env.PILOT_ADMIN_API_BASE_URL) {
+    throw new Error("Execute mode requires ADMIN_USERNAME, ADMIN_PASSWORD, and PILOT_ADMIN_API_BASE_URL");
   }
   return executeUpload(manifest, env);
 }
 
 async function executeUpload(manifest, env) {
   const base = env.PILOT_ADMIN_API_BASE_URL.replace(/\/+$/, "");
-  const headers = { "x-admin-api-key": env.ADMIN_API_KEY, "Content-Type": "application/json" };
-  const create = await fetchJson(`${base}/api/admin/uploads`, {
+  const { adminFetch } = createAdminClient({ apiBase: base, username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD });
+  const create = await adminJson(adminFetch, "/api/admin/uploads", {
     method: "POST",
-    headers,
     body: JSON.stringify({
       key: manifest.key,
       kind: manifest.kind,
@@ -91,17 +91,15 @@ async function executeUpload(manifest, env) {
   } finally {
     await file.close();
   }
-  return fetchJson(`${base}/api/admin/uploads/${encodeURIComponent(create.asset.id)}/complete`, {
+  return adminJson(adminFetch, `/api/admin/uploads/${encodeURIComponent(create.asset.id)}/complete`, {
     method: "POST",
-    headers: { "x-admin-api-key": env.ADMIN_API_KEY },
   });
 }
 
-async function fetchJson(url, options) {
-  const response = await fetch(url, options);
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.message ?? `Request failed with status ${response.status}`);
-  return body;
+async function adminJson(adminFetch, path, options) {
+  const response = await adminFetch(path, options);
+  if (!response.ok) throw new Error(response.body?.message ?? `Request failed with status ${response.status}`);
+  return response.body;
 }
 
 function readFlag(argv, name) {

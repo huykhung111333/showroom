@@ -2,8 +2,8 @@
 /**
  * generateAdminCredentials.js
  *
- * Generates a JWT_SECRET, ADMIN_USERNAME, and ADMIN_PASSWORD_HASH for the
- * production .env file. Run once when setting up a new environment.
+ * Generates ADMIN_USERNAME and ADMIN_PASSWORD_HASH for the production .env
+ * file. Run once when setting up a new environment.
  *
  * Usage:
  *   node scripts/generateAdminCredentials.js <password> [username]
@@ -16,7 +16,6 @@
  * Never commit .env to version control.
  */
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
 
 const [, , password, username = "admin"] = process.argv;
 
@@ -30,12 +29,10 @@ if (password.length < 12) {
   process.exit(1);
 }
 
-const jwtSecret = randomBytes(32).toString("hex");
 const hash = bcrypt.hashSync(password, 12);
 
 console.log(`
 # ── Admin credentials (paste into backend/.env) ──────────────────────────────
-JWT_SECRET=${jwtSecret}
 ADMIN_USERNAME=${username}
 ADMIN_PASSWORD_HASH=${hash}
 # ─────────────────────────────────────────────────────────────────────────────

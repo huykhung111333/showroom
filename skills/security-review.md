@@ -16,7 +16,7 @@ Read:
 ## Trust Boundaries
 
 - Browser -> public API.
-- Browser -> Admin API with JWT Bearer token.
+- Browser -> Admin API with session cookie and CSRF token.
 - Browser -> R2 presigned upload URL.
 - Backend -> PostgreSQL.
 - Backend -> R2.
@@ -27,8 +27,8 @@ Read:
 
 Authentication:
 
-- Admin endpoints require valid JWT outside `NODE_ENV=test`.
-- JWT secret is mandatory before issuing/verifying tokens.
+- Admin endpoints require a valid session cookie outside `NODE_ENV=test`.
+- Unsafe Admin methods require CSRF for cookie-authenticated requests.
 - Password hashes are bcrypt hashes, never plaintext.
 - Login errors avoid username/password enumeration.
 - Legacy `x-admin-api-key` remains test-only.
@@ -52,7 +52,7 @@ Input and uploads:
 Secrets and logs:
 
 - No secrets in code, docs, examples, logs, or committed env files.
-- R2 credentials, JWT secrets, password hashes, and admin passwords are
+- R2 credentials, session cookies, password hashes, and admin passwords are
   backend-only.
 - Audit metadata sanitizer still redacts tokens, cookies, passwords, URLs,
   presigned values, and headers.
@@ -62,7 +62,8 @@ Browser/security headers:
 - CORS origins are explicit for backend.
 - Worker CORS is public-read only and permits safe read headers.
 - Preview token responses keep `Referrer-Policy: no-referrer`.
-- If auth moves to cookies later, require CSRF review.
+- Session cookies must keep appropriate `SameSite`, `Secure`, `HttpOnly`, and
+  CORS credentials behavior for the deployment topology.
 
 Denial of service:
 
@@ -96,4 +97,3 @@ dev-only, or transitive code.
 
 For Critical/High findings, include an exploitation scenario and a concrete
 fix. Do not recommend disabling security controls as a fix.
-

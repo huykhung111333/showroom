@@ -37,13 +37,18 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [~] ▣ CHECKPOINT D — backend đã CHỨNG MINH (T4.1/T4.2 integration: SYSTEM_ADMIN tạo org + org user; org admin chỉ thấy/thao tác org mình, cross-org 404/403). Frontend wired + gate nav. Live/e2e cho UI mới CHƯA chạy — khuyến nghị smoke trước merge. Cần người duyệt trước Phase 5/6.
 
 ## Phase 5 — Audit Attribution (song song P4)
-- [ ] T5.1 Audit write-path → req.actor + org/IP/UA, giữ redaction
-- [ ] ▣ CHECKPOINT E — audit đúng user thật, không lộ secret; duyệt
+- [x] T5.1 Audit write-path → req.actor + org/IP/UA, giữ redaction — `src/lib/audit.js`, `src/middleware/audit.js`, audit filters UI/API; visual editor publish audit regression; test `backend/test/audit.integration.test.js`.
+- [x] ▣ CHECKPOINT E — audit đúng user thật, không lộ secret. Verify: `npm run release:verify` pass (backend 217/217, worker 12/12, frontend unit 383/383, Playwright 38/38).
 
 ## Phase 6 — Cleanup
-- [ ] T6.1 Gỡ legacy Bearer/env-login khỏi runtime
-- [ ] T6.2 Cập nhật docs + smoke/deploy
-- [ ] ▣ CHECKPOINT F — staging smoke xanh không còn JWT/localStorage; duyệt
+- [x] T6.1 Gỡ legacy Bearer/env-login khỏi runtime — removed JWT route/fallback, removed `jsonwebtoken`, Bearer now 401; test-only `x-admin-api-key` stays under `NODE_ENV=test`.
+- [x] T6.2 Cập nhật docs + smoke/deploy — staging/admin scripts use session cookie + CSRF via `scripts/lib/adminClient.js`; docs/env/render/agent guidance no longer require JWT.
+- [~] ▣ CHECKPOINT F — local release gate xanh không còn JWT/localStorage token. Verify: `npm run release:verify` pass (Playwright CI smoke 38/38). Staging smoke chưa chạy vì shell hiện chưa có `BACKEND_URL`, `WORKER_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `TARGET_ENVIRONMENT`, `STAGING_TEST_PRODUCT_ID`.
+
+## Phase 7 readiness
+- [x] Dọn e2e screenshot artifact — `frontend/tests/productEditor.e2e.spec.js` ghi debug screenshot vào Playwright output thay vì tracked `frontend/tests/snapshots/editor-shell.png`; verify: `cd frontend && npm run test:e2e -- tests/productEditor.e2e.spec.js --project=chromium` pass (7/7).
+- [ ] Chạy staging smoke read/write bằng session cookie + CSRF sau khi có env staging ở Checkpoint F — đã tự set URL từ docs và chạy read-only ngày 2026-07-09: `BACKEND_URL=https://showroom-api-gzdy.onrender.com`, `WORKER_URL=https://showroom-production-assets.huykhug98.workers.dev`, kết quả 14 pass / 0 fail / 3 skipped (admin checks skipped vì không có plaintext `ADMIN_PASSWORD`). Render service hiện là `NODE_ENV=production`, branch `main`, production Vercel origin; không tự tạo admin/test product hoặc chạy write smoke trên service này.
+- [~] Viết spec riêng cho Phase 7 Publish Approval trước khi code — draft ở `docs/10_PUBLISH_APPROVAL_SPEC.md`; cần người duyệt + trả lời open questions sau khi staging smoke xanh.
 
 ## Deferred (ngoài MVP)
-- [ ] Phase 7 Publish Approval — spec riêng, chỉ mở sau khi MVP qua staging
+- [ ] Phase 7 Publish Approval — chỉ mở implementation sau khi MVP qua staging và `docs/10_PUBLISH_APPROVAL_SPEC.md` được duyệt

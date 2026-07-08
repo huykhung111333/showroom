@@ -31,7 +31,8 @@ Core platform:
 - Async preview-job pipeline for MODEL/HDR assets with IMAGE preview outputs.
 - Cloudflare Worker with public allowlist prefixes and Range support.
 - Request IDs, safe error mapping, graceful shutdown, optional Sentry.
-- JWT + bcrypt Admin login.
+- Session-cookie + bcrypt Admin login with CSRF protection, user/organization
+  permissions, and audit attribution.
 - API and Admin rate limiting.
 - Preview token expiry and rotation.
 - Frontend route/vendor chunk splitting and gzip chunk-size gate.
@@ -157,8 +158,9 @@ docs. Always verify provider dashboards and secrets before production work.
 These older statements were found in historical docs and are no longer
 canonical:
 
-- "Admin uses shared `x-admin-api-key` in localStorage" is outdated for
-  non-test environments. Current code uses JWT Bearer tokens.
+- "Admin uses shared `x-admin-api-key` in localStorage" and "Admin uses JWT
+  Bearer tokens" are outdated for non-test environments. Current code uses
+  httpOnly session cookies plus CSRF tokens.
 - "No rate limiting exists" is outdated. Backend has general and admin
   `express-rate-limit` middleware.
 - "Worker blocks private prefixes with a denylist" is outdated. Worker now uses
@@ -193,8 +195,8 @@ canonical:
   production assets are verified and optimized.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` columns remain for rollout
   safety and must not be removed without a fresh migration decision.
-- Admin auth is improved from shared API key, but still lacks roles, revocation,
-  MFA, and individual production identity management.
+- Admin auth is improved from shared API key and JWT Bearer, but still lacks
+  MFA and a finalized production identity/onboarding model.
 - SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
   or edge rendering to see it.
 - Visual regression and full WebGL CI coverage remain limited.

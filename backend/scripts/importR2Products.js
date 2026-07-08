@@ -6,7 +6,8 @@
  * in the showroom backend and publishes them.
  *
  * Requires:
- *   ADMIN_API_KEY   — the backend admin API key
+ *   ADMIN_USERNAME  — admin username or email
+ *   ADMIN_PASSWORD  — admin password
  *   BACKEND_URL     — (optional) defaults to the Render staging URL
  *
  * Flags:
@@ -14,8 +15,8 @@
  *   --skip-publish  — create products but leave them as DRAFT
  *
  * Usage:
- *   ADMIN_API_KEY=nguyenxuanhuy node scripts/importR2Products.js
- *   ADMIN_API_KEY=xxx BACKEND_URL=http://localhost:4000 node scripts/importR2Products.js --dry-run
+ *   ADMIN_USERNAME=admin ADMIN_PASSWORD=... node scripts/importR2Products.js
+ *   ADMIN_USERNAME=admin ADMIN_PASSWORD=... BACKEND_URL=http://localhost:4000 node scripts/importR2Products.js --dry-run
  */
 import "dotenv/config";
 import { pathToFileURL } from "node:url";

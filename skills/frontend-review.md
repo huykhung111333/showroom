@@ -32,7 +32,8 @@ Correctness:
 
 - Route behavior matches `AppRoot` conventions.
 - Public API data is validated before it reaches render or Three.js state.
-- Admin requests use JWT Bearer auth through existing API helpers.
+- Admin requests use credentialed session-cookie auth through existing API
+  helpers and send CSRF on unsafe methods.
 - Loading, empty, error, retry, and unauthorized states are explicit.
 - Snapshot saves do not serialize local-only product IDs.
 - Working-copy edits do not mutate live published/unlisted data before publish.
@@ -77,4 +78,3 @@ Use narrower tests when reviewing a small change, but call out any unrun gate.
 
 Lead with findings ordered by severity. Include file and line references. If no
 issues are found, state that clearly and mention remaining test gaps.
-
