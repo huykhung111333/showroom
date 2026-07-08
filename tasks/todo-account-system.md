@@ -14,7 +14,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] DR1 Dọn drift checksum migration ở dev DB — `_prisma_migrations` ghi checksum cũ cho `20260615141348_add_preview_token_expiry` (dev DB migrate bằng bản nháp trước khi commit; xác nhận không phải artifact CRLF/LF), chặn `prisma migrate dev`. Fix không phá dữ liệu: backup dòng cũ → xóa → `migrate resolve --applied` để Prisma re-record đúng checksum file hiện tại. Kết quả: checksum khớp, `migrate dev` không còn đòi reset (chỉ tạo migration rỗng vì schema đã đồng bộ), `migrate status` up-to-date, 27 migrations giữ nguyên, dev data còn nguyên (users=1/products=4/assets=33), suite 165/165. Chỉ tác động dev DB local; CI/prod build từ đầu qua `migrate deploy` nên không dính drift này.
 
 ## Phase 2 — Auth Runtime (cookie, dual-compat)
-- [ ] T2.1 Lib: password policy + session token + permission derive
+- [x] T2.1 Lib: password policy + session token + permission derive — `src/lib/permissions.js` (catalog + `derivePermissions`), `src/lib/sessionToken.js` (opaque token + sha256 hash), `src/validation/authSchemas.js` (password ≥12); test `backend/test/authPrimitives.test.js` (171/171 pass)
 - [ ] T2.2 Middleware `requireAuth` (session-first, Bearer fallback)
 - [ ] T2.3 Endpoint login/logout/logout-all/me + lockout
 - [ ] T2.4 CORS credentials + cookie-parser + CSRF (`server.js`)
