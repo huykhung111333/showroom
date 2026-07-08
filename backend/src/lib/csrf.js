@@ -12,12 +12,14 @@ export function generateCsrfToken() {
 }
 
 /**
- * CSRF cookie is deliberately NOT httpOnly: the SPA reads it and echoes it in
- * the X-CSRF-Token header (double-submit). It shares the session cookie's
- * SameSite/Secure/Domain flags.
+ * CSRF cookie for double-submit validation. The SPA does NOT read this cookie
+ * (it can't cross-site) — it receives the same token in the login/me response
+ * body and echoes it in X-CSRF-Token. The browser sends this cookie back to the
+ * backend automatically, where it is compared to the header. So it can be
+ * httpOnly, and it shares the session cookie's SameSite/Secure/Domain flags.
  */
 export function buildCsrfCookieOptions({ maxAgeMs } = {}) {
-  const options = { httpOnly: false, ...cookieSecurityFlags() };
+  const options = { httpOnly: true, ...cookieSecurityFlags() };
   if (maxAgeMs != null) options.maxAge = maxAgeMs;
   return options;
 }

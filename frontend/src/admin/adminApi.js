@@ -5,21 +5,36 @@ import { buildAuthHeaders } from "./authHeaders";
 const API_BASE_URL = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
+// CSRF token from the login/me response, held in memory (not a cookie) so it
+// works cross-site where the SPA cannot read the backend's cookie.
+let csrfToken = null;
+export function setCsrfToken(token) {
+  csrfToken = token ?? null;
+}
+
 // Session login: sets an httpOnly cookie server-side and returns the /me
-// payload. No token is stored client-side.
+// payload plus a CSRF token. No token is stored in client-side storage.
 export async function loginAdmin(emailOrUsername, password, rememberMe = false) {
-  return fetchJson("/admin/auth/login", {
+  const me = await fetchJson("/admin/auth/login", {
     method: "POST",
     body: JSON.stringify({ emailOrUsername, password, rememberMe }),
   });
+  setCsrfToken(me?.csrfToken);
+  return me;
 }
 
-export function fetchMe() {
-  return fetchJson("/admin/auth/me");
+export async function fetchMe() {
+  const me = await fetchJson("/admin/auth/me");
+  setCsrfToken(me?.csrfToken);
+  return me;
 }
 
-export function logoutAdmin() {
-  return fetchJson("/admin/auth/logout", { method: "POST" });
+export async function logoutAdmin() {
+  try {
+    await fetchJson("/admin/auth/logout", { method: "POST" });
+  } finally {
+    setCsrfToken(null);
+  }
 }
 
 export async function loadAdminProducts(adminApiKey, options = {}) {
@@ -450,7 +465,7 @@ async function fetchJson(path, options = {}) {
     method: options.method ?? "GET",
     adminApiKey: options.adminApiKey,
     hasBody: Boolean(options.body),
-    cookieString: typeof document !== "undefined" ? document.cookie : "",
+    csrfToken,
   });
 
   const { cleanup, signal, timedOut } = createRequestSignal(options);

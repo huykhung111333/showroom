@@ -1,36 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  SESSION_SENTINEL,
-  buildAuthHeaders,
-  readCsrfToken,
-} from "../src/admin/authHeaders.js";
-
-describe("readCsrfToken", () => {
-  it("extracts the csrf token from a cookie string", () => {
-    assert.equal(
-      readCsrfToken("showroom_csrf=abc123; other=x"),
-      "abc123",
-    );
-  });
-  it("returns null when absent or empty", () => {
-    assert.equal(readCsrfToken("other=x"), null);
-    assert.equal(readCsrfToken(""), null);
-    assert.equal(readCsrfToken(undefined), null);
-  });
-});
+import { SESSION_SENTINEL, buildAuthHeaders } from "../src/admin/authHeaders.js";
 
 describe("buildAuthHeaders", () => {
-  it("adds a CSRF header on unsafe methods when the cookie is present", () => {
-    const headers = buildAuthHeaders({
-      method: "POST",
-      cookieString: "showroom_csrf=tok",
-    });
+  it("adds the CSRF header on unsafe methods when a token is present", () => {
+    const headers = buildAuthHeaders({ method: "POST", csrfToken: "tok" });
     assert.equal(headers["X-CSRF-Token"], "tok");
   });
 
   it("omits the CSRF header on safe methods", () => {
-    const headers = buildAuthHeaders({ method: "GET", cookieString: "showroom_csrf=tok" });
+    const headers = buildAuthHeaders({ method: "GET", csrfToken: "tok" });
+    assert.equal("X-CSRF-Token" in headers, false);
+  });
+
+  it("omits the CSRF header when there is no token", () => {
+    const headers = buildAuthHeaders({ method: "POST" });
     assert.equal("X-CSRF-Token" in headers, false);
   });
 

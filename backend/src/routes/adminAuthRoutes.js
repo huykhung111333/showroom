@@ -92,7 +92,8 @@ router.post(
     const maxAgeMs = sessionCookieMaxAgeMs(rememberMe);
     const { token } = await createSession(user.id, { maxAgeMs, ipAddress, userAgent });
     res.cookie(SESSION_COOKIE_NAME, token, buildSessionCookieOptions({ maxAgeMs }));
-    res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions({ maxAgeMs }));
+    const csrfToken = generateCsrfToken();
+    res.cookie(CSRF_COOKIE_NAME, csrfToken, buildCsrfCookieOptions({ maxAgeMs }));
 
     await recordLoginAttempt({
       userId: user.id,
@@ -111,7 +112,9 @@ router.post(
       requestId: req.requestId,
     });
 
-    res.status(200).json(await buildMePayload(user.id));
+    // Deliver the CSRF token in the body too, so a cross-site SPA (which cannot
+    // read the backend's cookie) can echo it in X-CSRF-Token.
+    res.status(200).json({ ...(await buildMePayload(user.id)), csrfToken });
   }),
 );
 
@@ -154,9 +157,10 @@ router.get(
     if (!req.actor?.userId) throw new ApiError(401, "Unauthorized");
     const me = await buildMePayload(req.actor.userId);
     if (!me) throw new ApiError(401, "Unauthorized");
-    // Re-arm the CSRF token so a page refresh can perform mutations.
-    res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
-    res.status(200).json(me);
+    // Re-arm the CSRF token (cookie + body) so a page refresh can mutate.
+    const csrfToken = generateCsrfToken();
+    res.cookie(CSRF_COOKIE_NAME, csrfToken, buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
+    res.status(200).json({ ...me, csrfToken });
   }),
 );
 

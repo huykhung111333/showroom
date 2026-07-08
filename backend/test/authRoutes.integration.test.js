@@ -83,7 +83,8 @@ test("login succeeds, sets an httpOnly cookie, and never returns a token", async
   assert.equal(body.user.email, user.email);
   assert.deepEqual(body.systemRoles, ["SYSTEM_ADMIN"]);
   assert.ok(body.permissions.includes("system.users.manage"));
-  assert.equal("token" in body, false, "must not leak a token in the body");
+  assert.equal("token" in body, false, "must not leak a session token in the body");
+  assert.ok(body.csrfToken, "returns the CSRF token in the body for cross-site SPAs");
 
   const cookies = res.headers.getSetCookie();
   const sessionCookie = cookies.find((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`));
