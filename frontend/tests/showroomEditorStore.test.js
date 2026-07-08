@@ -6,8 +6,17 @@ const { useShowroomEditorStore } = await import("../src/stores/useShowroomEditor
 const ASSET = {
   id: "asset-1",
   key: "models/chair.glb",
+  kind: "MODEL",
   publicUrl: "https://assets.example/chair.glb",
   metadata: { name: "Chair" },
+};
+
+const IMAGE_ASSET = {
+  id: "image-asset-1",
+  key: "images/poster.png",
+  kind: "IMAGE",
+  publicUrl: "https://assets.example/poster.png",
+  metadata: { name: "Poster" },
 };
 
 function getState() {
@@ -109,6 +118,28 @@ describe("showroom editor room shell placement role", () => {
     const updated = placement();
     assert.equal(updated.isRoomShell, true);
     assert.equal(updated.isInteractive, false);
+  });
+});
+
+describe("showroom editor IMAGE placement defaults", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+    getState().addPlacement(IMAGE_ASSET);
+  });
+
+  it("defaults an IMAGE asset placement to non-interactive with no linked product", () => {
+    const state = getState();
+    const added = state.draftConfig.placements.find((item) => item.assetId === IMAGE_ASSET.id);
+    assert.equal(added.isInteractive, false);
+    assert.equal(added.linkedProductId, null);
+    assert.equal(added.isRoomShell, false);
+    assert.equal(state.selectedPlacementId, added.id);
+  });
+
+  it("still defaults a MODEL asset placement to interactive", () => {
+    getState().addPlacement(ASSET);
+    const added = getState().draftConfig.placements.find((item) => item.assetId === ASSET.id);
+    assert.equal(added.isInteractive, true);
   });
 });
 

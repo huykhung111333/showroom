@@ -159,6 +159,7 @@ export const useShowroomEditorStore = create((set, get) => ({
   },
 
   addPlacement(asset) {
+    const isImage = asset.kind === "IMAGE";
     const placement = {
       id: localId(),
       localId: localId(),
@@ -166,12 +167,12 @@ export const useShowroomEditorStore = create((set, get) => ({
       asset,
       modelUrl: asset.publicUrl,
       linkedProductId: null,
-      instanceLabel: asset.metadata?.name || asset.key?.split("/").at(-1) || "Product",
+      instanceLabel: asset.metadata?.name || asset.key?.split("/").at(-1) || (isImage ? "Image" : "Product"),
       position: [0, 0, 0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
       visible: true,
-      isInteractive: true,
+      isInteractive: isImage ? false : true,
       isRoomShell: false,
       editorLocked: false,
       displayOrder: get().draftConfig.placements.length,

@@ -75,6 +75,24 @@ export function createPaddedBounds(bounds, padding = HIT_PROXY_PADDING) {
   return { center, size };
 }
 
+// Placement's onBounds callback identity changes on every render (see
+// Placement in ShowroomV2Scene.jsx), which re-fires Model/ImagePlane's
+// bounds-reporting effect on any re-render, not just when bounds actually
+// change. Without a value comparison here, that effect writes a fresh
+// object reference every time, which changes the `bounds` prop identity,
+// which re-renders Placement, which creates a new closure — an infinite
+// loop. This lets the caller skip the state write once values settle.
+export function boundsEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return arraysEqual(a.center, b.center) && arraysEqual(a.size, b.size);
+}
+
+function arraysEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+}
+
 // Padded hit-proxy boxes (see createPaddedBounds) can overlap when placements
 // sit close together, so a click can land on a neighbor's proxy instead of
 // the model actually under the cursor. `intersections` is the full sorted

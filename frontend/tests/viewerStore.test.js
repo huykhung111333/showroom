@@ -37,7 +37,7 @@ function makeShowroom(overrides = {}) {
 }
 
 function makeInteractivePlacement(id = "p1") {
-  return { id, productId: "prod-1", isInteractive: true };
+  return { id, linkedProductId: "prod-1", isInteractive: true };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -101,6 +101,56 @@ describe("showroomV2ViewerStore — needsRelockPrompt", () => {
     }
     getState().openProductModal("p1");
     assert.equal(getState().needsRelockPrompt, false);
+  });
+
+  it("openProductModal() releases pointer lock so the modal's own UI is usable with a real cursor", () => {
+    useShowroomV2ViewerStore.setState({ placements: [makeInteractivePlacement("p1")] });
+    let exitCalls = 0;
+    const previousDocument = globalThis.document;
+    globalThis.document = { pointerLockElement: {}, exitPointerLock: () => { exitCalls += 1; } };
+    try {
+      getState().openProductModal("p1");
+      assert.equal(exitCalls, 1);
+      assert.equal(getState().activePlacementId, "p1");
+    } finally {
+      globalThis.document = previousDocument;
+    }
+  });
+
+  it("openProductModal() ignores a non-interactive placement and does not release pointer lock", () => {
+    useShowroomV2ViewerStore.setState({
+      placements: [{ id: "shell-1", linkedProductId: null, isInteractive: false }],
+    });
+    let exitCalls = 0;
+    const previousDocument = globalThis.document;
+    globalThis.document = { pointerLockElement: {}, exitPointerLock: () => { exitCalls += 1; } };
+    try {
+      getState().openProductModal("shell-1");
+      assert.equal(exitCalls, 0);
+      assert.equal(getState().activePlacementId, null);
+    } finally {
+      globalThis.document = previousDocument;
+    }
+  });
+});
+
+describe("showroomV2ViewerStore — hasDraggedLook", () => {
+  beforeEach(() => {
+    getState().init(makeShowroom());
+  });
+
+  it("starts false and init() resets it", () => {
+    assert.equal(getState().hasDraggedLook, false);
+    getState().markLookDragged();
+    assert.equal(getState().hasDraggedLook, true);
+    getState().init(makeShowroom({ id: "other-showroom" }));
+    assert.equal(getState().hasDraggedLook, false);
+  });
+
+  it("markLookDragged() sets it to true and stays true on repeated calls", () => {
+    getState().markLookDragged();
+    getState().markLookDragged();
+    assert.equal(getState().hasDraggedLook, true);
   });
 });
 

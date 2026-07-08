@@ -42,6 +42,11 @@ router.get(
     const where = {
       ...(req.query.kind ? { kind: req.query.kind } : {}),
       ...(req.query.status ? { status: req.query.status } : {}),
+      // Preview thumbnails are real Asset rows (see AssetPreviewJob.outputImageAsset)
+      // so they're reachable for asset management, but callers picking an image
+      // for a placement/thumbnail don't want auto-generated previews mixed in
+      // with real uploads.
+      ...(req.query.excludePreviewOutputs === "true" ? { previewOutputJobs: { none: {} } } : {}),
     };
     // Apply pagination only when the caller explicitly requests it.
     // The admin list page fetches everything and filters client-side, so

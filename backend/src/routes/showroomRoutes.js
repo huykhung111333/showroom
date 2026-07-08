@@ -1,7 +1,7 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { parsePagination } from "../lib/pagination.js";
-import { serializeShowroom, showroomInclude } from "../lib/showroomService.js";
+import { preloadEnvironmentsForShowrooms, serializeShowroom, showroomInclude } from "../lib/showroomService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
 const router = express.Router();
@@ -20,8 +20,12 @@ router.get(
       }),
       prisma.showroom.count({ where: { status: "PUBLISHED" } }),
     ]);
+    const environmentCache = await preloadEnvironmentsForShowrooms(items);
+    const data = await Promise.all(
+      items.map((item) => serializeShowroom(req, item, { includeDraft: false, environmentCache })),
+    );
     res.json({
-      data: items.map((item) => serializeShowroom(req, item, { includeDraft: false })),
+      data,
       total,
       limit,
       offset,
@@ -44,14 +48,14 @@ router.get(
           throw new ApiError(410, "Preview link has expired");
         }
         const previewShowroom = await hydrateSnapshotShowroom(showroom, draft.configSnapshot);
-        return res.json(serializeShowroom(req, previewShowroom, { includeDraft: false }));
+        return res.json(await serializeShowroom(req, previewShowroom, { includeDraft: false }));
       }
     }
 
     if (showroom.status !== "PUBLISHED") {
       throw new ApiError(404, "Showroom not found");
     }
-    res.json(serializeShowroom(req, showroom, { includeDraft: false }));
+    res.json(await serializeShowroom(req, showroom, { includeDraft: false }));
   }),
 );
 

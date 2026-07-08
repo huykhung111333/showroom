@@ -51,6 +51,7 @@ export function loadAdminAssets(adminApiKey, options = {}) {
   if (options.status) params.set("status", options.status);
   if (options.limit !== undefined) params.set("limit", String(options.limit));
   if (options.offset !== undefined) params.set("offset", String(options.offset));
+  if (options.excludePreviewOutputs) params.set("excludePreviewOutputs", "true");
   const query = params.size > 0 ? `?${params}` : "";
   return fetchJson(`/admin/assets${query}`, { ...options, adminApiKey });
 }

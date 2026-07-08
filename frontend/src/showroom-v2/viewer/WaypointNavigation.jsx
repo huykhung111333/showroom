@@ -1,5 +1,6 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { getEyeHeight } from "../roomGeometry";
 import {
   clampPitchDeg,
@@ -37,6 +38,7 @@ function useFreeLook(enabled) {
     function onPointerDown(event) {
       draggingRef.current = true;
       lastRef.current = { x: event.clientX, y: event.clientY };
+      useShowroomV2ViewerStore.getState().markLookDragged();
     }
     function onPointerMove(event) {
       if (!draggingRef.current) return;

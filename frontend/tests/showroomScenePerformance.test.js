@@ -18,7 +18,19 @@ function placement(id, assetId = "asset-1") {
   return {
     id,
     assetId,
-    asset: { publicUrl: `https://assets.example/${assetId}.glb` },
+    asset: { kind: "MODEL", publicUrl: `https://assets.example/${assetId}.glb` },
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    visible: true,
+  };
+}
+
+function imagePlacement(id, assetId = "image-asset-1") {
+  return {
+    id,
+    assetId,
+    asset: { kind: "IMAGE", publicUrl: `https://assets.example/${assetId}.png` },
     position: [0, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
@@ -34,6 +46,14 @@ describe("showroom scene performance helpers", () => {
     assert.equal(grouped.instancedGroups.length, 1);
     assert.deepEqual(grouped.instancedGroups[0].placements.map((item) => item.id), ["a", "b", "c"]);
     assert.deepEqual(grouped.clonePlacements.map((item) => item.id), ["selected"]);
+  });
+
+  it("never routes IMAGE placements into the GLTF instancing path, even with 3+ copies of the same image asset", () => {
+    const placements = [imagePlacement("img-a"), imagePlacement("img-b"), imagePlacement("img-c")];
+    const grouped = groupPlacementsForRendering(placements);
+
+    assert.equal(grouped.instancedGroups.length, 0);
+    assert.deepEqual(grouped.clonePlacements.map((item) => item.id).sort(), ["img-a", "img-b", "img-c"]);
   });
 
   it("keeps small repeated groups as clones", () => {

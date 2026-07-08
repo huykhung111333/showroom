@@ -3,7 +3,7 @@ import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 import prisma from "../lib/prisma.js";
 import { serializeAsset } from "../lib/assetService.js";
-import { normalizeEnvironmentHdrKey } from "../lib/environmentAssets.js";
+import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "../lib/environmentAssets.js";
 import { storageProvider } from "../lib/storageProvider.js";
 
 const router = express.Router();
@@ -181,8 +181,7 @@ async function ensureDefaultEnvironment(client = prisma) {
 }
 
 function serializeEnvironment(req, environment) {
-  const hdrUrl = normalizeEnvironmentHdrKey(environment.hdrAsset?.key ?? environment.hdrUrl);
-  const hdrReady = environment.hdrAsset?.kind === "HDR" && environment.hdrAsset.status === "READY";
+  const { hdrUrl, hdrReady } = resolveEnvironmentHdrSource(environment);
   const warnings = [];
   if (!environment.hdrAssetId) warnings.push("HDR_ASSET_NOT_LINKED");
   else if (!environment.hdrAsset) warnings.push("HDR_ASSET_MISSING");

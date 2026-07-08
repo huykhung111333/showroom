@@ -11,6 +11,10 @@ const initialState = {
   hoveredWaypoint: null,
   needsRelockPrompt: false,
   collisionEnabled: true,
+  // Once the visitor has dragged to look around a guided-waypoints showroom
+  // once, the "Drag to look around" hint has done its job — never show it
+  // again for the rest of this visit (see WaypointNavigation's useFreeLook).
+  hasDraggedLook: false,
 };
 
 function resolvePlacements(showroom) {
@@ -35,6 +39,7 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
       hoveredWaypoint: null,
       needsRelockPrompt: false,
       collisionEnabled: showroom?.roomConfig?.collisionDefault ?? true,
+      hasDraggedLook: false,
     });
   },
 
@@ -43,6 +48,13 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
     if (!placement || placement.isInteractive === false || !placement.linkedProductId) {
       return;
     }
+    // Pointer lock hides the OS cursor and turns mousemove into raw look
+    // deltas, so a visitor could click a placement to open the modal yet
+    // have no real cursor to work its own UI with. Release it immediately —
+    // closeProductModal already does the same, and FpsMovement/PointerLockControls
+    // unmount while activePlacementId is set, so there's nothing left that
+    // needs the lock while the modal is open.
+    globalThis.document?.exitPointerLock?.();
     set({ activePlacementId: placementId });
   },
 
@@ -72,5 +84,9 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
 
   toggleCollision() {
     set((state) => ({ collisionEnabled: !state.collisionEnabled }));
+  },
+
+  markLookDragged() {
+    if (!get().hasDraggedLook) set({ hasDraggedLook: true });
   },
 }));

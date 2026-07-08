@@ -222,6 +222,217 @@ test("publish validation rejects more than one room shell placement", async () =
   assert.equal(publishAttempt.response.status, 400);
 });
 
+test("an IMAGE placement publishes, has no linked-product warning, and round-trips through the public API", async () => {
+  const imageAsset = await prisma.asset.create({
+    data: {
+      key: `images/poster-${randomUUID().slice(0, 8)}.png`,
+      kind: "IMAGE",
+      status: "READY",
+    },
+  });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Image Placement ${randomUUID().slice(0, 8)}` }),
+  });
+  assert.equal(created.response.status, 201);
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "image-1",
+      assetId: imageAsset.id,
+      linkedProductId: null,
+      instanceLabel: "Poster",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, true);
+  assert.equal(
+    checklist.body.warnings.some((warning) => warning.code === "PLACEMENT_NO_LINKED_PRODUCT"),
+    false,
+  );
+
+  const published = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(published.response.status, 200);
+  assert.equal(published.body.placements[0].assetId, imageAsset.id);
+
+  const publicResponse = await fetch(`${apiBaseUrl}/showrooms/${published.body.slug}`);
+  const publicBody = await publicResponse.json();
+  assert.equal(publicResponse.status, 200);
+  assert.equal(publicBody.placements[0].isInteractive, false);
+  assert.equal(publicBody.placements[0].linkedProductId, null);
+});
+
+test("publish validation rejects a placement whose IMAGE asset is not READY", async () => {
+  const pendingImage = await prisma.asset.create({
+    data: {
+      key: `images/pending-${randomUUID().slice(0, 8)}.png`,
+      kind: "IMAGE",
+      status: "PENDING",
+    },
+  });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Pending Image ${randomUUID().slice(0, 8)}` }),
+  });
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "image-pending",
+      assetId: pendingImage.id,
+      linkedProductId: null,
+      instanceLabel: "Pending poster",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, false);
+  assert.ok(checklist.body.errors.some((e) => e.code === "PLACEMENT_ASSET_NOT_READY"));
+
+  const publishAttempt = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(publishAttempt.response.status, 400);
+});
+
+test("publish validation rejects a placement whose asset kind is neither MODEL nor IMAGE", async () => {
+  const hdrAsset = await prisma.asset.create({
+    data: {
+      key: `environments/not-a-placement-${randomUUID().slice(0, 8)}.hdr`,
+      kind: "HDR",
+      status: "READY",
+    },
+  });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Invalid Kind ${randomUUID().slice(0, 8)}` }),
+  });
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "invalid-kind-1",
+      assetId: hdrAsset.id,
+      linkedProductId: null,
+      instanceLabel: "Not a placement asset",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, false);
+  assert.ok(checklist.body.errors.some((e) => e.code === "PLACEMENT_ASSET_INVALID_KIND"));
+
+  const publishAttempt = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(publishAttempt.response.status, 400);
+});
+
+test("publish validation rejects an IMAGE placement marked as Room shell", async () => {
+  const imageAsset = await prisma.asset.create({
+    data: {
+      key: `images/shell-attempt-${randomUUID().slice(0, 8)}.png`,
+      kind: "IMAGE",
+      status: "READY",
+    },
+  });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Image Room Shell ${randomUUID().slice(0, 8)}`, spaceType: "BOUNDED_ROOM" }),
+  });
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    spaceType: "BOUNDED_ROOM",
+    placements: [{
+      localId: "image-shell-1",
+      assetId: imageAsset.id,
+      linkedProductId: null,
+      instanceLabel: "Poster as shell",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+      isRoomShell: true,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, false);
+  assert.ok(checklist.body.errors.some((e) => e.code === "ROOM_SHELL_REQUIRES_MODEL"));
+
+  const publishAttempt = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(publishAttempt.response.status, 400);
+});
+
+test("a large IMAGE placement does not trigger the MODEL_LARGE warning", async () => {
+  const largeImage = await prisma.asset.create({
+    data: {
+      key: `images/large-${randomUUID().slice(0, 8)}.png`,
+      kind: "IMAGE",
+      status: "READY",
+      sizeBytes: 15_000_000,
+    },
+  });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Large Image ${randomUUID().slice(0, 8)}` }),
+  });
+
+  const config = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "large-image-1",
+      assetId: largeImage.id,
+      linkedProductId: null,
+      instanceLabel: "Large poster",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.body.valid, true);
+  assert.equal(checklist.body.warnings.some((w) => w.code === "MODEL_LARGE"), false);
+});
+
 test("showroom editor serializes legacy HDR keys to the current environments R2 prefix", async () => {
   const created = await adminShowroomRequest("", {
     method: "POST",
@@ -435,6 +646,102 @@ test("publish validation rejects a missing or non-ready HDR environment", async 
   const legacy = await adminShowroomRequest(`/${legacyId}/validate`, { method: "POST" });
   assert.equal(legacy.body.errors.some((e) => e.code === "ENVIRONMENT_NOT_FOUND"), false);
   assert.ok(legacy.body.warnings.some((e) => e.code === "ENVIRONMENT_UNLINKED"));
+});
+
+test("selecting a catalog environment by id alone (no hdrUrl, exactly what the editor's preset dropdown sends) resolves a real hdrPublicUrl", async () => {
+  const hdrAsset = await prisma.asset.create({
+    data: {
+      key: `environments/resolve-${randomUUID().slice(0, 8)}.hdr`,
+      kind: "HDR",
+      status: "READY",
+    },
+  });
+  const environment = await prisma.environment.create({
+    data: {
+      id: `env-resolve-${randomUUID().slice(0, 8)}`,
+      name: "Resolve Test Env",
+      hdrUrl: hdrAsset.key,
+      status: "PUBLIC",
+      hdrAssetId: hdrAsset.id,
+    },
+  });
+
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Env Resolve ${randomUUID().slice(0, 8)}` }),
+  });
+  const config = {
+    ...created.body.draft.configSnapshot,
+    // Deliberately only {id, name, showBackground, intensity, backgroundBlurriness} —
+    // no hdrUrl/hdrPublicUrl — matching exactly what the "HDR preset" dropdown writes.
+    environmentConfig: {
+      id: environment.id,
+      name: environment.name,
+      showBackground: true,
+      intensity: 1,
+      backgroundBlurriness: 0.35,
+    },
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const editor = await adminShowroomRequest(`/${created.body.id}/editor`);
+  assert.equal(editor.response.status, 200);
+  assert.equal(
+    editor.body.draft.configSnapshot.environmentConfig.hdrPublicUrl,
+    `http://cdn.example/storage/${hdrAsset.key}`,
+  );
+});
+
+test("a stale hdrUrl cached alongside a valid environment id is ignored — always re-resolved from the catalog", async () => {
+  const hdrAsset = await prisma.asset.create({
+    data: {
+      key: `environments/fresh-${randomUUID().slice(0, 8)}.hdr`,
+      kind: "HDR",
+      status: "READY",
+    },
+  });
+  const environment = await prisma.environment.create({
+    data: {
+      id: `env-fresh-${randomUUID().slice(0, 8)}`,
+      name: "Fresh Env",
+      hdrUrl: hdrAsset.key,
+      status: "PUBLIC",
+      hdrAssetId: hdrAsset.id,
+    },
+  });
+
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Env Drift ${randomUUID().slice(0, 8)}` }),
+  });
+  const config = {
+    ...created.body.draft.configSnapshot,
+    environmentConfig: {
+      id: environment.id,
+      name: environment.name,
+      // Simulates a previously-cached copy that no longer matches the
+      // catalog (e.g. the environment's HDR was swapped out after this
+      // showroom last saved). This must never win over a live catalog lookup.
+      hdrUrl: "environments/stale-wrong-file.hdr",
+      hdrPublicUrl: "http://cdn.example/storage/environments/stale-wrong-file.hdr",
+      showBackground: true,
+      intensity: 1,
+      backgroundBlurriness: 0.35,
+    },
+  };
+  await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+
+  const editor = await adminShowroomRequest(`/${created.body.id}/editor`);
+  assert.equal(
+    editor.body.draft.configSnapshot.environmentConfig.hdrPublicUrl,
+    `http://cdn.example/storage/${hdrAsset.key}`,
+  );
 });
 
 test("draft PATCH rejects a partial config that omits required keys", async () => {

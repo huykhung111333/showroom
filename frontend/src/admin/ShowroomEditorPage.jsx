@@ -47,6 +47,7 @@ import { resolvePlacementRoleState } from "../showroom-v2/placementRole";
 import {
   CANVAS_TOOLS,
   TRANSFORM_TOOL_MODES,
+  boundsEqual,
   getOverlappingPlacementCandidates,
   resolveCanvasShortcut,
   shouldClearSelectionFromPointer,
@@ -348,7 +349,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         const [editorData, modelAssets, imageAssets, environmentItems] = await Promise.all([
           getShowroomEditorData(showroomId, adminApiKey, { signal: controller.signal }),
           loadAdminAssets(adminApiKey, { kind: "MODEL", status: "READY", signal: controller.signal }),
-          loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", signal: controller.signal }),
+          loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", excludePreviewOutputs: true, signal: controller.signal }),
           loadAdminEnvironments(adminApiKey, { signal: controller.signal }).catch((error) => {
             if (error.name !== "AbortError") toast?.(t("toasts.environmentPresetsFailedToLoad"));
             return [];
@@ -1190,7 +1191,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const handlePlacementBounds = useCallback((id, bounds) => {
     if (!id || !bounds) return;
-    setBoundsByPlacementId((current) => ({ ...current, [id]: bounds }));
+    setBoundsByPlacementId((current) => {
+      if (boundsEqual(current[id], bounds)) return current;
+      return { ...current, [id]: bounds };
+    });
   }, []);
 
   if (loadState.loading) {
@@ -2290,6 +2294,8 @@ const ScenePanel = memo(function ScenePanel({
   const filteredAssets = useMemo(() => {
     return assets
       .filter((asset) => {
+        if (assetFilter === "model") return asset.kind === "MODEL";
+        if (assetFilter === "image") return asset.kind === "IMAGE";
         if (assetFilter === "preview") return Boolean(asset.previewImage?.publicUrl);
         if (assetFilter === "no-preview") return !asset.previewImage?.publicUrl;
         if (assetFilter === "used") return usedAssetIds.has(asset.id);
@@ -2527,11 +2533,11 @@ const ScenePanel = memo(function ScenePanel({
               </li>
             ))}
             {assets.length > 0 && filteredAssets.length === 0 && (
-              <p className="v2-panel-msg">
+              <li key="asset-empty-filtered" className="v2-panel-msg">
                 {query ? t("scenePanel.noAssetsMatchQuery", { query }) : t("scenePanel.noAssetsMatchFilter")}
-              </p>
+              </li>
             )}
-            {assets.length === 0 && <p className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</p>}
+            {assets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</li>}
           </ul>
         </>
       )}
@@ -2672,11 +2678,11 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
   const uploadUnavailable = Boolean(capabilities && !capabilities.directUpload);
   const dropzoneDisabled = busy || uploadUnavailable;
   const extension = upload.file ? fileExtension(upload.file.name) : "";
-  const invalidType = Boolean(upload.file && ![".glb", ".gltf"].includes(extension));
+  const invalidType = Boolean(upload.file && !kindRules.extensions.includes(extension));
   const tooLarge = Boolean(
     upload.file &&
-    capabilities?.maxBytesByKind?.MODEL &&
-    upload.file.size > capabilities.maxBytesByKind.MODEL,
+    capabilities?.maxBytesByKind?.[kind] &&
+    upload.file.size > capabilities.maxBytesByKind[kind],
   );
 
   function selectFile(file) {
@@ -2702,11 +2708,11 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
     try {
       const prepared = await createUpload({
         key,
-        kind: "MODEL",
+        kind,
         filename: file.name,
         declaredSizeBytes: file.size,
         declaredContentType: resolveContentType(file, extension),
-        name: file.name.slice(0, -extension.length) || "Model",
+        name: file.name.slice(0, -extension.length) || (kind === "IMAGE" ? "Image" : "Model"),
       }, adminApiKey);
       pendingAssetIdRef.current = prepared.asset.id;
       setUpload((current) => ({ ...current, phase: "uploading", asset: prepared.asset }));
