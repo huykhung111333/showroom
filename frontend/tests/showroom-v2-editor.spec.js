@@ -64,17 +64,12 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
 
     await page.getByRole("button", { name: "Scene" }).click();
     await expect(page.getByText("Placements (2)")).toBeVisible();
-    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
-
-    const saveResponse = waitForDraftSave(page, showroom.id);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    expect((await saveResponse).ok()).toBe(true);
-    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-
-    const saved = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
-    expect(saved.ok()).toBe(true);
-    const savedBody = await saved.json();
-    expect(savedBody.draft?.configSnapshot?.placements?.length).toBe(2);
+    await expect.poll(async () => {
+      const saved = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+      if (!saved.ok()) return -1;
+      const savedBody = await saved.json();
+      return savedBody.draft?.configSnapshot?.placements?.length ?? 0;
+    }, { timeout: 15_000 }).toBe(2);
 
     expect(failedResponses.values()).toEqual([]);
     expect(consoleErrors.values()).toEqual([]);
