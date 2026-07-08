@@ -7,7 +7,29 @@
     "environments": "Môi trường",
     "assets": "Tài nguyên",
     "auditLog": "Nhật ký hoạt động",
+    "organizations": "Tổ chức",
+    "users": "Người dùng",
     "logOut": "Đăng xuất"
+  },
+  "accounts": {
+    "organizationsTitle": "Tổ chức",
+    "usersTitle": "Người dùng",
+    "orgName": "Tên tổ chức",
+    "orgNamePlaceholder": "vd. Acme Furniture",
+    "slug": "Slug",
+    "status": "Trạng thái",
+    "actions": "Hành động",
+    "createOrg": "Tạo tổ chức",
+    "createUser": "Tạo người dùng",
+    "enable": "Bật",
+    "disable": "Tắt",
+    "email": "Email",
+    "displayName": "Tên hiển thị",
+    "tempPassword": "Mật khẩu tạm",
+    "organization": "Tổ chức",
+    "role": "Vai trò",
+    "systemUser": "Hệ thống",
+    "createFailed": "Không thể tạo."
   },
   "sidebar": {
     "subtitle": "Bảng quản trị"

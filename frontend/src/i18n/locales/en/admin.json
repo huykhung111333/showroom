@@ -7,7 +7,29 @@
     "environments": "Environments",
     "assets": "Assets",
     "auditLog": "Audit Log",
+    "organizations": "Organizations",
+    "users": "Users",
     "logOut": "Log out"
+  },
+  "accounts": {
+    "organizationsTitle": "Organizations",
+    "usersTitle": "Users",
+    "orgName": "Organization name",
+    "orgNamePlaceholder": "e.g. Acme Furniture",
+    "slug": "Slug",
+    "status": "Status",
+    "actions": "Actions",
+    "createOrg": "Create organization",
+    "createUser": "Create user",
+    "enable": "Enable",
+    "disable": "Disable",
+    "email": "Email",
+    "displayName": "Display name",
+    "tempPassword": "Temporary password",
+    "organization": "Organization",
+    "role": "Role",
+    "systemUser": "System",
+    "createFailed": "Could not be created."
   },
   "sidebar": {
     "subtitle": "Admin Panel"

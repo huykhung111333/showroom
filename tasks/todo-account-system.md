@@ -32,9 +32,9 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 ## Phase 4 — User/Organization (API + UI)
 - [x] T4.1 Organizations API — `adminOrganizationRoutes.js` (list/create/detail/patch/disable/enable, no DELETE), gate `system.organizations.manage`; `validation/organizationSchemas.js`; test `backend/test/organizationRoutes.integration.test.js` (213/213). Org actor → 403; duplicate slug → 409.
 - [x] T4.2 Users API + scope — `adminUserRoutes.js` (list/create/detail/patch/disable/enable/logout-all), gate `system.users.manage` OR `org.users.manage`; scope: system=all+system-roles, org=own-org-only/no-system-roles/no-cross-org; email normalize+unique (409), password ≥12 (400), disabled org chặn user mới (409); `validation/userSchemas.js`; test `backend/test/userRoutes.integration.test.js` (217/217). User tạo ACTIVE với mật khẩu tạm (không ép đổi).
-- [ ] T4.3 Frontend /admin/organizations
-- [ ] T4.4 Frontend /admin/users + nav + 401/403
-- [ ] ▣ CHECKPOINT D — SYSTEM_ADMIN tạo org+admin, org admin thấy đúng org; duyệt
+- [x] T4.3 Frontend /admin/organizations — `AccountPages.jsx` OrganizationsPage (list + create + enable/disable), API trong adminApi.js, route + nav (gate `system.organizations.manage`).
+- [x] T4.4 Frontend /admin/users + nav + 401/403 — UsersPage (list + create với org/role selector, enable/disable), nav permission-aware qua `accountNav.js` (`visibleNavItems`, test `tests/accountNav.test.js`), 401 → onSessionExpired/setMe(null) app-level, 403 → error message + nav ẩn. Verify: test:unit 383/383, lint, build, check:i18n, check:bundle đều xanh.
+- [~] ▣ CHECKPOINT D — backend đã CHỨNG MINH (T4.1/T4.2 integration: SYSTEM_ADMIN tạo org + org user; org admin chỉ thấy/thao tác org mình, cross-org 404/403). Frontend wired + gate nav. Live/e2e cho UI mới CHƯA chạy — khuyến nghị smoke trước merge. Cần người duyệt trước Phase 5/6.
 
 ## Phase 5 — Audit Attribution (song song P4)
 - [ ] T5.1 Audit write-path → req.actor + org/IP/UA, giữ redaction

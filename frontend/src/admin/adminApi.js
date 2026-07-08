@@ -37,6 +37,50 @@ export async function logoutAdmin() {
   }
 }
 
+// --- Organizations ---
+
+export function loadOrganizations(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["status", "q", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/organizations${query}`, { adminApiKey });
+}
+
+export function createOrganization(payload, adminApiKey) {
+  return fetchJson("/admin/organizations", { method: "POST", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function setOrganizationEnabled(id, enabled, adminApiKey) {
+  return fetchJson(`/admin/organizations/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+// --- Users ---
+
+export function loadUsers(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["organizationId", "role", "status", "q", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/users${query}`, { adminApiKey });
+}
+
+export function createUser(payload, adminApiKey) {
+  return fetchJson("/admin/users", { method: "POST", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function setUserEnabled(id, enabled, adminApiKey) {
+  return fetchJson(`/admin/users/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
 export async function loadAdminProducts(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
