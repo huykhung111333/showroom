@@ -20,6 +20,7 @@
     "start:staging": "npm run start",
     "dev": "nodemon src/server.js",
     "seed": "node prisma/seed.js",
+    "seed:admin": "node prisma/seedSystemAdmin.js",
     "test": "node scripts/runBackendTests.js"
   },
   "dependencies": {

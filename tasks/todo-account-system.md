@@ -7,8 +7,8 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 ## Phase 1 — Additive Schema & Seed
 - [x] T1.1 Schema account + ownership + AuditEvent additive (`schema.prisma`) — migration `20260708120000_add_account_system`, test `backend/test/accountSchema.test.js` (159/159 pass)
 - [x] T1.2 Backfill dữ liệu cũ = system/shared — invariant thỏa bởi default của migration T1.1; khóa bằng `backend/test/backfillOwnership.test.js` (162/162 pass)
-- [ ] T1.3 Seed SYSTEM_ADMIN đầu tiên (`seed.js`)
-- [ ] ▣ CHECKPOINT A — migrate+seed giữ nguyên Admin/Public; `release:verify`; duyệt
+- [x] T1.3 Seed SYSTEM_ADMIN đầu tiên — lib `src/lib/adminSeed.js` + runner `prisma/seedSystemAdmin.js` (`npm run seed:admin`), idempotent (dev DB: users=1, system_admin_roles=1); test `backend/test/seedSystemAdmin.test.js` (165/165 pass)
+- [~] ▣ CHECKPOINT A — backend suite xanh (165/165), backfill giữ Admin/Public; full `release:verify` HOÃN vì blocker migration-readiness có sẵn (docs/05_DECISIONS.md), chờ người duyệt trước Phase 2
 
 ## Phase 2 — Auth Runtime (cookie, dual-compat)
 - [ ] T2.1 Lib: password policy + session token + permission derive
