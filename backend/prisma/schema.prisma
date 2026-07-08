@@ -56,6 +56,44 @@ enum ShowroomSpaceType {
   TEMPLATE
 }
 
+enum AssetVisibility {
+  SYSTEM
+  ORGANIZATION
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+  PENDING_PASSWORD_CHANGE
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum PublishPolicy {
+  DIRECT
+  REQUIRE_APPROVAL
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum OrgRole {
+  ORG_ADMIN
+  ORG_EDITOR
+  ORG_VIEWER
+}
+
+enum SystemRole {
+  SYSTEM_ADMIN
+  SYSTEM_EDITOR
+}
+
 model Asset {
   id               String     @id @default(cuid())
   key              String     @unique
@@ -75,11 +113,20 @@ model Asset {
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
   previewSourceJobs AssetPreviewJob[] @relation("AssetPreviewSource")
   previewOutputJobs AssetPreviewJob[] @relation("AssetPreviewOutput")
+  visibility       AssetVisibility @default(SYSTEM)
+  organizationId   String?
+  organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  createdByUserId  String?
+  deletedAt        DateTime?
+  deletedByUserId  String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
   @@index([kind])
   @@index([status])
+  @@index([organizationId])
+  @@index([visibility])
+  @@index([deletedAt])
 }
 
 model AssetPreviewJob {
@@ -153,6 +200,11 @@ model Product {
   draft             ProductDraft?
   publishedConfig   ProductPublishedConfig?
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementLinkedProduct")
+  organizationId    String?
+  organization      Organization?       @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  createdByUserId   String?
+  deletedAt         DateTime?
+  deletedByUserId   String?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -160,6 +212,8 @@ model Product {
   @@index([modelAssetId])
   @@index([thumbnailAssetId])
   @@index([slug])
+  @@index([organizationId])
+  @@index([deletedAt])
 }
 
 model ProductDraft {
@@ -239,6 +293,11 @@ model Showroom {
   placements      ShowroomPlacement[]
   draft           ShowroomDraft?
   publishedConfig ShowroomPublishedConfig?
+  organizationId  String?
+  organization    Organization?      @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  createdByUserId String?
+  deletedAt       DateTime?
+  deletedByUserId String?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -246,6 +305,8 @@ model Showroom {
   @@index([spaceType])
   @@index([templateId])
   @@index([slug])
+  @@index([organizationId])
+  @@index([deletedAt])
 }
 
 model ShowroomPlacement {
@@ -360,18 +421,130 @@ model ProductPreset {
 }
 
 model AuditEvent {
-  id         String   @id @default(cuid())
-  action     String
-  targetType String
-  targetId   String?
-  actor      String
-  success    Boolean
-  requestId  String   @unique
-  metadata   Json?
-  createdAt  DateTime @default(now())
+  id                    String   @id @default(cuid())
+  action                String
+  targetType            String
+  targetId              String?
+  actor                 String?
+  actorUserId           String?
+  actorEmail            String?
+  organizationId        String?
+  actorSystemRoles      Json?
+  actorOrganizationRole String?
+  success               Boolean
+  requestId             String   @unique
+  ipAddress             String?
+  userAgent             String?
+  metadata              Json?
+  createdAt             DateTime @default(now())
 
   @@index([createdAt, id])
   @@index([action])
   @@index([targetType, targetId])
   @@index([success])
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model User {
+  id               String     @id @default(cuid())
+  email            String     @unique
+  username         String?    @unique
+  displayName      String
+  avatarUrl        String?
+  passwordHash     String
+  status           UserStatus @default(ACTIVE)
+  emailVerifiedAt  DateTime?
+  lastLoginAt      DateTime?
+  failedLoginCount Int        @default(0)
+  lockedUntil      DateTime?
+  memberships      OrganizationMembership[]
+  systemRoles      SystemRoleAssignment[]
+  sessions         Session[]
+  loginAttempts    LoginAttempt[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([status])
+}
+
+model Organization {
+  id              String             @id @default(cuid())
+  name            String
+  slug            String             @unique
+  status          OrganizationStatus @default(ACTIVE)
+  publishPolicy   PublishPolicy      @default(DIRECT)
+  createdByUserId String?
+  memberships     OrganizationMembership[]
+  loginAttempts   LoginAttempt[]
+  products        Product[]
+  showrooms       Showroom[]
+  assets          Asset[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([status])
+}
+
+model OrganizationMembership {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           OrgRole
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, role])
+  @@index([organizationId, status])
+  @@index([userId])
+}
+
+model SystemRoleAssignment {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      SystemRole
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ipAddress  String?
+  userAgent  String?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id              String        @id @default(cuid())
+  userId          String?
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  emailOrUsername String
+  organizationId  String?
+  organization    Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  ipAddress       String?
+  userAgent       String?
+  success         Boolean
+  failureReason   String?
+  createdAt       DateTime      @default(now())
+
+  @@index([emailOrUsername, createdAt])
+  @@index([ipAddress, createdAt])
+  @@index([userId, createdAt])
 }
