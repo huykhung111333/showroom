@@ -10,6 +10,9 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] T1.3 Seed SYSTEM_ADMIN đầu tiên — lib `src/lib/adminSeed.js` + runner `prisma/seedSystemAdmin.js` (`npm run seed:admin`), idempotent (dev DB: users=1, system_admin_roles=1); test `backend/test/seedSystemAdmin.test.js` (165/165 pass)
 - [~] ▣ CHECKPOINT A — backend suite xanh (165/165), backfill giữ Admin/Public; full `release:verify` HOÃN vì blocker migration-readiness có sẵn (docs/05_DECISIONS.md), chờ người duyệt trước Phase 2
 
+## Maintenance (trước Phase 2)
+- [x] DR1 Dọn drift checksum migration ở dev DB — `_prisma_migrations` ghi checksum cũ cho `20260615141348_add_preview_token_expiry` (dev DB migrate bằng bản nháp trước khi commit; xác nhận không phải artifact CRLF/LF), chặn `prisma migrate dev`. Fix không phá dữ liệu: backup dòng cũ → xóa → `migrate resolve --applied` để Prisma re-record đúng checksum file hiện tại. Kết quả: checksum khớp, `migrate dev` không còn đòi reset (chỉ tạo migration rỗng vì schema đã đồng bộ), `migrate status` up-to-date, 27 migrations giữ nguyên, dev data còn nguyên (users=1/products=4/assets=33), suite 165/165. Chỉ tác động dev DB local; CI/prod build từ đầu qua `migrate deploy` nên không dính drift này.
+
 ## Phase 2 — Auth Runtime (cookie, dual-compat)
 - [ ] T2.1 Lib: password policy + session token + permission derive
 - [ ] T2.2 Middleware `requireAuth` (session-first, Bearer fallback)
