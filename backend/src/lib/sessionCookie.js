@@ -11,13 +11,12 @@ export function sessionCookieMaxAgeMs(rememberMe) {
 }
 
 /**
- * Build cookie options for the session cookie. Attributes are env-driven so a
- * single code path serves both the cross-site demo (SameSite=None; Secure) and
- * a future same-site VPS (SameSite=Lax). SameSite=None always forces Secure.
- *
- * @param {{ maxAgeMs?: number }} [opts]
+ * Shared, env-driven cookie security flags so the session cookie and the CSRF
+ * cookie stay consistent. One code path serves both the cross-site demo
+ * (SameSite=None; Secure) and a future same-site VPS (SameSite=Lax).
+ * SameSite=None always forces Secure.
  */
-export function buildSessionCookieOptions({ maxAgeMs } = {}) {
+export function cookieSecurityFlags() {
   const sameSite = (process.env.SESSION_COOKIE_SAMESITE || "lax").toLowerCase();
   const secureEnv = process.env.SESSION_COOKIE_SECURE;
   const secure =
@@ -26,15 +25,19 @@ export function buildSessionCookieOptions({ maxAgeMs } = {}) {
       : secureEnv != null
         ? secureEnv === "true"
         : process.env.NODE_ENV === "production";
-
-  const options = {
-    httpOnly: true,
-    sameSite,
-    secure,
-    path: "/",
-  };
+  const flags = { sameSite, secure, path: "/" };
   const domain = process.env.SESSION_COOKIE_DOMAIN;
-  if (domain) options.domain = domain;
+  if (domain) flags.domain = domain;
+  return flags;
+}
+
+/**
+ * Build cookie options for the httpOnly session cookie.
+ *
+ * @param {{ maxAgeMs?: number }} [opts]
+ */
+export function buildSessionCookieOptions({ maxAgeMs } = {}) {
+  const options = { httpOnly: true, ...cookieSecurityFlags() };
   if (maxAgeMs != null) options.maxAge = maxAgeMs;
   return options;
 }

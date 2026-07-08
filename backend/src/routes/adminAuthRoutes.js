@@ -8,6 +8,7 @@ import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { recordAuditEvent } from "../lib/audit.js";
 import { SESSION_COOKIE_NAME } from "../lib/sessionService.js";
 import { buildSessionCookieOptions, sessionCookieMaxAgeMs } from "../lib/sessionCookie.js";
+import { CSRF_COOKIE_NAME, buildCsrfCookieOptions, generateCsrfToken } from "../lib/csrf.js";
 import {
   buildMePayload,
   countRecentIpFailures,
@@ -91,6 +92,7 @@ router.post(
     const maxAgeMs = sessionCookieMaxAgeMs(rememberMe);
     const { token } = await createSession(user.id, { maxAgeMs, ipAddress, userAgent });
     res.cookie(SESSION_COOKIE_NAME, token, buildSessionCookieOptions({ maxAgeMs }));
+    res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions({ maxAgeMs }));
 
     await recordLoginAttempt({
       userId: user.id,
@@ -152,6 +154,8 @@ router.get(
     if (!req.actor?.userId) throw new ApiError(401, "Unauthorized");
     const me = await buildMePayload(req.actor.userId);
     if (!me) throw new ApiError(401, "Unauthorized");
+    // Re-arm the CSRF token so a page refresh can perform mutations.
+    res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
     res.status(200).json(me);
   }),
 );

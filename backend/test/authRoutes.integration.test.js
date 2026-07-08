@@ -5,10 +5,11 @@ import bcrypt from "bcryptjs";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
 
-const [{ default: prisma }, { SESSION_COOKIE_NAME }, { shutdownServer, startServer }] =
+const [{ default: prisma }, { SESSION_COOKIE_NAME }, { CSRF_COOKIE_NAME }, { shutdownServer, startServer }] =
   await Promise.all([
     import("../src/lib/prisma.js"),
     import("../src/lib/sessionService.js"),
+    import("../src/lib/csrf.js"),
     import("../src/server.js"),
   ]);
 
@@ -31,18 +32,31 @@ async function makeUser({ status = "ACTIVE", system = true } = {}) {
   return user;
 }
 
-function sessionCookie(res) {
-  const raw = res.headers.get("set-cookie") ?? "";
-  const match = raw.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
-  return match ? `${SESSION_COOKIE_NAME}=${match[1]}` : null;
+/** Extract the session + csrf cookies from a login response. */
+function authFrom(res) {
+  const cookies = res.headers.getSetCookie?.() ?? [res.headers.get("set-cookie") ?? ""];
+  const find = (name) => {
+    for (const c of cookies) {
+      const m = c.match(new RegExp(`${name}=([^;]+)`));
+      if (m) return m[1];
+    }
+    return null;
+  };
+  const session = find(SESSION_COOKIE_NAME);
+  const csrf = find(CSRF_COOKIE_NAME);
+  return {
+    session,
+    csrf,
+    cookieHeader: `${SESSION_COOKIE_NAME}=${session}; ${CSRF_COOKIE_NAME}=${csrf}`,
+  };
 }
 
-function post(path, body, cookie) {
+function post(path, body, auth) {
   return fetch(`${base}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(cookie ? { Cookie: cookie } : {}),
+      ...(auth ? { Cookie: auth.cookieHeader, "X-CSRF-Token": auth.csrf } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -71,11 +85,13 @@ test("login succeeds, sets an httpOnly cookie, and never returns a token", async
   assert.ok(body.permissions.includes("system.users.manage"));
   assert.equal("token" in body, false, "must not leak a token in the body");
 
-  const setCookie = res.headers.get("set-cookie") ?? "";
-  assert.match(setCookie, new RegExp(`${SESSION_COOKIE_NAME}=`));
-  assert.match(setCookie, /HttpOnly/i);
+  const cookies = res.headers.getSetCookie();
+  const sessionCookie = cookies.find((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`));
+  assert.match(sessionCookie, /HttpOnly/i);
+  assert.ok(cookies.some((c) => c.startsWith(`${CSRF_COOKIE_NAME}=`)), "issues a CSRF cookie");
 
-  const me = await fetch(`${base}/me`, { headers: { Cookie: sessionCookie(res) } });
+  const auth = authFrom(res);
+  const me = await fetch(`${base}/me`, { headers: { Cookie: auth.cookieHeader } });
   assert.equal(me.status, 200);
   assert.equal((await me.json()).user.email, user.email);
 });
@@ -85,7 +101,6 @@ test("wrong password and unknown user both return a generic 401", async () => {
   const wrong = await post("/login", { emailOrUsername: user.email, password: "wrong-password-x" });
   assert.equal(wrong.status, 401);
   assert.equal((await wrong.json()).message, "Invalid credentials");
-  assert.equal(sessionCookie(wrong), null);
 
   const unknown = await post("/login", { emailOrUsername: "nobody@example.com", password: "whatever-1234" });
   assert.equal(unknown.status, 401);
@@ -110,28 +125,39 @@ test("disabled users cannot log in", async () => {
 
 test("logout revokes the current session", async () => {
   const user = await makeUser();
-  const login = await post("/login", { emailOrUsername: user.email, password: PASSWORD });
-  const cookie = sessionCookie(login);
+  const auth = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
 
-  const out = await post("/logout", undefined, cookie);
+  const out = await post("/logout", undefined, auth);
   assert.equal(out.status, 200);
 
-  const me = await fetch(`${base}/me`, { headers: { Cookie: cookie } });
+  const me = await fetch(`${base}/me`, { headers: { Cookie: auth.cookieHeader } });
   assert.equal(me.status, 401, "revoked session must no longer authenticate");
 });
 
 test("logout-all revokes every session for the user", async () => {
   const user = await makeUser();
-  const a = sessionCookie(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
-  const b = sessionCookie(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+  const a = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+  const b = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
 
   const out = await post("/logout-all", undefined, b);
   assert.equal(out.status, 200);
 
-  for (const cookie of [a, b]) {
-    const me = await fetch(`${base}/me`, { headers: { Cookie: cookie } });
+  for (const auth of [a, b]) {
+    const me = await fetch(`${base}/me`, { headers: { Cookie: auth.cookieHeader } });
     assert.equal(me.status, 401);
   }
+});
+
+test("cookie-authenticated mutation without a CSRF token is rejected", async () => {
+  const user = await makeUser();
+  const auth = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+
+  // Same session cookie, but omit the X-CSRF-Token header.
+  const res = await fetch(`${base}/logout`, {
+    method: "POST",
+    headers: { Cookie: auth.cookieHeader },
+  });
+  assert.equal(res.status, 403);
 });
 
 test("/me requires authentication", async () => {

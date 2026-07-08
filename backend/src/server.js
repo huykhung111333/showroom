@@ -26,6 +26,7 @@ import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
+import { csrfProtection } from "./lib/csrf.js";
 
 dotenv.config();
 initBackendMonitoring();
@@ -61,6 +62,7 @@ app.use(
         callback(new Error("CORS: origin not allowed"));
       }
     },
+    credentials: true,
     exposedHeaders: ["x-request-id"],
   }),
 );
@@ -96,6 +98,7 @@ const adminLimiter = rateLimit({
 
 app.use("/api/", apiLimiter);
 app.use("/api/admin", adminLimiter);
+app.use("/api/admin", csrfProtection);
 app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin", auditAdminMutation);
 

@@ -8,11 +8,13 @@ const [
   { default: prisma },
   { resolveSessionActor, SESSION_COOKIE_NAME },
   { generateSessionToken },
+  { CSRF_COOKIE_NAME },
   { shutdownServer, startServer },
 ] = await Promise.all([
   import("../src/lib/prisma.js"),
   import("../src/lib/sessionService.js"),
   import("../src/lib/sessionToken.js"),
+  import("../src/lib/csrf.js"),
   import("../src/server.js"),
 ]);
 
@@ -92,11 +94,14 @@ test("admin routes accept a valid session cookie and reject none", async () => {
   const user = await makeUser();
   const token = await makeSession(user.id);
 
+  // Cookie-authenticated mutation: supply a matching double-submit CSRF pair.
+  const csrf = "test-csrf-token";
   const created = await fetch(`${apiBaseUrl}/admin/showrooms`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Cookie: `${SESSION_COOKIE_NAME}=${token}`,
+      Cookie: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`,
+      "X-CSRF-Token": csrf,
     },
     body: JSON.stringify({ name: `Session Showroom ${randomUUID()}` }),
   });

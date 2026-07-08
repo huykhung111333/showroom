@@ -17,7 +17,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] T2.1 Lib: password policy + session token + permission derive — `src/lib/permissions.js` (catalog + `derivePermissions`), `src/lib/sessionToken.js` (opaque token + sha256 hash), `src/validation/authSchemas.js` (password ≥12); test `backend/test/authPrimitives.test.js` (171/171 pass)
 - [x] T2.2 Middleware session-first + Bearer fallback — `src/lib/sessionService.js` (`resolveSessionActor`), augment `verifyAdminAuth` (auth.js) chấp nhận session cookie trước, giữ Bearer; `cookie-parser` wired ở server.js; test `backend/test/sessionAuth.integration.test.js` (174/174 pass)
 - [x] T2.3 Endpoint login/logout/logout-all/me + lockout — `adminAuthRoutes.js` (giữ legacy JWT `POST /`), `src/lib/authService.js` (lockout per-user + throttle per-IP, `buildMePayload`), `src/lib/sessionCookie.js` (flags env-driven, fixed 24h/7d remember-me); test `backend/test/authRoutes.integration.test.js` (181/181 pass). Codes 200/400/401/423/429; login không lộ user tồn tại; không trả token trong body.
-- [ ] T2.4 CORS credentials + cookie-parser + CSRF (`server.js`)
+- [x] T2.4 CORS credentials + cookie-parser + CSRF — `cors({credentials:true})`, `src/lib/csrf.js` (double-submit: chỉ ép khi có session cookie, path Bearer/api-key bỏ qua), login/`me` phát CSRF cookie, cookie flags env-driven chia sẻ (`cookieSecurityFlags`); test `backend/test/csrfAndCookies.test.js` + cập nhật T2.2/T2.3 (186/186 pass). cookie-parser đã wire ở T2.2.
 - [ ] T2.5 Frontend cookie auth (bỏ localStorage token)
 - [ ] ▣ CHECKPOINT B — login/logout/refresh qua cookie, hai auth path sống; duyệt
 
