@@ -1,6 +1,20 @@
 import prisma from "../lib/prisma.js";
 import { ApiError } from "./errors.js";
 import { canAccessResource, hasPermission } from "../lib/authz.js";
+import { PERMISSIONS } from "../lib/permissions.js";
+
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * For resources that have no org ownership (Environment, ShowroomTemplate,
+ * ProductPreset): anyone authenticated may read/use them, but only actors with
+ * system.shared.manage may mutate them. Closes the hole where any admin could
+ * edit shared templates another org depends on.
+ */
+export function requireSystemManageForMutations(req, res, next) {
+  if (!UNSAFE_METHODS.has(req.method)) return next();
+  return requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE)(req, res, next);
+}
 
 /**
  * Throw the right ApiError if the actor may not perform `action` on a loaded
