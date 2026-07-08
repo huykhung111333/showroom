@@ -15,7 +15,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 
 ## Phase 2 — Auth Runtime (cookie, dual-compat)
 - [x] T2.1 Lib: password policy + session token + permission derive — `src/lib/permissions.js` (catalog + `derivePermissions`), `src/lib/sessionToken.js` (opaque token + sha256 hash), `src/validation/authSchemas.js` (password ≥12); test `backend/test/authPrimitives.test.js` (171/171 pass)
-- [ ] T2.2 Middleware `requireAuth` (session-first, Bearer fallback)
+- [x] T2.2 Middleware session-first + Bearer fallback — `src/lib/sessionService.js` (`resolveSessionActor`), augment `verifyAdminAuth` (auth.js) chấp nhận session cookie trước, giữ Bearer; `cookie-parser` wired ở server.js; test `backend/test/sessionAuth.integration.test.js` (174/174 pass)
 - [ ] T2.3 Endpoint login/logout/logout-all/me + lockout
 - [ ] T2.4 CORS credentials + cookie-parser + CSRF (`server.js`)
 - [ ] T2.5 Frontend cookie auth (bỏ localStorage token)

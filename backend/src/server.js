@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import { pathToFileURL } from "node:url";
 import prisma from "./lib/prisma.js";
@@ -65,6 +66,7 @@ app.use(
 );
 
 app.use(express.json());
+app.use(cookieParser());
 if (storageConfig.provider === "local") {
   app.use("/storage", express.static(STORAGE_DIRECTORY));
 }

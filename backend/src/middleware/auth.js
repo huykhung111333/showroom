@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { ApiError } from "./errors.js";
+import { resolveSessionActor, SESSION_COOKIE_NAME } from "../lib/sessionService.js";
 
 export function requireAdminApiKey(req, res, next) {
   if (!["POST", "PATCH", "DELETE"].includes(req.method)) {
@@ -12,8 +13,24 @@ export function requireAdminApiKeyForAllMethods(req, res, next) {
   return verifyAdminAuth(req, res, next);
 }
 
-function verifyAdminAuth(req, res, next) {
-  // 1. JWT Bearer token (primary — works in all environments)
+async function verifyAdminAuth(req, res, next) {
+  // 0. Session cookie (new primary path). Kept alongside the legacy Bearer
+  //    path so both work through at least one deploy cycle (dual-auth).
+  const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (sessionToken) {
+    try {
+      const actor = await resolveSessionActor(sessionToken);
+      if (actor) {
+        req.actor = actor;
+        req.adminActor = actor.email; // keep audit attribution working
+        return next();
+      }
+    } catch (error) {
+      return next(error);
+    }
+  }
+
+  // 1. JWT Bearer token (legacy — works in all environments)
   const authHeader = req.get("authorization");
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7);
