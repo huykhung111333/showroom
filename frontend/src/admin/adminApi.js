@@ -1,16 +1,10 @@
 import { validateProductsResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
 import { buildAuthHeaders } from "./authHeaders";
+import { getCsrfToken, setCsrfToken } from "./csrfToken";
 
-const API_BASE_URL = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
+const API_BASE_URL = normalizeBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
-
-// CSRF token from the login/me response, held in memory (not a cookie) so it
-// works cross-site where the SPA cannot read the backend's cookie.
-let csrfToken = null;
-export function setCsrfToken(token) {
-  csrfToken = token ?? null;
-}
 
 // Session login: sets an httpOnly cookie server-side and returns the /me
 // payload plus a CSRF token. No token is stored in client-side storage.
@@ -263,7 +257,7 @@ export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
 
 export function loadAuditEvents(adminApiKey, options = {}) {
   const params = new URLSearchParams();
-  for (const name of ["action", "targetType", "targetId", "success", "limit", "offset"]) {
+  for (const name of ["action", "targetType", "targetId", "actorUserId", "actorEmail", "organizationId", "success", "limit", "offset"]) {
     if (options[name] !== undefined && options[name] !== "") {
       params.set(name, options[name]);
     }
@@ -509,7 +503,7 @@ async function fetchJson(path, options = {}) {
     method: options.method ?? "GET",
     adminApiKey: options.adminApiKey,
     hasBody: Boolean(options.body),
-    csrfToken,
+    csrfToken: getCsrfToken(),
   });
 
   const { cleanup, signal, timedOut } = createRequestSignal(options);

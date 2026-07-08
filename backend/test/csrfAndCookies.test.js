@@ -55,9 +55,10 @@ test("cookie flags default to Lax + not secure outside production", () => {
   });
 });
 
-test("CSRF is skipped for safe methods and for non-cookie (Bearer) requests", () => {
+test("CSRF is skipped for safe methods and for non-cookie requests", () => {
   assert.equal(runCsrf(fakeReq({ method: "GET", cookies: {} })), null);
-  // Unsafe but no session cookie (Bearer/api-key path) -> not CSRF-exposed.
+  // Unsafe but no session cookie (for example test API-key setup) is not
+  // CSRF-exposed.
   assert.equal(runCsrf(fakeReq({ method: "POST", cookies: {} })), null);
 });
 

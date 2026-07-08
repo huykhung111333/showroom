@@ -26,10 +26,9 @@ export function buildCsrfCookieOptions({ maxAgeMs } = {}) {
 
 /**
  * Double-submit CSRF protection. Only enforced for unsafe methods when the
- * request is authenticated by the session cookie — Bearer/API-key requests
- * carry no ambient cookie and are not CSRF-exposed, so they are skipped
- * (keeps the legacy auth path and its tests working). Login carries no session
- * cookie yet, so it is naturally exempt.
+ * request is authenticated by the session cookie. Test-helper API-key requests
+ * carry no ambient cookie and are not CSRF-exposed, so they are skipped. Login
+ * carries no session cookie yet, so it is naturally exempt.
  */
 export function csrfProtection(req, res, next) {
   if (SAFE_METHODS.has(req.method)) return next();

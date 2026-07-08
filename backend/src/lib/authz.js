@@ -58,9 +58,8 @@ export function canAccessResource(actor, resource, action = "read") {
 }
 
 /**
- * Synthetic full-access actor for requests authenticated via the legacy
- * Bearer/env-admin (or test API key) path, which predates real user accounts.
- * Keeps dual-auth working until the legacy path is removed in Phase 6.
+ * Synthetic full-access actor for test helper requests, which predate real
+ * user accounts. This must only be reachable in NODE_ENV=test.
  */
 export function legacySystemActor(identity) {
   return {

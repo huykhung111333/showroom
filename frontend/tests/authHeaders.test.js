@@ -23,9 +23,9 @@ describe("buildAuthHeaders", () => {
     assert.equal("Authorization" in headers, false);
   });
 
-  it("attaches a Bearer token for a real legacy key", () => {
+  it("does not attach a Bearer token for legacy key-like values", () => {
     const headers = buildAuthHeaders({ method: "GET", adminApiKey: "legacy-jwt" });
-    assert.equal(headers.Authorization, "Bearer legacy-jwt");
+    assert.equal("Authorization" in headers, false);
   });
 
   it("sets Content-Type only when there is a body", () => {

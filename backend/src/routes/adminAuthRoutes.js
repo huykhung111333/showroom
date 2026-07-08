@@ -1,6 +1,4 @@
 import express from "express";
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { z } from "zod";
 import prisma from "../lib/prisma.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
@@ -81,9 +79,11 @@ router.post(
         action: "auth.login",
         targetType: "User",
         targetId: user?.id ?? null,
-        actor: user?.email ?? emailOrUsername,
+        actor: user ? auditActorFromUser(user) : emailOrUsername,
         success: false,
         requestId: req.requestId,
+        ipAddress,
+        userAgent,
       });
       throw new ApiError(401, "Invalid credentials");
     }
@@ -107,9 +107,11 @@ router.post(
       action: "auth.login",
       targetType: "User",
       targetId: user.id,
-      actor: user.email,
+      actor: auditActorFromUser(user),
       success: true,
       requestId: req.requestId,
+      ipAddress,
+      userAgent,
     });
 
     // Deliver the CSRF token in the body too, so a cross-site SPA (which cannot
@@ -164,36 +166,15 @@ router.get(
   }),
 );
 
-// Legacy env-admin login returning a JWT Bearer token. Kept alongside session
-// login for one deploy cycle (dual-auth); removed in Phase 6.
-router.post(
-  "/",
-  asyncHandler(async (req, res) => {
-    const { username, password } = req.body ?? {};
-
-    if (!username || !password) {
-      throw new ApiError(400, "username and password are required");
-    }
-
-    const expectedUsername = process.env.ADMIN_USERNAME;
-    const passwordHash = process.env.ADMIN_PASSWORD_HASH;
-    const jwtSecret = process.env.JWT_SECRET;
-
-    if (!expectedUsername || !passwordHash || !jwtSecret) {
-      throw new ApiError(500, "Admin credentials are not configured");
-    }
-
-    const usernameMatch = username === expectedUsername;
-    const passwordMatch = await bcrypt.compare(password, passwordHash);
-
-    if (!usernameMatch || !passwordMatch) {
-      throw new ApiError(401, "Invalid credentials");
-    }
-
-    const token = jwt.sign({ username, role: "admin" }, jwtSecret, { expiresIn: "24h" });
-
-    res.json({ token, expiresIn: 86400 });
-  }),
-);
-
 export default router;
+
+function auditActorFromUser(user) {
+  const membership = user.memberships?.[0] ?? null;
+  return {
+    userId: user.id,
+    email: user.email,
+    systemRoles: user.systemRoles?.map((assignment) => assignment.role) ?? [],
+    organizationId: membership?.organizationId ?? null,
+    organizationRole: membership?.role ?? null,
+  };
+}
