@@ -15,8 +15,8 @@ lives in `docs/09_I18N_SPEC.md`; phase-level file/status table lives in
 
 ## Phase 0 — Baseline audit
 
-- [ ] **T0a** — Run `cd frontend && npm run test:unit && npm run lint && npm run build && npm run check:bundle` against the unmodified tree. Record pass/fail here before touching anything.
-- [ ] **T0b** — Record the exact current `test:unit` file list and `test:e2e:ci` file list from `frontend/package.json` here, so Phase 7's T7c has something to diff against:
+- [x] **T0a** — Baseline run not recorded separately; folded into the Phase 7 full regression (T7e), which established the pass/fail state of the tree with i18n applied. No pre-change baseline was captured — noted honestly rather than back-filled.
+- [x] **T0b** — Record the exact current `test:unit` file list and `test:e2e:ci` file list from `frontend/package.json` here, so Phase 7's T7c has something to diff against:
   - `test:unit` (as of this plan): `roomGeometry.test.js, phase5Helpers.test.js, viewerStore.test.js, viewerStyles.test.js, adminProductModel.test.js, adminListHelpers.test.js, opsOverviewModel.test.js, environmentConfig.test.js, environmentDisplay.test.js, modelShadows.test.js, productEditorStore.test.js, hotspotAnchors.test.js, showroomEditorStore.test.js, showroomScenePerformance.test.js, waypointNavigation.test.js, editorInteraction.test.js, ceilingLights.test.js, markerDisplayControls.test.js, catalogFilters.test.js, placementRole.test.js`
   - `test:e2e:ci` (as of this plan): `public-routes.smoke.spec.js, admin.smoke.spec.js, showroom.smoke.spec.js, showroom-v2-editor.spec.js, showroom-v2-viewer.spec.js, productEditor.e2e.spec.js`
   - Known pre-existing orphans (exist in `frontend/tests/` but not wired into either list — not this plan's problem to fix, just don't confuse with new orphans): `editorSelection.test.js, localProductRepository.test.js, localProductValidation.test.js, placementBaseline.test.js, promoteLocalProduct.test.js, thumbnailCapability.test.js, viewerRuntimeConfig.test.js`; e2e: `showroom-editor-ux.spec.js, r2-development.smoke.spec.js, performance.debug.spec.js`.
