@@ -31,7 +31,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 
 ## Phase 4 — User/Organization (API + UI)
 - [x] T4.1 Organizations API — `adminOrganizationRoutes.js` (list/create/detail/patch/disable/enable, no DELETE), gate `system.organizations.manage`; `validation/organizationSchemas.js`; test `backend/test/organizationRoutes.integration.test.js` (213/213). Org actor → 403; duplicate slug → 409.
-- [ ] T4.2 Users API + scope
+- [x] T4.2 Users API + scope — `adminUserRoutes.js` (list/create/detail/patch/disable/enable/logout-all), gate `system.users.manage` OR `org.users.manage`; scope: system=all+system-roles, org=own-org-only/no-system-roles/no-cross-org; email normalize+unique (409), password ≥12 (400), disabled org chặn user mới (409); `validation/userSchemas.js`; test `backend/test/userRoutes.integration.test.js` (217/217). User tạo ACTIVE với mật khẩu tạm (không ép đổi).
 - [ ] T4.3 Frontend /admin/organizations
 - [ ] T4.4 Frontend /admin/users + nav + 401/403
 - [ ] ▣ CHECKPOINT D — SYSTEM_ADMIN tạo org+admin, org admin thấy đúng org; duyệt
