@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { buildAuthHeaders } from "../admin/authHeaders.js";
+import { getCsrfToken } from "../admin/csrfToken.js";
 import { createFloorAnchor, normalizeVector3Array } from "../canvas/hotspotAnchors.js";
 import { createDefaultIntroConfig, resolveIntroConfig } from "../canvas/introPresets.js";
 import {
@@ -50,6 +52,7 @@ export const useProductEditorStore = create((set, get) => ({
   // Remote data
   productId: null,
   productMeta: null,
+  adminApiKey: null,
   draftPreviewToken: null,
   publishedConfigSnapshot: null,
 
@@ -100,7 +103,7 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null) {
     const base = draftSnapshot && typeof draftSnapshot === "object"
       ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
       : createEmptyConfig(productMeta?.name);
@@ -147,6 +150,7 @@ export const useProductEditorStore = create((set, get) => ({
     set({
       productId,
       productMeta,
+      adminApiKey,
       draftPreviewToken,
       draftConfig: base,
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
@@ -451,10 +455,13 @@ export const useProductEditorStore = create((set, get) => ({
     try {
       const response = await fetch(`${apiBase}/api/admin/products/${state.productId}/draft`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getAdminToken()}`,
-        },
+        headers: buildAuthHeaders({
+          method: "PATCH",
+          adminApiKey: state.adminApiKey,
+          hasBody: true,
+          csrfToken: getCsrfToken(),
+        }),
+        credentials: "include",
         body: JSON.stringify({ config: state.draftConfig }),
       });
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
@@ -475,7 +482,12 @@ export const useProductEditorStore = create((set, get) => ({
     try {
       const res = await fetch(`${apiBase}/api/admin/products/${state.productId}/validate`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${getAdminToken()}` },
+        headers: buildAuthHeaders({
+          method: "POST",
+          adminApiKey: state.adminApiKey,
+          csrfToken: getCsrfToken(),
+        }),
+        credentials: "include",
       });
       if (!res.ok) return;
       const result = await res.json();
@@ -900,10 +912,6 @@ export const useProductEditorStore = create((set, get) => ({
     set((s) => ({ _introReplayCounter: s._introReplayCounter + 1 }));
   },
 }));
-
-function getAdminToken() {
-  return localStorage.getItem("showroom_admin_token") ?? "";
-}
 
 function createOriginalColor() {
   return { ...ORIGINAL_COLOR, targetMaterialNames: [] };

@@ -7,10 +7,16 @@ process.env.ADMIN_API_KEY ??= "test-admin-key";
 const [
   { default: prisma },
   { recordAuditEvent, sanitizeAuditMetadata },
+  { SESSION_COOKIE_NAME },
+  { CSRF_COOKIE_NAME },
+  { generateSessionToken },
   { shutdownServer, startServer },
 ] = await Promise.all([
   import("../src/lib/prisma.js"),
   import("../src/lib/audit.js"),
+  import("../src/lib/sessionService.js"),
+  import("../src/lib/csrf.js"),
+  import("../src/lib/sessionToken.js"),
   import("../src/server.js"),
 ]);
 
@@ -20,6 +26,8 @@ const createdProductIds = [];
 const createdAssetIds = [];
 const createdShowroomIds = [];
 const createdAuditIds = [];
+const createdOrganizationIds = [];
+const createdUserIds = [];
 
 before(async () => {
   server = startServer(0);
@@ -32,6 +40,11 @@ after(async () => {
   await prisma.product.deleteMany({ where: { id: { in: createdProductIds } } });
   await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } });
   await prisma.auditEvent.deleteMany({ where: { id: { in: createdAuditIds } } });
+  await prisma.session.deleteMany({ where: { userId: { in: createdUserIds } } });
+  await prisma.organizationMembership.deleteMany({ where: { userId: { in: createdUserIds } } });
+  await prisma.systemRoleAssignment.deleteMany({ where: { userId: { in: createdUserIds } } });
+  await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: createdOrganizationIds } } });
   await shutdownServer(server);
 });
 
@@ -84,6 +97,116 @@ test("audit API requires auth, validates filters, paginates, and returns safe re
   assert.equal(failed.body.items[0].success, false);
 });
 
+test("audit events store actor attribution fields and support org/user filters", async () => {
+  const org = await createOrganization("audit-filter");
+  const user = await createUser({ organizationId: org.id, role: "ORG_ADMIN" });
+  const event = await recordAuditEvent({
+    action: "auth.login",
+    targetType: "User",
+    targetId: user.id,
+    actor: {
+      userId: user.id,
+      email: user.email,
+      systemRoles: [],
+      organizationId: org.id,
+      organizationRole: "ORG_ADMIN",
+    },
+    ipAddress: "203.0.113.10",
+    userAgent: "audit-test-agent",
+    success: true,
+    requestId: `audit-attribution-${randomUUID()}`,
+    metadata: { cookie: "secret", resultStatus: "OK" },
+  });
+  createdAuditIds.push(event.id);
+
+  assert.equal(event.actor, user.email);
+  assert.equal(event.actorUserId, user.id);
+  assert.equal(event.actorEmail, user.email);
+  assert.equal(event.organizationId, org.id);
+  assert.deepEqual(event.actorSystemRoles, []);
+  assert.equal(event.actorOrganizationRole, "ORG_ADMIN");
+  assert.equal(event.ipAddress, "203.0.113.10");
+
+  const byOrg = await request(`/admin/audit-events?action=auth.login&targetType=User&organizationId=${org.id}`, {
+    headers: adminHeaders(),
+  });
+  assert.equal(byOrg.response.status, 200);
+  assert.ok(byOrg.body.items.some((item) => item.id === event.id));
+  const serialized = byOrg.body.items.find((item) => item.id === event.id);
+  assert.equal(serialized.actorUserId, user.id);
+  assert.equal(serialized.actorEmail, user.email);
+  assert.equal(serialized.organizationId, org.id);
+  assert.equal(serialized.metadata.cookie, "[REDACTED]");
+
+  const byUser = await request(`/admin/audit-events?actorUserId=${user.id}`, { headers: adminHeaders() });
+  assert.equal(byUser.response.status, 200);
+  assert.ok(byUser.body.items.some((item) => item.id === event.id));
+});
+
+test("org audit readers only see their organization's audit events", async () => {
+  const orgA = await createOrganization("audit-org-a");
+  const orgB = await createOrganization("audit-org-b");
+  const orgAdmin = await createUser({ organizationId: orgA.id, role: "ORG_ADMIN" });
+  const auth = await createSessionAuth(orgAdmin.id);
+  const eventA = await recordAuditEvent({
+    action: "asset.replace",
+    targetType: "Product",
+    targetId: `audit-a-${randomUUID()}`,
+    actor: { userId: orgAdmin.id, email: orgAdmin.email, systemRoles: [], organizationId: orgA.id, organizationRole: "ORG_ADMIN" },
+    success: true,
+    requestId: `audit-org-a-${randomUUID()}`,
+  });
+  const eventB = await recordAuditEvent({
+    action: "asset.replace",
+    targetType: "Product",
+    targetId: `audit-b-${randomUUID()}`,
+    actor: { userId: null, email: "other@example.com", systemRoles: [], organizationId: orgB.id, organizationRole: "ORG_ADMIN" },
+    success: true,
+    requestId: `audit-org-b-${randomUUID()}`,
+  });
+  createdAuditIds.push(eventA.id, eventB.id);
+
+  const list = await request("/admin/audit-events?action=asset.replace", { headers: sessionHeaders(auth) });
+  assert.equal(list.response.status, 200);
+  const ids = list.body.items.map((item) => item.id);
+  assert.ok(ids.includes(eventA.id));
+  assert.ok(!ids.includes(eventB.id));
+
+  const crossOrg = await request(`/admin/audit-events?organizationId=${orgB.id}`, { headers: sessionHeaders(auth) });
+  assert.equal(crossOrg.response.status, 403);
+});
+
+test("session-authenticated mutations record the real actor and request metadata", async () => {
+  const org = await createOrganization("audit-mutation");
+  const user = await createUser({ organizationId: org.id, role: "ORG_ADMIN" });
+  const auth = await createSessionAuth(user.id);
+  const productId = `audit-session-${randomUUID()}`;
+  createdProductIds.push(productId);
+  await prisma.product.create({
+    data: {
+      id: productId,
+      name: "Session Audit Product",
+      modelUrl: "models/product.glb",
+      organizationId: org.id,
+      createdByUserId: user.id,
+    },
+  });
+
+  const archived = await request(`/admin/products/${productId}/archive`, {
+    method: "PATCH",
+    headers: { ...sessionHeaders(auth), "User-Agent": "session-audit-test" },
+  });
+  assert.equal(archived.response.status, 200);
+  const event = await waitForAudit(archived.response.headers.get("x-request-id"));
+  assert.equal(event.action, "product.archive");
+  assert.equal(event.actor, user.email);
+  assert.equal(event.actorUserId, user.id);
+  assert.equal(event.actorEmail, user.email);
+  assert.equal(event.organizationId, org.id);
+  assert.equal(event.actorOrganizationRole, "ORG_ADMIN");
+  assert.equal(event.userAgent, "session-audit-test");
+});
+
 test("important product mutations record success and failure with request IDs", async () => {
   const productId = `audit-${randomUUID()}`;
   createdProductIds.push(productId);
@@ -111,6 +234,49 @@ test("important product mutations record success and failure with request IDs", 
   assert.equal(successEvent.success, true);
   assert.equal(successEvent.actor, "admin-api-key");
   assert.notEqual(successEvent.actor, process.env.ADMIN_API_KEY);
+});
+
+test("visual editor product publish records an audit event", async () => {
+  const productId = `audit-editor-publish-${randomUUID()}`;
+  const asset = await prisma.asset.create({
+    data: { key: `audit/${productId}/model.glb`, kind: "MODEL", status: "READY" },
+  });
+  createdAssetIds.push(asset.id);
+  createdProductIds.push(productId);
+  await prisma.product.create({
+    data: {
+      id: productId,
+      name: "Editor Publish Audit Product",
+      modelUrl: asset.key,
+      modelAssetId: asset.id,
+      draft: {
+        create: {
+          id: randomUUID(),
+          previewToken: randomUUID(),
+          configSnapshot: {
+            name: "Editor Publish Audit Product",
+            slug: `editor-publish-audit-${randomUUID()}`,
+            modelAssetId: asset.id,
+            colors: [{ id: "original", label: "Original", preserveOriginal: true }],
+            materials: [],
+            hotspots: [],
+            tour: { steps: [] },
+          },
+        },
+      },
+    },
+  });
+
+  const published = await request(`/admin/products/${productId}/publish`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal(published.response.status, 200);
+  const event = await waitForAudit(published.response.headers.get("x-request-id"));
+  assert.equal(event.action, "product.publish");
+  assert.equal(event.targetType, "Product");
+  assert.equal(event.targetId, productId);
+  assert.equal(event.success, true);
 });
 
 test("asset replacement and environment default changes are audited", async () => {
@@ -244,6 +410,46 @@ async function waitForAudit(requestId) {
 
 function adminHeaders() {
   return { "x-admin-api-key": process.env.ADMIN_API_KEY };
+}
+
+async function createOrganization(prefix) {
+  const org = await prisma.organization.create({
+    data: { name: `${prefix}-${randomUUID()}`, slug: `${prefix}-${randomUUID()}` },
+  });
+  createdOrganizationIds.push(org.id);
+  return org;
+}
+
+async function createUser({ organizationId, role }) {
+  const user = await prisma.user.create({
+    data: {
+      email: `audit-${randomUUID()}@example.com`,
+      displayName: "Audit User",
+      passwordHash: "hash",
+      memberships: organizationId ? { create: { organizationId, role } } : undefined,
+    },
+  });
+  createdUserIds.push(user.id);
+  return user;
+}
+
+async function createSessionAuth(userId) {
+  const { token, tokenHash } = generateSessionToken();
+  await prisma.session.create({
+    data: {
+      userId,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+  });
+  return { token, csrfToken: `csrf-${randomUUID()}` };
+}
+
+function sessionHeaders(auth) {
+  return {
+    Cookie: `${SESSION_COOKIE_NAME}=${auth.token}; ${CSRF_COOKIE_NAME}=${auth.csrfToken}`,
+    "X-CSRF-Token": auth.csrfToken,
+  };
 }
 
 async function request(pathname, options = {}) {

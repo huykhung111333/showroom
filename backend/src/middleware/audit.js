@@ -11,13 +11,15 @@ export function auditAdminMutation(req, res, next) {
   };
 
   res.once("finish", () => {
-    if (!req.adminActor) return;
+    if (!req.actor) return;
     const responseBody = res.locals.auditResponse;
     const event = descriptor(responseBody);
     void recordAuditEvent({
       ...event,
-      actor: req.adminActor,
+      actor: req.actor,
       requestId: req.requestId,
+      ipAddress: req.ip,
+      userAgent: req.get("user-agent"),
       success: res.statusCode >= 200 && res.statusCode < 400,
       metadata: {
         ...event.metadata,
@@ -124,6 +126,14 @@ function describeAuditedMutation(req) {
   if (req.method === "PATCH" && (result = match(/^\/api\/admin\/products\/([^/]+)\/(publish|unpublish|archive)$/))) {
     return (body) => ({
       action: `product.${result[2]}`,
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/publish$/))) {
+    return (body) => ({
+      action: "product.publish",
       targetType: "Product",
       targetId: decode(result[1]),
       metadata: { resultStatus: body?.status },

@@ -25,6 +25,7 @@ globalThis.fetch = async (url, options) => {
 const { useProductEditorStore } = await import(
   "../src/stores/useProductEditorStore.js"
 );
+const { setCsrfToken } = await import("../src/admin/csrfToken.js");
 
 function getState() {
   return useProductEditorStore.getState();
@@ -33,6 +34,7 @@ function getState() {
 function reset() {
   _fetchCalls.length = 0;
   _fetchResponse = { ok: true, json: async () => ({}) };
+  setCsrfToken(null);
   _storage["adminApiKey"] = "test-token";
   getState().init("prod-1", { name: "Widget", status: "DRAFT" }, { name: "Widget" }, null, null);
 }
@@ -322,6 +324,22 @@ describe("useProductEditorStore", () => {
       assert.ok(call.url.includes("/products/prod-1/draft"));
       const body = JSON.parse(call.options.body);
       assert.equal(body.config.slug, "autosaved");
+    });
+
+    it("autosave uses cookie session transport instead of legacy Bearer storage", async () => {
+      setCsrfToken("csrf-test");
+      getState().init("prod-session", { name: "Widget", status: "DRAFT" }, { name: "Widget" }, null, null, null, null, "__session__");
+      getState().updateConfig({ slug: "session-save" });
+      clearTimeout(getState()._autosaveTimer);
+      useProductEditorStore.setState({ _autosaveTimer: null });
+
+      await getState()._doAutosave();
+
+      const call = _fetchCalls.find((c) => c.options?.method === "PATCH");
+      assert.ok(call, "PATCH draft call should exist");
+      assert.equal(call.options.credentials, "include");
+      assert.equal(call.options.headers.Authorization, undefined);
+      assert.equal(call.options.headers["X-CSRF-Token"], "csrf-test");
     });
 
     it("sets autosaveStatus = saved after successful save", async () => {

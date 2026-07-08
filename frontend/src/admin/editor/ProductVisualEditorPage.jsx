@@ -112,6 +112,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           data.checklist ?? null,
           data.product.slug ?? null,
           data.draft?.previewToken ?? null,
+          adminApiKey,
         );
         setLoadError(null);
       } catch (err) {
@@ -191,6 +192,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         data.checklist ?? null,
         data.product.slug ?? null,
         data.draft?.previewToken ?? null,
+        adminApiKey,
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure

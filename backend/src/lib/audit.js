@@ -1,6 +1,7 @@
 import prisma from "./prisma.js";
 
 export const AUDIT_ACTIONS = [
+  "auth.login",
   "upload.create",
   "upload.complete",
   "upload.cancel",
@@ -21,7 +22,7 @@ export const AUDIT_ACTIONS = [
   "showroom.publish-changes",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom"];
+export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|cookie|credential|password|presigned|secret|stack|token|upload.?key|url/i;
@@ -31,12 +32,20 @@ const MAX_STRING_LENGTH = 300;
 
 export async function recordAuditEvent(event, client = prisma) {
   try {
+    const actor = normalizeActor(event);
     return await client.auditEvent.create({
       data: {
         action: event.action,
         targetType: event.targetType,
         targetId: normalizeIdentifier(event.targetId),
-        actor: normalizeIdentifier(event.actor) ?? "admin-api-key",
+        actor: actor.actor,
+        actorUserId: actor.actorUserId,
+        actorEmail: actor.actorEmail,
+        organizationId: actor.organizationId,
+        actorSystemRoles: actor.actorSystemRoles,
+        actorOrganizationRole: actor.actorOrganizationRole,
+        ipAddress: normalizeIdentifier(event.ipAddress),
+        userAgent: normalizeIdentifier(event.userAgent),
         success: Boolean(event.success),
         requestId: normalizeIdentifier(event.requestId) ?? "missing-request-id",
         metadata: sanitizeAuditMetadata(event.metadata),
@@ -77,6 +86,13 @@ export function serializeAuditEvent(event) {
     targetType: event.targetType,
     targetId: event.targetId,
     actor: event.actor,
+    actorUserId: event.actorUserId,
+    actorEmail: event.actorEmail,
+    organizationId: event.organizationId,
+    actorSystemRoles: event.actorSystemRoles ?? [],
+    actorOrganizationRole: event.actorOrganizationRole,
+    ipAddress: event.ipAddress,
+    userAgent: event.userAgent,
     success: event.success,
     requestId: event.requestId,
     metadata: sanitizeAuditMetadata(event.metadata),
@@ -86,4 +102,27 @@ export function serializeAuditEvent(event) {
 
 function normalizeIdentifier(value) {
   return typeof value === "string" && value ? value.slice(0, 300) : null;
+}
+
+function normalizeActor(event) {
+  if (event.actor && typeof event.actor === "object") {
+    const email = normalizeIdentifier(event.actor.email);
+    return {
+      actor: email ?? normalizeIdentifier(event.actor.userId) ?? "unknown",
+      actorUserId: normalizeIdentifier(event.actor.userId),
+      actorEmail: email,
+      organizationId: normalizeIdentifier(event.actor.organizationId),
+      actorSystemRoles: Array.isArray(event.actor.systemRoles) ? event.actor.systemRoles : [],
+      actorOrganizationRole: normalizeIdentifier(event.actor.organizationRole),
+    };
+  }
+
+  return {
+    actor: normalizeIdentifier(event.actor) ?? normalizeIdentifier(event.actorEmail) ?? "admin-api-key",
+    actorUserId: normalizeIdentifier(event.actorUserId),
+    actorEmail: normalizeIdentifier(event.actorEmail),
+    organizationId: normalizeIdentifier(event.organizationId),
+    actorSystemRoles: Array.isArray(event.actorSystemRoles) ? event.actorSystemRoles : [],
+    actorOrganizationRole: normalizeIdentifier(event.actorOrganizationRole),
+  };
 }

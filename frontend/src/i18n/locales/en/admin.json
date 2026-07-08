@@ -322,6 +322,10 @@
     "targetTypeLabel": "Target type",
     "allTargets": "All targets",
     "resultLabel": "Result",
+    "actorEmailLabel": "Actor email",
+    "actorEmailPlaceholder": "Exact actor email",
+    "organizationIdLabel": "Organization ID",
+    "organizationIdPlaceholder": "Exact organization ID",
     "allResults": "All results",
     "success": "Success",
     "failure": "Failure",
@@ -342,7 +346,8 @@
       "Asset": "Asset",
       "Product": "Product",
       "Environment": "Environment",
-      "Showroom": "Showroom"
+      "Showroom": "Showroom",
+      "User": "User"
     }
   },
   "opsOverview": {

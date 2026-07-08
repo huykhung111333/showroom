@@ -319,6 +319,10 @@
     "targetTypeLabel": "Loại mục tiêu",
     "allTargets": "Tất cả mục tiêu",
     "resultLabel": "Kết quả",
+    "actorEmailLabel": "Email người thực hiện",
+    "actorEmailPlaceholder": "Email chính xác",
+    "organizationIdLabel": "ID tổ chức",
+    "organizationIdPlaceholder": "ID tổ chức chính xác",
     "allResults": "Tất cả kết quả",
     "success": "Thành công",
     "failure": "Thất bại",
@@ -339,7 +343,8 @@
       "Asset": "Tài nguyên",
       "Product": "Sản phẩm",
       "Environment": "Môi trường",
-      "Showroom": "Showroom"
+      "Showroom": "Showroom",
+      "User": "Người dùng"
     }
   },
   "opsOverview": {
