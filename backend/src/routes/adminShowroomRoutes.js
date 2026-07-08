@@ -17,6 +17,8 @@ import {
 } from "../lib/showroomService.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { assertResourceAccess } from "../middleware/authz.js";
+import { resourceScopeWhere } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
@@ -57,6 +59,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
     const where = {
+      ...resourceScopeWhere(req.actor),
       ...(req.query.status ? { status: req.query.status } : {}),
       ...(req.query.spaceType ? { spaceType: req.query.spaceType } : {}),
     };
@@ -92,6 +95,8 @@ router.post(
           description: body.description ?? null,
           spaceType: body.spaceType ?? "INFINITE_STUDIO",
           templateId: body.templateId ?? null,
+          organizationId: req.actor?.organizationId ?? null,
+          createdByUserId: req.actor?.userId ?? null,
         },
         include: showroomInclude,
       });
@@ -112,11 +117,11 @@ router.post(
 router.get(
   "/:id/editor",
   asyncHandler(async (req, res) => {
-    const showroom = await requireShowroom(req.params.id);
+    const showroom = await requireShowroom(req.params.id, req.actor, "read");
     if (!showroom.draft) {
       await createShowroomDraft(showroom.id);
     }
-    const refreshed = await requireShowroom(req.params.id);
+    const refreshed = await requireShowroom(req.params.id, req.actor, "read");
     // serializeShowroom() already resolves draft/publishedConfig config
     // snapshots (with includeDraft defaulting to true) — reuse them here
     // instead of re-running the same environment lookups a second time.
@@ -133,7 +138,7 @@ router.get(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    res.json(await serializeShowroom(req, await requireShowroom(req.params.id)));
+    res.json(await serializeShowroom(req, await requireShowroom(req.params.id, req.actor, "read")));
   }),
 );
 
@@ -141,7 +146,7 @@ router.patch(
   "/:id/draft",
   validateBody(patchDraftSchema),
   asyncHandler(async (req, res) => {
-    await requireShowroom(req.params.id);
+    await requireShowroom(req.params.id, req.actor, "write");
     const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version);
     res.json({
       configSnapshot: await serializeShowroomConfig(req, draft.configSnapshot),
@@ -154,7 +159,7 @@ router.patch(
 router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
-    await requireShowroom(req.params.id);
+    await requireShowroom(req.params.id, req.actor, "read");
     res.json(await validateShowroomDraftForPublish(req.params.id));
   }),
 );
@@ -162,7 +167,7 @@ router.post(
 router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
-    await requireShowroom(req.params.id);
+    await requireShowroom(req.params.id, req.actor, "write");
     const updated = await publishShowroomDraft(req.params.id);
     res.json(await serializeShowroom(req, updated));
   }),
@@ -172,7 +177,7 @@ router.post(
   "/:id/status",
   validateBody(statusSchema),
   asyncHandler(async (req, res) => {
-    await requireShowroom(req.params.id);
+    await requireShowroom(req.params.id, req.actor, "write");
     const updated = await transitionShowroomStatus(req.params.id, req.validatedBody.status);
     res.json(await serializeShowroom(req, updated));
   }),
@@ -182,7 +187,7 @@ router.post(
   "/:id/duplicate",
   validateBody(duplicateSchema),
   asyncHandler(async (req, res) => {
-    const source = await requireShowroom(req.params.id);
+    const source = await requireShowroom(req.params.id, req.actor, "read");
     const sourceConfig = source.draft?.configSnapshot ?? source.publishedConfig?.configSnapshot ?? createDefaultShowroomConfig(source);
     const name = req.validatedBody.name || `Copy of ${source.name}`;
     const id = randomUUID();
@@ -196,6 +201,8 @@ router.post(
           status: "DRAFT",
           spaceType: source.spaceType,
           templateId: source.templateId,
+          organizationId: req.actor?.organizationId ?? null,
+          createdByUserId: req.actor?.userId ?? null,
           roomConfig: source.roomConfig,
           lightingConfig: source.lightingConfig,
           backgroundConfig: source.backgroundConfig,
@@ -223,7 +230,7 @@ router.post(
 router.delete(
   "/:id",
   asyncHandler(async (req, res) => {
-    const showroom = await requireShowroom(req.params.id);
+    const showroom = await requireShowroom(req.params.id, req.actor, "write");
     if (!["DRAFT", "ARCHIVED"].includes(showroom.status)) {
       throw new ApiError(409, "Only DRAFT or ARCHIVED showrooms can be deleted");
     }
@@ -232,12 +239,12 @@ router.delete(
   }),
 );
 
-async function requireShowroom(id) {
+async function requireShowroom(id, actor, action = "read") {
   const showroom = await prisma.showroom.findUnique({
     where: { id },
     include: showroomInclude,
   });
-  if (!showroom) throw new ApiError(404, "Showroom not found");
+  assertResourceAccess(actor, showroom, action, "Showroom");
   return showroom;
 }
 

@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+
+process.env.ADMIN_API_KEY ??= "test-admin-key";
+
+const [{ default: prisma }, { SESSION_COOKIE_NAME }, { CSRF_COOKIE_NAME }, { generateSessionToken }, { shutdownServer, startServer }] =
+  await Promise.all([
+    import("../src/lib/prisma.js"),
+    import("../src/lib/sessionService.js"),
+    import("../src/lib/csrf.js"),
+    import("../src/lib/sessionToken.js"),
+    import("../src/server.js"),
+  ]);
+
+let server;
+let base;
+const orgIds = [];
+const userIds = [];
+const showroomIds = [];
+
+async function makeOrg(name) {
+  const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
+  orgIds.push(org.id);
+  return org;
+}
+
+async function makeOrgUser(orgId, role = "ORG_ADMIN") {
+  const user = await prisma.user.create({
+    data: {
+      email: `${role}-${randomUUID()}@example.com`,
+      displayName: role,
+      passwordHash: "hash",
+      memberships: { create: { organizationId: orgId, role } },
+    },
+  });
+  userIds.push(user.id);
+  const { token, tokenHash } = generateSessionToken();
+  await prisma.session.create({ data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 3_600_000) } });
+  const csrf = "csrf-" + randomUUID();
+  return { cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
+}
+
+async function makeShowroom({ organizationId = null } = {}) {
+  const showroom = await prisma.showroom.create({
+    data: { name: `Scoped ${randomUUID()}`, organizationId },
+  });
+  showroomIds.push(showroom.id);
+  return showroom.id;
+}
+
+function api(path, { method = "GET", auth, body } = {}) {
+  return fetch(`${base}${path}`, {
+    method,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(auth ? { Cookie: auth.cookieHeader, "X-CSRF-Token": auth.csrf } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+before(async () => {
+  server = startServer(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  base = `http://localhost:${server.address().port}/api`;
+});
+
+after(async () => {
+  await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
+  await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+  await shutdownServer(server);
+});
+
+test("org actor lists own-org + shared showrooms only", async () => {
+  const orgA = await makeOrg("srA");
+  const orgB = await makeOrg("srB");
+  const authA = await makeOrgUser(orgA.id);
+  const shared = await makeShowroom({ organizationId: null });
+  const ownA = await makeShowroom({ organizationId: orgA.id });
+  const ownB = await makeShowroom({ organizationId: orgB.id });
+
+  const res = await api("/admin/showrooms?limit=100&offset=0", { auth: authA });
+  assert.equal(res.status, 200);
+  const ids = (await res.json()).data.map((s) => s.id);
+  assert.ok(ids.includes(shared));
+  assert.ok(ids.includes(ownA));
+  assert.ok(!ids.includes(ownB), "must not see another org's showroom");
+});
+
+test("cross-org showroom detail is 404 and publish is blocked", async () => {
+  const orgA = await makeOrg("srA2");
+  const orgB = await makeOrg("srB2");
+  const authA = await makeOrgUser(orgA.id);
+  const ownB = await makeShowroom({ organizationId: orgB.id });
+
+  assert.equal((await api(`/admin/showrooms/${ownB}`, { auth: authA })).status, 404);
+  const published = await api(`/admin/showrooms/${ownB}/publish`, { method: "POST", auth: authA });
+  assert.equal(published.status, 403);
+});
+
+test("created showroom is owned by the actor's org", async () => {
+  const orgA = await makeOrg("srA3");
+  const authA = await makeOrgUser(orgA.id);
+  const res = await api("/admin/showrooms", { method: "POST", auth: authA, body: { name: `Org A SR ${randomUUID()}` } });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  showroomIds.push(created.id);
+  const row = await prisma.showroom.findUnique({ where: { id: created.id } });
+  assert.equal(row.organizationId, orgA.id);
+});
+
+test("legacy system admin sees all orgs' showrooms", async () => {
+  const orgB = await makeOrg("srB4");
+  const ownB = await makeShowroom({ organizationId: orgB.id });
+  const res = await fetch(`${base}/admin/showrooms?limit=100&offset=0`, {
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  const ids = (await res.json()).data.map((s) => s.id);
+  assert.ok(ids.includes(ownB));
+});
