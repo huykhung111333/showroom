@@ -44,6 +44,8 @@
     "password": "Password",
     "invalidCredentials": "Invalid username or password.",
     "loginFailed": "Login failed.",
+    "accountLocked": "Account temporarily locked. Please try again later.",
+    "tooManyAttempts": "Too many attempts. Please try again later.",
     "signingIn": "Signing in…",
     "signIn": "Sign in"
   },

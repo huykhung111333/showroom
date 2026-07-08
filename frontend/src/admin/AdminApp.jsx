@@ -28,16 +28,15 @@ import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   archiveProduct,
   createProductDraft,
+  fetchMe,
   loadAdminProductsPage,
   loginAdmin,
+  logoutAdmin,
   publishProduct,
   unpublishProduct,
 } from "./adminApi";
-import {
-  clearStoredAdminApiKey,
-  getStoredAdminApiKey,
-  storeAdminApiKey,
-} from "./adminAuth";
+import { clearLegacyAdminTokens } from "./adminAuth";
+import { SESSION_SENTINEL } from "./authHeaders";
 
 const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
 const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
@@ -61,11 +60,25 @@ const NAV_ITEMS = [
 export function AdminApp({ onNavigate }) {
   const { t } = useTranslation("admin");
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
-  const [adminApiKey, setAdminApiKey] = useState(getStoredAdminApiKey);
+  const [me, setMe] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Auth is cookie-based; children still receive a truthy adminApiKey so their
+  // prop threading and truthiness guards keep working, but it carries no token.
+  const adminApiKey = SESSION_SENTINEL;
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
+
+  useEffect(() => {
+    clearLegacyAdminTokens();
+    let active = true;
+    fetchMe()
+      .then((payload) => { if (active) setMe(payload); })
+      .catch(() => { if (active) setMe(null); })
+      .finally(() => { if (active) setAuthChecked(true); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -75,8 +88,12 @@ export function AdminApp({ onNavigate }) {
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
   }, [onNavigate, route.kind]);
 
-  if (!adminApiKey) {
-    return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
+  if (!authChecked) {
+    return <AdminRouteLoading label={t("routeLoading.default", "Loading…")} />;
+  }
+
+  if (!me) {
+    return <AdminLoginScreen onLogin={setMe} />;
   }
 
   if (route.kind === "product-visual-editor") {
@@ -98,7 +115,7 @@ export function AdminApp({ onNavigate }) {
             showroomId={route.id}
             adminApiKey={adminApiKey}
             onNavigate={navigate}
-            onSessionExpired={() => { clearStoredAdminApiKey(); setAdminApiKey(""); }}
+            onSessionExpired={() => setMe(null)}
           />
         </Suspense>
       </ToastProvider>
@@ -106,8 +123,7 @@ export function AdminApp({ onNavigate }) {
   }
 
   function logout() {
-    clearStoredAdminApiKey();
-    setAdminApiKey("");
+    logoutAdmin().catch(() => {}).finally(() => setMe(null));
   }
 
   function handleNavLink(href) {
@@ -585,11 +601,15 @@ function AdminLoginScreen({ onLogin }) {
     setLoading(true);
     setError(null);
     try {
-      const { token } = await loginAdmin(username.trim(), password);
-      onLogin(token);
+      const me = await loginAdmin(username.trim(), password);
+      onLogin(me);
     } catch (err) {
       if (err.status === 401) {
         setError(t("login.invalidCredentials"));
+      } else if (err.status === 423) {
+        setError(t("login.accountLocked"));
+      } else if (err.status === 429) {
+        setError(t("login.tooManyAttempts"));
       } else if (err.message) {
         setError(t("error.systemWrapped", { ns: "common", message: err.message }));
       } else {

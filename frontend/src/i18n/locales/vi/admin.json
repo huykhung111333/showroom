@@ -44,6 +44,8 @@
     "password": "Mật khẩu",
     "invalidCredentials": "Tên đăng nhập hoặc mật khẩu không đúng.",
     "loginFailed": "Đăng nhập thất bại.",
+    "accountLocked": "Tài khoản tạm thời bị khóa. Vui lòng thử lại sau.",
+    "tooManyAttempts": "Quá nhiều lần thử. Vui lòng thử lại sau.",
     "signingIn": "Đang đăng nhập…",
     "signIn": "Đăng nhập"
   },

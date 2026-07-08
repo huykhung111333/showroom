@@ -1,14 +1,25 @@
 import { validateProductsResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
+import { buildAuthHeaders } from "./authHeaders";
 
 const API_BASE_URL = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
-export async function loginAdmin(username, password) {
-  return fetchJson("/admin/auth", {
+// Session login: sets an httpOnly cookie server-side and returns the /me
+// payload. No token is stored client-side.
+export async function loginAdmin(emailOrUsername, password, rememberMe = false) {
+  return fetchJson("/admin/auth/login", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ emailOrUsername, password, rememberMe }),
   });
+}
+
+export function fetchMe() {
+  return fetchJson("/admin/auth/me");
+}
+
+export function logoutAdmin() {
+  return fetchJson("/admin/auth/logout", { method: "POST" });
 }
 
 export async function loadAdminProducts(adminApiKey, options = {}) {
@@ -435,12 +446,12 @@ async function fetchJson(path, options = {}) {
     throw error;
   }
 
-  const headers = {
-    ...(options.body ? { "Content-Type": "application/json" } : {}),
-    ...(options.adminApiKey
-      ? { Authorization: `Bearer ${options.adminApiKey}` }
-      : {}),
-  };
+  const headers = buildAuthHeaders({
+    method: options.method ?? "GET",
+    adminApiKey: options.adminApiKey,
+    hasBody: Boolean(options.body),
+    cookieString: typeof document !== "undefined" ? document.cookie : "",
+  });
 
   const { cleanup, signal, timedOut } = createRequestSignal(options);
   let response;
@@ -450,6 +461,7 @@ async function fetchJson(path, options = {}) {
       method: options.method ?? "GET",
       body: options.body,
       headers,
+      credentials: "include",
       signal,
     });
   } catch (error) {
