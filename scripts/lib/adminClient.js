@@ -52,6 +52,11 @@ export function createAdminClient({ apiBase, username, password }) {
     });
     storeSetCookies(res.headers);
     const body = res.status === 204 ? null : await res.json().catch(() => null);
+    // Some endpoints (e.g. /me) re-arm the CSRF cookie on every call. Track
+    // whatever token the response carries so the next unsafe request matches
+    // the cookie Render/Express just set, instead of replaying the stale
+    // token captured at login.
+    if (body?.csrfToken) csrfToken = body.csrfToken;
     return { status: res.status, ok: res.ok, body, requestId: res.headers.get("x-request-id") };
   }
 
