@@ -1,0 +1,67 @@
+import prisma from "../lib/prisma.js";
+import { ApiError } from "./errors.js";
+import { canAccessResource, hasPermission } from "../lib/authz.js";
+
+export function requirePermission(permission) {
+  return (req, res, next) => {
+    if (hasPermission(req.actor, permission)) return next();
+    return next(new ApiError(403, "Insufficient permissions"));
+  };
+}
+
+export function requireSystemRole(role) {
+  return (req, res, next) => {
+    if (req.actor?.systemRoles?.includes(role)) return next();
+    return next(new ApiError(403, "Requires a system role"));
+  };
+}
+
+export function requireOrgRole(role) {
+  return (req, res, next) => {
+    if (req.actor?.organizationRole === role) return next();
+    return next(new ApiError(403, "Requires an organization role"));
+  };
+}
+
+const OWNERSHIP_SELECT = { id: true, organizationId: true, deletedAt: true };
+
+const RESOURCE_LOADERS = {
+  Product: (id) => prisma.product.findUnique({ where: { id }, select: OWNERSHIP_SELECT }),
+  Showroom: (id) => prisma.showroom.findUnique({ where: { id }, select: OWNERSHIP_SELECT }),
+  Asset: (id) => prisma.asset.findUnique({ where: { id }, select: { ...OWNERSHIP_SELECT, visibility: true } }),
+};
+
+export async function resolveResourceScope(resourceType, id) {
+  const loader = RESOURCE_LOADERS[resourceType];
+  if (!loader) throw new Error(`No resource loader for ${resourceType}`);
+  return loader(id);
+}
+
+/**
+ * Load the resource named by `paramName` and ensure the actor may perform
+ * `action` on it. Reads on an out-of-scope resource return 404 (don't reveal
+ * existence across orgs); writes return 403. The loaded resource is attached to
+ * `req.resource`.
+ */
+export function requireResourceAccess(resourceType, paramName, action) {
+  return async (req, res, next) => {
+    try {
+      const id = req.params[paramName];
+      const resource = await resolveResourceScope(resourceType, id);
+      if (!resource || resource.deletedAt) {
+        return next(new ApiError(404, `${resourceType} not found`));
+      }
+      if (!canAccessResource(req.actor, resource, action)) {
+        return next(
+          action === "read"
+            ? new ApiError(404, `${resourceType} not found`)
+            : new ApiError(403, "Insufficient permissions"),
+        );
+      }
+      req.resource = resource;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
+}

@@ -22,7 +22,7 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] ▣ CHECKPOINT B — ĐÃ XÁC MINH LIVE. Cookie login đầu-cuối trong browser thật: admin.smoke + productEditor.e2e 19/19, showroom-v2-editor 2/2. E2e login helper cập nhật (seed SYSTEM_ADMIN testadmin vào DB e2e; selector `.admin-login-screen`; assertion Bearer→cookie; loại auth-probe 401 khỏi failed/console collectors). Full e2e:ci 36/38 pass — 2 fail còn lại là `showroom.smoke` stale CÓ SẴN (button product/publish đã gỡ), không liên quan auth. Phát hiện + sửa bug CSRF cross-site (token qua body thay vì cookie) — commit e064bfc. Hai auth path cùng sống. Cần người duyệt trước Phase 3.
 
 ## Phase 3 — Authorization & Scoping
-- [ ] T3.1 Actor resolution + permission/resource middleware
+- [x] T3.1 Actor resolution + permission/resource middleware — `src/lib/authz.js` (`canAccessResource`/`resourceScopeWhere`/`hasPermission`/`legacySystemActor`), `src/middleware/authz.js` (`requirePermission`/`requireSystemRole`/`requireOrgRole`/`requireResourceAccess`), legacy Bearer/api-key → SYSTEM_ADMIN actor trong auth.js; test `backend/test/authz.test.js` (194/194 pass)
 - [ ] T3.2 Scope Product routes
 - [ ] T3.3 Scope Showroom routes
 - [ ] T3.4 Scope Asset + Upload; shared asset read/use

@@ -1,6 +1,14 @@
 import jwt from "jsonwebtoken";
 import { ApiError } from "./errors.js";
 import { resolveSessionActor, SESSION_COOKIE_NAME } from "../lib/sessionService.js";
+import { legacySystemActor } from "../lib/authz.js";
+
+// Legacy Bearer/env-admin auth predates real user accounts; treat it as a full
+// system admin so authorization guards work while dual-auth is in effect.
+function grantLegacyActor(req, identity) {
+  req.adminActor = identity;
+  req.actor = legacySystemActor(identity);
+}
 
 export function requireAdminApiKey(req, res, next) {
   if (!["POST", "PATCH", "DELETE"].includes(req.method)) {
@@ -35,14 +43,14 @@ async function verifyAdminAuth(req, res, next) {
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7);
     if (process.env.NODE_ENV === "test" && token === process.env.ADMIN_API_KEY) {
-      req.adminActor = "admin-api-key";
+      grantLegacyActor(req, "admin-api-key");
       return next();
     }
     const secret = process.env.JWT_SECRET;
     if (!secret) return next(new ApiError(500, "JWT_SECRET is not configured"));
     try {
       const payload = jwt.verify(token, secret);
-      req.adminActor = payload.username ?? "jwt-admin";
+      grantLegacyActor(req, payload.username ?? "jwt-admin");
       return next();
     } catch {
       return next(new ApiError(401, "Invalid or expired token"));
@@ -54,7 +62,7 @@ async function verifyAdminAuth(req, res, next) {
     const expectedApiKey = process.env.ADMIN_API_KEY;
     const providedApiKey = req.get("x-admin-api-key");
     if (expectedApiKey && providedApiKey === expectedApiKey) {
-      req.adminActor = "admin-api-key";
+      grantLegacyActor(req, "admin-api-key");
       return next();
     }
   }
