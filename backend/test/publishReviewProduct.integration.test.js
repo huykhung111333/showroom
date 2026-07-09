@@ -291,3 +291,121 @@ test("gap fix: direct /publish now blocks ORG_EDITOR under a REQUIRE_APPROVAL or
   const res = await api(`/admin/products/${productId}/publish`, { method: "POST", auth: editor, body: {} });
   assert.equal(res.status, 403);
 });
+
+test("ORG_ADMIN rejects a submitted review with a comment", async () => {
+  const org = await makeOrg("reject-ok");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const rejectRes = await api(`/admin/products/${productId}/reviews/${review.id}/reject`, {
+    method: "POST",
+    auth: admin,
+    body: { comment: "needs more work" },
+  });
+  assert.equal(rejectRes.status, 200);
+  const rejected = await rejectRes.json();
+  assert.equal(rejected.status, "REJECTED");
+  assert.equal(rejected.reviewComment, "needs more work");
+  assert.equal(rejected.reviewedByUserId, admin.userId);
+
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  assert.equal(product.status, "DRAFT", "rejection must not publish");
+});
+
+test("submitter cannot reject their own submission (that's cancel, not reject)", async () => {
+  const org = await makeOrg("reject-self-forbidden");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const rejectRes = await api(`/admin/products/${productId}/reviews/${review.id}/reject`, {
+    method: "POST",
+    auth: editor,
+    body: {},
+  });
+  assert.equal(rejectRes.status, 403);
+});
+
+test("submitter cancels their own submission", async () => {
+  const org = await makeOrg("cancel-self");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const cancelRes = await api(`/admin/products/${productId}/reviews/${review.id}/cancel`, {
+    method: "POST",
+    auth: editor,
+    body: {},
+  });
+  assert.equal(cancelRes.status, 200);
+  const canceled = await cancelRes.json();
+  assert.equal(canceled.status, "CANCELED");
+});
+
+test("ORG_ADMIN cancels another user's submission", async () => {
+  const org = await makeOrg("cancel-admin");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const cancelRes = await api(`/admin/products/${productId}/reviews/${review.id}/cancel`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  assert.equal(cancelRes.status, 200);
+});
+
+test("a different org's editor cannot cancel someone else's submission (neither submitter nor reviewer)", async () => {
+  const orgA = await makeOrg("cancel-outsider-a");
+  const orgB = await makeOrg("cancel-outsider-b");
+  const editorA = await makeOrgUser(orgA.id, "ORG_EDITOR");
+  const editorB = await makeOrgUser(orgB.id, "ORG_EDITOR");
+  const productA = await makeValidProduct({ organizationId: orgA.id });
+
+  const submitRes = await api(`/admin/products/${productA}/reviews`, { method: "POST", auth: editorA, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const cancelRes = await api(`/admin/products/${productA}/reviews/${review.id}/cancel`, {
+    method: "POST",
+    auth: editorB,
+    body: {},
+  });
+  assert.equal(cancelRes.status, 404, "cross-org — must not leak existence");
+});
+
+test("cannot reject or cancel a review that already left SUBMITTED", async () => {
+  const org = await makeOrg("reject-already-resolved");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const firstReject = await api(`/admin/products/${productId}/reviews/${review.id}/reject`, { method: "POST", auth: admin, body: {} });
+  assert.equal(firstReject.status, 200);
+
+  const secondReject = await api(`/admin/products/${productId}/reviews/${review.id}/reject`, { method: "POST", auth: admin, body: {} });
+  assert.equal(secondReject.status, 409);
+
+  const cancelAfterReject = await api(`/admin/products/${productId}/reviews/${review.id}/cancel`, { method: "POST", auth: editor, body: {} });
+  assert.equal(cancelAfterReject.status, 409);
+});

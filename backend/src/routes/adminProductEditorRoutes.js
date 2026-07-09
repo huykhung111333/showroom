@@ -12,6 +12,7 @@ import {
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { hasPermission } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
@@ -38,6 +39,10 @@ const duplicateSchema = z
   .strict();
 
 const submitReviewSchema = z
+  .object({ comment: z.string().trim().max(2000).optional() })
+  .strict();
+
+const reviewDecisionSchema = z
   .object({ comment: z.string().trim().max(2000).optional() })
   .strict();
 
@@ -284,21 +289,38 @@ router.post(
   }),
 );
 
+/**
+ * Load a product + one of its reviews together, enforcing that the review
+ * really belongs to this product and that the actor may see both (404s for
+ * cross-org rather than leaking existence). Shared by approve/reject/cancel.
+ */
+async function loadProductReview(productId, reviewId, actor, { includeDraft = false } = {}) {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    include: includeDraft ? { draft: true } : undefined,
+  });
+  assertResourceAccess(actor, product, "read", "Product");
+
+  const review = await prisma.publishReview.findUnique({ where: { id: reviewId } });
+  if (!review || review.targetType !== "PRODUCT" || review.targetId !== product.id) {
+    throw new ApiError(404, "Review not found");
+  }
+  assertResourceAccess(actor, review, "read", "Review");
+
+  return { product, review };
+}
+
+function canReviewOrReject(actor) {
+  return hasPermission(actor, PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH) || hasPermission(actor, PERMISSIONS.SYSTEM_PUBLISH_REVIEW);
+}
+
 router.post(
   "/:id/reviews/:reviewId/approve",
   requirePermission(PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH),
   asyncHandler(async (req, res) => {
-    const product = await prisma.product.findUnique({
-      where: { id: req.params.id },
-      include: { draft: true },
+    const { product, review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor, {
+      includeDraft: true,
     });
-    assertResourceAccess(req.actor, product, "read", "Product");
-
-    const review = await prisma.publishReview.findUnique({ where: { id: req.params.reviewId } });
-    if (!review || review.targetType !== "PRODUCT" || review.targetId !== product.id) {
-      throw new ApiError(404, "Review not found");
-    }
-    assertResourceAccess(req.actor, review, "read", "Review");
 
     if (review.status !== "SUBMITTED") {
       throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
@@ -330,6 +352,51 @@ router.post(
     });
 
     res.json(updatedReview);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/reject",
+  validateBody(reviewDecisionSchema),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    if (!canReviewOrReject(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "REJECTED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        reviewComment: req.validatedBody.comment ?? null,
+      },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/cancel",
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    const isSubmitter = review.submittedByUserId === req.actor.userId;
+    if (!isSubmitter && !canReviewOrReject(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: { status: "CANCELED", reviewedByUserId: req.actor.userId, reviewedAt: new Date() },
+    });
+    res.json(updated);
   }),
 );
 
