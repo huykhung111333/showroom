@@ -372,6 +372,65 @@ test("showroom working-copy lifecycle records success and failure", async () => 
   assert.equal(failedEvent.success, false);
 });
 
+test("user and organization management mutations are audited", async () => {
+  const orgCreated = await request("/admin/organizations", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ name: `Audit Org ${randomUUID()}` }),
+  });
+  assert.equal(orgCreated.response.status, 201);
+  const orgId = orgCreated.body.id;
+  createdOrganizationIds.push(orgId);
+  const orgCreateEvent = await waitForAudit(orgCreated.response.headers.get("x-request-id"));
+  assert.equal(orgCreateEvent.action, "organization.create");
+  assert.equal(orgCreateEvent.targetType, "Organization");
+  assert.equal(orgCreateEvent.targetId, orgId);
+
+  const orgDisabled = await request(`/admin/organizations/${orgId}/disable`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal(orgDisabled.response.status, 200);
+  const orgDisableEvent = await waitForAudit(orgDisabled.response.headers.get("x-request-id"));
+  assert.equal(orgDisableEvent.action, "organization.disable");
+  assert.equal(orgDisableEvent.targetId, orgId);
+
+  const email = `audit-user-${randomUUID()}@example.com`;
+  const userCreated = await request("/admin/users", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ email, displayName: "Audit Target User", temporaryPassword: "correct-horse-battery" }),
+  });
+  assert.equal(userCreated.response.status, 201);
+  const userId = userCreated.body.id;
+  createdUserIds.push(userId);
+  const userCreateEvent = await waitForAudit(userCreated.response.headers.get("x-request-id"));
+  assert.equal(userCreateEvent.action, "user.create");
+  assert.equal(userCreateEvent.targetType, "User");
+  assert.equal(userCreateEvent.targetId, userId);
+  assert.equal(userCreateEvent.metadata.email, email);
+  assert.equal("temporaryPassword" in userCreateEvent.metadata, false);
+
+  const userDisabled = await request(`/admin/users/${userId}/disable`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal(userDisabled.response.status, 200);
+  const userDisableEvent = await waitForAudit(userDisabled.response.headers.get("x-request-id"));
+  assert.equal(userDisableEvent.action, "user.disable");
+  assert.equal(userDisableEvent.targetId, userId);
+
+  const userUpdated = await request(`/admin/users/${userId}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: JSON.stringify({ displayName: "Renamed Audit User" }),
+  });
+  assert.equal(userUpdated.response.status, 200);
+  const userUpdateEvent = await waitForAudit(userUpdated.response.headers.get("x-request-id"));
+  assert.equal(userUpdateEvent.action, "user.update");
+  assert.equal(userUpdateEvent.metadata.displayName, "Renamed Audit User");
+});
+
 test("metadata sanitization and audit storage failure are safe", async () => {
   const sanitized = sanitizeAuditMetadata({
     assetId: "asset-1",

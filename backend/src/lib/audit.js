@@ -20,9 +20,18 @@ export const AUDIT_ACTIONS = [
   "showroom.working-copy.discard",
   "showroom.publish",
   "showroom.publish-changes",
+  "user.create",
+  "user.update",
+  "user.disable",
+  "user.enable",
+  "user.logout-all",
+  "organization.create",
+  "organization.update",
+  "organization.disable",
+  "organization.enable",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User"];
+export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User", "Organization"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|cookie|credential|password|presigned|secret|stack|token|upload.?key|url/i;

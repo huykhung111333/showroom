@@ -254,8 +254,70 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && path === "/api/admin/users") {
+    return (body) => ({
+      action: "user.create",
+      targetType: "User",
+      targetId: body?.id,
+      metadata: {
+        email: req.body?.email,
+        organizationId: req.body?.organizationId ?? null,
+        organizationRole: req.body?.organizationRole ?? null,
+        systemRoles: req.body?.systemRoles ?? [],
+      },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/users\/([^/]+)$/))) {
+    return () => ({
+      action: "user.update",
+      targetType: "User",
+      targetId: decode(result[1]),
+      metadata: {
+        displayName: req.body?.displayName,
+        organizationRole: req.body?.organizationRole,
+        systemRoles: req.body?.systemRoles,
+      },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/disable$/))) {
+    return simpleTargetAction("user.disable", "User", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/enable$/))) {
+    return simpleTargetAction("user.enable", "User", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/logout-all$/))) {
+    return simpleTargetAction("user.logout-all", "User", result[1]);
+  }
+  if (req.method === "POST" && path === "/api/admin/organizations") {
+    return (body) => ({
+      action: "organization.create",
+      targetType: "Organization",
+      targetId: body?.id,
+      metadata: { name: req.body?.name, slug: req.body?.slug, publishPolicy: req.body?.publishPolicy },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/organizations\/([^/]+)$/))) {
+    return () => ({
+      action: "organization.update",
+      targetType: "Organization",
+      targetId: decode(result[1]),
+      metadata: { name: req.body?.name, slug: req.body?.slug, publishPolicy: req.body?.publishPolicy },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/disable$/))) {
+    return simpleTargetAction("organization.disable", "Organization", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/enable$/))) {
+    return simpleTargetAction("organization.enable", "Organization", result[1]);
+  }
 
   return null;
+}
+
+// Shared shape for the "just record this action against this id" cases —
+// no body-derived metadata, so the descriptor ignores its `body` argument.
+function simpleTargetAction(action, targetType, id) {
+  return () => ({ action, targetType, targetId: decode(id) });
 }
 
 function decode(value) {
