@@ -26,14 +26,19 @@ export function resourceScopeWhere(actor) {
 }
 
 /**
- * Can `actor` perform `action` ("read" | "write" | "delete") on a resource with
- * the given ownership ({ organizationId, deletedAt })?
+ * Can `actor` perform `action` ("read" | "write" | "delete" | "publish") on a
+ * resource with the given ownership ({ organizationId, deletedAt })?
  *
  * - Soft-deleted resources are inaccessible.
  * - Shared/system resources (organizationId null): everyone reads; only
- *   system.shared.manage may mutate.
+ *   system.shared.manage may mutate (write/delete/publish alike).
  * - Org-owned resources: system admins act cross-org (via org.content.write);
  *   org actors only within their own org and with org.content.write.
+ * - "publish" checks org.content.publish instead of org.content.write — the
+ *   two diverge for ORG_EDITOR once its org's publishPolicy is
+ *   REQUIRE_APPROVAL (docs/10_PUBLISH_APPROVAL_SPEC.md Decisions #2, #7):
+ *   that actor can still write/save a draft but can no longer publish it
+ *   directly, and must submit it for review instead.
  */
 export function canAccessResource(actor, resource, action = "read") {
   if (!actor || !resource || resource.deletedAt) return false;
@@ -44,17 +49,17 @@ export function canAccessResource(actor, resource, action = "read") {
     return isShared || resource.organizationId === actor.organizationId;
   }
 
-  // write / delete
+  const requiredPermission =
+    action === "publish" ? PERMISSIONS.ORG_CONTENT_PUBLISH : PERMISSIONS.ORG_CONTENT_WRITE;
+
+  // write / delete / publish
   if (isShared) {
     return hasPermission(actor, PERMISSIONS.SYSTEM_SHARED_MANAGE);
   }
   if (isSystemActor(actor)) {
-    return hasPermission(actor, PERMISSIONS.ORG_CONTENT_WRITE);
+    return hasPermission(actor, requiredPermission);
   }
-  return (
-    resource.organizationId === actor.organizationId &&
-    hasPermission(actor, PERMISSIONS.ORG_CONTENT_WRITE)
-  );
+  return resource.organizationId === actor.organizationId && hasPermission(actor, requiredPermission);
 }
 
 /**

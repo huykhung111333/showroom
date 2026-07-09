@@ -6,8 +6,8 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 
 ## Phase 1 — Schema & Permission Foundation
 - [x] T1.1 Schema PublishReview (additive) — model + 2 enum, migration `20260709120000_add_publish_review`; test `backend/test/publishReviewSchema.test.js` (222/222 backend suite pass, +5 mới). Commit `784927d2`.
-- [ ] T1.2 Permission catalog + publishPolicy-aware derivePermissions + canAccessResource "publish" action
-- [ ] ▣ CHECKPOINT A — prisma validate pass; test cũ xanh không sửa; test mới cho REQUIRE_APPROVAL xanh
+- [x] T1.2 Permission catalog + publishPolicy-aware derivePermissions + canAccessResource "publish" action — 4 permission mới, `ORG_EDITOR.org.content.publish` giờ điều kiện theo `publishPolicy` (mặc định DIRECT = tương thích ngược); `authService.js`/`sessionService.js` truyền `membership.organization.publishPolicy`. Test: `authPrimitives.test.js` + `authz.test.js` (230/230 backend suite, +8 mới, 1 test cũ SYSTEM_EDITOR cập nhật đúng theo spec).
+- [x] ▣ CHECKPOINT A — prisma validate pass (T1.1); test cũ xanh (chỉ 1 assertion SYSTEM_EDITOR cập nhật có chủ đích theo spec, không phải regression); test mới cho REQUIRE_APPROVAL xanh.
 
 ## Phase 2 — Product Review Workflow (Backend)
 - [ ] T2.1 publishReviewService.js — create/list/draftHash/stale

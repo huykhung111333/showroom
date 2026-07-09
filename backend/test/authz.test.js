@@ -9,12 +9,12 @@ import {
   resourceScopeWhere,
 } from "../src/lib/authz.js";
 
-function actor({ systemRoles = [], organizationId = null, organizationRole = null }) {
+function actor({ systemRoles = [], organizationId = null, organizationRole = null, publishPolicy = "DIRECT" }) {
   return {
     systemRoles,
     organizationId,
     organizationRole,
-    permissions: derivePermissions(systemRoles, organizationRole),
+    permissions: derivePermissions(systemRoles, organizationRole, publishPolicy),
   };
 }
 
@@ -81,4 +81,35 @@ test("legacySystemActor is a full system admin for dual-auth compatibility", () 
   assert.equal(hasPermission(legacy, PERMISSIONS.SYSTEM_USERS_MANAGE), true);
   assert.equal(canAccessResource(legacy, orgBowned, "write"), true);
   assert.equal(legacy.legacy, true);
+});
+
+test("publish action: org admin always publishes own org, never another org or shared", () => {
+  assert.equal(canAccessResource(orgAdminA, orgAowned, "publish"), true);
+  assert.equal(canAccessResource(orgAdminA, orgBowned, "publish"), false);
+  assert.equal(canAccessResource(orgAdminA, shared, "publish"), false);
+});
+
+test("publish action: org editor under REQUIRE_APPROVAL loses publish but keeps write", () => {
+  const orgEditorRequireApproval = actor({
+    organizationId: "orgA",
+    organizationRole: "ORG_EDITOR",
+    publishPolicy: "REQUIRE_APPROVAL",
+  });
+  assert.equal(canAccessResource(orgEditorRequireApproval, orgAowned, "write"), true);
+  assert.equal(canAccessResource(orgEditorRequireApproval, orgAowned, "publish"), false);
+});
+
+test("publish action: org editor under DIRECT policy still publishes own org", () => {
+  const orgEditorDirect = actor({
+    organizationId: "orgA",
+    organizationRole: "ORG_EDITOR",
+    publishPolicy: "DIRECT",
+  });
+  assert.equal(canAccessResource(orgEditorDirect, orgAowned, "publish"), true);
+});
+
+test("publish action: shared content requires system.shared.manage, not org.content.publish", () => {
+  assert.equal(canAccessResource(orgAdminA, shared, "publish"), false);
+  assert.equal(canAccessResource(sysAdmin, shared, "publish"), true);
+  assert.equal(canAccessResource(sysEditor, shared, "publish"), true);
 });

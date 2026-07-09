@@ -55,7 +55,7 @@ export async function resolveSessionActor(token, client = prisma) {
     systemRoles,
     organizationId: membership?.organizationId ?? null,
     organizationRole,
-    permissions: derivePermissions(systemRoles, organizationRole),
+    permissions: derivePermissions(systemRoles, organizationRole, membership?.organization?.publishPolicy),
     sessionId: session.id,
   };
 }

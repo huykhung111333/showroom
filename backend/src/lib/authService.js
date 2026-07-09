@@ -133,6 +133,6 @@ export async function buildMePayload(userId, client = prisma) {
         }
       : null,
     organizationRole,
-    permissions: derivePermissions(systemRoles, organizationRole),
+    permissions: derivePermissions(systemRoles, organizationRole, membership?.organization?.publishPolicy),
   };
 }
