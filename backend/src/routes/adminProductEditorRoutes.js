@@ -11,11 +11,13 @@ import {
   productEditorInclude,
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
-import { assertResourceAccess } from "../middleware/authz.js";
+import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
 import { storageProvider } from "../lib/storageProvider.js";
+import { PERMISSIONS } from "../lib/permissions.js";
+import { computeDraftHash, createReview } from "../lib/publishReviewService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -33,6 +35,10 @@ const patchDraftSchema = z
 
 const duplicateSchema = z
   .object({ name: z.string().trim().min(1).max(200) })
+  .strict();
+
+const submitReviewSchema = z
+  .object({ comment: z.string().trim().max(2000).optional() })
   .strict();
 
 const applyPresetSchema = z
@@ -243,6 +249,38 @@ router.post(
     await requireProductExists(req.params.id, req.actor, "write");
     const result = await validateProductDraftForPublish(req.params.id);
     res.json(result);
+  }),
+);
+
+router.post(
+  "/:id/reviews",
+  requirePermission(PERMISSIONS.ORG_CONTENT_SUBMIT_PUBLISH),
+  validateBody(submitReviewSchema),
+  asyncHandler(async (req, res) => {
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: { draft: true, organization: true },
+    });
+    assertResourceAccess(req.actor, product, "read", "Product");
+    if (!product.organizationId || product.organization?.publishPolicy !== "REQUIRE_APPROVAL") {
+      throw new ApiError(400, "This product does not use the publish review workflow");
+    }
+
+    const { valid, errors, warnings } = await validateProductDraftForPublish(product.id);
+    if (!valid) {
+      throw new ApiError(400, "Product cannot be submitted for review", { validationErrors: errors });
+    }
+
+    const review = await createReview({
+      targetType: "PRODUCT",
+      targetId: product.id,
+      organizationId: product.organizationId,
+      submittedByUserId: req.actor.userId,
+      draftHash: computeDraftHash(product.draft?.configSnapshot ?? {}),
+      checklistSnapshot: { valid, errors, warnings },
+      submitComment: req.validatedBody.comment,
+    });
+    res.status(201).json(review);
   }),
 );
 

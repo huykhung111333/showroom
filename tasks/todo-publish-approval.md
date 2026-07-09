@@ -11,7 +11,7 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 
 ## Phase 2 — Product Review Workflow (Backend)
 - [x] T2.1 publishReviewService.js — create/list/draftHash/stale; test `backend/test/publishReviewService.test.js` (239/239 backend suite, +9 mới)
-- [ ] T2.2 Product submit-for-review `POST /:id/reviews`
+- [x] T2.2 Product submit-for-review `POST /:id/reviews` — gate `org.content.submit_publish`, 400 khi org không REQUIRE_APPROVAL hoặc content shared/system, 404 cross-org, 409 khi đã có review active, 400 khi draft invalid. Test `backend/test/publishReviewProduct.integration.test.js` (245/245 backend suite, +6 mới).
 - [ ] T2.3 Product approve (atomic publish) + vá gap scoping route `/publish`
 - [ ] T2.4 Reject / Cancel
 - [ ] T2.5 Queue endpoint `GET /api/admin/publish-reviews`
