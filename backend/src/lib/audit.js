@@ -2,6 +2,7 @@ import prisma from "./prisma.js";
 
 export const AUDIT_ACTIONS = [
   "auth.login",
+  "auth.change_password",
   "upload.create",
   "upload.complete",
   "upload.cancel",

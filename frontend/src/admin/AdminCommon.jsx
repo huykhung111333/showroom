@@ -72,7 +72,7 @@ export function useBodyScrollLock(active = true) {
 
 // ── Confirm Dialog ─────────────────────────────────────────────────────────
 
-export function ConfirmDialog({ title, description, confirmLabel, confirmVariant = "default", onConfirm, onCancel }) {
+export function ConfirmDialog({ title, description, confirmLabel, confirmVariant = "default", onConfirm, onCancel, children }) {
   const { t } = useTranslation("common");
   const ref = useRef(null);
   useEffect(() => { ref.current?.showModal(); }, []);
@@ -81,6 +81,7 @@ export function ConfirmDialog({ title, description, confirmLabel, confirmVariant
       <div className="admin-dialog-inner">
         <h3 className="admin-dialog-title">{title}</h3>
         {description && <p className="admin-dialog-desc">{description}</p>}
+        {children}
         <div className="admin-dialog-actions">
           <button type="button" onClick={onCancel}>{t("actions.cancel")}</button>
           <button type="button" className={confirmVariant === "danger" ? "admin-danger-button" : ""} onClick={onConfirm}>
@@ -450,6 +451,14 @@ const STATUS_BADGE_MAP = {
   HDR:        { i18nKey: "assetKind.HDR",     cls: "badge--kind-hdr" },
   IMAGE:      { i18nKey: "assetKind.IMAGE",   cls: "badge--kind-image" },
   OTHER:      { i18nKey: "assetKind.OTHER",   cls: "badge--kind-other" },
+  ACTIVE:     { i18nKey: "status.ACTIVE",     cls: "badge--ready" },
+  DISABLED:   { i18nKey: "status.DISABLED",   cls: "badge--archived" },
+  LOCKED:     { i18nKey: "status.LOCKED",     cls: "badge--failed" },
+  PENDING_PASSWORD_CHANGE: { i18nKey: "status.PENDING_PASSWORD_CHANGE", cls: "badge--processing" },
+  SUBMITTED:  { i18nKey: "status.SUBMITTED",  cls: "badge--processing" },
+  STALE:      { i18nKey: "status.STALE",      cls: "badge--archived" },
+  REJECTED:   { i18nKey: "status.REJECTED",   cls: "badge--failed" },
+  CANCELED:   { i18nKey: "status.CANCELED",   cls: "badge--archived" },
 };
 
 export function StatusBadge({ status }) {

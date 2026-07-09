@@ -37,3 +37,8 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] Fix #5 (dọn kèm fix #1): route approve Showroom fetch showroom 2 lần dư thừa — giờ destructure `showroom` từ `loadShowroomReview` luôn, bỏ query thừa.
 - [x] Fix #3: queue UI hiện nút Approve/Reject/Cancel cho review STALE dù backend luôn 409 — sửa `PublishReviewsPage.jsx`: approve/reject/cancel chỉ hiện khi SUBMITTED; STALE không có reviewer thường thì hiện ghi chú thay vì nút chết.
 - [x] Fix #4: `override-publish` không có lối vào UI — thêm `overrideShowroomReview` client function còn thiếu; thread `me` vào `PublishReviewsPage`; thêm nút "Override publish" gate theo `system.publish.override`, hiện cho SUBMITTED/STALE/REJECTED (khớp đúng điều kiện backend, không hiện cho PUBLISHED/CANCELED). Thêm e2e test thật: SYSTEM_EDITOR override 1 review đã REJECTED → verify Approve không hiện cho reviewer thường, Override hiện đúng và publish thành công. Verify: test:unit 394/394, lint, build, check:i18n, check:bundle, e2e:ci 41/41 đều xanh.
+
+## Production Deploy (2026-07-09)
+- [x] Merged to `main` (PR #8, commit `c50796c8`) cùng đợt với account system MVP, deployed
+  lên production `showroom-api`. Chi tiết deploy/verify xem `tasks/todo-account-system.md`
+  → "Production Deploy (2026-07-09)".

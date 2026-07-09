@@ -1,6 +1,6 @@
 # Current State
 
-Last consolidated: 2026-07-08.
+Last consolidated: 2026-07-09.
 
 ## Maturity Snapshot
 
@@ -9,9 +9,15 @@ editor/viewer feature set. The codebase has backend integration tests,
 frontend unit tests, Playwright smoke/E2E tests, Worker tests, and a root
 release verification script.
 
+The account system (`docs/08_ACCOUNT_SYSTEM_SPEC.md`) and the publish-approval
+workflow (`docs/10_PUBLISH_APPROVAL_SPEC.md`) are implemented, merged to
+`main`, and deployed to production as of 2026-07-09 (PR #8): legacy JWT/env
+admin auth no longer exists in the runtime.
+
 Production readiness is still blocked mostly by external operations and asset
-quality: confirmed production secrets/configuration, backup/restore ownership,
-monitoring, R2 state, asset optimization, and supported-device decisions.
+quality: backup/restore ownership, monitoring, R2 state, asset optimization,
+supported-device decisions, and the account-system gaps tracked below (MFA/SSO,
+forced password change on temporary passwords).
 
 ## Verified Implemented Capabilities
 
@@ -32,7 +38,21 @@ Core platform:
 - Cloudflare Worker with public allowlist prefixes and Range support.
 - Request IDs, safe error mapping, graceful shutdown, optional Sentry.
 - Session-cookie + bcrypt Admin login with CSRF protection, user/organization
-  permissions, and audit attribution.
+  permissions, and audit attribution. Users created with a temporary password
+  get `status=PENDING_PASSWORD_CHANGE`, which blocks every other admin API
+  (`POST /api/admin/auth/change-password` is the only way out) until they set
+  their own password; the Admin shell forces this screen before showing
+  anything else.
+- User and Organization management (`/admin/users`, `/admin/organizations`):
+  `SYSTEM_ADMIN` creates organizations, system users, and org users with
+  system-role assignment; `ORG_ADMIN` manages users within its own org only.
+  Org-scoped authorization guards Product/Showroom/Asset list/detail/mutation
+  routes; shared/system resources are readable but not mutable by org actors.
+- Publish-approval workflow (`docs/10_PUBLISH_APPROVAL_SPEC.md`): org content
+  under `publishPolicy=REQUIRE_APPROVAL` routes `ORG_EDITOR` through
+  submit/approve/reject/cancel instead of direct publish; `ORG_ADMIN`/
+  `SYSTEM_ADMIN` retain direct publish plus an override-publish escape hatch.
+  Shared/system content and `DIRECT`-policy orgs are unaffected.
 - API and Admin rate limiting.
 - Preview token expiry and rotation.
 - Frontend route/vendor chunk splitting and gzip chunk-size gate.
@@ -195,8 +215,8 @@ canonical:
   production assets are verified and optimized.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` columns remain for rollout
   safety and must not be removed without a fresh migration decision.
-- Admin auth is improved from shared API key and JWT Bearer, but still lacks
-  MFA and a finalized production identity/onboarding model.
+- Admin auth now has real accounts, org-scoped roles, session revocation, and
+  audit attribution, but still lacks MFA, SSO, and email invite/reset.
 - SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
   or edge rendering to see it.
 - Visual regression and full WebGL CI coverage remain limited.

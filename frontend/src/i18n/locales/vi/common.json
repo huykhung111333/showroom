@@ -59,7 +59,15 @@
     "PROCESSING": "Đang xử lý",
     "PENDING": "Đang chờ",
     "FAILED": "Thất bại",
-    "FAILURE": "Lỗi"
+    "FAILURE": "Lỗi",
+    "ACTIVE": "Đang hoạt động",
+    "DISABLED": "Đã vô hiệu hoá",
+    "LOCKED": "Đã khoá",
+    "PENDING_PASSWORD_CHANGE": "Chờ đổi mật khẩu",
+    "SUBMITTED": "Đã gửi duyệt",
+    "STALE": "Đã lỗi thời",
+    "REJECTED": "Đã từ chối",
+    "CANCELED": "Đã huỷ"
   },
   "assetKind": {
     "MODEL": "Mô hình",

@@ -31,6 +31,17 @@ export async function logoutAdmin() {
   }
 }
 
+// Self-service password change. Also the only way out of a fresh account's
+// forced PENDING_PASSWORD_CHANGE status (see AdminApp's login gate).
+export async function changePassword(currentPassword, newPassword) {
+  const me = await fetchJson("/admin/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  setCsrfToken(me?.csrfToken);
+  return me;
+}
+
 // --- Organizations ---
 
 export function loadOrganizations(adminApiKey, options = {}) {

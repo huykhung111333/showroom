@@ -4125,7 +4125,8 @@ code {
 
 /* ── Login screen ─────────────────────────────────────────────────────────── */
 
-.admin-login-screen {
+.admin-login-screen,
+.admin-password-change-screen {
   display: grid;
   place-items: center;
   min-height: 100svh;
@@ -4234,6 +4235,28 @@ code {
 }
 
 .admin-login-submit:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.admin-change-password-logout {
+  width: 100%;
+  padding: 0.5rem;
+  border: none;
+  background: transparent;
+  color: var(--adm-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms;
+}
+
+.admin-change-password-logout:hover:not(:disabled) {
+  color: var(--adm-red);
+}
+
+.admin-change-password-logout:disabled {
   opacity: 0.38;
   cursor: default;
 }
@@ -4370,6 +4393,66 @@ code {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
+}
+
+/* ── Inline forms (account/publish-review create + filter rows) ─────────── */
+
+.admin-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.65rem;
+  margin-bottom: 0.6rem;
+}
+
+.admin-inline-form > label {
+  flex: 1 1 11rem;
+  min-width: 9rem;
+}
+
+.admin-inline-form > input,
+.admin-inline-form > select {
+  flex: 1 1 11rem;
+  width: auto;
+  min-width: 9rem;
+}
+
+.admin-inline-form > .admin-inline-checkbox-group {
+  flex: 2 1 16rem;
+}
+
+.admin-inline-form > button {
+  flex: 0 0 auto;
+}
+
+.admin-inline-checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.6rem;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.admin-inline-checkbox-group legend {
+  width: 100%;
+  color: var(--adm-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.admin-inline-checkbox-group label {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.admin-inline-checkbox-group input[type="checkbox"] {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .admin-character-counter {

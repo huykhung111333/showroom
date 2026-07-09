@@ -118,8 +118,10 @@ router.post(
 
     const passwordHash = bcrypt.hashSync(body.temporaryPassword, 10);
     const user = await prisma.$transaction(async (tx) => {
+      // Every user here is created with a temporaryPassword, so they must
+      // change it before using anything else (see middleware/auth.js).
       const created = await tx.user.create({
-        data: { email, displayName: body.displayName, passwordHash, status: "ACTIVE" },
+        data: { email, displayName: body.displayName, passwordHash, status: "PENDING_PASSWORD_CHANGE" },
       });
       for (const role of systemRoles) {
         await tx.systemRoleAssignment.create({ data: { userId: created.id, role } });

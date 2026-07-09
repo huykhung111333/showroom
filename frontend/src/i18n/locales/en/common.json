@@ -60,7 +60,15 @@
     "PROCESSING": "Processing",
     "PENDING": "Pending",
     "FAILED": "Failed",
-    "FAILURE": "Failure"
+    "FAILURE": "Failure",
+    "ACTIVE": "Active",
+    "DISABLED": "Disabled",
+    "LOCKED": "Locked",
+    "PENDING_PASSWORD_CHANGE": "Pending password change",
+    "SUBMITTED": "Submitted",
+    "STALE": "Stale",
+    "REJECTED": "Rejected",
+    "CANCELED": "Canceled"
   },
   "assetKind": {
     "MODEL": "Model",
