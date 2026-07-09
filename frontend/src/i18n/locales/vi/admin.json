@@ -42,6 +42,7 @@
     "allTargets": "Tất cả loại",
     "approve": "Duyệt",
     "reject": "Từ chối",
+    "rejectCommentPrompt": "Lý do từ chối (tùy chọn):",
     "cancel": "Hủy",
     "override": "Ép xuất bản",
     "staleNote": "Đã lỗi thời — gửi lại từ trình soạn thảo",

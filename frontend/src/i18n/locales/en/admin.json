@@ -42,6 +42,7 @@
     "allTargets": "All targets",
     "approve": "Approve",
     "reject": "Reject",
+    "rejectCommentPrompt": "Reason for rejection (optional):",
     "cancel": "Cancel",
     "override": "Override publish",
     "staleNote": "Stale — resubmit from the editor",

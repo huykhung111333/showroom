@@ -49,11 +49,19 @@ export function PublishReviewsPage({ adminApiKey, me }) {
     return () => { active = false; };
   }, [adminApiKey, statusFilter, targetTypeFilter, reloadKey]);
 
+  function handleReject(review) {
+    const comment = window.prompt(t("publishReviews.rejectCommentPrompt"));
+    if (comment === null) return; // user canceled the dialog — abort, don't reject
+    act(review, "reject", comment.trim() || undefined);
+  }
+
   async function act(review, action, comment) {
     setBusyId(review.id);
     setError(null);
     try {
-      await REVIEW_ACTIONS[review.targetType][action](review.targetId, review.id, comment, adminApiKey);
+      const fn = REVIEW_ACTIONS[review.targetType][action];
+      if (action === "reject") await fn(review.targetId, review.id, comment, adminApiKey);
+      else await fn(review.targetId, review.id, adminApiKey);
       await refresh();
     } catch (err) {
       setError(err.message);
@@ -114,7 +122,7 @@ export function PublishReviewsPage({ adminApiKey, me }) {
                       <button type="button" onClick={() => act(review, "approve")} disabled={busyId === review.id}>
                         {t("publishReviews.approve")}
                       </button>
-                      <button type="button" onClick={() => act(review, "reject")} disabled={busyId === review.id}>
+                      <button type="button" onClick={() => handleReject(review)} disabled={busyId === review.id}>
                         {t("publishReviews.reject")}
                       </button>
                       <button type="button" onClick={() => act(review, "cancel")} disabled={busyId === review.id}>

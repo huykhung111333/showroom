@@ -143,6 +143,44 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   expect(published.status).toBe("PUBLISHED");
 });
 
+test("ORG_ADMIN rejects with a comment from the queue — the comment reaches the backend", async ({ page, context }) => {
+  const { editor, admin, modelAssetId } = await provisionReviewFixture();
+
+  await loginAs(page, editor.email, editor.password);
+  const csrf = await getCsrfCookie(context);
+
+  const productName = `Reject Product ${uniqueSuffix()}`;
+  const createRes = await page.request.post(`${BACKEND}/api/admin/products`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { name: productName, modelAssetId },
+  });
+  const product = await createRes.json();
+  await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { config: { slug: `reject-product-${uniqueSuffix()}` } },
+  });
+
+  await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
+  await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".pe-publish-btn-wrap button").click();
+  await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
+
+  await context.clearCookies();
+  await loginAs(page, admin.email, admin.password);
+  await page.goto("/admin/publish-reviews");
+  const row = page.locator("tr", { hasText: product.id });
+  await expect(row).toBeVisible({ timeout: 10_000 });
+
+  page.once("dialog", (dialog) => dialog.accept("needs more polish"));
+  await row.getByRole("button", { name: "Reject" }).click();
+  await expect(row).toBeHidden({ timeout: 10_000 });
+
+  const reviewsRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/reviews`);
+  const [review] = await reviewsRes.json();
+  expect(review.status).toBe("REJECTED");
+  expect(review.reviewComment).toBe("needs more polish");
+});
+
 test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override button", async ({ page, context }) => {
   const { editor, admin, systemEditor, modelAssetId } = await provisionReviewFixture();
 
@@ -171,6 +209,7 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await page.goto("/admin/publish-reviews");
   const submittedRow = page.locator("tr", { hasText: product.id });
   await expect(submittedRow).toBeVisible({ timeout: 10_000 });
+  page.once("dialog", (dialog) => dialog.accept());
   await submittedRow.getByRole("button", { name: "Reject" }).click();
   await expect(submittedRow).toBeHidden({ timeout: 10_000 });
 
