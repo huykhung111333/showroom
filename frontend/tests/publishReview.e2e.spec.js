@@ -1,0 +1,129 @@
+/**
+ * E2E: Phase 7 publish review workflow — submit (ORG_EDITOR) -> approve
+ * (ORG_ADMIN), through the real browser session-cookie + CSRF flow.
+ *
+ * Provisions its own Organization (publishPolicy=REQUIRE_APPROVAL) and two
+ * users via the test-only x-admin-api-key path (SYSTEM_ADMIN), reusing the
+ * seeded "chair" product's shared model asset so the draft is publishable
+ * without a real upload. Actor login/actions happen through the real login
+ * form and page.request (which shares the browser context's cookies), so
+ * this exercises the same cookie+CSRF path a real user hits.
+ */
+import { expect, test } from "@playwright/test";
+import process from "node:process";
+
+const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
+const CSRF_COOKIE_NAME = "showroom_csrf";
+
+function uniqueSuffix() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+async function apiKeyFetch(path, options = {}) {
+  const res = await fetch(`${BACKEND}${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key", ...options.headers },
+  });
+  if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+/** Provision an org + ORG_EDITOR + ORG_ADMIN + a submittable product/draft. */
+async function provisionReviewFixture() {
+  const suffix = uniqueSuffix();
+  const org = await apiKeyFetch("/api/admin/organizations", {
+    method: "POST",
+    body: JSON.stringify({ name: `Review E2E ${suffix}`, publishPolicy: "REQUIRE_APPROVAL" }),
+  });
+
+  const password = "e2e-review-password-1";
+  const editor = await apiKeyFetch("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `editor-${suffix}@example.com`,
+      displayName: "Review Editor",
+      temporaryPassword: password,
+      organizationId: org.id,
+      organizationRole: "ORG_EDITOR",
+    }),
+  });
+  const admin = await apiKeyFetch("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `admin-${suffix}@example.com`,
+      displayName: "Review Admin",
+      temporaryPassword: password,
+      organizationId: org.id,
+      organizationRole: "ORG_ADMIN",
+    }),
+  });
+
+  // Reuse the seeded "chair" product's shared model asset — org actors may
+  // reference shared assets in a draft even though they can't mutate them.
+  const chair = await apiKeyFetch("/api/admin/products/chair/config");
+  const modelAssetId = chair.modelAsset.id;
+
+  return { org, editor: { ...editor, password }, admin: { ...admin, password }, modelAssetId };
+}
+
+async function getCsrfCookie(context) {
+  const cookies = await context.cookies();
+  return cookies.find((c) => c.name === CSRF_COOKIE_NAME)?.value;
+}
+
+async function loginAs(page, email, password) {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  await page.goto("/admin");
+  await page.getByLabel("Username").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBLISHED", async ({ page, context }) => {
+  const { editor, admin, modelAssetId } = await provisionReviewFixture();
+
+  // --- ORG_EDITOR: create a product with a valid draft, then submit it ---
+  await loginAs(page, editor.email, editor.password);
+  const csrf = await getCsrfCookie(context);
+
+  const productName = `Review Product ${uniqueSuffix()}`;
+  const createRes = await page.request.post(`${BACKEND}/api/admin/products`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { name: productName, modelAssetId },
+  });
+  expect(createRes.ok()).toBe(true);
+  const product = await createRes.json();
+
+  // validateProductDraftForPublish also requires a slug, which POST / doesn't set.
+  const draftRes = await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { config: { slug: `review-product-${uniqueSuffix()}` } },
+  });
+  expect(draftRes.ok()).toBe(true);
+
+  await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
+  await page.locator(".pe-skeleton-shell").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
+  await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
+
+  const submitBtn = page.locator(".pe-publish-btn-wrap button");
+  await expect(submitBtn).toBeVisible();
+  await expect(submitBtn).toHaveText(/Submit for review/i);
+  await submitBtn.click();
+  await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
+
+  // --- ORG_ADMIN: approve it from the publish-reviews queue ---
+  await context.clearCookies();
+  await loginAs(page, admin.email, admin.password);
+
+  await page.goto("/admin/publish-reviews");
+  const row = page.locator("tr", { hasText: product.id });
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await row.getByRole("button", { name: "Approve" }).click();
+  await expect(row).toBeHidden({ timeout: 10_000 });
+
+  // --- Verify: product is now PUBLISHED (via the same admin session) ---
+  const configRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/config`);
+  const published = await configRes.json();
+  expect(published.status).toBe("PUBLISHED");
+});
