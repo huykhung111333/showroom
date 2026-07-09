@@ -572,3 +572,37 @@ test("submit, approve, reject, cancel, and override-publish each record exactly 
   const overrideEvent = await waitForAudit(overrideRes.headers.get("x-request-id"));
   assert.equal(overrideEvent.action, "publish_review.override_publish");
 });
+
+test("GET /:id/reviews returns the full review history for a product, oldest first", async () => {
+  const org = await makeOrg("list-reviews");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const first = await (await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(first.id);
+  await api(`/admin/products/${productId}/reviews/${first.id}/reject`, { method: "POST", auth: admin, body: {} });
+
+  const second = await (await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(second.id);
+
+  const res = await api(`/admin/products/${productId}/reviews`, { auth: editor });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.length, 2);
+  assert.equal(body[0].id, first.id);
+  assert.equal(body[0].status, "REJECTED");
+  assert.equal(body[1].id, second.id);
+  assert.equal(body[1].status, "SUBMITTED");
+});
+
+test("GET /:id/reviews is 404 cross-org", async () => {
+  const orgA = await makeOrg("list-reviews-orgA");
+  const orgB = await makeOrg("list-reviews-orgB");
+  const editorA = await makeOrgUser(orgA.id, "ORG_EDITOR");
+  const editorB = await makeOrgUser(orgB.id, "ORG_EDITOR");
+  const productA = await makeValidProduct({ organizationId: orgA.id });
+
+  const res = await api(`/admin/products/${productA}/reviews`, { auth: editorB });
+  assert.equal(res.status, 404);
+});

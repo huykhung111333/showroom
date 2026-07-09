@@ -18,7 +18,7 @@ import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
-import { computeDraftHash, createReview } from "../lib/publishReviewService.js";
+import { computeDraftHash, createReview, listReviewsForTarget } from "../lib/publishReviewService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -254,6 +254,14 @@ router.post(
     await requireProductExists(req.params.id, req.actor, "write");
     const result = await validateProductDraftForPublish(req.params.id);
     res.json(result);
+  }),
+);
+
+router.get(
+  "/:id/reviews",
+  asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "read");
+    res.json(await listReviewsForTarget("PRODUCT", req.params.id));
   }),
 );
 
