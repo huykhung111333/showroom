@@ -43,6 +43,8 @@
     "approve": "Duyệt",
     "reject": "Từ chối",
     "cancel": "Hủy",
+    "override": "Ép xuất bản",
+    "staleNote": "Đã lỗi thời — gửi lại từ trình soạn thảo",
     "empty": "Không có review nào khớp bộ lọc."
   },
   "sidebar": {

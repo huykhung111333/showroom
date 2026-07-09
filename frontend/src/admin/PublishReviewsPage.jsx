@@ -6,6 +6,8 @@ import {
   cancelProductReview,
   cancelShowroomReview,
   listPublishReviews,
+  overrideProductReview,
+  overrideShowroomReview,
   rejectProductReview,
   rejectShowroomReview,
 } from "./adminApi";
@@ -13,12 +15,15 @@ import {
 const STATUS_OPTIONS = ["SUBMITTED", "STALE", "REJECTED", "CANCELED", "PUBLISHED"];
 const TARGET_TYPE_OPTIONS = ["PRODUCT", "SHOWROOM"];
 
+// approve/reject/cancel only ever succeed while a review is SUBMITTED (the
+// backend 409s otherwise); override bypasses that and works for anything
+// short of PUBLISHED/CANCELED — see docs/10_PUBLISH_APPROVAL_SPEC.md Workflow.
 const REVIEW_ACTIONS = {
-  PRODUCT: { approve: approveProductReview, reject: rejectProductReview, cancel: cancelProductReview },
-  SHOWROOM: { approve: approveShowroomReview, reject: rejectShowroomReview, cancel: cancelShowroomReview },
+  PRODUCT: { approve: approveProductReview, reject: rejectProductReview, cancel: cancelProductReview, override: overrideProductReview },
+  SHOWROOM: { approve: approveShowroomReview, reject: rejectShowroomReview, cancel: cancelShowroomReview, override: overrideShowroomReview },
 };
 
-export function PublishReviewsPage({ adminApiKey }) {
+export function PublishReviewsPage({ adminApiKey, me }) {
   const { t } = useTranslation("admin");
   const [items, setItems] = useState([]);
   const [error, setError] = useState(null);
@@ -29,6 +34,7 @@ export function PublishReviewsPage({ adminApiKey }) {
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
   const loading = !loaded;
+  const canOverride = (me?.permissions ?? []).includes("system.publish.override");
 
   useEffect(() => {
     let active = true;
@@ -103,7 +109,7 @@ export function PublishReviewsPage({ adminApiKey }) {
                 <td>{review.status}</td>
                 <td>{new Date(review.createdAt).toLocaleString()}</td>
                 <td>
-                  {(review.status === "SUBMITTED" || review.status === "STALE") && (
+                  {review.status === "SUBMITTED" && (
                     <>
                       <button type="button" onClick={() => act(review, "approve")} disabled={busyId === review.id}>
                         {t("publishReviews.approve")}
@@ -115,6 +121,16 @@ export function PublishReviewsPage({ adminApiKey }) {
                         {t("publishReviews.cancel")}
                       </button>
                     </>
+                  )}
+                  {/* approve/reject/cancel only succeed while SUBMITTED (backend 409s otherwise);
+                      override is the only action that still works for STALE/REJECTED. */}
+                  {canOverride && ["SUBMITTED", "STALE", "REJECTED"].includes(review.status) && (
+                    <button type="button" onClick={() => act(review, "override")} disabled={busyId === review.id}>
+                      {t("publishReviews.override")}
+                    </button>
+                  )}
+                  {!canOverride && review.status === "STALE" && (
+                    <span className="admin-muted">{t("publishReviews.staleNote")}</span>
                   )}
                 </td>
               </tr>

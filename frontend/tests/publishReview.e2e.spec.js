@@ -57,13 +57,28 @@ async function provisionReviewFixture() {
       organizationRole: "ORG_ADMIN",
     }),
   });
+  const systemEditor = await apiKeyFetch("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `sysed-${suffix}@example.com`,
+      displayName: "Review System Editor",
+      temporaryPassword: password,
+      systemRoles: ["SYSTEM_EDITOR"],
+    }),
+  });
 
   // Reuse the seeded "chair" product's shared model asset — org actors may
   // reference shared assets in a draft even though they can't mutate them.
   const chair = await apiKeyFetch("/api/admin/products/chair/config");
   const modelAssetId = chair.modelAsset.id;
 
-  return { org, editor: { ...editor, password }, admin: { ...admin, password }, modelAssetId };
+  return {
+    org,
+    editor: { ...editor, password },
+    admin: { ...admin, password },
+    systemEditor: { ...systemEditor, password },
+    modelAssetId,
+  };
 }
 
 async function getCsrfCookie(context) {
@@ -126,6 +141,53 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   const configRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/config`);
   const published = await configRes.json();
   expect(published.status).toBe("PUBLISHED");
+});
+
+test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override button", async ({ page, context }) => {
+  const { editor, admin, systemEditor, modelAssetId } = await provisionReviewFixture();
+
+  await loginAs(page, editor.email, editor.password);
+  const csrf = await getCsrfCookie(context);
+
+  const productName = `Override Product ${uniqueSuffix()}`;
+  const createRes = await page.request.post(`${BACKEND}/api/admin/products`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { name: productName, modelAssetId },
+  });
+  const product = await createRes.json();
+  await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { config: { slug: `override-product-${uniqueSuffix()}` } },
+  });
+
+  await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
+  await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".pe-publish-btn-wrap button").click();
+  await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
+
+  // --- ORG_ADMIN rejects it ---
+  await context.clearCookies();
+  await loginAs(page, admin.email, admin.password);
+  await page.goto("/admin/publish-reviews");
+  const submittedRow = page.locator("tr", { hasText: product.id });
+  await expect(submittedRow).toBeVisible({ timeout: 10_000 });
+  await submittedRow.getByRole("button", { name: "Reject" }).click();
+  await expect(submittedRow).toBeHidden({ timeout: 10_000 });
+
+  // --- SYSTEM_EDITOR force-publishes the rejected review via Override ---
+  await context.clearCookies();
+  await loginAs(page, systemEditor.email, systemEditor.password);
+  await page.goto("/admin/publish-reviews");
+  await page.getByLabel("Status").selectOption("REJECTED");
+  const rejectedRow = page.locator("tr", { hasText: product.id });
+  await expect(rejectedRow).toBeVisible({ timeout: 10_000 });
+  // A plain reviewer can't act on a REJECTED row; only Override is offered.
+  await expect(rejectedRow.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await rejectedRow.getByRole("button", { name: "Override publish" }).click();
+  await expect(rejectedRow).toBeHidden({ timeout: 10_000 });
+
+  const configRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/config`);
+  expect((await configRes.json()).status).toBe("PUBLISHED");
 });
 
 test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — showroom ends up PUBLISHED", async ({ page, context }) => {

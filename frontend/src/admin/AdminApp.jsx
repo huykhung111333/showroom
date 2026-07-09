@@ -214,7 +214,7 @@ export function AdminApp({ onNavigate }) {
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "organizations-list" && <OrganizationsPage key={routeKey} adminApiKey={adminApiKey} />}
           {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
-          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} />}
+          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>

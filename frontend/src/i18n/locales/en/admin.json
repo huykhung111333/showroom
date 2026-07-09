@@ -43,6 +43,8 @@
     "approve": "Approve",
     "reject": "Reject",
     "cancel": "Cancel",
+    "override": "Override publish",
+    "staleNote": "Stale — resubmit from the editor",
     "empty": "No reviews match these filters."
   },
   "sidebar": {

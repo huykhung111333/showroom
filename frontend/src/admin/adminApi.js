@@ -358,6 +358,13 @@ export function cancelShowroomReview(showroomId, reviewId, adminApiKey) {
   );
 }
 
+export function overrideShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/override-publish`,
+    { method: "POST", adminApiKey },
+  );
+}
+
 export function setShowroomStatus(showroomId, status, adminApiKey) {
   return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/status`, {
     method: "POST",
