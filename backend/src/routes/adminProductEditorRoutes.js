@@ -38,11 +38,7 @@ const duplicateSchema = z
   .object({ name: z.string().trim().min(1).max(200) })
   .strict();
 
-const submitReviewSchema = z
-  .object({ comment: z.string().trim().max(2000).optional() })
-  .strict();
-
-const reviewDecisionSchema = z
+const commentSchema = z
   .object({ comment: z.string().trim().max(2000).optional() })
   .strict();
 
@@ -269,7 +265,7 @@ router.get(
 router.post(
   "/:id/reviews",
   requirePermission(PERMISSIONS.ORG_CONTENT_SUBMIT_PUBLISH),
-  validateBody(submitReviewSchema),
+  validateBody(commentSchema),
   asyncHandler(async (req, res) => {
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
@@ -368,7 +364,7 @@ router.post(
 
 router.post(
   "/:id/reviews/:reviewId/reject",
-  validateBody(reviewDecisionSchema),
+  validateBody(commentSchema),
   asyncHandler(async (req, res) => {
     const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
     if (!canReview(req.actor)) {
