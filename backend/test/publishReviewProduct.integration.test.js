@@ -163,3 +163,131 @@ test("cross-org submission attempt is 404, not 403 (don't leak existence)", asyn
   const res = await api(`/admin/products/${productA}/reviews`, { method: "POST", auth: editorB, body: {} });
   assert.equal(res.status, 404);
 });
+
+test("ORG_ADMIN approves a matching-hash review: atomic publish + review PUBLISHED", async () => {
+  const org = await makeOrg("approve-ok");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const approveRes = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  assert.equal(approveRes.status, 200);
+  const approved = await approveRes.json();
+  assert.equal(approved.status, "PUBLISHED");
+  assert.equal(approved.reviewedByUserId, admin.userId);
+  assert.ok(approved.publishedAt);
+
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  assert.equal(product.status, "PUBLISHED");
+});
+
+test("approve rejects a stale draftHash and flips the review to STALE", async () => {
+  const org = await makeOrg("approve-stale");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  // Draft edited after submission, before approval.
+  await prisma.productDraft.update({
+    where: { productId },
+    data: { configSnapshot: { name: "Chair (edited)", slug: `chair-${productId}`, modelAssetId: (await prisma.product.findUnique({ where: { id: productId } })).modelAssetId } },
+  });
+
+  const approveRes = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  assert.equal(approveRes.status, 409);
+
+  const updated = await prisma.publishReview.findUnique({ where: { id: review.id } });
+  assert.equal(updated.status, "STALE");
+});
+
+test("ORG_EDITOR cannot approve (lacks org.content.review_publish)", async () => {
+  const org = await makeOrg("approve-forbidden");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const approveRes = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: editor,
+    body: {},
+  });
+  assert.equal(approveRes.status, 403);
+});
+
+test("cross-org approve attempt is 404", async () => {
+  const orgA = await makeOrg("approve-orgA");
+  const orgB = await makeOrg("approve-orgB");
+  const editorA = await makeOrgUser(orgA.id, "ORG_EDITOR");
+  const adminB = await makeOrgUser(orgB.id, "ORG_ADMIN");
+  const productA = await makeValidProduct({ organizationId: orgA.id });
+
+  const submitRes = await api(`/admin/products/${productA}/reviews`, { method: "POST", auth: editorA, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const approveRes = await api(`/admin/products/${productA}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: adminB,
+    body: {},
+  });
+  assert.equal(approveRes.status, 404);
+});
+
+test("approving an already-resolved review is rejected (409)", async () => {
+  const org = await makeOrg("approve-already-resolved");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const first = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, { method: "POST", auth: admin, body: {} });
+  assert.equal(first.status, 200);
+
+  const second = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, { method: "POST", auth: admin, body: {} });
+  assert.equal(second.status, 409);
+});
+
+test("regression: direct /publish still works for ORG_ADMIN and for ORG_EDITOR under a DIRECT-policy org", async () => {
+  const requireApprovalOrg = await makeOrg("publish-regression-admin");
+  const admin = await makeOrgUser(requireApprovalOrg.id, "ORG_ADMIN");
+  const productForAdmin = await makeValidProduct({ organizationId: requireApprovalOrg.id });
+  const adminPublish = await api(`/admin/products/${productForAdmin}/publish`, { method: "POST", auth: admin, body: {} });
+  assert.equal(adminPublish.status, 200);
+
+  const directOrg = await makeOrg("publish-regression-editor-direct", "DIRECT");
+  const editor = await makeOrgUser(directOrg.id, "ORG_EDITOR");
+  const productForEditor = await makeValidProduct({ organizationId: directOrg.id });
+  const editorPublish = await api(`/admin/products/${productForEditor}/publish`, { method: "POST", auth: editor, body: {} });
+  assert.equal(editorPublish.status, 200);
+});
+
+test("gap fix: direct /publish now blocks ORG_EDITOR under a REQUIRE_APPROVAL org", async () => {
+  const org = await makeOrg("publish-gap-fix");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const res = await api(`/admin/products/${productId}/publish`, { method: "POST", auth: editor, body: {} });
+  assert.equal(res.status, 403);
+});

@@ -285,8 +285,58 @@ router.post(
 );
 
 router.post(
+  "/:id/reviews/:reviewId/approve",
+  requirePermission(PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH),
+  asyncHandler(async (req, res) => {
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: { draft: true },
+    });
+    assertResourceAccess(req.actor, product, "read", "Product");
+
+    const review = await prisma.publishReview.findUnique({ where: { id: req.params.reviewId } });
+    if (!review || review.targetType !== "PRODUCT" || review.targetId !== product.id) {
+      throw new ApiError(404, "Review not found");
+    }
+    assertResourceAccess(req.actor, review, "read", "Review");
+
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
+    }
+
+    const currentHash = computeDraftHash(product.draft?.configSnapshot ?? {});
+    if (currentHash !== review.draftHash) {
+      await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
+      throw new ApiError(409, "The draft has changed since this review was submitted");
+    }
+
+    // publishProductDraft opens its own internal transaction, so it cannot be
+    // handed an already-open transaction client (Prisma's interactive
+    // transactions do not support nesting). No intermediate APPROVED state —
+    // the review is marked PUBLISHED immediately after (docs/10 Decisions
+    // #5); the tiny gap between the two writes is not a business-meaningful
+    // inconsistency (worst case: a crash mid-request leaves a SUBMITTED
+    // review pointing at an already-published product, recoverable via
+    // override-publish).
+    await publishProductDraft(product.id);
+    const updatedReview = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+
+    res.json(updatedReview);
+  }),
+);
+
+router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "publish");
     const updated = await publishProductDraft(req.params.id);
     res.json(serializeProductForEditor(req, updated));
   }),
