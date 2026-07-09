@@ -17,8 +17,10 @@ import {
 } from "../lib/showroomService.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
-import { assertResourceAccess } from "../middleware/authz.js";
-import { resourceScopeWhere } from "../lib/authz.js";
+import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { hasPermission, resourceScopeWhere } from "../lib/authz.js";
+import { PERMISSIONS } from "../lib/permissions.js";
+import { computeDraftHash, createReview, listReviewsForTarget } from "../lib/publishReviewService.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
@@ -42,6 +44,8 @@ const patchDraftSchema = z.object({
 const duplicateSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
 }).strict();
+
+const reviewCommentSchema = z.object({ comment: z.string().trim().max(2000).optional() }).strict();
 
 const statusSchema = z.object({
   status: z.enum(["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"]),
@@ -164,10 +168,152 @@ router.post(
   }),
 );
 
+router.get(
+  "/:id/reviews",
+  asyncHandler(async (req, res) => {
+    await requireShowroom(req.params.id, req.actor, "read");
+    res.json(await listReviewsForTarget("SHOWROOM", req.params.id));
+  }),
+);
+
+router.post(
+  "/:id/reviews",
+  requirePermission(PERMISSIONS.ORG_CONTENT_SUBMIT_PUBLISH),
+  validateBody(reviewCommentSchema),
+  asyncHandler(async (req, res) => {
+    const showroom = await prisma.showroom.findUnique({
+      where: { id: req.params.id },
+      include: { draft: true, organization: true },
+    });
+    assertResourceAccess(req.actor, showroom, "read", "Showroom");
+    if (!showroom.organizationId || showroom.organization?.publishPolicy !== "REQUIRE_APPROVAL") {
+      throw new ApiError(400, "This showroom does not use the publish review workflow");
+    }
+
+    const { valid, errors, warnings } = await validateShowroomDraftForPublish(showroom.id);
+    if (!valid) {
+      throw new ApiError(400, "Showroom cannot be submitted for review", { validationErrors: errors });
+    }
+
+    const review = await createReview({
+      targetType: "SHOWROOM",
+      targetId: showroom.id,
+      organizationId: showroom.organizationId,
+      submittedByUserId: req.actor.userId,
+      draftHash: computeDraftHash(showroom.draft?.configSnapshot ?? {}),
+      checklistSnapshot: { valid, errors, warnings },
+      submitComment: req.validatedBody.comment,
+    });
+    res.status(201).json(review);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/approve",
+  requirePermission(PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor, { includeDraft: true });
+
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
+    }
+
+    const showroom = await prisma.showroom.findUnique({ where: { id: req.params.id }, include: { draft: true } });
+    const currentHash = computeDraftHash(showroom.draft?.configSnapshot ?? {});
+    if (currentHash !== review.draftHash) {
+      await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
+      throw new ApiError(409, "The draft has changed since this review was submitted");
+    }
+
+    // publishShowroomDraft opens its own internal transaction — see the
+    // matching comment on the Product approve route for why this can't be
+    // nested inside an outer transaction.
+    await publishShowroomDraft(req.params.id);
+    const updatedReview = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+    res.json(updatedReview);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/reject",
+  validateBody(reviewCommentSchema),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor);
+    if (!canReviewOrReject(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "REJECTED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        reviewComment: req.validatedBody.comment ?? null,
+      },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/cancel",
+  asyncHandler(async (req, res) => {
+    const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor);
+    const isSubmitter = review.submittedByUserId === req.actor.userId;
+    if (!isSubmitter && !canReviewOrReject(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: { status: "CANCELED", reviewedByUserId: req.actor.userId, reviewedAt: new Date() },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/override-publish",
+  requirePermission(PERMISSIONS.SYSTEM_PUBLISH_OVERRIDE),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor);
+    if (review.status === "PUBLISHED" || review.status === "CANCELED") {
+      throw new ApiError(409, `Review is already ${review.status.toLowerCase()}`);
+    }
+
+    await publishShowroomDraft(req.params.id);
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+    res.json(updated);
+  }),
+);
+
 router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
-    await requireShowroom(req.params.id, req.actor, "write");
+    await requireShowroom(req.params.id, req.actor, "publish");
     const updated = await publishShowroomDraft(req.params.id);
     res.json(await serializeShowroom(req, updated));
   }),
@@ -246,6 +392,32 @@ async function requireShowroom(id, actor, action = "read") {
   });
   assertResourceAccess(actor, showroom, action, "Showroom");
   return showroom;
+}
+
+/**
+ * Load a showroom + one of its reviews together, enforcing that the review
+ * really belongs to this showroom and that the actor may see both (404s for
+ * cross-org rather than leaking existence). Mirrors
+ * adminProductEditorRoutes.js's loadProductReview.
+ */
+async function loadShowroomReview(showroomId, reviewId, actor, { includeDraft = false } = {}) {
+  const showroom = await prisma.showroom.findUnique({
+    where: { id: showroomId },
+    include: includeDraft ? { draft: true } : undefined,
+  });
+  assertResourceAccess(actor, showroom, "read", "Showroom");
+
+  const review = await prisma.publishReview.findUnique({ where: { id: reviewId } });
+  if (!review || review.targetType !== "SHOWROOM" || review.targetId !== showroom.id) {
+    throw new ApiError(404, "Review not found");
+  }
+  assertResourceAccess(actor, review, "read", "Review");
+
+  return { showroom, review };
+}
+
+function canReviewOrReject(actor) {
+  return hasPermission(actor, PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH) || hasPermission(actor, PERMISSIONS.SYSTEM_PUBLISH_REVIEW);
 }
 
 async function uniqueSlug(input) {

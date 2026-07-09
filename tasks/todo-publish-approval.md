@@ -27,6 +27,6 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] ▣ CHECKPOINT C — test:unit 394/394, lint, build, check:i18n, check:bundle, e2e:ci 39/39 đều xanh.
 
 ## Phase 4 — Showroom (tái dùng PublishReview)
-- [ ] T4.1 Showroom backend endpoints (mirror)
+- [x] T4.1 Showroom backend endpoints (mirror) — `GET/POST /:id/reviews`, `POST /:id/reviews/:reviewId/{approve,reject,cancel,override-publish}` tái dùng nguyên `publishReviewService.js` (targetType=SHOWROOM). Vá route `/publish` cũ: đổi action check từ `"write"` sang `"publish"` (route này đã có `requireShowroom` sẵn từ trước — khác Product, không phải vá gap thiếu hẳn check, chỉ đổi đúng permission). Audit wiring thêm 2 pattern regex song song Product. Test: `backend/test/publishReviewShowroom.integration.test.js` (277/277 backend suite, +8 mới).
 - [ ] T4.2 Showroom frontend mirror
 - [ ] ▣ CHECKPOINT D — release:verify xanh full + staging read/write smoke lại

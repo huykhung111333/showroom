@@ -162,6 +162,26 @@ function describeAuditedMutation(req) {
       metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews$/))) {
+    return (body) => ({
+      action: "publish_review.submit",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { reviewId: body?.id, resultStatus: body?.status },
+    });
+  }
+  if (
+    req.method === "POST" &&
+    (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews\/([^/]+)\/(approve|reject|cancel|override-publish)$/))
+  ) {
+    const action = result[3] === "override-publish" ? "override_publish" : result[3];
+    return (body) => ({
+      action: `publish_review.${action}`,
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && path === "/api/admin/environments" && req.body?.isDefault === true) {
     return (body) => ({
       action: "environment.default-change",
