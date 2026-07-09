@@ -7,6 +7,7 @@
     "environments": "Môi trường",
     "assets": "Tài nguyên",
     "auditLog": "Nhật ký hoạt động",
+    "publishReviews": "Duyệt xuất bản",
     "organizations": "Tổ chức",
     "users": "Người dùng",
     "logOut": "Đăng xuất"
@@ -30,6 +31,19 @@
     "role": "Vai trò",
     "systemUser": "Hệ thống",
     "createFailed": "Không thể tạo."
+  },
+  "publishReviews": {
+    "title": "Duyệt xuất bản",
+    "statusLabel": "Trạng thái",
+    "targetTypeLabel": "Loại đối tượng",
+    "targetIdLabel": "Đối tượng",
+    "submittedAtLabel": "Ngày gửi",
+    "allStatuses": "Tất cả trạng thái",
+    "allTargets": "Tất cả loại",
+    "approve": "Duyệt",
+    "reject": "Từ chối",
+    "cancel": "Hủy",
+    "empty": "Không có review nào khớp bộ lọc."
   },
   "sidebar": {
     "subtitle": "Bảng quản trị"

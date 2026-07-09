@@ -7,6 +7,7 @@
     "environments": "Environments",
     "assets": "Assets",
     "auditLog": "Audit Log",
+    "publishReviews": "Publish Reviews",
     "organizations": "Organizations",
     "users": "Users",
     "logOut": "Log out"
@@ -30,6 +31,19 @@
     "role": "Role",
     "systemUser": "System",
     "createFailed": "Could not be created."
+  },
+  "publishReviews": {
+    "title": "Publish Reviews",
+    "statusLabel": "Status",
+    "targetTypeLabel": "Target type",
+    "targetIdLabel": "Target",
+    "submittedAtLabel": "Submitted",
+    "allStatuses": "All statuses",
+    "allTargets": "All targets",
+    "approve": "Approve",
+    "reject": "Reject",
+    "cancel": "Cancel",
+    "empty": "No reviews match these filters."
   },
   "sidebar": {
     "subtitle": "Admin Panel"

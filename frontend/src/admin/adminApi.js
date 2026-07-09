@@ -483,7 +483,7 @@ export function overrideProductReview(productId, reviewId, adminApiKey) {
   );
 }
 
-export function listPublishReviews(params = {}, adminApiKey) {
+export function listPublishReviews(adminApiKey, params = {}) {
   const qs = new URLSearchParams();
   for (const key of ["status", "targetType", "organizationId", "limit", "offset"]) {
     if (params[key] !== undefined && params[key] !== "") qs.set(key, params[key]);
