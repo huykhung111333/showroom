@@ -30,7 +30,12 @@
     "organization": "Organization",
     "role": "Role",
     "systemUser": "System",
-    "createFailed": "Could not be created."
+    "systemRoles": "System roles",
+    "createFailed": "Could not be created.",
+    "updateFailed": "Could not be updated.",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel"
   },
   "publishReviews": {
     "title": "Publish Reviews",

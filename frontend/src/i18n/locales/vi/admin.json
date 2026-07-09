@@ -30,7 +30,12 @@
     "organization": "Tổ chức",
     "role": "Vai trò",
     "systemUser": "Hệ thống",
-    "createFailed": "Không thể tạo."
+    "systemRoles": "Vai trò hệ thống",
+    "createFailed": "Không thể tạo.",
+    "updateFailed": "Không thể cập nhật.",
+    "edit": "Sửa",
+    "save": "Lưu",
+    "cancel": "Hủy"
   },
   "publishReviews": {
     "title": "Duyệt xuất bản",

@@ -68,6 +68,14 @@ export function createUser(payload, adminApiKey) {
   return fetchJson("/admin/users", { method: "POST", body: JSON.stringify(payload), adminApiKey });
 }
 
+export function updateUser(id, payload, adminApiKey) {
+  return fetchJson(`/admin/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
 export function setUserEnabled(id, enabled, adminApiKey) {
   return fetchJson(`/admin/users/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`, {
     method: "POST",

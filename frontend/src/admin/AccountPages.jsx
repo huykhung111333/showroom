@@ -7,7 +7,33 @@ import {
   loadUsers,
   setOrganizationEnabled,
   setUserEnabled,
+  updateUser,
 } from "./adminApi";
+
+const SYSTEM_ROLE_OPTIONS = ["SYSTEM_ADMIN", "SYSTEM_EDITOR"];
+const ORG_ROLE_OPTIONS = ["ORG_ADMIN", "ORG_EDITOR", "ORG_VIEWER"];
+
+function toggleInArray(list, value) {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+function SystemRoleCheckboxes({ selected, onChange, label, showLegend = false }) {
+  return (
+    <fieldset className="admin-inline-checkbox-group" aria-label={label}>
+      {showLegend && <legend>{label}</legend>}
+      {SYSTEM_ROLE_OPTIONS.map((role) => (
+        <label key={role}>
+          <input
+            type="checkbox"
+            checked={selected.includes(role)}
+            onChange={() => onChange(toggleInArray(selected, role))}
+          />
+          {role}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 function useList(loader, adminApiKey) {
   const [items, setItems] = useState([]);
@@ -110,7 +136,14 @@ export function OrganizationsPage({ adminApiKey }) {
   );
 }
 
-const EMPTY_USER = { email: "", displayName: "", temporaryPassword: "", organizationId: "", organizationRole: "ORG_EDITOR" };
+const EMPTY_USER = {
+  email: "",
+  displayName: "",
+  temporaryPassword: "",
+  organizationId: "",
+  organizationRole: "ORG_EDITOR",
+  systemRoles: [],
+};
 
 export function UsersPage({ adminApiKey, me }) {
   const { t } = useTranslation("admin");
@@ -118,6 +151,8 @@ export function UsersPage({ adminApiKey, me }) {
   const [orgs, setOrgs] = useState([]);
   const [form, setForm] = useState(EMPTY_USER);
   const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(null);
   const isSystemManager = (me?.permissions ?? []).includes("system.users.manage");
 
   useEffect(() => {
@@ -141,6 +176,7 @@ export function UsersPage({ adminApiKey, me }) {
         displayName: form.displayName.trim(),
         temporaryPassword: form.temporaryPassword,
         ...(organizationId ? { organizationId, organizationRole: form.organizationRole } : {}),
+        ...(isSystemManager && form.systemRoles.length ? { systemRoles: form.systemRoles } : {}),
       };
       await createUser(payload, adminApiKey);
       setForm(EMPTY_USER);
@@ -164,6 +200,37 @@ export function UsersPage({ adminApiKey, me }) {
     }
   }
 
+  function startEdit(user) {
+    setEditingId(user.id);
+    setEditForm({
+      displayName: user.displayName,
+      organizationRole: user.organizationRole ?? "",
+      systemRoles: user.systemRoles ?? [],
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditForm(null);
+  }
+
+  async function saveEdit(user) {
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = { displayName: editForm.displayName.trim() };
+      if (user.organizationRole) payload.organizationRole = editForm.organizationRole;
+      if (isSystemManager) payload.systemRoles = editForm.systemRoles;
+      await updateUser(user.id, payload, adminApiKey);
+      cancelEdit();
+      await refresh();
+    } catch (err) {
+      setError(err.message ?? t("accounts.updateFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="admin-page">
       <h1>{t("accounts.usersTitle")}</h1>
@@ -180,10 +247,16 @@ export function UsersPage({ adminApiKey, me }) {
           </select>
         )}
         <select value={form.organizationRole} onChange={(e) => update("organizationRole", e.target.value)} aria-label={t("accounts.role")}>
-          <option value="ORG_ADMIN">ORG_ADMIN</option>
-          <option value="ORG_EDITOR">ORG_EDITOR</option>
-          <option value="ORG_VIEWER">ORG_VIEWER</option>
+          {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
         </select>
+        {isSystemManager && (
+          <SystemRoleCheckboxes
+            selected={form.systemRoles}
+            onChange={(next) => update("systemRoles", next)}
+            label={t("accounts.systemRoles")}
+            showLegend
+          />
+        )}
         <button type="submit" disabled={busy}>{t("accounts.createUser")}</button>
       </form>
 
@@ -202,20 +275,67 @@ export function UsersPage({ adminApiKey, me }) {
             </tr>
           </thead>
           <tbody>
-            {items.map((user) => (
-              <tr key={user.id}>
-                <td>{user.email}</td>
-                <td>{user.displayName}</td>
-                <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
-                <td>{user.organizationRole ?? user.systemRoles.join(", ") ?? "—"}</td>
-                <td>{user.status}</td>
-                <td>
-                  <button type="button" onClick={() => toggle(user)} disabled={busy}>
-                    {user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {items.map((user) => {
+              const isEditing = editingId === user.id;
+              return (
+                <tr key={user.id}>
+                  <td>{user.email}</td>
+                  <td>
+                    {isEditing ? (
+                      <input
+                        type="text"
+                        value={editForm.displayName}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, displayName: e.target.value }))}
+                        aria-label={t("accounts.displayName")}
+                      />
+                    ) : (
+                      user.displayName
+                    )}
+                  </td>
+                  <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
+                  <td>
+                    {isEditing ? (
+                      <>
+                        {user.organizationRole && (
+                          <select
+                            value={editForm.organizationRole}
+                            onChange={(e) => setEditForm((prev) => ({ ...prev, organizationRole: e.target.value }))}
+                            aria-label={t("accounts.role")}
+                          >
+                            {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
+                          </select>
+                        )}
+                        {isSystemManager && (
+                          <SystemRoleCheckboxes
+                            selected={editForm.systemRoles}
+                            onChange={(next) => setEditForm((prev) => ({ ...prev, systemRoles: next }))}
+                            label={t("accounts.systemRoles")}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      user.organizationRole ?? (user.systemRoles.join(", ") || "—")
+                    )}
+                  </td>
+                  <td>{user.status}</td>
+                  <td>
+                    {isEditing ? (
+                      <>
+                        <button type="button" onClick={() => saveEdit(user)} disabled={busy}>{t("accounts.save")}</button>
+                        <button type="button" onClick={cancelEdit} disabled={busy}>{t("accounts.cancel")}</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => startEdit(user)} disabled={busy}>{t("accounts.edit")}</button>
+                        <button type="button" onClick={() => toggle(user)} disabled={busy}>
+                          {user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
