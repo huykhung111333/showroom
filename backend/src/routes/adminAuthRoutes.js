@@ -132,6 +132,7 @@ router.post(
         .catch(() => {});
     }
     res.clearCookie(SESSION_COOKIE_NAME, buildSessionCookieOptions());
+    res.clearCookie(CSRF_COOKIE_NAME, buildCsrfCookieOptions());
     res.status(200).json({ success: true });
   }),
 );
@@ -147,6 +148,7 @@ router.post(
       data: { revokedAt: new Date() },
     });
     res.clearCookie(SESSION_COOKIE_NAME, buildSessionCookieOptions());
+    res.clearCookie(CSRF_COOKIE_NAME, buildCsrfCookieOptions());
     res.status(200).json({ success: true });
   }),
 );
