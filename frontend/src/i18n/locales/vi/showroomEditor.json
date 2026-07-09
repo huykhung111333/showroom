@@ -115,6 +115,7 @@
     "showroomUnlisted": "Đã ẩn showroom khỏi danh sách.",
     "showroomUpdated": "Đã cập nhật showroom.",
     "showroomPublished": "Đã xuất bản showroom.",
+    "reviewSubmitted": "Đã gửi để duyệt.",
     "couldNotFindCeilingPoint": "Không tìm thấy điểm trên trần ở đó — hãy thử nhấp gần phòng hơn."
   },
   "createProduct": {
@@ -175,6 +176,10 @@
     "publishTitleAction": "Cho phép mọi người xem showroom này công khai tại URL trực tiếp",
     "publishingEllipsis": "Đang xuất bản...",
     "publish": "Xuất bản",
+    "submitForReview": "Gửi duyệt",
+    "reviewPending": "Đang chờ duyệt",
+    "reviewStale": "Bản nháp đã đổi — gửi duyệt lại",
+    "reviewRejected": "Đã bị từ chối",
     "dismissError": "Bỏ qua lỗi",
     "showroomAssetsAndScene": "Tài nguyên và cảnh showroom",
     "fpsTitle": "Số khung hình/giây render canvas",

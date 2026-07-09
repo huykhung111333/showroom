@@ -127,3 +127,62 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   const published = await configRes.json();
   expect(published.status).toBe("PUBLISHED");
 });
+
+test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — showroom ends up PUBLISHED", async ({ page, context }) => {
+  const { editor, admin, modelAssetId } = await provisionReviewFixture();
+
+  await loginAs(page, editor.email, editor.password);
+  const csrf = await getCsrfCookie(context);
+
+  const showroomName = `Review Showroom ${uniqueSuffix()}`;
+  const createRes = await page.request.post(`${BACKEND}/api/admin/showrooms`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: { name: showroomName },
+  });
+  expect(createRes.ok()).toBe(true);
+  const showroom = await createRes.json();
+
+  // validateShowroomDraftForPublish requires at least one placement.
+  const draftRes = await page.request.patch(`${BACKEND}/api/admin/showrooms/${encodeURIComponent(showroom.id)}/draft`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: {
+      config: {
+        ...showroom.draft.configSnapshot,
+        slug: `review-showroom-${uniqueSuffix()}`,
+        placements: [{
+          localId: "decoration-1",
+          assetId: modelAssetId,
+          linkedProductId: null,
+          instanceLabel: "Chair",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          isInteractive: false,
+          editorLocked: false,
+        }],
+      },
+    },
+  });
+  expect(draftRes.ok()).toBe(true);
+
+  await page.goto(`/admin/showrooms/${encodeURIComponent(showroom.id)}/edit`);
+
+  const submitBtn = page.getByRole("button", { name: /Submit for review/i });
+  await expect(submitBtn).toBeVisible({ timeout: 20_000 });
+  await submitBtn.click();
+  await expect(page.getByText("Awaiting review")).toBeVisible({ timeout: 10_000 });
+
+  await context.clearCookies();
+  await loginAs(page, admin.email, admin.password);
+
+  await page.goto("/admin/publish-reviews");
+  const row = page.locator("tr", { hasText: showroom.id });
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await row.getByRole("button", { name: "Approve" }).click();
+  await expect(row).toBeHidden({ timeout: 10_000 });
+
+  const showroomRes = await page.request.get(`${BACKEND}/api/admin/showrooms/${encodeURIComponent(showroom.id)}`);
+  const publishedShowroom = await showroomRes.json();
+  expect(publishedShowroom.status).toBe("PUBLISHED");
+});

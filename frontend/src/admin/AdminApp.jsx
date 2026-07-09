@@ -126,6 +126,7 @@ export function AdminApp({ onNavigate }) {
             adminApiKey={adminApiKey}
             onNavigate={navigate}
             onSessionExpired={() => setMe(null)}
+            me={me}
           />
         </Suspense>
       </ToastProvider>

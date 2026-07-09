@@ -2,18 +2,21 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   approveProductReview,
+  approveShowroomReview,
   cancelProductReview,
+  cancelShowroomReview,
   listPublishReviews,
   rejectProductReview,
+  rejectShowroomReview,
 } from "./adminApi";
 
 const STATUS_OPTIONS = ["SUBMITTED", "STALE", "REJECTED", "CANCELED", "PUBLISHED"];
 const TARGET_TYPE_OPTIONS = ["PRODUCT", "SHOWROOM"];
 
-// Only Product review actions are wired today — Showroom mirrors this
-// endpoint shape in Phase 4 (docs/10_PUBLISH_APPROVAL_SPEC.md), at which
-// point this table's action column can branch on targetType.
-const REVIEW_ACTIONS = { approve: approveProductReview, reject: rejectProductReview, cancel: cancelProductReview };
+const REVIEW_ACTIONS = {
+  PRODUCT: { approve: approveProductReview, reject: rejectProductReview, cancel: cancelProductReview },
+  SHOWROOM: { approve: approveShowroomReview, reject: rejectShowroomReview, cancel: cancelShowroomReview },
+};
 
 export function PublishReviewsPage({ adminApiKey }) {
   const { t } = useTranslation("admin");
@@ -41,11 +44,10 @@ export function PublishReviewsPage({ adminApiKey }) {
   }, [adminApiKey, statusFilter, targetTypeFilter, reloadKey]);
 
   async function act(review, action, comment) {
-    if (review.targetType !== "PRODUCT") return; // Showroom action wiring lands in Phase 4
     setBusyId(review.id);
     setError(null);
     try {
-      await REVIEW_ACTIONS[action](review.targetId, review.id, comment, adminApiKey);
+      await REVIEW_ACTIONS[review.targetType][action](review.targetId, review.id, comment, adminApiKey);
       await refresh();
     } catch (err) {
       setError(err.message);

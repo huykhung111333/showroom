@@ -325,6 +325,39 @@ export function publishShowroomEditor(showroomId, adminApiKey) {
   });
 }
 
+export function listShowroomReviews(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/reviews`, { adminApiKey });
+}
+
+export function submitShowroomReview(showroomId, comment, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/reviews`, {
+    method: "POST",
+    body: JSON.stringify(comment ? { comment } : {}),
+    adminApiKey,
+  });
+}
+
+export function approveShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/approve`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function rejectShowroomReview(showroomId, reviewId, comment, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/reject`,
+    { method: "POST", body: JSON.stringify(comment ? { comment } : {}), adminApiKey },
+  );
+}
+
+export function cancelShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/cancel`,
+    { method: "POST", adminApiKey },
+  );
+}
+
 export function setShowroomStatus(showroomId, status, adminApiKey) {
   return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/status`, {
     method: "POST",
