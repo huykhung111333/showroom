@@ -569,6 +569,13 @@ model LoginAttempt {
 // organization-owned content whose org has publishPolicy=REQUIRE_APPROVAL;
 // system/shared content and DIRECT-policy orgs never create a row here.
 // Append-only: rows are never deleted, only new rows are added per submission.
+//
+// DB-level constraint not expressible here: migration 20260709130000 adds a
+// partial unique index on (targetType, targetId) WHERE status='SUBMITTED' —
+// Prisma's schema DSL has no syntax for filtered/partial unique indexes, so
+// "at most one active SUBMITTED review per target" is enforced only in that
+// raw migration, backing up publishReviewService.js's application-level
+// pre-check against a TOCTOU race between two concurrent submissions.
 model PublishReview {
   id                String                  @id @default(cuid())
   targetType        PublishReviewTargetType

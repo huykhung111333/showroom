@@ -159,6 +159,22 @@ test("submitting again while a review is already active is rejected with 409", a
   assert.equal(second.status, 409);
 });
 
+test("two concurrent submissions for the same product: exactly one succeeds, the other 409s", async () => {
+  const org = await makeOrg("submit-race");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const [first, second] = await Promise.all([
+    api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} }),
+    api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} }),
+  ]);
+  const statuses = [first.status, second.status].sort();
+  assert.deepEqual(statuses, [201, 409]);
+
+  const created = first.status === 201 ? first : second;
+  reviewIds.push((await created.json()).id);
+});
+
 test("ORG_ADMIN cannot use the submit-for-review endpoint (publishes directly instead)", async () => {
   const org = await makeOrg("submit-admin-forbidden");
   const admin = await makeOrgUser(org.id, "ORG_ADMIN");

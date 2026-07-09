@@ -96,6 +96,44 @@ test("createReview rejects a second submission while one is already active", asy
   );
 });
 
+test("a DB constraint — not just the app-level pre-check — blocks a second active SUBMITTED row for the same target", async () => {
+  // Bypasses createReview's pre-check entirely (direct prisma.publishReview.create
+  // twice) to prove the invariant is enforced even if two requests race past the
+  // read-then-write check at the same time.
+  const { org, user } = await makeOrgAndUser();
+  const targetId = `product-${randomUUID()}`;
+
+  const first = await prisma.publishReview.create({
+    data: {
+      id: randomUUID(),
+      targetType: "PRODUCT",
+      targetId,
+      organizationId: org.id,
+      submittedByUserId: user.id,
+      status: "SUBMITTED",
+      draftHash: computeDraftHash({ name: "Chair" }),
+      checklistSnapshot: {},
+    },
+  });
+  createdReviewIds.push(first.id);
+
+  await assert.rejects(
+    prisma.publishReview.create({
+      data: {
+        id: randomUUID(),
+        targetType: "PRODUCT",
+        targetId,
+        organizationId: org.id,
+        submittedByUserId: user.id,
+        status: "SUBMITTED",
+        draftHash: computeDraftHash({ name: "Chair v2" }),
+        checklistSnapshot: {},
+      },
+    }),
+    (err) => err.code === "P2002",
+  );
+});
+
 test("createReview is allowed again once the previous review is no longer active", async () => {
   const { org, user } = await makeOrgAndUser();
   const targetId = `product-${randomUUID()}`;
