@@ -165,3 +165,63 @@ test("/me requires authentication", async () => {
   const me = await fetch(`${base}/me`);
   assert.equal(me.status, 401);
 });
+
+// `base` is only assigned once the server starts in `before()`, so this must
+// stay a function evaluated per-test rather than a module-load-time constant.
+const usersUrl = () => base.replace("/admin/auth", "/admin/users");
+
+test("a PENDING_PASSWORD_CHANGE user can log in and reach /me, but is blocked from other admin routes", async () => {
+  const user = await makeUser({ status: "PENDING_PASSWORD_CHANGE" });
+  const login = await post("/login", { emailOrUsername: user.email, password: PASSWORD });
+  assert.equal(login.status, 200);
+  assert.equal((await login.json()).user.status, "PENDING_PASSWORD_CHANGE");
+
+  const auth = authFrom(login);
+  const me = await fetch(`${base}/me`, { headers: { Cookie: auth.cookieHeader } });
+  assert.equal(me.status, 200);
+
+  const blocked = await fetch(usersUrl(), { headers: { Cookie: auth.cookieHeader } });
+  assert.equal(blocked.status, 403);
+});
+
+test("change-password rejects a wrong current password", async () => {
+  const user = await makeUser({ status: "PENDING_PASSWORD_CHANGE" });
+  const auth = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+  const res = await post(
+    "/change-password",
+    { currentPassword: "not-the-password", newPassword: "brand-new-password-123" },
+    auth,
+  );
+  assert.equal(res.status, 401);
+});
+
+test("change-password rejects a new password that fails the policy", async () => {
+  const user = await makeUser({ status: "PENDING_PASSWORD_CHANGE" });
+  const auth = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+  const res = await post("/change-password", { currentPassword: PASSWORD, newPassword: "short" }, auth);
+  assert.equal(res.status, 400);
+});
+
+test("change-password clears PENDING_PASSWORD_CHANGE, unblocks other routes, and revokes other sessions", async () => {
+  const user = await makeUser({ status: "PENDING_PASSWORD_CHANGE" });
+  const authA = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+  const authB = authFrom(await post("/login", { emailOrUsername: user.email, password: PASSWORD }));
+
+  const res = await post("/change-password", { currentPassword: PASSWORD, newPassword: "brand-new-password-123" }, authA);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).user.status, "ACTIVE");
+
+  const nowAllowed = await fetch(usersUrl(), { headers: { Cookie: authA.cookieHeader } });
+  assert.equal(nowAllowed.status, 200, "session A must be unblocked once the password is changed");
+
+  const otherSession = await fetch(`${base}/me`, { headers: { Cookie: authB.cookieHeader } });
+  assert.equal(otherSession.status, 401, "every other session must be revoked by a password change");
+
+  const relogin = await post("/login", { emailOrUsername: user.email, password: "brand-new-password-123" });
+  assert.equal(relogin.status, 200);
+});
+
+test("change-password requires authentication", async () => {
+  const res = await post("/change-password", { currentPassword: "x", newPassword: "brand-new-password-123" });
+  assert.equal(res.status, 401);
+});

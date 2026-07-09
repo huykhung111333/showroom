@@ -97,7 +97,7 @@ test("system admin creates org users and system users", async () => {
   const user = await created.json();
   track(user.id);
   assert.equal(user.email, user.email.toLowerCase(), "email is normalized");
-  assert.equal(user.status, "ACTIVE");
+  assert.equal(user.status, "PENDING_PASSWORD_CHANGE", "temp-password users must change it before first use");
   assert.equal(user.organization.id, orgA.id);
   assert.equal(user.organizationRole, "ORG_EDITOR");
 

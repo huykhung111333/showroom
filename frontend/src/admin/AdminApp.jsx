@@ -30,6 +30,7 @@ import { AdminError, ConfirmDialog, ShortcutHelp, StatusBadge, ToastProvider, us
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   archiveProduct,
+  changePassword,
   createProductDraft,
   fetchMe,
   loadAdminProductsPage,
@@ -104,6 +105,10 @@ export function AdminApp({ onNavigate }) {
 
   if (!me) {
     return <AdminLoginScreen onLogin={setMe} />;
+  }
+
+  if (me.user.status === "PENDING_PASSWORD_CHANGE") {
+    return <ForcedPasswordChangeScreen onChanged={setMe} onLogout={() => logoutAdmin().catch(() => {}).finally(() => setMe(null))} />;
   }
 
   if (route.kind === "product-visual-editor") {
@@ -672,6 +677,94 @@ function AdminLoginScreen({ onLogin }) {
             disabled={loading || !username.trim() || !password}
           >
             {loading ? t("login.signingIn") : t("login.signIn")}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ForcedPasswordChangeScreen({ onChanged, onLogout }) {
+  const { t } = useTranslation("admin");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const mismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+  const canSubmit = currentPassword && newPassword.length >= 12 && newPassword === confirmPassword;
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!canSubmit) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const me = await changePassword(currentPassword, newPassword);
+      onChanged(me);
+    } catch (err) {
+      if (err.status === 401) {
+        setError(t("changePassword.wrongCurrent"));
+      } else if (err.status === 400) {
+        setError(t("changePassword.policyError"));
+      } else if (err.message) {
+        setError(t("error.systemWrapped", { ns: "common", message: err.message }));
+      } else {
+        setError(t("changePassword.failed"));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="admin-password-change-screen">
+      <div className="admin-login-card">
+        <div className="admin-login-brand">
+          <div className="admin-login-logo" aria-hidden="true">SW</div>
+          <h1>{t("changePassword.title")}</h1>
+          <p>{t("changePassword.tagline")}</p>
+        </div>
+        <form className="admin-login-form" onSubmit={handleSubmit}>
+          <label className="admin-login-field">
+            <span>{t("changePassword.currentPassword")}</span>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+              autoFocus
+              placeholder="••••••••"
+            />
+          </label>
+          <label className="admin-login-field">
+            <span>{t("changePassword.newPassword")}</span>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="••••••••"
+            />
+          </label>
+          <label className="admin-login-field">
+            <span>{t("changePassword.confirmPassword")}</span>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="••••••••"
+            />
+          </label>
+          {mismatch && <p className="admin-error" role="alert">{t("changePassword.mismatch")}</p>}
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          <button type="submit" className="admin-login-submit" disabled={loading || !canSubmit}>
+            {loading ? t("changePassword.submitting") : t("changePassword.submit")}
+          </button>
+          <button type="button" className="admin-sidebar-logout admin-change-password-logout" onClick={onLogout} disabled={loading}>
+            {t("nav.logOut")}
           </button>
         </form>
       </div>

@@ -1,6 +1,6 @@
 # Roadmap
 
-Last consolidated: 2026-07-08.
+Last consolidated: 2026-07-09.
 
 This roadmap is canonical. `SPEC.md` and `tasks/plan.md`/`tasks/todo.md` remain
 tracked as historical implementation notes and may contain lower-level status
@@ -86,15 +86,20 @@ Showroom V2 deferred improvements:
 
 ## Security And Identity
 
-The JWT login is a staging/MVP improvement, not a final enterprise identity
-model. Before broad production operator access:
+The account system MVP (`docs/08_ACCOUNT_SYSTEM_SPEC.md`) shipped real user
+accounts, org-scoped roles, session revocation, login throttling, CSRF, and
+per-operator audit attribution — this is no longer future work. Remaining
+gaps before broad external customer onboarding:
 
-- Add real identity provider or managed user accounts.
-- Add per-action roles for publish/archive/delete/security-sensitive actions.
-- Add explicit logout/revocation semantics.
-- Add stronger login throttling or account lockout policy if needed.
-- Improve audit attribution to individual operators.
-- Consider CSRF protections if the auth model moves to cookies.
+- Enforce `PENDING_PASSWORD_CHANGE`: users created with a temporary password
+  are never forced to change it, and no self-service change-password endpoint
+  exists yet.
+- MFA and an SSO/production identity provider (Google/Microsoft).
+- Email provider for invite/reset flows.
+- Multi-organization membership per user (schema already supports it via
+  zero-migration `@@unique([userId, organizationId])`, only enforced
+  single-org today).
+- Full list in `docs/08_ACCOUNT_SYSTEM_SPEC.md` § Deferred Phase Backlog.
 
 ## Testing And Observability
 

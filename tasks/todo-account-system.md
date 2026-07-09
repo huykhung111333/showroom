@@ -57,7 +57,24 @@ Tạo 2026-07-08. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] Audit không ghi nhận mutation user/organization management — thêm pattern `user.create/update/disable/enable/logout-all` và `organization.create/update/disable/enable` vào `middleware/audit.js` + `AUDIT_ACTIONS`/`AUDIT_TARGET_TYPES` (`lib/audit.js`); test mới trong `backend/test/audit.integration.test.js`.
 - [x] `UsersPage` không có UI gán `systemRoles` hay sửa user hiện có — thêm checkbox system roles vào form tạo + chế độ edit theo dòng (displayName/organizationRole/systemRoles) trong `AccountPages.jsx`, endpoint `updateUser` mới trong `adminApi.js`.
 - [x] `/logout` và `/logout-all` chỉ xóa session cookie, để lại CSRF cookie — nay clear cả hai (`adminAuthRoutes.js`).
-- [ ] **`PENDING_PASSWORD_CHANGE` chưa cài đặt** (enum tồn tại trong schema, không nơi nào set/kiểm tra). User được tạo với mật khẩu tạm ở trạng thái `ACTIVE` ngay, không bị ép đổi mật khẩu ở lần đăng nhập đầu — org admin biết vĩnh viễn mật khẩu tạm của user họ tạo vì chưa có endpoint tự đổi mật khẩu nào. Cần một task riêng (ngoài phạm vi sửa nhanh lần này) gồm: endpoint `POST /api/admin/auth/change-password`, set `status: PENDING_PASSWORD_CHANGE` khi tạo user bằng temp password, middleware chặn mọi request khác khi status này (trừ chính endpoint đổi mật khẩu), và UI đổi mật khẩu bắt buộc trong Admin shell. Phải xong trước khi có khách hàng thật (không chỉ nội bộ) dùng chung hệ thống.
+- [x] **`PENDING_PASSWORD_CHANGE` đã cài đặt** (2026-07-09). User tạo bằng `temporaryPassword` giờ nhận `status: PENDING_PASSWORD_CHANGE` thay vì `ACTIVE` (`adminUserRoutes.js`). `resolveSessionActor` trả `status` trên actor; `verifyAdminAuth` (`middleware/auth.js`) chặn 403 mọi request admin khác ngoài `/api/admin/auth/*` khi actor ở trạng thái này — login/me/logout/logout-all/change-password vẫn vào được. Endpoint mới `POST /api/admin/auth/change-password` (`adminAuthRoutes.js`): verify mật khẩu hiện tại, áp policy ≥12 ký tự cho mật khẩu mới, chuyển status về `ACTIVE`, thu hồi mọi session khác (giữ session hiện tại), ghi audit `auth.change_password` (thêm vào `AUDIT_ACTIONS`). Frontend: `AdminApp.jsx` chặn shell và hiện `ForcedPasswordChangeScreen` (class `admin-password-change-screen`, tách khỏi `admin-login-screen` để không xung đột với các bước chờ e2e sẵn có) khi `me.user.status === PENDING_PASSWORD_CHANGE`; `adminApi.changePassword()`; i18n en/vi namespace `changePassword`. Test: `backend/test/authRoutes.integration.test.js` (+6 test), `backend/test/userRoutes.integration.test.js` (cập nhật 1 assertion status), `frontend/tests/publishReview.e2e.spec.js` (`loginAs` tự hoàn tất bước đổi mật khẩu bắt buộc cho user tạo qua fixture). Verify: backend 290/290, frontend unit 394/394, lint, build, check:i18n, check:bundle, e2e:ci 42/42 đều xanh.
 
 ## Deferred (ngoài MVP)
-- [ ] Phase 7 Publish Approval — chỉ mở implementation sau khi MVP qua staging và `docs/10_PUBLISH_APPROVAL_SPEC.md` được duyệt
+- [x] ~~Phase 7 Publish Approval~~ — thực ra ĐÃ implement sau dòng này được viết; xem
+  `tasks/todo-publish-approval.md` (Phase 1-4 + post-review fixes, tất cả checkpoint xanh,
+  e2e:ci 41/41). Dòng "deferred" bên dưới hết hiệu lực, giữ lại chỉ để không mất lịch sử.
+
+## Production Deploy (2026-07-09)
+- [x] PR #8 (`feat/account-system-mvp` → `main`, merge `c50796c8`) merge — bao gồm account
+  system MVP đầy đủ + Phase 7 Publish Approval + các fix từ code review (audit user/org,
+  clear CSRF cookie khi logout, UI gán system role/edit user).
+- [x] Set `SESSION_COOKIE_SAMESITE=none`/`SESSION_COOKIE_SECURE=true` trên Render production
+  trước khi merge (an toàn vì code cũ chưa đọc biến này).
+- [x] `prisma migrate deploy` (không có migration pending — DB production start command tự
+  chạy migrate deploy mỗi lần boot, khác với `render.yaml` khai; xem project memory) +
+  `npm run seed:admin` (SYSTEM_ADMIN đầu tiên: `admin@showroom.local`).
+- [x] Verify cross-site login bằng browser thật (chrome-devtools MCP) đúng cặp domain
+  `showroom-rho-inky.vercel.app` → `showroom-api-gzdy.onrender.com`: tạo temp test user, login
+  qua form thật, xác nhận dashboard + mọi API admin trả 200, logout, xóa temp user.
+- [x] Gỡ `JWT_SECRET` khỏi Render (không còn code nào dùng).
+- [x] `/api/health` OK sau deploy.

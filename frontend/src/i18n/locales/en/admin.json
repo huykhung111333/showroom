@@ -35,10 +35,26 @@
     "updateFailed": "Could not be updated.",
     "edit": "Edit",
     "save": "Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "emptyOrganizations": "No organizations yet.",
+    "emptyUsers": "No users yet.",
+    "disableOrgTitle": "Disable organization",
+    "disableOrgDesc": "\"{{name}}\" and its members will lose access until re-enabled.",
+    "disableUserTitle": "Disable user",
+    "disableUserDesc": "\"{{name}}\" will be signed out and unable to log in until re-enabled.",
+    "orgCreatedToast": "Organization \"{{name}}\" created.",
+    "orgEnabledToast": "Organization \"{{name}}\" enabled.",
+    "orgDisabledToast": "Organization \"{{name}}\" disabled.",
+    "userCreatedToast": "User \"{{email}}\" created.",
+    "userEnabledToast": "User \"{{email}}\" enabled.",
+    "userDisabledToast": "User \"{{email}}\" disabled.",
+    "userUpdatedToast": "User \"{{email}}\" updated.",
+    "orgFiltersAriaLabel": "Organization filters",
+    "userFiltersAriaLabel": "User filters"
   },
   "publishReviews": {
     "title": "Publish Reviews",
+    "filtersAriaLabel": "Publish review filters",
     "statusLabel": "Status",
     "targetTypeLabel": "Target type",
     "targetIdLabel": "Target",
@@ -47,11 +63,17 @@
     "allTargets": "All targets",
     "approve": "Approve",
     "reject": "Reject",
+    "rejectDialogTitle": "Reject review",
     "rejectCommentPrompt": "Reason for rejection (optional):",
+    "rejectConfirm": "Reject review",
     "cancel": "Cancel",
     "override": "Override publish",
     "staleNote": "Stale — resubmit from the editor",
-    "empty": "No reviews match these filters."
+    "empty": "No reviews match these filters.",
+    "approveToast": "Review approved.",
+    "rejectToast": "Review rejected.",
+    "cancelToast": "Review canceled.",
+    "overrideToast": "Published via override."
   },
   "sidebar": {
     "subtitle": "Admin Panel"
@@ -92,6 +114,19 @@
     "tooManyAttempts": "Too many attempts. Please try again later.",
     "signingIn": "Signing in…",
     "signIn": "Sign in"
+  },
+  "changePassword": {
+    "title": "Change Your Password",
+    "tagline": "Your account was created with a temporary password. Set a new one to continue.",
+    "currentPassword": "Temporary password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "mismatch": "New password and confirmation do not match.",
+    "wrongCurrent": "The temporary password you entered is incorrect.",
+    "policyError": "Password must be at least 12 characters.",
+    "failed": "Could not change password.",
+    "submitting": "Saving…",
+    "submit": "Change password"
   },
   "products": {
     "createDraftDialogTitle": "Create Product Draft",

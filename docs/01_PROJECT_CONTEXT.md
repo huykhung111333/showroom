@@ -1,6 +1,6 @@
 # Project Context
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-09.
 
 This folder is the canonical project knowledge base. A new AI agent should be
 able to bootstrap from `CLAUDE.md`, these seven `docs/*.md` files, and the
@@ -27,11 +27,14 @@ Admin UI.
 | Role | Access | Current auth model |
 | --- | --- | --- |
 | Visitor | Public site, `/products`, `/products/:id`, `/products/:id/view`, `/showrooms`, `/showrooms/:id`, `/showrooms/:id/enter` | None |
-| Operator | `/admin/*` | Username/password login backed by httpOnly session cookies |
+| Operator | `/admin/*`, scoped by role and organization | Email/username + password login backed by httpOnly session cookies |
 
-The legacy `x-admin-api-key` path is available only in `NODE_ENV=test` for test
-fixtures and migration verification. Do not document or extend it as a real
-staging/production auth mechanism.
+Operators are real `User` accounts with either a system role (`SYSTEM_ADMIN`,
+`SYSTEM_EDITOR`) or a single organization membership and role (`ORG_ADMIN`,
+`ORG_EDITOR`, `ORG_VIEWER`). See `docs/08_ACCOUNT_SYSTEM_SPEC.md` for the full
+role/permission model. The legacy `x-admin-api-key` path is available only in
+`NODE_ENV=test` for test fixtures and migration verification. Do not document
+or extend it as a real staging/production auth mechanism.
 
 ## System Components
 
@@ -120,6 +123,8 @@ skills/                   project-specific review checklists for AI agents
 - No automatic temporary server upload when a local GLB is merely dropped into
   the editor.
 - No mobile Showroom V2 viewer controls yet.
-- No broad production operator access without a stronger identity/role model.
+- No broad external operator onboarding without MFA/SSO, even though the
+  org-scoped account/role model itself is now implemented (see
+  `docs/08_ACCOUNT_SYSTEM_SPEC.md`).
 - No mobile-specific Admin layouts yet; current Admin work is optimized for
   desktop/web operators.

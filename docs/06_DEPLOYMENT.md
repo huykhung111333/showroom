@@ -1,6 +1,6 @@
 # Deployment
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-09.
 
 Never commit real secrets. Use placeholders in docs and `.env.example` files.
 

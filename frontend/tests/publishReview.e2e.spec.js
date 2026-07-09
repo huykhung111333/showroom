@@ -86,13 +86,30 @@ async function getCsrfCookie(context) {
   return cookies.find((c) => c.name === CSRF_COOKIE_NAME)?.value;
 }
 
+// Users provisioned by provisionReviewFixture() are always created with a
+// temporaryPassword, so the account system forces a password change on first
+// login (docs/07_KNOWN_ISSUES.md gap, now closed). Complete that screen
+// transparently so this stays a login helper, not a per-test concern.
 async function loginAs(page, email, password) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto("/admin");
   await page.getByLabel("Username").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+
+  await Promise.race([
+    page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 }),
+    page.locator(".admin-password-change-screen").waitFor({ state: "visible", timeout: 10_000 }),
+  ]);
+
+  const changeScreen = page.locator(".admin-password-change-screen");
+  if (await changeScreen.isVisible()) {
+    await changeScreen.getByLabel("Temporary password").fill(password);
+    await changeScreen.getByLabel("New password", { exact: true }).fill(`${password}-changed`);
+    await changeScreen.getByLabel("Confirm new password").fill(`${password}-changed`);
+    await changeScreen.getByRole("button", { name: "Change password" }).click();
+    await changeScreen.waitFor({ state: "hidden", timeout: 10_000 });
+  }
 }
 
 test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBLISHED", async ({ page, context }) => {
@@ -171,8 +188,10 @@ test("ORG_ADMIN rejects with a comment from the queue — the comment reaches th
   const row = page.locator("tr", { hasText: product.id });
   await expect(row).toBeVisible({ timeout: 10_000 });
 
-  page.once("dialog", (dialog) => dialog.accept("needs more polish"));
   await row.getByRole("button", { name: "Reject" }).click();
+  const rejectDialog = page.locator(".admin-dialog");
+  await rejectDialog.getByRole("textbox").fill("needs more polish");
+  await rejectDialog.getByRole("button", { name: "Reject review" }).click();
   await expect(row).toBeHidden({ timeout: 10_000 });
 
   const reviewsRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/reviews`);
@@ -209,8 +228,8 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await page.goto("/admin/publish-reviews");
   const submittedRow = page.locator("tr", { hasText: product.id });
   await expect(submittedRow).toBeVisible({ timeout: 10_000 });
-  page.once("dialog", (dialog) => dialog.accept());
   await submittedRow.getByRole("button", { name: "Reject" }).click();
+  await page.locator(".admin-dialog").getByRole("button", { name: "Reject review" }).click();
   await expect(submittedRow).toBeHidden({ timeout: 10_000 });
 
   // --- SYSTEM_EDITOR force-publishes the rejected review via Override ---

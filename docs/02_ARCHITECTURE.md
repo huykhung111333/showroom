@@ -1,6 +1,6 @@
 # Architecture
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-09.
 
 ## System Topology
 
@@ -148,23 +148,34 @@ Prisma schema: `backend/prisma/schema.prisma`.
 
 Primary models:
 
-- `Product`, `ProductColor`, `ProductMaterial`, `Hotspot`, `TourStep`
+- `Product`, `ProductColor`, `ProductMaterial`, `Hotspot`, `TourStep`, `ProductPreset`
 - `Environment`
-- `Asset`
-- `AssetPreviewJob`
+- `Asset`, `AssetPreviewJob`
 - `ProductDraft`, `ProductPublishedConfig`
-- `Showroom`, `ShowroomProduct`, `ShowroomDraft`, `RoomTemplate`
+- `Showroom`, `ShowroomPlacement`, `ShowroomDraft`, `ShowroomPublishedConfig`, `ShowroomTemplate`
 - `AuditEvent`
+- `User`, `Organization`, `OrganizationMembership`, `SystemRoleAssignment`, `Session`,
+  `LoginAttempt` — account/auth model, see `docs/08_ACCOUNT_SYSTEM_SPEC.md`
+- `PublishReview` — org publish-approval workflow, see
+  `docs/10_PUBLISH_APPROVAL_SPEC.md`
 
 Important enums:
 
 - `ProductStatus`: `DRAFT`, `PUBLISHED`, `ARCHIVED`
 - `AssetKind`: `MODEL`, `HDR`, `IMAGE`, `OTHER`
 - `AssetStatus`: `PENDING`, `READY`, `INVALID`, `MISSING`
+- `AssetVisibility`: `SYSTEM`, `ORGANIZATION`
 - `AssetPreviewJobStatus`: `PENDING`, `PROCESSING`, `READY`, `FAILED`
 - `EnvironmentStatus`: `DRAFT`, `PUBLIC`, `ARCHIVED`
 - `ShowroomStatus`: `DRAFT`, `PUBLISHED`, `UNLISTED`, `ARCHIVED`
 - `ShowroomSpaceType`: `INFINITE_STUDIO`, `BOUNDED_ROOM`, `TEMPLATE`
+- `UserStatus`: `ACTIVE`, `LOCKED`, `DISABLED`, `PENDING_PASSWORD_CHANGE` (last
+  value defined but not yet enforced anywhere — see `docs/07_KNOWN_ISSUES.md`)
+- `OrganizationStatus`: `ACTIVE`, `DISABLED`
+- `PublishPolicy`: `DIRECT`, `REQUIRE_APPROVAL`
+- `SystemRole`: `SYSTEM_ADMIN`, `SYSTEM_EDITOR`
+- `OrgRole`: `ORG_ADMIN`, `ORG_EDITOR`, `ORG_VIEWER`
+- `PublishReviewStatus`: `SUBMITTED`, `REJECTED`, `CANCELED`, `STALE`, `PUBLISHED`
 
 Important constraints:
 
@@ -174,6 +185,14 @@ Important constraints:
 - Product material roughness/metalness are `0..1` or null.
 - Tour step order is unique per Product.
 - `ShowroomDraft.previewToken` is unique and has optional expiry.
+- `OrganizationMembership` is `@@unique([userId, organizationId])`; a user
+  belongs to at most one organization, enforced in application logic (not a
+  hard DB unique on `userId`) so multi-org membership can be added later with
+  zero migration.
+- `PublishReview` allows at most one `SUBMITTED` row per `(targetType,
+  targetId)`, enforced by a partial unique index (migration
+  `20260709130000_add_publish_review_active_constraint`), backed up by an
+  application-level pre-check.
 
 ## Asset And Storage Flow
 
@@ -282,13 +301,24 @@ Admin:
 - `POST /api/admin/auth/logout`
 - `POST /api/admin/auth/logout-all`
 - `GET /api/admin/auth/me`
+- `/api/admin/organizations/*` (`system.organizations.manage` only)
+- `/api/admin/users/*` (`system.users.manage` or `org.users.manage`)
 - `/api/admin/products/*`
+- `/api/admin/product-presets/*`
 - `/api/admin/environments/*`
 - `/api/admin/assets/*`
 - `/api/admin/uploads/*`
-- `/api/admin/audit-events`
 - `/api/admin/showrooms/*`
-- `/api/admin/room-templates/*`
+- `/api/admin/showroom-templates/*`
+- `/api/admin/audit-events`
+- `/api/admin/publish-reviews/*` — plus `/api/admin/{products,showrooms}/:id/reviews*`,
+  see `docs/10_PUBLISH_APPROVAL_SPEC.md`
+
+Every route above (including reads) requires a valid session actor;
+`requireAdminApiKeyForAllMethods` resolves the session cookie first, falling
+back to the test-only `x-admin-api-key` only under `NODE_ENV=test`. List and
+detail queries are scoped by `req.actor` via `resourceScopeWhere`/
+`canAccessResource` (`docs/08_ACCOUNT_SYSTEM_SPEC.md`).
 
 Public showroom behavior:
 

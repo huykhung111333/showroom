@@ -35,10 +35,26 @@
     "updateFailed": "Không thể cập nhật.",
     "edit": "Sửa",
     "save": "Lưu",
-    "cancel": "Hủy"
+    "cancel": "Hủy",
+    "emptyOrganizations": "Chưa có tổ chức nào.",
+    "emptyUsers": "Chưa có người dùng nào.",
+    "disableOrgTitle": "Vô hiệu hoá tổ chức",
+    "disableOrgDesc": "\"{{name}}\" và các thành viên sẽ mất quyền truy cập cho đến khi được bật lại.",
+    "disableUserTitle": "Vô hiệu hoá người dùng",
+    "disableUserDesc": "\"{{name}}\" sẽ bị đăng xuất và không thể đăng nhập cho đến khi được bật lại.",
+    "orgCreatedToast": "Đã tạo tổ chức \"{{name}}\".",
+    "orgEnabledToast": "Đã bật tổ chức \"{{name}}\".",
+    "orgDisabledToast": "Đã vô hiệu hoá tổ chức \"{{name}}\".",
+    "userCreatedToast": "Đã tạo người dùng \"{{email}}\".",
+    "userEnabledToast": "Đã bật người dùng \"{{email}}\".",
+    "userDisabledToast": "Đã vô hiệu hoá người dùng \"{{email}}\".",
+    "userUpdatedToast": "Đã cập nhật người dùng \"{{email}}\".",
+    "orgFiltersAriaLabel": "Bộ lọc tổ chức",
+    "userFiltersAriaLabel": "Bộ lọc người dùng"
   },
   "publishReviews": {
     "title": "Duyệt xuất bản",
+    "filtersAriaLabel": "Bộ lọc duyệt xuất bản",
     "statusLabel": "Trạng thái",
     "targetTypeLabel": "Loại đối tượng",
     "targetIdLabel": "Đối tượng",
@@ -47,11 +63,17 @@
     "allTargets": "Tất cả loại",
     "approve": "Duyệt",
     "reject": "Từ chối",
+    "rejectDialogTitle": "Từ chối review",
     "rejectCommentPrompt": "Lý do từ chối (tùy chọn):",
+    "rejectConfirm": "Từ chối review",
     "cancel": "Hủy",
     "override": "Ép xuất bản",
     "staleNote": "Đã lỗi thời — gửi lại từ trình soạn thảo",
-    "empty": "Không có review nào khớp bộ lọc."
+    "empty": "Không có review nào khớp bộ lọc.",
+    "approveToast": "Đã duyệt review.",
+    "rejectToast": "Đã từ chối review.",
+    "cancelToast": "Đã huỷ review.",
+    "overrideToast": "Đã xuất bản qua ép buộc."
   },
   "sidebar": {
     "subtitle": "Bảng quản trị"
@@ -92,6 +114,19 @@
     "tooManyAttempts": "Quá nhiều lần thử. Vui lòng thử lại sau.",
     "signingIn": "Đang đăng nhập…",
     "signIn": "Đăng nhập"
+  },
+  "changePassword": {
+    "title": "Đổi Mật Khẩu",
+    "tagline": "Tài khoản của bạn được tạo bằng mật khẩu tạm. Hãy đặt mật khẩu mới để tiếp tục.",
+    "currentPassword": "Mật khẩu tạm",
+    "newPassword": "Mật khẩu mới",
+    "confirmPassword": "Xác nhận mật khẩu mới",
+    "mismatch": "Mật khẩu mới và xác nhận không khớp.",
+    "wrongCurrent": "Mật khẩu tạm bạn nhập không đúng.",
+    "policyError": "Mật khẩu phải có ít nhất 12 ký tự.",
+    "failed": "Không thể đổi mật khẩu.",
+    "submitting": "Đang lưu…",
+    "submit": "Đổi mật khẩu"
   },
   "products": {
     "createDraftDialogTitle": "Tạo Bản Nháp Sản Phẩm",

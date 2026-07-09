@@ -27,6 +27,12 @@ async function verifyAdminAuth(req, res, next) {
     try {
       const actor = await resolveSessionActor(sessionToken);
       if (actor) {
+        // A user with a temporary password must change it before touching any
+        // other admin API. /api/admin/auth/* (me/logout/change-password) stays
+        // reachable so the frontend can detect the status and let them out.
+        if (actor.status === "PENDING_PASSWORD_CHANGE" && req.baseUrl !== "/api/admin/auth") {
+          return next(new ApiError(403, "Password change required", { code: "PASSWORD_CHANGE_REQUIRED" }));
+        }
         req.actor = actor;
         req.adminActor = actor.email; // keep audit attribution working
         return next();

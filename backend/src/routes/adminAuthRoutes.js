@@ -1,4 +1,5 @@
 import express from "express";
+import bcrypt from "bcryptjs";
 import { z } from "zod";
 import prisma from "../lib/prisma.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
@@ -7,6 +8,7 @@ import { recordAuditEvent } from "../lib/audit.js";
 import { SESSION_COOKIE_NAME } from "../lib/sessionService.js";
 import { buildSessionCookieOptions, sessionCookieMaxAgeMs } from "../lib/sessionCookie.js";
 import { CSRF_COOKIE_NAME, buildCsrfCookieOptions, generateCsrfToken } from "../lib/csrf.js";
+import { passwordSchema } from "../validation/authSchemas.js";
 import {
   buildMePayload,
   countRecentIpFailures,
@@ -27,6 +29,13 @@ const loginSchema = z
     emailOrUsername: z.string().trim().min(1),
     password: z.string().min(1),
     rememberMe: z.boolean().optional(),
+  })
+  .strict();
+
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1),
+    newPassword: passwordSchema,
   })
   .strict();
 
@@ -165,6 +174,56 @@ router.get(
     const csrfToken = generateCsrfToken();
     res.cookie(CSRF_COOKIE_NAME, csrfToken, buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
     res.status(200).json({ ...me, csrfToken });
+  }),
+);
+
+// Self-service password change. Reachable even while status is
+// PENDING_PASSWORD_CHANGE (see middleware/auth.js), since it's the only way
+// out of that gate for a user created with a temporary password.
+router.post(
+  "/change-password",
+  requireAdminApiKeyForAllMethods,
+  validateBody(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.actor?.userId) throw new ApiError(401, "Unauthorized");
+    const { currentPassword, newPassword } = req.validatedBody;
+
+    const user = await prisma.user.findUnique({ where: { id: req.actor.userId } });
+    if (!user || !(await verifyPassword(currentPassword, user))) {
+      throw new ApiError(401, "Current password is incorrect");
+    }
+
+    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          status: user.status === "PENDING_PASSWORD_CHANGE" ? "ACTIVE" : user.status,
+        },
+      }),
+      // A changed password invalidates every other session; the current one
+      // (the one making this request) is left alone so the user isn't logged out.
+      prisma.session.updateMany({
+        where: { userId: user.id, revokedAt: null, id: { not: req.actor.sessionId ?? undefined } },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    await recordAuditEvent({
+      action: "auth.change_password",
+      targetType: "User",
+      targetId: user.id,
+      actor: req.actor,
+      success: true,
+      requestId: req.requestId,
+      ipAddress: req.ip ?? null,
+      userAgent: req.get("user-agent")?.slice(0, 300) ?? null,
+    });
+
+    const csrfToken = generateCsrfToken();
+    res.cookie(CSRF_COOKIE_NAME, csrfToken, buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
+    res.status(200).json({ ...(await buildMePayload(user.id)), csrfToken });
   }),
 );
 

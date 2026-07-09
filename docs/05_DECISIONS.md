@@ -1,6 +1,6 @@
 # Decisions
 
-Last consolidated: 2026-06-29.
+Last consolidated: 2026-07-09.
 
 ## 2026-06-13 - Selectable Local Or R2 Storage
 
@@ -75,8 +75,10 @@ Impact: production/staging automation should use `ADMIN_USERNAME` and
 test-only and must not be extended. JWT Bearer auth was removed after the
 session path passed the release gate.
 
-Future: add real identity, roles, revocation, MFA, and individual audit
-attribution before broad production operator access.
+Update (2026-07-09): real identity, org-scoped roles, session revocation, and
+individual audit attribution shipped as the account system MVP
+(`docs/08_ACCOUNT_SYSTEM_SPEC.md`), deployed to production. Future: MFA, SSO,
+and email invite/reset remain before broad external operator onboarding.
 
 ## 2026-06-14 - Showroom-Specific Editor, Not Three.js Editor Fork
 
@@ -240,7 +242,7 @@ need shared presets, analytics, or asset references.
 
 | Decision | Needed from |
 | --- | --- |
-| Production identity provider and role model | Product/operations |
+| Production SSO/identity provider (role model itself is implemented — see `docs/08_ACCOUNT_SYSTEM_SPEC.md`) | Product/operations |
 | Production domains for frontend, API, and assets | Operations |
 | R2 CORS, lifecycle, token scope, custom domain | Operations |
 | PostgreSQL backup retention and restore owner | Operations |

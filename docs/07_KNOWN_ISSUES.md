@@ -1,6 +1,6 @@
 # Known Issues And Documentation Migration Report
 
-Last consolidated: 2026-06-28.
+Last consolidated: 2026-07-09.
 
 ## Unresolved Knowledge Gaps
 
@@ -18,8 +18,9 @@ Manual input required:
 - Sentry/alert destinations and incident ownership are not confirmed.
 - Expected traffic, performance SLOs, and supported browser/device matrix are
   unknown.
-- Production identity provider, roles, revocation, and MFA requirements are
-  unknown.
+- Role model, revocation, and per-operator audit attribution are now
+  implemented (`docs/08_ACCOUNT_SYSTEM_SPEC.md`); a production SSO/identity
+  provider and MFA requirements remain unknown/undecided.
 - Mobile-specific Admin UX is intentionally deferred; current operator screens
   are optimized for desktop/web admin use.
 - Source asset backup and version retention location is unknown.
@@ -32,7 +33,7 @@ Manual input required:
 | --- | --- |
 | Large GLB/HDR assets can dominate load time | Real production assets must be measured and optimized |
 | SPA social metadata requires JS | SSR/edge rendering needed for non-JS crawler support |
-| Admin auth lacks roles/revocation/MFA | JWT login is MVP/staging-grade, not full identity |
+| Admin auth lacks MFA/SSO | Session-cookie auth with real accounts, org-scoped roles, revocation, and audit attribution is implemented and in production (`docs/08_ACCOUNT_SYSTEM_SPEC.md`); MFA/SSO/email invite-reset remain future work |
 | Legacy asset key columns remain | Keep until Asset rollout is production-proven |
 | READY thumbnail orphan cleanup is manual | Add reporting before automatic deletion |
 | Generated preview images can become orphaned after regenerate/delete flows | Use `npm run preview:cleanup` until automated retention is expanded |
