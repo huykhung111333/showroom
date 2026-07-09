@@ -78,6 +78,19 @@ enum PublishPolicy {
   REQUIRE_APPROVAL
 }
 
+enum PublishReviewTargetType {
+  PRODUCT
+  SHOWROOM
+}
+
+enum PublishReviewStatus {
+  SUBMITTED
+  REJECTED
+  CANCELED
+  STALE
+  PUBLISHED
+}
+
 enum MembershipStatus {
   ACTIVE
   DISABLED
@@ -462,6 +475,8 @@ model User {
   systemRoles      SystemRoleAssignment[]
   sessions         Session[]
   loginAttempts    LoginAttempt[]
+  submittedPublishReviews PublishReview[] @relation("PublishReviewSubmitter")
+  reviewedPublishReviews  PublishReview[] @relation("PublishReviewReviewer")
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -480,6 +495,7 @@ model Organization {
   products        Product[]
   showrooms       Showroom[]
   assets          Asset[]
+  publishReviews  PublishReview[]
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -547,4 +563,34 @@ model LoginAttempt {
   @@index([emailOrUsername, createdAt])
   @@index([ipAddress, createdAt])
   @@index([userId, createdAt])
+}
+
+// Phase 7 Publish Approval (docs/10_PUBLISH_APPROVAL_SPEC.md). Only exists for
+// organization-owned content whose org has publishPolicy=REQUIRE_APPROVAL;
+// system/shared content and DIRECT-policy orgs never create a row here.
+// Append-only: rows are never deleted, only new rows are added per submission.
+model PublishReview {
+  id                String                  @id @default(cuid())
+  targetType        PublishReviewTargetType
+  targetId          String
+  organizationId    String
+  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submittedByUserId String
+  submittedBy       User                    @relation("PublishReviewSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  reviewedByUserId  String?
+  reviewedBy        User?                   @relation("PublishReviewReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  status            PublishReviewStatus
+  draftHash         String
+  draftVersion      String?
+  checklistSnapshot Json
+  submitComment     String?
+  reviewComment     String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  reviewedAt        DateTime?
+  publishedAt       DateTime?
+
+  @@index([targetType, targetId, status])
+  @@index([organizationId, status, createdAt])
+  @@index([submittedByUserId, createdAt])
 }
