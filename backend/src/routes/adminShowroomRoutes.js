@@ -20,7 +20,7 @@ import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
 import { hasPermission, resourceScopeWhere } from "../lib/authz.js";
 import { PERMISSIONS } from "../lib/permissions.js";
-import { computeDraftHash, createReview, listReviewsForTarget } from "../lib/publishReviewService.js";
+import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
@@ -152,6 +152,7 @@ router.patch(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "write");
     const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version);
+    await markStaleIfDraftChanged("SHOWROOM", req.params.id, computeDraftHash(draft.configSnapshot));
     res.json({
       configSnapshot: await serializeShowroomConfig(req, draft.configSnapshot),
       version: draft.version,
@@ -210,15 +211,16 @@ router.post(
 
 router.post(
   "/:id/reviews/:reviewId/approve",
-  requirePermission(PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH),
   asyncHandler(async (req, res) => {
-    const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor, { includeDraft: true });
+    const { showroom, review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor, { includeDraft: true });
+    if (!canReview(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
 
     if (review.status !== "SUBMITTED") {
       throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
     }
 
-    const showroom = await prisma.showroom.findUnique({ where: { id: req.params.id }, include: { draft: true } });
     const currentHash = computeDraftHash(showroom.draft?.configSnapshot ?? {});
     if (currentHash !== review.draftHash) {
       await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
@@ -247,7 +249,7 @@ router.post(
   validateBody(reviewCommentSchema),
   asyncHandler(async (req, res) => {
     const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor);
-    if (!canReviewOrReject(req.actor)) {
+    if (!canReview(req.actor)) {
       throw new ApiError(403, "Insufficient permissions");
     }
     if (review.status !== "SUBMITTED") {
@@ -272,7 +274,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { review } = await loadShowroomReview(req.params.id, req.params.reviewId, req.actor);
     const isSubmitter = review.submittedByUserId === req.actor.userId;
-    if (!isSubmitter && !canReviewOrReject(req.actor)) {
+    if (!isSubmitter && !canReview(req.actor)) {
       throw new ApiError(403, "Insufficient permissions");
     }
     if (review.status !== "SUBMITTED") {
@@ -416,7 +418,7 @@ async function loadShowroomReview(showroomId, reviewId, actor, { includeDraft = 
   return { showroom, review };
 }
 
-function canReviewOrReject(actor) {
+function canReview(actor) {
   return hasPermission(actor, PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH) || hasPermission(actor, PERMISSIONS.SYSTEM_PUBLISH_REVIEW);
 }
 

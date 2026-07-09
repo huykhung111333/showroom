@@ -248,6 +248,38 @@ test("approve rejects a stale draftHash and flips the review to STALE", async ()
   assert.equal(updated.status, "STALE");
 });
 
+test("PATCHing the draft after submission immediately flips the active review to STALE", async () => {
+  const org = await makeOrg("draft-patch-marks-stale");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const review = await (await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(review.id);
+
+  const patchRes = await api(`/admin/products/${productId}/draft`, {
+    method: "PATCH",
+    auth: editor,
+    body: { config: { name: "Chair (edited via PATCH)" } },
+  });
+  assert.equal(patchRes.status, 200);
+
+  const updated = await prisma.publishReview.findUnique({ where: { id: review.id } });
+  assert.equal(updated.status, "STALE");
+});
+
+test("PATCHing the draft when there is no active review is a no-op (no review to mark stale)", async () => {
+  const org = await makeOrg("draft-patch-no-active-review");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const patchRes = await api(`/admin/products/${productId}/draft`, {
+    method: "PATCH",
+    auth: editor,
+    body: { config: { name: "Chair (edited, nothing submitted yet)" } },
+  });
+  assert.equal(patchRes.status, 200);
+});
+
 test("ORG_EDITOR cannot approve (lacks org.content.review_publish)", async () => {
   const org = await makeOrg("approve-forbidden");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");
@@ -465,6 +497,24 @@ test("SYSTEM_EDITOR force-publishes a REJECTED review via override", async () =>
 
   const product = await prisma.product.findUnique({ where: { id: productId } });
   assert.equal(product.status, "PUBLISHED");
+});
+
+test("SYSTEM_EDITOR can approve a routine on-hash review (not just override stuck ones)", async () => {
+  const org = await makeOrg("approve-system-editor");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const review = await (await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(review.id);
+
+  const approveRes = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: systemEditor,
+    body: {},
+  });
+  assert.equal(approveRes.status, 200);
+  assert.equal((await approveRes.json()).status, "PUBLISHED");
 });
 
 test("ORG_ADMIN cannot use override-publish (lacks system.publish.override)", async () => {

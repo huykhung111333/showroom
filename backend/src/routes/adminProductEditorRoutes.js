@@ -18,7 +18,7 @@ import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
-import { computeDraftHash, createReview, listReviewsForTarget } from "../lib/publishReviewService.js";
+import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -244,6 +244,7 @@ router.patch(
     const body = req.validatedBody;
     await requireProductExists(req.params.id, req.actor, "write");
     const draft = await upsertDraft(req.params.id, body.config);
+    await markStaleIfDraftChanged("PRODUCT", req.params.id, computeDraftHash(draft.configSnapshot));
     res.json({ updatedAt: draft.updatedAt });
   }),
 );
@@ -318,17 +319,19 @@ async function loadProductReview(productId, reviewId, actor, { includeDraft = fa
   return { product, review };
 }
 
-function canReviewOrReject(actor) {
+function canReview(actor) {
   return hasPermission(actor, PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH) || hasPermission(actor, PERMISSIONS.SYSTEM_PUBLISH_REVIEW);
 }
 
 router.post(
   "/:id/reviews/:reviewId/approve",
-  requirePermission(PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH),
   asyncHandler(async (req, res) => {
     const { product, review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor, {
       includeDraft: true,
     });
+    if (!canReview(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
 
     if (review.status !== "SUBMITTED") {
       throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
@@ -368,7 +371,7 @@ router.post(
   validateBody(reviewDecisionSchema),
   asyncHandler(async (req, res) => {
     const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
-    if (!canReviewOrReject(req.actor)) {
+    if (!canReview(req.actor)) {
       throw new ApiError(403, "Insufficient permissions");
     }
     if (review.status !== "SUBMITTED") {
@@ -393,7 +396,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
     const isSubmitter = review.submittedByUserId === req.actor.userId;
-    if (!isSubmitter && !canReviewOrReject(req.actor)) {
+    if (!isSubmitter && !canReview(req.actor)) {
       throw new ApiError(403, "Insufficient permissions");
     }
     if (review.status !== "SUBMITTED") {

@@ -47,6 +47,19 @@ async function makeOrgUser(orgId, role = "ORG_EDITOR") {
   return { userId: user.id, cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
 }
 
+async function makeSystemUser(role = "SYSTEM_EDITOR") {
+  const user = await prisma.user.create({
+    data: { email: `${role}-${randomUUID()}@example.com`, displayName: role, passwordHash: "hash", systemRoles: { create: { role } } },
+  });
+  userIds.push(user.id);
+  const { token, tokenHash } = generateSessionToken();
+  await prisma.session.create({
+    data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 3_600_000) },
+  });
+  const csrf = "csrf-" + randomUUID();
+  return { userId: user.id, cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
+}
+
 /** A showroom with a complete, valid draft (name/slug) ready to submit or publish. */
 /** A showroom with a complete, valid draft (name/slug/placement) ready to submit or publish. */
 async function makeValidShowroom({ organizationId = null } = {}) {
@@ -169,6 +182,46 @@ test("gap fix: direct /publish blocks ORG_EDITOR under REQUIRE_APPROVAL, still w
   assert.equal(adminPublish.status, 200);
 });
 
+test("PATCHing a Showroom draft after submission immediately flips the active review to STALE", async () => {
+  const org = await makeOrg("showroom-draft-patch-marks-stale");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+
+  const review = await (await api(`/admin/showrooms/${showroomId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(review.id);
+
+  // patchShowroomDraft requires the full config (placements + roomConfig) —
+  // a partial patch is rejected with 400, unlike Product's merge-based upsertDraft.
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: `models/${showroomId}.glb` } });
+  const patchRes = await api(`/admin/showrooms/${showroomId}/draft`, {
+    method: "PATCH",
+    auth: editor,
+    body: {
+      config: {
+        name: "Loft (edited via PATCH)",
+        slug: `loft-${showroomId}`,
+        placements: [{
+          localId: "decoration-1",
+          assetId: asset.id,
+          linkedProductId: null,
+          instanceLabel: "Chair",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          isInteractive: false,
+          editorLocked: false,
+        }],
+        roomConfig: {},
+      },
+    },
+  });
+  assert.equal(patchRes.status, 200);
+
+  const updated = await prisma.publishReview.findUnique({ where: { id: review.id } });
+  assert.equal(updated.status, "STALE");
+});
+
 test("reject and cancel work the same as Product", async () => {
   const org = await makeOrg("showroom-reject-cancel");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");
@@ -201,16 +254,7 @@ test("override-publish force-publishes a rejected Showroom review", async () => 
   const org = await makeOrg("showroom-override");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");
   const admin = await makeOrgUser(org.id, "ORG_ADMIN");
-  const systemEditor = await (async () => {
-    const user = await prisma.user.create({
-      data: { email: `sysed-${randomUUID()}@example.com`, displayName: "SysEd", passwordHash: "hash", systemRoles: { create: { role: "SYSTEM_EDITOR" } } },
-    });
-    userIds.push(user.id);
-    const { token, tokenHash } = generateSessionToken();
-    await prisma.session.create({ data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 3_600_000) } });
-    const csrf = "csrf-" + randomUUID();
-    return { cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
-  })();
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
 
   const showroomId = await makeValidShowroom({ organizationId: org.id });
   const review = await (await api(`/admin/showrooms/${showroomId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
@@ -264,6 +308,24 @@ test("audit: Showroom submit/approve record publish_review actions with targetTy
   const approveEvent = await waitForAudit(approveRes.headers.get("x-request-id"));
   assert.equal(approveEvent.action, "publish_review.approve");
   assert.equal(approveEvent.targetType, "Showroom");
+});
+
+test("SYSTEM_EDITOR can approve a routine on-hash Showroom review (not just override stuck ones)", async () => {
+  const org = await makeOrg("showroom-approve-system-editor");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+
+  const review = await (await api(`/admin/showrooms/${showroomId}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(review.id);
+
+  const approveRes = await api(`/admin/showrooms/${showroomId}/reviews/${review.id}/approve`, {
+    method: "POST",
+    auth: systemEditor,
+    body: {},
+  });
+  assert.equal(approveRes.status, 200);
+  assert.equal((await approveRes.json()).status, "PUBLISHED");
 });
 
 async function waitForAudit(requestId) {
