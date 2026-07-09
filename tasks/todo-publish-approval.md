@@ -10,7 +10,7 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] ▣ CHECKPOINT A — prisma validate pass (T1.1); test cũ xanh (chỉ 1 assertion SYSTEM_EDITOR cập nhật có chủ đích theo spec, không phải regression); test mới cho REQUIRE_APPROVAL xanh.
 
 ## Phase 2 — Product Review Workflow (Backend)
-- [ ] T2.1 publishReviewService.js — create/list/draftHash/stale
+- [x] T2.1 publishReviewService.js — create/list/draftHash/stale; test `backend/test/publishReviewService.test.js` (239/239 backend suite, +9 mới)
 - [ ] T2.2 Product submit-for-review `POST /:id/reviews`
 - [ ] T2.3 Product approve (atomic publish) + vá gap scoping route `/publish`
 - [ ] T2.4 Reject / Cancel
