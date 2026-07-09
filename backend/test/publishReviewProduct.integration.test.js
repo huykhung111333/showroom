@@ -47,6 +47,24 @@ async function makeOrgUser(orgId, role = "ORG_EDITOR") {
   return { userId: user.id, cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
 }
 
+async function makeSystemUser(role = "SYSTEM_EDITOR") {
+  const user = await prisma.user.create({
+    data: {
+      email: `${role}-${randomUUID()}@example.com`,
+      displayName: role,
+      passwordHash: "hash",
+      systemRoles: { create: { role } },
+    },
+  });
+  userIds.push(user.id);
+  const { token, tokenHash } = generateSessionToken();
+  await prisma.session.create({
+    data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 3_600_000) },
+  });
+  const csrf = "csrf-" + randomUUID();
+  return { userId: user.id, cookieHeader: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`, csrf };
+}
+
 /** A product with a complete, valid draft (name/slug/READY model) ready to submit or publish. */
 async function makeValidProduct({ organizationId = null } = {}) {
   const id = `review-product-${randomUUID()}`;
@@ -408,4 +426,68 @@ test("cannot reject or cancel a review that already left SUBMITTED", async () =>
 
   const cancelAfterReject = await api(`/admin/products/${productId}/reviews/${review.id}/cancel`, { method: "POST", auth: editor, body: {} });
   assert.equal(cancelAfterReject.status, 409);
+});
+
+test("SYSTEM_EDITOR force-publishes a REJECTED review via override", async () => {
+  const org = await makeOrg("override-rejected");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+  await api(`/admin/products/${productId}/reviews/${review.id}/reject`, { method: "POST", auth: admin, body: {} });
+
+  const overrideRes = await api(`/admin/products/${productId}/reviews/${review.id}/override-publish`, {
+    method: "POST",
+    auth: systemEditor,
+    body: {},
+  });
+  assert.equal(overrideRes.status, 200);
+  const overridden = await overrideRes.json();
+  assert.equal(overridden.status, "PUBLISHED");
+
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  assert.equal(product.status, "PUBLISHED");
+});
+
+test("ORG_ADMIN cannot use override-publish (lacks system.publish.override)", async () => {
+  const org = await makeOrg("override-forbidden");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const overrideRes = await api(`/admin/products/${productId}/reviews/${review.id}/override-publish`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  assert.equal(overrideRes.status, 403);
+});
+
+test("override-publish refuses a review that is already PUBLISHED or CANCELED", async () => {
+  const org = await makeOrg("override-already-resolved");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  const cancelRes = await api(`/admin/products/${productId}/reviews/${review.id}/cancel`, { method: "POST", auth: editor, body: {} });
+  assert.equal(cancelRes.status, 200);
+
+  const overrideRes = await api(`/admin/products/${productId}/reviews/${review.id}/override-publish`, {
+    method: "POST",
+    auth: systemEditor,
+    body: {},
+  });
+  assert.equal(overrideRes.status, 409);
 });

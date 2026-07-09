@@ -401,6 +401,33 @@ router.post(
 );
 
 router.post(
+  "/:id/reviews/:reviewId/override-publish",
+  requirePermission(PERMISSIONS.SYSTEM_PUBLISH_OVERRIDE),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    if (review.status === "PUBLISHED" || review.status === "CANCELED") {
+      throw new ApiError(409, `Review is already ${review.status.toLowerCase()}`);
+    }
+
+    // Force through regardless of draftHash/status — escalation path for a
+    // stuck SUBMITTED/STALE/REJECTED review (docs/10 Workflow step 8).
+    // Always publishes the current draft; PublishReview keeps no separate
+    // config snapshot to "replay" an older state.
+    await publishProductDraft(req.params.id);
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "publish");
