@@ -23,6 +23,7 @@ import adminUserRoutes from "./routes/adminUserRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
+import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
@@ -120,6 +121,7 @@ app.use("/api/admin/environments", adminEnvironmentRoutes);
 app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
+app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();
   const [dbCheck, storageCheck] = await Promise.allSettled([
