@@ -1,7 +1,10 @@
 # SPEC: Asset Preview Generation — Production-Ready Worker
 
 **Date:** 2026-07-01  
-**Status:** Draft — awaiting approval before `/plan`  
+**Status:** Shipped — implemented (`backend/scripts/previewWorker.js`,
+`previewCleanup.js`, wired to `npm run preview:worker`/`preview:cleanup`);
+see `docs/03_CURRENT_STATE.md` and `docs/07_KNOWN_ISSUES.md` for current
+operational notes  
 **Scope:** Infrastructure hardening only — no render quality changes, no new admin UI  
 
 ---

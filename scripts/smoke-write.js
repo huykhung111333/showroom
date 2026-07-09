@@ -10,18 +10,19 @@
  *   - Refuses targets with known production indicators
  *   - Only writes to the key namespace: public/tests/staging-smoke/
  *   - Self-cleans on any failure (attempts asset deletion in finally block)
- *   - Never logs the presigned URL or admin API key
+ *   - Never logs the presigned URL or admin password
  *   - CI pipelines must NOT run this script automatically on production
  *
  * Required env:
  *   BACKEND_URL    — backend API origin
- *   ADMIN_API_KEY  — admin API key (required; refused without it)
+ *   ADMIN_USERNAME — admin username or email
+ *   ADMIN_PASSWORD — admin password
  *
  * Optional env:
  *   WORKER_URL     — Worker origin for post-complete verification
  *
  * Usage:
- *   TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-staging-write
+ *   TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_USERNAME=... ADMIN_PASSWORD=... node scripts/smoke-write.js --allow-staging-write
  *
  * Exit code 0 = lifecycle completed and cleaned up successfully.
  * Exit code 1 = error or missing flag.
@@ -36,7 +37,7 @@ if (!process.argv.includes("--allow-staging-write")) {
   console.error("ERROR: Staging write lifecycle requires: --allow-staging-write");
   console.error("       This prevents accidental execution in CI pipelines.");
   console.error("\nUsage:");
-  console.error("  TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_API_KEY=... node scripts/smoke-write.js --allow-staging-write");
+  console.error("  TARGET_ENVIRONMENT=staging BACKEND_URL=... ADMIN_USERNAME=... ADMIN_PASSWORD=... node scripts/smoke-write.js --allow-staging-write");
   process.exit(1);
 }
 
@@ -112,7 +113,7 @@ async function main() {
   console.log(`smoke-write — ${new Date().toISOString()}`);
   console.log(`  BACKEND_URL : ${BACKEND_URL}`);
   console.log(`  WORKER_URL  : ${WORKER_URL || "(not set)"}`);
-  console.log(`  ADMIN_API_KEY: [set]`);
+  console.log(`  ADMIN_USERNAME: [set]`);
   console.log(`  Key namespace: ${TEST_KEY_PREFIX}/\n`);
 
   const uuid = randomUUID();
@@ -169,6 +170,10 @@ async function main() {
     if (completedAsset.status !== "READY") {
       throw new Error(`asset status after complete: ${completedAsset.status} — ${JSON.stringify(completedAsset.validationErrors)}`);
     }
+    // The server appends a uniqueness suffix to new asset keys (see
+    // uploadService.js uniquifyKey), so the stored key can differ from the
+    // one requested. Use the server's actual key for any public URL checks.
+    const storedAssetKey = completedAsset.key;
     done(`status=${completedAsset.status}`);
 
     // Step 4: Verify DB record is READY
@@ -181,7 +186,7 @@ async function main() {
     // Step 5: Verify Worker Range read (optional)
     if (WORKER_URL) {
       step("verify Worker Range read");
-      const rangeRes = await fetch(`${WORKER_URL}/${assetKey}`, {
+      const rangeRes = await fetch(`${WORKER_URL}/${storedAssetKey}`, {
         headers: { Range: "bytes=0-11" },
       });
       if (rangeRes.status !== 206 && rangeRes.status !== 200) {
@@ -251,7 +256,7 @@ async function main() {
     // Step 8: Verify Worker returns 404 (optional)
     if (WORKER_URL) {
       step("verify Worker returns 404 after delete");
-      const afterWorkerRes = await fetch(`${WORKER_URL}/${assetKey}`);
+      const afterWorkerRes = await fetch(`${WORKER_URL}/${storedAssetKey}`);
       if (afterWorkerRes.status !== 404) {
         throw new Error(`expected Worker 404, got ${afterWorkerRes.status}`);
       }

@@ -5,6 +5,7 @@ import { loadAuditEvents } from "./adminApi";
 import { AdminError, StatusBadge } from "./AdminCommon";
 
 const ACTIONS = [
+  "auth.login",
   "upload.create",
   "upload.complete",
   "upload.cancel",
@@ -24,7 +25,7 @@ const ACTIONS = [
   "showroom.publish-changes",
 ];
 
-const TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom"];
+const TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User"];
 const PAGE_SIZE = 100;
 
 export function AuditPage({ adminApiKey, search, onNavigate }) {
@@ -33,11 +34,12 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
   const requestKey = search;
   const [state, setState] = useState({ items: [], pagination: null, loadedKey: null, error: null });
   const [targetIdInput, setTargetIdInput] = useState(filters.targetId);
+  const [actorEmailInput, setActorEmailInput] = useState(filters.actorEmail);
+  const [organizationIdInput, setOrganizationIdInput] = useState(filters.organizationId);
   const [expandedMetadata, setExpandedMetadata] = useState({});
   const debounceRef = useRef(null);
   const loading = state.loadedKey !== requestKey;
   const activeFilterCount = countActiveFilters(filters);
-
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,13 +62,19 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
   }
 
   function handleTargetIdChange(value) {
-    setTargetIdInput(value);
+    handleTextFilterChange("targetId", value, setTargetIdInput);
+  }
+
+  function handleTextFilterChange(name, value, setInput) {
+    setInput(value);
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => updateFilter("targetId", value), 300);
+    debounceRef.current = setTimeout(() => updateFilter(name, value), 300);
   }
 
   function clearFilters() {
     setTargetIdInput("");
+    setActorEmailInput("");
+    setOrganizationIdInput("");
     onNavigate("/admin/audit-events");
   }
 
@@ -149,6 +157,18 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
             <option value="true">{t("audit.success")}</option>
             <option value="false">{t("audit.failure")}</option>
           </FilterSelect>
+          <FilterTextInput
+            label={t("audit.actorEmailLabel")}
+            value={actorEmailInput}
+            onChange={(value) => handleTextFilterChange("actorEmail", value, setActorEmailInput)}
+            placeholder={t("audit.actorEmailPlaceholder")}
+          />
+          <FilterTextInput
+            label={t("audit.organizationIdLabel")}
+            value={organizationIdInput}
+            onChange={(value) => handleTextFilterChange("organizationId", value, setOrganizationIdInput)}
+            placeholder={t("audit.organizationIdPlaceholder")}
+          />
         </div>
       </div>
 
@@ -205,6 +225,15 @@ function FilterSelect({ label, value, onChange, children }) {
   );
 }
 
+function FilterTextInput({ label, value, onChange, placeholder }) {
+  return (
+    <label className="admin-assets-filter-field">
+      <span>{label}</span>
+      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
+    </label>
+  );
+}
+
 function MetadataCell({ metadata, expanded, onToggle }) {
   const { t } = useTranslation("admin");
   const isEmpty = !metadata || Object.keys(metadata).length === 0;
@@ -236,13 +265,16 @@ function parseFilters(search) {
     action: params.get("action") ?? "",
     targetType: params.get("targetType") ?? "",
     targetId: params.get("targetId") ?? "",
+    actorUserId: params.get("actorUserId") ?? "",
+    actorEmail: params.get("actorEmail") ?? "",
+    organizationId: params.get("organizationId") ?? "",
     success: params.get("success") ?? "",
     offset: params.get("offset") ?? "0",
   };
 }
 
 function countActiveFilters(filters) {
-  return ["action", "targetType", "targetId", "success"].filter((key) => Boolean(filters[key])).length;
+  return ["action", "targetType", "targetId", "actorUserId", "actorEmail", "organizationId", "success"].filter((key) => Boolean(filters[key])).length;
 }
 
 function formatRange(t, pagination, itemCount) {

@@ -176,7 +176,7 @@ async function openAdmin(page, path) {
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 async function canScroll(locator) {

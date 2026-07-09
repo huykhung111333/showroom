@@ -10,9 +10,11 @@ import {
   ChevronRight,
   ClipboardList,
   EyeOff,
+  Building2,
   Filter,
   Globe2,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
   Monitor,
@@ -20,6 +22,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Users,
   Wand2,
   X,
 } from "lucide-react";
@@ -28,16 +31,16 @@ import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   archiveProduct,
   createProductDraft,
+  fetchMe,
   loadAdminProductsPage,
   loginAdmin,
+  logoutAdmin,
   publishProduct,
   unpublishProduct,
 } from "./adminApi";
-import {
-  clearStoredAdminApiKey,
-  getStoredAdminApiKey,
-  storeAdminApiKey,
-} from "./adminAuth";
+import { clearLegacyAdminTokens } from "./adminAuth";
+import { SESSION_SENTINEL } from "./authHeaders";
+import { visibleNavItems } from "./accountNav";
 
 const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
 const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
@@ -48,6 +51,9 @@ const ShowroomEditorPage = lazy(() => import("./ShowroomEditorPage").then((m) =>
 const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => ({ default: m.ProductEditorPage })));
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
+const OrganizationsPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.OrganizationsPage })));
+const UsersPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.UsersPage })));
+const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
 
 const NAV_ITEMS = [
   { kinds: ["ops-overview"], labelKey: "overview", href: "/admin", icon: LayoutDashboard },
@@ -56,16 +62,33 @@ const NAV_ITEMS = [
   { kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
   { kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
+  { kinds: ["publish-reviews"], labelKey: "publishReviews", href: "/admin/publish-reviews", icon: ListChecks, anyPermission: ["org.content.review_publish", "system.publish.review"] },
+  { kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
+  { kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
 
 export function AdminApp({ onNavigate }) {
   const { t } = useTranslation("admin");
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
-  const [adminApiKey, setAdminApiKey] = useState(getStoredAdminApiKey);
+  const [me, setMe] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Auth is cookie-based; children still receive a truthy adminApiKey so their
+  // prop threading and truthiness guards keep working, but it carries no token.
+  const adminApiKey = SESSION_SENTINEL;
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
+
+  useEffect(() => {
+    clearLegacyAdminTokens();
+    let active = true;
+    fetchMe()
+      .then((payload) => { if (active) setMe(payload); })
+      .catch(() => { if (active) setMe(null); })
+      .finally(() => { if (active) setAuthChecked(true); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -75,15 +98,19 @@ export function AdminApp({ onNavigate }) {
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
   }, [onNavigate, route.kind]);
 
-  if (!adminApiKey) {
-    return <AdminLoginScreen onLogin={(token) => { storeAdminApiKey(token); setAdminApiKey(token); }} />;
+  if (!authChecked) {
+    return <AdminRouteLoading label={t("routeLoading.default", "Loading…")} />;
+  }
+
+  if (!me) {
+    return <AdminLoginScreen onLogin={setMe} />;
   }
 
   if (route.kind === "product-visual-editor") {
     return (
       <ToastProvider>
         <Suspense fallback={<AdminRouteLoading label={t("routeLoading.productEditor")} />}>
-          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} />
+          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} me={me} />
         </Suspense>
       </ToastProvider>
     );
@@ -98,7 +125,8 @@ export function AdminApp({ onNavigate }) {
             showroomId={route.id}
             adminApiKey={adminApiKey}
             onNavigate={navigate}
-            onSessionExpired={() => { clearStoredAdminApiKey(); setAdminApiKey(""); }}
+            onSessionExpired={() => setMe(null)}
+            me={me}
           />
         </Suspense>
       </ToastProvider>
@@ -106,8 +134,7 @@ export function AdminApp({ onNavigate }) {
   }
 
   function logout() {
-    clearStoredAdminApiKey();
-    setAdminApiKey("");
+    logoutAdmin().catch(() => {}).finally(() => setMe(null));
   }
 
   function handleNavLink(href) {
@@ -132,7 +159,7 @@ export function AdminApp({ onNavigate }) {
         </div>
 
         <nav className="admin-sidebar-nav" aria-label={t("nav.ariaLabel")}>
-          {NAV_ITEMS.map(({ kinds, labelKey, href, icon: Icon }) => {
+          {visibleNavItems(NAV_ITEMS, me.permissions).map(({ kinds, labelKey, href, icon: Icon }) => {
             const active = kinds.includes(route.kind);
             return (
               <button
@@ -185,6 +212,9 @@ export function AdminApp({ onNavigate }) {
           {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "organizations-list" && <OrganizationsPage key={routeKey} adminApiKey={adminApiKey} />}
+          {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
+          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>
@@ -585,11 +615,15 @@ function AdminLoginScreen({ onLogin }) {
     setLoading(true);
     setError(null);
     try {
-      const { token } = await loginAdmin(username.trim(), password);
-      onLogin(token);
+      const me = await loginAdmin(username.trim(), password);
+      onLogin(me);
     } catch (err) {
       if (err.status === 401) {
         setError(t("login.invalidCredentials"));
+      } else if (err.status === 423) {
+        setError(t("login.accountLocked"));
+      } else if (err.status === 429) {
+        setError(t("login.tooManyAttempts"));
       } else if (err.message) {
         setError(t("error.systemWrapped", { ns: "common", message: err.message }));
       } else {
@@ -656,6 +690,9 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/assets/new") return { kind: "asset-create" };
   if (pathname === "/admin/assets/upload") return { kind: "asset-upload" };
   if (pathname === "/admin/audit-events") return { kind: "audit-events" };
+  if (pathname === "/admin/organizations") return { kind: "organizations-list" };
+  if (pathname === "/admin/users") return { kind: "users-list" };
+  if (pathname === "/admin/publish-reviews") return { kind: "publish-reviews" };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
   const productEditor = pathname.match(/^\/admin\/products\/([^/]+)\/editor$/);

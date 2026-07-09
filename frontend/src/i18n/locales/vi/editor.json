@@ -292,7 +292,13 @@
     "checking": "Đang kiểm tra...",
     "publishing": "Đang xuất bản...",
     "published": "Đã xuất bản",
-    "publish": "Xuất bản"
+    "publish": "Xuất bản",
+    "submitForReview": "Gửi duyệt",
+    "submitting": "Đang gửi...",
+    "reviewSubmitted": "Đã gửi để duyệt.",
+    "reviewPending": "Đang chờ duyệt",
+    "reviewStale": "Bản nháp đã đổi — gửi duyệt lại",
+    "reviewRejected": "Đã bị từ chối"
   },
   "versionPanel": {
     "title": "Phiên bản",

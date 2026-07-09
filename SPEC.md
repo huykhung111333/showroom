@@ -2,7 +2,9 @@
 
 **Version:** 1.0
 **Date:** 2026-07-04
-**Status:** Draft — awaiting approval before `/plan`
+**Status:** Shipped — implemented and verified, see Acceptance Criteria below
+(one carried-through gap: Showroom-side e2e checks blocked by unrelated,
+already-uncommitted backend WIP, not by this spec's changes)
 
 > Supersedes the previous `SPEC.md` (Guided Waypoints Navigation Mode, shipped
 > 2026-06-29 per `docs/05_DECISIONS.md`). That content is preserved in git

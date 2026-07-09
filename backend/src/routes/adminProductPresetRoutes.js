@@ -1,10 +1,12 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { requireSystemManageForMutations } from "../middleware/authz.js";
 import { asyncHandler } from "../middleware/errors.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
+router.use(requireSystemManageForMutations);
 
 router.get(
   "/",

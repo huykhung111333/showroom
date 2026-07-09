@@ -23,6 +23,7 @@ The canonical project knowledge base is in:
 - `docs/07_KNOWN_ISSUES.md`
 - `docs/08_ACCOUNT_SYSTEM_SPEC.md`
 - `docs/09_I18N_SPEC.md`
+- `docs/10_PUBLISH_APPROVAL_SPEC.md`
 
 AI/review guidance is in `CLAUDE.md` and `skills/`.
 
@@ -38,8 +39,8 @@ npm run prisma:generate
 node scripts/generateAdminCredentials.js "<PASSWORD_AT_LEAST_12_CHARS>" admin
 ```
 
-Copy the generated `JWT_SECRET`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD_HASH`
-values into `backend/.env`, then start the API:
+Copy the generated `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` values into
+`backend/.env`, then start the API:
 
 ```powershell
 npm run dev
@@ -87,6 +88,7 @@ npm test
 - Assets are stored locally for development or in Cloudflare R2 for production.
 - R2 public reads go through the Worker and are restricted to allowed public
   prefixes.
-- Admin auth uses username/password login and JWT Bearer tokens outside tests.
+- Admin auth uses username/password login with httpOnly session cookies outside
+  tests.
 
 See `docs/06_DEPLOYMENT.md` before any staging or production operation.

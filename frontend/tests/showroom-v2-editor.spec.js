@@ -84,7 +84,7 @@ async function openAdmin(page, path) {
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 async function createShowroom(page, name) {
@@ -109,7 +109,12 @@ function collectConsoleErrors(page) {
   const errors = [];
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    errors.push(message.text());
+    const text = message.text();
+    // The cookie-auth boot probe (GET /auth/me) 401s before login; the browser
+    // logs a generic "Failed to load resource ... 401" network error. Real HTTP
+    // failures are asserted precisely via collectFailedResponses instead.
+    if (/Failed to load resource/i.test(text) && /401/.test(text)) return;
+    errors.push(text);
   });
   return { values: () => errors };
 }
@@ -117,7 +122,12 @@ function collectConsoleErrors(page) {
 function collectFailedResponses(page) {
   const failed = [];
   page.on("response", (response) => {
-    if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
+    // The auth boot probe (GET /auth/me) returns 401 before login — expected,
+    // not a real failure.
+    const isAuthProbe = response.status() === 401 && response.url().includes("/api/admin/auth/me");
+    if (response.status() >= 400 && !isAuthProbe) {
+      failed.push(`${response.status()} ${response.url()}`);
+    }
   });
   return { values: () => failed };
 }

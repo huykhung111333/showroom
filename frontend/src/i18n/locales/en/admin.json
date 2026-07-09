@@ -7,7 +7,51 @@
     "environments": "Environments",
     "assets": "Assets",
     "auditLog": "Audit Log",
+    "publishReviews": "Publish Reviews",
+    "organizations": "Organizations",
+    "users": "Users",
     "logOut": "Log out"
+  },
+  "accounts": {
+    "organizationsTitle": "Organizations",
+    "usersTitle": "Users",
+    "orgName": "Organization name",
+    "orgNamePlaceholder": "e.g. Acme Furniture",
+    "slug": "Slug",
+    "status": "Status",
+    "actions": "Actions",
+    "createOrg": "Create organization",
+    "createUser": "Create user",
+    "enable": "Enable",
+    "disable": "Disable",
+    "email": "Email",
+    "displayName": "Display name",
+    "tempPassword": "Temporary password",
+    "organization": "Organization",
+    "role": "Role",
+    "systemUser": "System",
+    "systemRoles": "System roles",
+    "createFailed": "Could not be created.",
+    "updateFailed": "Could not be updated.",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel"
+  },
+  "publishReviews": {
+    "title": "Publish Reviews",
+    "statusLabel": "Status",
+    "targetTypeLabel": "Target type",
+    "targetIdLabel": "Target",
+    "submittedAtLabel": "Submitted",
+    "allStatuses": "All statuses",
+    "allTargets": "All targets",
+    "approve": "Approve",
+    "reject": "Reject",
+    "rejectCommentPrompt": "Reason for rejection (optional):",
+    "cancel": "Cancel",
+    "override": "Override publish",
+    "staleNote": "Stale — resubmit from the editor",
+    "empty": "No reviews match these filters."
   },
   "sidebar": {
     "subtitle": "Admin Panel"
@@ -44,6 +88,8 @@
     "password": "Password",
     "invalidCredentials": "Invalid username or password.",
     "loginFailed": "Login failed.",
+    "accountLocked": "Account temporarily locked. Please try again later.",
+    "tooManyAttempts": "Too many attempts. Please try again later.",
     "signingIn": "Signing in…",
     "signIn": "Sign in"
   },
@@ -298,6 +344,10 @@
     "targetTypeLabel": "Target type",
     "allTargets": "All targets",
     "resultLabel": "Result",
+    "actorEmailLabel": "Actor email",
+    "actorEmailPlaceholder": "Exact actor email",
+    "organizationIdLabel": "Organization ID",
+    "organizationIdPlaceholder": "Exact organization ID",
     "allResults": "All results",
     "success": "Success",
     "failure": "Failure",
@@ -318,7 +368,8 @@
       "Asset": "Asset",
       "Product": "Product",
       "Environment": "Environment",
-      "Showroom": "Showroom"
+      "Showroom": "Showroom",
+      "User": "User"
     }
   },
   "opsOverview": {

@@ -5,16 +5,12 @@
  *   - "chair" (id: "chair") — PUBLISHED, has model asset
  *
  * Admin credentials: testadmin / testpassword
- * Admin API key:     test-admin-key (Bearer token in the backend env)
+ * Test setup API key: test-admin-key (`x-admin-api-key`, accepted only in NODE_ENV=test)
  */
 import { expect, test } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import process from "node:process";
 
 const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
-const SNAPSHOTS_DIR = join(fileURLToPath(import.meta.url), "..", "snapshots");
 
 /** Sign in and wait for the admin key screen to disappear. */
 async function loginAdmin(page, path = "/admin") {
@@ -27,7 +23,7 @@ async function loginAdmin(page, path = "/admin") {
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator(".admin-key-screen").waitFor({ state: "hidden", timeout: 10_000 });
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
 /** Navigate to /admin/products/:id/editor and wait for editor shell to settle. */
@@ -38,11 +34,11 @@ async function openEditor(page, productId) {
   await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
 }
 
-/** POST /api/admin/products (create draft) using the test admin API key. */
+/** POST /api/admin/products (create draft) using the test-only admin API key. */
 async function createDraftViaApi(name) {
   const res = await fetch(`${BACKEND}/api/admin/products`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer test-admin-key" },
+    headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key" },
     body: JSON.stringify({ name }),
   });
   if (!res.ok) throw new Error(`Create draft failed: ${res.status}`);
@@ -53,7 +49,7 @@ async function createDraftViaApi(name) {
 // Test 1: Editor shell loads and shows correct initial state
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("editor shell loads for a published product", async ({ page }) => {
+test("editor shell loads for a published product", async ({ page }, testInfo) => {
   await openEditor(page, "chair");
 
   // Status badge should reflect PUBLISHED
@@ -73,12 +69,9 @@ test("editor shell loads for a published product", async ({ page }) => {
   // Checklist panel is present
   await expect(page.locator(".pe-checklist")).toBeVisible();
 
-  // Visual regression snapshot
-  try {
-    mkdirSync(SNAPSHOTS_DIR, { recursive: true });
-  } catch { /* already exists */ }
+  // Capture a debug screenshot without mutating tracked snapshot fixtures.
   await page.screenshot({
-    path: join(SNAPSHOTS_DIR, "editor-shell.png"),
+    path: testInfo.outputPath("editor-shell.png"),
     fullPage: false,
   });
 });

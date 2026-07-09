@@ -4,10 +4,12 @@ import prisma from "../lib/prisma.js";
 import { assertReadyAsset } from "../lib/assetService.js";
 import { serializeTemplate } from "../lib/showroomService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { requireSystemManageForMutations } from "../middleware/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
+router.use(requireSystemManageForMutations);
 
 const templateSchema = z.object({
   name: z.string().trim().min(1).max(200),

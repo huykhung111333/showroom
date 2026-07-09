@@ -119,6 +119,7 @@
     "showroomUnlisted": "Showroom unlisted.",
     "showroomUpdated": "Showroom updated.",
     "showroomPublished": "Showroom published.",
+    "reviewSubmitted": "Submitted for review.",
     "couldNotFindCeilingPoint": "Couldn't find a ceiling point there — try clicking closer to the room."
   },
   "createProduct": {
@@ -179,6 +180,10 @@
     "publishTitleAction": "Make this showroom publicly visible at its live URL",
     "publishingEllipsis": "Publishing...",
     "publish": "Publish",
+    "submitForReview": "Submit for review",
+    "reviewPending": "Awaiting review",
+    "reviewStale": "Draft changed — resubmit for review",
+    "reviewRejected": "Review rejected",
     "dismissError": "Dismiss error",
     "showroomAssetsAndScene": "Showroom assets and scene",
     "fpsTitle": "Canvas rendering frames per second",

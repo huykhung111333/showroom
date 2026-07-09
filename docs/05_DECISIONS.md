@@ -62,16 +62,18 @@ internally consistent.
 
 Impact: fallback content may be stale, but it should not be structurally broken.
 
-## 2026-06-14 - JWT Admin Auth Replaces Shared Key For Runtime Use
+## 2026-06-14 - Runtime Admin Auth No Longer Uses Shared Browser Keys
 
-Current non-test Admin auth is username/password -> JWT Bearer token.
+Current non-test Admin auth is username/password -> httpOnly session cookie
+plus CSRF token.
 
 Reason: the shared API key in browser localStorage was inadequate outside test
 fixtures.
 
 Impact: production/staging automation should use `ADMIN_USERNAME` and
 `ADMIN_PASSWORD` through the shared `adminClient`. The legacy API key path is
-test-only and must not be extended.
+test-only and must not be extended. JWT Bearer auth was removed after the
+session path passed the release gate.
 
 Future: add real identity, roles, revocation, MFA, and individual audit
 attribution before broad production operator access.

@@ -4,6 +4,7 @@ import { assetReferenceInclude, serializeAsset, validateAsset } from "./assetSer
 import { enqueuePrimaryPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
 import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
+import { canAccessResource } from "./authz.js";
 import { ApiError } from "../middleware/errors.js";
 
 export function serializeUploadCapabilities() {
@@ -32,6 +33,9 @@ export async function createUpload(req, input) {
   let asset;
   if (input.assetId) {
     asset = await requireRetryableAsset(input.assetId, key, input.kind);
+    if (!canAccessResource(req.actor, asset, "write")) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
     await deleteUploadObjects(asset);
     asset = await prisma.asset.update({
       where: { id: asset.id },
@@ -47,11 +51,15 @@ export async function createUpload(req, input) {
       include: assetReferenceInclude,
     });
   } else {
+    const organizationId = req.actor?.organizationId ?? null;
     asset = await prisma.asset.create({
       data: {
         key,
         kind: input.kind,
         status: "PENDING",
+        organizationId,
+        visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
+        createdByUserId: req.actor?.userId ?? null,
         metadata: uploadMetadata(input, "PENDING"),
       },
       include: assetReferenceInclude,
@@ -89,6 +97,7 @@ export async function createUpload(req, input) {
 export async function completeUpload(req, assetId) {
   assertDirectUpload();
   const asset = await requireUploadAsset(assetId);
+  if (!canAccessResource(req.actor, asset, "write")) throw new ApiError(403, "Insufficient permissions");
   const upload = asset.metadata?.upload;
   if (upload.state === "COMPLETED") return serializeAsset(req, asset);
   if (upload.state === "CANCELLED") throw new ApiError(409, "Cancelled uploads cannot be completed");
@@ -129,6 +138,7 @@ export async function completeUpload(req, assetId) {
 export async function cancelUpload(req, assetId) {
   assertDirectUpload();
   const asset = await requireUploadAsset(assetId);
+  if (!canAccessResource(req.actor, asset, "write")) throw new ApiError(403, "Insufficient permissions");
   const upload = asset.metadata?.upload;
   if (upload.state === "CANCELLED") return serializeAsset(req, asset);
   if (asset.modelProducts.length > 0 || asset.productThumbnails.length > 0) {

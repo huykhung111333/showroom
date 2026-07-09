@@ -31,14 +31,20 @@ services:
         sync: false
       - key: R2_PUBLIC_BASE_URL
         sync: false
-      - key: JWT_SECRET
-        sync: false
       - key: ADMIN_USERNAME
         sync: false
       - key: ADMIN_PASSWORD_HASH
         sync: false
       - key: CORS_ORIGIN
         sync: false
+      # Frontend (Vercel) and backend (Render) are on different registrable
+      # domains, so the session cookie must be SameSite=None or browsers will
+      # silently drop it on every cross-site Admin request. See
+      # docs/06_DEPLOYMENT.md → Environment Variables.
+      - key: SESSION_COOKIE_SAMESITE
+        value: none
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
       - key: TRUST_PROXY
         value: "1"
       - key: SENTRY_DSN

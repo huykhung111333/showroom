@@ -15,13 +15,16 @@ import {
   loadAdminAssets,
   loadAdminEnvironments,
   loadAdminProducts,
+  listShowroomReviews,
   loadUploadCapabilities,
   patchShowroomDraft,
   publishShowroomEditor,
   setShowroomStatus,
+  submitShowroomReview,
   uploadAssetFile,
   validateShowroomEditor,
 } from "./adminApi";
+import { canPublishDirect, canSubmitForReview, findActiveReview, findLastResolvedReview } from "./editor/publishReviewLogic";
 import { buildAssetStorageKey, fileExtension, resolveContentType } from "./assetUploadHelpers";
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
 import { SceneWarmupBridge } from "../showroom-v2/SceneWarmupBridge";
@@ -88,7 +91,7 @@ const AUTOSAVE_MS = 1200;
 const UP_AXIS = Object.freeze(new Vector3(0, 1, 0));
 
 
-export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired }) {
+export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired, me }) {
   const { t } = useTranslation("showroomEditor");
   const toast = useToast();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
@@ -103,6 +106,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const [productsLoading, setProductsLoading] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [publishing, setPublishing] = useState(false);
+  const [reviews, setReviews] = useState([]);
+  const permissions = me?.permissions;
+  const directPublishAllowed = canPublishDirect(permissions);
+  const submitForReviewAllowed = !directPublishAllowed && canSubmitForReview(permissions);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [leftPanelTab, setLeftPanelTab] = useState("scene");
@@ -380,6 +387,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   }, [adminApiKey, initEditor, refreshChecklist, showroomId, t, toast, updateConfig]);
 
   useEffect(() => {
+    if (!showroomId || !submitForReviewAllowed) return undefined;
+    let active = true;
+    listShowroomReviews(showroomId, adminApiKey)
+      .then((list) => { if (active) setReviews(Array.isArray(list) ? list : []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [showroomId, adminApiKey, submitForReviewAllowed]);
+
+  useEffect(() => {
     if (!selectedPlacement?.assetId) return;
     const controller = new AbortController();
     loadAdminProducts(adminApiKey, {
@@ -512,6 +528,28 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       const updated = await publishShowroomEditor(showroomId, adminApiKey);
       initEditor(showroomId, updated, updated.draft, checklist);
       toast?.(t("toasts.showroomPublished"));
+    } catch (error) {
+      if (error.status === 401) handleSessionExpired();
+      else setSaveError(error);
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function submitForReview() {
+    setPublishing(true);
+    setSaveError(null);
+    try {
+      if (isDirty && !(await saveDraft(false))) return;
+      const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
+      setChecklist(freshChecklist);
+      if (!freshChecklist.valid) {
+        setSaveError(new Error(freshChecklist.errors.map((item) => item.message).join("; ")));
+        return;
+      }
+      const review = await submitShowroomReview(showroomId, undefined, adminApiKey);
+      setReviews((prev) => [...prev, review]);
+      toast?.(t("toasts.reviewSubmitted"));
     } catch (error) {
       if (error.status === 401) handleSessionExpired();
       else setSaveError(error);
@@ -1314,9 +1352,35 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               <EyeOff size={15} /> {t("shell.unpublish")}
             </button>
           )}
-          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
-            <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.publish")}
-          </button>
+          {submitForReviewAllowed ? (
+            (() => {
+              const activeReview = findActiveReview(reviews);
+              const lastResolvedReview = !activeReview ? findLastResolvedReview(reviews) : null;
+              if (activeReview) {
+                return (
+                  <span className="v2-toolbar-btn" role="status">
+                    {activeReview.status === "STALE" ? t("shell.reviewStale") : t("shell.reviewPending")}
+                  </span>
+                );
+              }
+              return (
+                <>
+                  <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={submitForReview} disabled={publishing} title={t("shell.publishTitleAction")}>
+                    <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.submitForReview")}
+                  </button>
+                  {lastResolvedReview?.status === "REJECTED" && (
+                    <span className="v2-toolbar-btn" role="alert">{t("shell.reviewRejected")}</span>
+                  )}
+                </>
+              );
+            })()
+          ) : (
+            directPublishAllowed && (
+              <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
+                <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.publish")}
+              </button>
+            )
+          )}
           <LanguageSwitcher />
         </div>
       </header>

@@ -8,6 +8,14 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
 });
 
+async function openAdmin(page, path) {
+  await page.goto(path);
+  await page.getByLabel("Username").fill("testadmin");
+  await page.getByLabel("Password").fill("testpassword");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
 test("loads a product viewer config and runtime UI", async ({ page }) => {
   const configResponse = page.waitForResponse(
     (response) =>
@@ -82,15 +90,7 @@ test("renders the canonical viewer error state when product config response is m
 test("admin can load and save an existing product without changing structured config", async ({
   page,
 }) => {
-  const loginRes = await page.request.post(`${API_BASE_URL}/api/admin/auth`, {
-    data: { username: "testadmin", password: "testpassword" },
-  });
-  const { token } = await loginRes.json();
-  await page.addInitScript((t) => {
-    window.localStorage.setItem("showroom_admin_token", t);
-  }, token);
-
-  await page.goto("/admin/products/chair/edit");
+  await openAdmin(page, "/admin/products/chair/edit");
 
   await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
   const colors = page.getByRole("group", { name: "Colors" });
@@ -128,16 +128,8 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
   );
   expect(createResponse.ok()).toBe(true);
 
-  const loginRes = await page.request.post(`${API_BASE_URL}/api/admin/auth`, {
-    data: { username: "testadmin", password: "testpassword" },
-  });
-  const { token } = await loginRes.json();
-
   try {
-    await page.addInitScript((t) => {
-      window.localStorage.setItem("showroom_admin_token", t);
-    }, token);
-    await page.goto("/admin/products");
+    await openAdmin(page, "/admin/products");
 
     const row = page.locator("tr", { hasText: productId });
     await expect(row).toContainText("Draft");

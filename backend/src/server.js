@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import { pathToFileURL } from "node:url";
 import prisma from "./lib/prisma.js";
@@ -17,14 +18,18 @@ import adminAssetRoutes from "./routes/adminAssetRoutes.js";
 import adminUploadRoutes from "./routes/adminUploadRoutes.js";
 import adminAuditRoutes from "./routes/adminAuditRoutes.js";
 import adminAuthRoutes from "./routes/adminAuthRoutes.js";
+import adminOrganizationRoutes from "./routes/adminOrganizationRoutes.js";
+import adminUserRoutes from "./routes/adminUserRoutes.js";
 import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
+import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
+import { csrfProtection } from "./lib/csrf.js";
 
 dotenv.config();
 initBackendMonitoring();
@@ -60,11 +65,13 @@ app.use(
         callback(new Error("CORS: origin not allowed"));
       }
     },
+    credentials: true,
     exposedHeaders: ["x-request-id"],
   }),
 );
 
 app.use(express.json());
+app.use(cookieParser());
 if (storageConfig.provider === "local") {
   app.use("/storage", express.static(STORAGE_DIRECTORY));
 }
@@ -94,6 +101,7 @@ const adminLimiter = rateLimit({
 
 app.use("/api/", apiLimiter);
 app.use("/api/admin", adminLimiter);
+app.use("/api/admin", csrfProtection);
 app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin", auditAdminMutation);
 
@@ -102,6 +110,8 @@ app.get("/", (req, res) => {
 });
 app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
+app.use("/api/admin/organizations", adminOrganizationRoutes);
+app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/admin/products", adminProductEditorRoutes);
 app.use("/api/admin/product-presets", adminProductPresetRoutes);
@@ -111,6 +121,7 @@ app.use("/api/admin/environments", adminEnvironmentRoutes);
 app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
+app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();
   const [dbCheck, storageCheck] = await Promise.allSettled([

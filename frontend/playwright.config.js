@@ -68,7 +68,6 @@ export default defineConfig({
         ...env,
         NODE_ENV: "test",
         ADMIN_API_KEY: "test-admin-key",
-        JWT_SECRET: "test-jwt-secret-32-chars-minimum-xx",
         ADMIN_USERNAME: "testadmin",
         ADMIN_PASSWORD_HASH: "$2b$10$GTCnkeOAgfypCljlrE/3F.KjUKTf9nKQxwt3DpR9uF9tjKGJrekP6",
         CORS_ORIGIN: frontendUrl,

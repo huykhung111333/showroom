@@ -123,22 +123,24 @@ Cross-cutting backend behavior:
 
 Current Admin auth:
 
-1. Operator submits username/password to `POST /api/admin/auth`.
-2. Backend checks `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and `JWT_SECRET`.
-3. Password is verified with bcrypt.
-4. Backend returns a JWT Bearer token with a 24h lifetime.
-5. Frontend sends `Authorization: Bearer <token>` on Admin requests.
+1. Operator submits username/password to `POST /api/admin/auth/login`.
+2. Backend verifies the account password with bcrypt and applies login
+   throttling/lockout.
+3. Backend creates a revocable server-side `Session`, sets an httpOnly session
+   cookie, and returns the sanitized `/me` payload plus a CSRF token.
+4. Frontend sends credentialed Admin requests; unsafe methods echo
+   `X-CSRF-Token`.
+5. `GET /api/admin/auth/me` is the source of truth for roles, organization,
+   permissions, and refreshed CSRF token.
 
 Legacy `x-admin-api-key` is test-only. It is accepted only when
 `NODE_ENV=test`, and only to keep tests and migration verification simple.
 
 Limitations:
 
-- No per-action roles.
-- No server-side session revocation.
 - No MFA.
-- JWT actor attribution is username-based but still a single configured admin
-  account unless production identity is added.
+- Production identity provider, MFA, and broad operator onboarding are still
+  pending operations/product decisions.
 
 ## Database
 
@@ -276,7 +278,10 @@ Public:
 
 Admin:
 
-- `POST /api/admin/auth`
+- `POST /api/admin/auth/login`
+- `POST /api/admin/auth/logout`
+- `POST /api/admin/auth/logout-all`
+- `GET /api/admin/auth/me`
 - `/api/admin/products/*`
 - `/api/admin/environments/*`
 - `/api/admin/assets/*`

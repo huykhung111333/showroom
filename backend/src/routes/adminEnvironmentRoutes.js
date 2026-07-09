@@ -1,5 +1,6 @@
 import express from "express";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { requireSystemManageForMutations } from "../middleware/authz.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 import prisma from "../lib/prisma.js";
 import { serializeAsset } from "../lib/assetService.js";
@@ -8,6 +9,7 @@ import { storageProvider } from "../lib/storageProvider.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
+router.use(requireSystemManageForMutations);
 
 const environmentInclude = { hdrAsset: true };
 const ENVIRONMENT_STATUSES = new Set(["DRAFT", "PUBLIC", "ARCHIVED"]);

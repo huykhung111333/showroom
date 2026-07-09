@@ -44,8 +44,8 @@ Showroom is a web-based 3D product showroom with three deployable units:
 - Do not reintroduce duplicate historical docs, task files, or generic agent
   prompts.
 - Asset keys are safe relative paths, not public URLs.
-- Non-test Admin auth is JWT Bearer token based. The legacy `x-admin-api-key`
-  path is test-only.
+- Non-test Admin auth uses httpOnly session cookies plus CSRF. The legacy
+  `x-admin-api-key` path is test-only.
 - Keep legacy `Product.modelUrl` and `Environment.hdrUrl` columns until a fresh
   migration decision says otherwise.
 

@@ -11,10 +11,14 @@ import {
   productEditorInclude,
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
+import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { hasPermission } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
 import { storageProvider } from "../lib/storageProvider.js";
+import { PERMISSIONS } from "../lib/permissions.js";
+import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -32,6 +36,10 @@ const patchDraftSchema = z
 
 const duplicateSchema = z
   .object({ name: z.string().trim().min(1).max(200) })
+  .strict();
+
+const commentSchema = z
+  .object({ comment: z.string().trim().max(2000).optional() })
   .strict();
 
 const applyPresetSchema = z
@@ -143,6 +151,8 @@ router.post(
           modelUrl: modelAsset?.key ?? "",
           modelAssetId: modelAsset?.id ?? null,
           status: "DRAFT",
+          organizationId: req.actor?.organizationId ?? null,
+          createdByUserId: req.actor?.userId ?? null,
         },
       });
 
@@ -181,7 +191,7 @@ router.get(
       where: { id: req.params.id },
       include: productEditorInclude,
     });
-    if (!product) throw new ApiError(404, "Product not found");
+    assertResourceAccess(req.actor, product, "read", "Product");
 
     const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id);
 
@@ -228,8 +238,9 @@ router.patch(
   validateBody(patchDraftSchema),
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
     const draft = await upsertDraft(req.params.id, body.config);
+    await markStaleIfDraftChanged("PRODUCT", req.params.id, computeDraftHash(draft.configSnapshot));
     res.json({ updatedAt: draft.updatedAt });
   }),
 );
@@ -237,15 +248,196 @@ router.patch(
 router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
     const result = await validateProductDraftForPublish(req.params.id);
     res.json(result);
+  }),
+);
+
+router.get(
+  "/:id/reviews",
+  asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "read");
+    res.json(await listReviewsForTarget("PRODUCT", req.params.id));
+  }),
+);
+
+router.post(
+  "/:id/reviews",
+  requirePermission(PERMISSIONS.ORG_CONTENT_SUBMIT_PUBLISH),
+  validateBody(commentSchema),
+  asyncHandler(async (req, res) => {
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: { draft: true, organization: true },
+    });
+    assertResourceAccess(req.actor, product, "read", "Product");
+    if (!product.organizationId || product.organization?.publishPolicy !== "REQUIRE_APPROVAL") {
+      throw new ApiError(400, "This product does not use the publish review workflow");
+    }
+
+    const { valid, errors, warnings } = await validateProductDraftForPublish(product.id);
+    if (!valid) {
+      throw new ApiError(400, "Product cannot be submitted for review", { validationErrors: errors });
+    }
+
+    const review = await createReview({
+      targetType: "PRODUCT",
+      targetId: product.id,
+      organizationId: product.organizationId,
+      submittedByUserId: req.actor.userId,
+      draftHash: computeDraftHash(product.draft?.configSnapshot ?? {}),
+      checklistSnapshot: { valid, errors, warnings },
+      submitComment: req.validatedBody.comment,
+    });
+    res.status(201).json(review);
+  }),
+);
+
+/**
+ * Load a product + one of its reviews together, enforcing that the review
+ * really belongs to this product and that the actor may see both (404s for
+ * cross-org rather than leaking existence). Shared by approve/reject/cancel.
+ */
+async function loadProductReview(productId, reviewId, actor, { includeDraft = false } = {}) {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    include: includeDraft ? { draft: true } : undefined,
+  });
+  assertResourceAccess(actor, product, "read", "Product");
+
+  const review = await prisma.publishReview.findUnique({ where: { id: reviewId } });
+  if (!review || review.targetType !== "PRODUCT" || review.targetId !== product.id) {
+    throw new ApiError(404, "Review not found");
+  }
+  assertResourceAccess(actor, review, "read", "Review");
+
+  return { product, review };
+}
+
+function canReview(actor) {
+  return hasPermission(actor, PERMISSIONS.ORG_CONTENT_REVIEW_PUBLISH) || hasPermission(actor, PERMISSIONS.SYSTEM_PUBLISH_REVIEW);
+}
+
+router.post(
+  "/:id/reviews/:reviewId/approve",
+  asyncHandler(async (req, res) => {
+    const { product, review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor, {
+      includeDraft: true,
+    });
+    if (!canReview(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
+    }
+
+    const currentHash = computeDraftHash(product.draft?.configSnapshot ?? {});
+    if (currentHash !== review.draftHash) {
+      await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
+      throw new ApiError(409, "The draft has changed since this review was submitted");
+    }
+
+    // publishProductDraft opens its own internal transaction, so it cannot be
+    // handed an already-open transaction client (Prisma's interactive
+    // transactions do not support nesting). No intermediate APPROVED state —
+    // the review is marked PUBLISHED immediately after (docs/10 Decisions
+    // #5); the tiny gap between the two writes is not a business-meaningful
+    // inconsistency (worst case: a crash mid-request leaves a SUBMITTED
+    // review pointing at an already-published product, recoverable via
+    // override-publish).
+    await publishProductDraft(product.id);
+    const updatedReview = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+
+    res.json(updatedReview);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/reject",
+  validateBody(commentSchema),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    if (!canReview(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "REJECTED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        reviewComment: req.validatedBody.comment ?? null,
+      },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/cancel",
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    const isSubmitter = review.submittedByUserId === req.actor.userId;
+    if (!isSubmitter && !canReview(req.actor)) {
+      throw new ApiError(403, "Insufficient permissions");
+    }
+    if (review.status !== "SUBMITTED") {
+      throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting a decision`);
+    }
+
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: { status: "CANCELED", reviewedByUserId: req.actor.userId, reviewedAt: new Date() },
+    });
+    res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/reviews/:reviewId/override-publish",
+  requirePermission(PERMISSIONS.SYSTEM_PUBLISH_OVERRIDE),
+  asyncHandler(async (req, res) => {
+    const { review } = await loadProductReview(req.params.id, req.params.reviewId, req.actor);
+    if (review.status === "PUBLISHED" || review.status === "CANCELED") {
+      throw new ApiError(409, `Review is already ${review.status.toLowerCase()}`);
+    }
+
+    // Force through regardless of draftHash/status — escalation path for a
+    // stuck SUBMITTED/STALE/REJECTED review (docs/10 Workflow step 8).
+    // Always publishes the current draft; PublishReview keeps no separate
+    // config snapshot to "replay" an older state.
+    await publishProductDraft(req.params.id);
+    const updated = await prisma.publishReview.update({
+      where: { id: review.id },
+      data: {
+        status: "PUBLISHED",
+        reviewedByUserId: req.actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
+    res.json(updated);
   }),
 );
 
 router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "publish");
     const updated = await publishProductDraft(req.params.id);
     res.json(serializeProductForEditor(req, updated));
   }),
@@ -254,7 +446,7 @@ router.post(
 router.post(
   "/:id/revert",
   asyncHandler(async (req, res) => {
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
     const draft = await revertProductDraft(req.params.id);
     res.json({ configSnapshot: draft.configSnapshot, updatedAt: draft.updatedAt });
   }),
@@ -265,7 +457,7 @@ router.put(
   validateBody(putHotspotsSchema),
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
     const draft = await upsertDraft(req.params.id, { hotspots: body.hotspots });
     res.json({ hotspots: draft.configSnapshot?.hotspots ?? [], updatedAt: draft.updatedAt });
   }),
@@ -276,7 +468,7 @@ router.put(
   validateBody(putTourSchema),
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
     const draft = await upsertDraft(req.params.id, { tour: body.tour });
     res.json({ tour: draft.configSnapshot?.tour ?? body.tour, updatedAt: draft.updatedAt });
   }),
@@ -309,7 +501,7 @@ router.post(
   validateBody(applyPresetSchema),
   asyncHandler(async (req, res) => {
     const { presetId, mergeMode } = req.validatedBody;
-    await requireProductExists(req.params.id);
+    await requireProductExists(req.params.id, req.actor, "write");
 
     if (!prisma.productPreset) {
       throw new ApiError(404, "Product presets are not configured");
@@ -338,9 +530,12 @@ router.post(
   }),
 );
 
-async function requireProductExists(id) {
-  const product = await prisma.product.findUnique({ where: { id }, select: { id: true } });
-  if (!product) throw new ApiError(404, "Product not found");
+async function requireProductExists(id, actor, action = "write") {
+  const product = await prisma.product.findUnique({
+    where: { id },
+    select: { id: true, organizationId: true, deletedAt: true },
+  });
+  assertResourceAccess(actor, product, action, "Product");
   return product;
 }
 

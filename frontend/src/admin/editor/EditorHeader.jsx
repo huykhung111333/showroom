@@ -6,7 +6,7 @@ import { LanguageSwitcher } from "../../i18n/LanguageSwitcher.jsx";
 import { AutosaveIndicator } from "./AutosaveIndicator";
 import { PublishButton } from "./PublishButton";
 
-export function EditorHeader({ adminApiKey, onNavigate, onPublished }) {
+export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
   const { t } = useTranslation("editor");
   const productId = useProductEditorStore((s) => s.productId);
   const productMeta = useProductEditorStore((s) => s.productMeta);
@@ -67,7 +67,7 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished }) {
         <button type="button" className="pe-header-btn" onClick={handleSave}>
           <Save size={14} /> {t("save")}
         </button>
-        <PublishButton adminApiKey={adminApiKey} onPublished={onPublished} />
+        <PublishButton adminApiKey={adminApiKey} onPublished={onPublished} me={me} />
         <LanguageSwitcher />
       </div>
     </header>

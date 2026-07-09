@@ -7,7 +7,51 @@
     "environments": "Môi trường",
     "assets": "Tài nguyên",
     "auditLog": "Nhật ký hoạt động",
+    "publishReviews": "Duyệt xuất bản",
+    "organizations": "Tổ chức",
+    "users": "Người dùng",
     "logOut": "Đăng xuất"
+  },
+  "accounts": {
+    "organizationsTitle": "Tổ chức",
+    "usersTitle": "Người dùng",
+    "orgName": "Tên tổ chức",
+    "orgNamePlaceholder": "vd. Acme Furniture",
+    "slug": "Slug",
+    "status": "Trạng thái",
+    "actions": "Hành động",
+    "createOrg": "Tạo tổ chức",
+    "createUser": "Tạo người dùng",
+    "enable": "Bật",
+    "disable": "Tắt",
+    "email": "Email",
+    "displayName": "Tên hiển thị",
+    "tempPassword": "Mật khẩu tạm",
+    "organization": "Tổ chức",
+    "role": "Vai trò",
+    "systemUser": "Hệ thống",
+    "systemRoles": "Vai trò hệ thống",
+    "createFailed": "Không thể tạo.",
+    "updateFailed": "Không thể cập nhật.",
+    "edit": "Sửa",
+    "save": "Lưu",
+    "cancel": "Hủy"
+  },
+  "publishReviews": {
+    "title": "Duyệt xuất bản",
+    "statusLabel": "Trạng thái",
+    "targetTypeLabel": "Loại đối tượng",
+    "targetIdLabel": "Đối tượng",
+    "submittedAtLabel": "Ngày gửi",
+    "allStatuses": "Tất cả trạng thái",
+    "allTargets": "Tất cả loại",
+    "approve": "Duyệt",
+    "reject": "Từ chối",
+    "rejectCommentPrompt": "Lý do từ chối (tùy chọn):",
+    "cancel": "Hủy",
+    "override": "Ép xuất bản",
+    "staleNote": "Đã lỗi thời — gửi lại từ trình soạn thảo",
+    "empty": "Không có review nào khớp bộ lọc."
   },
   "sidebar": {
     "subtitle": "Bảng quản trị"
@@ -44,6 +88,8 @@
     "password": "Mật khẩu",
     "invalidCredentials": "Tên đăng nhập hoặc mật khẩu không đúng.",
     "loginFailed": "Đăng nhập thất bại.",
+    "accountLocked": "Tài khoản tạm thời bị khóa. Vui lòng thử lại sau.",
+    "tooManyAttempts": "Quá nhiều lần thử. Vui lòng thử lại sau.",
     "signingIn": "Đang đăng nhập…",
     "signIn": "Đăng nhập"
   },
@@ -295,6 +341,10 @@
     "targetTypeLabel": "Loại mục tiêu",
     "allTargets": "Tất cả mục tiêu",
     "resultLabel": "Kết quả",
+    "actorEmailLabel": "Email người thực hiện",
+    "actorEmailPlaceholder": "Email chính xác",
+    "organizationIdLabel": "ID tổ chức",
+    "organizationIdPlaceholder": "ID tổ chức chính xác",
     "allResults": "Tất cả kết quả",
     "success": "Thành công",
     "failure": "Thất bại",
@@ -315,7 +365,8 @@
       "Asset": "Tài nguyên",
       "Product": "Sản phẩm",
       "Environment": "Môi trường",
-      "Showroom": "Showroom"
+      "Showroom": "Showroom",
+      "User": "Người dùng"
     }
   },
   "opsOverview": {

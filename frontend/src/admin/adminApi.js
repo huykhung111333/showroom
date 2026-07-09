@@ -1,13 +1,85 @@
 import { validateProductsResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
+import { buildAuthHeaders } from "./authHeaders";
+import { getCsrfToken, setCsrfToken } from "./csrfToken";
 
-const API_BASE_URL = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
+const API_BASE_URL = normalizeBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
-export async function loginAdmin(username, password) {
-  return fetchJson("/admin/auth", {
+// Session login: sets an httpOnly cookie server-side and returns the /me
+// payload plus a CSRF token. No token is stored in client-side storage.
+export async function loginAdmin(emailOrUsername, password, rememberMe = false) {
+  const me = await fetchJson("/admin/auth/login", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ emailOrUsername, password, rememberMe }),
+  });
+  setCsrfToken(me?.csrfToken);
+  return me;
+}
+
+export async function fetchMe() {
+  const me = await fetchJson("/admin/auth/me");
+  setCsrfToken(me?.csrfToken);
+  return me;
+}
+
+export async function logoutAdmin() {
+  try {
+    await fetchJson("/admin/auth/logout", { method: "POST" });
+  } finally {
+    setCsrfToken(null);
+  }
+}
+
+// --- Organizations ---
+
+export function loadOrganizations(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["status", "q", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/organizations${query}`, { adminApiKey });
+}
+
+export function createOrganization(payload, adminApiKey) {
+  return fetchJson("/admin/organizations", { method: "POST", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function setOrganizationEnabled(id, enabled, adminApiKey) {
+  return fetchJson(`/admin/organizations/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`, {
+    method: "POST",
+    adminApiKey,
+  });
+}
+
+// --- Users ---
+
+export function loadUsers(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  for (const name of ["organizationId", "role", "status", "q", "limit", "offset"]) {
+    if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
+  }
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/users${query}`, { adminApiKey });
+}
+
+export function createUser(payload, adminApiKey) {
+  return fetchJson("/admin/users", { method: "POST", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function updateUser(id, payload, adminApiKey) {
+  return fetchJson(`/admin/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+export function setUserEnabled(id, enabled, adminApiKey) {
+  return fetchJson(`/admin/users/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`, {
+    method: "POST",
+    adminApiKey,
   });
 }
 
@@ -193,7 +265,7 @@ export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
 
 export function loadAuditEvents(adminApiKey, options = {}) {
   const params = new URLSearchParams();
-  for (const name of ["action", "targetType", "targetId", "success", "limit", "offset"]) {
+  for (const name of ["action", "targetType", "targetId", "actorUserId", "actorEmail", "organizationId", "success", "limit", "offset"]) {
     if (options[name] !== undefined && options[name] !== "") {
       params.set(name, options[name]);
     }
@@ -259,6 +331,46 @@ export function publishShowroomEditor(showroomId, adminApiKey) {
     method: "POST",
     adminApiKey,
   });
+}
+
+export function listShowroomReviews(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/reviews`, { adminApiKey });
+}
+
+export function submitShowroomReview(showroomId, comment, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/reviews`, {
+    method: "POST",
+    body: JSON.stringify(comment ? { comment } : {}),
+    adminApiKey,
+  });
+}
+
+export function approveShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/approve`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function rejectShowroomReview(showroomId, reviewId, comment, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/reject`,
+    { method: "POST", body: JSON.stringify(comment ? { comment } : {}), adminApiKey },
+  );
+}
+
+export function cancelShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/cancel`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function overrideShowroomReview(showroomId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/reviews/${encodeURIComponent(reviewId)}/override-publish`,
+    { method: "POST", adminApiKey },
+  );
 }
 
 export function setShowroomStatus(showroomId, status, adminApiKey) {
@@ -379,6 +491,55 @@ export function publishProductEditor(productId, adminApiKey) {
   });
 }
 
+export function listProductReviews(productId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/reviews`, { adminApiKey });
+}
+
+export function submitProductReview(productId, comment, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/reviews`, {
+    method: "POST",
+    body: JSON.stringify(comment ? { comment } : {}),
+    adminApiKey,
+  });
+}
+
+export function approveProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/approve`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function rejectProductReview(productId, reviewId, comment, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/reject`,
+    { method: "POST", body: JSON.stringify(comment ? { comment } : {}), adminApiKey },
+  );
+}
+
+export function cancelProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/cancel`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function overrideProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/override-publish`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function listPublishReviews(adminApiKey, params = {}) {
+  const qs = new URLSearchParams();
+  for (const key of ["status", "targetType", "organizationId", "limit", "offset"]) {
+    if (params[key] !== undefined && params[key] !== "") qs.set(key, params[key]);
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson(`/admin/publish-reviews${suffix}`, { adminApiKey });
+}
+
 export function revertProductDraft(productId, adminApiKey) {
   return fetchJson(`/admin/products/${encodeURIComponent(productId)}/revert`, {
     method: "POST",
@@ -435,12 +596,12 @@ async function fetchJson(path, options = {}) {
     throw error;
   }
 
-  const headers = {
-    ...(options.body ? { "Content-Type": "application/json" } : {}),
-    ...(options.adminApiKey
-      ? { Authorization: `Bearer ${options.adminApiKey}` }
-      : {}),
-  };
+  const headers = buildAuthHeaders({
+    method: options.method ?? "GET",
+    adminApiKey: options.adminApiKey,
+    hasBody: Boolean(options.body),
+    csrfToken: getCsrfToken(),
+  });
 
   const { cleanup, signal, timedOut } = createRequestSignal(options);
   let response;
@@ -450,6 +611,7 @@ async function fetchJson(path, options = {}) {
       method: options.method ?? "GET",
       body: options.body,
       headers,
+      credentials: "include",
       signal,
     });
   } catch (error) {

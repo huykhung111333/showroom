@@ -63,7 +63,7 @@ function EditorSkeleton() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "" }) {
+export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "", me }) {
   const { t } = useTranslation("editor");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -112,6 +112,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           data.checklist ?? null,
           data.product.slug ?? null,
           data.draft?.previewToken ?? null,
+          adminApiKey,
         );
         setLoadError(null);
       } catch (err) {
@@ -191,6 +192,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         data.checklist ?? null,
         data.product.slug ?? null,
         data.draft?.previewToken ?? null,
+        adminApiKey,
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure
@@ -263,6 +265,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           adminApiKey={adminApiKey}
           onNavigate={handleNavigateAway}
           onPublished={handlePublished}
+          me={me}
         />
       }
       leftSidebar={leftSidebar}

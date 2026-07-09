@@ -11,13 +11,15 @@ export function auditAdminMutation(req, res, next) {
   };
 
   res.once("finish", () => {
-    if (!req.adminActor) return;
+    if (!req.actor) return;
     const responseBody = res.locals.auditResponse;
     const event = descriptor(responseBody);
     void recordAuditEvent({
       ...event,
-      actor: req.adminActor,
+      actor: req.actor,
       requestId: req.requestId,
+      ipAddress: req.ip,
+      userAgent: req.get("user-agent"),
       success: res.statusCode >= 200 && res.statusCode < 400,
       metadata: {
         ...event.metadata,
@@ -129,6 +131,57 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/publish$/))) {
+    return (body) => ({
+      action: "product.publish",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews$/))) {
+    return (body) => ({
+      action: "publish_review.submit",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { reviewId: body?.id, resultStatus: body?.status },
+    });
+  }
+  if (
+    req.method === "POST" &&
+    (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews\/([^/]+)\/(approve|reject|cancel|override-publish)$/))
+  ) {
+    // AuditEvent.requestId is @unique — approve's atomic publish and any
+    // draftHash-mismatch → STALE outcome are not separate audit actions,
+    // they're metadata.resultStatus on this one event (docs/10 Audit Events).
+    const action = result[3] === "override-publish" ? "override_publish" : result[3];
+    return (body) => ({
+      action: `publish_review.${action}`,
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews$/))) {
+    return (body) => ({
+      action: "publish_review.submit",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { reviewId: body?.id, resultStatus: body?.status },
+    });
+  }
+  if (
+    req.method === "POST" &&
+    (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews\/([^/]+)\/(approve|reject|cancel|override-publish)$/))
+  ) {
+    const action = result[3] === "override-publish" ? "override_publish" : result[3];
+    return (body) => ({
+      action: `publish_review.${action}`,
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && path === "/api/admin/environments" && req.body?.isDefault === true) {
     return (body) => ({
       action: "environment.default-change",
@@ -201,8 +254,70 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && path === "/api/admin/users") {
+    return (body) => ({
+      action: "user.create",
+      targetType: "User",
+      targetId: body?.id,
+      metadata: {
+        email: req.body?.email,
+        organizationId: req.body?.organizationId ?? null,
+        organizationRole: req.body?.organizationRole ?? null,
+        systemRoles: req.body?.systemRoles ?? [],
+      },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/users\/([^/]+)$/))) {
+    return () => ({
+      action: "user.update",
+      targetType: "User",
+      targetId: decode(result[1]),
+      metadata: {
+        displayName: req.body?.displayName,
+        organizationRole: req.body?.organizationRole,
+        systemRoles: req.body?.systemRoles,
+      },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/disable$/))) {
+    return simpleTargetAction("user.disable", "User", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/enable$/))) {
+    return simpleTargetAction("user.enable", "User", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/users\/([^/]+)\/logout-all$/))) {
+    return simpleTargetAction("user.logout-all", "User", result[1]);
+  }
+  if (req.method === "POST" && path === "/api/admin/organizations") {
+    return (body) => ({
+      action: "organization.create",
+      targetType: "Organization",
+      targetId: body?.id,
+      metadata: { name: req.body?.name, slug: req.body?.slug, publishPolicy: req.body?.publishPolicy },
+    });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/organizations\/([^/]+)$/))) {
+    return () => ({
+      action: "organization.update",
+      targetType: "Organization",
+      targetId: decode(result[1]),
+      metadata: { name: req.body?.name, slug: req.body?.slug, publishPolicy: req.body?.publishPolicy },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/disable$/))) {
+    return simpleTargetAction("organization.disable", "Organization", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/enable$/))) {
+    return simpleTargetAction("organization.enable", "Organization", result[1]);
+  }
 
   return null;
+}
+
+// Shared shape for the "just record this action against this id" cases —
+// no body-derived metadata, so the descriptor ignores its `body` argument.
+function simpleTargetAction(action, targetType, id) {
+  return () => ({ action, targetType, targetId: decode(id) });
 }
 
 function decode(value) {
