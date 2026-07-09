@@ -20,6 +20,7 @@ const userIds = [];
 const productIds = [];
 const assetIds = [];
 const reviewIds = [];
+const auditIds = [];
 
 async function makeOrg(name, publishPolicy = "REQUIRE_APPROVAL") {
   const org = await prisma.organization.create({
@@ -97,6 +98,18 @@ function api(path, { method = "GET", auth, body } = {}) {
   });
 }
 
+async function waitForAudit(requestId) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const event = await prisma.auditEvent.findUnique({ where: { requestId } });
+    if (event) {
+      auditIds.push(event.id);
+      return event;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`Audit event not found for request ${requestId}`);
+}
+
 before(async () => {
   server = startServer(0);
   await new Promise((resolve) => server.once("listening", resolve));
@@ -104,6 +117,7 @@ before(async () => {
 });
 
 after(async () => {
+  await prisma.auditEvent.deleteMany({ where: { id: { in: auditIds } } });
   await prisma.publishReview.deleteMany({ where: { id: { in: reviewIds } } });
   await prisma.productDraft.deleteMany({ where: { productId: { in: productIds } } });
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
@@ -490,4 +504,71 @@ test("override-publish refuses a review that is already PUBLISHED or CANCELED", 
     body: {},
   });
   assert.equal(overrideRes.status, 409);
+});
+
+test("submit, approve, reject, cancel, and override-publish each record exactly one audit event", async () => {
+  const org = await makeOrg("audit-wiring");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const systemEditor = await makeSystemUser("SYSTEM_EDITOR");
+
+  // submit
+  const productForSubmit = await makeValidProduct({ organizationId: org.id });
+  const submitRes = await api(`/admin/products/${productForSubmit}/reviews`, { method: "POST", auth: editor, body: {} });
+  const submitted = await submitRes.json();
+  reviewIds.push(submitted.id);
+  const submitEvent = await waitForAudit(submitRes.headers.get("x-request-id"));
+  assert.equal(submitEvent.action, "publish_review.submit");
+  assert.equal(submitEvent.targetType, "Product");
+  assert.equal(submitEvent.targetId, productForSubmit);
+  assert.equal(submitEvent.metadata.reviewId, submitted.id);
+  assert.equal(submitEvent.organizationId, org.id);
+
+  // approve (atomic publish — one event, not two)
+  const approveRes = await api(`/admin/products/${productForSubmit}/reviews/${submitted.id}/approve`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  const approveEvent = await waitForAudit(approveRes.headers.get("x-request-id"));
+  assert.equal(approveEvent.action, "publish_review.approve");
+  assert.equal(approveEvent.metadata.resultStatus, "PUBLISHED");
+  assert.equal(approveEvent.metadata.reviewId, submitted.id);
+
+  // reject
+  const productForReject = await makeValidProduct({ organizationId: org.id });
+  const submitForReject = await (await api(`/admin/products/${productForReject}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(submitForReject.id);
+  const rejectRes = await api(`/admin/products/${productForReject}/reviews/${submitForReject.id}/reject`, {
+    method: "POST",
+    auth: admin,
+    body: {},
+  });
+  const rejectEvent = await waitForAudit(rejectRes.headers.get("x-request-id"));
+  assert.equal(rejectEvent.action, "publish_review.reject");
+
+  // cancel
+  const productForCancel = await makeValidProduct({ organizationId: org.id });
+  const submitForCancel = await (await api(`/admin/products/${productForCancel}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(submitForCancel.id);
+  const cancelRes = await api(`/admin/products/${productForCancel}/reviews/${submitForCancel.id}/cancel`, {
+    method: "POST",
+    auth: editor,
+    body: {},
+  });
+  const cancelEvent = await waitForAudit(cancelRes.headers.get("x-request-id"));
+  assert.equal(cancelEvent.action, "publish_review.cancel");
+
+  // override-publish
+  const productForOverride = await makeValidProduct({ organizationId: org.id });
+  const submitForOverride = await (await api(`/admin/products/${productForOverride}/reviews`, { method: "POST", auth: editor, body: {} })).json();
+  reviewIds.push(submitForOverride.id);
+  await api(`/admin/products/${productForOverride}/reviews/${submitForOverride.id}/reject`, { method: "POST", auth: admin, body: {} });
+  const overrideRes = await api(`/admin/products/${productForOverride}/reviews/${submitForOverride.id}/override-publish`, {
+    method: "POST",
+    auth: systemEditor,
+    body: {},
+  });
+  const overrideEvent = await waitForAudit(overrideRes.headers.get("x-request-id"));
+  assert.equal(overrideEvent.action, "publish_review.override_publish");
 });

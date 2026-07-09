@@ -139,6 +139,29 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews$/))) {
+    return (body) => ({
+      action: "publish_review.submit",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { reviewId: body?.id, resultStatus: body?.status },
+    });
+  }
+  if (
+    req.method === "POST" &&
+    (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews\/([^/]+)\/(approve|reject|cancel|override-publish)$/))
+  ) {
+    // AuditEvent.requestId is @unique — approve's atomic publish and any
+    // draftHash-mismatch → STALE outcome are not separate audit actions,
+    // they're metadata.resultStatus on this one event (docs/10 Audit Events).
+    const action = result[3] === "override-publish" ? "override_publish" : result[3];
+    return (body) => ({
+      action: `publish_review.${action}`,
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && path === "/api/admin/environments" && req.body?.isDefault === true) {
     return (body) => ({
       action: "environment.default-change",

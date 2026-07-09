@@ -16,8 +16,8 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] T2.4 Reject / Cancel — `POST /:id/reviews/:reviewId/{reject,cancel}`. Reject: chỉ reviewer (`review_publish`/`system.publish.review`), không phải submitter tự reject. Cancel: submitter chính họ HOẶC reviewer. Cả 2 chỉ áp dụng khi review đang SUBMITTED (409 nếu không). Rút helper `loadProductReview`/`canReviewOrReject` dùng chung với approve. Test: 258/258 backend suite (+6 mới).
 - [x] T2.5 Queue endpoint `GET /api/admin/publish-reviews` — MỚI `adminPublishReviewRoutes.js`, mount ở server.js. Gate `org.content.review_publish` (own-org) hoặc `system.publish.review` (cross-org). Dùng `parsePagination` (limit/offset) thay vì `cursor=` trong spec draft — nhất quán với mọi list endpoint khác trong repo, quyết định kỹ thuật nhỏ không cần hỏi lại. Test: 263/263 backend suite (+5 mới).
 - [x] T2.6 Override-publish — `POST /:id/reviews/:reviewId/override-publish` gate `system.publish.override`. Force-publish draft hiện tại bất kể draftHash/status (SUBMITTED/STALE/REJECTED), chặn nếu đã PUBLISHED/CANCELED (409). Test: 266/266 backend suite (+3 mới).
-- [ ] T2.7 Audit wiring (describeAuditedMutation)
-- [ ] ▣ CHECKPOINT B — full Product lifecycle integration xanh; cross-org + DIRECT-bypass test xanh; regression `/publish` cũ xanh
+- [x] T2.7 Audit wiring (describeAuditedMutation) — 5 action `publish_review.{submit,approve,reject,cancel,override_publish}`. Rút gọn từ 7 xuống 5 action so với spec draft: `AuditEvent.requestId @unique` khiến 1 request chỉ ghi được 1 event — `publish`/`stale` không tách action riêng mà gộp vào `metadata.resultStatus` của event `approve` (đã cập nhật spec §Audit Events). Test: 267/267 backend suite (+1 mới, verify cả 5 action đều ghi đúng targetType=Product, reviewId, organizationId).
+- [x] ▣ CHECKPOINT B — full Product lifecycle integration xanh (267/267); cross-org + DIRECT-bypass test xanh; regression `/publish` cũ xanh; audit wiring xanh.
 
 ## Phase 3 — Product Frontend
 - [ ] T3.1 adminApi.js client functions

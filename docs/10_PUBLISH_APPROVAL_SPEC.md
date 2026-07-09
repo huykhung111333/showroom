@@ -184,12 +184,15 @@ Contract requirements:
 Add audit actions:
 
 - `publish_review.submit`
-- `publish_review.approve` (recorded together with `publish_review.publish` in
-  the same transaction/requestId, since approve is atomic with publish)
+- `publish_review.approve` — the sole event for the approve endpoint.
+  `AuditEvent.requestId` is `@unique`
+  (docs/08_ACCOUNT_SYSTEM_SPEC.md:556-579): a request can record at most one
+  event, so the atomic approve+publish and the draftHash-mismatch→STALE
+  outcome are **not** separate `publish_review.publish`/`publish_review.stale`
+  actions — they are `metadata.resultStatus` on this same event
+  (`PUBLISHED` or `STALE`).
 - `publish_review.reject`
 - `publish_review.cancel`
-- `publish_review.stale`
-- `publish_review.publish`
 - `publish_review.override_publish`
 
 Each event must include target type/id, review id, organization id, actor user,
