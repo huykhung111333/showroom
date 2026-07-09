@@ -443,6 +443,55 @@ export function publishProductEditor(productId, adminApiKey) {
   });
 }
 
+export function listProductReviews(productId, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/reviews`, { adminApiKey });
+}
+
+export function submitProductReview(productId, comment, adminApiKey) {
+  return fetchJson(`/admin/products/${encodeURIComponent(productId)}/reviews`, {
+    method: "POST",
+    body: JSON.stringify(comment ? { comment } : {}),
+    adminApiKey,
+  });
+}
+
+export function approveProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/approve`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function rejectProductReview(productId, reviewId, comment, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/reject`,
+    { method: "POST", body: JSON.stringify(comment ? { comment } : {}), adminApiKey },
+  );
+}
+
+export function cancelProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/cancel`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function overrideProductReview(productId, reviewId, adminApiKey) {
+  return fetchJson(
+    `/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}/override-publish`,
+    { method: "POST", adminApiKey },
+  );
+}
+
+export function listPublishReviews(params = {}, adminApiKey) {
+  const qs = new URLSearchParams();
+  for (const key of ["status", "targetType", "organizationId", "limit", "offset"]) {
+    if (params[key] !== undefined && params[key] !== "") qs.set(key, params[key]);
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson(`/admin/publish-reviews${suffix}`, { adminApiKey });
+}
+
 export function revertProductDraft(productId, adminApiKey) {
   return fetchJson(`/admin/products/${encodeURIComponent(productId)}/revert`, {
     method: "POST",

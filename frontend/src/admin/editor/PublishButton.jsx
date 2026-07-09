@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Send } from "lucide-react";
 import { useToast } from "../AdminCommon";
-import { publishProductEditor, validateProductEditor } from "../adminApi";
+import { listProductReviews, publishProductEditor, submitProductReview, validateProductEditor } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { canPublishDirect, canSubmitForReview, findActiveReview, findLastResolvedReview } from "./publishReviewLogic";
 
-export function PublishButton({ adminApiKey, onPublished }) {
+export function PublishButton({ adminApiKey, onPublished, me }) {
   const { t } = useTranslation("editor");
   const toast = useToast();
   const productId = useProductEditorStore((s) => s.productId);
@@ -24,9 +25,92 @@ export function PublishButton({ adminApiKey, onPublished }) {
   const blockingErrors = checklist?.errors ?? [];
   const publishing = phase === "saving" || phase === "checking" || phase === "publishing";
 
+  const permissions = me?.permissions;
+  const directPublishAllowed = canPublishDirect(permissions);
+  const submitForReviewAllowed = !directPublishAllowed && canSubmitForReview(permissions);
+  const [reviews, setReviews] = useState([]);
+
   useEffect(() => {
     return () => clearTimeout(successTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!productId || !submitForReviewAllowed) return undefined;
+    let active = true;
+    listProductReviews(productId, adminApiKey)
+      .then((list) => { if (active) setReviews(Array.isArray(list) ? list : []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [productId, adminApiKey, submitForReviewAllowed]);
+
+  const activeReview = submitForReviewAllowed ? findActiveReview(reviews) : null;
+  const lastResolvedReview = submitForReviewAllowed && !activeReview ? findLastResolvedReview(reviews) : null;
+
+  async function handleSubmitForReview() {
+    if (publishing) return;
+    setPhase(isDirty ? "saving" : "checking");
+    setError(null);
+    try {
+      if (isDirty) {
+        const saveResult = await triggerSave();
+        if (!saveResult?.ok) {
+          setError(t("publishButton.saveFailed"));
+          return;
+        }
+      }
+      setPhase("checking");
+      setChecklistValidating(true);
+      const freshChecklist = await validateProductEditor(productId, adminApiKey);
+      setChecklist(freshChecklist);
+      if (!freshChecklist.valid) {
+        setError((freshChecklist.errors ?? []).map((e) => e.message).join("; "));
+        return;
+      }
+      setPhase("publishing");
+      const review = await submitProductReview(productId, undefined, adminApiKey);
+      setReviews((prev) => [...prev, review]);
+      toast?.(t("publishButton.reviewSubmitted"));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecklistValidating(false);
+      setPhase("idle");
+    }
+  }
+
+  if (!directPublishAllowed && !submitForReviewAllowed) {
+    return null;
+  }
+
+  if (submitForReviewAllowed) {
+    return (
+      <div className="pe-publish-btn-wrap">
+        {activeReview ? (
+          <span className={`pe-workspace-chip pe-workspace-chip--${activeReview.status === "STALE" ? "warning" : "success"}`} role="status">
+            {activeReview.status === "STALE" ? t("publishButton.reviewStale") : t("publishButton.reviewPending")}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="pe-publish-btn"
+            disabled={!canAttemptPublish || publishing}
+            title={blockingErrors.length > 0 ? blockingErrors.map((e) => e.message).join(" - ") : undefined}
+            onClick={handleSubmitForReview}
+          >
+            <Send size={14} />
+            {publishing ? t("publishButton.submitting") : t("publishButton.submitForReview")}
+          </button>
+        )}
+        {lastResolvedReview?.status === "REJECTED" && (
+          <p className="pe-publish-error" role="alert">
+            {t("publishButton.reviewRejected")}
+            {lastResolvedReview.reviewComment ? `: ${lastResolvedReview.reviewComment}` : ""}
+          </p>
+        )}
+        {error && <p className="pe-publish-error" role="alert">{error}</p>}
+      </div>
+    );
+  }
 
   async function handlePublish() {
     if (publishing) return;

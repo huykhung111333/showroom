@@ -20,10 +20,10 @@ Tạo 2026-07-09. Đánh dấu `[x]` khi task + verify của nó xanh.
 - [x] ▣ CHECKPOINT B — full Product lifecycle integration xanh (267/267); cross-org + DIRECT-bypass test xanh; regression `/publish` cũ xanh; audit wiring xanh.
 
 ## Phase 3 — Product Frontend
-- [ ] T3.1 adminApi.js client functions
-- [ ] T3.2 Nút submit/publish điều kiện + trạng thái review
+- [x] T3.1 adminApi.js client functions — `listProductReviews`, `submitProductReview`, `approveProductReview`, `rejectProductReview`, `cancelProductReview`, `overrideProductReview`, `listPublishReviews`.
+- [x] T3.2 Nút submit/publish điều kiện + trạng thái review — Không dùng React Testing Library (repo không có, không cài thêm) — tách logic quyết định thuần (`publishReviewLogic.js`: canPublishDirect/canSubmitForReview/findActiveReview/findLastResolvedReview) unit-test riêng theo đúng pattern `accountNav.test.js` có sẵn (11/11 pass, đăng ký vào `test:unit`). Thread `me` prop qua AdminApp→ProductVisualEditorPage→EditorHeader→PublishButton. i18n en/vi thêm luôn (cần cho UI render). Verify: test:unit 394/394, lint, build, check:i18n, check:bundle đều xanh. **Chưa verify qua browser thật** — để T3.4 e2e phủ.
 - [ ] T3.3 Trang `/admin/publish-reviews`
-- [ ] T3.4 i18n + e2e smoke
+- [ ] T3.4 e2e smoke (i18n đã làm ở T3.2)
 - [ ] ▣ CHECKPOINT C — release:verify xanh toàn bộ
 
 ## Phase 4 — Showroom (tái dùng PublishReview)

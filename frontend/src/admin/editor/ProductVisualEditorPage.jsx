@@ -63,7 +63,7 @@ function EditorSkeleton() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "" }) {
+export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "", me }) {
   const { t } = useTranslation("editor");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -265,6 +265,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           adminApiKey={adminApiKey}
           onNavigate={handleNavigateAway}
           onPublished={handlePublished}
+          me={me}
         />
       }
       leftSidebar={leftSidebar}

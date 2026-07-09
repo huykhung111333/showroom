@@ -296,7 +296,13 @@
     "checking": "Checking...",
     "publishing": "Publishing...",
     "published": "Published",
-    "publish": "Publish"
+    "publish": "Publish",
+    "submitForReview": "Submit for review",
+    "submitting": "Submitting...",
+    "reviewSubmitted": "Submitted for review.",
+    "reviewPending": "Awaiting review",
+    "reviewStale": "Draft changed — resubmit for review",
+    "reviewRejected": "Review rejected"
   },
   "versionPanel": {
     "title": "Version",

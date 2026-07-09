@@ -107,7 +107,7 @@ export function AdminApp({ onNavigate }) {
     return (
       <ToastProvider>
         <Suspense fallback={<AdminRouteLoading label={t("routeLoading.productEditor")} />}>
-          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} />
+          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} me={me} />
         </Suspense>
       </ToastProvider>
     );
