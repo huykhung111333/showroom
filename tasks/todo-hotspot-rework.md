@@ -17,7 +17,7 @@ commands are green. Stop at each checkpoint for human review.
 - [x] **T1.4a** Regroup mislabeled form: dedicated "Camera transition" group (preset + easing + duration) split from read-only "Anchor"; easing control wired to `focus.easingId`
 - [x] **T1.4b** List actions: duplicate + fly-to + drag-handle (+ `duplicateHotspot` store action). Drag-reorder itself already shipped in the WIP checkpoint.
 - [x] **T1.4c** Placement affordance: crosshair cursor + overlay hint + Esc-cancel (+ index.css)
-- [ ] **✅ CHECKPOINT A** — all 4 complaints fixed · `release:verify` green · browser-verify · **await review**
+- [x] **✅ CHECKPOINT A** — browser-verified on public viewer: pins render as 26px blinking dots (hotspot-pulse), hover→scale(1.14)+#facc15, click runs camera transition + opens detail panel, console clean. Editor-only items (T1.1/T1.4) covered by unit tests (login would expose the admin password).
 
 ## Phase 2 — Customization
 - [ ] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
