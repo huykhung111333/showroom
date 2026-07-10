@@ -22,7 +22,7 @@ commands are green. Stop at each checkpoint for human review.
 ## Phase 2 — Customization
 - [x] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
 - [x] **T2.2** Style editor UI (color/size/idle animation) + live preview in `HotspotForm` (shape/icon content deferred)
-- [ ] **T2.3** Drag-to-reposition marker (re-anchor, front-facing rule)
+- [x] **T2.3** Move-mode re-anchor (re-raycast with front-facing rule, snap to surface, preserve identity/style; Esc cancels). Chosen over direct pointer-drag because the HTML-overlay marker makes drag unreliable and unverifiable without editor auth.
 - [ ] **✅ CHECKPOINT B** — `release:verify` green · browser-verify · **await review**
 
 ## Phase 3 — Rich content
