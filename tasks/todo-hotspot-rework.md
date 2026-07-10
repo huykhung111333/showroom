@@ -20,7 +20,7 @@ commands are green. Stop at each checkpoint for human review.
 - [x] **✅ CHECKPOINT A** — browser-verified on public viewer: pins render as 26px blinking dots (hotspot-pulse), hover→scale(1.14)+#facc15, click runs camera transition + opens detail panel, console clean. Editor-only items (T1.1/T1.4) covered by unit tests (login would expose the admin password).
 
 ## Phase 2 — Customization
-- [ ] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
+- [x] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
 - [ ] **T2.2** Style editor UI + live preview in `HotspotForm`
 - [ ] **T2.3** Drag-to-reposition marker (re-anchor, front-facing rule)
 - [ ] **✅ CHECKPOINT B** — `release:verify` green · browser-verify · **await review**

@@ -3624,7 +3624,7 @@ code {
   height: 9px;
   border: 1.5px solid rgba(255, 255, 255, 0.96);
   border-radius: 999px;
-  background: #f97316;
+  background: var(--hotspot-color, #f97316);
   box-shadow:
     0 0 0 3px rgba(249, 115, 22, 0.18),
     0 0 16px rgba(249, 115, 22, 0.72),
@@ -3682,6 +3682,31 @@ code {
 .pe-hotspot-pin:focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.92);
   outline-offset: 2px;
+}
+
+/* marker.style variants (T2.1) — size, idle animation. Colour is driven by the
+   --hotspot-color custom property set inline on the pin. */
+.pv-hotspot-pin.is-size-s,
+.pe-hotspot-pin.is-size-s {
+  transform: scale(0.78);
+}
+
+.pv-hotspot-pin.is-size-l,
+.pe-hotspot-pin.is-size-l {
+  transform: scale(1.32);
+}
+
+.pv-hotspot-pin.is-anim-none .pv-hotspot-pin__pulse,
+.pe-hotspot-pin.is-anim-none .pe-hotspot-pin__pulse {
+  animation: none;
+  opacity: 0;
+}
+
+.pv-hotspot-pin.is-anim-ring .pv-hotspot-pin__pulse,
+.pe-hotspot-pin.is-anim-ring .pe-hotspot-pin__pulse {
+  animation: none;
+  opacity: 0.7;
+  inset: 2px;
 }
 
 @keyframes hotspot-pulse {

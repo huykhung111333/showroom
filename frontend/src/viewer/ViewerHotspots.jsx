@@ -30,6 +30,7 @@ function ViewerHotspotMarker({ active, hotspot, onClick }) {
     <HotspotPin
       active={active}
       label={label}
+      markerStyle={hotspot.marker?.style}
       onClick={() => onClick?.(hotspot)}
       position={markerPosition}
       variant="pv"

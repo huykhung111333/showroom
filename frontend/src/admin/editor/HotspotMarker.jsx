@@ -32,6 +32,7 @@ export function HotspotMarker({ hotspot }) {
     <HotspotPin
       active={isSelected}
       label={label}
+      markerStyle={hotspot.marker?.style}
       onClick={() => selectHotspot(hotspotId)}
       position={markerPosition}
       variant="pe"
