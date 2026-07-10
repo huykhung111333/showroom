@@ -7,6 +7,7 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
+import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
@@ -326,7 +327,7 @@ async function serializePublishedProductConfig(req, product) {
     materials: Array.isArray(source.materials) ? source.materials : serialized.materials,
     defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
-    hotspots: Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots,
+    hotspots: resolveHotspotMediaUrls(req, Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots),
     tour: source.tour ?? serialized.tour ?? null,
     tourSteps: Array.isArray(source.tour?.steps) ? source.tour.steps : serialized.tourSteps,
   };
@@ -378,7 +379,7 @@ async function serializeDraftProductConfig(req, product) {
     materials: Array.isArray(source.materials) ? source.materials : [],
     defaultColorId: source.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? null,
-    hotspots,
+    hotspots: resolveHotspotMediaUrls(req, hotspots),
     tour: source.tour ?? { enabled: tourSteps.length > 0, autoPlay: false, loopMode: "none", steps: tourSteps },
     tourSteps,
   };

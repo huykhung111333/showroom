@@ -510,6 +510,66 @@ test("publish preserves schema-v2 hotspot style + easing in the config snapshot"
   }
 });
 
+test("publish resolves hotspot action.media.assetKey to a public URL on the served product", async () => {
+  const productId = `publish-media-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Media Hotspot", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Media Hotspot",
+        slug: "media-hotspot",
+        modelAssetId: asset.id,
+        hotspots: [
+          {
+            localId: "hs-media",
+            title: "Detail shot",
+            marker: { position: [1, 2, 3], normal: [0, 1, 0], anchorMode: "surface" },
+            action: { type: "show_panel", media: { type: "image", assetKey: "images/detail-shot.jpg", alt: "Close-up" } },
+          },
+        ],
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    // Stored snapshot keeps the safe relative assetKey (no URL persisted).
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    assert.equal(published.configSnapshot.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
+
+    // The served public product resolves it to a URL the viewer can render directly.
+    const publicResponse = await fetch(`${apiBaseUrl}/products/${productId}/config`);
+    const publicBody = await publicResponse.json();
+    assert.equal(publicResponse.status, 200);
+    assert.equal(publicBody.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
+    assert.equal(publicBody.hotspots[0].action.media.url, "http://cdn.example/storage/images/detail-shot.jpg");
+    assert.equal(publicBody.hotspots[0].action.media.alt, "Close-up");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
 test("POST /:id/revert restores draft from published config", async () => {
   const productId = `revert-test-${randomUUID().slice(0, 8)}`;
 
