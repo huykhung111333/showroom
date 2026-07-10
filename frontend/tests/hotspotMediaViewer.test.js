@@ -20,3 +20,16 @@ describe("ProductViewerExperience hotspot media (T3.1)", () => {
     assert.ok(css.includes(".pv-hotspot-detail__media"), "index.css styles the media image");
   });
 });
+
+describe("ProductViewerExperience hotspot richBody (T3.2)", () => {
+  it("renders action.richBody via the allowlist RichBodyText component, never dangerouslySetInnerHTML", () => {
+    assert.ok(source.includes("RichBodyText"), "must render richBody through RichBodyText");
+    assert.ok(source.includes('from "../canvas/RichBodyText"'), "must import RichBodyText from the allowlist renderer");
+    assert.ok(!/dangerouslySetInnerHTML\s*[:=]/.test(source), "must never use dangerouslySetInnerHTML");
+  });
+
+  it("falls back to plain body text when richBody is absent", () => {
+    assert.ok(/richBody\s*\?\s*<RichBodyText/.test(source), "richBody takes precedence when present");
+    assert.ok(/:\s*body\s*&&/.test(source), "falls back to plain <p>{body}</p> when richBody is empty");
+  });
+});

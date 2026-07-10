@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, Eye, ImageOff, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
+import { RichBodyText } from "../../canvas/RichBodyText";
 import { loadAdminAssets } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
@@ -122,6 +123,10 @@ export function HotspotForm({ localId }) {
     updateAction({ media: { ...action.media, ...patch } });
   }
 
+  function updateRichBody(value) {
+    updateAction({ richBody: value });
+  }
+
   function updateStyle(patch) {
     // Preserve the rest of marker (anchor, position, …) — only merge into style.
     const currentMarker = hotspot.marker ?? {};
@@ -240,6 +245,23 @@ export function HotspotForm({ localId }) {
       {(action.type === "show_panel" || action.type === "show_callout") && (
         <HotspotGroup title={t("hotspotForm.media")}>
           <HotspotMediaField adminApiKey={adminApiKey} media={action.media} onChange={updateMedia} />
+        </HotspotGroup>
+      )}
+
+      {(action.type === "show_panel" || action.type === "show_callout") && (
+        <HotspotGroup title={t("hotspotForm.richBody")}>
+          <HotspotTextArea
+            label={t("hotspotForm.richBodyLabel")}
+            value={action.richBody}
+            onChange={updateRichBody}
+            placeholder={t("hotspotForm.richBodyPlaceholder")}
+          />
+          <p className="pe-hotspot-inline-hint">{t("hotspotForm.richBodyHint")}</p>
+          {action.richBody && (
+            <div className="pe-hotspot-richbody-preview">
+              <RichBodyText text={action.richBody} />
+            </div>
+          )}
         </HotspotGroup>
       )}
 
@@ -515,6 +537,7 @@ function normalizeAction(hotspot) {
       assetKey: typeof media.assetKey === "string" ? media.assetKey : "",
       alt: typeof media.alt === "string" ? media.alt : "",
     },
+    richBody: typeof hotspot.action?.richBody === "string" ? hotspot.action.richBody : "",
   };
 }
 

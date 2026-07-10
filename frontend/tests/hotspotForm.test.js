@@ -81,6 +81,30 @@ describe("HotspotForm media (T3.1)", () => {
   });
 });
 
+describe("HotspotForm richBody (T3.2)", () => {
+  it("has a rich content group backed by the allowlist parser, writing through updateRichBody", () => {
+    assert.ok(formSource.includes("hotspotForm.richBody"), "renders a rich content group");
+    assert.ok(formSource.includes("updateRichBody"), "writes through updateRichBody");
+    assert.ok(formSource.includes("RichBodyText"), "live preview uses the allowlist renderer");
+    assert.ok(!/dangerouslySetInnerHTML/.test(formSource), "must never use dangerouslySetInnerHTML");
+  });
+
+  it("only shows the rich content group for panel/callout actions", () => {
+    assert.ok(
+      /action\.type === "show_panel" \|\| action\.type === "show_callout"[\s\S]{0,400}hotspotForm\.richBody/.test(formSource),
+      "rich content group must be gated on show_panel/show_callout",
+    );
+  });
+
+  it("defines the richBody labels in both locales", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotForm.richBody, "string");
+      assert.equal(typeof dict.hotspotForm.richBodyLabel, "string");
+      assert.equal(typeof dict.hotspotForm.richBodyHint, "string");
+    }
+  });
+});
+
 describe("editor i18n has the new transition labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
     it(`${name} defines cameraTransition, easing, and all easing options`, () => {

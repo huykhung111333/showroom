@@ -12564,6 +12564,32 @@ label.v2-panel-search {
   font-size: 11px;
 }
 
+.pe-hotspot-richbody-preview {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-r-sm);
+  background: rgba(255, 255, 255, 0.018);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pe-hotspot-richbody-preview p {
+  margin: 0 0 0.5rem;
+}
+
+.pe-hotspot-richbody-preview p:last-child {
+  margin-bottom: 0;
+}
+
+.pe-hotspot-richbody-preview ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+}
+
+.pe-hotspot-richbody-preview a {
+  color: #7dd3fc;
+}
+
 .pe-hotspot-card-list {
   display: grid;
   gap: 4px;

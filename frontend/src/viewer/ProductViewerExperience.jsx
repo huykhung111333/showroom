@@ -18,6 +18,7 @@ import {
 import { Badge } from "../components/ui/Badge";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
+import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
 import { ProductViewerScene } from "./ProductViewerScene";
@@ -712,6 +713,7 @@ function HotspotDetailPanel({ hotspot, onClose }) {
   const { t } = useTranslation("viewer");
   const title = hotspot.action?.title || hotspot.title || t("hotspot.fallbackTitle");
   const body = hotspot.action?.body || hotspot.description || "";
+  const richBody = hotspot.action?.richBody || "";
   const media = hotspot.action?.media;
   const hasImage = media?.type === "image" && Boolean(media.url);
 
@@ -728,7 +730,7 @@ function HotspotDetailPanel({ hotspot, onClose }) {
       </button>
       {hasImage && <img alt={media.alt || ""} className="pv-hotspot-detail__media" src={media.url} />}
       <h2>{title}</h2>
-      {body && <p>{body}</p>}
+      {richBody ? <RichBodyText text={richBody} /> : body && <p>{body}</p>}
     </aside>
   );
 }
