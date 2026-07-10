@@ -36,6 +36,32 @@ describe("HotspotPin HTML marker", () => {
   });
 });
 
+describe("HotspotPin distance fade (T4.2)", () => {
+  it("computes opacity per frame from the pure fade function, not React state", () => {
+    assert.ok(/from "@react-three\/fiber"/.test(pinSource), "must import R3F hooks");
+    assert.ok(/\buseFrame\b/.test(pinSource), "must update opacity every frame via useFrame");
+    assert.ok(pinSource.includes("computeHotspotFadeOpacity"), "must use the pure fade math");
+    assert.ok(/buttonRef\.current\.style\.opacity/.test(pinSource), "must write opacity directly to the DOM node, not via setState");
+  });
+
+  it("skips fade work entirely when maxDistance is not set (default 0 = unlimited)", () => {
+    assert.ok(/maxDistance = 0/.test(pinSource), "defaults maxDistance to 0 (unlimited/no fade)");
+    assert.ok(/!\(maxDistance > 0\)/.test(pinSource), "bails out of the per-frame work when disabled");
+  });
+
+  it("reuses a single scratch Vector3 across frames (no per-frame allocation)", () => {
+    assert.ok(/useRef\(new Vector3\(\)\)/.test(pinSource));
+  });
+});
+
+describe("ViewerHotspots distance fade wiring (T4.2)", () => {
+  it("only enables the fade when visibilityRule.mode is 'distance'", () => {
+    assert.ok(viewerSource.includes("resolveDistanceFadeMaxDistance"));
+    assert.ok(/rule\.mode !== "distance"/.test(viewerSource));
+    assert.ok(viewerSource.includes("maxDistance={maxDistance}"));
+  });
+});
+
 describe("HotspotPin adoption", () => {
   it("editor and viewer markers use HotspotPin, not the old 3D mesh pin", () => {
     assert.ok(markerSource.includes("HotspotPin"), "HotspotMarker must render HotspotPin");

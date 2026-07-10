@@ -1,4 +1,8 @@
+import { useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
+import { Vector3 } from "three";
+import { computeHotspotFadeOpacity } from "./hotspotDistanceFade";
 import { resolveHotspotPinStyle } from "./hotspotPinStyle";
 
 // Shared hotspot marker for the editor and the viewer. An HTML overlay (drei
@@ -7,12 +11,28 @@ import { resolveHotspotPinStyle } from "./hotspotPinStyle";
 // replacing the old per-click full-scene raycast. The pulse/hover-grow styling
 // lives in index.css (.pe-hotspot-pin / .pv-hotspot-pin); `:hover` there scales
 // the dot up, so idle pins stay small and only enlarge on hover.
-export function HotspotPin({ active = false, label = "Hotspot", markerStyle, onClick, position, variant = "pe" }) {
+//
+// maxDistance (T4.2, "distance" visibilityRule mode) fades the pin out by
+// camera distance. Opacity is written directly to the DOM node every frame
+// via a ref, not React state, so orbiting the camera never re-renders React.
+export function HotspotPin({ active = false, label = "Hotspot", markerStyle, maxDistance = 0, onClick, position, variant = "pe" }) {
   const prefix = variant === "pv" ? "pv-hotspot-pin" : "pe-hotspot-pin";
   const { className, cssVars } = resolveHotspotPinStyle(markerStyle);
+  const buttonRef = useRef(null);
+  const { camera } = useThree();
+  const markerPositionRef = useRef(new Vector3());
+
+  useFrame(() => {
+    if (!(maxDistance > 0) || !buttonRef.current) return;
+    markerPositionRef.current.set(position[0], position[1], position[2]);
+    const distance = camera.position.distanceTo(markerPositionRef.current);
+    buttonRef.current.style.opacity = String(computeHotspotFadeOpacity(distance, maxDistance));
+  });
+
   return (
     <Html position={position} center occlude>
       <button
+        ref={buttonRef}
         type="button"
         aria-label={label}
         style={cssVars}
