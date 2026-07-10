@@ -11,7 +11,7 @@ commands are green. Stop at each checkpoint for human review.
 - [ ] **Exit 0:** legacy products unchanged · `release:verify` green
 
 ## Phase 1 — Correctness & parity
-- [ ] **T1.1** Front-facing placement — `selectFrontFacingHit` + EditorScene wiring + camera-side offset (fixes wall bug)
+- [x] **T1.1** Front-facing placement — `selectFrontFacingHit` + EditorScene wiring (fixes wall bug; camera-side offset deferred — front-facing normals already offset correctly, and T1.2 rewrites the marker)
 - [ ] **T1.2** `HotspotPin` HTML `<Html occlude>` marker in editor + viewer; delete `HotspotPin3D`; remove `isOccluded`
 - [ ] **T1.3** `resolveTransition` + easing engine; unify `CameraFocusController` + `HotspotPreviewCamera`; 4 distinct paths
 - [ ] **T1.4** Tab UX: placement cursor/hint/Esc · regroup transition vs anchor · list rename/duplicate/visibility/fly-to/drag-handle

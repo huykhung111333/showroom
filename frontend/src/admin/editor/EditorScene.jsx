@@ -2,7 +2,7 @@ import { Component, Suspense, useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
 import { useGLTF, Environment } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
-import { createMeshSurfaceAnchor } from "../../canvas/hotspotAnchors";
+import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -42,6 +42,7 @@ function ShowcaseBackground() {
 
 function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMaterialTargetName, url }) {
   const { scene } = useGLTF(url);
+  const { camera } = useThree();
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const addHotspot = useProductEditorStore((s) => s.addHotspot);
@@ -60,13 +61,17 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   function handleSurfaceClick(event) {
     if (editorMode !== "hotspot" || placementMode !== "surface") return;
     event.stopPropagation();
-    const point = event.point;
+    // Prefer the nearest camera-facing surface so hotspots never land on an
+    // interior/back face of hollow models. If the ray only reaches back faces,
+    // ignore the click rather than placing a hotspot "inside" the model.
+    const hit = selectFrontFacingHit(event.intersections, camera);
+    const point = hit?.point;
     if (!point) return;
-    const normal = event.face?.normal?.clone?.();
-    if (normal && event.object?.matrixWorld) normal.transformDirection(event.object.matrixWorld);
-    const materials = Array.isArray(event.object?.material)
-      ? event.object.material
-      : [event.object?.material].filter(Boolean);
+    const normal = hit.face?.normal?.clone?.();
+    if (normal && hit.object?.matrixWorld) normal.transformDirection(hit.object.matrixWorld);
+    const materials = Array.isArray(hit.object?.material)
+      ? hit.object.material
+      : [hit.object?.material].filter(Boolean);
     const materialName = materials[0]?.name ?? null;
     const pointArray = [point.x, point.y, point.z];
     const normalArray = normal ? [normal.x, normal.y, normal.z] : [0, 1, 0];
@@ -77,13 +82,13 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
       normal: normalArray,
       anchorMode: "surface",
       anchor: createMeshSurfaceAnchor({
-        faceIndex: event.faceIndex,
+        faceIndex: hit.faceIndex,
         materialName,
         normal: normalArray,
-        object: event.object,
+        object: hit.object,
         point: pointArray,
       }),
-      objectName: event.object?.name ?? null,
+      objectName: hit.object?.name ?? null,
       materialName,
     });
   }

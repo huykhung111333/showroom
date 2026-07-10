@@ -40,6 +40,38 @@ export function createMeshSurfaceAnchor({ faceIndex = null, materialName = null,
   };
 }
 
+// Choose the first raycast hit whose surface faces the camera. R3F's event only
+// exposes the nearest hit, but `event.intersections` holds them all in
+// near-to-far order; for hollow/enclosed models the nearest hit can be an
+// interior/back face, which is how hotspots ended up placed "through the wall".
+// A camera-facing surface has a normal pointing back toward the camera, so the
+// dot product with the camera→point direction is negative.
+export function selectFrontFacingHit(intersections, camera) {
+  if (!Array.isArray(intersections) || intersections.length === 0) return null;
+  const cameraPosition = camera?.position;
+  if (!cameraPosition) return null;
+  for (const hit of intersections) {
+    const worldNormal = resolveHitWorldNormal(hit);
+    const point = hit?.point;
+    if (!worldNormal || !point) continue;
+    const dot =
+      worldNormal.x * (point.x - cameraPosition.x) +
+      worldNormal.y * (point.y - cameraPosition.y) +
+      worldNormal.z * (point.z - cameraPosition.z);
+    if (dot < 0) return hit;
+  }
+  return null;
+}
+
+function resolveHitWorldNormal(hit) {
+  const localNormal = hit?.face?.normal;
+  if (localNormal?.clone && hit?.object?.matrixWorld) {
+    return localNormal.clone().transformDirection(hit.object.matrixWorld);
+  }
+  if (hit?.worldNormal && typeof hit.worldNormal.x === "number") return hit.worldNormal;
+  return null;
+}
+
 export function resolveHotspotAnchor(hotspot, root) {
   const marker = hotspot?.marker ?? {};
   const anchor = marker.anchor;
