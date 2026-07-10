@@ -24,6 +24,9 @@ forced password change on temporary passwords).
 Core platform:
 
 - Public website and product routes.
+- Product catalog cards open a desktop-oriented 3D quick-view modal through
+  `/products?preview=:id`; the Product Detail page and full product viewer
+  remain available at `/products/:id` and `/products/:id/view`.
 - V1 product showroom with variants, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, share URL, loading/error fallback.
 - Admin dashboard for products, environments, assets, uploads, audit events,
@@ -67,8 +70,26 @@ Product Visual Editor:
   regenerate/backfill admin flows.
 - Color and material variant CRUD with default variant selection and publish
   synchronization.
-- Hotspot placement/editing with preview camera support.
-- Guided-tour editing and camera capture foundation.
+- Hotspot schema v2 (`docs/05_DECISIONS.md` § 2026-07-11): front-facing
+  surface placement (never lands inside hollow geometry), a small
+  constant-size HTML pin (blink idle, grow on hover, occludes behind
+  geometry) shared by editor and viewer, a real camera-transition engine
+  (`smooth_orbit`/`dolly_in`/`fly_in`/`cut` each visibly distinct, four
+  easing curves), marker style (color/size/idle-animation), move-mode
+  re-anchoring, panel/callout `action.media` (image via asset key) and
+  `action.richBody` (a closed inline-marker parser — never HTML-parses
+  input, so there is no sanitizer step to get wrong), freeform layer
+  grouping with a viewer-side toggle, and an advanced `visibilityRule`
+  (`variant`/`tour_step`/`distance`, the last with a live camera-distance
+  opacity fade). None of this required a Prisma migration for the Hotspot
+  fields themselves — new fields round-trip losslessly through
+  `ProductPublishedConfig.configSnapshot`.
+- Guided-tour editing and camera capture foundation, keyboard-navigable in
+  the public viewer (arrow keys advance/reverse, Escape stops).
+- Per-hotspot click analytics: a count-only aggregate (`HotspotClickCount`;
+  no IP, user agent, or per-click timestamp) recorded by an unauthenticated
+  `POST /api/products/:id/hotspots/:hotspotId/click`, surfaced as a badge
+  per hotspot in the editor.
 - Intro Animation panel with Dolly In, Arc Reveal, Rise, and Zoom Burst
   presets; duration, delay, easing, intensity, height, and direction controls.
 - Public viewer intro playback, replay in editor Preview mode, interruption on
@@ -76,6 +97,9 @@ Product Visual Editor:
 
 Showroom V2:
 
+- Public `/showrooms` uses a compact catalog surface for larger showroom
+  counts: search, space-type filter, result summary, detail links, and separate
+  `/showrooms/:id/enter` CTAs.
 - Full-screen Admin editor route.
 - Scene hierarchy, product library, placement selection, TransformControls,
   undo/redo, complete snapshot save.
@@ -209,6 +233,17 @@ canonical:
 
 ## Current Risks That Are Real
 
+- `frontend/src/api/responseValidation.js`'s `validateHotspot()` builds a
+  hand-written field whitelist for every hotspot the public/preview viewer
+  receives, separate from the backend's shape. Found during the hotspot
+  rework (2026-07-11): it had not been updated for `layerId` or
+  `visibilityRule`, so both were silently dropped before reaching the
+  viewer — full editor and unit-test coverage passed throughout because
+  none of it exercised this specific whitelist. Fixed, but the pattern
+  remains a foot-gun: any future top-level hotspot field must be added
+  here too, or it will round-trip through the backend and the editor but
+  vanish for real visitors. `action.*` sub-fields are unaffected (that
+  object passes through wholesale).
 - Production provider configuration, backups, restore owner, alerting, and
   release ownership still require manual confirmation.
 - Large source assets remain a likely user-facing performance risk until real

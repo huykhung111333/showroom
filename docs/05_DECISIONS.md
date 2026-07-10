@@ -238,6 +238,129 @@ Impact: publish validation emits warnings for excessive or malformed lights
 but does not block publish. Revisit a relational model only if lights later
 need shared presets, analytics, or asset references.
 
+## 2026-07-10 - Product Catalog Opens Quick 3D Preview Before Detail
+
+Public `/products` catalog cards open a 3D quick-view modal represented by the
+shareable query state `/products?preview=:id`. The modal is intentionally
+minimal: product name, close, full-viewer link, and the 3D canvas. Product Detail
+and full viewer routes remain available at `/products/:id` and
+`/products/:id/view`.
+
+Reason: catalog browsing should support fast visual inspection without forcing a
+detail-page hop, while preserving the full viewer for heavier controls such as
+hotspots, panels, gallery, screenshot, fullscreen, and sharing.
+
+Impact: card clicks on `/products` no longer navigate directly to detail.
+Opening the full viewer from the modal replaces the modal history entry so
+browser Back returns to the catalog with the modal closed.
+
+## 2026-07-11 - Showroom Catalog Stays Compact For Large Counts
+
+Public `/showrooms` uses a compact catalog surface rather than an editorial
+one-showroom-per-row layout. Cards keep a showroom-specific treatment and show
+space type, placement count, description, a detail link, and a separate
+`/showrooms/:id/enter` CTA.
+
+Reason: expected showroom counts can become large, so browsing needs quick
+scanning, filtering, and comparison more than long-form visual storytelling.
+Showrooms still need to feel distinct from products, but the distinction should
+come from metadata and CTA behavior rather than oversized rows.
+
+Impact: `/showrooms` remains optimized for catalog browsing. The detail route
+continues to provide context, while the enter CTA starts the heavier V2 viewer
+explicitly.
+
+## 2026-07-11 - Hotspot Schema V2 Needed No Prisma Migration
+
+New hotspot fields (`marker.style`, `focus.easingId`, `action.media`,
+`action.richBody`, `layerId`, object `visibilityRule`) live entirely inside
+`ProductPublishedConfig.configSnapshot`, verified to round-trip losslessly
+through publish before any code was written. The relational `Hotspot` table
+is kept unchanged as a lossy write-projection used only for cross-entity
+references (tour step `hotspotId`).
+
+Reason: matches the same pattern already established for Showroom V2's
+`roomConfig.navigation` waypoints and `lightingConfig.ceilingLights` — a
+snapshot-JSON field that already flows through draft autosave and publish
+with no schema involved is the right place for authoring data that doesn't
+need relational queries against it.
+
+Impact: any *new* top-level hotspot field must also be added to
+`frontend/src/api/responseValidation.js`'s `validateHotspot()` whitelist or
+it is silently dropped before reaching the public/preview viewer — this was
+missed once for `layerId`/`visibilityRule` and caused both features to be
+inert for real visitors despite full editor and backend test coverage
+passing (`docs/03_CURRENT_STATE.md` § Current Risks).
+
+## 2026-07-11 - Rich Hotspot Text Is Safe By Construction, Not Sanitized
+
+`action.richBody` supports a closed set of Markdown-like inline markers
+(`**bold**`, `*italic*`, `[text](url)`, `"- "` lists). The renderer
+(`frontend/src/canvas/richBody.js` + `RichBodyText.jsx`) never parses the
+input as HTML at all — unrecognized syntax, including a literal
+`<script>` tag, falls through unchanged as an inert text token rendered via
+plain React elements. `dangerouslySetInnerHTML` is never called anywhere in
+this path.
+
+Reason: a sanitizer (allowlist-parse-then-strip) is a second place to have a
+bug in; not parsing the input as HTML in the first place removes the entire
+vulnerability class instead of trying to close it after the fact.
+
+Impact: the feature set is intentionally small (no nested markup, no raw
+HTML passthrough, no tables/headings). Extending it means extending the
+inline-marker grammar, not adding an HTML allowlist.
+
+## 2026-07-11 - Hotspot Reposition Is Move-Mode, Not Click-And-Drag
+
+Repositioning an existing hotspot is a toggle ("Move," then click the new
+spot on the model), not click-and-drag on the marker itself.
+
+Reason: the marker is a drei `<Html>` DOM overlay, not a 3D object, which
+makes a real click-drag gesture (DOM pointer capture racing a 3D raycast
+against the model underneath) fragile to get right. Move-mode reuses the
+exact same click-to-place path as initial placement (including the
+front-facing-surface rule), so it needed no new interaction code and — since
+it is click-driven rather than a continuous drag gesture — was directly
+browser-verifiable rather than requiring trust in unverified pointer-drag
+logic.
+
+Impact: repositioning takes two clicks instead of one drag. Revisit only if
+user feedback specifically asks for drag.
+
+## 2026-07-11 - Hotspot Layers Have No Registry
+
+`layerId` is a freeform string on each hotspot with no separate
+`HotspotLayer` table or config array. A layer exists exactly as long as some
+hotspot references its id; the editor's "Layer" field offers a `<datalist>`
+of already-used names for reuse, and the viewer derives the distinct set
+live from whatever hotspots are actually present.
+
+Reason: consistent with the "no schema change" decision above — a registry
+would be a second source of truth to keep in sync with the hotspots array
+for a feature whose expected cardinality (a handful of layers per product)
+does not need one.
+
+Impact: there is no rename-all-at-once or delete-if-unused operation; renaming
+a layer means re-typing it on every hotspot that used the old name. Revisit
+only if layer counts or rename frequency make that friction real.
+
+## 2026-07-11 - Hotspot Click Analytics Is A Count-Only Aggregate, Not An Event Log
+
+`HotspotClickCount` stores one row per `(productId, hotspotId)` with an
+incrementing counter — no IP address, user agent, referrer, or per-click
+timestamp. `POST /api/products/:id/hotspots/:hotspotId/click` is public and
+unauthenticated (real visitors, not admins, generate clicks) and always
+responds `204`, even for an unknown or unpublished product id, so it can
+never be used to enumerate which products exist or their publish state.
+
+Reason: the only stated requirement was "counts only; no PII" — an event log
+would need a retention/deletion policy and a much larger privacy surface for
+data nothing in the product asked for.
+
+Impact: no per-click timeline, no funnel/dwell-time analysis, no way to
+de-duplicate rapid repeat clicks from one visitor. If richer analytics are
+ever wanted, that is a new decision, not an extension of this table.
+
 ## Pending Decisions
 
 | Decision | Needed from |

@@ -110,13 +110,26 @@ gaps before broad external customer onboarding:
 
 ## Future Product Ideas
 
-- Richer hotspot and guided-tour authoring beyond the current placement and
-  camera-capture tools.
+- Video hotspot media: `action.media.type: "video"` already round-trips
+  losslessly, but there is no upload path — the only spare `AssetKind` is
+  `OTHER`, which skips extension/content-type/header validation, so wiring
+  video through it would be a real regression rather than a shortcut. Needs a
+  `VIDEO` `AssetKind` (schema decision) before the editor can offer it.
+- Hotspot marker shape/icon/always-on-label variants (`marker.style.shape`
+  already reserves room for `numbered`/`icon`/`label`, only `dot` ships).
+- A real layer registry (rename/delete/reorder as first-class operations) if
+  freeform per-hotspot layer names ever prove insufficient.
+- Richer per-hotspot analytics beyond count-only clicks (e.g. dwell time,
+  funnel/conversion views) if the count-only aggregate proves insufficient —
+  would need a product decision on what additional data is worth collecting
+  without becoming PII.
 - Per-mesh/material variant mapping.
 - Richer room collision, quality presets, and custom collision meshes.
 - Localization/i18n. The first frontend-only UI pass is specified in
   `docs/09_I18N_SPEC.md`.
 - Visitor favorites.
-- Analytics and content lifecycle dashboards.
+- Content lifecycle dashboards (product/showroom draft aging, stale-content
+  reports) — distinct from the count-only hotspot click analytics shipped
+  2026-07-11.
 - Collaborative editing and version history beyond one live version plus one
   working copy.

@@ -1,6 +1,9 @@
 # SPEC — Hotspot Feature Rework (Product Editor + Viewer)
 
-Status: Draft for approval · Owner: Showroom team · Created: 2026-07-10
+Status: **Shipped** · Owner: Showroom team · Created: 2026-07-10 · Completed:
+2026-07-11 (Checkpoint D). All four phases implemented and browser-verified;
+see `tasks/todo-hotspot-rework.md` for the per-task record and deviations,
+and `docs/02_ARCHITECTURE.md` § Hotspot Schema V2 for the as-built design.
 
 > Supersedes the previous `SPEC.md` (Viewer Pages Rework — Home Redesign, Split
 > Detail Pages, Catalog Search, shipped 2026-07-04). That content is preserved
@@ -283,6 +286,8 @@ the new fields survive verbatim in `configSnapshot.hotspots`.
   (integration test).
 - `npm run release:verify` green.
 
+**Shipped as specified.** No deviations.
+
 ### 5.1 Phase 1 — Correctness & parity
 
 **5.1.1 Placement no longer passes through walls.**
@@ -336,6 +341,13 @@ Implement `resolveTransition(preset, easingId, ctx)`:
   form, and each new list action. No regression in existing
   `productEditor.e2e.spec.js` / `productEditorStore.test.js`.
 
+**Shipped with one scope note:** 5.1.4's "per-hotspot visibility toggle"
+became the Phase 3 `visibilityRule` UI instead of a separate simple
+show/hide flag — a dedicated toggle would have been redundant once
+`visibilityRule.mode` shipped. Everything else in Phase 1 is as specified.
+Browser-verified at Checkpoint A (blink/hover/occlusion, all four transition
+presets visibly distinct, placement never lands inside hollow geometry).
+
 ### 5.2 Phase 2 — Customization & expressiveness
 
 - `marker.style` editor UI: shape (dot/numbered/icon/label), color picker,
@@ -347,6 +359,17 @@ Implement `resolveTransition(preset, easingId, ctx)`:
 - Acceptance: Style changes reflect immediately on the marker and survive
   save/publish; repositioning updates the anchor and persists; unit tests for
   style→CSS-var mapping and anchor re-resolution.
+
+**Shipped with one deliberate deviation:** repositioning is a **move-mode
+toggle** (click "Move," then click the new spot on the model) instead of
+click-and-drag. The marker is an HTML overlay (`<Html>`), which makes
+DOM-drag-vs-3D-raycast fragile and — more importantly — unverifiable without
+driving the authenticated editor with real admin credentials. Move-mode is
+click-driven, so it is both simpler to implement correctly and directly
+browser-verifiable. `marker.style` (color/size/idle-animation) shipped;
+shape/icon/always-on-label variants did not — nothing in the four original
+customer complaints needed them, and the schema (`marker.style.shape`)
+already has room for them later. Both browser-verified at Checkpoint B.
 
 ### 5.3 Phase 3 — Rich content
 
@@ -361,6 +384,26 @@ Implement `resolveTransition(preset, easingId, ctx)`:
   sanitized (no script/iframe); layer toggles and each visibility mode covered
   by tests.
 
+**Shipped with three deliberate deviations, all browser-verified at
+Checkpoint C:**
+- **Image only, not video.** The only spare `AssetKind` (`OTHER`) skips
+  extension/content-type/header validation entirely; routing video uploads
+  through it would be a real validation regression, not a shortcut. Adding a
+  proper `VIDEO` kind is a schema decision left for a future task —
+  `action.media.type: "video"` still round-trips losslessly if it ever shows
+  up.
+- **Rich body is safe by construction, not "sanitized."** `richBody.js` never
+  parses the input as HTML at all — it recognizes a closed set of
+  inline-marker regexes and treats everything else (including a literal
+  `<script>`) as inert text. This is a stronger guarantee than a sanitizer
+  (there is no HTML-parsing step to have a bug in), so no allowlist-HTML
+  sanitizer exists in this codebase for hotspot content.
+- **Layers have no registry.** A layer exists exactly as long as some
+  hotspot references its id — there is no `HotspotLayer` table or config
+  array to keep in sync, matching the "no schema change" decision in §3.1.
+  "Editor manages layers" is a free-text field with autocomplete, not
+  create/rename/delete CRUD on a separate entity.
+
 ### 5.4 Phase 4 — Guided experience
 
 - Sequential guided tour across hotspots (next/prev, keyboard arrows), building
@@ -370,6 +413,22 @@ Implement `resolveTransition(preset, easingId, ctx)`:
 - Acceptance: Tour advances/reverses through the ordered set with correct camera
   transitions; fade respects `maxDistance`; analytics event fires once per
   click and is aggregated; tests for sequencing and event emission.
+
+**Shipped as specified**, with one implementation note: sequential
+next/prev/start/stop and correct camera transitions already existed in the
+codebase before this task (built on `play_tour_step` and the Phase 1
+transition engine) — keyboard arrows were the actual gap and are what this
+task added. Occlusion shipped in Phase 1 (drei `<Html occlude>`); this phase
+added the distance-based opacity fade on top of it. Click analytics is a
+count-only aggregate table (`HotspotClickCount`) with no IP, user agent, or
+per-click timestamp — the endpoint always returns 204 (even for an unknown or
+unpublished product) so it can never be used to probe which products exist.
+All three sub-features browser-verified end-to-end at Checkpoint D, including
+a real bug found and fixed in the process: the public API response
+validator's hotspot field whitelist had silently dropped `layerId` and
+`visibilityRule` since Phase 3, so both features were inert for real visitors
+despite passing every editor and unit test (see `docs/03_CURRENT_STATE.md`
+§ Current Risks).
 
 ---
 

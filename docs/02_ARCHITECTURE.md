@@ -34,8 +34,9 @@ Routes:
 - `/products/:id/view`: public V1 product 3D viewer.
 - `/showroom/:productId`: legacy alias, redirects to `/products/:productId`
   preserving the query string.
-- `/showrooms`: public V2 showroom catalog listing, with client-side name/
-  description search (`?q=`) and a `spaceType` filter (`?type=`).
+- `/showrooms`: public V2 compact showroom catalog listing for high-volume
+  browsing, with client-side name/description search (`?q=`), a `spaceType`
+  filter (`?type=`), detail links, and separate enter-viewer CTAs.
 - `/showrooms/:id`: public Showroom Detail page (description, spaceType,
   linked-product list; CTA into the FPS viewer).
 - `/showrooms/:id/enter`: public V2 FPS/guided-waypoints viewer.
@@ -94,6 +95,78 @@ Product editing uses a draft-first workflow:
 - Intro playback is shared by editor preview and the public product viewer;
   user camera interaction interrupts playback.
 
+#### Hotspot Schema V2
+
+`frontend/src/canvas/hotspotSchema.js`'s `normalizeHotspot(raw)` is the single
+place legacy top-level fields (`markerPosition`, `actionType`, string
+`visibilityRule`, ...) are upgraded to the nested v2 shape in memory. New
+fields do not require a Prisma migration: `Hotspot` (the relational table) is
+a lossy write-projection used only for cross-entity references (tour step
+`hotspotId`); `ProductPublishedConfig.configSnapshot` is the full-fidelity
+source of truth the viewer actually reads, and it round-trips the entire
+nested hotspot object verbatim.
+
+- `marker.style` — shape/color/size/idle-animation, rendered by
+  `HotspotPin.jsx` (a drei `<Html center occlude>` overlay shared by editor
+  and viewer, not a 3D mesh) as CSS custom properties/variant classes.
+- `marker.anchor` — a `mesh_surface` (faceIndex + local position/normal,
+  re-resolved against the live mesh every load) or `floor` anchor.
+  `selectFrontFacingHit` rejects raycast hits whose normal faces away from
+  the camera, so placement never lands inside hollow/enclosed geometry.
+  Move-mode (`HotspotPanel`'s Move action) re-runs the same raycast to
+  re-anchor an existing hotspot.
+- `focus` — `transitionPreset` (`smooth_orbit`/`dolly_in`/`fly_in`/`cut`,
+  each a visibly distinct camera path) and `easingId`
+  (`linear`/`smooth`/`ease_out`/`back`), resolved by
+  `frontend/src/canvas/hotspotTransitions.js`'s `resolveTransition` and
+  shared by the editor's `HotspotPreviewCamera` and the public viewer's
+  `CameraFocusController` (previously two independent, drifting copies).
+- `action.media` — `{ type: "image", assetKey, alt }`. `assetKey` is a safe
+  relative path, never a public URL (validated both client-side,
+  `hotspotMedia.js`, and server-side, `isSafeAssetKey` in
+  `productDraftService.js`). `backend/src/lib/hotspotMedia.js`'s
+  `resolveHotspotMediaUrls` resolves it to a servable URL at serialize
+  time, the same way model/HDR/gallery keys already are. Video is data-model
+  complete (`type: "video"` round-trips) but has no upload path: the only
+  spare `AssetKind` is `OTHER`, which skips extension/content-type/header
+  validation entirely, so wiring video through it would be a real upload
+  validation regression, not a shortcut.
+- `action.richBody` — short formatted text (`**bold**`, `*italic*`,
+  `[text](url)`, `"- "` lists). `frontend/src/canvas/richBody.js` is safe by
+  construction, not by sanitization: it never parses the input as HTML at
+  all, only recognizing a closed set of inline-marker regexes; anything else
+  (including a literal `<script>`) falls through unchanged as an inert text
+  token. `RichBodyText.jsx` renders the resulting AST as plain React
+  elements — `dangerouslySetInnerHTML` is never called anywhere in this
+  path.
+- `layerId` — a freeform string; a layer exists exactly as long as some
+  hotspot references its id (no separate layer registry). The editor's
+  "Layer" field offers a `<datalist>` of already-used names for reuse; the
+  viewer derives the distinct set (`hotspotLayers.js`'s `listHotspotLayers`)
+  and renders a toggle per layer in the left controls panel.
+- `visibilityRule` — `{ mode: "always"|"variant"|"tour_step"|"distance", ... }`.
+  `frontend/src/canvas/hotspotVisibility.js`'s `isHotspotVisible` evaluates
+  `variant`/`tour_step` live against the viewer's active color/material/tour
+  step. `distance` fades the marker's opacity by live camera distance
+  (`hotspotDistanceFade.js`'s `computeHotspotFadeOpacity`, fully opaque out
+  to 70% of `maxDistance` then linear to 0); `HotspotPin` writes the opacity
+  straight to the marker's DOM node inside a per-frame `useFrame` callback
+  via a ref, never through React state, so orbiting the camera never
+  re-renders React.
+- Per-hotspot click analytics (`HotspotClickCount`, see § Database) is
+  intentionally not part of the hotspot schema itself — it is keyed by
+  `(productId, hotspotId)` in its own table, independent of publish/draft
+  snapshotting.
+
+**Known gotcha** (see `docs/03_CURRENT_STATE.md` § Current Risks): the
+public/preview viewer's response validator
+(`frontend/src/api/responseValidation.js`, `validateHotspot()`) has its own
+hand-written field whitelist, separate from the backend response shape. Any
+new top-level hotspot field must be added there too or it is silently
+dropped before reaching the viewer, even though it round-trips correctly
+everywhere else. `marker`/`focus`/`action` pass through as opaque objects and
+are unaffected; `layerId` and `visibilityRule` were missed once already.
+
 ## Backend
 
 Entry: `backend/src/server.js`.
@@ -148,7 +221,7 @@ Prisma schema: `backend/prisma/schema.prisma`.
 
 Primary models:
 
-- `Product`, `ProductColor`, `ProductMaterial`, `Hotspot`, `TourStep`, `ProductPreset`
+- `Product`, `ProductColor`, `ProductMaterial`, `Hotspot`, `HotspotClickCount`, `TourStep`, `ProductPreset`
 - `Environment`
 - `Asset`, `AssetPreviewJob`
 - `ProductDraft`, `ProductPublishedConfig`
@@ -290,6 +363,11 @@ Public:
 - `GET /api/products/:id/colors`
 - `GET /api/products/:id/materials`
 - `GET /api/products/:id/hotspots`
+- `POST /api/products/:id/hotspots/:hotspotId/click` — count-only click
+  analytics (no PII); registered ahead of this router's admin-auth gate
+  rather than special-casing the shared auth middleware. Always 204, even
+  for an unknown/unpublished product id, so it can never be used to probe
+  which products exist or their publish state.
 - `GET /api/products/:id/tour-steps`
 - `GET /api/environments`
 - `GET /api/showrooms`
