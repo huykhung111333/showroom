@@ -177,6 +177,7 @@
     "duplicateHotspot": "Duplicate",
     "flyToHotspot": "Fly camera here",
     "dragToReorder": "Drag to reorder",
+    "escToCancel": "Press Esc to cancel",
     "actionLabels": {
       "panel": "Panel",
       "callout": "Callout",

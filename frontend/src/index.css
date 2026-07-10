@@ -14799,6 +14799,32 @@ label.v2-panel-search {
 
 .pe-canvas-stage canvas { display: block; width: 100% !important; height: 100% !important; }
 
+.pe-canvas-stage.is-placing canvas { cursor: crosshair; }
+
+.pe-canvas-placement-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border: 1px solid var(--pe-indigo-border);
+  border-radius: 999px;
+  background: var(--pe-indigo-dim);
+  color: var(--pe-text);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.pe-canvas-placement-hint span {
+  color: var(--pe-text3);
+  font-size: 11px;
+}
+
 .pe-canvas-stage .fps-counter {
   top: 0.75rem;
   bottom: auto;

@@ -237,6 +237,8 @@ export function ProductEditorCanvas() {
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
   const productMeta    = useProductEditorStore((s) => s.productMeta);
   const editorMode     = useProductEditorStore((s) => s.editorMode);
+  const placementMode  = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
   const previewColorId = useProductEditorStore((s) => s.previewColorId);
   const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
@@ -256,6 +258,19 @@ export function ProductEditorCanvas() {
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
   // productMeta.modelUrl is the resolved URL from the initial load.
   const modelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
+
+  const isPlacingHotspot = editorMode === "hotspot" && placementMode !== "idle";
+
+  // While placing, Esc cancels — a discoverable escape hatch so the user is
+  // never stuck in placement mode wondering why clicks keep adding hotspots.
+  useEffect(() => {
+    if (!isPlacingHotspot) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "Escape") setHotspotPlacementMode("idle");
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isPlacingHotspot, setHotspotPlacementMode]);
 
   useEffect(() => {
     if (!modelUrl || modelLoadState.phase === "error" || modelLoadState.phase === "ready") return;
@@ -313,7 +328,7 @@ export function ProductEditorCanvas() {
 
   return (
     <div className="pe-canvas-root">
-      <div className="pe-canvas-stage">
+      <div className={`pe-canvas-stage${isPlacingHotspot ? " is-placing" : ""}`}>
         <CanvasResourceBridge modelUrl={modelUrl} onProgress={setResourceProgress} />
         <Canvas
           camera={{ position: [0, 2, 5], fov: 45 }}
@@ -374,6 +389,12 @@ export function ProductEditorCanvas() {
             percent={loadingPercent}
             phase={loadingPhase}
           />
+        )}
+        {isPlacingHotspot && (
+          <div className="pe-canvas-placement-hint" role="status">
+            <strong>{placementMode === "surface" ? t("hotspotPanel.clickModelToCreate") : t("hotspotPanel.clickFloorToCreate")}</strong>
+            <span>{t("hotspotPanel.escToCancel")}</span>
+          </div>
         )}
       </div>
       <div className="pe-canvas-statusbar" role="status" aria-label={t("productEditorCanvas.canvasStatus")}>
