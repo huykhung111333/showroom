@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, Eye, ImageOff, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
@@ -56,7 +56,8 @@ export function HotspotForm({ localId }) {
     s.draftConfig.hotspots?.find((h) => (h.localId ?? h.id) === localId),
   );
   const adminApiKey = useProductEditorStore((s) => s.adminApiKey);
-  const existingLayers = useProductEditorStore((s) => listHotspotLayers(s.draftConfig.hotspots));
+  const allHotspots = useProductEditorStore((s) => s.draftConfig.hotspots);
+  const existingLayers = useMemo(() => listHotspotLayers(allHotspots), [allHotspots]);
   const colors = useProductEditorStore((s) => s.draftConfig.colors ?? []);
   const materials = useProductEditorStore((s) => s.draftConfig.materials ?? []);
   const tourSteps = useProductEditorStore((s) => s.draftConfig.tour?.steps ?? []);
