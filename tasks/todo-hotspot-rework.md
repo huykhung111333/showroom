@@ -1,0 +1,43 @@
+# TODO — Hotspot Feature Rework
+
+Working checklist for `tasks/plan-hotspot-rework.md` (spec: `SPEC.md`).
+Mark `[x]` only when the task's acceptance criteria pass **and** its verify
+commands are green. Stop at each checkpoint for human review.
+
+## Phase 0 — Foundation & schema
+- [x] **T0.1** `normalizeHotspot` pure helper + `hotspotSchema.test.js` (legacy + idempotent, exact defaults)
+- [ ] **T0.2** Backend validators accept/default `marker.style`, `focus.easingId`, `action.media`, `action.richBody`, `layerId`, object `visibilityRule` (non-fatal coercion)
+- [ ] **T0.3** Publish round-trip test: style + easingId survive `configSnapshot` (no Prisma diff)
+- [ ] **Exit 0:** legacy products unchanged · `release:verify` green
+
+## Phase 1 — Correctness & parity
+- [ ] **T1.1** Front-facing placement — `selectFrontFacingHit` + EditorScene wiring + camera-side offset (fixes wall bug)
+- [ ] **T1.2** `HotspotPin` HTML `<Html occlude>` marker in editor + viewer; delete `HotspotPin3D`; remove `isOccluded`
+- [ ] **T1.3** `resolveTransition` + easing engine; unify `CameraFocusController` + `HotspotPreviewCamera`; 4 distinct paths
+- [ ] **T1.4** Tab UX: placement cursor/hint/Esc · regroup transition vs anchor · list rename/duplicate/visibility/fly-to/drag-handle
+- [ ] **✅ CHECKPOINT A** — all 4 complaints fixed · `release:verify` green · browser-verify · **await review**
+
+## Phase 2 — Customization
+- [ ] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
+- [ ] **T2.2** Style editor UI + live preview in `HotspotForm`
+- [ ] **T2.3** Drag-to-reposition marker (re-anchor, front-facing rule)
+- [ ] **✅ CHECKPOINT B** — `release:verify` green · browser-verify · **await review**
+
+## Phase 3 — Rich content
+- [ ] **T3.1** `action.media` image/video via asset key (validate relative path)
+- [ ] **T3.2** `richBody` minimal Markdown + allowlist sanitizer (XSS-safe)
+- [ ] **T3.3** Layers/groups (`layerId`) + viewer group toggles
+- [ ] **T3.4** Advanced `visibilityRule` (variant / tour_step / distance)
+- [ ] **✅ CHECKPOINT C** — `release:verify` green · preview-verify viewer · **await review**
+
+## Phase 4 — Guided experience
+- [ ] **T4.1** Sequential guided tour (next/prev, keyboard)
+- [ ] **T4.2** Distance/occlusion fade (respects `maxDistance`)
+- [ ] **T4.3** Per-hotspot click analytics (count-only, no PII)
+- [ ] **✅ CHECKPOINT D** — `release:verify` green · update `docs/` + keep `SPEC.md` in sync · final verify · **await review**
+
+---
+
+### Recommended first working set (Phase 0 → 1)
+Order: T0.1 ∥ T0.2 → T0.3 → T1.1 ∥ (T1.2 ∥ T1.3) → T1.4 → Checkpoint A.
+This closes all four customer complaints before any review gate.
