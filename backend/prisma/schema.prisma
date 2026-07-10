@@ -259,11 +259,13 @@ model Hotspot {
   markerPosition Json
   cameraPosition Json
   target         Json
+  displayOrder   Int        @default(0)
   tourSteps      TourStep[]
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
   @@index([productId])
+  @@index([productId, displayOrder])
 }
 
 model ShowroomTemplate {
@@ -385,6 +387,7 @@ model TourStep {
   target           Json
   duration         Float
   transitionPreset String?  @default("smooth_orbit")
+  dwellDuration    Float?   @default(3000)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

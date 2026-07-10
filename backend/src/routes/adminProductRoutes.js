@@ -47,7 +47,7 @@ router.get(
           orderBy: { createdAt: "desc" },
           take: limit,
           skip: offset,
-          include: { modelAsset: true, publishedConfig: true },
+          include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },
         }),
         prisma.product.count({ where }),
       ]);
@@ -58,7 +58,7 @@ router.get(
         orderBy: { createdAt: "desc" },
         take: limit,
         skip: offset,
-        include: { modelAsset: true, publishedConfig: true },
+        include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },
       });
       res.json(products.map((product) => serializeProduct(req, product)));
     }
@@ -85,7 +85,7 @@ router.patch(
         status: "PUBLISHED",
         publishedAt: new Date(),
       },
-      include: { modelAsset: true },
+      include: { modelAsset: true, thumbnailAsset: true },
     });
 
     res.json(serializeProduct(req, updated));
@@ -161,7 +161,7 @@ async function updateProductStatus(id, status, publishedAt) {
   return prisma.product.update({
     where: { id },
     data: { status, publishedAt },
-    include: { modelAsset: true },
+    include: { modelAsset: true, thumbnailAsset: true },
   });
 }
 

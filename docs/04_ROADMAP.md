@@ -46,15 +46,21 @@ need human/manual validation before production confidence:
 
 ## Admin And Product UX
 
-Product Visual Editor remaining work:
+Product Visual Editor: ProductPreset backend/API + preset picker, revert UI,
+loading skeletons, canvas error boundary, lazy-loaded canvas, draft recovery
+(server-side autosave), a shared `CollapsibleSection`, and drag reorder for
+tour steps/colors/materials/gallery/hotspots are all implemented. Publish-time
+validation covers hotspot and tour duplicate-id/bounds/ref checks, and
+`dwellDuration` round-trips through publish, revert, and duplication. A
+shortcut-help overlay is mounted in the editor's own header. Remaining open
+idea, not a gap:
 
-- Complete publish validation for hotspot and tour data.
-- Persist and publish the remaining tour transition fields.
-- Add ProductPreset backend/API support and preset picker UI.
-- Add version/revert UI, richer product information editing, shortcut help,
-  loading skeletons, and a canvas error boundary.
-- Lazy-load the editor canvas and complete publish/revert/validation E2E and
-  visual regression coverage.
+- Richer product information editing (e.g. SEO meta/keywords) — nothing
+  currently requires it; revisit if content/SEO needs surface.
+
+Full visual-regression/screenshot-diff coverage for the editor canvas remains
+a known gap — see `docs/07_KNOWN_ISSUES.md` ("Visual WebGL regression coverage
+is limited"), not tracked separately here.
 
 Pending Admin UX follow-up:
 
@@ -65,13 +71,6 @@ Pending Admin UX follow-up:
   investigations.
 - Continue consolidating shared Admin table/filter/modal primitives only where
   duplication creates maintenance risk.
-
-Product editor Admin follow-up:
-
-- Shared `CollapsibleSection`.
-- Drag reorder for product config collections.
-- Product editor draft recovery.
-- Shortcut help overlay.
 
 Showroom V2 deferred improvements:
 
@@ -91,9 +90,6 @@ accounts, org-scoped roles, session revocation, login throttling, CSRF, and
 per-operator audit attribution — this is no longer future work. Remaining
 gaps before broad external customer onboarding:
 
-- Enforce `PENDING_PASSWORD_CHANGE`: users created with a temporary password
-  are never forced to change it, and no self-service change-password endpoint
-  exists yet.
 - MFA and an SSO/production identity provider (Google/Microsoft).
 - Email provider for invite/reset flows.
 - Multi-organization membership per user (schema already supports it via

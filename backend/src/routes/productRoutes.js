@@ -32,6 +32,12 @@ import {
 const router = express.Router();
 router.use(requireAdminApiKey);
 
+const publicProductCardInclude = {
+  modelAsset: true,
+  thumbnailAsset: true,
+  publishedConfig: true,
+};
+
 const requireProduct = async (id) => {
   const product = await prisma.product.findUnique({ where: { id } });
 
@@ -208,9 +214,10 @@ router.get(
       orderBy: { createdAt: "desc" },
       take: limit,
       skip: offset,
+      include: publicProductCardInclude,
     });
 
-    res.json(products.map((product) => serializeProduct(req, product)));
+    res.json(await Promise.all(products.map((product) => serializePublishedProductCard(req, product))));
   }),
 );
 
@@ -301,14 +308,12 @@ router.get(
 
 async function serializePublishedProductConfig(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = serialized.publishedConfig?.configSnapshot &&
-    typeof serialized.publishedConfig.configSnapshot === "object"
-    ? serialized.publishedConfig.configSnapshot
-    : {};
-  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  const source = getPublishedSnapshot(serialized);
+  const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
     ...serialized,
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
     environmentConfig: source.environmentConfig ?? serialized.environmentConfig ?? null,
     floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
@@ -316,7 +321,7 @@ async function serializePublishedProductConfig(req, product) {
     introConfig: source.introConfig ?? serialized.introConfig ?? null,
     viewMode: source.viewMode ?? serialized.viewMode ?? "orbit",
     productInfo: source.productInfo ?? serialized.productInfo ?? {},
-    gallery: await serializeGalleryItems(req, gallerySource),
+    gallery,
     colors: Array.isArray(source.colors) ? source.colors : serialized.colors,
     materials: Array.isArray(source.materials) ? source.materials : serialized.materials,
     defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
@@ -508,16 +513,41 @@ router.get(
 
 async function serializePublishedProductDetail(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = serialized.publishedConfig?.configSnapshot &&
-    typeof serialized.publishedConfig.configSnapshot === "object"
-    ? serialized.publishedConfig.configSnapshot
-    : {};
-  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  const source = getPublishedSnapshot(serialized);
+  const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
     ...serialized,
-    gallery: await serializeGalleryItems(req, gallerySource),
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+    gallery,
   };
+}
+
+async function serializePublishedProductCard(req, product) {
+  const serialized = serializeProduct(req, product);
+  const gallery = await serializePublishedGallery(req, serialized);
+  return {
+    ...serialized,
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+  };
+}
+
+function getPublishedSnapshot(serialized) {
+  return serialized.publishedConfig?.configSnapshot &&
+    typeof serialized.publishedConfig.configSnapshot === "object"
+    ? serialized.publishedConfig.configSnapshot
+    : {};
+}
+
+async function serializePublishedGallery(req, serialized, source = getPublishedSnapshot(serialized)) {
+  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  return serializeGalleryItems(req, gallerySource);
+}
+
+function resolvePublicThumbnailUrl(serialized, gallery = []) {
+  if (serialized.thumbnailUrl) return serialized.thumbnailUrl;
+  const fallback = Array.isArray(gallery) ? gallery.find((item) => item?.url)?.url : null;
+  return fallback ?? null;
 }
 
 router.patch(

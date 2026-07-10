@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
@@ -13,12 +14,26 @@ export function HotspotPanel() {
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const removeHotspot = useProductEditorStore((s) => s.removeHotspot);
+  const reorderHotspots = useProductEditorStore((s) => s.reorderHotspots);
   const undoHotspot = useProductEditorStore((s) => s.undoHotspot);
   const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
   const undoStack = useProductEditorStore((s) => s._undoStack);
   const redoStack = useProductEditorStore((s) => s._redoStack);
   const anchorStatus = useProductEditorStore((s) => s.hotspotAnchorStatus ?? {});
   const isPlacing = placementMode !== "idle";
+  const dragIndexRef = useRef(null);
+
+  function handleDragStart(index) {
+    dragIndexRef.current = index;
+  }
+
+  function handleDrop(index) {
+    const from = dragIndexRef.current;
+    if (from !== null && from !== index) {
+      reorderHotspots(from, index);
+    }
+    dragIndexRef.current = null;
+  }
 
   return (
     <div className="pe-hotspot-inspector">
@@ -88,6 +103,8 @@ export function HotspotPanel() {
                 hotspot={hotspot}
                 index={index}
                 key={hotspot.localId ?? hotspot.id}
+                onDragStart={handleDragStart}
+                onDrop={handleDrop}
                 removeHotspot={removeHotspot}
                 selectHotspot={selectHotspot}
                 selected={selectedId === (hotspot.localId ?? hotspot.id)}
@@ -102,7 +119,7 @@ export function HotspotPanel() {
   );
 }
 
-function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHotspot, selected }) {
+function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, removeHotspot, selectHotspot, selected }) {
   const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
@@ -112,6 +129,10 @@ function HotspotListItem({ anchorStatus, hotspot, index, removeHotspot, selectHo
       className={`pe-hotspot-card-item${selected ? " is-active" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
       role="button"
       tabIndex={0}
+      draggable
+      onDragStart={() => onDragStart(index)}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={() => onDrop(index)}
       onClick={() => selectHotspot(selected ? null : hotspotId)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {

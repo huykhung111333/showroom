@@ -17,6 +17,14 @@
   "missing": "Thiếu",
   "preview": "Xem trước",
   "save": "Lưu",
+  "shortcuts": {
+    "save": "Lưu bản nháp",
+    "hotspotMode": "Chuyển sang chế độ Điểm nhấn",
+    "tourMode": "Chuyển sang chế độ Tham quan",
+    "variantsMode": "Chuyển sang chế độ Biến thể",
+    "openPreview": "Mở tab xem trước",
+    "backToSettings": "Quay lại chế độ Cài đặt"
+  },
   "modeTabs": {
     "ariaLabel": "Chế độ trình chỉnh sửa",
     "assets": "Tài nguyên",
@@ -348,6 +356,23 @@
     "modelFileNotFound": "Không tìm thấy file mô hình trên lưu trữ — tải lên mô hình mới trong tab Tài nguyên"
   },
   "galleryPanel": {
+    "thumbnail": "Thumbnail",
+    "thumbnailSelected": "Đã chọn",
+    "thumbnailEmpty": "Chưa chọn",
+    "clearThumbnail": "Bỏ thumbnail",
+    "thumbnailHelp": "Thumbnail là ảnh đại diện dùng ở /products. Nó tách riêng khỏi gallery chi tiết.",
+    "thumbnailPreviewTitle": "Chưa có thumbnail",
+    "thumbnailPreviewHint": "Chọn một image asset sẵn có bên dưới, không cần phải có gallery trước.",
+    "thumbnailCatalogUsage": "Dùng làm ảnh đại diện cho card sản phẩm trên /products",
+    "noThumbnailSelected": "Chưa có thumbnail",
+    "thumbnailShortcutHint": "Bạn vẫn có thể dùng nút “Đặt làm ảnh đại diện sản phẩm” trong gallery như một shortcut.",
+    "searchImageAssets": "Tìm image asset...",
+    "loadingImageLibrary": "Đang tải thư viện ảnh...",
+    "imageLibraryLoadFailed": "Không thể tải danh sách image asset.",
+    "noImageAssets": "Không có image asset READY phù hợp.",
+    "thumbnailSelectedBadge": "Đang dùng",
+    "useAsThumbnail": "Dùng",
+    "galleryHelp": "Gallery dùng cho trang chi tiết và viewer. Nó không bắt buộc phải trùng với thumbnail.",
     "upload": "Tải lên",
     "imagesCount": "{{count}} ảnh",
     "gallery": "Thư viện ảnh",

@@ -18,6 +18,7 @@ import {
   Box,
   Check,
   ChevronLeft,
+  Search,
   MapPinned,
   MousePointerClick,
   Share2,
@@ -339,7 +340,6 @@ function FeatureCard({ description, icon: Icon, title }) {
 }
 
 function ProductsPage() {
-  const { t } = useTranslation("public");
   const productsState = usePublishedProducts();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
@@ -358,23 +358,48 @@ function ProductsPage() {
   }
 
   return (
-    <section className="public-section public-page-intro">
-      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.products") }]} />
-      <div className="public-section-heading">
-        <Badge className="public-content-badge" variant="info">{t("products.badge")}</Badge>
-        <h1>{t("products.title")}</h1>
-        <p>{t("products.description")}</p>
-      </div>
-      <div className="public-catalog-search">
-        <input
-          aria-label={t("products.searchAriaLabel")}
-          onChange={handleQueryChange}
-          placeholder={t("products.searchPlaceholder")}
-          type="search"
-          value={query}
-        />
-      </div>
+    <section className="public-section public-page-intro public-products-page">
+      <ProductsPageHeader />
+      <ProductsSearchBar onQueryChange={handleQueryChange} query={query} />
       <ProductState query={query} state={productsState} />
+    </section>
+  );
+}
+
+function ProductsPageHeader() {
+  const { t } = useTranslation("public");
+
+  return (
+    <div className="public-products-header">
+      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.products") }]} />
+      <div className="public-products-header__bar">
+        <div className="public-products-header__copy">
+          <Badge className="public-content-badge" variant="info">{t("products.badge")}</Badge>
+          <h1>{t("products.title")}</h1>
+          <p>{t("products.description")}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProductsSearchBar({ onQueryChange, query }) {
+  const { t } = useTranslation("public");
+  return (
+    <section className="public-products-toolbar" aria-label={t("products.toolbarAriaLabel")}>
+      <div className="public-products-toolbar__search">
+        <span className="public-products-toolbar__label">{t("products.searchLabel")}</span>
+        <label className="public-products-toolbar__input-wrap">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label={t("products.searchAriaLabel")}
+            onChange={onQueryChange}
+            placeholder={t("products.searchPlaceholder")}
+            type="search"
+            value={query}
+          />
+        </label>
+      </div>
     </section>
   );
 }
@@ -501,20 +526,15 @@ function ViewerStatus({ children, error = false }) {
 function ProductGridSkeleton() {
   const { t } = useTranslation("public");
   return (
-    <div className="public-catalog-list" aria-busy="true" aria-label={t("products.loadingSkeletonAriaLabel")}>
-      {Array.from({ length: 4 }).map((_, i) => (
-        <article key={i} className="public-catalog-card" aria-hidden="true">
-          <span className="public-catalog-thumb skeleton" />
-          <div className="public-catalog-main">
-            <div className="public-catalog-meta">
-              <span className="skeleton" style={{ width: "2.4rem", height: "0.8rem" }} />
-              <span className="skeleton" style={{ width: "5rem", height: "1.1rem", borderRadius: "999px" }} />
+    <div className="public-products-grid" aria-busy="true" aria-label={t("products.loadingSkeletonAriaLabel")}>
+      {Array.from({ length: 3 }).map((_, i) => (
+        <article key={i} className="public-products-card public-catalog-card" aria-hidden="true">
+          <div className="public-products-card__link">
+            <span className="public-products-card__media skeleton" />
+            <div className="public-products-card__body">
+              <span className="skeleton" style={{ width: "48%", height: "1rem" }} />
             </div>
-            <span className="skeleton" style={{ width: "48%", height: "1.6rem" }} />
-            <span className="skeleton" style={{ width: "90%", height: "0.85rem" }} />
-            <span className="skeleton" style={{ width: "62%", height: "0.85rem" }} />
           </div>
-          <span className="public-catalog-action skeleton" />
         </article>
       ))}
     </div>
@@ -522,60 +542,86 @@ function ProductGridSkeleton() {
 }
 
 function ProductState({ limit, query, state }) {
-  const { t } = useTranslation("public");
-
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
 
   if (state.error) {
-    return <PublicStatus error>{t("products.loadError")}</PublicStatus>;
+    return <ProductsLoadError onRetry={state.retry} />;
   }
 
-  const filtered = query ? state.products.filter((product) => matchesProductQuery(product, query)) : state.products;
-  const products = limit ? filtered.slice(0, limit) : filtered;
+  const products = getVisibleProducts(state.products, { limit, query });
   if (products.length === 0) {
-    return (
-      <PublicStatus>
-        {query ? t("products.emptyFiltered") : t("products.emptyDefault")}
-      </PublicStatus>
-    );
+    return <ProductsEmptyState query={query} />;
   }
+
+  return <ProductGrid products={products} />;
+}
+
+function ProductsLoadError({ onRetry }) {
+  const { t } = useTranslation("public");
+  return (
+    <PublicStatus error>
+      <div className="public-status__content">
+        <span>{t("products.loadError")}</span>
+        <button className="public-status__action" onClick={onRetry} type="button">
+          {t("products.retry")}
+        </button>
+      </div>
+    </PublicStatus>
+  );
+}
+
+function ProductsEmptyState({ query }) {
+  const { t } = useTranslation("public");
+  return <PublicStatus>{query ? t("products.emptyFiltered") : t("products.emptyDefault")}</PublicStatus>;
+}
+
+function ProductGrid({ products }) {
+  const { t } = useTranslation("public");
 
   return (
-    <div className="public-catalog-list">
-      {products.map((product, index) => (
-        <article className="public-catalog-card" key={product.id}>
-          <Link
-            className="public-catalog-link"
-            to={`/products/${encodeURIComponent(product.id)}`}
-          >
-            <span className="public-catalog-thumb" aria-hidden="true">
-              {product.thumbnailUrl ? (
-                <img src={product.thumbnailUrl} alt="" loading="lazy" />
-              ) : (
-                <Box />
-              )}
-            </span>
-            <div className="public-catalog-main">
-              <div className="public-catalog-meta">
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                <Badge className="public-content-badge" size="sm" variant="info">
-                  {t("status.PUBLISHED", { ns: "common" })}
-                </Badge>
-                <span>{product.id}</span>
-              </div>
-              <h2>{product.name}</h2>
-              <p>{product.description ?? t("products.fallbackDescription")}</p>
-            </div>
-            <span className="public-catalog-action">
-              {t("products.viewProduct")} <ArrowRight aria-hidden="true" />
-            </span>
-          </Link>
-        </article>
+    <>
+      <div className="public-products-summary" aria-live="polite">
+        <div>
+          <span className="public-products-summary__eyebrow">{t("products.toolbarBrowse")}</span>
+          <strong>{t("products.resultsCount", { count: products.length })}</strong>
+        </div>
+      </div>
+      <div className="public-products-grid">
+      {products.map((product) => (
+        <ProductCard key={product.id} product={product} />
       ))}
-    </div>
+      </div>
+    </>
   );
+}
+
+function ProductCard({ product }) {
+  return (
+    <article className="public-products-card public-catalog-card">
+      <Link
+        className="public-products-card__link"
+        to={`/products/${encodeURIComponent(product.id)}`}
+      >
+        <span className="public-products-card__media" aria-hidden="true">
+          {product.thumbnailUrl ? (
+            <img src={product.thumbnailUrl} alt="" loading="lazy" />
+          ) : (
+            <Box />
+          )}
+        </span>
+        <div className="public-products-card__body">
+          <h2>{product.name}</h2>
+        </div>
+      </Link>
+    </article>
+  );
+}
+
+function getVisibleProducts(products, { limit, query }) {
+  const filtered = query ? products.filter((product) => matchesProductQuery(product, query)) : products;
+  return limit ? filtered.slice(0, limit) : filtered;
 }
 
 function NotFoundPage() {
@@ -589,6 +635,7 @@ function NotFoundPage() {
 
 function usePublishedProducts() {
   const [state, setState] = useState({ products: [], loading: true, error: null });
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -600,9 +647,14 @@ function usePublishedProducts() {
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [retryNonce]);
 
-  return state;
+  function retry() {
+    setState((current) => ({ ...current, loading: true, error: null }));
+    setRetryNonce((value) => value + 1);
+  }
+
+  return { ...state, retry };
 }
 
 function usePublishedShowroomsList() {

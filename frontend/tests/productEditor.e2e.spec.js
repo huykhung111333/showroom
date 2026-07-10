@@ -35,14 +35,26 @@ async function openEditor(page, productId) {
 }
 
 /** POST /api/admin/products (create draft) using the test-only admin API key. */
-async function createDraftViaApi(name) {
+async function createDraftViaApi(name, extra = {}) {
   const res = await fetch(`${BACKEND}/api/admin/products`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...extra }),
   });
   if (!res.ok) throw new Error(`Create draft failed: ${res.status}`);
   return res.json();
+}
+
+/** GET /api/admin/assets?kind=MODEL&status=READY — returns the first seeded READY model asset id. */
+async function fetchReadyModelAssetId() {
+  const res = await fetch(`${BACKEND}/api/admin/assets?kind=MODEL&status=READY`, {
+    headers: { "x-admin-api-key": "test-admin-key" },
+  });
+  if (!res.ok) throw new Error(`Fetch ready model assets failed: ${res.status}`);
+  const body = await res.json();
+  const items = Array.isArray(body) ? body : body.items ?? body.assets ?? [];
+  if (!items.length) throw new Error("No READY model assets found in the seeded database");
+  return items[0].id;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -146,6 +158,30 @@ test("revert to published restores a changed setting", async ({ page }) => {
   if (originalColor && revertedColor) {
     expect(revertedColor).toBe(originalColor);
   }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Test 3b: A fresh draft with name, slug, and a READY model publishes successfully
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("fixing the blocking issues and clicking Publish succeeds", async ({ page }) => {
+  const modelAssetId = await fetchReadyModelAssetId();
+  const created = await createDraftViaApi("E2E Successful Publish Test", { modelAssetId });
+  await openEditor(page, created.id);
+
+  // Model is already attached at creation, but slug is still missing — set it
+  // via the "from name" generator in the Product Info form (RightPanel).
+  await page.getByRole("button", { name: /from name/i }).click();
+
+  const publishBtn = page.locator(".pe-publish-btn");
+  await expect(publishBtn).toBeEnabled({ timeout: 10_000 });
+
+  await publishBtn.click();
+
+  // Publish button shows its transient success state, then the version panel
+  // reflects the new published timestamp.
+  await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
+  await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

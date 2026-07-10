@@ -319,7 +319,7 @@ export function ProductEditorCanvas() {
           camera={{ position: [0, 2, 5], fov: 45 }}
           shadows={{ type: PCFShadowMap }}
           gl={{ antialias: true, alpha: false }}
-          dpr={1}
+          dpr={[1, 2]}
         >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />

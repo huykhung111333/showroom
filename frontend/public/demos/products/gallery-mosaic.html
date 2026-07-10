@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Products Demo - Gallery Mosaic</title>
+    <style>
+      :root {
+        --bg: #f2ebe2;
+        --panel: rgba(255, 255, 255, 0.78);
+        --text: #1a1612;
+        --muted: #6f675f;
+        --line: rgba(26, 22, 18, 0.1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at 20% 0%, rgba(214, 144, 91, 0.16), transparent 18%),
+          radial-gradient(circle at 100% 20%, rgba(60, 87, 112, 0.12), transparent 20%),
+          linear-gradient(180deg, #f8f3eb, var(--bg));
+      }
+
+      main {
+        width: min(1240px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 28px 0 80px;
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 28px;
+      }
+
+      .topbar a,
+      .note {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 28px;
+        align-items: end;
+        margin-bottom: 28px;
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: clamp(36px, 6vw, 74px);
+        line-height: 0.94;
+        letter-spacing: -0.05em;
+      }
+
+      .hero p,
+      .aside p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.7;
+      }
+
+      .aside {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: var(--panel);
+        backdrop-filter: blur(16px);
+      }
+
+      .aside strong {
+        display: block;
+        margin-bottom: 10px;
+        font-size: 14px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .catalog {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 20px;
+      }
+
+      .card {
+        display: grid;
+        gap: 14px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: rgba(255, 255, 255, 0.62);
+        backdrop-filter: blur(12px);
+      }
+
+      .mosaic {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        grid-template-rows: repeat(2, minmax(130px, 1fr));
+        gap: 10px;
+        min-height: 320px;
+      }
+
+      .tile {
+        border-radius: 20px;
+        background:
+          radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.42), transparent 18%),
+          linear-gradient(135deg, #ebe0d5, #c79769 48%, #6c4c3b);
+      }
+
+      .tile.tall {
+        grid-row: 1 / span 2;
+      }
+
+      .tile.cool {
+        background:
+          radial-gradient(circle at 65% 25%, rgba(255, 255, 255, 0.42), transparent 18%),
+          linear-gradient(135deg, #d7dee4, #8895a3 46%, #38414a);
+      }
+
+      .tile.green {
+        background:
+          radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.35), transparent 18%),
+          linear-gradient(135deg, #dde4d0, #a1a97e 46%, #434c35);
+      }
+
+      .meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .card h2 {
+        margin: 0;
+        font-size: 24px;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-top: 2px;
+      }
+
+      .footer strong {
+        font-size: 20px;
+      }
+
+      .footer a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 999px;
+        text-decoration: none;
+        background: #1a1612;
+        color: white;
+      }
+
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="topbar">
+        <a href="./index.html">← Quay lại danh sách demo</a>
+        <span class="note">Pattern thiên về brand và cảm giác lifestyle</span>
+      </div>
+
+      <section class="hero">
+        <div>
+          <h1>Multi-image gallery catalog</h1>
+          <p>
+            Layout này thường thấy ở fashion, decor, high-end furniture hoặc
+            các brand chú trọng visual storytelling. Thay vì một ảnh thumb, mỗi
+            item có mini-lookbook ngay trong danh sách.
+          </p>
+        </div>
+        <div class="aside">
+          <strong>Khi nào hợp</strong>
+          <p>
+            Khi sản phẩm cần được thấy trong nhiều góc, nhiều context, hoặc bạn
+            muốn đẩy cảm giác "collection" hơn là catalog kỹ thuật.
+          </p>
+        </div>
+      </section>
+
+      <section class="catalog">
+        <article class="card">
+          <div class="mosaic">
+            <div class="tile tall"></div>
+            <div class="tile cool"></div>
+            <div class="tile green"></div>
+          </div>
+          <div class="meta"><span>Collection / Lounge</span><span>4 images</span></div>
+          <h2>Atelier Seating Set</h2>
+          <p>Cho cảm giác item giàu hình ảnh hơn nhiều so với grid 1 ảnh tiêu chuẩn.</p>
+          <div class="footer"><strong>$2,980</strong><a href="#">View set</a></div>
+        </article>
+
+        <article class="card">
+          <div class="mosaic">
+            <div class="tile tall cool"></div>
+            <div class="tile"></div>
+            <div class="tile green"></div>
+          </div>
+          <div class="meta"><span>Lighting / Studio</span><span>3 images</span></div>
+          <h2>Halo Light Series</h2>
+          <p>Hợp nếu sau này bạn có nhiều lifestyle render hoặc ảnh môi trường thật.</p>
+          <div class="footer"><strong>$1,640</strong><a href="#">View set</a></div>
+        </article>
+
+        <article class="card">
+          <div class="mosaic">
+            <div class="tile tall green"></div>
+            <div class="tile cool"></div>
+            <div class="tile"></div>
+          </div>
+          <div class="meta"><span>Outdoor / Seasonal</span><span>5 images</span></div>
+          <h2>Field Terrace Story</h2>
+          <p>Điểm mạnh là cảm hứng mạnh, điểm yếu là tiêu tốn diện tích và đòi ảnh tốt.</p>
+          <div class="footer"><strong>$3,420</strong><a href="#">View set</a></div>
+        </article>
+      </section>
+    </main>
+  </body>
+  </html>

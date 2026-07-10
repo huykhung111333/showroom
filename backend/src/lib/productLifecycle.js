@@ -4,16 +4,18 @@ import { storageProvider } from "./storageProvider.js";
 
 export const productConfigInclude = {
   modelAsset: true,
+  thumbnailAsset: true,
   publishedConfig: true,
-  hotspots: { orderBy: { createdAt: "asc" } },
+  hotspots: { orderBy: { displayOrder: "asc" } },
   tourSteps: { orderBy: { order: "asc" } },
   colors: { orderBy: { createdAt: "asc" } },
   materials: { orderBy: { createdAt: "asc" } },
 };
 
 export function serializeProduct(req, product) {
-  const { modelAsset, publishedConfig, ...productFields } = product;
+  const { modelAsset, thumbnailAsset, publishedConfig, ...productFields } = product;
   const modelKey = modelAsset?.key ?? (product.modelUrl || null);
+  const thumbnailKey = thumbnailAsset?.key ?? null;
   const snapshot = publishedConfig?.configSnapshot && typeof publishedConfig.configSnapshot === "object"
     ? publishedConfig.configSnapshot
     : null;
@@ -26,6 +28,7 @@ export function serializeProduct(req, product) {
       : undefined,
     modelKey,
     modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
+    thumbnailUrl: thumbnailKey ? storageProvider.resolvePublicUrl(thumbnailKey, req) : null,
     modelAsset: modelAsset
       ? {
           id: modelAsset.id,
@@ -34,6 +37,16 @@ export function serializeProduct(req, product) {
           status: modelAsset.status,
           validationErrors: modelAsset.validationErrors,
           lastValidatedAt: modelAsset.lastValidatedAt,
+        }
+      : null,
+    thumbnailAsset: thumbnailAsset
+      ? {
+          id: thumbnailAsset.id,
+          key: thumbnailAsset.key,
+          kind: thumbnailAsset.kind,
+          status: thumbnailAsset.status,
+          validationErrors: thumbnailAsset.validationErrors,
+          lastValidatedAt: thumbnailAsset.lastValidatedAt,
         }
       : null,
   };

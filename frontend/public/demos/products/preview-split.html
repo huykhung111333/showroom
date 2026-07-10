@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Products Demo - Preview Split</title>
+    <style>
+      :root {
+        --bg: #0f1419;
+        --panel: rgba(255, 255, 255, 0.08);
+        --line: rgba(255, 255, 255, 0.12);
+        --text: #f5f6f8;
+        --muted: rgba(245, 246, 248, 0.68);
+        --accent: #f0b36d;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Arial, sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(242, 179, 109, 0.18), transparent 22%),
+          radial-gradient(circle at 80% 20%, rgba(104, 131, 157, 0.18), transparent 24%),
+          linear-gradient(180deg, #151c22, var(--bg));
+      }
+
+      main {
+        width: min(1260px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 24px 0 40px;
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+
+      a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: 420px 1fr;
+        gap: 18px;
+        min-height: calc(100vh - 110px);
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: var(--panel);
+        backdrop-filter: blur(20px);
+      }
+
+      .list {
+        padding: 18px;
+      }
+
+      .list h1 {
+        margin: 0 0 8px;
+        font-size: 40px;
+        letter-spacing: -0.04em;
+      }
+
+      .list p {
+        margin: 0 0 16px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .item-list {
+        display: grid;
+        gap: 10px;
+      }
+
+      .item {
+        display: grid;
+        grid-template-columns: 92px 1fr auto;
+        gap: 14px;
+        align-items: center;
+        width: 100%;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.03);
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .item.is-active {
+        border-color: rgba(240, 179, 109, 0.72);
+        background: rgba(240, 179, 109, 0.12);
+      }
+
+      .thumb {
+        aspect-ratio: 1;
+        border-radius: 14px;
+        background:
+          radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.35), transparent 18%),
+          linear-gradient(135deg, #d4b18d, #7f5d49 48%, #32261f);
+      }
+
+      .thumb.cool {
+        background:
+          radial-gradient(circle at 60% 24%, rgba(255, 255, 255, 0.35), transparent 18%),
+          linear-gradient(135deg, #d7dee4, #8693a0 50%, #333942);
+      }
+
+      .thumb.green {
+        background:
+          radial-gradient(circle at 55% 25%, rgba(255, 255, 255, 0.35), transparent 18%),
+          linear-gradient(135deg, #e1e5ce, #98a173 50%, #3e4730);
+      }
+
+      .item strong {
+        display: block;
+        font-size: 18px;
+      }
+
+      .item span {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .item b {
+        font-size: 16px;
+      }
+
+      .preview {
+        display: grid;
+        grid-template-rows: 1fr auto;
+        overflow: hidden;
+      }
+
+      .stage {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 18px;
+        padding: 18px;
+      }
+
+      .hero-media {
+        min-height: 480px;
+        border-radius: 24px;
+        background:
+          radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.25), transparent 14%),
+          linear-gradient(135deg, #d4b18d, #7f5d49 48%, #221915);
+      }
+
+      .info {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 12px 4px 12px 0;
+      }
+
+      .eyebrow {
+        color: var(--accent);
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .info h2 {
+        margin: 0;
+        font-size: clamp(34px, 5vw, 64px);
+        line-height: 0.94;
+        letter-spacing: -0.05em;
+      }
+
+      .info p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.7;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .chips span,
+      .actions a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--text);
+        text-decoration: none;
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .actions a.primary {
+        border-color: transparent;
+        background: var(--text);
+        color: #151c22;
+      }
+
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+
+      .gallery div {
+        aspect-ratio: 1.15;
+        border-radius: 16px;
+        background:
+          radial-gradient(circle at 65% 24%, rgba(255, 255, 255, 0.3), transparent 16%),
+          linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04));
+      }
+
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        padding: 18px;
+        border-top: 1px solid var(--line);
+      }
+
+      .footer strong {
+        font-size: 30px;
+      }
+
+      .footer span {
+        color: var(--muted);
+      }
+
+      @media (max-width: 980px) {
+        .shell,
+        .stage {
+          grid-template-columns: 1fr;
+        }
+
+        .hero-media {
+          min-height: 300px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="topbar">
+        <a href="./index.html">← Quay lại danh sách demo</a>
+        <span>Pattern mạnh cho desktop showroom và thao tác compare nhanh</span>
+      </div>
+
+      <section class="shell">
+        <aside class="panel list">
+          <h1>Hover preview</h1>
+          <p>
+            Kiểu này thường thấy ở automotive, electronics, furniture cao cấp.
+            Danh sách sản phẩm ở trái, preview lớn ở phải để user duyệt nhanh.
+          </p>
+          <div class="item-list">
+            <button class="item is-active" data-accent="#f0b36d" data-title="Atelier Chair" data-type="Lounge / Signature" data-price="$1,280" data-copy="Hợp cho showroom vì user có thể cảm nhận item ngay ở catalog mà chưa phải chuyển trang." data-style="linear-gradient(135deg, #d4b18d, #7f5d49 48%, #221915)">
+              <div class="thumb"></div>
+              <div><strong>Atelier Chair</strong><span>Lounge / Signature</span></div>
+              <b>$1,280</b>
+            </button>
+            <button class="item" data-accent="#9fc5e7" data-title="Halo Pendant" data-type="Lighting / New" data-price="$840" data-copy="Rất mạnh khi muốn gắn thêm quick facts, scene preview hoặc entry vào 3D viewer." data-style="linear-gradient(135deg, #d7dee4, #8693a0 50%, #222831)">
+              <div class="thumb cool"></div>
+              <div><strong>Halo Pendant</strong><span>Lighting / New</span></div>
+              <b>$840</b>
+            </button>
+            <button class="item" data-accent="#c6d48c" data-title="Field Sofa" data-type="Outdoor / Modular" data-price="$2,420" data-copy="Nếu project của bạn ưu tiên trải nghiệm showroom hơn ecommerce truyền thống, đây là một ứng viên mạnh." data-style="linear-gradient(135deg, #e1e5ce, #98a173 50%, #21281c)">
+              <div class="thumb green"></div>
+              <div><strong>Field Sofa</strong><span>Outdoor / Modular</span></div>
+              <b>$2,420</b>
+            </button>
+          </div>
+        </aside>
+
+        <section class="panel preview">
+          <div class="stage">
+            <div class="hero-media" id="heroMedia"></div>
+            <div class="info">
+              <span class="eyebrow" id="eyebrow">Lounge / Signature</span>
+              <h2 id="title">Atelier Chair</h2>
+              <p id="copy">Hợp cho showroom vì user có thể cảm nhận item ngay ở catalog mà chưa phải chuyển trang.</p>
+              <div class="chips">
+                <span>360 preview</span>
+                <span>Materials</span>
+                <span>Scene ready</span>
+              </div>
+              <div class="gallery">
+                <div></div>
+                <div></div>
+                <div></div>
+              </div>
+              <div class="actions">
+                <a class="primary" href="#">Open detail</a>
+                <a href="#">Launch 3D view</a>
+                <a href="#">Compare</a>
+              </div>
+            </div>
+          </div>
+          <div class="footer">
+            <div>
+              <strong id="price">$1,280</strong>
+              <span>Instant preview layout</span>
+            </div>
+            <span>Desktop-first, mobile cần biến thể khác</span>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script>
+      const items = document.querySelectorAll(".item");
+      const heroMedia = document.getElementById("heroMedia");
+      const eyebrow = document.getElementById("eyebrow");
+      const title = document.getElementById("title");
+      const copy = document.getElementById("copy");
+      const price = document.getElementById("price");
+
+      items.forEach((item) => {
+        item.addEventListener("mouseenter", () => activate(item));
+        item.addEventListener("focus", () => activate(item));
+        item.addEventListener("click", () => activate(item));
+      });
+
+      function activate(item) {
+        items.forEach((entry) => entry.classList.remove("is-active"));
+        item.classList.add("is-active");
+        eyebrow.textContent = item.dataset.type;
+        title.textContent = item.dataset.title;
+        copy.textContent = item.dataset.copy;
+        price.textContent = item.dataset.price;
+        heroMedia.style.background =
+          "radial-gradient(circle at 30% 30%, rgba(255,255,255,0.25), transparent 14%), " +
+          item.dataset.style;
+        document.documentElement.style.setProperty("--accent", item.dataset.accent);
+      }
+    </script>
+  </body>
+  </html>

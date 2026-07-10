@@ -17,6 +17,14 @@
   "missing": "Missing",
   "preview": "Preview",
   "save": "Save",
+  "shortcuts": {
+    "save": "Save draft",
+    "hotspotMode": "Switch to Hotspot mode",
+    "tourMode": "Switch to Tour mode",
+    "variantsMode": "Switch to Variants mode",
+    "openPreview": "Open preview tab",
+    "backToSettings": "Back to Settings mode"
+  },
   "modeTabs": {
     "ariaLabel": "Editor modes",
     "assets": "Assets",
@@ -361,6 +369,23 @@
     "modelFileNotFound": "Model file not found on storage — upload a new model in the Assets tab"
   },
   "galleryPanel": {
+    "thumbnail": "Thumbnail",
+    "thumbnailSelected": "Selected",
+    "thumbnailEmpty": "Not set",
+    "clearThumbnail": "Clear",
+    "thumbnailHelp": "Thumbnail is the catalog image used on /products. It is independent from the detail gallery.",
+    "thumbnailPreviewTitle": "No thumbnail selected",
+    "thumbnailPreviewHint": "Choose any ready image asset below, even if the gallery is still empty.",
+    "thumbnailCatalogUsage": "Used as the product card image on /products",
+    "noThumbnailSelected": "No thumbnail",
+    "thumbnailShortcutHint": "You can still use “Set as product thumbnail” inside the gallery as a shortcut.",
+    "searchImageAssets": "Search image assets...",
+    "loadingImageLibrary": "Loading image library...",
+    "imageLibraryLoadFailed": "Could not load image assets.",
+    "noImageAssets": "No ready image assets match this search.",
+    "thumbnailSelectedBadge": "Selected",
+    "useAsThumbnail": "Use",
+    "galleryHelp": "Gallery is used for product detail and viewer surfaces. It does not have to match the thumbnail.",
     "upload": "Upload",
     "imagesCount_one": "{{count}} image",
     "imagesCount_other": "{{count}} images",

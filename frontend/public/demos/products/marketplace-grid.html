@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Products Demo - Marketplace Grid</title>
+    <style>
+      :root {
+        --bg: #f5f6f8;
+        --panel: #ffffff;
+        --line: #dde2e8;
+        --text: #0e1722;
+        --muted: #5f6b7a;
+        --accent: #1746ff;
+        --chip: #eef2ff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Arial, sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top right, rgba(23, 70, 255, 0.08), transparent 18%),
+          linear-gradient(180deg, #fafbfd, var(--bg));
+      }
+
+      main {
+        width: min(1220px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 28px 0 72px;
+      }
+
+      .topbar,
+      .filters {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .topbar {
+        margin-bottom: 22px;
+      }
+
+      a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .hero {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        align-items: flex-end;
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(34px, 5vw, 56px);
+        letter-spacing: -0.04em;
+      }
+
+      .hero p {
+        margin: 8px 0 0;
+        color: var(--muted);
+        max-width: 760px;
+        line-height: 1.6;
+      }
+
+      .hero .summary {
+        min-width: 180px;
+        padding: 16px 18px;
+        border-radius: 20px;
+        background: #0e1722;
+        color: white;
+      }
+
+      .hero .summary strong {
+        display: block;
+        font-size: 28px;
+      }
+
+      .filters {
+        margin-bottom: 24px;
+      }
+
+      .group {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .chip,
+      .sort {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 14px;
+      }
+
+      .chip.active {
+        border-color: transparent;
+        background: var(--chip);
+        color: var(--accent);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 18px;
+      }
+
+      .card {
+        display: grid;
+        gap: 14px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        background: var(--panel);
+        box-shadow: 0 20px 44px rgba(14, 23, 34, 0.06);
+      }
+
+      .media {
+        position: relative;
+        aspect-ratio: 0.92;
+        border-radius: 18px;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.4), transparent 20%),
+          linear-gradient(135deg, #d6dfec, #8f9cb0 52%, #323946);
+      }
+
+      .media.alt-1 {
+        background:
+          radial-gradient(circle at 70% 24%, rgba(255, 255, 255, 0.4), transparent 20%),
+          linear-gradient(135deg, #f0ddca, #c08b5d 52%, #5d4338);
+      }
+
+      .media.alt-2 {
+        background:
+          radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.35), transparent 18%),
+          linear-gradient(135deg, #dfe4cb, #99a271 50%, #41452a);
+      }
+
+      .badge {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        padding: 7px 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.88);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .swatches {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        display: flex;
+        gap: 6px;
+      }
+
+      .swatches span {
+        width: 13px;
+        height: 13px;
+        border: 2px solid rgba(255, 255, 255, 0.65);
+        border-radius: 999px;
+      }
+
+      .meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .card h2 {
+        margin: 0;
+        font-size: 20px;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.55;
+      }
+
+      .price-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .price-row strong {
+        font-size: 20px;
+      }
+
+      .price-row a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 999px;
+        background: var(--text);
+        color: white;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="topbar">
+        <a href="./index.html">← Quay lại danh sách demo</a>
+        <span class="sort">Sort: Popularity</span>
+      </div>
+
+      <section class="hero">
+        <div>
+          <h1>Marketplace grid</h1>
+          <p>
+            Đây là pattern phổ biến nhất ở ecommerce quốc tế: dễ mở rộng, scan
+            nhanh, hỗ trợ filter/sort/favorite rất tốt. Thường là lựa chọn an
+            toàn nhất nếu `/products` là cửa vào chính của catalog.
+          </p>
+        </div>
+        <div class="summary">
+          <strong>124</strong>
+          items visible
+        </div>
+      </section>
+
+      <section class="filters">
+        <div class="group">
+          <span class="chip active">All products</span>
+          <span class="chip">Seating</span>
+          <span class="chip">Tables</span>
+          <span class="chip">Lighting</span>
+          <span class="chip">Outdoor</span>
+        </div>
+        <div class="group">
+          <span class="chip">Price</span>
+          <span class="chip">Material</span>
+          <span class="chip">Color</span>
+          <span class="chip">Availability</span>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <div class="media alt-1">
+            <span class="badge">Best seller</span>
+            <div class="swatches"><span style="background:#3f3128"></span><span style="background:#c3a17a"></span><span style="background:#e8ded1"></span></div>
+          </div>
+          <div class="meta"><span>Seating</span><span>42 reviews</span></div>
+          <h2>Atelier Chair</h2>
+          <p>Card chuẩn ecommerce: ảnh, nhãn, swatch, rating và CTA ngắn.</p>
+          <div class="price-row"><strong>$1,280</strong><a href="#">View</a></div>
+        </article>
+
+        <article class="card">
+          <div class="media">
+            <span class="badge">New</span>
+            <div class="swatches"><span style="background:#404651"></span><span style="background:#b3bcc8"></span></div>
+          </div>
+          <div class="meta"><span>Lighting</span><span>18 reviews</span></div>
+          <h2>Halo Pendant</h2>
+          <p>Phù hợp catalog lớn vì user chỉ cần nhìn vài giây là hiểu item.</p>
+          <div class="price-row"><strong>$840</strong><a href="#">View</a></div>
+        </article>
+
+        <article class="card">
+          <div class="media alt-2">
+            <span class="badge">Studio pick</span>
+            <div class="swatches"><span style="background:#4a5031"></span><span style="background:#a3a779"></span></div>
+          </div>
+          <div class="meta"><span>Outdoor</span><span>11 reviews</span></div>
+          <h2>Field Sofa</h2>
+          <p>Dễ thêm quick add, compare, wishlist, hover image swap về sau.</p>
+          <div class="price-row"><strong>$2,420</strong><a href="#">View</a></div>
+        </article>
+
+        <article class="card">
+          <div class="media alt-1">
+            <span class="badge">Limited</span>
+            <div class="swatches"><span style="background:#2d211d"></span><span style="background:#8d654b"></span><span style="background:#d8c0a3"></span></div>
+          </div>
+          <div class="meta"><span>Dining</span><span>27 reviews</span></div>
+          <h2>Contour Table</h2>
+          <p>Thực dụng nhất nếu sau này bạn có pagination hoặc infinite scroll.</p>
+          <div class="price-row"><strong>$2,640</strong><a href="#">View</a></div>
+        </article>
+
+        <article class="card">
+          <div class="media"></div>
+          <div class="meta"><span>Storage</span><span>7 reviews</span></div>
+          <h2>Frame Cabinet</h2>
+          <p>Thông tin vừa đủ, không cần nhiều copy, rất hợp hành vi scan nhanh.</p>
+          <div class="price-row"><strong>$1,760</strong><a href="#">View</a></div>
+        </article>
+
+        <article class="card">
+          <div class="media alt-2"></div>
+          <div class="meta"><span>Objects</span><span>5 reviews</span></div>
+          <h2>Form Vase Set</h2>
+          <p>Kiểu này quốc tế dùng cực nhiều vì chuyển sang mobile cũng khá dễ.</p>
+          <div class="price-row"><strong>$220</strong><a href="#">View</a></div>
+        </article>
+      </section>
+    </main>
+  </body>
+  </html>

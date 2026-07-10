@@ -4,6 +4,8 @@ import { useGLTF, Environment } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
 import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
+import { ProductKeyLight } from "../../canvas/ProductKeyLight";
+import { DefaultStudioEnvironment } from "../../canvas/DefaultStudioEnvironment";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -182,23 +184,20 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       <ambientLight intensity={ambientIntensity} />
 
       {/* Key light */}
-      <directionalLight
-        position={[5, 8, 5]}
-        intensity={dirIntensity}
-        castShadow={shadowEnabled}
-        shadow-mapSize={[1024, 1024]}
-      />
+      <ProductKeyLight intensity={dirIntensity} castShadow={shadowEnabled} />
 
       {/* Fill light */}
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
 
       {/* Environment */}
-      {envId && (
+      {envId ? (
         <Environment
           preset={envId}
           background={showHdrBackground}
           backgroundBlurriness={backgroundBlurriness}
         />
+      ) : (
+        <DefaultStudioEnvironment />
       )}
       {showFallbackBackground && <ShowcaseBackground />}
 

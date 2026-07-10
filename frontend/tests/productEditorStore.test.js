@@ -293,6 +293,38 @@ describe("useProductEditorStore", () => {
       assert.equal(getState().draftConfig.gallery[0].sortOrder, 0);
       assert.equal(getState().draftConfig.thumbnailAssetId, "image-1");
     });
+
+    it("sets and clears thumbnail without mutating gallery", () => {
+      getState().addGalleryImage({ id: "image-1", key: "images/a.png", publicUrl: "https://assets.example/a.png" });
+      clearTimeout(getState()._autosaveTimer);
+
+      const beforeGallery = getState().draftConfig.gallery;
+      getState().setThumbnailAsset("standalone-image");
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, "standalone-image");
+      assert.deepEqual(getState().draftConfig.gallery, beforeGallery);
+
+      getState().clearThumbnailAsset();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, null);
+      assert.deepEqual(getState().draftConfig.gallery, beforeGallery);
+    });
+
+    it("clears thumbnail when removing the gallery image used as thumbnail", () => {
+      getState().addGalleryImage({ id: "image-1", key: "images/a.png", publicUrl: "https://assets.example/a.png" });
+      getState().addGalleryImage({ id: "image-2", key: "images/b.png", publicUrl: "https://assets.example/b.png" });
+      clearTimeout(getState()._autosaveTimer);
+
+      const targetId = getState().draftConfig.gallery[0].id;
+      getState().setDefaultGalleryImage(targetId);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, "image-1");
+
+      getState().removeGalleryImage(targetId);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, null);
+      assert.equal(getState().draftConfig.gallery.length, 1);
+    });
   });
 
   describe("autosave (_doAutosave)", () => {
@@ -433,6 +465,32 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
       assert.equal(hs.title, "New Hotspot");
+    });
+
+    it("reorderHotspots moves hotspots correctly", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+      assert.equal(hotspots[0].localId, b);
+      assert.equal(hotspots[1].localId, a);
+    });
+
+    it("undoHotspot restores hotspot order after reorderHotspots", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+      assert.equal(hotspots[0].localId, a);
+      assert.equal(hotspots[1].localId, b);
     });
   });
 

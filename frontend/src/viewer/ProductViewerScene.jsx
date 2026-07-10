@@ -7,6 +7,8 @@ import {
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "./environmentDisplay";
+import { ProductKeyLight } from "../canvas/ProductKeyLight";
+import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
 
@@ -66,21 +68,18 @@ export function ProductViewerScene({
     <>
       <color attach="background" args={["#080a0f"]} />
       <ambientLight intensity={ambientIntensity} />
-      <directionalLight
-        castShadow={shadowEnabled}
-        intensity={dirIntensity}
-        position={[5, 8, 5]}
-        shadow-mapSize={[1024, 1024]}
-      />
+      <ProductKeyLight castShadow={shadowEnabled} intensity={dirIntensity} />
       <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
 
       <Suspense fallback={null}>
-        {envId && (
+        {envId ? (
           <Environment
             background={showHdrBackground}
             backgroundBlurriness={backgroundBlurriness}
             preset={envId}
           />
+        ) : (
+          <DefaultStudioEnvironment />
         )}
         {showFallbackBackground && <ShowcaseBackground />}
       </Suspense>

@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
 import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, InfoHint, useToast } from "./AdminCommon";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   cancelUpload,
   completeUpload,
@@ -1381,7 +1380,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               </button>
             )
           )}
-          <LanguageSwitcher />
         </div>
       </header>
 

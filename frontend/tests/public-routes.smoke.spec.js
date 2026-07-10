@@ -87,10 +87,18 @@ test("legacy singular /showroom/:id URL redirects to /products/:id preserving qu
 test("public routes show an error state when the public API is unavailable", async ({
   page,
 }) => {
-  await page.route("**/api/products", (route) => route.abort());
+  let attempts = 0;
+  await page.route("**/api/products", (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    attempts += 1;
+    if (attempts <= 2) return route.abort();
+    return route.continue();
+  });
   await page.goto("/products");
 
   await expect(page.getByRole("alert")).toContainText("Không thể tải sản phẩm");
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.locator(".public-products-card")).toHaveCount(2);
 });
 
 test("product catalog search filters client-side and reflects in the URL", async ({ page }) => {
@@ -118,11 +126,24 @@ test("product catalog search filters client-side and reflects in the URL", async
   await expect(page.getByLabel("Tìm sản phẩm")).toHaveValue("chair");
 });
 
+test("product cards use a compact caption bar without fabricated engagement metrics", async ({ page }) => {
+  await page.goto("/products");
+
+  const chairCard = page.locator(".public-products-card").filter({ hasText: "Modern Chair" });
+  await expect(chairCard).not.toContainText("Xem sản phẩm");
+  await expect(chairCard).not.toContainText("24k");
+  await expect(chairCard).not.toContainText("0.8k");
+  const captionHeight = await chairCard.locator(".public-products-card__body").evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
+  expect(captionHeight).toBeLessThanOrEqual(44);
+});
+
 test("switching language updates public UI chrome without changing the URL or touching product content", async ({ page }) => {
   await page.goto("/products");
   await expect(page.getByRole("heading", { name: "Khám phá sản phẩm của chúng tôi" })).toBeVisible();
 
-  await page.getByTestId("language-switcher").selectOption("en");
+  await page.getByTestId("language-switcher").getByRole("button", { name: "EN" }).click();
 
   await expect(page).toHaveURL(/\/products$/);
   await expect(page.getByRole("heading", { name: "Explore our products" })).toBeVisible();

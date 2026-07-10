@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
@@ -17,6 +17,8 @@ import {
   cancelUpload,
   completeUpload,
   createUpload,
+  loadAdminAsset,
+  loadAdminAssets,
   loadUploadCapabilities,
   uploadAssetFile,
 } from "../adminApi";
@@ -35,11 +37,20 @@ export function GalleryPanel({ adminApiKey }) {
   const removeGalleryImage = useProductEditorStore((s) => s.removeGalleryImage);
   const reorderGalleryImage = useProductEditorStore((s) => s.reorderGalleryImage);
   const setDefaultGalleryImage = useProductEditorStore((s) => s.setDefaultGalleryImage);
+  const setThumbnailAsset = useProductEditorStore((s) => s.setThumbnailAsset);
+  const clearThumbnailAsset = useProductEditorStore((s) => s.clearThumbnailAsset);
 
   const [capabilities, setCapabilities] = useState(null);
   const [upload, setUpload] = useState({ file: null, phase: "idle", progress: 0, asset: null, error: null });
   const [previewIndex, setPreviewIndex] = useState(null);
   const [expandedImageId, setExpandedImageId] = useState(null);
+  const [assetQuery, setAssetQuery] = useState("");
+  const [imageLibrary, setImageLibrary] = useState({
+    items: [],
+    loading: false,
+    loaded: false,
+    error: null,
+  });
   const dragIndexRef = useRef(null);
   const uploadControllerRef = useRef(null);
   const inputRef = useRef(null);
@@ -48,6 +59,75 @@ export function GalleryPanel({ adminApiKey }) {
   const uploadError = validateImageUpload(t, upload.file, uploadKey, capabilities);
   const busy = ["checking", "creating", "uploading", "validating"].includes(upload.phase);
   const previewItem = Number.isInteger(previewIndex) ? gallery[previewIndex] : null;
+  const currentThumbnail = useMemo(
+    () => resolveThumbnailPreview(thumbnailAssetId, gallery, imageLibrary.items),
+    [gallery, imageLibrary.items, thumbnailAssetId],
+  );
+  const filteredAssets = useMemo(
+    () => imageLibrary.items.filter((asset) => matchesAssetSearch(asset, assetQuery)),
+    [assetQuery, imageLibrary.items],
+  );
+  const selectedAssetInLibrary = useMemo(
+    () => imageLibrary.items.some((asset) => asset.id === thumbnailAssetId),
+    [imageLibrary.items, thumbnailAssetId],
+  );
+
+  useEffect(() => {
+    if (!adminApiKey) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    setImageLibrary((state) => ({
+      ...state,
+      loading: true,
+      error: null,
+    }));
+    loadAdminAssets(adminApiKey, {
+      kind: "IMAGE",
+      status: "READY",
+      limit: 48,
+      excludePreviewOutputs: true,
+      signal: controller.signal,
+    })
+      .then((items) => {
+        if (!active) return;
+        setImageLibrary({
+          items: sortImageAssets(items),
+          loading: false,
+          loaded: true,
+          error: null,
+        });
+      })
+      .catch((error) => {
+        if (!active || error?.name === "AbortError") return;
+        setImageLibrary({
+          items: [],
+          loading: false,
+          loaded: true,
+          error,
+        });
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [adminApiKey]);
+
+  useEffect(() => {
+    if (!adminApiKey || !thumbnailAssetId || !imageLibrary.loaded || selectedAssetInLibrary) return undefined;
+    let active = true;
+    loadAdminAsset(thumbnailAssetId, adminApiKey)
+      .then((asset) => {
+        if (!active || !asset || asset.kind !== "IMAGE") return;
+        setImageLibrary((state) => ({
+          ...state,
+          items: sortImageAssets([...state.items, asset]),
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [adminApiKey, imageLibrary.loaded, selectedAssetInLibrary, thumbnailAssetId]);
 
   async function ensureCapabilities() {
     if (capabilities) return capabilities;
@@ -141,6 +221,82 @@ export function GalleryPanel({ adminApiKey }) {
 
   return (
     <div className="pe-panel pe-gallery-panel">
+      <EditorSection>
+        <EditorSectionHeader
+          actions={thumbnailAssetId ? (
+            <button className="pe-gallery-upload-trigger" type="button" onClick={clearThumbnailAsset}>
+              <Trash2 size={13} strokeWidth={2} />
+              <span>{t("galleryPanel.clearThumbnail")}</span>
+            </button>
+          ) : null}
+          meta={thumbnailAssetId ? t("galleryPanel.thumbnailSelected") : t("galleryPanel.thumbnailEmpty")}
+        >
+          {t("galleryPanel.thumbnail")}
+        </EditorSectionHeader>
+        <p className="pe-gallery-section-copy">{t("galleryPanel.thumbnailHelp")}</p>
+        <div className={`pe-thumbnail-card${currentThumbnail ? "" : " is-empty"}`}>
+          <div className="pe-thumbnail-card__media">
+            {currentThumbnail?.url ? (
+              <img alt="" src={currentThumbnail.url} />
+            ) : (
+              <span>{t("galleryPanel.noThumbnailSelected")}</span>
+            )}
+          </div>
+          <div className="pe-thumbnail-card__content">
+            <strong>{currentThumbnail?.title || t("galleryPanel.thumbnailPreviewTitle")}</strong>
+            <span>{currentThumbnail?.meta || t("galleryPanel.thumbnailPreviewHint")}</span>
+            <code>{currentThumbnail?.key || t("galleryPanel.thumbnailCatalogUsage")}</code>
+          </div>
+        </div>
+        <p className="pe-gallery-inline-note">{t("galleryPanel.thumbnailShortcutHint")}</p>
+        <input
+          className="pe-asset-search pe-gallery-asset-search"
+          type="search"
+          value={assetQuery}
+          onChange={(event) => setAssetQuery(event.target.value)}
+          placeholder={t("galleryPanel.searchImageAssets")}
+          aria-label={t("galleryPanel.searchImageAssets")}
+        />
+        {imageLibrary.loading ? (
+          <p className="pe-muted pe-asset-list-state">{t("galleryPanel.loadingImageLibrary")}</p>
+        ) : null}
+        {imageLibrary.error ? (
+          <p className="pe-error pe-asset-list-state pe-asset-list-state--error" role="alert">
+            {t("galleryPanel.imageLibraryLoadFailed")}
+          </p>
+        ) : null}
+        {!imageLibrary.loading && !imageLibrary.error && filteredAssets.length === 0 ? (
+          <p className="pe-muted pe-asset-list-state">{t("galleryPanel.noImageAssets")}</p>
+        ) : null}
+        {filteredAssets.length > 0 ? (
+          <div className="pe-thumbnail-asset-list" role="list">
+            {filteredAssets.map((asset) => {
+              const isSelected = asset.id === thumbnailAssetId;
+              return (
+                <button
+                  className={`pe-thumbnail-asset-card${isSelected ? " is-active" : ""}`}
+                  key={asset.id}
+                  type="button"
+                  onClick={() => setThumbnailAsset(asset.id)}
+                  role="listitem"
+                >
+                  <span className="pe-thumbnail-asset-card__media">
+                    {asset.publicUrl ? <img alt="" src={asset.publicUrl} /> : <span>{t("galleryPanel.noImage")}</span>}
+                  </span>
+                  <span className="pe-thumbnail-asset-card__body">
+                    <strong>{resolveAssetName(asset)}</strong>
+                    <span>{asset.key}</span>
+                  </span>
+                  <span className="pe-thumbnail-asset-card__badge">
+                    {isSelected ? t("galleryPanel.thumbnailSelectedBadge") : t("galleryPanel.useAsThumbnail")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </EditorSection>
+
       <EditorSection className="pe-editor-section--flush">
         <EditorSectionHeader
           actions={(
@@ -219,6 +375,7 @@ export function GalleryPanel({ adminApiKey }) {
 
       <EditorSection>
         <EditorSectionHeader meta={thumbnailAssetId ? t("galleryPanel.defaultSelected") : t("galleryPanel.noDefault")}>{t("galleryPanel.images")}</EditorSectionHeader>
+        <p className="pe-gallery-section-copy">{t("galleryPanel.galleryHelp")}</p>
         {gallery.length === 0 ? (
           <p className="pe-muted pe-gallery-empty">{t("galleryPanel.noGalleryImagesYet")}</p>
         ) : (
@@ -336,6 +493,53 @@ function GalleryPreviewModal({ item, onClose }) {
       )}
     </div>
   );
+}
+
+function resolveThumbnailPreview(thumbnailAssetId, gallery, assets) {
+  if (!thumbnailAssetId) return null;
+  const galleryMatch = gallery.find((item) => item.assetId === thumbnailAssetId);
+  if (galleryMatch) {
+    return {
+      url: galleryMatch.url ?? null,
+      title: galleryMatch.title || filenameFromKey(galleryMatch.key),
+      meta: galleryMatch.altText || galleryMatch.description || "",
+      key: galleryMatch.key || galleryMatch.assetId || "",
+    };
+  }
+  const assetMatch = assets.find((asset) => asset.id === thumbnailAssetId);
+  if (!assetMatch) return null;
+  return {
+    url: assetMatch.publicUrl ?? null,
+    title: resolveAssetName(assetMatch),
+    meta: assetMatch.status === "READY" ? "" : assetMatch.status,
+    key: assetMatch.key || assetMatch.id,
+  };
+}
+
+function sortImageAssets(items) {
+  return [...(Array.isArray(items) ? items : [])]
+    .filter((asset) => asset?.kind === "IMAGE")
+    .sort((left, right) => {
+      const leftTime = Date.parse(left?.updatedAt ?? left?.createdAt ?? 0) || 0;
+      const rightTime = Date.parse(right?.updatedAt ?? right?.createdAt ?? 0) || 0;
+      return rightTime - leftTime;
+    });
+}
+
+function matchesAssetSearch(asset, query) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    asset?.key,
+    asset?.metadata?.name,
+    asset?.filename,
+    asset?.id,
+  ].filter(Boolean).join(" ").toLowerCase();
+  return haystack.includes(needle);
+}
+
+function resolveAssetName(asset) {
+  return asset?.metadata?.name || filenameFromKey(asset?.key) || asset?.id || "";
 }
 
 function validateImageUpload(t, file, key, capabilities) {

@@ -429,6 +429,23 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
+  setThumbnailAsset(assetId) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: assetId ?? null,
+      },
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  clearThumbnailAsset() {
+    get().setThumbnailAsset(null);
+  },
+
   // Autosave internals
 
   _scheduleAutosave() {
@@ -599,6 +616,21 @@ export const useProductEditorStore = create((set, get) => ({
         s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
       isDirty: true,
       _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_remove", before, localId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  reorderHotspots(fromIndex, toIndex) {
+    const state = get();
+    const before = state.draftConfig.hotspots;
+    const hotspots = [...before];
+    const [moved] = hotspots.splice(fromIndex, 1);
+    hotspots.splice(toIndex, 0, moved);
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots },
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_reorder", before, localId: null }),
       _redoStack: [],
     }));
     get()._scheduleAutosave();
