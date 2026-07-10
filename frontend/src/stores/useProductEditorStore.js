@@ -636,6 +636,29 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
+  duplicateHotspot(localId) {
+    const before = get().draftConfig.hotspots;
+    const index = before.findIndex((hs) => getHotspotIdentity(hs) === localId);
+    if (index === -1) return null;
+    const newLocalId = `hs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const clone = structuredClone(before[index]);
+    clone.localId = newLocalId;
+    delete clone.id;
+    clone.title = clone.title ? `${clone.title} copy` : "New Hotspot";
+    const hotspots = [...before];
+    hotspots.splice(index + 1, 0, clone);
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots },
+      selectedHotspotLocalId: newLocalId,
+      hotspotPlacementMode: "idle",
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId: newLocalId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+    return newLocalId;
+  },
+
   selectHotspot(localId) {
     set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle" });
   },

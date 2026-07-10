@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { Box, Copy, Eye, GripVertical, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
@@ -14,6 +14,8 @@ export function HotspotPanel() {
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const removeHotspot = useProductEditorStore((s) => s.removeHotspot);
+  const duplicateHotspot = useProductEditorStore((s) => s.duplicateHotspot);
+  const previewHotspot = useProductEditorStore((s) => s.previewHotspot);
   const reorderHotspots = useProductEditorStore((s) => s.reorderHotspots);
   const undoHotspot = useProductEditorStore((s) => s.undoHotspot);
   const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
@@ -105,6 +107,8 @@ export function HotspotPanel() {
                 key={hotspot.localId ?? hotspot.id}
                 onDragStart={handleDragStart}
                 onDrop={handleDrop}
+                duplicateHotspot={duplicateHotspot}
+                previewHotspot={previewHotspot}
                 removeHotspot={removeHotspot}
                 selectHotspot={selectHotspot}
                 selected={selectedId === (hotspot.localId ?? hotspot.id)}
@@ -119,7 +123,7 @@ export function HotspotPanel() {
   );
 }
 
-function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, removeHotspot, selectHotspot, selected }) {
+function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, duplicateHotspot, previewHotspot, removeHotspot, selectHotspot, selected }) {
   const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
@@ -141,23 +145,48 @@ function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, re
         }
       }}
     >
+      <span className="pe-hotspot-card-handle" aria-hidden="true" title={t("hotspotPanel.dragToReorder")}>
+        <GripVertical size={14} strokeWidth={2} />
+      </span>
       <span className="pe-hotspot-card-index">{index + 1}</span>
       <span className="pe-hotspot-card-main">
         <strong>{title}</strong>
         <small>{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
       </span>
-      <EditorIconButton
-        className="pe-hotspot-card-remove"
-        aria-label={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
-        tooltip={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
-        tone="danger"
-        onClick={(event) => {
-          event.stopPropagation();
-          removeHotspot(hotspotId);
-        }}
-      >
-        <Trash2 size={14} strokeWidth={2} />
-      </EditorIconButton>
+      <div className="pe-hotspot-card-actions">
+        <EditorIconButton
+          aria-label={t("hotspotPanel.flyToHotspot")}
+          tooltip={t("hotspotPanel.flyToHotspot")}
+          onClick={(event) => {
+            event.stopPropagation();
+            previewHotspot(hotspotId, "focus");
+          }}
+        >
+          <Eye size={14} strokeWidth={2} />
+        </EditorIconButton>
+        <EditorIconButton
+          aria-label={t("hotspotPanel.duplicateHotspot")}
+          tooltip={t("hotspotPanel.duplicateHotspot")}
+          onClick={(event) => {
+            event.stopPropagation();
+            duplicateHotspot(hotspotId);
+          }}
+        >
+          <Copy size={14} strokeWidth={2} />
+        </EditorIconButton>
+        <EditorIconButton
+          className="pe-hotspot-card-remove"
+          aria-label={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
+          tooltip={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
+          tone="danger"
+          onClick={(event) => {
+            event.stopPropagation();
+            removeHotspot(hotspotId);
+          }}
+        >
+          <Trash2 size={14} strokeWidth={2} />
+        </EditorIconButton>
+      </div>
     </li>
   );
 }

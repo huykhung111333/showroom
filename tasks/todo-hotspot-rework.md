@@ -15,7 +15,7 @@ commands are green. Stop at each checkpoint for human review.
 - [x] **T1.2** `HotspotPin` HTML `<Html occlude>` marker in editor + viewer; delete `HotspotPin3D`; remove `isOccluded` (browser-verify blink/hover/occlusion at Checkpoint A)
 - [x] **T1.3** `resolveTransition` + easing engine; unify `CameraFocusController` + `HotspotPreviewCamera`; 4 distinct paths (easingId threaded via viewerConfig + preview normalizeFocus)
 - [x] **T1.4a** Regroup mislabeled form: dedicated "Camera transition" group (preset + easing + duration) split from read-only "Anchor"; easing control wired to `focus.easingId`
-- [ ] **T1.4b** List actions: duplicate + fly-to + drag-handle (+ `duplicateHotspot` store action)
+- [x] **T1.4b** List actions: duplicate + fly-to + drag-handle (+ `duplicateHotspot` store action). Drag-reorder itself already shipped in the WIP checkpoint.
 - [ ] **T1.4c** Placement affordance: crosshair cursor + overlay hint + Esc-cancel (+ index.css)
 - [ ] **✅ CHECKPOINT A** — all 4 complaints fixed · `release:verify` green · browser-verify · **await review**
 

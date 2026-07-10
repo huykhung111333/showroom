@@ -492,6 +492,35 @@ describe("useProductEditorStore", () => {
       assert.equal(hotspots[0].localId, a);
       assert.equal(hotspots[1].localId, b);
     });
+
+    it("duplicateHotspot inserts an independent copy right after the source and selects it", () => {
+      const a = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(a, { title: "Handle", action: { type: "open_url", url: "https://x.test" } });
+      clearTimeout(getState()._autosaveTimer);
+
+      const copyId = getState().duplicateHotspot(a);
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+
+      assert.equal(hotspots.length, 2);
+      assert.equal(hotspots[0].localId, a, "source stays first");
+      assert.equal(hotspots[1].localId, copyId, "copy is inserted right after");
+      assert.notEqual(copyId, a);
+      assert.equal(hotspots[1].id, undefined, "copy has no persisted id");
+      assert.equal(hotspots[1].title, "Handle copy");
+      assert.equal(hotspots[1].action.url, "https://x.test", "deep fields are cloned");
+      assert.equal(getState().selectedHotspotLocalId, copyId);
+
+      // The copy must be independent — mutating it does not touch the source.
+      getState().updateHotspot(copyId, { title: "Changed" });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.hotspots[0].title, "Handle");
+    });
+
+    it("duplicateHotspot returns null for an unknown id", () => {
+      assert.equal(getState().duplicateHotspot("missing"), null);
+    });
   });
 
   describe("tour actions", () => {
