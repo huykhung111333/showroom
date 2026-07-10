@@ -216,6 +216,8 @@
     "cancelMove": "Cancel move",
     "clickModelToMove": "Click the model to move this hotspot.",
     "dragToReorder": "Drag to reorder",
+    "clickCount_one": "{{count}} click",
+    "clickCount_other": "{{count}} clicks",
     "escToCancel": "Press Esc to cancel",
     "actionLabels": {
       "panel": "Panel",

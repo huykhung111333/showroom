@@ -35,6 +35,17 @@ export async function fetchPublishedProductConfig(productId, previewToken, optio
   return validateProductConfigResponse(await fetchPublicJson(path, options));
 }
 
+// Fire-and-forget click analytics (count-only, no PII — see backend
+// hotspotClicks.js). Never awaited by the caller and never throws; a lost
+// click count must never surface as a viewer error.
+export function recordHotspotClick(productId, hotspotId) {
+  if (!API_BASE_URL || !productId || !hotspotId) return;
+  fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(productId)}/hotspots/${encodeURIComponent(hotspotId)}/click`, {
+    method: "POST",
+    keepalive: true,
+  }).catch(() => {});
+}
+
 export async function fetchPublishedShowroom(slugOrId, previewToken, options = {}) {
   const query = previewToken ? `?preview=${encodeURIComponent(previewToken)}` : "";
   return fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options);

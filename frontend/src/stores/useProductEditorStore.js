@@ -90,6 +90,9 @@ export const useProductEditorStore = create((set, get) => ({
   checklist: null,
   checklistValidating: false,
 
+  // Per-hotspot click analytics (T4.3), count-only. Keyed by hotspot localId/id.
+  hotspotClickCounts: {},
+
   // Undo stack for hotspot edits (session only)
   _undoStack: [],
   _redoStack: [],
@@ -104,7 +107,7 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null, hotspotClickCounts = {}) {
     const base = draftSnapshot && typeof draftSnapshot === "object"
       ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
       : createEmptyConfig(productMeta?.name);
@@ -157,6 +160,7 @@ export const useProductEditorStore = create((set, get) => ({
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
       checklist: checklist ?? null,
       checklistValidating: false,
+      hotspotClickCounts: hotspotClickCounts && typeof hotspotClickCounts === "object" ? hotspotClickCounts : {},
       editorMode: newMode,
       isDirty: false,
       autosaveStatus: "idle",

@@ -16,6 +16,7 @@ import { hasPermission } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
+import { getHotspotClickCounts } from "../lib/hotspotClicks.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
@@ -229,6 +230,7 @@ router.get(
         : null,
       publishedConfig,
       checklist: { valid, errors, warnings },
+      hotspotClickCounts: await getHotspotClickCounts(req.params.id),
     });
   }),
 );

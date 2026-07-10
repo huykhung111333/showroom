@@ -12638,7 +12638,7 @@ label.v2-panel-search {
 
 .pe-hotspot-card-item {
   display: grid;
-  grid-template-columns: 14px 22px minmax(0, 1fr) auto;
+  grid-template-columns: 14px 22px minmax(0, 1fr) auto auto;
   min-height: 34px;
   align-items: center;
   gap: 0.45rem;
@@ -12679,6 +12679,19 @@ label.v2-panel-search {
   border-radius: 999px;
   background: var(--pe-surface3);
   color: var(--pe-text2);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.pe-hotspot-card-clicks {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--pe-indigo-dim);
+  color: var(--pe-text);
   font-size: 10px;
   font-weight: 750;
 }

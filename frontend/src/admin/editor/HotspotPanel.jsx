@@ -25,6 +25,7 @@ export function HotspotPanel() {
   const undoStack = useProductEditorStore((s) => s._undoStack);
   const redoStack = useProductEditorStore((s) => s._redoStack);
   const anchorStatus = useProductEditorStore((s) => s.hotspotAnchorStatus ?? {});
+  const clickCounts = useProductEditorStore((s) => s.hotspotClickCounts ?? {});
   const isPlacing = placementMode !== "idle";
   const dragIndexRef = useRef(null);
 
@@ -105,6 +106,7 @@ export function HotspotPanel() {
             {hotspots.map((hotspot, index) => (
               <HotspotListItem
                 anchorStatus={anchorStatus[hotspot.localId ?? hotspot.id]}
+                clickCount={clickCounts[hotspot.localId ?? hotspot.id] ?? 0}
                 hotspot={hotspot}
                 index={index}
                 key={hotspot.localId ?? hotspot.id}
@@ -129,7 +131,7 @@ export function HotspotPanel() {
   );
 }
 
-function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, duplicateHotspot, previewHotspot, removeHotspot, selectHotspot, startMovingHotspot, stopMovingHotspot, moving, selected }) {
+function HotspotListItem({ anchorStatus, clickCount, hotspot, index, onDragStart, onDrop, duplicateHotspot, previewHotspot, removeHotspot, selectHotspot, startMovingHotspot, stopMovingHotspot, moving, selected }) {
   const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
@@ -159,6 +161,11 @@ function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, du
         <strong>{title}</strong>
         <small>{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
       </span>
+      {clickCount > 0 && (
+        <span className="pe-hotspot-card-clicks" title={t("hotspotPanel.clickCount", { count: clickCount })}>
+          {clickCount}
+        </span>
+      )}
       <div className="pe-hotspot-card-actions">
         <EditorIconButton
           aria-label={t("hotspotPanel.flyToHotspot")}

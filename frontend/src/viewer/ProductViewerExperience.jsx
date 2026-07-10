@@ -22,6 +22,7 @@ import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
+import { recordHotspotClick } from "../public/publicApi";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFocusController,
@@ -214,7 +215,10 @@ function ProductViewerSession({ mode, product }) {
   }
 
   function handleHotspotClick(hotspot) {
-    setActiveHotspotId(hotspot.id ?? hotspot.localId);
+    const hotspotId = hotspot.id ?? hotspot.localId;
+    // Only count real visitor engagement, not the admin's own preview clicks.
+    if (!embedded) recordHotspotClick(product.id, hotspotId);
+    setActiveHotspotId(hotspotId);
     setRevealedHotspotId(null);
     const action = resolveHotspotAction(hotspot);
     pendingHotspotActionRef.current = { action, hotspot };

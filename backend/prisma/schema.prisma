@@ -207,6 +207,7 @@ model Product {
   cameraConfig      Json?
   introConfig       Json?
   hotspots          Hotspot[]
+  hotspotClickCounts HotspotClickCount[]
   tourSteps         TourStep[]
   colors            ProductColor[]
   materials         ProductMaterial[]
@@ -266,6 +267,22 @@ model Hotspot {
 
   @@index([productId])
   @@index([productId, displayOrder])
+}
+
+// Aggregate click counter for hotspot analytics (T4.3) — count-only, no PII.
+// hotspotId is the localId/id used in the draft/published configSnapshot
+// (the schema-v2 source of truth), not a foreign key to the lossy relational
+// Hotspot row above, so counts survive re-publishes that don't touch Hotspot.
+model HotspotClickCount {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  hotspotId String
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, hotspotId])
+  @@index([productId])
 }
 
 model ShowroomTemplate {

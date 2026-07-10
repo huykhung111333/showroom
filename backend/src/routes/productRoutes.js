@@ -7,6 +7,7 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
+import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
@@ -31,6 +32,27 @@ import {
 } from "../validation/productSchemas.js";
 
 const router = express.Router();
+
+// Registered before the admin-auth gate below: anonymous viewers must be able
+// to record a click. Count-only, no PII (see hotspotClicks.js) — never
+// reveals whether a product id exists or its publish state either way.
+router.post(
+  "/:id/hotspots/:hotspotId/click",
+  asyncHandler(async (req, res) => {
+    if (!isValidHotspotId(req.params.hotspotId)) {
+      throw new ApiError(400, "hotspotId must be a non-empty string up to 120 characters");
+    }
+    const product = await prisma.product.findFirst({
+      where: { id: req.params.id, status: "PUBLISHED" },
+      select: { id: true },
+    });
+    if (product) {
+      await recordHotspotClick(product.id, req.params.hotspotId);
+    }
+    res.status(204).end();
+  }),
+);
+
 router.use(requireAdminApiKey);
 
 const publicProductCardInclude = {

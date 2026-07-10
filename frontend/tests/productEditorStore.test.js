@@ -77,6 +77,19 @@ describe("useProductEditorStore", () => {
       getState().init("p5", { name: "Y", status: "DRAFT" }, null, null, null);
       assert.equal(getState().currentCameraState, null);
     });
+
+    it("stores hotspotClickCounts (T4.3)", () => {
+      getState().init("p6", { name: "Y", status: "DRAFT" }, null, null, null, null, null, null, { "hs-1": 5 });
+      assert.deepEqual(getState().hotspotClickCounts, { "hs-1": 5 });
+    });
+
+    it("defaults hotspotClickCounts to an empty object when omitted or malformed", () => {
+      getState().init("p7", { name: "Y", status: "DRAFT" }, null, null, null);
+      assert.deepEqual(getState().hotspotClickCounts, {});
+
+      getState().init("p8", { name: "Y", status: "DRAFT" }, null, null, null, null, null, null, null);
+      assert.deepEqual(getState().hotspotClickCounts, {});
+    });
   });
 
   describe("updateConfig", () => {

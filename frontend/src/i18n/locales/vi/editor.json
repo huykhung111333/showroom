@@ -216,6 +216,8 @@
     "cancelMove": "Hủy di chuyển",
     "clickModelToMove": "Nhấp vào mô hình để di chuyển điểm này.",
     "dragToReorder": "Kéo để sắp xếp",
+    "clickCount_one": "{{count}} lượt nhấp",
+    "clickCount_other": "{{count}} lượt nhấp",
     "escToCancel": "Nhấn Esc để hủy",
     "actionLabels": {
       "panel": "Bảng",
