@@ -29,6 +29,28 @@ describe("HotspotForm camera-transition grouping", () => {
   });
 });
 
+describe("HotspotForm marker-style editor", () => {
+  it("has a marker style group that writes marker.style", () => {
+    assert.ok(formSource.includes("hotspotForm.markerStyle"), "renders a Marker style group");
+    assert.ok(/marker:\s*\{[^}]*style/s.test(formSource) || formSource.includes("updateStyle"), "writes through marker.style");
+  });
+
+  it("exposes colour, size and idle-animation controls", () => {
+    assert.ok(formSource.includes("hotspotForm.styleColor"), "colour control");
+    assert.ok(formSource.includes("hotspotForm.styleSize"), "size control");
+    assert.ok(formSource.includes("hotspotForm.styleAnimation"), "idle-animation control");
+  });
+
+  it("defines the style labels in both locales", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotForm.markerStyle, "string");
+      assert.equal(typeof dict.hotspotForm.styleColor, "string");
+      assert.equal(typeof dict.hotspotForm.styleSize, "string");
+      assert.equal(typeof dict.hotspotForm.styleAnimation, "string");
+    }
+  });
+});
+
 describe("editor i18n has the new transition labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
     it(`${name} defines cameraTransition, easing, and all easing options`, () => {

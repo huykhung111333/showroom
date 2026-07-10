@@ -21,7 +21,7 @@ commands are green. Stop at each checkpoint for human review.
 
 ## Phase 2 — Customization
 - [x] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
-- [ ] **T2.2** Style editor UI + live preview in `HotspotForm`
+- [x] **T2.2** Style editor UI (color/size/idle animation) + live preview in `HotspotForm` (shape/icon content deferred)
 - [ ] **T2.3** Drag-to-reposition marker (re-anchor, front-facing rule)
 - [ ] **✅ CHECKPOINT B** — `release:verify` green · browser-verify · **await review**
 

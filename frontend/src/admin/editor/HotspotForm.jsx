@@ -28,6 +28,18 @@ const EASINGS = [
   { value: "back", labelKey: "hotspotForm.easings.back" },
 ];
 
+const MARKER_SIZES = [
+  { value: "s", labelKey: "hotspotForm.sizes.s" },
+  { value: "m", labelKey: "hotspotForm.sizes.m" },
+  { value: "l", labelKey: "hotspotForm.sizes.l" },
+];
+
+const MARKER_ANIMATIONS = [
+  { value: "pulse", labelKey: "hotspotForm.animations.pulse" },
+  { value: "none", labelKey: "hotspotForm.animations.none" },
+  { value: "ring", labelKey: "hotspotForm.animations.ring" },
+];
+
 export function HotspotForm({ localId }) {
   const { t } = useTranslation("editor");
   const hotspot = useProductEditorStore((s) =>
@@ -69,6 +81,7 @@ export function HotspotForm({ localId }) {
 
   const marker = normalizeMarker(hotspot);
   const focus = normalizeFocus(hotspot);
+  const markerStyle = normalizeStyle(hotspot);
   const showActionPreview = previewRequest?.localId === localId && previewRequest.mode === "full";
   const actionErrors = validateAction(action, { colors, materials, tourSteps });
 
@@ -103,6 +116,15 @@ export function HotspotForm({ localId }) {
     });
   }
 
+  function updateStyle(patch) {
+    // Preserve the rest of marker (anchor, position, …) — only merge into style.
+    const currentMarker = hotspot.marker ?? {};
+    const currentStyle = currentMarker.style ?? {};
+    updateHotspot(localId, {
+      marker: { ...currentMarker, style: { ...currentStyle, ...patch } },
+    });
+  }
+
   function setFocusFromCurrentCamera() {
     if (!currentCameraState?.position) return;
     updateFocus({
@@ -132,6 +154,27 @@ export function HotspotForm({ localId }) {
         {(action.type === "show_panel" || action.type === "show_callout") && (
           <HotspotTextArea label={t("hotspotForm.description")} value={hotspot.description ?? ""} onChange={updateDescription} placeholder={t("hotspotForm.descriptionPlaceholder")} />
         )}
+      </HotspotGroup>
+
+      <HotspotGroup title={t("hotspotForm.markerStyle")}>
+        <HotspotRow label={t("hotspotForm.styleColor")}>
+          <span className="pe-hotspot-color-row">
+            <input type="color" value={markerStyle.color || "#f97316"} onChange={(e) => updateStyle({ color: e.target.value })} />
+            {markerStyle.color && (
+              <button type="button" className="pe-hotspot-color-reset" onClick={() => updateStyle({ color: null })}>{t("hotspotForm.styleColorReset")}</button>
+            )}
+          </span>
+        </HotspotRow>
+        <HotspotRow label={t("hotspotForm.styleSize")}>
+          <select value={markerStyle.size} onChange={(e) => updateStyle({ size: e.target.value })}>
+            {MARKER_SIZES.map((size) => <option key={size.value} value={size.value}>{t(size.labelKey)}</option>)}
+          </select>
+        </HotspotRow>
+        <HotspotRow label={t("hotspotForm.styleAnimation")}>
+          <select value={markerStyle.idleAnimation} onChange={(e) => updateStyle({ idleAnimation: e.target.value })}>
+            {MARKER_ANIMATIONS.map((anim) => <option key={anim.value} value={anim.value}>{t(anim.labelKey)}</option>)}
+          </select>
+        </HotspotRow>
       </HotspotGroup>
 
       <HotspotGroup
@@ -322,6 +365,15 @@ function normalizeMarker(hotspot) {
     anchorMode: hotspot.marker?.anchorMode ?? "surface",
     objectName: hotspot.marker?.objectName ?? null,
     materialName: hotspot.marker?.materialName ?? null,
+  };
+}
+
+function normalizeStyle(hotspot) {
+  const style = hotspot.marker?.style ?? {};
+  return {
+    color: style.color ?? null,
+    size: ["s", "m", "l"].includes(style.size) ? style.size : "m",
+    idleAnimation: ["pulse", "none", "ring"].includes(style.idleAnimation) ? style.idleAnimation : "pulse",
   };
 }
 

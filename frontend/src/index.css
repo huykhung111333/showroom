@@ -12631,6 +12631,21 @@ label.v2-panel-search {
   text-transform: uppercase;
 }
 
+.pe-hotspot-color-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pe-hotspot-color-reset {
+  border: 0;
+  background: none;
+  color: var(--pe-text3);
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 .pe-hotspot-card-handle {
   display: inline-flex;
   align-items: center;
