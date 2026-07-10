@@ -129,6 +129,7 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     }
     validateHotspotMarker(hs, errors);
     validateHotspotFocus(hs, errors);
+    validateHotspotMedia(hs, errors);
     validateHotspotAction(hs, errors, {
       colorIds: colorIdsForHotspots,
       materialIds: materialIdsForHotspots,
@@ -225,7 +226,7 @@ function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && isFinite(n));
 }
 
-function validateHotspotMarker(hotspot, errors) {
+export function validateHotspotMarker(hotspot, errors) {
   const marker = hotspot.marker;
   if (!marker || typeof marker !== "object" || Array.isArray(marker)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
@@ -256,7 +257,7 @@ function validateHotspotMarker(hotspot, errors) {
   }
 }
 
-function validateHotspotFocus(hotspot, errors) {
+export function validateHotspotFocus(hotspot, errors) {
   const focus = hotspot.focus;
   if (!focus || typeof focus !== "object" || Array.isArray(focus)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
@@ -274,7 +275,29 @@ function validateHotspotFocus(hotspot, errors) {
   }
 }
 
-function validateHotspotAction(hotspot, errors, refs) {
+// Media assets are referenced by safe relative keys (never public URLs); the
+// asset-proxy resolves them. New enum-ish media/style fields are otherwise
+// coerced to defaults on read (see frontend hotspotSchema.normalizeHotspot), so
+// only the asset-key format is enforced here.
+export function validateHotspotMedia(hotspot, errors) {
+  const media = hotspot.action?.media;
+  if (!media || typeof media !== "object" || Array.isArray(media)) return;
+  const label = `Hotspot "${hotspot.localId ?? "?"}"`;
+  const assetKey = media.assetKey;
+  if (assetKey !== undefined && assetKey !== null && assetKey !== "" && !isSafeAssetKey(assetKey)) {
+    errors.push({ code: "HOTSPOT_INVALID_MEDIA", field: "hotspots", message: `${label} media.assetKey must be a safe relative asset key, not a URL` });
+  }
+}
+
+function isSafeAssetKey(value) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) return false; // has a scheme → absolute URL / protocol
+  if (value.startsWith("/") || value.startsWith("\\")) return false; // must be relative
+  if (value.split(/[\\/]/).includes("..")) return false; // no path traversal
+  return true;
+}
+
+export function validateHotspotAction(hotspot, errors, refs) {
   const action = hotspot.action;
   if (!action || typeof action !== "object" || Array.isArray(action)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
