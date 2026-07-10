@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
+import { resolveTransition } from "../../canvas/hotspotTransitions";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 export function HotspotPreviewCamera() {
@@ -30,10 +31,14 @@ export function HotspotPreviewCamera() {
     animRef.current = {
       elapsed: 0,
       duration: Math.max(0.3, (focus.durationMs ?? 1200) / 1000),
-      startPos: camera.position.clone(),
-      startLook: controls?.target?.clone?.() ?? new Vector3(0, 0, 0),
-      targetPos,
-      targetLook,
+      transition: resolveTransition(focus.transitionPreset, focus.easingId),
+      ctx: {
+        startPos: camera.position.clone(),
+        startLook: controls?.target?.clone?.() ?? new Vector3(0, 0, 0),
+        targetPos,
+        targetLook,
+      },
+      lookScratch: new Vector3(),
     };
   }, [request, hotspots, camera, controls]);
 
@@ -42,21 +47,19 @@ export function HotspotPreviewCamera() {
     if (!anim) return;
     anim.elapsed += delta;
     const t = Math.min(anim.elapsed / anim.duration, 1);
-    const ease = 1 - Math.pow(1 - t, 3);
-
-    camera.position.lerpVectors(anim.startPos, anim.targetPos, ease);
+    anim.transition.sample(t, anim.ctx, camera.position, anim.lookScratch);
     if (controls?.target) {
-      controls.target.lerpVectors(anim.startLook, anim.targetLook, ease);
+      controls.target.copy(anim.lookScratch);
       controls.update?.();
     } else {
-      camera.lookAt(anim.targetLook);
+      camera.lookAt(anim.lookScratch);
     }
 
     if (t >= 1) {
-      camera.position.copy(anim.targetPos);
-      controls?.target?.copy(anim.targetLook);
+      camera.position.copy(anim.ctx.targetPos);
+      controls?.target?.copy(anim.ctx.targetLook);
       controls?.update?.();
-      camera.lookAt(anim.targetLook);
+      camera.lookAt(anim.ctx.targetLook);
       animRef.current = null;
     }
   });
@@ -70,6 +73,7 @@ function normalizeFocus(hotspot) {
     cameraPosition: hotspot.focus?.cameraPosition ?? hotspot.cameraPosition ?? [0, 1, 3],
     target: hotspot.focus?.target ?? hotspot.target ?? hotspot.marker?.position ?? hotspot.markerPosition ?? [0, 0, 0],
     transitionPreset: hotspot.focus?.transitionPreset ?? "smooth_orbit",
+    easingId: hotspot.focus?.easingId ?? "smooth",
     durationMs: hotspot.focus?.durationMs ?? 1200,
   };
 }

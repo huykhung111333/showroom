@@ -88,6 +88,7 @@ export function normalizeFocusTarget(entry, hotspots = []) {
     cameraPosition,
     cameraTarget,
     transitionPreset: source.focus?.transitionPreset ?? source.transitionPreset ?? "smooth_orbit",
+    easingId: source.focus?.easingId ?? source.easingId ?? "smooth",
     durationMs: source.focus?.durationMs ?? source.durationMs ?? 1200,
   };
 }
