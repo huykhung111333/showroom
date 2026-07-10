@@ -248,6 +248,27 @@ function ProductViewerSession({ mode, product }) {
     setTourState({ active: false, index: 0 });
   }
 
+  // Keyboard arrows advance/reverse an active guided tour; Escape stops it.
+  useEffect(() => {
+    if (!tourEnabled || !tourState.active) return undefined;
+    function onKeyDown(event) {
+      const target = event.target;
+      if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        moveTour(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        moveTour(-1);
+      } else if (event.key === "Escape") {
+        stopTour();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
+  }, [tourEnabled, tourState.active]);
+
   function closeHotspotDetail() {
     setRevealedHotspotId(null);
   }
