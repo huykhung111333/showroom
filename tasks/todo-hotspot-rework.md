@@ -12,7 +12,7 @@ commands are green. Stop at each checkpoint for human review.
 
 ## Phase 1 — Correctness & parity
 - [x] **T1.1** Front-facing placement — `selectFrontFacingHit` + EditorScene wiring (fixes wall bug; camera-side offset deferred — front-facing normals already offset correctly, and T1.2 rewrites the marker)
-- [ ] **T1.2** `HotspotPin` HTML `<Html occlude>` marker in editor + viewer; delete `HotspotPin3D`; remove `isOccluded`
+- [x] **T1.2** `HotspotPin` HTML `<Html occlude>` marker in editor + viewer; delete `HotspotPin3D`; remove `isOccluded` (browser-verify blink/hover/occlusion at Checkpoint A)
 - [ ] **T1.3** `resolveTransition` + easing engine; unify `CameraFocusController` + `HotspotPreviewCamera`; 4 distinct paths
 - [ ] **T1.4** Tab UX: placement cursor/hint/Esc · regroup transition vs anchor · list rename/duplicate/visibility/fly-to/drag-handle
 - [ ] **✅ CHECKPOINT A** — all 4 complaints fixed · `release:verify` green · browser-verify · **await review**

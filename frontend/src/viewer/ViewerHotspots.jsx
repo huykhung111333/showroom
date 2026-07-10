@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useThree } from "@react-three/fiber";
 import { resolveHotspotAnchor } from "../canvas/hotspotAnchors";
-import { HotspotPin3D } from "../canvas/HotspotPin3D";
+import { HotspotPin } from "../canvas/HotspotPin";
 
 const MARKER_OFFSET = 0.075;
 
@@ -27,11 +27,12 @@ function ViewerHotspotMarker({ active, hotspot, onClick }) {
   const label = hotspot.title ? `Open ${hotspot.title}` : "Open hotspot";
 
   return (
-    <HotspotPin3D
+    <HotspotPin
       active={active}
       label={label}
       onClick={() => onClick?.(hotspot)}
       position={markerPosition}
+      variant="pv"
     />
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useThree } from "@react-three/fiber";
 import { resolveHotspotAnchor } from "../../canvas/hotspotAnchors";
-import { HotspotPin3D } from "../../canvas/HotspotPin3D";
+import { HotspotPin } from "../../canvas/HotspotPin";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
 const MARKER_OFFSET = 0.075;
@@ -29,11 +29,12 @@ export function HotspotMarker({ hotspot }) {
   }, [anchorStatus.reason, anchorStatus.resolved, anchorStatus.type, hotspotId, setHotspotAnchorStatus]);
 
   return (
-    <HotspotPin3D
+    <HotspotPin
       active={isSelected}
       label={label}
       onClick={() => selectHotspot(hotspotId)}
       position={markerPosition}
+      variant="pe"
     />
   );
 }
