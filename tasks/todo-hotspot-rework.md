@@ -26,7 +26,7 @@ commands are green. Stop at each checkpoint for human review.
 - [x] **✅ CHECKPOINT B** — Frontend gates green (unit 449 · lint · build · i18n parity · bundle). **Browser-verified in the real editor** (product "ssa", admin login): Move button renders on every hotspot; clicking Move enters move-mode (button→"Cancel move", crosshair + hint overlay, style form opens); clicking the model re-anchors hotspot 1 (`FALLBACK`→`SURFACE`), count stays 3, identity + marker style preserved, autosaved; hotspot undo reverts it (confirmed FALLBACK again after reload); console clean. Product left in original state. Backend/worker untouched (frontend-only change). **Awaiting review before Phase 3.**
 
 ## Phase 3 — Rich content
-- [ ] **T3.1** `action.media` image/video via asset key (validate relative path)
+- [x] **T3.1** `action.media` image via asset key — backend `resolveHotspotMediaUrls` resolves the safe assetKey to a public URL at serve time (published + draft/preview); frontend picker in `HotspotForm` reuses the existing IMAGE asset library (never a free-typed URL); `ProductViewerExperience` renders it. Video deferred: no `AssetKind.VIDEO` exists yet (only MODEL/HDR/IMAGE/OTHER), and `OTHER` has no extension/content-type/header validation — using it for video would be a validation regression, so the UI only offers image for now; `action.media.type` still round-trips `"video"` from any future data untouched.
 - [ ] **T3.2** `richBody` minimal Markdown + allowlist sanitizer (XSS-safe)
 - [ ] **T3.3** Layers/groups (`layerId`) + viewer group toggles
 - [ ] **T3.4** Advanced `visibilityRule` (variant / tour_step / distance)
