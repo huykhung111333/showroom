@@ -521,6 +521,96 @@ describe("useProductEditorStore", () => {
     it("duplicateHotspot returns null for an unknown id", () => {
       assert.equal(getState().duplicateHotspot("missing"), null);
     });
+
+    it("startMovingHotspot marks a hotspot as moving and selects it", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().selectHotspot(null);
+      getState().startMovingHotspot(id);
+      assert.equal(getState().movingHotspotLocalId, id);
+      assert.equal(getState().selectedHotspotLocalId, id);
+    });
+
+    it("stopMovingHotspot clears the moving flag", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+      getState().stopMovingHotspot();
+      assert.equal(getState().movingHotspotLocalId, null);
+    });
+
+    it("selectHotspot and addHotspot clear an in-progress move", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+      getState().selectHotspot(id);
+      assert.equal(getState().movingHotspotLocalId, null);
+
+      getState().startMovingHotspot(id);
+      getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().movingHotspotLocalId, null);
+    });
+
+    it("repositionHotspot re-anchors a hotspot while preserving its identity and marker style", () => {
+      const anchor = {
+        type: "mesh_surface",
+        objectPath: "Root[0]/Mesh[0]",
+        objectName: "Body",
+        materialName: "Paint",
+        faceIndex: 3,
+        localPosition: [0.1, 0.2, 0.3],
+        localNormal: [0, 1, 0],
+        worldPosition: [1, 2, 3],
+        worldNormal: [0, 1, 0],
+      };
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface", anchor });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, {
+        title: "Seat",
+        marker: { ...getState().draftConfig.hotspots[0].marker, style: { color: "#22d3ee", size: "l" } },
+      });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+
+      const newAnchor = { ...anchor, faceIndex: 9, worldPosition: [4, 5, 6], localPosition: [0.4, 0.5, 0.6] };
+      getState().repositionHotspot(id, {
+        x: 4, y: 5, z: 6,
+        normal: [1, 0, 0],
+        anchor: newAnchor,
+        objectName: "Body",
+        materialName: "Paint",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.equal(getState().draftConfig.hotspots.length, 1, "no new hotspot is created");
+      assert.deepEqual(hs.markerPosition, [4, 5, 6]);
+      assert.deepEqual(hs.marker.position, [4, 5, 6]);
+      assert.deepEqual(hs.marker.normal, [1, 0, 0]);
+      assert.equal(hs.marker.anchorMode, "surface");
+      assert.deepEqual(hs.marker.anchor, newAnchor);
+      assert.equal(hs.title, "Seat", "unrelated fields preserved");
+      assert.deepEqual(hs.marker.style, { color: "#22d3ee", size: "l" }, "marker style preserved");
+      assert.deepEqual(hs.focus.target, [4, 5, 6], "focus target follows the marker");
+      assert.equal(getState().movingHotspotLocalId, null, "move completes");
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("repositionHotspot is undoable", () => {
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().repositionHotspot(id, { x: 9, y: 9, z: 9, normal: [0, 1, 0], anchor: null });
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(getState().draftConfig.hotspots[0].markerPosition, [1, 2, 3]);
+    });
+
+    it("repositionHotspot ignores an unknown id", () => {
+      getState().repositionHotspot("missing", { x: 0, y: 0, z: 0, normal: [0, 1, 0] });
+      assert.equal(getState().draftConfig.hotspots.length, 0);
+    });
   });
 
   describe("tour actions", () => {

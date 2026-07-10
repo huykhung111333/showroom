@@ -183,6 +183,9 @@
     "removeHotspot": "Remove {{title}}",
     "duplicateHotspot": "Duplicate",
     "flyToHotspot": "Fly camera here",
+    "moveHotspot": "Move to a new spot",
+    "cancelMove": "Cancel move",
+    "clickModelToMove": "Click the model to move this hotspot.",
     "dragToReorder": "Drag to reorder",
     "escToCancel": "Press Esc to cancel",
     "actionLabels": {

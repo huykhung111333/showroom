@@ -12595,6 +12595,11 @@ label.v2-panel-search {
   border-color: rgba(245, 158, 11, 0.38);
 }
 
+.pe-hotspot-card-item.is-moving {
+  border-color: var(--pe-indigo-border);
+  box-shadow: 0 0 0 1px var(--pe-indigo-border), 0 0 12px rgba(99, 102, 241, 0.35);
+}
+
 .pe-hotspot-card-index {
   display: grid;
   width: 20px;

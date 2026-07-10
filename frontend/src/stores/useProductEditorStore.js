@@ -64,6 +64,7 @@ export const useProductEditorStore = create((set, get) => ({
   selectedHotspotLocalId: null,
   selectedTourStepLocalId: null,
   hotspotPlacementMode: "idle", // idle | surface | floor
+  movingHotspotLocalId: null, // localId of the hotspot being re-anchored via move-mode
   hotspotPreviewRequest: null,
   hotspotAnchorStatus: {},
   currentCameraState: null,
@@ -165,6 +166,7 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
       hotspotPlacementMode: "idle",
+      movingHotspotLocalId: null,
       hotspotPreviewRequest: null,
       hotspotAnchorStatus: {},
       modelMaterialOptions: [],
@@ -576,6 +578,7 @@ export const useProductEditorStore = create((set, get) => ({
       draftConfig: { ...s.draftConfig, hotspots: [...s.draftConfig.hotspots, newHotspot] },
       selectedHotspotLocalId: localId,
       hotspotPlacementMode: "idle",
+      movingHotspotLocalId: null,
       isDirty: true,
       _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId }),
       _redoStack: [],
@@ -660,12 +663,72 @@ export const useProductEditorStore = create((set, get) => ({
   },
 
   selectHotspot(localId) {
-    set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle" });
+    set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle", movingHotspotLocalId: null });
   },
 
   setHotspotPlacementMode(mode) {
     const next = ["idle", "surface", "floor"].includes(mode) ? mode : "idle";
-    set({ hotspotPlacementMode: next });
+    set({ hotspotPlacementMode: next, movingHotspotLocalId: null });
+  },
+
+  // Move-mode: after selecting a hotspot the user clicks the model to re-anchor it.
+  startMovingHotspot(localId) {
+    if (!localId) return;
+    set({ movingHotspotLocalId: localId, selectedHotspotLocalId: localId, hotspotPlacementMode: "idle" });
+  },
+
+  stopMovingHotspot() {
+    set({ movingHotspotLocalId: null });
+  },
+
+  // Re-anchor an existing hotspot to a fresh surface hit while preserving its
+  // identity, title, marker style, action, etc. Mirrors addHotspot's geometry
+  // math (camera framing follows the new point) but patches in place.
+  repositionHotspot(localId, placement) {
+    if (!localId || !placement) return;
+    const before = get().draftConfig.hotspots;
+    if (!before.some((hs) => getHotspotIdentity(hs) === localId)) return;
+    const markerPosition = normalizeVector3Array([placement.x, placement.y, placement.z]);
+    const normal = normalizeVector3Array(placement.normal, [0, 1, 0]);
+    const cameraPosition = [
+      placement.x + normal[0] * 0.8,
+      placement.y + Math.max(0.5, normal[1] * 0.8),
+      placement.z + normal[2] * 0.8 + 2,
+    ];
+    set((s) => ({
+      draftConfig: {
+        ...s.draftConfig,
+        hotspots: s.draftConfig.hotspots.map((hs) => {
+          if (getHotspotIdentity(hs) !== localId) return hs;
+          return {
+            ...hs,
+            markerPosition,
+            cameraPosition,
+            target: markerPosition,
+            marker: {
+              ...(hs.marker ?? {}),
+              position: markerPosition,
+              normal,
+              anchorMode: "surface",
+              anchor: placement.anchor ?? null,
+              objectName: placement.objectName ?? hs.marker?.objectName ?? null,
+              materialName: placement.materialName ?? hs.marker?.materialName ?? null,
+            },
+            focus: {
+              ...(hs.focus ?? {}),
+              cameraPosition,
+              target: markerPosition,
+            },
+          };
+        }),
+      },
+      selectedHotspotLocalId: localId,
+      movingHotspotLocalId: null,
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_update", before, localId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
   },
 
   previewHotspot(localId, mode = "focus") {

@@ -183,6 +183,9 @@
     "removeHotspot": "Xóa {{title}}",
     "duplicateHotspot": "Nhân bản",
     "flyToHotspot": "Đưa camera tới đây",
+    "moveHotspot": "Di chuyển tới vị trí mới",
+    "cancelMove": "Hủy di chuyển",
+    "clickModelToMove": "Nhấp vào mô hình để di chuyển điểm này.",
     "dragToReorder": "Kéo để sắp xếp",
     "escToCancel": "Nhấn Esc để hủy",
     "actionLabels": {

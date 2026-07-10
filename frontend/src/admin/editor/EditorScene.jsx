@@ -47,7 +47,9 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   const { camera } = useThree();
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const addHotspot = useProductEditorStore((s) => s.addHotspot);
+  const repositionHotspot = useProductEditorStore((s) => s.repositionHotspot);
   const cloned = useMemo(() => {
     const next = scene.clone(true);
     prepareVariantMaterials(next);
@@ -61,7 +63,10 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   }, [cloned, activeColor, activeMaterial, selectedMaterialTargetName]);
 
   function handleSurfaceClick(event) {
-    if (editorMode !== "hotspot" || placementMode !== "surface") return;
+    if (editorMode !== "hotspot") return;
+    const isMoving = Boolean(movingHotspotLocalId);
+    const isPlacing = placementMode === "surface";
+    if (!isMoving && !isPlacing) return;
     event.stopPropagation();
     // Prefer the nearest camera-facing surface so hotspots never land on an
     // interior/back face of hollow models. If the ray only reaches back faces,
@@ -77,7 +82,7 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
     const materialName = materials[0]?.name ?? null;
     const pointArray = [point.x, point.y, point.z];
     const normalArray = normal ? [normal.x, normal.y, normal.z] : [0, 1, 0];
-    addHotspot({
+    const placement = {
       x: point.x,
       y: point.y,
       z: point.z,
@@ -92,7 +97,9 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
       }),
       objectName: hit.object?.name ?? null,
       materialName,
-    });
+    };
+    if (isMoving) repositionHotspot(movingHotspotLocalId, placement);
+    else addHotspot(placement);
   }
 
   const { frame, offset, scale } = useMemo(() => {

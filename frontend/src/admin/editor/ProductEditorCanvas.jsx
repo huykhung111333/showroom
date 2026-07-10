@@ -239,6 +239,8 @@ export function ProductEditorCanvas() {
   const editorMode     = useProductEditorStore((s) => s.editorMode);
   const placementMode  = useProductEditorStore((s) => s.hotspotPlacementMode);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
+  const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
   const previewColorId = useProductEditorStore((s) => s.previewColorId);
   const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
@@ -259,18 +261,21 @@ export function ProductEditorCanvas() {
   // productMeta.modelUrl is the resolved URL from the initial load.
   const modelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
 
-  const isPlacingHotspot = editorMode === "hotspot" && placementMode !== "idle";
+  const isMovingHotspot = editorMode === "hotspot" && Boolean(movingHotspotLocalId);
+  const isPlacingHotspot = editorMode === "hotspot" && (placementMode !== "idle" || isMovingHotspot);
 
-  // While placing, Esc cancels — a discoverable escape hatch so the user is
-  // never stuck in placement mode wondering why clicks keep adding hotspots.
+  // While placing or moving, Esc cancels — a discoverable escape hatch so the
+  // user is never stuck wondering why clicks keep re-anchoring hotspots.
   useEffect(() => {
     if (!isPlacingHotspot) return undefined;
     function onKeyDown(event) {
-      if (event.key === "Escape") setHotspotPlacementMode("idle");
+      if (event.key !== "Escape") return;
+      if (isMovingHotspot) stopMovingHotspot();
+      else setHotspotPlacementMode("idle");
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isPlacingHotspot, setHotspotPlacementMode]);
+  }, [isPlacingHotspot, isMovingHotspot, setHotspotPlacementMode, stopMovingHotspot]);
 
   useEffect(() => {
     if (!modelUrl || modelLoadState.phase === "error" || modelLoadState.phase === "ready") return;
@@ -392,7 +397,13 @@ export function ProductEditorCanvas() {
         )}
         {isPlacingHotspot && (
           <div className="pe-canvas-placement-hint" role="status">
-            <strong>{placementMode === "surface" ? t("hotspotPanel.clickModelToCreate") : t("hotspotPanel.clickFloorToCreate")}</strong>
+            <strong>
+              {isMovingHotspot
+                ? t("hotspotPanel.clickModelToMove")
+                : placementMode === "surface"
+                  ? t("hotspotPanel.clickModelToCreate")
+                  : t("hotspotPanel.clickFloorToCreate")}
+            </strong>
             <span>{t("hotspotPanel.escToCancel")}</span>
           </div>
         )}

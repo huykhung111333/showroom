@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Copy, Eye, GripVertical, MapPin, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { Box, Copy, Eye, GripVertical, MapPin, Move, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
@@ -15,6 +15,9 @@ export function HotspotPanel() {
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const removeHotspot = useProductEditorStore((s) => s.removeHotspot);
   const duplicateHotspot = useProductEditorStore((s) => s.duplicateHotspot);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
+  const startMovingHotspot = useProductEditorStore((s) => s.startMovingHotspot);
+  const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
   const previewHotspot = useProductEditorStore((s) => s.previewHotspot);
   const reorderHotspots = useProductEditorStore((s) => s.reorderHotspots);
   const undoHotspot = useProductEditorStore((s) => s.undoHotspot);
@@ -111,6 +114,9 @@ export function HotspotPanel() {
                 previewHotspot={previewHotspot}
                 removeHotspot={removeHotspot}
                 selectHotspot={selectHotspot}
+                startMovingHotspot={startMovingHotspot}
+                stopMovingHotspot={stopMovingHotspot}
+                moving={movingHotspotLocalId === (hotspot.localId ?? hotspot.id)}
                 selected={selectedId === (hotspot.localId ?? hotspot.id)}
               />
             ))}
@@ -123,14 +129,14 @@ export function HotspotPanel() {
   );
 }
 
-function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, duplicateHotspot, previewHotspot, removeHotspot, selectHotspot, selected }) {
+function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, duplicateHotspot, previewHotspot, removeHotspot, selectHotspot, startMovingHotspot, stopMovingHotspot, moving, selected }) {
   const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
   const title = hotspot.title || t("hotspotPanel.untitledHotspot");
   return (
     <li
-      className={`pe-hotspot-card-item${selected ? " is-active" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
+      className={`pe-hotspot-card-item${selected ? " is-active" : ""}${moving ? " is-moving" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
       role="button"
       tabIndex={0}
       draggable
@@ -163,6 +169,18 @@ function HotspotListItem({ anchorStatus, hotspot, index, onDragStart, onDrop, du
           }}
         >
           <Eye size={14} strokeWidth={2} />
+        </EditorIconButton>
+        <EditorIconButton
+          className={moving ? "is-active" : ""}
+          aria-label={moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot")}
+          tooltip={moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot")}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (moving) stopMovingHotspot();
+            else startMovingHotspot(hotspotId);
+          }}
+        >
+          <Move size={14} strokeWidth={2} />
         </EditorIconButton>
         <EditorIconButton
           aria-label={t("hotspotPanel.duplicateHotspot")}

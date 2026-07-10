@@ -19,6 +19,13 @@ describe("HotspotPanel list actions", () => {
   it("shows a visible drag handle affordance", () => {
     assert.ok(panelSource.includes("GripVertical"), "must render a drag-handle icon");
   });
+
+  it("wires move-mode (re-anchor) actions", () => {
+    assert.ok(panelSource.includes("startMovingHotspot"), "must start move-mode");
+    assert.ok(panelSource.includes("stopMovingHotspot"), "must be able to cancel move-mode");
+    assert.ok(panelSource.includes("hotspotPanel.moveHotspot"), "move label key");
+    assert.ok(panelSource.includes("hotspotPanel.cancelMove"), "cancel-move label key");
+  });
 });
 
 describe("editor i18n has the new list-action labels in both locales", () => {
