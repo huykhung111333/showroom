@@ -21,6 +21,13 @@ const TRANSITIONS = [
   { value: "cut", labelKey: "hotspotForm.transitions.cut" },
 ];
 
+const EASINGS = [
+  { value: "smooth", labelKey: "hotspotForm.easings.smooth" },
+  { value: "ease_out", labelKey: "hotspotForm.easings.easeOut" },
+  { value: "linear", labelKey: "hotspotForm.easings.linear" },
+  { value: "back", labelKey: "hotspotForm.easings.back" },
+];
+
 export function HotspotForm({ localId }) {
   const { t } = useTranslation("editor");
   const hotspot = useProductEditorStore((s) =>
@@ -197,16 +204,22 @@ export function HotspotForm({ localId }) {
         <HotspotToggle checked={focus.enabled !== false} label={t("hotspotForm.focusFirst")} onChange={(checked) => updateFocus({ enabled: checked })} />
       </HotspotGroup>
 
+      <HotspotGroup title={t("hotspotForm.cameraTransition")}>
+        <HotspotRow label={t("hotspotForm.move")}>
+          <select value={focus.transitionPreset} onChange={(e) => updateFocus({ transitionPreset: e.target.value })}>
+            {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{t(transition.labelKey)}</option>)}
+          </select>
+        </HotspotRow>
+        <HotspotRow label={t("hotspotForm.easing")}>
+          <select value={focus.easingId} onChange={(e) => updateFocus({ easingId: e.target.value })}>
+            {EASINGS.map((easing) => <option key={easing.value} value={easing.value}>{t(easing.labelKey)}</option>)}
+          </select>
+        </HotspotRow>
+        <HotspotSlider label={t("hotspotForm.duration")} max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
+      </HotspotGroup>
+
       <details className="pe-hotspot-advanced">
         <summary>{t("hotspotForm.anchor")}</summary>
-        <div className="pe-hotspot-placement-data">
-          <HotspotRow label={t("hotspotForm.move")}>
-            <select value={focus.transitionPreset} onChange={(e) => updateFocus({ transitionPreset: e.target.value })}>
-              {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{t(transition.labelKey)}</option>)}
-            </select>
-          </HotspotRow>
-          <HotspotSlider label={t("hotspotForm.duration")} max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
-        </div>
         <div className="pe-hotspot-placement-data">
           <span>{getAnchorLabel(hotspot, anchorStatus)}</span>
           {anchorStatus?.resolved === false && (

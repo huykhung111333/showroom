@@ -109,7 +109,15 @@
     "previewFocus": "Preview hotspot focus",
     "focusFirst": "Focus first",
     "anchor": "Anchor",
+    "cameraTransition": "Camera transition",
     "move": "Move",
+    "easing": "Easing",
+    "easings": {
+      "smooth": "Smooth",
+      "easeOut": "Ease out",
+      "linear": "Linear",
+      "back": "Overshoot"
+    },
     "duration": "Duration",
     "anchorFallbackWarning": "Anchor could not resolve on the current model. Using fallback world position.",
     "object": "Object: {{name}}",
