@@ -51,6 +51,36 @@ describe("HotspotForm marker-style editor", () => {
   });
 });
 
+describe("HotspotForm media (T3.1)", () => {
+  it("has a media group that reads/writes action.media via a safe assetKey", () => {
+    assert.ok(formSource.includes("hotspotForm.media"), "renders a Media group");
+    assert.ok(formSource.includes("HotspotMediaField"), "delegates to the media field component");
+    assert.ok(/media:\s*\{/.test(formSource), "normalizeAction defines a media shape");
+    assert.ok(formSource.includes("updateMedia"), "writes through updateMedia");
+  });
+
+  it("only shows the media group for panel/callout actions", () => {
+    assert.ok(
+      /action\.type === "show_panel" \|\| action\.type === "show_callout"[\s\S]{0,120}HotspotMediaField/.test(formSource),
+      "media group must be gated on show_panel/show_callout",
+    );
+  });
+
+  it("picks images from the existing asset library (loadAdminAssets), never free-typed URLs", () => {
+    assert.ok(formSource.includes("loadAdminAssets"), "reuses the admin asset library API");
+    assert.ok(formSource.includes('kind: "IMAGE"'), "restricts the picker to IMAGE assets");
+  });
+
+  it("defines the media labels in both locales", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotForm.media, "string");
+      assert.equal(typeof dict.hotspotForm.mediaChoose, "string");
+      assert.equal(typeof dict.hotspotForm.mediaClear, "string");
+      assert.equal(typeof dict.hotspotForm.mediaAlt, "string");
+    }
+  });
+});
+
 describe("editor i18n has the new transition labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
     it(`${name} defines cameraTransition, easing, and all easing options`, () => {

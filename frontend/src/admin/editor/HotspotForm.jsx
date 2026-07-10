@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Eye } from "lucide-react";
+import { Camera, Eye, ImageOff, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
+import { loadAdminAssets } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
@@ -45,6 +46,7 @@ export function HotspotForm({ localId }) {
   const hotspot = useProductEditorStore((s) =>
     s.draftConfig.hotspots?.find((h) => (h.localId ?? h.id) === localId),
   );
+  const adminApiKey = useProductEditorStore((s) => s.adminApiKey);
   const colors = useProductEditorStore((s) => s.draftConfig.colors ?? []);
   const materials = useProductEditorStore((s) => s.draftConfig.materials ?? []);
   const tourSteps = useProductEditorStore((s) => s.draftConfig.tour?.steps ?? []);
@@ -114,6 +116,10 @@ export function HotspotForm({ localId }) {
       action: next,
       actionType: next.type,
     });
+  }
+
+  function updateMedia(patch) {
+    updateAction({ media: { ...action.media, ...patch } });
   }
 
   function updateStyle(patch) {
@@ -231,6 +237,12 @@ export function HotspotForm({ localId }) {
         {showActionPreview && <ActionPreview hotspot={hotspot} action={action} />}
       </HotspotGroup>
 
+      {(action.type === "show_panel" || action.type === "show_callout") && (
+        <HotspotGroup title={t("hotspotForm.media")}>
+          <HotspotMediaField adminApiKey={adminApiKey} media={action.media} onChange={updateMedia} />
+        </HotspotGroup>
+      )}
+
       <HotspotGroup
         title={t("hotspotForm.focus")}
         action={
@@ -328,6 +340,105 @@ function HotspotSlider({ label, max, min, onChange, step, value, valueLabel }) {
   );
 }
 
+function HotspotMediaField({ adminApiKey, media, onChange }) {
+  const { t } = useTranslation("editor");
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [library, setLibrary] = useState({ items: [], loading: false, loaded: false, error: null });
+  const fetchedRef = useRef(false);
+
+  useEffect(() => {
+    if (!expanded || fetchedRef.current || !adminApiKey) return undefined;
+    fetchedRef.current = true;
+    let active = true;
+    setLibrary((state) => ({ ...state, loading: true, error: null }));
+    loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", limit: 48, excludePreviewOutputs: true })
+      .then((items) => {
+        if (!active) return;
+        setLibrary({ items: Array.isArray(items) ? items : [], loading: false, loaded: true, error: null });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setLibrary({ items: [], loading: false, loaded: true, error });
+      });
+    return () => { active = false; };
+  }, [adminApiKey, expanded]);
+
+  const selectedAsset = library.items.find((asset) => asset.key === media.assetKey) ?? null;
+  const filtered = library.items.filter((asset) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return true;
+    return [asset.key, asset.metadata?.name, asset.id].filter(Boolean).join(" ").toLowerCase().includes(needle);
+  });
+
+  function choose(asset) {
+    onChange({ type: "image", assetKey: asset.key });
+    setExpanded(false);
+  }
+
+  function clear() {
+    onChange({ type: "none", assetKey: "" });
+  }
+
+  return (
+    <div className="pe-hotspot-media-field">
+      {media.assetKey ? (
+        <div className="pe-hotspot-media-current">
+          <span className="pe-hotspot-media-thumb">
+            {selectedAsset?.publicUrl ? <img alt="" src={selectedAsset.publicUrl} /> : <ImageOff size={16} strokeWidth={1.7} />}
+          </span>
+          <div className="pe-hotspot-media-info">
+            <strong>{t("hotspotForm.mediaSelected")}</strong>
+            <code>{media.assetKey}</code>
+          </div>
+          <EditorIconButton aria-label={t("hotspotForm.mediaClear")} tooltip={t("hotspotForm.mediaClear")} tone="danger" onClick={clear}>
+            <X size={14} strokeWidth={2} />
+          </EditorIconButton>
+        </div>
+      ) : (
+        <p className="pe-muted">{t("hotspotForm.mediaNone")}</p>
+      )}
+
+      {media.assetKey && (
+        <HotspotRow label={t("hotspotForm.mediaAlt")}>
+          <input value={media.alt ?? ""} onChange={(e) => onChange({ alt: e.target.value })} placeholder={t("hotspotForm.mediaAltPlaceholder")} maxLength={300} />
+        </HotspotRow>
+      )}
+
+      <button type="button" className="pe-btn pe-btn--xs" onClick={() => setExpanded((v) => !v)}>
+        {t("hotspotForm.mediaChoose")}
+      </button>
+
+      {expanded && (
+        <div className="pe-hotspot-media-picker">
+          <input
+            className="pe-asset-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("hotspotForm.mediaSearch")}
+            aria-label={t("hotspotForm.mediaSearch")}
+          />
+          {library.loading && <p className="pe-muted">{t("hotspotForm.mediaLoading")}</p>}
+          {library.error && <p className="pe-error" role="alert">{t("hotspotForm.mediaLoadFailed")}</p>}
+          {!library.loading && !library.error && filtered.length === 0 && (
+            <p className="pe-muted">{t("hotspotForm.mediaNoImages")}</p>
+          )}
+          {filtered.length > 0 && (
+            <div className="pe-hotspot-media-grid">
+              {filtered.map((asset) => (
+                <button key={asset.id} type="button" className="pe-hotspot-media-grid__item" onClick={() => choose(asset)}>
+                  {asset.publicUrl ? <img alt="" src={asset.publicUrl} /> : <ImageOff size={16} strokeWidth={1.7} />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ActionPreview({ action, hotspot }) {
   const { t } = useTranslation("editor");
   const title = action.title || hotspot.title || t("hotspotForm.defaultTitle");
@@ -390,6 +501,7 @@ function normalizeFocus(hotspot) {
 
 function normalizeAction(hotspot) {
   const legacyType = hotspot.actionType === "show_text" ? "show_panel" : hotspot.actionType;
+  const media = hotspot.action?.media ?? {};
   return {
     type: hotspot.action?.type ?? legacyType ?? "show_panel",
     title: hotspot.action?.title ?? "",
@@ -398,6 +510,11 @@ function normalizeAction(hotspot) {
     variantColorId: hotspot.action?.variantColorId ?? null,
     variantMaterialId: hotspot.action?.variantMaterialId ?? null,
     tourStepId: hotspot.action?.tourStepId ?? null,
+    media: {
+      type: ["none", "image", "video"].includes(media.type) ? media.type : "none",
+      assetKey: typeof media.assetKey === "string" ? media.assetKey : "",
+      alt: typeof media.alt === "string" ? media.alt : "",
+    },
   };
 }
 

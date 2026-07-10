@@ -712,6 +712,8 @@ function HotspotDetailPanel({ hotspot, onClose }) {
   const { t } = useTranslation("viewer");
   const title = hotspot.action?.title || hotspot.title || t("hotspot.fallbackTitle");
   const body = hotspot.action?.body || hotspot.description || "";
+  const media = hotspot.action?.media;
+  const hasImage = media?.type === "image" && Boolean(media.url);
 
   return (
     <aside className="pv-hotspot-detail" aria-label={t("hotspot.ariaLabel")} aria-live="polite">
@@ -724,6 +726,7 @@ function HotspotDetailPanel({ hotspot, onClose }) {
       >
         x
       </button>
+      {hasImage && <img alt={media.alt || ""} className="pv-hotspot-detail__media" src={media.url} />}
       <h2>{title}</h2>
       {body && <p>{body}</p>}
     </aside>
