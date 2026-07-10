@@ -2,6 +2,7 @@ import { Suspense, useEffect } from "react";
 import { useThree } from "@react-three/fiber";
 import { Environment } from "@react-three/drei";
 import { CanvasTexture } from "three";
+import { filterHotspotsByHiddenLayers } from "../canvas/hotspotLayers";
 import {
   resolveHdrBackgroundBlurriness,
   shouldShowHdrBackground,
@@ -42,6 +43,7 @@ export function ProductViewerScene({
   config,
   environmentConfig,
   floorConfig,
+  hiddenLayers,
   hotspotsVisible,
   lightingConfig,
   modelUrl,
@@ -113,7 +115,7 @@ export function ProductViewerScene({
 
       <ViewerHotspots
         activeHotspotId={activeHotspotId}
-        hotspots={config?.hotspots ?? []}
+        hotspots={filterHotspotsByHiddenLayers(config?.hotspots, hiddenLayers)}
         onHotspotClick={onHotspotClick}
         visible={hotspotsVisible}
       />

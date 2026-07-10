@@ -18,6 +18,7 @@ import {
 import { Badge } from "../components/ui/Badge";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
+import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
@@ -301,6 +302,7 @@ function ProductViewerSession({ mode, product }) {
               config={product}
               environmentConfig={viewerState.environmentConfig}
               floorConfig={viewerState.floorConfig}
+              hiddenLayers={viewerState.hiddenLayers}
               hotspotsVisible={viewerState.hotspotsVisible && !activeHotspot}
               lightingConfig={viewerState.lightingConfig}
               modelUrl={product.modelUrl}
@@ -368,6 +370,7 @@ function ProductViewerSession({ mode, product }) {
             activeMaterialId={activeVariant.activeMaterialId}
             environmentConfig={viewerState.environmentConfig}
             floorConfig={viewerState.floorConfig}
+            hiddenLayers={viewerState.hiddenLayers}
             lightingConfig={viewerState.lightingConfig}
             collapsed={leftPanelCollapsed}
             onConfigSection={updateConfigSection}
@@ -446,6 +449,7 @@ function ViewerLeftControls({
   activeMaterialId,
   environmentConfig,
   floorConfig,
+  hiddenLayers: hiddenLayersProp,
   lightingConfig,
   collapsed,
   onConfigSection,
@@ -458,6 +462,15 @@ function ViewerLeftControls({
   const isShowcase = viewMode === "showcase";
   const usableColors = product.colors.filter(isUsableColorVariant);
   const usableMaterials = product.materials.filter(isUsableMaterialVariant);
+  const layers = listHotspotLayers(product.hotspots);
+  const hiddenLayers = Array.isArray(hiddenLayersProp) ? hiddenLayersProp : [];
+
+  function toggleLayer(layerId) {
+    const next = hiddenLayers.includes(layerId)
+      ? hiddenLayers.filter((id) => id !== layerId)
+      : [...hiddenLayers, layerId];
+    onState({ hiddenLayers: next });
+  }
 
   return (
     <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label={t("controls.ariaLabel")}>
@@ -603,6 +616,29 @@ function ViewerLeftControls({
                 {material.label}
               </button>
             ))}
+          </div>
+        </section>
+      )}
+
+      {layers.length > 0 && (
+        <section className="pv-control-group">
+          <h2>{t("controls.layersHeading")}</h2>
+          <div className="pv-layer-list">
+            {layers.map((layerId) => {
+              const visible = !hiddenLayers.includes(layerId);
+              return (
+                <button
+                  aria-pressed={visible}
+                  className={visible ? "is-active" : ""}
+                  key={layerId}
+                  onClick={() => toggleLayer(layerId)}
+                  type="button"
+                >
+                  {visible ? <Eye aria-hidden="true" size={14} /> : <EyeOff aria-hidden="true" size={14} />}
+                  <span>{layerId}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}

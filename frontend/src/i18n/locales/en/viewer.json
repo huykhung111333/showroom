@@ -23,7 +23,8 @@
     "lightingKey": "Key {{percent}}%",
     "environmentHeading": "Environment",
     "colorsHeading": "Colors",
-    "materialsHeading": "Materials"
+    "materialsHeading": "Materials",
+    "layersHeading": "Layers"
   },
   "viewMode": {
     "orbit": "Orbit",

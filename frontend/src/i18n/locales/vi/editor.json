@@ -103,6 +103,8 @@
     "titlePlaceholder": "Tiêu đề điểm nhấn",
     "description": "Mô tả",
     "descriptionPlaceholder": "Người dùng sẽ thấy gì?",
+    "layer": "Lớp",
+    "layerPlaceholder": "vd: Bên ngoài (tùy chọn)",
     "action": "Hành động",
     "previewInteraction": "Xem trước tương tác điểm nhấn",
     "url": "URL",

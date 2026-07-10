@@ -42,6 +42,7 @@ export function createViewerInitialState(config) {
     activeColorId: config?.defaultColorId ?? config?.colors?.[0]?.id ?? null,
     activeMaterialId: config?.defaultMaterialId ?? config?.materials?.[0]?.id ?? null,
     hotspotsVisible: true,
+    hiddenLayers: [],
   };
 }
 

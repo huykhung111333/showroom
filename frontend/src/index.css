@@ -3255,6 +3255,44 @@ code {
   background: rgba(255, 255, 255, 0.05);
 }
 
+.pv-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pv-layer-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: rgba(226, 232, 240, 0.78);
+  background: rgba(255, 255, 255, 0.05);
+  font: 700 0.68rem/1 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pv-layer-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pv-layer-list button:hover,
+.pv-layer-list button.is-active {
+  border-color: rgba(125, 211, 252, 0.36);
+  color: #ffffff;
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.pv-layer-list button:not(.is-active) {
+  color: rgba(226, 232, 240, 0.45);
+}
+
 .pv-info-heading {
   display: grid;
   gap: 0.6rem;

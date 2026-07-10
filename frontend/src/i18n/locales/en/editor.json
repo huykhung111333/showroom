@@ -103,6 +103,8 @@
     "titlePlaceholder": "Hotspot title",
     "description": "Description",
     "descriptionPlaceholder": "What should the user see?",
+    "layer": "Layer",
+    "layerPlaceholder": "e.g. Exterior (optional)",
     "action": "Action",
     "previewInteraction": "Preview hotspot interaction",
     "url": "URL",

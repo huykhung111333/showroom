@@ -23,7 +23,8 @@
     "lightingKey": "Ánh sáng chính {{percent}}%",
     "environmentHeading": "Môi trường",
     "colorsHeading": "Màu sắc",
-    "materialsHeading": "Vật liệu"
+    "materialsHeading": "Vật liệu",
+    "layersHeading": "Lớp"
   },
   "viewMode": {
     "orbit": "Xoay quanh",

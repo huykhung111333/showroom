@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, Eye, ImageOff, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
+import { listHotspotLayers } from "../../canvas/hotspotLayers";
 import { RichBodyText } from "../../canvas/RichBodyText";
 import { loadAdminAssets } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -48,6 +49,7 @@ export function HotspotForm({ localId }) {
     s.draftConfig.hotspots?.find((h) => (h.localId ?? h.id) === localId),
   );
   const adminApiKey = useProductEditorStore((s) => s.adminApiKey);
+  const existingLayers = useProductEditorStore((s) => listHotspotLayers(s.draftConfig.hotspots));
   const colors = useProductEditorStore((s) => s.draftConfig.colors ?? []);
   const materials = useProductEditorStore((s) => s.draftConfig.materials ?? []);
   const tourSteps = useProductEditorStore((s) => s.draftConfig.tour?.steps ?? []);
@@ -127,6 +129,11 @@ export function HotspotForm({ localId }) {
     updateAction({ richBody: value });
   }
 
+  function updateLayer(value) {
+    const trimmed = value.trim();
+    updateHotspot(localId, { layerId: trimmed || null });
+  }
+
   function updateStyle(patch) {
     // Preserve the rest of marker (anchor, position, …) — only merge into style.
     const currentMarker = hotspot.marker ?? {};
@@ -165,6 +172,18 @@ export function HotspotForm({ localId }) {
         {(action.type === "show_panel" || action.type === "show_callout") && (
           <HotspotTextArea label={t("hotspotForm.description")} value={hotspot.description ?? ""} onChange={updateDescription} placeholder={t("hotspotForm.descriptionPlaceholder")} />
         )}
+        <HotspotRow label={t("hotspotForm.layer")}>
+          <input
+            list={`hotspot-layers-${localId}`}
+            value={hotspot.layerId ?? ""}
+            onChange={(e) => updateLayer(e.target.value)}
+            placeholder={t("hotspotForm.layerPlaceholder")}
+            maxLength={60}
+          />
+          <datalist id={`hotspot-layers-${localId}`}>
+            {existingLayers.map((layerId) => <option key={layerId} value={layerId} />)}
+          </datalist>
+        </HotspotRow>
       </HotspotGroup>
 
       <HotspotGroup title={t("hotspotForm.markerStyle")}>

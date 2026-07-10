@@ -105,6 +105,22 @@ describe("HotspotForm richBody (T3.2)", () => {
   });
 });
 
+describe("HotspotForm layer assignment (T3.3)", () => {
+  it("has a Layer input backed by a datalist of existing layerIds, wired to layerId", () => {
+    assert.ok(formSource.includes("hotspotForm.layer"), "renders a Layer field label");
+    assert.ok(formSource.includes("listHotspotLayers"), "derives existing layer names from the draft's hotspots");
+    assert.ok(formSource.includes("updateLayer"), "writes through updateLayer");
+    assert.ok(/layerId:\s*trimmed \|\| null/.test(formSource), "clears layerId to null instead of an empty string");
+  });
+
+  it("defines the layer labels in both locales", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotForm.layer, "string");
+      assert.equal(typeof dict.hotspotForm.layerPlaceholder, "string");
+    }
+  });
+});
+
 describe("editor i18n has the new transition labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
     it(`${name} defines cameraTransition, easing, and all easing options`, () => {
