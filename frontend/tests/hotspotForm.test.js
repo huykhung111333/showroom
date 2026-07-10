@@ -121,6 +121,33 @@ describe("HotspotForm layer assignment (T3.3)", () => {
   });
 });
 
+describe("HotspotForm advanced visibilityRule (T3.4)", () => {
+  it("has a Visibility group with a mode select writing through updateVisibilityRule", () => {
+    assert.ok(formSource.includes("hotspotForm.visibility"), "renders a Visibility group");
+    assert.ok(formSource.includes("hotspotForm.visibilityMode"), "renders a mode select label");
+    assert.ok(formSource.includes("updateVisibilityRule"), "writes through updateVisibilityRule");
+    assert.ok(formSource.includes("VISIBILITY_MODES"), "defines the visibility mode option list");
+  });
+
+  it("shows variant, tour_step, and distance sub-controls gated on the selected mode", () => {
+    assert.ok(/visibilityRule\.mode === "variant"/.test(formSource));
+    assert.ok(/visibilityRule\.mode === "tour_step"/.test(formSource));
+    assert.ok(/visibilityRule\.mode === "distance"/.test(formSource));
+    assert.ok(formSource.includes("hotspotForm.maxDistance"), "distance mode exposes a maxDistance control");
+  });
+
+  it("defines the visibility labels in both locales, including all four mode names", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotForm.visibility, "string");
+      assert.equal(typeof dict.hotspotForm.visibilityMode, "string");
+      for (const key of ["always", "variant", "tourStep", "distance"]) {
+        assert.equal(typeof dict.hotspotForm.visibilityModes?.[key], "string", `missing visibilityModes.${key}`);
+      }
+      assert.equal(typeof dict.hotspotForm.maxDistance, "string");
+    }
+  });
+});
+
 describe("editor i18n has the new transition labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
     it(`${name} defines cameraTransition, easing, and all easing options`, () => {

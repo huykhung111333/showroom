@@ -151,6 +151,18 @@
     "richBodyLabel": "Văn bản định dạng",
     "richBodyPlaceholder": "**Đậm**, *nghiêng*, [liên kết](https://...), - mục danh sách",
     "richBodyHint": "Hỗ trợ **đậm**, *nghiêng*, [liên kết](https://...) và danh sách bắt đầu bằng \"- \". Còn lại là văn bản thường.",
+    "visibility": "Hiển thị",
+    "visibilityMode": "Hiện khi",
+    "visibilityModes": {
+      "always": "Luôn hiện",
+      "variant": "Khi biến thể đang hoạt động",
+      "tourStep": "Trong bước tham quan",
+      "distance": "Mờ dần theo khoảng cách"
+    },
+    "visibilityVariantHint": "Chọn một màu hoặc chất liệu — nếu không, điểm nhấn này luôn hiện.",
+    "maxDistance": "Khoảng cách tối đa",
+    "maxDistanceUnlimited": "Không giới hạn",
+    "visibilityDistanceHint": "Đặt khoảng cách camera tối đa trước khi điểm nhấn mờ dần. Hiệu ứng mờ dần sẽ có trong bản cập nhật sau.",
     "anchorFallbackWarning": "Không thể xác định điểm neo trên mô hình hiện tại. Đang dùng vị trí dự phòng.",
     "object": "Đối tượng: {{name}}",
     "materialName": "Chất liệu: {{name}}",

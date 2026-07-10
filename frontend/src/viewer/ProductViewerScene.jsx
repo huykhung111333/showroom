@@ -3,6 +3,7 @@ import { useThree } from "@react-three/fiber";
 import { Environment } from "@react-three/drei";
 import { CanvasTexture } from "three";
 import { filterHotspotsByHiddenLayers } from "../canvas/hotspotLayers";
+import { isHotspotVisible } from "../canvas/hotspotVisibility";
 import {
   resolveHdrBackgroundBlurriness,
   shouldShowHdrBackground,
@@ -38,8 +39,11 @@ function ShowcaseBackground() {
 
 export function ProductViewerScene({
   activeColor,
+  activeColorId,
   activeHotspotId,
   activeMaterial,
+  activeMaterialId,
+  activeTourStepId,
   config,
   environmentConfig,
   floorConfig,
@@ -115,7 +119,9 @@ export function ProductViewerScene({
 
       <ViewerHotspots
         activeHotspotId={activeHotspotId}
-        hotspots={filterHotspotsByHiddenLayers(config?.hotspots, hiddenLayers)}
+        hotspots={filterHotspotsByHiddenLayers(config?.hotspots, hiddenLayers).filter((hotspot) =>
+          isHotspotVisible(hotspot, { activeColorId, activeMaterialId, activeTourStepId }),
+        )}
         onHotspotClick={onHotspotClick}
         visible={hotspotsVisible}
       />

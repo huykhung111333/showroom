@@ -32,3 +32,17 @@ describe("ProductViewerExperience layer toggle UI (T3.3)", () => {
     assert.equal(typeof vi.controls.layersHeading, "string");
   });
 });
+
+describe("ProductViewerScene advanced visibilityRule filtering (T3.4)", () => {
+  it("filters hotspots through isHotspotVisible with color/material/tour-step context", () => {
+    assert.ok(sceneSource.includes("isHotspotVisible"), "must use the pure visibility evaluator");
+    assert.ok(sceneSource.includes("activeColorId"), "must pass activeColorId context");
+    assert.ok(sceneSource.includes("activeMaterialId"), "must pass activeMaterialId context");
+    assert.ok(sceneSource.includes("activeTourStepId"), "must pass activeTourStepId context");
+  });
+
+  it("ProductViewerExperience derives and threads activeTourStepId from the current tour step", () => {
+    assert.ok(experienceSource.includes("activeTourStepId"), "must compute activeTourStepId");
+    assert.ok(experienceSource.includes("currentTourStep?.id ?? currentTourStep?.localId"), "derives it from the active tour step");
+  });
+});

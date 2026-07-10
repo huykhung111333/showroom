@@ -151,6 +151,18 @@
     "richBodyLabel": "Formatted text",
     "richBodyPlaceholder": "**Bold**, *italic*, [link](https://...), - list item",
     "richBodyHint": "Supports **bold**, *italic*, [links](https://...) and \"- \" lists. Plain text otherwise.",
+    "visibility": "Visibility",
+    "visibilityMode": "Show",
+    "visibilityModes": {
+      "always": "Always",
+      "variant": "When a variant is active",
+      "tourStep": "During a tour step",
+      "distance": "Fade by distance"
+    },
+    "visibilityVariantHint": "Select a color or material — otherwise this hotspot always shows.",
+    "maxDistance": "Max distance",
+    "maxDistanceUnlimited": "Unlimited",
+    "visibilityDistanceHint": "Sets how far the camera can be before this hotspot fades. Fading itself ships in a later update.",
     "anchorFallbackWarning": "Anchor could not resolve on the current model. Using fallback world position.",
     "object": "Object: {{name}}",
     "materialName": "Material: {{name}}",

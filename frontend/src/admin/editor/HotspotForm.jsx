@@ -43,6 +43,13 @@ const MARKER_ANIMATIONS = [
   { value: "ring", labelKey: "hotspotForm.animations.ring" },
 ];
 
+const VISIBILITY_MODES = [
+  { value: "always", labelKey: "hotspotForm.visibilityModes.always" },
+  { value: "variant", labelKey: "hotspotForm.visibilityModes.variant" },
+  { value: "tour_step", labelKey: "hotspotForm.visibilityModes.tourStep" },
+  { value: "distance", labelKey: "hotspotForm.visibilityModes.distance" },
+];
+
 export function HotspotForm({ localId }) {
   const { t } = useTranslation("editor");
   const hotspot = useProductEditorStore((s) =>
@@ -87,6 +94,7 @@ export function HotspotForm({ localId }) {
   const marker = normalizeMarker(hotspot);
   const focus = normalizeFocus(hotspot);
   const markerStyle = normalizeStyle(hotspot);
+  const visibilityRule = normalizeVisibilityRule(hotspot);
   const showActionPreview = previewRequest?.localId === localId && previewRequest.mode === "full";
   const actionErrors = validateAction(action, { colors, materials, tourSteps });
 
@@ -132,6 +140,10 @@ export function HotspotForm({ localId }) {
   function updateLayer(value) {
     const trimmed = value.trim();
     updateHotspot(localId, { layerId: trimmed || null });
+  }
+
+  function updateVisibilityRule(patch) {
+    updateHotspot(localId, { visibilityRule: { ...visibilityRule, ...patch } });
   }
 
   function updateStyle(patch) {
@@ -283,6 +295,58 @@ export function HotspotForm({ localId }) {
           )}
         </HotspotGroup>
       )}
+
+      <HotspotGroup title={t("hotspotForm.visibility")}>
+        <HotspotRow label={t("hotspotForm.visibilityMode")}>
+          <select value={visibilityRule.mode} onChange={(e) => updateVisibilityRule({ mode: e.target.value })}>
+            {VISIBILITY_MODES.map((mode) => <option key={mode.value} value={mode.value}>{t(mode.labelKey)}</option>)}
+          </select>
+        </HotspotRow>
+
+        {visibilityRule.mode === "variant" && (
+          <>
+            <HotspotRow label={t("hotspotForm.color")}>
+              <select value={visibilityRule.variantColorId ?? ""} onChange={(e) => updateVisibilityRule({ variantColorId: e.target.value || null })}>
+                <option value="">{t("hotspotForm.noColor")}</option>
+                {colors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
+              </select>
+            </HotspotRow>
+            <HotspotRow label={t("hotspotForm.material")}>
+              <select value={visibilityRule.variantMaterialId ?? ""} onChange={(e) => updateVisibilityRule({ variantMaterialId: e.target.value || null })}>
+                <option value="">{t("hotspotForm.noMaterial")}</option>
+                {materials.map((mat) => <option key={mat.id} value={mat.id}>{mat.label}</option>)}
+              </select>
+            </HotspotRow>
+            {!visibilityRule.variantColorId && !visibilityRule.variantMaterialId && (
+              <p className="pe-hotspot-inline-hint">{t("hotspotForm.visibilityVariantHint")}</p>
+            )}
+          </>
+        )}
+
+        {visibilityRule.mode === "tour_step" && (
+          <HotspotRow label={t("hotspotForm.step")}>
+            <select value={visibilityRule.tourStepId ?? ""} onChange={(e) => updateVisibilityRule({ tourStepId: e.target.value || null })}>
+              <option value="">{t("hotspotForm.selectTourStep")}</option>
+              {tourSteps.map((step) => <option key={step.localId} value={step.localId}>{step.title || step.localId}</option>)}
+            </select>
+          </HotspotRow>
+        )}
+
+        {visibilityRule.mode === "distance" && (
+          <>
+            <HotspotSlider
+              label={t("hotspotForm.maxDistance")}
+              max="30"
+              min="0"
+              step="0.5"
+              value={visibilityRule.maxDistance}
+              valueLabel={visibilityRule.maxDistance > 0 ? `${visibilityRule.maxDistance}m` : t("hotspotForm.maxDistanceUnlimited")}
+              onChange={(value) => updateVisibilityRule({ maxDistance: value })}
+            />
+            <p className="pe-hotspot-inline-hint">{t("hotspotForm.visibilityDistanceHint")}</p>
+          </>
+        )}
+      </HotspotGroup>
 
       <HotspotGroup
         title={t("hotspotForm.focus")}
@@ -526,6 +590,19 @@ function normalizeStyle(hotspot) {
     color: style.color ?? null,
     size: ["s", "m", "l"].includes(style.size) ? style.size : "m",
     idleAnimation: ["pulse", "none", "ring"].includes(style.idleAnimation) ? style.idleAnimation : "pulse",
+  };
+}
+
+function normalizeVisibilityRule(hotspot) {
+  const rule = hotspot.visibilityRule;
+  const source = typeof rule === "string" ? { mode: rule } : (rule && typeof rule === "object" ? rule : {});
+  const maxDistance = Number(source.maxDistance);
+  return {
+    mode: ["always", "variant", "tour_step", "distance"].includes(source.mode) ? source.mode : "always",
+    variantColorId: typeof source.variantColorId === "string" ? source.variantColorId : null,
+    variantMaterialId: typeof source.variantMaterialId === "string" ? source.variantMaterialId : null,
+    tourStepId: typeof source.tourStepId === "string" ? source.tourStepId : null,
+    maxDistance: Number.isFinite(maxDistance) && maxDistance >= 0 ? maxDistance : 0,
   };
 }
 

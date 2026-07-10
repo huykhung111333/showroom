@@ -137,6 +137,7 @@ function ProductViewerSession({ mode, product }) {
   const tourSteps = getTourSteps(product);
   const tourEnabled = product.tour?.enabled && tourSteps.length > 0;
   const currentTourStep = tourState.active ? tourSteps[tourState.index] : null;
+  const activeTourStepId = currentTourStep?.id ?? currentTourStep?.localId ?? null;
   const activeHotspot = product.hotspots.find(
     (hotspot) => hotspot.id === revealedHotspotId || hotspot.localId === revealedHotspotId,
   ) ?? null;
@@ -297,8 +298,11 @@ function ProductViewerSession({ mode, product }) {
             <CameraHomeController target={homeTarget} />
             <ProductViewerScene
               activeColor={activeVariant.color}
+              activeColorId={viewerState.activeColorId}
               activeHotspotId={activeHotspotId}
               activeMaterial={activeVariant.material}
+              activeMaterialId={viewerState.activeMaterialId}
+              activeTourStepId={activeTourStepId}
               config={product}
               environmentConfig={viewerState.environmentConfig}
               floorConfig={viewerState.floorConfig}
