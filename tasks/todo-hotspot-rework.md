@@ -7,7 +7,7 @@ commands are green. Stop at each checkpoint for human review.
 ## Phase 0 — Foundation & schema
 - [x] **T0.1** `normalizeHotspot` pure helper + `hotspotSchema.test.js` (legacy + idempotent, exact defaults)
 - [x] **T0.2** Backend validators accept/default `marker.style`, `focus.easingId`, `action.media`, `action.richBody`, `layerId`, object `visibilityRule` (non-fatal coercion) + `media.assetKey` safe-relative guard
-- [ ] **T0.3** Publish round-trip test: style + easingId survive `configSnapshot` (no Prisma diff)
+- [x] **T0.3** Publish round-trip test: style + easingId survive `configSnapshot` (no Prisma diff)
 - [ ] **Exit 0:** legacy products unchanged · `release:verify` green
 
 ## Phase 1 — Correctness & parity

@@ -439,6 +439,77 @@ test("POST /:id/publish succeeds with valid draft, creates PublishedConfig, sets
   }
 });
 
+test("publish preserves schema-v2 hotspot style + easing in the config snapshot", async () => {
+  const productId = `publish-v2-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Styled", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Styled",
+        slug: "styled-hotspot",
+        modelAssetId: asset.id,
+        hotspots: [
+          {
+            localId: "hs-styled",
+            title: "Styled point",
+            marker: {
+              position: [1, 2, 3],
+              normal: [0, 1, 0],
+              anchorMode: "surface",
+              style: { shape: "icon", icon: "info", color: "#ff8800", size: "l", idleAnimation: "ring" },
+            },
+            focus: {
+              enabled: true,
+              cameraPosition: [0, 1, 4],
+              target: [1, 2, 3],
+              transitionPreset: "dolly_in",
+              easingId: "back",
+              durationMs: 1200,
+            },
+            action: { type: "show_panel" },
+          },
+        ],
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    // Rich hotspot fields must round-trip losslessly through the published
+    // config snapshot — no relational Hotspot column carries them (SPEC §3.1).
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    const publishedHotspot = published.configSnapshot.hotspots[0];
+    assert.equal(publishedHotspot.marker.style.shape, "icon");
+    assert.equal(publishedHotspot.marker.style.color, "#ff8800");
+    assert.equal(publishedHotspot.marker.style.idleAnimation, "ring");
+    assert.equal(publishedHotspot.focus.easingId, "back");
+    assert.equal(publishedHotspot.focus.transitionPreset, "dolly_in");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
 test("POST /:id/revert restores draft from published config", async () => {
   const productId = `revert-test-${randomUUID().slice(0, 8)}`;
 
