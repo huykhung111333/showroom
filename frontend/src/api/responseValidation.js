@@ -341,7 +341,23 @@ function validateHotspot(hotspot, index) {
       hotspot.target ?? hotspot.cameraTarget,
       `product config.hotspots[${index}].target`,
     ) ?? hotspot.focus?.target ?? hotspot.focus?.cameraTarget ?? null,
+    layerId: normalizeOptionalString(
+      hotspot.layerId,
+      `product config.hotspots[${index}].layerId`,
+    ),
+    visibilityRule: normalizeHotspotVisibilityRule(hotspot.visibilityRule),
   };
+}
+
+// visibilityRule is either the legacy string form ("always") or the schema-v2
+// object form ({ mode, ... }) — never throw on either shape; an unrecognized
+// value just falls back to null (== "always" downstream), never blocks the
+// whole viewer from rendering.
+function normalizeHotspotVisibilityRule(value) {
+  if (value == null) return null;
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && !Array.isArray(value)) return value;
+  return null;
 }
 
 function validateTourStep(tourStep, index, path = "product config.tourSteps") {

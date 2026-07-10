@@ -76,6 +76,43 @@ test("validateProductConfigResponse preserves serialized gallery URLs over raw s
   assert.equal(product.gallery[0].title, "Serialized item");
 });
 
+test("validateProductConfigResponse preserves hotspot layerId and visibilityRule (T3.3/T4.2)", () => {
+  const product = validateProductConfigResponse({
+    id: "product-1",
+    name: "Product",
+    modelUrl: "https://assets.example/model.glb",
+    hotspots: [
+      {
+        localId: "hs-layered",
+        title: "Layered",
+        marker: { position: [0, 1, 0] },
+        layerId: "exterior",
+        visibilityRule: { mode: "distance", maxDistance: 4 },
+      },
+      {
+        localId: "hs-legacy",
+        title: "Legacy string rule",
+        marker: { position: [1, 1, 0] },
+        visibilityRule: "always",
+      },
+      {
+        localId: "hs-plain",
+        title: "No layer or rule",
+        marker: { position: [2, 1, 0] },
+      },
+    ],
+  });
+
+  assert.equal(product.hotspots[0].layerId, "exterior");
+  assert.deepEqual(product.hotspots[0].visibilityRule, { mode: "distance", maxDistance: 4 });
+  // legacy string form must survive too, not throw and not be dropped
+  assert.equal(product.hotspots[1].visibilityRule, "always");
+  assert.equal(product.hotspots[1].layerId, null);
+  // absent fields default to null rather than being omitted
+  assert.equal(product.hotspots[2].layerId, null);
+  assert.equal(product.hotspots[2].visibilityRule, null);
+});
+
 test("resolveHotspotAction prefers action object and falls back to info", () => {
   assert.deepEqual(resolveHotspotAction({ action: { type: "toggle_variant", variantColorId: "red" } }), {
     type: "toggle_variant",
