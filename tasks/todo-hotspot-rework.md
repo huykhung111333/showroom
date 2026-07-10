@@ -27,7 +27,7 @@ commands are green. Stop at each checkpoint for human review.
 
 ## Phase 3 — Rich content
 - [x] **T3.1** `action.media` image via asset key — backend `resolveHotspotMediaUrls` resolves the safe assetKey to a public URL at serve time (published + draft/preview); frontend picker in `HotspotForm` reuses the existing IMAGE asset library (never a free-typed URL); `ProductViewerExperience` renders it. Video deferred: no `AssetKind.VIDEO` exists yet (only MODEL/HDR/IMAGE/OTHER), and `OTHER` has no extension/content-type/header validation — using it for video would be a validation regression, so the UI only offers image for now; `action.media.type` still round-trips `"video"` from any future data untouched.
-- [ ] **T3.2** `richBody` minimal Markdown + allowlist sanitizer (XSS-safe)
+- [x] **T3.2** `richBody` minimal Markdown, safe by construction — `richBody.js` never parses input as HTML (closed set of inline-marker regexes only; unsafe-scheme links never produce a link token), `RichBodyText.jsx` renders the AST as plain React elements (no `dangerouslySetInnerHTML` anywhere). Editor "Rich content" group + live preview; viewer prefers richBody over plain body when present.
 - [ ] **T3.3** Layers/groups (`layerId`) + viewer group toggles
 - [ ] **T3.4** Advanced `visibilityRule` (variant / tour_step / distance)
 - [ ] **✅ CHECKPOINT C** — `release:verify` green · preview-verify viewer · **await review**
