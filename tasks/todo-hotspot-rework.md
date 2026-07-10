@@ -23,7 +23,7 @@ commands are green. Stop at each checkpoint for human review.
 - [x] **T2.1** `marker.style` → CSS vars/classes in `HotspotPin` (+ `idleAnimation: pulse|none|ring`)
 - [x] **T2.2** Style editor UI (color/size/idle animation) + live preview in `HotspotForm` (shape/icon content deferred)
 - [x] **T2.3** Move-mode re-anchor (re-raycast with front-facing rule, snap to surface, preserve identity/style; Esc cancels). Chosen over direct pointer-drag because the HTML-overlay marker makes drag unreliable and unverifiable without editor auth.
-- [ ] **✅ CHECKPOINT B** — `release:verify` green · browser-verify · **await review**
+- [x] **✅ CHECKPOINT B** — Frontend gates green (unit 449 · lint · build · i18n parity · bundle). **Browser-verified in the real editor** (product "ssa", admin login): Move button renders on every hotspot; clicking Move enters move-mode (button→"Cancel move", crosshair + hint overlay, style form opens); clicking the model re-anchors hotspot 1 (`FALLBACK`→`SURFACE`), count stays 3, identity + marker style preserved, autosaved; hotspot undo reverts it (confirmed FALLBACK again after reload); console clean. Product left in original state. Backend/worker untouched (frontend-only change). **Awaiting review before Phase 3.**
 
 ## Phase 3 — Rich content
 - [ ] **T3.1** `action.media` image/video via asset key (validate relative path)
