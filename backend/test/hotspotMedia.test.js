@@ -20,10 +20,10 @@ test("resolveHotspotMediaUrls leaves hotspots without media untouched", () => {
   assert.equal(resolved.action.media, undefined);
 });
 
-test("resolveHotspotMediaUrls leaves media with an empty assetKey untouched", () => {
-  const hotspots = [{ localId: "hs-1", action: { media: { type: "none", assetKey: "" } } }];
+test("resolveHotspotMediaUrls forces url to null when assetKey is empty, ignoring any client-supplied url", () => {
+  const hotspots = [{ localId: "hs-1", action: { media: { type: "none", assetKey: "", url: "https://evil.example/tracker.png" } } }];
   const [resolved] = resolveHotspotMediaUrls({}, hotspots);
-  assert.equal(resolved.action.media.url, undefined);
+  assert.equal(resolved.action.media.url, null);
 });
 
 test("resolveHotspotMediaUrls does not throw and sets url null for a malformed assetKey", () => {

@@ -14,6 +14,7 @@ export const assetReferenceInclude = {
   modelProducts: { select: { id: true, name: true } },
   productThumbnails: { select: { id: true, name: true } },
   hdrEnvironments: { select: { id: true, name: true } },
+  showroomThumbnails: { select: { id: true, name: true } },
   showroomPlacements: { select: { id: true, showroomId: true, instanceLabel: true } },
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
@@ -67,6 +68,11 @@ export function serializeAsset(req, asset) {
         id: item.id,
         name: item.name,
       })),
+      ...(asset.showroomThumbnails ?? []).map((item) => ({
+        type: "SHOWROOM_THUMBNAIL",
+        id: item.id,
+        name: item.name,
+      })),
       ...(asset.showroomPlacements ?? []).map((item) => ({
         type: "SHOWROOM_PLACEMENT",
         id: item.id,
@@ -86,6 +92,7 @@ export function serializeAsset(req, asset) {
     modelProducts: undefined,
     productThumbnails: undefined,
     hdrEnvironments: undefined,
+    showroomThumbnails: undefined,
     showroomPlacements: undefined,
     showroomTemplates: undefined,
     showroomTemplateThumbnails: undefined,
@@ -173,11 +180,26 @@ export function isAssetReferenced(asset) {
     (asset.modelProducts?.length ?? 0) > 0 ||
     (asset.productThumbnails?.length ?? 0) > 0 ||
     (asset.hdrEnvironments?.length ?? 0) > 0 ||
+    (asset.showroomThumbnails?.length ?? 0) > 0 ||
     (asset.showroomPlacements?.length ?? 0) > 0 ||
     (asset.showroomTemplates?.length ?? 0) > 0 ||
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
     (asset.previewOutputJobs?.length ?? 0) > 0
   );
+}
+
+// Showroom galleries are JSON blobs (Showroom{Draft,PublishedConfig}.configSnapshot.gallery),
+// not a Prisma relation, so they're invisible to assetReferenceInclude/isAssetReferenced above.
+// Scan them directly so a gallery-referenced image can't be deleted out from under a showroom.
+async function isReferencedInShowroomGalleries(assetId) {
+  const [drafts, published] = await Promise.all([
+    prisma.showroomDraft.findMany({ select: { configSnapshot: true } }),
+    prisma.showroomPublishedConfig.findMany({ select: { configSnapshot: true } }),
+  ]);
+  return [...drafts, ...published].some(({ configSnapshot }) => {
+    const gallery = Array.isArray(configSnapshot?.gallery) ? configSnapshot.gallery : [];
+    return gallery.some((item) => item?.assetId === assetId);
+  });
 }
 
 export async function assertAssetCanBeDeleted(assetId) {
@@ -186,7 +208,7 @@ export async function assertAssetCanBeDeleted(assetId) {
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  if (isAssetReferenced(asset)) {
+  if (isAssetReferenced(asset) || (asset.kind === "IMAGE" && await isReferencedInShowroomGalleries(assetId))) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
   return asset;

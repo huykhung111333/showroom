@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Eye, ImageOff, X } from "lucide-react";
+import { Camera, Eye, ImageOff, RotateCcw, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { listHotspotLayers } from "../../canvas/hotspotLayers";
+import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { RichBodyText } from "../../canvas/RichBodyText";
 import { loadAdminAssets } from "../adminApi";
-import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { computeHotspotCameraPosition, useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
 const ACTION_TYPES = [
@@ -93,7 +94,7 @@ export function HotspotForm({ localId }) {
   if (!hotspot) return null;
 
   const marker = normalizeMarker(hotspot);
-  const focus = normalizeFocus(hotspot);
+  const focus = normalizeFocus(hotspot.focus ?? {}, hotspot);
   const markerStyle = normalizeStyle(hotspot);
   const visibilityRule = normalizeVisibilityRule(hotspot);
   const showActionPreview = previewRequest?.localId === localId && previewRequest.mode === "full";
@@ -162,6 +163,15 @@ export function HotspotForm({ localId }) {
       enabled: true,
       cameraPosition: currentCameraState.position,
       target: currentCameraState.target ?? marker.position,
+      customized: true,
+    });
+  }
+
+  function resetFocusToDefault() {
+    updateFocus({
+      cameraPosition: computeHotspotCameraPosition(marker.position, marker.normal),
+      target: marker.position,
+      customized: false,
     });
   }
 
@@ -182,9 +192,6 @@ export function HotspotForm({ localId }) {
         <HotspotRow label={t("hotspotForm.titleLabel")}>
           <input value={hotspot.title ?? ""} onChange={(e) => updateTitle(e.target.value)} placeholder={t("hotspotForm.titlePlaceholder")} maxLength={200} />
         </HotspotRow>
-        {(action.type === "show_panel" || action.type === "show_callout") && (
-          <HotspotTextArea label={t("hotspotForm.description")} value={hotspot.description ?? ""} onChange={updateDescription} placeholder={t("hotspotForm.descriptionPlaceholder")} />
-        )}
         <HotspotRow label={t("hotspotForm.layer")}>
           <input
             list={`hotspot-layers-${localId}`}
@@ -228,7 +235,7 @@ export function HotspotForm({ localId }) {
           </EditorIconButton>
         }
       >
-        <HotspotRow label={t("hotspotForm.action")}>
+        <HotspotRow label={t("hotspotForm.actionType")}>
           <select value={action.type} onChange={(e) => updateAction({ type: e.target.value })}>
             {ACTION_TYPES.map((type) => <option key={type.value} value={type.value}>{t(type.labelKey)}</option>)}
           </select>
@@ -282,6 +289,10 @@ export function HotspotForm({ localId }) {
 
       {(action.type === "show_panel" || action.type === "show_callout") && (
         <HotspotGroup title={t("hotspotForm.richBody")}>
+          <HotspotTextArea label={t("hotspotForm.description")} value={hotspot.description ?? ""} onChange={updateDescription} placeholder={t("hotspotForm.descriptionPlaceholder")} />
+          {action.richBody && (
+            <p className="pe-hotspot-inline-hint">{t("hotspotForm.descriptionOverriddenHint")}</p>
+          )}
           <HotspotTextArea
             label={t("hotspotForm.richBodyLabel")}
             value={action.richBody}
@@ -363,21 +374,32 @@ export function HotspotForm({ localId }) {
         }
       >
         <HotspotToggle checked={focus.enabled !== false} label={t("hotspotForm.focusFirst")} onChange={(checked) => updateFocus({ enabled: checked })} />
+        {focus.customized && (
+          <p className="pe-hotspot-inline-hint pe-hotspot-focus-customized">
+            <span>{t("hotspotForm.focusCustomized")}</span>
+            <button type="button" className="pe-hotspot-focus-reset" onClick={resetFocusToDefault}>
+              <RotateCcw size={12} strokeWidth={2} />
+              {t("hotspotForm.focusReset")}
+            </button>
+          </p>
+        )}
       </HotspotGroup>
 
-      <HotspotGroup title={t("hotspotForm.cameraTransition")}>
-        <HotspotRow label={t("hotspotForm.move")}>
-          <select value={focus.transitionPreset} onChange={(e) => updateFocus({ transitionPreset: e.target.value })}>
-            {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{t(transition.labelKey)}</option>)}
-          </select>
-        </HotspotRow>
-        <HotspotRow label={t("hotspotForm.easing")}>
-          <select value={focus.easingId} onChange={(e) => updateFocus({ easingId: e.target.value })}>
-            {EASINGS.map((easing) => <option key={easing.value} value={easing.value}>{t(easing.labelKey)}</option>)}
-          </select>
-        </HotspotRow>
-        <HotspotSlider label={t("hotspotForm.duration")} max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
-      </HotspotGroup>
+      {focus.enabled !== false && (
+        <HotspotGroup title={t("hotspotForm.cameraTransition")}>
+          <HotspotRow label={t("hotspotForm.move")}>
+            <select value={focus.transitionPreset} onChange={(e) => updateFocus({ transitionPreset: e.target.value })}>
+              {TRANSITIONS.map((transition) => <option key={transition.value} value={transition.value}>{t(transition.labelKey)}</option>)}
+            </select>
+          </HotspotRow>
+          <HotspotRow label={t("hotspotForm.easing")}>
+            <select value={focus.easingId} onChange={(e) => updateFocus({ easingId: e.target.value })}>
+              {EASINGS.map((easing) => <option key={easing.value} value={easing.value}>{t(easing.labelKey)}</option>)}
+            </select>
+          </HotspotRow>
+          <HotspotSlider label={t("hotspotForm.duration")} max="4000" min="300" step="100" value={focus.durationMs} valueLabel={`${focus.durationMs}ms`} onChange={(value) => updateFocus({ durationMs: value })} />
+        </HotspotGroup>
+      )}
 
       <details className="pe-hotspot-advanced">
         <summary>{t("hotspotForm.anchor")}</summary>
@@ -478,6 +500,8 @@ function HotspotMediaField({ adminApiKey, media, onChange }) {
   });
 
   function choose(asset) {
+    // assetKey is the only trusted representation; the server resolves it to
+    // a public URL at serve time (see hotspotMedia.js resolveHotspotMediaUrls).
     onChange({ type: "image", assetKey: asset.key });
     setExpanded(false);
   }
@@ -604,17 +628,6 @@ function normalizeVisibilityRule(hotspot) {
     variantMaterialId: typeof source.variantMaterialId === "string" ? source.variantMaterialId : null,
     tourStepId: typeof source.tourStepId === "string" ? source.tourStepId : null,
     maxDistance: Number.isFinite(maxDistance) && maxDistance >= 0 ? maxDistance : 0,
-  };
-}
-
-function normalizeFocus(hotspot) {
-  return {
-    enabled: hotspot.focus?.enabled ?? true,
-    cameraPosition: hotspot.focus?.cameraPosition ?? hotspot.cameraPosition ?? [0, 1, 3],
-    target: hotspot.focus?.target ?? hotspot.target ?? normalizeMarker(hotspot).position,
-    transitionPreset: hotspot.focus?.transitionPreset ?? "smooth_orbit",
-    durationMs: hotspot.focus?.durationMs ?? 1200,
-    easingId: hotspot.focus?.easingId ?? "smooth",
   };
 }
 

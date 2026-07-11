@@ -7,13 +7,15 @@ import { storageProvider } from "./storageProvider.js";
 export function resolveHotspotMediaUrls(req, hotspots) {
   const list = Array.isArray(hotspots) ? hotspots : [];
   return list.map((hotspot) => {
-    const assetKey = hotspot?.action?.media?.assetKey;
-    if (!assetKey || typeof assetKey !== "string") return hotspot;
+    if (!hotspot?.action?.media || typeof hotspot.action.media !== "object") return hotspot;
+    const assetKey = hotspot.action.media.assetKey;
     let url = null;
-    try {
-      url = storageProvider.resolvePublicUrl(assetKey, req);
-    } catch {
-      url = null;
+    if (assetKey && typeof assetKey === "string") {
+      try {
+        url = storageProvider.resolvePublicUrl(assetKey, req);
+      } catch {
+        url = null;
+      }
     }
     return {
       ...hotspot,
