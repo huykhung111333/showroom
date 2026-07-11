@@ -52,7 +52,10 @@ async function publishedProductWithHotspot() {
         name: "Clickable",
         slug: `clickable-${productId}`,
         modelAssetId: asset.id,
-        hotspots: [{ localId: "hs-click", title: "Click me", marker: { position: [0, 1, 0] } }],
+        hotspots: [
+          { localId: "hs-click", title: "Click me", marker: { position: [0, 1, 0] } },
+          { localId: "hs-other", title: "Also click me", marker: { position: [1, 1, 0] } },
+        ],
       },
       previewToken: randomUUID(),
     },
@@ -116,6 +119,21 @@ test("click endpoint rejects an oversized hotspotId with 400, no row created", a
       { method: "POST" },
     );
     assert.equal(response.status, 400);
+    const rows = await prisma.hotspotClickCount.findMany({ where: { productId } });
+    assert.equal(rows.length, 0);
+  } finally {
+    await cleanup(productId, asset.id);
+  }
+});
+
+test("click endpoint silently no-ops for a hotspotId that doesn't belong to the product, no row created", async () => {
+  const { productId, asset } = await publishedProductWithHotspot();
+  try {
+    const response = await fetch(
+      `${apiBaseUrl}/products/${productId}/hotspots/not-a-real-hotspot/click`,
+      { method: "POST" },
+    );
+    assert.equal(response.status, 204);
     const rows = await prisma.hotspotClickCount.findMany({ where: { productId } });
     assert.equal(rows.length, 0);
   } finally {

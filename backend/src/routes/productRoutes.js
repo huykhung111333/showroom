@@ -33,6 +33,15 @@ import {
 
 const router = express.Router();
 
+// Hotspot identity in configSnapshot is the editor's localId (falling back to
+// id for older data), not the relational Hotspot table's generated cuid —
+// see docs/05_DECISIONS.md "Hotspot Schema V2 Needed No Prisma Migration".
+function productHasHotspot(publishedConfig, hotspotId) {
+  const hotspots = publishedConfig?.configSnapshot?.hotspots;
+  if (!Array.isArray(hotspots)) return false;
+  return hotspots.some((hotspot) => (hotspot?.localId ?? hotspot?.id) === hotspotId);
+}
+
 // Registered before the admin-auth gate below: anonymous viewers must be able
 // to record a click. Count-only, no PII (see hotspotClicks.js) — never
 // reveals whether a product id exists or its publish state either way.
@@ -44,9 +53,9 @@ router.post(
     }
     const product = await prisma.product.findFirst({
       where: { id: req.params.id, status: "PUBLISHED" },
-      select: { id: true },
+      select: { id: true, publishedConfig: { select: { configSnapshot: true } } },
     });
-    if (product) {
+    if (product && productHasHotspot(product.publishedConfig, req.params.hotspotId)) {
       await recordHotspotClick(product.id, req.params.hotspotId);
     }
     res.status(204).end();
