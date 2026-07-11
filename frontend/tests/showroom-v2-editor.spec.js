@@ -78,6 +78,49 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
   }
 });
 
+test("media gallery edits live in the right inspector", async ({ page }) => {
+  test.setTimeout(60_000);
+  const showroom = await createShowroom(page, `Media E2E ${Date.now()}`);
+  const consoleErrors = collectConsoleErrors(page);
+  const failedResponses = collectFailedResponses(page);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+
+    await page.getByTitle("Media").click();
+    await expect(page.locator(".v2-media-panel")).toBeVisible();
+    await expect(page.locator(".v2-inspector").getByRole("heading", { name: "Gallery" })).toBeVisible();
+    await expect(page.locator(".v2-media-panel").getByText("Title")).toHaveCount(0);
+
+    const firstLibraryItem = page.locator(".v2-media-library__item").first();
+    const addButton = firstLibraryItem.getByRole("button", { name: /Add to gallery/ });
+    await expect(addButton).toBeVisible({ timeout: 10_000 });
+    await addButton.click();
+
+    await expect(page.locator(".v2-inspector .v2-media-gallery-item")).toHaveCount(1);
+    const titleInput = page.locator(".v2-inspector").getByLabel("Title").first();
+    await expect(titleInput).toBeVisible();
+    await expect(page.locator(".v2-media-panel").getByText("Title")).toHaveCount(0);
+
+    // Adding an image selects it: the matching gallery card highlights and its
+    // Title field takes focus so the caption can be typed immediately.
+    await expect(page.locator(".v2-inspector .v2-media-gallery-item.is-selected")).toHaveCount(1);
+    await expect(titleInput).toBeFocused();
+
+    // The library row now offers "View in gallery" instead of a dead-end
+    // "Added" state — clicking it should keep the same card selected.
+    await expect(firstLibraryItem.getByRole("button", { name: /View in gallery/ })).toBeVisible();
+    await firstLibraryItem.getByRole("button", { name: /View in gallery/ }).click();
+    await expect(page.locator(".v2-inspector .v2-media-gallery-item.is-selected")).toHaveCount(1);
+
+    expect(failedResponses.values()).toEqual([]);
+    expect(consoleErrors.values()).toEqual([]);
+  } finally {
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
 async function openAdmin(page, path) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);

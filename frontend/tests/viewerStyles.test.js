@@ -122,3 +122,19 @@ describe("Task 3.3 — crosshair dot", () => {
     );
   });
 });
+
+describe("public product viewer cursor affordance", () => {
+  it("uses a grab cursor on the 3D canvas and switches to grabbing while pressed", () => {
+    const canvasBlock = ruleBlock(".pv-canvas");
+    assert.ok(canvasBlock, ".pv-canvas rule not found in index.css");
+    assert.match(canvasBlock, /cursor:\s*grab\s*;/, ".pv-canvas should communicate drag interaction");
+
+    const activeBlock = ruleBlock(".pv-canvas:active");
+    assert.ok(activeBlock, ".pv-canvas:active rule not found in index.css");
+    assert.match(activeBlock, /cursor:\s*grabbing\s*;/, ".pv-canvas should switch to grabbing while pressed");
+
+    const webglCanvasBlock = ruleBlock(".pv-canvas canvas");
+    assert.ok(webglCanvasBlock, ".pv-canvas canvas rule not found in index.css");
+    assert.match(webglCanvasBlock, /cursor:\s*inherit\s*;/, "the WebGL canvas should inherit the viewer cursor");
+  });
+});

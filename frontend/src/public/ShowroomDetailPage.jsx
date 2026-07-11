@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Package } from "lucide-react";
+import { ArrowRight, MapPinned, Package } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../components/ui/Badge";
@@ -46,8 +46,10 @@ function ShowroomDetailPageContent({ showroomId }) {
 
   const { showroom } = state;
   const placements = showroom.placements ?? [];
+  const gallery = Array.isArray(showroom.gallery) ? showroom.gallery.filter((item) => item?.url) : [];
   const linkedPlacements = placements.filter((placement) => placement.linkedProduct);
   const enterHref = `/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}/enter`;
+  const spaceTypeClass = String(showroom.spaceType ?? "default").toLowerCase().replaceAll("_", "-");
 
   return (
     <section className="public-section public-page-intro sd-page">
@@ -59,6 +61,13 @@ function ShowroomDetailPageContent({ showroomId }) {
         ]}
       />
       <div className="sd-layout">
+        <div className={`sd-hero sd-hero--${spaceTypeClass}`} aria-hidden="true">
+          {showroom.thumbnailUrl ? (
+            <img src={showroom.thumbnailUrl} alt="" />
+          ) : (
+            <MapPinned />
+          )}
+        </div>
         <div className="sd-info">
           <Badge className="public-content-badge" variant="info">{t("showroomDetail.badge")}</Badge>
           <h1>{showroom.name}</h1>
@@ -69,8 +78,12 @@ function ShowroomDetailPageContent({ showroomId }) {
               <dd>{t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}</dd>
             </div>
             <div>
-              <dt>{t("nav.products")}</dt>
+              <dt>{t("showroomDetail.placementsLabel")}</dt>
               <dd>{placements.length}</dd>
+            </div>
+            <div>
+              <dt>{t("showroomDetail.linkedProductsLabel")}</dt>
+              <dd>{linkedPlacements.length}</dd>
             </div>
           </dl>
           <Link className="sd-cta" to={enterHref}>
@@ -96,6 +109,28 @@ function ShowroomDetailPageContent({ showroomId }) {
             </ul>
           )}
         </div>
+        {gallery.length > 0 && (
+          <div className="sd-gallery" aria-labelledby="sd-gallery-heading">
+            <h2 id="sd-gallery-heading">{t("showroomDetail.galleryHeading")}</h2>
+            <div className="sd-gallery-grid">
+              {gallery.map((item, index) => (
+                <figure key={item.id || item.assetId || item.url || index} className="sd-gallery-card">
+                  <img
+                    src={item.url}
+                    alt={item.altText || item.title || showroom.name}
+                    loading="lazy"
+                  />
+                  {(item.title || item.description) && (
+                    <figcaption>
+                      {item.title && <strong>{item.title}</strong>}
+                      {item.description && <span>{item.description}</span>}
+                    </figcaption>
+                  )}
+                </figure>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

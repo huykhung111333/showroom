@@ -535,11 +535,7 @@ export const useProductEditorStore = create((set, get) => ({
         ? createFloorAnchor({ position: markerPosition, normal })
         : null
     );
-    const cameraPosition = [
-      position.x + normal[0] * 0.8,
-      position.y + Math.max(0.5, normal[1] * 0.8),
-      position.z + normal[2] * 0.8 + 2,
-    ];
+    const cameraPosition = computeHotspotCameraPosition(markerPosition, normal);
     const newHotspot = {
       localId,
       markerPosition,
@@ -560,6 +556,7 @@ export const useProductEditorStore = create((set, get) => ({
         transitionPreset: "smooth_orbit",
         durationMs: 1200,
         easingId: "smooth",
+        customized: false,
       },
       action: {
         type: "show_panel",
@@ -687,28 +684,29 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Re-anchor an existing hotspot to a fresh surface hit while preserving its
   // identity, title, marker style, action, etc. Mirrors addHotspot's geometry
-  // math (camera framing follows the new point) but patches in place.
+  // math (camera framing follows the new point) but patches in place - unless
+  // the admin already captured a custom focus, which is left untouched.
   repositionHotspot(localId, placement) {
     if (!localId || !placement) return;
     const before = get().draftConfig.hotspots;
     if (!before.some((hs) => getHotspotIdentity(hs) === localId)) return;
     const markerPosition = normalizeVector3Array([placement.x, placement.y, placement.z]);
     const normal = normalizeVector3Array(placement.normal, [0, 1, 0]);
-    const cameraPosition = [
-      placement.x + normal[0] * 0.8,
-      placement.y + Math.max(0.5, normal[1] * 0.8),
-      placement.z + normal[2] * 0.8 + 2,
-    ];
+    const cameraPosition = computeHotspotCameraPosition(markerPosition, normal);
     set((s) => ({
       draftConfig: {
         ...s.draftConfig,
         hotspots: s.draftConfig.hotspots.map((hs) => {
           if (getHotspotIdentity(hs) !== localId) return hs;
+          // A manually-captured focus (see setFocusFromCurrentCamera) is a
+          // deliberately composed shot - position and target were chosen
+          // together, so re-anchoring the marker must not recompute either
+          // half of it. Only auto-computed focus follows the marker.
+          const isCustomized = hs.focus?.customized === true;
           return {
             ...hs,
             markerPosition,
-            cameraPosition,
-            target: markerPosition,
+            ...(isCustomized ? {} : { cameraPosition, target: markerPosition }),
             marker: {
               ...(hs.marker ?? {}),
               position: markerPosition,
@@ -718,11 +716,9 @@ export const useProductEditorStore = create((set, get) => ({
               objectName: placement.objectName ?? hs.marker?.objectName ?? null,
               materialName: placement.materialName ?? hs.marker?.materialName ?? null,
             },
-            focus: {
-              ...(hs.focus ?? {}),
-              cameraPosition,
-              target: markerPosition,
-            },
+            focus: isCustomized
+              ? (hs.focus ?? {})
+              : { ...(hs.focus ?? {}), cameraPosition, target: markerPosition },
           };
         }),
       },
@@ -1051,4 +1047,21 @@ function pushHotspotUndo(stack, entry) {
 
 function getHotspotIdentity(hotspot) {
   return hotspot?.localId ?? hotspot?.id;
+}
+
+// Default camera framing for a newly-placed (or re-anchored) hotspot: offset
+// from the marker along its normal by a single uniform distance on all three
+// axes. FRAMING_DISTANCE = 2.8 reproduces the exact same result the old
+// front-facing-only formula gave (it added 0.8*normal to every axis, then an
+// unconditional +2 to Z alone) - but because this offsets Z through the
+// normal like the other axes instead of a flat Z bias, it also frames
+// hotspots correctly on every other face, including the back, where the old
+// formula pulled the camera toward/through the model instead of away from it.
+export const HOTSPOT_FRAMING_DISTANCE = 2.8;
+export function computeHotspotCameraPosition(markerPosition, normal) {
+  return [
+    markerPosition[0] + normal[0] * HOTSPOT_FRAMING_DISTANCE,
+    markerPosition[1] + Math.max(0.5, normal[1] * HOTSPOT_FRAMING_DISTANCE),
+    markerPosition[2] + normal[2] * HOTSPOT_FRAMING_DISTANCE,
+  ];
 }

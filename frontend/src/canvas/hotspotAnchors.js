@@ -3,10 +3,29 @@ import { Vector3 } from "three";
 const DEFAULT_POSITION = [0, 0, 0];
 const DEFAULT_NORMAL = [0, 1, 0];
 
+// How far the marker floats off the anchor surface along its normal, so the
+// pin never renders flush with (or clipped into) the mesh it's attached to.
+// Shared by the editor (HotspotMarker) and public viewer (ViewerHotspots) -
+// and by HotspotPin's occlusion check, which needs to know this distance to
+// avoid mistaking the anchor surface itself for a blocking occluder.
+export const MARKER_OFFSET = 0.075;
+
 export function normalizeVector3Array(value, fallback = DEFAULT_POSITION) {
   if (!Array.isArray(value) || value.length !== 3) return [...fallback];
   const next = value.map(Number);
   return next.every(Number.isFinite) ? next : [...fallback];
+}
+
+export function offsetHotspotPosition(position, normal) {
+  if (!Array.isArray(normal) || normal.length !== 3) return position;
+  const [nx, ny, nz] = normal.map(Number);
+  const length = Math.hypot(nx, ny, nz);
+  if (!Number.isFinite(length) || length <= 0.0001) return position;
+  return [
+    position[0] + (nx / length) * MARKER_OFFSET,
+    position[1] + (ny / length) * MARKER_OFFSET,
+    position[2] + (nz / length) * MARKER_OFFSET,
+  ];
 }
 
 export function createFloorAnchor({ position, normal = DEFAULT_NORMAL }) {

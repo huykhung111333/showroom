@@ -121,6 +121,7 @@ model Asset {
   modelProducts    Product[]  @relation("ProductModelAsset")
   productThumbnails Product[] @relation("ProductThumbnail")
   hdrEnvironments Environment[] @relation("EnvironmentHdrAsset")
+  showroomThumbnails Showroom[] @relation("ShowroomThumbnail")
   showroomTemplates ShowroomTemplate[] @relation("ShowroomTemplateModelAsset")
   showroomTemplateThumbnails ShowroomTemplate[] @relation("ShowroomTemplateThumbnail")
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
@@ -312,6 +313,8 @@ model Showroom {
   spaceType       ShowroomSpaceType  @default(INFINITE_STUDIO)
   templateId      String?
   template        ShowroomTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  thumbnailAssetId String?
+  thumbnailAsset   Asset?             @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
   roomConfig      Json?
   environmentConfig Json?
   lightingConfig  Json?
@@ -335,6 +338,7 @@ model Showroom {
 
   @@index([status])
   @@index([spaceType])
+  @@index([thumbnailAssetId])
   @@index([templateId])
   @@index([slug])
   @@index([organizationId])

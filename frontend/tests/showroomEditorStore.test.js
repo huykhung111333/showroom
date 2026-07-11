@@ -143,6 +143,42 @@ describe("showroom editor IMAGE placement defaults", () => {
   });
 });
 
+describe("showroom editor media gallery", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+  });
+
+  it("adds an image asset to gallery and sets thumbnail only when empty", () => {
+    getState().addGalleryImage(IMAGE_ASSET);
+
+    assert.equal(getState().draftConfig.gallery.length, 1);
+    assert.equal(getState().draftConfig.gallery[0].assetId, IMAGE_ASSET.id);
+    assert.equal(getState().draftConfig.thumbnailAssetId, IMAGE_ASSET.id);
+
+    const secondImage = { ...IMAGE_ASSET, id: "image-asset-2", key: "images/detail.png" };
+    getState().addGalleryImage(secondImage);
+    assert.equal(getState().draftConfig.gallery.length, 2);
+    assert.equal(getState().draftConfig.thumbnailAssetId, IMAGE_ASSET.id);
+  });
+
+  it("edits, reorders, removes, and clears thumbnail when removing the thumbnail image", () => {
+    const secondImage = { ...IMAGE_ASSET, id: "image-asset-2", key: "images/detail.png" };
+    getState().addGalleryImage(IMAGE_ASSET);
+    getState().addGalleryImage(secondImage);
+    const firstItem = getState().draftConfig.gallery[0];
+
+    getState().updateGalleryImage(firstItem.id, { title: "Hero angle", description: "Detail", altText: "Hero" });
+    assert.equal(getState().draftConfig.gallery[0].title, "Hero angle");
+
+    getState().reorderGalleryImage(0, 1);
+    assert.equal(getState().draftConfig.gallery[1].assetId, IMAGE_ASSET.id);
+
+    getState().removeGalleryImage(firstItem.id);
+    assert.equal(getState().draftConfig.gallery.length, 1);
+    assert.equal(getState().draftConfig.thumbnailAssetId, null);
+  });
+});
+
 describe("showroom editor placement lock", () => {
   beforeEach(() => {
     getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);

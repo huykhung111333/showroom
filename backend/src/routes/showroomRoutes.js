@@ -71,7 +71,7 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
   const placements = Array.isArray(config.placements) ? config.placements : [];
   const assetIds = [...new Set(placements.map((p) => p.assetId).filter(Boolean))];
   const productIds = [...new Set(placements.map((p) => p.linkedProductId).filter(Boolean))];
-  const [assets, products, template] = await Promise.all([
+  const [assets, products, template, thumbnailAsset] = await Promise.all([
     assetIds.length ? prisma.asset.findMany({ where: { id: { in: assetIds } } }) : [],
     productIds.length
       ? prisma.product.findMany({ where: { id: { in: productIds } }, include: { modelAsset: true } })
@@ -82,6 +82,9 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
           include: { modelAsset: true, thumbnailAsset: true },
         })
       : Promise.resolve(showroom.template),
+    config.thumbnailAssetId
+      ? prisma.asset.findUnique({ where: { id: config.thumbnailAssetId } })
+      : Promise.resolve(showroom.thumbnailAsset),
   ]);
   const assetById = new Map(assets.map((asset) => [asset.id, asset]));
   const productById = new Map(products.map((product) => [product.id, product]));
@@ -93,6 +96,9 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
     spaceType: config.spaceType ?? showroom.spaceType,
     templateId: config.templateId ?? showroom.templateId,
     template,
+    thumbnailAssetId: config.thumbnailAssetId ?? showroom.thumbnailAssetId,
+    thumbnailAsset,
+    gallery: config.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? [],
     roomConfig: config.roomConfig ?? showroom.roomConfig,
     environmentConfig: config.environmentConfig ?? showroom.environmentConfig,
     lightingConfig: config.lightingConfig ?? showroom.lightingConfig,

@@ -624,6 +624,50 @@ describe("useProductEditorStore", () => {
       getState().repositionHotspot("missing", { x: 0, y: 0, z: 0, normal: [0, 1, 0] });
       assert.equal(getState().draftConfig.hotspots.length, 0);
     });
+
+    it("addHotspot frames a back-facing hotspot with the camera outside the model, not through it", () => {
+      // Regression test: the old formula added a flat +2 to Z regardless of
+      // the normal, so a hotspot on the back face (normal pointing away from
+      // the origin in -Z) ended up with a camera position pulled back toward
+      // the model instead of away from it.
+      const id = getState().addHotspot({ x: 0, y: 0, z: -1, normal: [0, 0, -1] });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      const [, , cameraZ] = hotspot.focus.cameraPosition;
+      // The camera must end up further from the origin (more negative Z)
+      // than the marker itself, i.e. behind the back face looking in - not
+      // pulled toward/through the model at a less-negative Z.
+      assert.ok(cameraZ < -1, `camera should be behind the back face (z < -1), got ${cameraZ}`);
+    });
+
+    it("addHotspot frames a front-facing hotspot exactly as before (no regression)", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 1, normal: [0, 0, 1] });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.deepEqual(hotspot.focus.cameraPosition, [0, 0.5, 3.8]);
+    });
+
+    it("repositionHotspot preserves a manually-customized focus instead of recomputing it", () => {
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, {
+        focus: {
+          ...getState().draftConfig.hotspots[0].focus,
+          cameraPosition: [10, 10, 10],
+          target: [1, 2, 3],
+          customized: true,
+        },
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      getState().repositionHotspot(id, { x: -5, y: -5, z: -5, normal: [0, 0, -1] });
+      clearTimeout(getState()._autosaveTimer);
+
+      const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.deepEqual(hs.markerPosition, [-5, -5, -5], "marker still moves");
+      assert.deepEqual(hs.focus.cameraPosition, [10, 10, 10], "customized camera position is preserved");
+      assert.deepEqual(hs.focus.target, [1, 2, 3], "customized target is preserved, not re-pointed at the new marker");
+    });
   });
 
   describe("tour actions", () => {

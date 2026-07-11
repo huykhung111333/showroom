@@ -21,7 +21,6 @@ test("landing and product list render published products", async ({ page }) => {
   );
   await expect(page.getByLabel("Đường dẫn điều hướng")).toContainText("Trang chủ");
   await expect(page.locator(".public-catalog-card")).toHaveCount(2);
-  await expect(page.getByRole("link", { name: /Xem sản phẩm/ })).toHaveCount(2);
 });
 
 test("landing page shows both CTAs, a showrooms rail, and hero search", async ({ page }) => {
@@ -38,21 +37,75 @@ test("landing page shows both CTAs, a showrooms rail, and hero search", async ({
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
 });
 
-test("catalog leads to a product detail page, then into the 3D viewer", async ({ page }) => {
+test("catalog product cards open a quick 3D preview modal", async ({ page }) => {
   const configRequests = [];
   page.on("request", (request) => {
     if (request.url().includes("/config")) configRequests.push(request.url());
   });
 
   await page.goto("/products");
-  await page.getByRole("link", { name: /Modern Chair.*Xem sản phẩm/ }).click();
-  await expect(page).toHaveURL(/\/products\/chair$/);
+  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).getByRole("link").click();
+  await expect(page).toHaveURL(/\/products\?preview=chair$/);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .pv-left-panel")).toHaveCount(0);
+  await expect(page.locator(".public-product-quick-view .pv-info-panel")).toHaveCount(0);
+  expect(configRequests.some((url) => url.endsWith("/api/products/chair/config"))).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/products$/);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
+});
+
+test("quick preview preserves search params and can enter the full 3D viewer", async ({ page }) => {
+  await page.goto("/products?q=chair");
+  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).getByRole("link").click();
+  await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
+
+  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: /full viewer|3D/ }).click();
+  await expect(page).toHaveURL(/\/products\/chair\/view$/);
+  await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/products\?q=chair$/);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
+});
+
+test("direct quick preview URLs reopen the modal and close back to the catalog query", async ({ page }) => {
+  await page.goto("/products?q=chair&preview=chair");
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("button").click();
+  await expect(page).toHaveURL(/\/products\?q=chair$/);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
+});
+
+test("quick preview model-load errors provide a retry action", async ({ page }) => {
+  let modelAttempts = 0;
+  await page.route("**/storage/models/**", (route) => {
+    modelAttempts += 1;
+    if (modelAttempts === 1) return route.fulfill({ status: 404, body: "missing model" });
+    return route.continue();
+  });
+
+  await page.goto("/products?preview=chair");
+  const dialog = page.getByRole("dialog", { name: /Modern Chair/ });
+  await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 30_000 });
+
+  await dialog.getByRole("button", { name: "Thử lại" }).click();
+  await expect.poll(() => modelAttempts, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+});
+
+test("product detail remains available and leads into the full 3D viewer", async ({ page }) => {
+  await page.goto("/products/chair");
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.getByText("Demo showroom product")).toBeVisible();
   await expect(page.locator(".pd-media .pv-gallery")).toBeVisible();
   await expect(page.locator(".pd-media .pv-gallery img")).toHaveAttribute("src", /images\/chair-gallery\.png/);
   await expect(page.locator(".public-product-viewer")).toHaveCount(0);
-  expect(configRequests.length).toBe(0);
 
   await page.getByRole("link", { name: "Xem trong không gian 3D" }).click();
   await expect(page).toHaveURL(/\/products\/chair\/view$/);
@@ -62,31 +115,21 @@ test("catalog leads to a product detail page, then into the 3D viewer", async ({
   await expect(page.locator(".public-product-viewer .pv-gallery-frame img")).toHaveAttribute("src", /images\/chair-gallery\.png/);
 });
 
-test("legacy showroom URL redirects to product detail without losing configuration query params", async ({
-  page,
-}) => {
+test("legacy showroom URL redirects to product detail without losing configuration query params", async ({ page }) => {
   await page.goto("/?product=chair&color=black&material=matte&environment=dusk");
 
-  await expect(page).toHaveURL(
-    /\/products\/chair\?color=black&material=matte&environment=dusk$/,
-  );
+  await expect(page).toHaveURL(/\/products\/chair\?color=black&material=matte&environment=dusk$/);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
 });
 
-test("legacy singular /showroom/:id URL redirects to /products/:id preserving query params", async ({
-  page,
-}) => {
+test("legacy singular /showroom/:id URL redirects to /products/:id preserving query params", async ({ page }) => {
   await page.goto("/showroom/chair?color=black&material=matte&environment=dusk");
 
-  await expect(page).toHaveURL(
-    /\/products\/chair\?color=black&material=matte&environment=dusk$/,
-  );
+  await expect(page).toHaveURL(/\/products\/chair\?color=black&material=matte&environment=dusk$/);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
 });
 
-test("public routes show an error state when the public API is unavailable", async ({
-  page,
-}) => {
+test("public routes show an error state when the public API is unavailable", async ({ page }) => {
   let attempts = 0;
   await page.route("**/api/products", (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -124,6 +167,136 @@ test("product catalog search filters client-side and reflects in the URL", async
   await page.goto("/products?q=chair");
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByLabel("Tìm sản phẩm")).toHaveValue("chair");
+});
+
+test("showroom catalog uses compact cards with separate detail and enter links", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  await page.route("**/api/showrooms", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      data: [
+        {
+          id: "showroom-studio",
+          slug: "studio-loft",
+          name: "Studio Loft",
+          description: "A flexible open studio for presenting furniture and decor collections.",
+          status: "PUBLISHED",
+          spaceType: "INFINITE_STUDIO",
+          thumbnailUrl: "/images/studio-thumb.png",
+          publishedAt: "2025-02-01T00:00:00.000Z",
+          placements: [{ id: "placement-1" }, { id: "placement-2" }],
+        },
+        {
+          id: "showroom-room",
+          slug: "bounded-room",
+          name: "Bounded Room",
+          description: "A compact room scene for reviewing product scale and placement.",
+          status: "PUBLISHED",
+          spaceType: "BOUNDED_ROOM",
+          publishedAt: "2025-01-01T00:00:00.000Z",
+          placements: [{ id: "placement-3" }],
+        },
+      ],
+      pagination: { total: 2, limit: 100, offset: 0 },
+    }),
+  }));
+
+  await page.goto("/showrooms");
+
+  await expect(page.getByRole("heading", { name: "Explore showrooms" })).toBeVisible();
+  await expect(page.locator(".public-showrooms-card")).toHaveCount(2);
+  await expect(page.getByText("2 showrooms available")).toBeVisible();
+
+  const studioCard = page.locator(".public-showrooms-card").filter({ hasText: "Studio Loft" });
+  await expect(studioCard.locator(".public-showrooms-card__media img")).toHaveAttribute("src", "/images/studio-thumb.png");
+  await expect(studioCard.getByRole("link", { name: /View details/ })).toHaveAttribute("href", "/showrooms/studio-loft");
+  await expect(studioCard.getByRole("link", { name: /Enter showroom/ })).toHaveAttribute("href", "/showrooms/studio-loft/enter");
+
+  await page.getByLabel("Sort showrooms").selectOption("name");
+  await expect(page).toHaveURL(/\/showrooms\?sort=name$/);
+  await expect(page.locator(".public-showrooms-card").first()).toContainText("Bounded Room");
+
+  await page.getByLabel("Search showrooms").fill("studio");
+  await expect(page).toHaveURL(/\/showrooms\?sort=name&q=studio$/);
+  await expect(page.locator(".public-showrooms-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Studio Loft" })).toBeVisible();
+
+  await page.getByLabel("Search showrooms").fill("");
+  await expect(page).toHaveURL(/\/showrooms\?sort=name$/);
+  await page.getByLabel("Filter by space type").selectOption("BOUNDED_ROOM");
+  await expect(page).toHaveURL(/\/showrooms\?sort=name&type=BOUNDED_ROOM$/);
+  await expect(page.locator(".public-showrooms-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Bounded Room" })).toBeVisible();
+});
+
+test("showroom catalog load-more keeps URL state", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  await page.route("**/api/showrooms", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      data: Array.from({ length: 13 }, (_, index) => ({
+        id: `showroom-${index + 1}`,
+        slug: `showroom-${index + 1}`,
+        name: `Showroom ${String(index + 1).padStart(2, "0")}`,
+        description: "Catalog showroom",
+        status: "PUBLISHED",
+        spaceType: "INFINITE_STUDIO",
+        publishedAt: `2025-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+        placements: [],
+      })),
+      pagination: { total: 13, limit: 100, offset: 0 },
+    }),
+  }));
+
+  await page.goto("/showrooms?sort=name");
+  await expect(page.locator(".public-showrooms-card")).toHaveCount(12);
+  await page.getByRole("button", { name: /Load more/ }).click();
+  await expect(page).toHaveURL(/\/showrooms\?sort=name&visible=24$/);
+  await expect(page.locator(".public-showrooms-card")).toHaveCount(13);
+});
+
+test("showroom detail uses thumbnail hero and keeps enter CTA", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  await page.route("**/api/showrooms/studio-loft", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      id: "showroom-studio",
+      slug: "studio-loft",
+      name: "Studio Loft",
+      description: "A flexible open studio for presenting furniture and decor collections.",
+      status: "PUBLISHED",
+      spaceType: "INFINITE_STUDIO",
+      thumbnailUrl: "/images/studio-thumb.png",
+      gallery: [
+        {
+          id: "gallery-1",
+          assetId: "image-1",
+          url: "/images/studio-gallery-1.png",
+          title: "Reception angle",
+          description: "Wide view of the showroom entrance.",
+          altText: "Studio showroom reception angle",
+          sortOrder: 0,
+        },
+      ],
+      placements: [
+        { id: "placement-1", linkedProduct: { id: "chair", name: "Modern Chair" } },
+        { id: "placement-2" },
+      ],
+    }),
+  }));
+
+  await page.goto("/showrooms/studio-loft");
+
+  await expect(page.getByRole("heading", { name: "Studio Loft" })).toBeVisible();
+  await expect(page.locator(".sd-hero img")).toHaveAttribute("src", "/images/studio-thumb.png");
+  await expect(page.getByRole("heading", { name: "Gallery" })).toBeVisible();
+  await expect(page.locator(".sd-gallery img")).toHaveAttribute("src", "/images/studio-gallery-1.png");
+  await expect(page.locator(".sd-gallery img")).toHaveAttribute("alt", "Studio showroom reception angle");
+  await expect(page.getByText("Linked products")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Enter showroom/ })).toHaveAttribute("href", "/showrooms/studio-loft/enter");
 });
 
 test("product cards use a compact caption bar without fabricated engagement metrics", async ({ page }) => {

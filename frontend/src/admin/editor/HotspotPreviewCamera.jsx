@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
+import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { resolveTransition } from "../../canvas/hotspotTransitions";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
@@ -14,7 +15,7 @@ export function HotspotPreviewCamera() {
     if (!request?.localId) return;
     const hotspot = hotspots.find((entry) => entry.localId === request.localId);
     if (!hotspot) return;
-    const focus = normalizeFocus(hotspot);
+    const focus = normalizeFocus(hotspot.focus ?? {}, hotspot);
     if (focus.enabled === false) return;
 
     const targetPos = new Vector3(...focus.cameraPosition);
@@ -65,15 +66,4 @@ export function HotspotPreviewCamera() {
   });
 
   return null;
-}
-
-function normalizeFocus(hotspot) {
-  return {
-    enabled: hotspot.focus?.enabled ?? true,
-    cameraPosition: hotspot.focus?.cameraPosition ?? hotspot.cameraPosition ?? [0, 1, 3],
-    target: hotspot.focus?.target ?? hotspot.target ?? hotspot.marker?.position ?? hotspot.markerPosition ?? [0, 0, 0],
-    transitionPreset: hotspot.focus?.transitionPreset ?? "smooth_orbit",
-    easingId: hotspot.focus?.easingId ?? "smooth",
-    durationMs: hotspot.focus?.durationMs ?? 1200,
-  };
 }

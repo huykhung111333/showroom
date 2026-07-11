@@ -49,6 +49,8 @@ const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
 export function ProductViewerExperience({
   modelUrl,
   mode = "public",
+  modelErrorActionLabel,
+  onModelErrorAction,
   productMeta,
   sourceConfig,
 }) {
@@ -58,10 +60,18 @@ export function ProductViewerExperience({
   );
   const viewerKey = useMemo(() => JSON.stringify(product), [product]);
 
-  return <ProductViewerSession key={viewerKey} mode={mode} product={product} />;
+  return (
+    <ProductViewerSession
+      key={viewerKey}
+      mode={mode}
+      modelErrorActionLabel={modelErrorActionLabel}
+      onModelErrorAction={onModelErrorAction}
+      product={product}
+    />
+  );
 }
 
-function ProductViewerSession({ mode, product }) {
+function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction, product }) {
   const { t } = useTranslation("viewer");
   const [viewerState, setViewerState] = useState(() => createViewerInitialState(product));
   const [activeHotspotId, setActiveHotspotId] = useState(null);
@@ -83,6 +93,7 @@ function ProductViewerSession({ mode, product }) {
   const canvasRef = useRef(null);
   const pendingHotspotActionRef = useRef(null);
   const embedded = mode === "admin-preview";
+  const quickView = mode === "quick-view";
   const introConfig = viewerState.introConfig ?? product.introConfig;
 
   useEffect(() => {
@@ -215,6 +226,7 @@ function ProductViewerSession({ mode, product }) {
   }
 
   function handleHotspotClick(hotspot) {
+    if (quickView) return;
     const hotspotId = hotspot.id ?? hotspot.localId;
     // Only count real visitor engagement, not the admin's own preview clicks.
     if (!embedded) recordHotspotClick(product.id, hotspotId);
@@ -254,7 +266,7 @@ function ProductViewerSession({ mode, product }) {
 
   // Keyboard arrows advance/reverse an active guided tour; Escape stops it.
   useEffect(() => {
-    if (!tourEnabled || !tourState.active) return undefined;
+    if (quickView || !tourEnabled || !tourState.active) return undefined;
     function onKeyDown(event) {
       const target = event.target;
       if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
@@ -271,7 +283,7 @@ function ProductViewerSession({ mode, product }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
-  }, [tourEnabled, tourState.active]);
+  }, [quickView, tourEnabled, tourState.active]);
 
   function closeHotspotDetail() {
     setRevealedHotspotId(null);
@@ -306,7 +318,7 @@ function ProductViewerSession({ mode, product }) {
 
   return (
     <section
-      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
+      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
       data-model-ready={modelReady ? "true" : "false"}
       ref={shellRef}
     >
@@ -332,7 +344,7 @@ function ProductViewerSession({ mode, product }) {
               environmentConfig={viewerState.environmentConfig}
               floorConfig={viewerState.floorConfig}
               hiddenLayers={viewerState.hiddenLayers}
-              hotspotsVisible={viewerState.hotspotsVisible && !activeHotspot}
+              hotspotsVisible={!quickView && viewerState.hotspotsVisible && !activeHotspot}
               lightingConfig={viewerState.lightingConfig}
               modelUrl={product.modelUrl}
               onHotspotClick={handleHotspotClick}
@@ -374,7 +386,7 @@ function ProductViewerSession({ mode, product }) {
             />
           </Suspense>
         </Canvas>
-        <FpsCounter />
+        {!quickView && <FpsCounter />}
         {!modelReady && (
           <div className="pv-loading-overlay" role="status" aria-live="polite">
             <div className="pv-loading-card">
@@ -386,9 +398,24 @@ function ProductViewerSession({ mode, product }) {
             </div>
           </div>
         )}
+        {quickView && modelLoadError && (
+          <div className="pv-loading-overlay pv-loading-overlay--error" role="alert">
+            <div className="pv-loading-card">
+              <div>
+                <div className="pv-loading-title">{t("info.modelLoadError")}</div>
+                <div className="pv-loading-detail">{product.name}</div>
+              </div>
+              {onModelErrorAction && modelErrorActionLabel && (
+                <button className="pv-loading-action" onClick={onModelErrorAction} type="button">
+                  {modelErrorActionLabel}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {modelReady && uiHidden ? (
+      {quickView ? null : modelReady && uiHidden ? (
         <button className="pv-restore-ui" type="button" onClick={() => setUiHidden(false)} title={t("controls.showUi")}>
           <PanelRightOpen aria-hidden="true" />
         </button>

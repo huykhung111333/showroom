@@ -1,3 +1,5 @@
+import { normalizeFocus } from "../canvas/hotspotSchema";
+
 export const ENVIRONMENT_PRESETS = [
   { value: "", label: "None" },
   { value: "studio", label: "Studio" },
@@ -72,14 +74,22 @@ export function normalizeFocusTarget(entry, hotspots = []) {
   const source = entry?.cameraPosition || entry?.focus ? entry : hotspot ?? entry;
   if (!source) return null;
 
-  const cameraPosition = source.focus?.cameraPosition ?? source.cameraPosition ?? hotspot?.cameraPosition;
+  // When resolving from a hotspot - either the entry itself (direct click)
+  // or one looked up via hotspotId - route the final fallback through the
+  // same canonical normalizeFocus the admin editor's preview uses
+  // (hotspotSchema.js), instead of a second hand-rolled default chain that
+  // could drift from it. Pure tour-step entries have no hotspot, so this
+  // stays null and the existing tour-step fields below are used as-is.
+  const resolvedHotspot = hotspot ?? (source?.marker || source?.markerPosition || source?.action ? source : null);
+  const canonicalFocus = resolvedHotspot ? normalizeFocus(resolvedHotspot.focus ?? {}, resolvedHotspot) : null;
+
+  const cameraPosition = source.focus?.cameraPosition ?? source.cameraPosition ?? canonicalFocus?.cameraPosition;
   const cameraTarget =
     source.focus?.cameraTarget ??
     source.focus?.target ??
     source.cameraTarget ??
     source.target ??
-    hotspot?.cameraTarget ??
-    hotspot?.target ??
+    canonicalFocus?.target ??
     getHotspotPosition(hotspot);
 
   if (!isVector3(cameraPosition) || !isVector3(cameraTarget)) return null;
@@ -87,9 +97,9 @@ export function normalizeFocusTarget(entry, hotspots = []) {
   return {
     cameraPosition,
     cameraTarget,
-    transitionPreset: source.focus?.transitionPreset ?? source.transitionPreset ?? "smooth_orbit",
-    easingId: source.focus?.easingId ?? source.easingId ?? "smooth",
-    durationMs: source.focus?.durationMs ?? source.durationMs ?? 1200,
+    transitionPreset: source.focus?.transitionPreset ?? source.transitionPreset ?? canonicalFocus?.transitionPreset ?? "smooth_orbit",
+    easingId: source.focus?.easingId ?? source.easingId ?? canonicalFocus?.easingId ?? "smooth",
+    durationMs: source.focus?.durationMs ?? source.durationMs ?? canonicalFocus?.durationMs ?? 1200,
   };
 }
 

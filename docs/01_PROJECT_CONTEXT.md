@@ -50,13 +50,17 @@ or extend it as a real staging/production auth mechanism.
 
 Visitor-facing:
 
-- Product catalog listing (with search) and a lightweight Product Detail
-  page at `/products/:id`, separate from the V1 3D viewer at
+- Product catalog listing (with search) opens a lightweight 3D quick-view
+  modal via `/products?preview=:id`. The Product Detail page remains available
+  at `/products/:id`, separate from the full V1 3D viewer at
   `/products/:id/view`. Legacy `/showroom/:productId` redirects to
   `/products/:productId`.
-- Showroom V2 listing (with search/spaceType filter) and a lightweight
-  Showroom Detail page at `/showrooms/:id`, separate from the FPS-style
-  viewer at `/showrooms/:id/enter`.
+- Showroom V2 compact catalog listing for high-volume browsing (with
+  search/spaceType filter, client-side sort, and load-more URL state), a
+  lightweight Showroom Detail page at `/showrooms/:id`, and a separate
+  FPS-style viewer entry at `/showrooms/:id/enter`. Published showrooms use a
+  real IMAGE asset thumbnail when configured, falling back to space-type visual
+  placeholders.
 - Product colors/materials, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, and share URL.
 - V2 product hover/selection, V1 modal overlay, per-placement overrides,
@@ -76,7 +80,9 @@ Operator-facing:
   restore to draft.
 - Complete Showroom V2 editor: full-screen shell, placements, transform tools,
   undo/redo, room and spawn settings, working copies, publish validation,
-  thumbnail Asset workflow, local GLB import and promotion workflow.
+  Media tab for thumbnail and showroom gallery IMAGE assets (choose READY
+  IMAGE, upload IMAGE, clear, edit gallery metadata, reorder, or capture current
+  canvas view), local GLB import and promotion workflow.
 
 ## Repository Map
 

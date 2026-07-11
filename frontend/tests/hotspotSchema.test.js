@@ -114,3 +114,13 @@ test("normalizeHotspot does not mutate its input", () => {
   normalizeHotspot(input);
   assert.deepEqual(input, snapshot);
 });
+
+test("normalizeHotspot defaults focus.customized to false", () => {
+  const result = normalizeHotspot({});
+  assert.equal(result.focus.customized, false);
+});
+
+test("normalizeHotspot preserves focus.customized when true", () => {
+  const result = normalizeHotspot({ focus: { customized: true, cameraPosition: [1, 1, 1], target: [0, 0, 0] } });
+  assert.equal(result.focus.customized, true);
+});

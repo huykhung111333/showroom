@@ -79,7 +79,7 @@ function normalizeStyle(style, legacyIconType) {
   };
 }
 
-function normalizeFocus(focus, hotspot) {
+export function normalizeFocus(focus, hotspot = {}) {
   const position = vec3(focus.cameraPosition ?? hotspot.cameraPosition, [0, 1, 3]);
   const target = vec3(
     focus.target ?? hotspot.target ?? hotspot.marker?.position ?? hotspot.markerPosition,
@@ -92,6 +92,7 @@ function normalizeFocus(focus, hotspot) {
     transitionPreset: pick(focus.transitionPreset, TRANSITION_PRESETS, "smooth_orbit"),
     easingId: pick(focus.easingId, EASING_IDS, "smooth"),
     durationMs: resolveDuration(focus.durationMs),
+    customized: focus.customized === true,
   };
 }
 

@@ -4,7 +4,6 @@ import { Box, Copy, Eye, GripVertical, MapPin, Move, Redo2, Trash2, Undo2, X } f
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
-import { HotspotForm } from "./HotspotForm";
 
 export function HotspotPanel() {
   const { t } = useTranslation("editor");
@@ -125,8 +124,6 @@ export function HotspotPanel() {
           </ul>
         )}
       </section>
-
-      {selectedId && <HotspotForm localId={selectedId} />}
     </div>
   );
 }
@@ -162,7 +159,11 @@ function HotspotListItem({ anchorStatus, clickCount, hotspot, index, onDragStart
         <small>{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
       </span>
       {clickCount > 0 && (
-        <span className="pe-hotspot-card-clicks" title={t("hotspotPanel.clickCount", { count: clickCount })}>
+        <span
+          aria-label={t("hotspotPanel.clickCount", { count: clickCount })}
+          className="pe-hotspot-card-clicks"
+          title={t("hotspotPanel.clickCount", { count: clickCount })}
+        >
           {clickCount}
         </span>
       )}

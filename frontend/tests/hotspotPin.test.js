@@ -11,11 +11,13 @@ const markerSource = readFileSync(new URL("../src/admin/editor/HotspotMarker.jsx
 const viewerSource = readFileSync(new URL("../src/viewer/ViewerHotspots.jsx", import.meta.url), "utf8");
 
 describe("HotspotPin HTML marker", () => {
-  it("renders through drei <Html> with occlusion instead of a manual raycast", () => {
+  it("renders through drei <Html> and occludes via a manual epsilon-guarded raycast", () => {
     assert.ok(pinSource, "HotspotPin.jsx must exist");
     assert.ok(/from "@react-three\/drei"/.test(pinSource), "must import from @react-three/drei");
     assert.ok(/\bHtml\b/.test(pinSource), "must use the drei Html overlay");
-    assert.ok(/\bocclude\b/.test(pinSource), "must pass occlude so pins hide behind geometry");
+    assert.ok(!/<Html[^>]*\bocclude\b/.test(pinSource), "must not use drei's zero-tolerance occlude prop (self-occlusion false positives on curved geometry)");
+    assert.ok(/\bRaycaster\b/.test(pinSource), "must raycast manually against the scene");
+    assert.ok(pinSource.includes("isBlockingHit"), "must use the shared epsilon-guarded occlusion check");
   });
 
   it("reuses the existing pulse-pin CSS (editor + viewer variants)", () => {
@@ -44,9 +46,11 @@ describe("HotspotPin distance fade (T4.2)", () => {
     assert.ok(/buttonRef\.current\.style\.opacity/.test(pinSource), "must write opacity directly to the DOM node, not via setState");
   });
 
-  it("skips fade work entirely when maxDistance is not set (default 0 = unlimited)", () => {
+  it("defaults maxDistance to 0 (unlimited/no fade) without skipping the per-frame occlusion check", () => {
     assert.ok(/maxDistance = 0/.test(pinSource), "defaults maxDistance to 0 (unlimited/no fade)");
-    assert.ok(/!\(maxDistance > 0\)/.test(pinSource), "bails out of the per-frame work when disabled");
+    // The whole per-frame block must NOT early-return just because fade is
+    // off - occlusion still needs to run every frame regardless of maxDistance.
+    assert.ok(!/!\(maxDistance > 0\)/.test(pinSource), "must not bail out of the whole per-frame block when fade is disabled");
   });
 
   it("reuses a single scratch Vector3 across frames (no per-frame allocation)", () => {

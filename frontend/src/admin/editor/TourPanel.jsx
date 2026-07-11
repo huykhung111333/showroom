@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Video } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
-import { TourStepForm } from "./TourStepForm";
 import { EditorIconButton } from "./EditorIconButton";
 import { EditorActionRow, EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 
@@ -132,8 +131,6 @@ export function TourPanel() {
           );
         })}
       </ul>
-
-      {selectedId && <TourStepForm localId={selectedId} />}
     </div>
   );
 }

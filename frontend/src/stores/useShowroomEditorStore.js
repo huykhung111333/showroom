@@ -1,4 +1,11 @@
 import { create } from "zustand";
+import {
+  normalizeGallery,
+  removeGalleryItem,
+  reorderGallery,
+  updateGalleryItem,
+  upsertGalleryAsset,
+} from "./mediaGallery.js";
 
 const DEFAULT_CONFIG = {
   name: "",
@@ -6,6 +13,8 @@ const DEFAULT_CONFIG = {
   description: "",
   spaceType: "INFINITE_STUDIO",
   templateId: null,
+  thumbnailAssetId: null,
+  gallery: [],
   roomConfig: {
     width: 12,
     depth: 12,
@@ -39,7 +48,12 @@ function clone(value) {
 }
 
 function normalizeConfig(config) {
-  return { ...clone(DEFAULT_CONFIG), ...(config && typeof config === "object" ? clone(config) : {}) };
+  const source = { ...clone(DEFAULT_CONFIG), ...(config && typeof config === "object" ? clone(config) : {}) };
+  return {
+    ...source,
+    thumbnailAssetId: source.thumbnailAssetId ?? null,
+    gallery: normalizeGallery(source.gallery),
+  };
 }
 
 function localId() {
@@ -127,7 +141,84 @@ export const useShowroomEditorStore = create((set, get) => ({
 
   updateConfig(patch, label = "update_showroom") {
     pushCommand(set, label, (state) => ({
-      draftConfig: { ...state.draftConfig, ...clone(patch) },
+      draftConfig: normalizeConfig({ ...state.draftConfig, ...clone(patch) }),
+    }));
+  },
+
+  addGalleryImage(asset) {
+    if (asset?.kind && asset.kind !== "IMAGE") return;
+    pushCommand(set, "add_showroom_gallery_image", (state) => {
+      const nextGallery = upsertGalleryAsset(state.draftConfig.gallery, asset);
+      const nextThumbnailAssetId = state.draftConfig.thumbnailAssetId || asset?.id || null;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery: nextGallery,
+          thumbnailAssetId: nextThumbnailAssetId,
+        },
+      };
+    });
+  },
+
+  updateGalleryImage(id, patch) {
+    pushCommand(set, "update_showroom_gallery_image", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: updateGalleryItem(state.draftConfig.gallery, id, patch),
+      },
+    }));
+  },
+
+  removeGalleryImage(id) {
+    pushCommand(set, "remove_showroom_gallery_image", (state) => {
+      const current = normalizeGallery(state.draftConfig.gallery);
+      const removed = current.find((item) => item.id === id);
+      const clearsThumbnail = removed?.assetId && removed.assetId === state.draftConfig.thumbnailAssetId;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery: removeGalleryItem(current, id),
+          thumbnailAssetId: clearsThumbnail ? null : state.draftConfig.thumbnailAssetId,
+        },
+      };
+    });
+  },
+
+  reorderGalleryImage(fromIndex, toIndex) {
+    pushCommand(set, "reorder_showroom_gallery_image", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: reorderGallery(state.draftConfig.gallery, fromIndex, toIndex),
+      },
+    }));
+  },
+
+  setDefaultGalleryImage(id) {
+    const item = normalizeGallery(get().draftConfig.gallery).find((entry) => entry.id === id);
+    if (!item?.assetId) return;
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: item.assetId,
+      },
+    }));
+  },
+
+  setThumbnailAsset(assetId) {
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: assetId ?? null,
+      },
+    }));
+  },
+
+  clearThumbnailAsset() {
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: null,
+      },
     }));
   },
 
