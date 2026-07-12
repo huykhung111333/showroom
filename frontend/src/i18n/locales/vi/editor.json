@@ -445,6 +445,8 @@
     "clearSelectedImage": "Xóa ảnh đã chọn",
     "cancelUpload": "Hủy tải lên ảnh",
     "uploadedAndAdded": "Đã tải ảnh lên và thêm vào thư viện.",
+    "possibleDuplicate_one": "Ảnh này có thể trùng với {{count}} asset đã có — cân nhắc dùng lại thay vì tải lên mới.",
+    "possibleDuplicate_other": "Ảnh này có thể trùng với {{count}} asset đã có — cân nhắc dùng lại thay vì tải lên mới.",
     "uploadedNotReady": "Ảnh đã tải lên nhưng chưa sẵn sàng (READY).",
     "uploadCancelled": "Đã hủy tải lên.",
     "defaultSelected": "Đã chọn mặc định",

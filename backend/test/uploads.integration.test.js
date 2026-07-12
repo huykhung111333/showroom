@@ -149,6 +149,59 @@ test("complete uses actual metadata, is idempotent, and invalid objects are remo
   assert.equal(result.body.previewStatus, null);
 });
 
+test("complete returns advisory duplicateCandidates and stays idempotent (real JSON-path query)", async () => {
+  const etag = `dup-${randomUUID()}`;
+
+  // First upload of this content: no prior candidates.
+  const first = await create();
+  objects.set(uploadKey(first), { ...validObject(), etag });
+  const firstDone = await request(`/admin/uploads/${first.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(firstDone.body.status, "READY");
+  assert.ok(Array.isArray(firstDone.body.duplicateCandidates), "field is always present");
+  assert.deepEqual(firstDone.body.duplicateCandidates, [], "the first upload has no duplicates");
+  // Additive field only — the existing asset shape is unchanged.
+  assert.ok(firstDone.body.id && firstDone.body.key && firstDone.body.status);
+
+  // Second upload of identical content (same etag+size+kind, same null org):
+  // the first asset surfaces as a candidate.
+  const second = await create();
+  objects.set(uploadKey(second), { ...validObject(), etag });
+  const secondDone = await request(`/admin/uploads/${second.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(secondDone.body.status, "READY");
+  assert.deepEqual(
+    secondDone.body.duplicateCandidates.map((c) => c.id),
+    [first.body.asset.id],
+    "the pre-existing identical asset is flagged",
+  );
+
+  // Idempotency: completing the same asset again returns the same candidates.
+  const secondAgain = await request(`/admin/uploads/${second.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.deepEqual(
+    secondAgain.body.duplicateCandidates.map((c) => c.id),
+    secondDone.body.duplicateCandidates.map((c) => c.id),
+    "repeated complete must not change duplicateCandidates",
+  );
+
+  // An upload with no etag fingerprint carries an empty (never undefined) list.
+  const noFingerprint = await create();
+  objects.set(uploadKey(noFingerprint), { ...validObject(), etag: null });
+  const noFingerprintDone = await request(`/admin/uploads/${noFingerprint.body.asset.id}/complete`, {
+    method: "POST",
+    headers: adminHeaders,
+  });
+  assert.equal(noFingerprintDone.body.status, "READY");
+  assert.deepEqual(noFingerprintDone.body.duplicateCandidates, []);
+});
+
 test("cancel is idempotent, preserves the record, blocks references, and retry reuses the asset", async () => {
   const created = await create();
   objects.set(uploadKey(created), validObject());

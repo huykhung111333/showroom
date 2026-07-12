@@ -54,6 +54,22 @@ async function makeAsset({ organizationId = null } = {}) {
   return asset.id;
 }
 
+async function makeReadyAsset({ organizationId = null, etag, sizeBytes = 10 } = {}) {
+  const asset = await prisma.asset.create({
+    data: {
+      key: `models/dup-${randomUUID()}.glb`,
+      kind: "MODEL",
+      status: "READY",
+      sizeBytes,
+      organizationId,
+      visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
+      ...(etag ? { metadata: { etag } } : {}),
+    },
+  });
+  assetIds.push(asset.id);
+  return asset.id;
+}
+
 function api(path, { method = "GET", auth, body } = {}) {
   return fetch(`${base}${path}`, {
     method,
@@ -105,6 +121,50 @@ test("org actor cannot see or delete another org's asset", async () => {
   const ids = (await list.json()).map((a) => a.id);
   assert.ok(!ids.includes(ownB), "must not list another org's asset");
   assert.equal((await api(`/admin/assets/${ownB}`, { auth: authA })).status, 404);
+});
+
+test("duplicate scan groups an org actor's own identical assets and never crosses tenants", async () => {
+  const orgA = await makeOrg("dupA");
+  const orgB = await makeOrg("dupB");
+  const authA = await makeOrgUser(orgA.id);
+  const etag = `scan-${randomUUID()}`;
+
+  const ownOne = await makeReadyAsset({ organizationId: orgA.id, etag });
+  const ownTwo = await makeReadyAsset({ organizationId: orgA.id, etag });
+  const otherOrg = await makeReadyAsset({ organizationId: orgB.id, etag }); // same content, different tenant
+  const shared = await makeReadyAsset({ organizationId: null, etag }); // system-owned, same content
+
+  const res = await api("/admin/assets/duplicates", { auth: authA });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+
+  const group = body.groups.find((g) => g.etag === etag);
+  assert.ok(group, "the org's two identical assets form a group");
+  const memberIds = group.members.map((m) => m.id).sort();
+  assert.deepEqual(memberIds, [ownOne, ownTwo].sort(), "only the actor's own org assets are grouped");
+
+  const allMemberIds = body.groups.flatMap((g) => g.members.map((m) => m.id));
+  assert.ok(!allMemberIds.includes(otherOrg), "another org's asset must never appear");
+  assert.ok(!allMemberIds.includes(shared), "a system-owned asset must not appear for an org actor");
+  // Members carry a narrow contract, not raw metadata.
+  for (const member of group.members) {
+    assert.deepEqual(Object.keys(member).sort(), ["createdAt", "id", "key"]);
+  }
+});
+
+test("duplicate scan reports truncation and respects a capped limit", async () => {
+  const orgA = await makeOrg("dupTrunc");
+  const authA = await makeOrgUser(orgA.id);
+  const etag = `trunc-${randomUUID()}`;
+  await makeReadyAsset({ organizationId: orgA.id, etag });
+  await makeReadyAsset({ organizationId: orgA.id, etag });
+  await makeReadyAsset({ organizationId: orgA.id, etag });
+
+  const res = await api("/admin/assets/duplicates?limit=2", { auth: authA });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.scannedCount, 2);
+  assert.equal(body.truncated, true);
 });
 
 test("bulk system asset ops require system.shared.manage", async () => {

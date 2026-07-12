@@ -25,6 +25,7 @@ import {
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
+import { duplicateCandidateCount, hasDuplicateCandidates } from "./galleryDuplicateWarning";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
@@ -377,6 +378,11 @@ export function GalleryPanel({ adminApiKey }) {
         )}
         {uploadError && <p className="pe-error" role="alert">{uploadError}</p>}
         {upload.phase === "ready" && <p className="pe-muted">{t("galleryPanel.uploadedAndAdded")}</p>}
+        {upload.phase === "ready" && hasDuplicateCandidates(upload.asset) && (
+          <p className="pe-warning" role="status">
+            {t("galleryPanel.possibleDuplicate", { count: duplicateCandidateCount(upload.asset) })}
+          </p>
+        )}
         {upload.phase === "invalid" && <p className="pe-error" role="alert">{t("galleryPanel.uploadedNotReady")}</p>}
         {upload.phase === "cancelled" && <p className="pe-muted">{t("galleryPanel.uploadCancelled")}</p>}
         {upload.error && <p className="pe-error" role="alert">{upload.error.message ?? String(upload.error)}</p>}

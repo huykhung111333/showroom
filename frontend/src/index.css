@@ -15296,6 +15296,7 @@ label.v2-panel-search {
 .pe-hint          { font-size: 11px; color: var(--pe-text3); margin: 0.25rem 0; }
 .pe-muted         { font-size: 12px; color: var(--pe-text2); margin: 0; }
 .pe-success       { font-size: 12px; color: var(--pe-green); margin: 0; }
+.pe-warning       { font-size: 12px; color: var(--pe-amber); margin: 0.25rem 0; }
 .pe-error         { font-size: 12px; color: var(--pe-red);   margin: 0.25rem 0; }
 .pe-error-summary { font-size: 12px; color: var(--pe-red);   margin: 0 0 0.5rem; }
 

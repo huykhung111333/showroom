@@ -459,6 +459,8 @@
     "clearSelectedImage": "Clear selected image",
     "cancelUpload": "Cancel image upload",
     "uploadedAndAdded": "Image uploaded and added to the gallery.",
+    "possibleDuplicate_one": "This image may be a duplicate of {{count}} existing asset — consider reusing it instead.",
+    "possibleDuplicate_other": "This image may be a duplicate of {{count}} existing assets — consider reusing one instead.",
     "uploadedNotReady": "Image uploaded but is not READY yet.",
     "uploadCancelled": "Upload cancelled.",
     "defaultSelected": "Default selected",

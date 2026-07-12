@@ -323,6 +323,26 @@ Admin-generated upload keys are flat by kind:
 
 Manual preview image uploads also create IMAGE Assets under `images/`.
 
+Advisory duplicate detection:
+
+- On complete, the response carries an additive `duplicateCandidates` array
+  (empty when none): other `READY` assets that share the same content
+  fingerprint within the **same** ownership scope. The fingerprint is the R2
+  `ETag` captured into `Asset.metadata.etag` at validation time (a reliable
+  signal for the direct single-PUT uploads used here, guarded by `sizeBytes`
+  equality) — it is advisory, not a cryptographic checksum, and never proof of
+  exact equality. The `checksum` column stays unused (opt-in R2 checksum headers
+  are not requested at upload).
+- `GET /api/admin/assets/duplicates` scans the library for groups of assets
+  sharing `(kind, sizeBytes, etag)`. It is read-only, capped/paginated
+  (`take: limit + 1`, reporting `scannedCount`/`truncated`), and returns
+  members as `{ id, key, createdAt }` only.
+- Matching is **exact organization ownership** (null↔null for system-owned, or
+  the exact `organizationId`), deliberately not reusing `resourceScopeWhere`,
+  so a duplicate is never surfaced or reused across a tenant boundary.
+- Behavior is advisory only: nothing is auto-deleted or auto-reused; the gallery
+  upload UI shows a "may be a duplicate" notice and keeps the upload.
+
 Preview generation flow:
 
 1. When a `MODEL` or `HDR` Asset reaches `READY`, backend upserts a

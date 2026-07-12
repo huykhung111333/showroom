@@ -16,7 +16,12 @@ import {
   backfillPrimaryPreviewJobs,
   enqueuePrimaryPreviewJob,
 } from "../lib/assetPreviewService.js";
-import { parsePagination } from "../lib/pagination.js";
+import { clampInteger, parsePagination } from "../lib/pagination.js";
+import {
+  DUPLICATE_SCAN_DEFAULT_LIMIT,
+  DUPLICATE_SCAN_MAX_LIMIT,
+  scanDuplicateAssets,
+} from "../lib/assetDedup.js";
 import prisma from "../lib/prisma.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
@@ -113,6 +118,24 @@ router.post(
       onlyMissing: req.validatedBody.onlyMissing ?? true,
     });
     res.json({ queued: result.queued, skipped: result.skipped, limit: result.limit });
+  }),
+);
+
+// Advisory: groups READY assets that share (kind, sizeBytes, etag) so an
+// operator can spot content duplicates already in the library. EXACT-ownership
+// scoped (org actors see only their org; system actors see only system-owned
+// assets) — no cross-tenant grouping. Registered before "/:id" so "duplicates"
+// is not captured as an asset id. See scanDuplicateAssets for the advisory
+// truncation contract.
+router.get(
+  "/duplicates",
+  asyncHandler(async (req, res) => {
+    const limit = clampInteger(req.query.limit, DUPLICATE_SCAN_DEFAULT_LIMIT, DUPLICATE_SCAN_MAX_LIMIT);
+    const result = await scanDuplicateAssets(prisma, {
+      organizationId: req.actor?.organizationId ?? null,
+      limit,
+    });
+    res.json(result);
   }),
 );
 
