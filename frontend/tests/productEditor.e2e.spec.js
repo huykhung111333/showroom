@@ -12,6 +12,21 @@ import process from "node:process";
 
 const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 
+// Products created here persist in the shared showroom_e2e DB. Track them and
+// delete them after this file so a published test product does not leak into
+// the public catalog that public-routes.smoke asserts exact counts against.
+const createdProductIds = new Set();
+
+test.afterAll(async () => {
+  for (const id of createdProductIds) {
+    await fetch(`${BACKEND}/api/products/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "x-admin-api-key": "test-admin-key" },
+    }).catch(() => {});
+  }
+  createdProductIds.clear();
+});
+
 /** Sign in and wait for the admin key screen to disappear. */
 async function loginAdmin(page, path = "/admin") {
   // This suite asserts on hardcoded English text throughout; pin the app to
@@ -42,7 +57,9 @@ async function createDraftViaApi(name, extra = {}) {
     body: JSON.stringify({ name, ...extra }),
   });
   if (!res.ok) throw new Error(`Create draft failed: ${res.status}`);
-  return res.json();
+  const body = await res.json();
+  if (body?.id) createdProductIds.add(body.id);
+  return body;
 }
 
 /** GET /api/admin/assets?kind=MODEL&status=READY — returns the first seeded READY model asset id. */
