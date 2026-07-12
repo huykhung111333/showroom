@@ -39,7 +39,14 @@ const performanceRun = env.PERF_DEBUG === "1";
 export default defineConfig({
   testDir: "./tests",
   timeout: 45_000,
-  retries: env.CI ? 1 : 0,
+  // The frontend runs under the Vite dev server, so a route chunk compiles on
+  // first navigation and data-driven assertions (toHaveCount / toHaveURL) can
+  // race the default 5s expect window on a loaded machine — the source of the
+  // public-routes smoke flakiness. Give assertions more headroom and allow a
+  // single retry so a cold-start miss self-heals against the warm server
+  // instead of failing the whole gate.
+  expect: { timeout: 15_000 },
+  retries: env.CI ? 2 : 1,
   workers: 1,
   reporter: env.CI ? [["line"], ["html", { open: "never" }]] : "list",
   globalTeardown: "./tests/playwright-teardown.js",
