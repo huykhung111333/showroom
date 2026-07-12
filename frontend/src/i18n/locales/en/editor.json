@@ -223,6 +223,15 @@
     "clickCount_one": "{{count}} click",
     "clickCount_other": "{{count}} clicks",
     "escToCancel": "Press Esc to cancel",
+    "navigation": "Annotation navigation",
+    "enableNavigation": "Enable Previous / Next navigation",
+    "showNumbers": "Show numbered markers",
+    "previewNavigation": "Preview annotation navigation",
+    "navigationHint": "The hotspot list order is the visitor navigation order.",
+    "saveFocusFromCamera": "Press S to save this camera stop",
+    "updateFocusFromCamera": "Camera stop saved. Press S to update",
+    "focusSaved": "Camera stop saved",
+    "saveFocusButton": "Save stop",
     "actionLabels": {
       "panel": "Panel",
       "callout": "Callout",
@@ -246,7 +255,12 @@
     "pingPong": "Ping-pong",
     "steps": "Steps",
     "captureHint": "Capture the current camera view to create a tour stop.",
-    "untitledStep": "Untitled step"
+    "untitledStep": "Untitled step",
+    "readOnlyTitle": "Legacy tour is read-only",
+    "readOnlyDescription": "Create and order visitor navigation in the Hotspots tab. Existing steps remain available during migration and are not deleted on save.",
+    "noLegacySteps": "This product has no legacy tour steps.",
+    "linkedHotspot": "Linked hotspot",
+    "cameraOnly": "Camera-only step"
   },
   "introPanel": {
     "enabled": "Enabled",
@@ -429,6 +443,7 @@
     "noThumbnailSelected": "No thumbnail",
     "thumbnailShortcutHint": "You can still use “Set as product thumbnail” inside the gallery as a shortcut.",
     "searchImageAssets": "Search image assets...",
+    "unusedOnly": "Unused only",
     "loadingImageLibrary": "Loading image library...",
     "imageLibraryLoadFailed": "Could not load image assets.",
     "noImageAssets": "No ready image assets match this search.",

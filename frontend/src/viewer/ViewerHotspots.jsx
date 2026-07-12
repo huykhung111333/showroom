@@ -3,14 +3,15 @@ import { useThree } from "@react-three/fiber";
 import { offsetHotspotPosition, resolveHotspotAnchor } from "../canvas/hotspotAnchors";
 import { HotspotPin } from "../canvas/HotspotPin";
 
-export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick, visible = true }) {
+export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick, showNumbers = false, visible = true }) {
   if (!visible || hotspots.length === 0) return null;
 
-  return hotspots.map((hotspot) => {
+  return hotspots.map((hotspot, index) => {
     return (
       <ViewerHotspotMarker
         active={activeHotspotId === hotspot.id || activeHotspotId === hotspot.localId}
         hotspot={hotspot}
+        number={showNumbers ? index + 1 : null}
         key={hotspot.id ?? hotspot.localId}
         onClick={onHotspotClick}
       />
@@ -18,7 +19,7 @@ export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick,
   });
 }
 
-function ViewerHotspotMarker({ active, hotspot, onClick }) {
+function ViewerHotspotMarker({ active, hotspot, number, onClick }) {
   const { scene } = useThree();
   const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
   const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
@@ -28,8 +29,9 @@ function ViewerHotspotMarker({ active, hotspot, onClick }) {
   return (
     <HotspotPin
       active={active}
+      content={number}
       label={label}
-      markerStyle={hotspot.marker?.style}
+      markerStyle={number ? { ...hotspot.marker?.style, shape: "numbered" } : hotspot.marker?.style}
       maxDistance={maxDistance}
       onClick={() => onClick?.(hotspot)}
       position={markerPosition}

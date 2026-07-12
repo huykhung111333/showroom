@@ -1,4 +1,4 @@
-import { normalizeFocus } from "../canvas/hotspotSchema";
+import { normalizeFocus } from "../canvas/hotspotSchema.js";
 
 export const ENVIRONMENT_PRESETS = [
   { value: "", label: "None" },

@@ -223,6 +223,15 @@
     "clickCount_one": "{{count}} lượt nhấp",
     "clickCount_other": "{{count}} lượt nhấp",
     "escToCancel": "Nhấn Esc để hủy",
+    "navigation": "Điều hướng chú thích",
+    "enableNavigation": "Bật điều hướng Trước / Tiếp theo",
+    "showNumbers": "Hiển thị marker đánh số",
+    "previewNavigation": "Xem thử điều hướng chú thích",
+    "navigationHint": "Thứ tự danh sách điểm nhấn cũng là thứ tự khách xem.",
+    "saveFocusFromCamera": "Nhấn S để lưu điểm dừng camera",
+    "updateFocusFromCamera": "Đã lưu điểm dừng camera. Nhấn S để cập nhật",
+    "focusSaved": "Đã lưu điểm dừng camera",
+    "saveFocusButton": "Lưu điểm dừng",
     "actionLabels": {
       "panel": "Bảng",
       "callout": "Chú thích",
@@ -245,7 +254,12 @@
     "pingPong": "Lặp qua lại",
     "steps": "Các bước",
     "captureHint": "Chụp góc nhìn camera hiện tại để tạo một điểm dừng tham quan.",
-    "untitledStep": "Bước chưa đặt tên"
+    "untitledStep": "Bước chưa đặt tên",
+    "readOnlyTitle": "Tour cũ đang ở chế độ chỉ đọc",
+    "readOnlyDescription": "Hãy tạo và sắp xếp điều hướng cho khách trong tab Điểm nhấn. Các bước cũ được giữ nguyên trong thời gian migration và không bị xóa khi lưu.",
+    "noLegacySteps": "Sản phẩm này không có bước tour cũ.",
+    "linkedHotspot": "Đã liên kết điểm nhấn",
+    "cameraOnly": "Bước chỉ có camera"
   },
   "introPanel": {
     "enabled": "Đang bật",
@@ -416,6 +430,7 @@
     "noThumbnailSelected": "Chưa có thumbnail",
     "thumbnailShortcutHint": "Bạn vẫn có thể dùng nút “Đặt làm ảnh đại diện sản phẩm” trong gallery như một shortcut.",
     "searchImageAssets": "Tìm image asset...",
+    "unusedOnly": "Chỉ hiện ảnh chưa dùng",
     "loadingImageLibrary": "Đang tải thư viện ảnh...",
     "imageLibraryLoadFailed": "Không thể tải danh sách image asset.",
     "noImageAssets": "Không có image asset READY phù hợp.",

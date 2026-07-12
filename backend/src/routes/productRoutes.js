@@ -359,6 +359,7 @@ async function serializePublishedProductConfig(req, product) {
     defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
     hotspots: resolveHotspotMediaUrls(req, Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots),
+    hotspotNavigation: source.hotspotNavigation ?? serialized.hotspotNavigation ?? null,
     tour: source.tour ?? serialized.tour ?? null,
     tourSteps: Array.isArray(source.tour?.steps) ? source.tour.steps : serialized.tourSteps,
   };
@@ -411,6 +412,7 @@ async function serializeDraftProductConfig(req, product) {
     defaultColorId: source.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? null,
     hotspots: resolveHotspotMediaUrls(req, hotspots),
+    hotspotNavigation: source.hotspotNavigation ?? null,
     tour: source.tour ?? { enabled: tourSteps.length > 0, autoPlay: false, loopMode: "none", steps: tourSteps },
     tourSteps,
   };

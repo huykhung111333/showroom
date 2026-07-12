@@ -31,3 +31,28 @@ describe("hotspot placement affordance", () => {
     assert.equal(typeof vi.hotspotPanel?.escToCancel, "string");
   });
 });
+
+describe("hotspot focus capture shortcut", () => {
+  it("renders a bottom-center floating focus bar for the active hotspot", () => {
+    assert.ok(canvasSource.includes("pe-canvas-focus-bar"), "renders the focus capture bar");
+    assert.ok(canvasSource.includes("selectedHotspotLocalId"), "bar is tied to the selected hotspot");
+    assert.ok(canvasSource.includes("setSelectedHotspotFocusFromCurrentCamera"), "bar saves focus through the store action");
+  });
+
+  it("saves focus with S and ignores editable or modal targets", () => {
+    assert.ok(/event\.key\.toLowerCase\(\) !== "s"/.test(canvasSource), "listens for the S key");
+    assert.ok(canvasSource.includes("shouldIgnoreHotspotFocusShortcut"), "centralizes shortcut guard logic");
+    assert.ok(canvasSource.includes("contenteditable"), "ignores contenteditable targets");
+    assert.ok(canvasSource.includes('[role="dialog"]'), "ignores dialog/modal targets");
+    assert.ok(canvasSource.includes("preventDefault"), "claims the shortcut when capture runs");
+  });
+
+  it("defines focus capture labels in both locales", () => {
+    for (const dict of [en, vi]) {
+      assert.equal(typeof dict.hotspotPanel?.saveFocusFromCamera, "string");
+      assert.equal(typeof dict.hotspotPanel?.updateFocusFromCamera, "string");
+      assert.equal(typeof dict.hotspotPanel?.focusSaved, "string");
+      assert.equal(typeof dict.hotspotPanel?.saveFocusButton, "string");
+    }
+  });
+});

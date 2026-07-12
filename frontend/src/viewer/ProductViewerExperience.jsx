@@ -16,7 +16,6 @@ import {
   PanelRightOpen,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
-import { FpsCounter } from "../canvas/FpsCounter";
 import { IntroAnimController } from "../canvas/IntroAnimController";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
@@ -43,6 +42,11 @@ import {
   buildViewerRuntimeConfig,
   createViewerInitialState,
 } from "./viewerRuntimeConfig";
+import {
+  getHotspotNavigationIndex,
+  getHotspotNavigationTargetIndex,
+  resolveHotspotNavigationRuntime,
+} from "./hotspotNavigation.js";
 
 const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
 
@@ -92,7 +96,12 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingHotspotActionRef = useRef(null);
-  const embedded = mode === "admin-preview";
+  // "showroom-modal" shares admin-preview's embedded (absolute, not fixed)
+  // positioning so the viewer stays confined to its modal box instead of
+  // escaping to cover the full browser viewport, but — unlike admin-preview —
+  // it must still count real visitors' hotspot clicks, so it's excluded from
+  // the recordHotspotClick skip below.
+  const embedded = mode === "admin-preview" || mode === "showroom-modal";
   const quickView = mode === "quick-view";
   const introConfig = viewerState.introConfig ?? product.introConfig;
 
@@ -146,11 +155,22 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     [0, 1.2, 4],
   );
   const isShowcase = viewerState.viewMode === "showcase";
+  const hotspotNavigation = useMemo(
+    () => resolveHotspotNavigationRuntime(product, {
+      disabled: import.meta.env.VITE_DISABLE_HOTSPOT_NAVIGATION === "true",
+    }),
+    [product],
+  );
+  const hotspotNavigationEnabled = hotspotNavigation.mode !== "legacy" && hotspotNavigation.entries.length > 0;
+  const activeHotspotNavigationIndex = getHotspotNavigationIndex(hotspotNavigation.entries, activeHotspotId);
+  const currentHotspotNavigationEntry = activeHotspotNavigationIndex >= 0
+    ? hotspotNavigation.entries[activeHotspotNavigationIndex]
+    : null;
   const tourSteps = getTourSteps(product);
-  const tourEnabled = product.tour?.enabled && tourSteps.length > 0;
+  const tourEnabled = hotspotNavigation.mode === "legacy" && product.tour?.enabled && tourSteps.length > 0;
   const currentTourStep = tourState.active ? tourSteps[tourState.index] : null;
   const activeTourStepId = currentTourStep?.id ?? currentTourStep?.localId ?? null;
-  const activeHotspot = product.hotspots.find(
+  const activeHotspot = [...hotspotNavigation.entries, ...product.hotspots].find(
     (hotspot) => hotspot.id === revealedHotspotId || hotspot.localId === revealedHotspotId,
   ) ?? null;
 
@@ -229,7 +249,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     if (quickView) return;
     const hotspotId = hotspot.id ?? hotspot.localId;
     // Only count real visitor engagement, not the admin's own preview clicks.
-    if (!embedded) recordHotspotClick(product.id, hotspotId);
+    if (mode !== "admin-preview") recordHotspotClick(product.id, hotspotId);
     setActiveHotspotId(hotspotId);
     setRevealedHotspotId(null);
     const action = resolveHotspotAction(hotspot);
@@ -237,6 +257,25 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     if (!requestFocus(hotspot)) {
       completePendingHotspotAction();
     }
+  }
+
+  function moveHotspotNavigation(delta) {
+    if (!hotspotNavigationEnabled) return;
+    const nextIndex = getHotspotNavigationTargetIndex(activeHotspotNavigationIndex, delta, hotspotNavigation.entries.length);
+    const hotspot = hotspotNavigation.entries[nextIndex];
+    if (!hotspot) return;
+    const hotspotId = hotspot.id ?? hotspot.localId;
+    setActiveHotspotId(hotspotId);
+    setRevealedHotspotId(null);
+    const action = resolveHotspotAction(hotspot);
+    pendingHotspotActionRef.current = { action, hotspot };
+    if (!requestFocus(hotspot)) completePendingHotspotAction();
+  }
+
+  function closeHotspotNavigation() {
+    pendingHotspotActionRef.current = null;
+    setActiveHotspotId(null);
+    setRevealedHotspotId(null);
   }
 
   function startTour() {
@@ -284,6 +323,27 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
   }, [quickView, tourEnabled, tourState.active]);
+
+  useEffect(() => {
+    if (quickView || !hotspotNavigationEnabled || tourState.active) return undefined;
+    function onKeyDown(event) {
+      const target = event.target;
+      if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        moveHotspotNavigation(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        moveHotspotNavigation(-1);
+      } else if (event.key === "Escape" && activeHotspotNavigationIndex >= 0) {
+        closeHotspotNavigation();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // moveHotspotNavigation is refreshed whenever the state it reads below changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, quickView, tourState.active]);
 
   function closeHotspotDetail() {
     setRevealedHotspotId(null);
@@ -353,6 +413,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
                 setModelReady(true);
               }}
               onModelReady={() => setModelReady(true)}
+              showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
               viewMode={viewerState.viewMode}
             />
             <CameraFocusController
@@ -386,7 +447,6 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
             />
           </Suspense>
         </Canvas>
-        {!quickView && <FpsCounter />}
         {!modelReady && (
           <div className="pv-loading-overlay" role="status" aria-live="polite">
             <div className="pv-loading-card">
@@ -437,12 +497,18 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
           />
           <ViewerInfoPanel
             currentTourStep={currentTourStep}
+            currentHotspotNavigationEntry={currentHotspotNavigationEntry}
+            hotspotNavigationEnabled={hotspotNavigationEnabled}
+            hotspotNavigationIndex={activeHotspotNavigationIndex}
+            hotspotNavigationLength={hotspotNavigation.entries.length}
             hotspotsVisible={viewerState.hotspotsVisible}
             isFullscreen={isFullscreen}
             modelLoadError={modelLoadError}
             onCopyLink={copyLink}
             onFullscreen={toggleFullscreen}
             onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
+            onHotspotNavigationClose={closeHotspotNavigation}
+            onHotspotNavigationMove={moveHotspotNavigation}
             onScreenshot={downloadScreenshot}
             onStartTour={startTour}
             onStopTour={stopTour}
@@ -706,12 +772,18 @@ function ViewerLeftControls({
 
 function ViewerInfoPanel({
   currentTourStep,
+  currentHotspotNavigationEntry,
+  hotspotNavigationEnabled,
+  hotspotNavigationIndex,
+  hotspotNavigationLength,
   hotspotsVisible,
   isFullscreen,
   modelLoadError,
   onCopyLink,
   onFullscreen,
   onHotspots,
+  onHotspotNavigationClose,
+  onHotspotNavigationMove,
   onScreenshot,
   onStartTour,
   onStopTour,
@@ -753,6 +825,28 @@ function ViewerInfoPanel({
             <button disabled={tourState.index === 0} onClick={() => onTourMove(-1)} type="button">{t("info.tourPrevious")}</button>
             <button disabled={tourState.index === tourSteps.length - 1} onClick={() => onTourMove(1)} type="button">{t("info.tourNext")}</button>
             <button onClick={onStopTour} type="button">{t("info.tourStop")}</button>
+          </div>
+        </div>
+      )}
+
+      {hotspotNavigationEnabled && (
+        <div className="pv-annotation-nav" aria-live="polite">
+          <span>
+            {hotspotNavigationIndex >= 0
+              ? `${hotspotNavigationIndex + 1} / ${hotspotNavigationLength}`
+              : t("hotspotNavigation.overview")}
+          </span>
+          <h2>{currentHotspotNavigationEntry?.title || t("hotspotNavigation.selectPrompt")}</h2>
+          <div className="pv-annotation-nav__actions">
+            <button disabled={hotspotNavigationIndex === 0} onClick={() => onHotspotNavigationMove(-1)} type="button">
+              {t("hotspotNavigation.previous")}
+            </button>
+            <button disabled={hotspotNavigationIndex === hotspotNavigationLength - 1} onClick={() => onHotspotNavigationMove(1)} type="button">
+              {t("hotspotNavigation.next")}
+            </button>
+            <button disabled={hotspotNavigationIndex < 0} onClick={onHotspotNavigationClose} type="button">
+              {t("hotspotNavigation.overviewAction")}
+            </button>
           </div>
         </div>
       )}

@@ -167,21 +167,31 @@ test("revert to published restores a changed setting", async ({ page }) => {
 test("fixing the blocking issues and clicking Publish succeeds", async ({ page }) => {
   const modelAssetId = await fetchReadyModelAssetId();
   const created = await createDraftViaApi("E2E Successful Publish Test", { modelAssetId });
-  await openEditor(page, created.id);
+  try {
+    await openEditor(page, created.id);
 
-  // Model is already attached at creation, but slug is still missing — set it
-  // via the "from name" generator in the Product Info form (RightPanel).
-  await page.getByRole("button", { name: /from name/i }).click();
+    // Model is already attached at creation, but slug is still missing — set it
+    // via the "from name" generator in the Product Info form (RightPanel).
+    await page.getByRole("button", { name: /from name/i }).click();
 
-  const publishBtn = page.locator(".pe-publish-btn");
-  await expect(publishBtn).toBeEnabled({ timeout: 10_000 });
+    const publishBtn = page.locator(".pe-publish-btn");
+    await expect(publishBtn).toBeEnabled({ timeout: 10_000 });
 
-  await publishBtn.click();
+    await publishBtn.click();
 
-  // Publish button shows its transient success state, then the version panel
-  // reflects the new published timestamp.
-  await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
-  await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
+    // Publish button shows its transient success state, then the version panel
+    // reflects the new published timestamp.
+    await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
+    await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
+  } finally {
+    // This test publishes a real product; other e2e specs (e.g. public-routes.smoke.spec.js)
+    // assert an exact published-product count against the shared e2e database, so it must
+    // not be left behind.
+    await fetch(`${BACKEND}/api/admin/products/${created.id}`, {
+      method: "DELETE",
+      headers: { "x-admin-api-key": "test-admin-key" },
+    });
+  }
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -252,9 +262,15 @@ test("editor header opens preview and canvas toolbar exposes contextual tools", 
   await page.getByLabel("Hotspots").click();
   await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
+  const navigationToggle = page.getByText("Enable Previous / Next navigation").locator("..").getByRole("checkbox");
+  await expect(navigationToggle).not.toBeChecked();
+  await navigationToggle.check();
+  await expect(navigationToggle).toBeChecked();
+  await expect(page.getByRole("button", { name: "Preview annotation navigation" })).toBeDisabled();
 
   await page.getByLabel("Tour").click();
-  await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toBeVisible();
+  await expect(page.getByText("Legacy tour is read-only")).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toHaveCount(0);
 
   await page.getByLabel("Intro").click();
   await expect(toolbar.getByRole("button", { name: "Play intro preview" })).toBeVisible();

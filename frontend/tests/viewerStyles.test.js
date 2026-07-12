@@ -58,6 +58,12 @@ describe("Task 3.4 — relock prompt", () => {
       ".v2-relock-hint must use translate(-50%, -50%) to center both axes",
     );
   });
+
+  it("is actually rendered by ShowroomV2Viewer.jsx when needsRelockPrompt is true, not dead CSS", () => {
+    const viewerSource = readFileSync(join(__dir, "../src/showroom-v2/viewer/ShowroomV2Viewer.jsx"), "utf8");
+    assert.ok(viewerSource.includes("v2-relock-hint"), "ShowroomV2Viewer.jsx must render .v2-relock-hint");
+    assert.ok(viewerSource.includes("needsRelockPrompt"), "must branch on needsRelockPrompt to choose the hint shown");
+  });
 });
 
 describe("Task 2.2 — loading spinner", () => {
@@ -81,6 +87,12 @@ describe("Task 2.1 — entry gate", () => {
 
   it(".v2-key-pill CSS rule exists for keyboard shortcut chips", () => {
     assert.match(css, /\.v2-key-pill\s*\{/, ".v2-key-pill CSS rule must exist");
+  });
+
+  it(".v2-entry-gate absorbs clicks (regression: pointer-events: none let clicks on the empty backdrop fall through to the canvas, silently engaging free-look via PointerLockControls' own click listener without the CTA ever being pressed)", () => {
+    const block = ruleBlock(".v2-entry-gate");
+    assert.ok(block, ".v2-entry-gate rule not found in index.css");
+    assert.match(block, /pointer-events:\s*auto/, ".v2-entry-gate must absorb backdrop clicks, not let them pass through");
   });
 });
 

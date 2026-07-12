@@ -9,6 +9,7 @@ const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all
   import("../src/lib/prisma.js"),
   import("../src/server.js"),
 ]);
+const { applyProductGuidedTourMigration } = await import("../src/lib/guidedTourMigration.js");
 
 let server;
 let apiBaseUrl;
@@ -171,6 +172,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
         modelAssetId: asset.id,
         gallery: [{ id: "gallery-1", assetId: imageAsset.id, title: "Hero", altText: "Hero image" }],
         thumbnailAssetId: imageAsset.id,
+        hotspotNavigation: { enabled: true, showNumbers: false },
         colors: [{ id: "color-preview", label: "Preview", value: "#ffffff", preserveOriginal: true }],
       },
     },
@@ -184,6 +186,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(ok.status, 200);
     assert.equal(body.name, "Draft Preview Name");
     assert.equal(body.colors[0].id, "color-preview");
+    assert.deepEqual(body.hotspotNavigation, { enabled: true, showNumbers: false });
     assert.match(body.modelUrl, /model\.glb/);
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
@@ -215,7 +218,7 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
   try {
     const { response, body } = await adminRequest(`/${productId}/draft`, {
       method: "PATCH",
-      body: JSON.stringify({ config: { name: "New Name", slug: "new-slug" } }),
+      body: JSON.stringify({ config: { name: "New Name", slug: "new-slug", hotspotNavigation: { enabled: true, showNumbers: true } } }),
     });
     assert.equal(response.status, 200);
     assert.ok(body.updatedAt);
@@ -223,6 +226,7 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
     const draft = await prisma.productDraft.findUnique({ where: { productId } });
     assert.equal(draft.configSnapshot.name, "New Name");
     assert.equal(draft.configSnapshot.slug, "new-slug");
+    assert.deepEqual(draft.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
@@ -1173,6 +1177,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
         name: "Tour Sync Product",
         slug: "tour-sync-product",
         modelAssetId: asset.id,
+        hotspotNavigation: { enabled: true, showNumbers: true },
         hotspots: [
           {
             localId: "hs-local-1",
@@ -1281,6 +1286,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
 
     const publishedConfig = await prisma.productPublishedConfig.findUnique({ where: { productId } });
     const publishedHotspot = publishedConfig.configSnapshot.hotspots[0];
+    assert.deepEqual(publishedConfig.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
     assert.equal(publishedHotspot.action.type, "show_panel");
     assert.equal(publishedHotspot.marker.anchor.type, "mesh_surface");
     assert.deepEqual(publishedHotspot.focus.cameraPosition, [0, 1.5, 2]);
@@ -1288,6 +1294,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
     const publicResponse = await fetch(`${apiBaseUrl}/products/${productId}/config`);
     const publicBody = await publicResponse.json();
     assert.equal(publicResponse.status, 200);
+    assert.deepEqual(publicBody.hotspotNavigation, { enabled: true, showNumbers: true });
     assert.equal(publicBody.hotspots[0].action.type, "show_panel");
     assert.equal(publicBody.hotspots[0].marker.anchor.type, "mesh_surface");
   } finally {
@@ -1792,6 +1799,56 @@ test("POST /:id/validate returns MATERIAL_INVALID_DEFAULT when defaultMaterialId
     assert.ok(body.errors.some((e) => e.code === "MATERIAL_INVALID_DEFAULT"), "expected MATERIAL_INVALID_DEFAULT");
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("guided-tour migration rolls back failed validation and never mutates the published snapshot", async () => {
+  const productId = `tour-migration-${randomUUID().slice(0, 8)}`;
+  const source = {
+    name: "Migration",
+    slug: `migration-${productId}`,
+    hotspots: [{
+      localId: "hs-1",
+      title: "Hotspot",
+      marker: { position: [0, 0, 0] },
+      focus: { enabled: true, cameraPosition: [0, 1, 2], target: [0, 0, 0] },
+    }],
+    tour: { enabled: true, steps: [{
+      localId: "ts-1",
+      hotspotId: "hs-1",
+      title: "Step",
+      cameraPosition: [1, 2, 3],
+      cameraTarget: [0, 1, 0],
+      duration: 1200,
+    }] },
+  };
+  await prisma.product.create({ data: { id: productId, name: "Migration", modelUrl: "" } });
+  await prisma.productDraft.create({ data: { productId, previewToken: randomUUID(), configSnapshot: source } });
+  await prisma.productPublishedConfig.create({ data: { productId, configSnapshot: { marker: "published-before" } } });
+
+  try {
+    await assert.rejects(
+      applyProductGuidedTourMigration(productId, {
+        confirmProductId: productId,
+        validateDraft: async () => ({ valid: false, errors: [{ code: "FORCED_FAILURE" }] }),
+      }, prisma),
+      /FORCED_FAILURE/,
+    );
+    const afterFailure = await prisma.productDraft.findUniqueOrThrow({ where: { productId } });
+    assert.deepEqual(afterFailure.configSnapshot, source);
+
+    const applied = await applyProductGuidedTourMigration(productId, {
+      confirmProductId: productId,
+      validateDraft: async () => ({ valid: true, errors: [], warnings: [] }),
+    }, prisma);
+    assert.equal(applied.status, "applied");
+    const draft = await prisma.productDraft.findUniqueOrThrow({ where: { productId } });
+    assert.equal(draft.configSnapshot.hotspotNavigation.enabled, true);
+    assert.deepEqual(draft.configSnapshot.tour, source.tour);
+    const published = await prisma.productPublishedConfig.findUniqueOrThrow({ where: { productId } });
+    assert.deepEqual(published.configSnapshot, { marker: "published-before" });
+  } finally {
     await prisma.product.delete({ where: { id: productId } });
   }
 });

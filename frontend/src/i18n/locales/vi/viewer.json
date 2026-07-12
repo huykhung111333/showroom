@@ -65,6 +65,13 @@
     "close": "Đóng chi tiết điểm nhấn",
     "fallbackTitle": "Điểm nhấn"
   },
+  "hotspotNavigation": {
+    "overview": "Tổng quan",
+    "selectPrompt": "Chọn một điểm chú thích",
+    "previous": "Trước",
+    "next": "Tiếp theo",
+    "overviewAction": "Tổng quan"
+  },
   "showroomViewer": {
     "loading": "Đang tải showroom...",
     "notAvailable": "Showroom này hiện không khả dụng.",
@@ -74,6 +81,7 @@
     "share": "Chia sẻ",
     "enterShowroom": "Vào showroom",
     "resumeExploring": "Nhấn để tiếp tục khám phá",
+    "relockPrompt": "Nhấn để tiếp tục xem",
     "guidedHint": "Kéo để nhìn xung quanh · Nhấn vào điểm sáng để di chuyển",
     "clickToOpen": "Nhấn để mở",
     "noModal": "Không có cửa sổ chi tiết",

@@ -164,6 +164,10 @@ export function validateProductConfigResponse(product) {
       source.productInfo ?? product.productInfo,
       "product config.productInfo",
     ),
+    hotspotNavigation: normalizeOptionalObject(
+      source.hotspotNavigation ?? product.hotspotNavigation,
+      "product config.hotspotNavigation",
+    ),
     defaultColorId: resolveDefaultVariantId(
       source.defaultColorId ?? product.defaultColorId,
       colors,

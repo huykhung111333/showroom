@@ -35,7 +35,7 @@ describe("publicApi recordHotspotClick (T4.3)", () => {
 describe("ProductViewerExperience hotspot click wiring (T4.3)", () => {
   it("records a click only for real visitors, never for the admin's own preview clicks", () => {
     assert.ok(experienceSource.includes("recordHotspotClick(product.id, hotspotId)"));
-    assert.ok(/if \(!embedded\) recordHotspotClick/.test(experienceSource), "must skip tracking in admin-preview mode");
+    assert.ok(/if \(mode !== "admin-preview"\) recordHotspotClick/.test(experienceSource), "must skip tracking in admin-preview mode");
   });
 
   it("imports recordHotspotClick from the public API, not a re-implementation", () => {

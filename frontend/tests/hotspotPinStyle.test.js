@@ -22,6 +22,11 @@ test("exposes a valid hex colour as the --hotspot-color custom property", () => 
   assert.equal(cssVars["--hotspot-color"], "#ff8800");
 });
 
+test("adds a contrast-aware text colour for coloured numbered pins", () => {
+  assert.equal(resolveHotspotPinStyle({ color: "#ffffff" }).cssVars["--hotspot-text-color"], "#111827");
+  assert.equal(resolveHotspotPinStyle({ color: "#111827" }).cssVars["--hotspot-text-color"], "#ffffff");
+});
+
 test("ignores an invalid colour", () => {
   const { cssVars } = resolveHotspotPinStyle({ color: "red" });
   assert.equal(cssVars["--hotspot-color"], undefined);

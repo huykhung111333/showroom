@@ -232,6 +232,16 @@ function CameraStateTracker() {
   return null;
 }
 
+function shouldIgnoreHotspotFocusShortcut(event) {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return true;
+  const target = event.target;
+  const tag = target?.tagName?.toLowerCase?.();
+  if (tag === "input" || tag === "textarea" || tag === "select") return true;
+  if (target?.isContentEditable) return true;
+  if (target?.closest?.('[contenteditable="true"], [role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]')) return true;
+  return Boolean(document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]'));
+}
+
 export function ProductEditorCanvas() {
   const { t } = useTranslation("editor");
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
@@ -239,8 +249,11 @@ export function ProductEditorCanvas() {
   const editorMode     = useProductEditorStore((s) => s.editorMode);
   const placementMode  = useProductEditorStore((s) => s.hotspotPlacementMode);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
+  const selectedHotspotLocalId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
+  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
+  const setSelectedHotspotFocusFromCurrentCamera = useProductEditorStore((s) => s.setSelectedHotspotFocusFromCurrentCamera);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
   const previewColorId = useProductEditorStore((s) => s.previewColorId);
   const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
@@ -252,7 +265,9 @@ export function ProductEditorCanvas() {
   const setModelLoadState = useProductEditorStore((s) => s.setModelLoadState);
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const introActiveRef = useRef(false);
+  const focusSaveTimerRef = useRef(null);
   const [modelLoadError, setModelLoadError] = useState(null);
+  const [focusSaveState, setFocusSaveState] = useState("idle");
   const [resourceProgress, setResourceProgress] = useState({ active: true, errors: [], item: "", loaded: 0, progress: 0, total: 1 });
   const [readyModelUrl, setReadyModelUrl] = useState(null);
   const [modelFrame, setModelFrame] = useState(null);
@@ -263,6 +278,22 @@ export function ProductEditorCanvas() {
 
   const isMovingHotspot = editorMode === "hotspot" && Boolean(movingHotspotLocalId);
   const isPlacingHotspot = editorMode === "hotspot" && (placementMode !== "idle" || isMovingHotspot);
+  const selectedHotspot = (draftConfig.hotspots ?? []).find((hotspot) => (hotspot.localId ?? hotspot.id) === selectedHotspotLocalId);
+  const selectedHotspotFocusCustomized = selectedHotspot?.focus?.customized === true;
+  const showHotspotFocusBar = editorMode === "hotspot" && Boolean(selectedHotspotLocalId) && !isPlacingHotspot;
+  const canSaveHotspotFocus = Boolean(currentCameraState?.position);
+
+  const handleSaveHotspotFocus = useCallback(() => {
+    const saved = setSelectedHotspotFocusFromCurrentCamera();
+    if (!saved) return false;
+    if (focusSaveTimerRef.current) clearTimeout(focusSaveTimerRef.current);
+    setFocusSaveState("saved");
+    focusSaveTimerRef.current = setTimeout(() => {
+      setFocusSaveState("idle");
+      focusSaveTimerRef.current = null;
+    }, 1400);
+    return true;
+  }, [setSelectedHotspotFocusFromCurrentCamera]);
 
   // While placing or moving, Esc cancels — a discoverable escape hatch so the
   // user is never stuck wondering why clicks keep re-anchoring hotspots.
@@ -276,6 +307,25 @@ export function ProductEditorCanvas() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isPlacingHotspot, isMovingHotspot, setHotspotPlacementMode, stopMovingHotspot]);
+
+  useEffect(() => {
+    if (editorMode !== "hotspot" || !selectedHotspotLocalId) return undefined;
+    function onKeyDown(event) {
+      if (shouldIgnoreHotspotFocusShortcut(event)) return;
+      if (event.key.toLowerCase() !== "s") return;
+      if (!canSaveHotspotFocus) return;
+      event.preventDefault();
+      handleSaveHotspotFocus();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canSaveHotspotFocus, editorMode, handleSaveHotspotFocus, selectedHotspotLocalId]);
+
+  useEffect(() => {
+    return () => {
+      if (focusSaveTimerRef.current) clearTimeout(focusSaveTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!modelUrl || modelLoadState.phase === "error" || modelLoadState.phase === "ready") return;
@@ -405,6 +455,21 @@ export function ProductEditorCanvas() {
                   : t("hotspotPanel.clickFloorToCreate")}
             </strong>
             <span>{t("hotspotPanel.escToCancel")}</span>
+          </div>
+        )}
+        {showHotspotFocusBar && (
+          <div className="pe-canvas-focus-bar" role="status">
+            <kbd aria-hidden="true">S</kbd>
+            <span>
+              {focusSaveState === "saved"
+                ? t("hotspotPanel.focusSaved")
+                : selectedHotspotFocusCustomized
+                  ? t("hotspotPanel.updateFocusFromCamera")
+                  : t("hotspotPanel.saveFocusFromCamera")}
+            </span>
+            <button type="button" disabled={!canSaveHotspotFocus} onClick={handleSaveHotspotFocus}>
+              {t("hotspotPanel.saveFocusButton")}
+            </button>
           </div>
         )}
       </div>

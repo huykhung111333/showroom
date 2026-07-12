@@ -9,11 +9,24 @@ const en = JSON.parse(readFileSync(new URL("../src/i18n/locales/en/editor.json",
 const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/editor.json", import.meta.url), "utf8"));
 
 describe("HotspotPanel list actions", () => {
-  it("wires duplicate and fly-to actions", () => {
-    assert.ok(panelSource.includes("duplicateHotspot"), "must use the duplicateHotspot store action");
-    assert.ok(panelSource.includes("previewHotspot"), "fly-to must reuse previewHotspot");
-    assert.ok(panelSource.includes("hotspotPanel.duplicateHotspot"), "duplicate label key");
-    assert.ok(panelSource.includes("hotspotPanel.flyToHotspot"), "fly-to label key");
+  it("removes duplicate and dedicated fly-to buttons from the compact hotspot row", () => {
+    assert.ok(!panelSource.includes("Copy"), "must not render the duplicate icon");
+    assert.ok(!panelSource.includes("duplicateHotspot"), "must not wire duplicateHotspot from the list UI");
+    assert.ok(!panelSource.includes("hotspotPanel.duplicateHotspot"), "duplicate label key must not be used by the list UI");
+    assert.ok(!panelSource.includes("hotspotPanel.flyToHotspot"), "fly-to label key must not be used by the list UI");
+  });
+
+  it("clicking a hotspot row selects it and previews focus only when changing selection", () => {
+    assert.ok(panelSource.includes("previewHotspot"), "row activation must reuse previewHotspot");
+    assert.ok(panelSource.includes("activateHotspot"), "row activation must be centralized");
+    assert.ok(panelSource.includes('previewHotspot(hotspotId, "focus")'), "changing rows previews the saved focus");
+    assert.ok(!panelSource.includes("selected ? null : hotspotId"), "clicking the active row must not toggle selection off");
+  });
+
+  it("keeps row activation separate from nested action buttons for keyboard users", () => {
+    assert.ok(panelSource.includes("pe-hotspot-card-select"), "row selection must live in its own button");
+    assert.ok(!panelSource.includes('role="button"'), "list item must not masquerade as a button while containing buttons");
+    assert.ok(!panelSource.includes("tabIndex={0}"), "list item must not create a competing keyboard stop");
   });
 
   it("shows a visible drag handle affordance", () => {
@@ -30,9 +43,10 @@ describe("HotspotPanel list actions", () => {
 
 describe("editor i18n has the new list-action labels in both locales", () => {
   for (const [name, dict] of [["en", en], ["vi", vi]]) {
-    it(`${name} defines duplicateHotspot and flyToHotspot`, () => {
-      assert.equal(typeof dict.hotspotPanel?.duplicateHotspot, "string");
-      assert.equal(typeof dict.hotspotPanel?.flyToHotspot, "string");
+    it(`${name} defines the remaining compact-row action labels`, () => {
+      assert.equal(typeof dict.hotspotPanel?.clickCount_other, "string");
+      assert.equal(typeof dict.hotspotPanel?.moveHotspot, "string");
+      assert.equal(typeof dict.hotspotPanel?.removeHotspot, "string");
     });
   }
 });

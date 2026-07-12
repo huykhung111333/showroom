@@ -76,6 +76,22 @@ test("validateProductConfigResponse preserves serialized gallery URLs over raw s
   assert.equal(product.gallery[0].title, "Serialized item");
 });
 
+test("validateProductConfigResponse preserves hotspotNavigation from a published snapshot", () => {
+  const product = validateProductConfigResponse({
+    id: "product-1",
+    name: "Product",
+    modelUrl: "https://assets.example/model.glb",
+    publishedConfig: {
+      publishedAt: "2026-01-01T00:00:00.000Z",
+      configSnapshot: {
+        hotspotNavigation: { enabled: true, showNumbers: false },
+      },
+    },
+  });
+
+  assert.deepEqual(product.hotspotNavigation, { enabled: true, showNumbers: false });
+});
+
 test("validateProductConfigResponse preserves hotspot layerId and visibilityRule (T3.3/T4.2)", () => {
   const product = validateProductConfigResponse({
     id: "product-1",

@@ -40,6 +40,7 @@ function createEmptyConfig(name = "") {
     productInfo: {},
     gallery: [],
     hotspots: [],
+    hotspotNavigation: { enabled: false, showNumbers: true },
     tour: { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
     colors: [createOriginalColor()],
     materials: [],
@@ -136,6 +137,10 @@ export const useProductEditorStore = create((set, get) => ({
       };
     }
     base.colors = normalizeColors(base.colors);
+    base.hotspotNavigation = {
+      enabled: base.hotspotNavigation?.enabled === true,
+      showNumbers: base.hotspotNavigation?.showNumbers !== false,
+    };
     if (base.defaultColorId && !base.colors.some((color) => color.id === base.defaultColorId)) {
       base.defaultColorId = ORIGINAL_COLOR_ID;
     }
@@ -536,8 +541,10 @@ export const useProductEditorStore = create((set, get) => ({
         : null
     );
     const cameraPosition = computeHotspotCameraPosition(markerPosition, normal);
+    const displayOrder = get().draftConfig.hotspots.length;
     const newHotspot = {
       localId,
+      displayOrder,
       markerPosition,
       cameraPosition,
       target: markerPosition,
@@ -614,7 +621,9 @@ export const useProductEditorStore = create((set, get) => ({
     set((s) => ({
       draftConfig: {
         ...s.draftConfig,
-        hotspots: s.draftConfig.hotspots.filter((hs) => getHotspotIdentity(hs) !== localId),
+        hotspots: s.draftConfig.hotspots
+          .filter((hs) => getHotspotIdentity(hs) !== localId)
+          .map((hotspot, displayOrder) => ({ ...hotspot, displayOrder })),
       },
       selectedHotspotLocalId:
         s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
@@ -631,8 +640,9 @@ export const useProductEditorStore = create((set, get) => ({
     const hotspots = [...before];
     const [moved] = hotspots.splice(fromIndex, 1);
     hotspots.splice(toIndex, 0, moved);
+    const orderedHotspots = hotspots.map((hotspot, displayOrder) => ({ ...hotspot, displayOrder }));
     set((s) => ({
-      draftConfig: { ...s.draftConfig, hotspots },
+      draftConfig: { ...s.draftConfig, hotspots: orderedHotspots },
       isDirty: true,
       _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_reorder", before, localId: null }),
       _redoStack: [],
@@ -651,8 +661,9 @@ export const useProductEditorStore = create((set, get) => ({
     clone.title = clone.title ? `${clone.title} copy` : "New Hotspot";
     const hotspots = [...before];
     hotspots.splice(index + 1, 0, clone);
+    const orderedHotspots = hotspots.map((hotspot, displayOrder) => ({ ...hotspot, displayOrder }));
     set((s) => ({
-      draftConfig: { ...s.draftConfig, hotspots },
+      draftConfig: { ...s.draftConfig, hotspots: orderedHotspots },
       selectedHotspotLocalId: newLocalId,
       hotspotPlacementMode: "idle",
       isDirty: true,
@@ -739,6 +750,41 @@ export const useProductEditorStore = create((set, get) => ({
         nonce: Date.now(),
       },
     });
+  },
+
+  setSelectedHotspotFocusFromCurrentCamera() {
+    const state = get();
+    return get().setHotspotFocusFromCurrentCamera(state.selectedHotspotLocalId, state.currentCameraState);
+  },
+
+  setHotspotFocusFromCurrentCamera(localId, cameraState = get().currentCameraState) {
+    if (!localId || !Array.isArray(cameraState?.position)) return false;
+    const before = get().draftConfig.hotspots;
+    let didUpdate = false;
+    const nextHotspots = before.map((hotspot) => {
+      if (getHotspotIdentity(hotspot) !== localId) return hotspot;
+      didUpdate = true;
+      const markerPosition = hotspot.marker?.position ?? hotspot.markerPosition ?? hotspot.target ?? [0, 0, 0];
+      return {
+        ...hotspot,
+        focus: {
+          ...(hotspot.focus ?? {}),
+          enabled: true,
+          cameraPosition: [...cameraState.position],
+          target: Array.isArray(cameraState.target) ? [...cameraState.target] : markerPosition,
+          customized: true,
+        },
+      };
+    });
+    if (!didUpdate) return false;
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, hotspots: nextHotspots },
+      isDirty: true,
+      _undoStack: pushHotspotUndo(state._undoStack, { type: "hotspot_update", before, localId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+    return true;
   },
 
   setHotspotAnchorStatus(localId, status) {

@@ -55,6 +55,7 @@ export function ProductViewerScene({
   onModelError,
   onModelReady,
   selectedMaterialTargetName,
+  showHotspotNumbers,
   viewMode,
 }) {
   const floor = floorConfig ?? {};
@@ -123,6 +124,7 @@ export function ProductViewerScene({
           isHotspotVisible(hotspot, { activeColorId, activeMaterialId, activeTourStepId }),
         )}
         onHotspotClick={onHotspotClick}
+        showNumbers={showHotspotNumbers}
         visible={hotspotsVisible}
       />
     </>

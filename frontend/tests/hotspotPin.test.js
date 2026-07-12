@@ -9,6 +9,14 @@ const pinUrl = new URL("../src/canvas/HotspotPin.jsx", import.meta.url);
 const pinSource = existsSync(pinUrl) ? readFileSync(pinUrl, "utf8") : "";
 const markerSource = readFileSync(new URL("../src/admin/editor/HotspotMarker.jsx", import.meta.url), "utf8");
 const viewerSource = readFileSync(new URL("../src/viewer/ViewerHotspots.jsx", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+
+function ruleBlock(selector) {
+  const open = css.indexOf(`${selector} {`);
+  if (open === -1) return null;
+  const close = css.indexOf("}", open);
+  return css.slice(open, close + 1);
+}
 
 describe("HotspotPin HTML marker", () => {
   it("renders through drei <Html> and occludes via a manual epsilon-guarded raycast", () => {
@@ -35,6 +43,16 @@ describe("HotspotPin HTML marker", () => {
 
   it("does not scale with distance (constant on-screen size)", () => {
     assert.ok(!/distanceFactor/.test(pinSource), "must not set distanceFactor so the pin stays a fixed pixel size");
+  });
+
+  it("centers numbered marker content without line-height offsets", () => {
+    const block = ruleBlock(".pv-hotspot-pin.is-shape-numbered .pv-hotspot-pin__core,\r\n.pe-hotspot-pin.is-shape-numbered .pe-hotspot-pin__core")
+      ?? ruleBlock(".pv-hotspot-pin.is-shape-numbered .pv-hotspot-pin__core,\n.pe-hotspot-pin.is-shape-numbered .pe-hotspot-pin__core");
+    assert.ok(block, "numbered hotspot pin rule not found");
+    assert.match(block, /display:\s*(?:inline-)?grid/, "numbered pins must center content with grid");
+    assert.match(block, /place-items:\s*center/, "numbered pins must center content on both axes");
+    assert.doesNotMatch(block, /\/17px/, "numbered pins must not use a magic line-height offset");
+    assert.match(block, /var\(--hotspot-text-color/, "numbered text must use the contrast-aware CSS var");
   });
 });
 

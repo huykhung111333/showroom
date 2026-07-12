@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Eye, ImageOff, RotateCcw, X } from "lucide-react";
+import { Eye, ImageOff, RotateCcw, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { listHotspotLayers } from "../../canvas/hotspotLayers";
 import { normalizeFocus } from "../../canvas/hotspotSchema";
@@ -62,7 +62,6 @@ export function HotspotForm({ localId }) {
   const colors = useProductEditorStore((s) => s.draftConfig.colors ?? []);
   const materials = useProductEditorStore((s) => s.draftConfig.materials ?? []);
   const tourSteps = useProductEditorStore((s) => s.draftConfig.tour?.steps ?? []);
-  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
   const previewRequest = useProductEditorStore((s) => s.hotspotPreviewRequest);
   const anchorStatus = useProductEditorStore((s) => s.hotspotAnchorStatus?.[localId]);
   const updateHotspot = useProductEditorStore((s) => s.updateHotspot);
@@ -154,16 +153,6 @@ export function HotspotForm({ localId }) {
     const currentStyle = currentMarker.style ?? {};
     updateHotspot(localId, {
       marker: { ...currentMarker, style: { ...currentStyle, ...patch } },
-    });
-  }
-
-  function setFocusFromCurrentCamera() {
-    if (!currentCameraState?.position) return;
-    updateFocus({
-      enabled: true,
-      cameraPosition: currentCameraState.position,
-      target: currentCameraState.target ?? marker.position,
-      customized: true,
     });
   }
 
@@ -363,14 +352,9 @@ export function HotspotForm({ localId }) {
       <HotspotGroup
         title={t("hotspotForm.focus")}
         action={
-          <>
-            <EditorIconButton aria-label={t("hotspotForm.setFocusFromCamera")} tooltip={t("hotspotForm.setFocusFromCamera")} onClick={setFocusFromCurrentCamera} disabled={!currentCameraState?.position}>
-              <Camera size={14} strokeWidth={2} />
-            </EditorIconButton>
-            <EditorIconButton aria-label={t("hotspotForm.previewFocus")} tooltip={t("hotspotForm.previewFocus")} onClick={() => previewHotspot(localId, "focus")}>
-              <Eye size={14} strokeWidth={2} />
-            </EditorIconButton>
-          </>
+          <EditorIconButton aria-label={t("hotspotForm.previewFocus")} tooltip={t("hotspotForm.previewFocus")} onClick={() => previewHotspot(localId, "focus")}>
+            <Eye size={14} strokeWidth={2} />
+          </EditorIconButton>
         }
       >
         <HotspotToggle checked={focus.enabled !== false} label={t("hotspotForm.focusFirst")} onChange={(checked) => updateFocus({ enabled: checked })} />

@@ -709,6 +709,85 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  describe("hotspot navigation authoring", () => {
+    it("defaults hotspot navigation to disabled for existing and new drafts", () => {
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: false, showNumbers: true });
+      getState().init("product-nav", { name: "Nav" }, { hotspots: [] }, null, null);
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: false, showNumbers: true });
+    });
+
+    it("stores hotspot navigation settings through the normal autosave config path", () => {
+      getState().updateConfig({ hotspotNavigation: { enabled: true, showNumbers: false } });
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: true, showNumbers: false });
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("reorderHotspots rewrites displayOrder to match the canonical array order", () => {
+      useProductEditorStore.setState({
+        draftConfig: {
+          ...getState().draftConfig,
+          hotspots: [
+            { localId: "hs-a", displayOrder: 8 },
+            { localId: "hs-b", displayOrder: 3 },
+          ],
+        },
+      });
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        [
+          { localId: "hs-b", displayOrder: 0 },
+          { localId: "hs-a", displayOrder: 1 },
+        ],
+      );
+    });
+  });
+
+  describe("hotspot focus capture", () => {
+    it("saves the selected hotspot focus from the current editor camera", () => {
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().setCurrentCameraState({ position: [7, 8, 9], target: [0.25, 0.5, 0.75] });
+
+      const saved = getState().setSelectedHotspotFocusFromCurrentCamera();
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(saved, true);
+      const hotspot = getState().draftConfig.hotspots.find((entry) => entry.localId === localId);
+      assert.deepEqual(hotspot.focus.cameraPosition, [7, 8, 9]);
+      assert.deepEqual(hotspot.focus.target, [0.25, 0.5, 0.75]);
+      assert.equal(hotspot.focus.enabled, true);
+      assert.equal(hotspot.focus.customized, true);
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("does not save focus without a selected hotspot or live camera state", () => {
+      assert.equal(getState().setSelectedHotspotFocusFromCurrentCamera(), false);
+
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().selectHotspot(localId);
+      assert.equal(getState().setSelectedHotspotFocusFromCurrentCamera(), false);
+    });
+
+    it("undoHotspot restores the previous focus after capture", () => {
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      const before = getState().draftConfig.hotspots.find((entry) => entry.localId === localId).focus;
+      getState().setCurrentCameraState({ position: [7, 8, 9], target: [0.25, 0.5, 0.75] });
+      getState().setSelectedHotspotFocusFromCurrentCamera();
+      clearTimeout(getState()._autosaveTimer);
+
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+
+      const hotspot = getState().draftConfig.hotspots.find((entry) => entry.localId === localId);
+      assert.deepEqual(hotspot.focus, before);
+    });
+  });
+
   describe("productInfo (T4)", () => {
     it("updateConfig stores tagline inside productInfo", () => {
       getState().updateConfig({ productInfo: { tagline: "Best chair ever" } });

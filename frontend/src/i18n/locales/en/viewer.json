@@ -65,6 +65,13 @@
     "close": "Close hotspot details",
     "fallbackTitle": "Hotspot"
   },
+  "hotspotNavigation": {
+    "overview": "Overview",
+    "selectPrompt": "Select an annotation",
+    "previous": "Previous",
+    "next": "Next",
+    "overviewAction": "Overview"
+  },
   "showroomViewer": {
     "loading": "Loading showroom...",
     "notAvailable": "This showroom is not available.",
@@ -74,6 +81,7 @@
     "share": "Share",
     "enterShowroom": "Enter showroom",
     "resumeExploring": "Click to resume exploring",
+    "relockPrompt": "Click to keep exploring",
     "guidedHint": "Drag to look around · Click a glowing marker to move",
     "clickToOpen": "Click to open",
     "noModal": "No modal",
