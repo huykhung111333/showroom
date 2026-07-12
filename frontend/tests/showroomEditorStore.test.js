@@ -58,6 +58,70 @@ describe("showroom editor autosave lost-update guard", () => {
   });
 });
 
+describe("showroom editor markSaved — lastSynced capture-field snapshot", () => {
+  beforeEach(() => {
+    getState().init(
+      "showroom-1",
+      null,
+      { version: 1, configSnapshot: { placements: [], thumbnailAssetId: "asset-1", gallery: [{ id: "g1", assetId: "asset-1" }] } },
+      null,
+    );
+  });
+
+  it("init() seeds lastSynced fields from the loaded config", () => {
+    assert.equal(getState().lastSyncedThumbnailAssetId, "asset-1");
+    assert.equal(getState().lastSyncedGallery.length, 1);
+    assert.equal(getState().lastSyncedGallery[0].assetId, "asset-1");
+  });
+
+  it("a normal markSaved refreshes lastSynced fields from the newly applied snapshot", () => {
+    const dispatchedRevision = getState().editRevision;
+    getState().markSaved({
+      version: 2,
+      configSnapshot: { placements: [], thumbnailAssetId: "asset-2", gallery: [{ id: "g2", assetId: "asset-2" }] },
+    }, dispatchedRevision);
+
+    assert.equal(getState().lastSyncedThumbnailAssetId, "asset-2");
+    assert.equal(getState().lastSyncedGallery[0].assetId, "asset-2");
+  });
+
+  it("preserveDraftConfig leaves draftConfig untouched, forces isDirty true, and does not advance lastSynced", () => {
+    getState().setThumbnailAsset("local-capture-abc");
+    const dispatchedRevision = getState().editRevision;
+
+    getState().markSaved(
+      { version: 2, configSnapshot: { placements: [], thumbnailAssetId: "asset-1", gallery: [] } },
+      dispatchedRevision,
+      { preserveDraftConfig: true },
+    );
+
+    // The pending local capture must survive in the live draft...
+    assert.equal(getState().draftConfig.thumbnailAssetId, "local-capture-abc");
+    // ...and the UI must keep showing "unsaved" rather than falsely "saved".
+    assert.equal(getState().isDirty, true);
+    assert.equal(getState().autosaveStatus, "idle");
+    // Version bookkeeping still advances so the next save isn't a conflict.
+    assert.equal(getState().draftVersion, 2);
+    // lastSynced must NOT move — nothing was actually promoted/persisted.
+    assert.equal(getState().lastSyncedThumbnailAssetId, "asset-1");
+  });
+
+  it("editedSinceDispatch still wins over preserveDraftConfig with no double-handling surprises", () => {
+    const dispatchedRevision = getState().editRevision;
+    getState().updateConfig({ name: "Edited during flight" });
+
+    getState().markSaved(
+      { version: 2, configSnapshot: { placements: [], thumbnailAssetId: "asset-1", gallery: [] } },
+      dispatchedRevision,
+      { preserveDraftConfig: false },
+    );
+
+    assert.equal(getState().draftConfig.name, "Edited during flight");
+    assert.equal(getState().isDirty, true);
+    assert.equal(getState().lastSyncedThumbnailAssetId, "asset-1");
+  });
+});
+
 describe("showroom editor undo coalescing", () => {
   beforeEach(() => {
     getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
@@ -176,6 +240,76 @@ describe("showroom editor media gallery", () => {
     getState().removeGalleryImage(firstItem.id);
     assert.equal(getState().draftConfig.gallery.length, 1);
     assert.equal(getState().draftConfig.thumbnailAssetId, null);
+  });
+});
+
+describe("showroom editor resolveLocalCapture", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+  });
+
+  const LOCAL_PLACEHOLDER = {
+    id: "local-capture-abc",
+    kind: "IMAGE",
+    status: "LOCAL",
+    publicUrl: "blob:local-capture-abc",
+    metadata: { name: "zzz thumbnail" },
+  };
+
+  const REAL_ASSET = {
+    id: "asset-real-1",
+    key: "images/zzz-thumbnail-xyz.png",
+    kind: "IMAGE",
+    publicUrl: "https://assets.example/zzz-thumbnail-xyz.png",
+    metadata: { name: "zzz thumbnail" },
+  };
+
+  it("swaps a pending local capture used as both thumbnail and gallery item to the real asset in one call", () => {
+    // addGalleryImage's own fallback (thumbnail only set when previously empty)
+    // makes a single local capture become both references at once — the exact
+    // scenario resolveLocalCapture must dedupe/resolve together.
+    getState().addGalleryImage(LOCAL_PLACEHOLDER);
+    assert.equal(getState().draftConfig.thumbnailAssetId, LOCAL_PLACEHOLDER.id);
+    assert.equal(getState().draftConfig.gallery[0].assetId, LOCAL_PLACEHOLDER.id);
+
+    getState().resolveLocalCapture(LOCAL_PLACEHOLDER.id, REAL_ASSET);
+
+    assert.equal(getState().draftConfig.thumbnailAssetId, REAL_ASSET.id);
+    assert.equal(getState().draftConfig.gallery[0].assetId, REAL_ASSET.id);
+    assert.equal(getState().draftConfig.gallery[0].key, REAL_ASSET.key);
+    assert.equal(getState().draftConfig.gallery[0].url, REAL_ASSET.publicUrl);
+  });
+
+  it("preserves user-edited title/description on the gallery item across resolution", () => {
+    getState().addGalleryImage(LOCAL_PLACEHOLDER);
+    const item = getState().draftConfig.gallery[0];
+    getState().updateGalleryImage(item.id, { title: "Custom title", description: "Custom description" });
+
+    getState().resolveLocalCapture(LOCAL_PLACEHOLDER.id, REAL_ASSET);
+
+    assert.equal(getState().draftConfig.gallery[0].title, "Custom title");
+    assert.equal(getState().draftConfig.gallery[0].description, "Custom description");
+    assert.equal(getState().draftConfig.gallery[0].assetId, REAL_ASSET.id);
+  });
+
+  it("resolves a thumbnail-only capture (no gallery entry) without touching gallery", () => {
+    getState().setThumbnailAsset(LOCAL_PLACEHOLDER.id);
+    getState().resolveLocalCapture(LOCAL_PLACEHOLDER.id, REAL_ASSET);
+
+    assert.equal(getState().draftConfig.thumbnailAssetId, REAL_ASSET.id);
+    assert.equal(getState().draftConfig.gallery.length, 0);
+  });
+
+  it("undo restores the local placeholder id; redo re-applies the real asset id", () => {
+    getState().setThumbnailAsset(LOCAL_PLACEHOLDER.id);
+    getState().resolveLocalCapture(LOCAL_PLACEHOLDER.id, REAL_ASSET);
+    assert.equal(getState().draftConfig.thumbnailAssetId, REAL_ASSET.id);
+
+    getState().undo();
+    assert.equal(getState().draftConfig.thumbnailAssetId, LOCAL_PLACEHOLDER.id);
+
+    getState().redo();
+    assert.equal(getState().draftConfig.thumbnailAssetId, REAL_ASSET.id);
   });
 });
 

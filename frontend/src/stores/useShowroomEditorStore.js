@@ -7,6 +7,17 @@ import {
   upsertGalleryAsset,
 } from "./mediaGallery.js";
 
+// Mirrors just the two draft fields a captured-viewport image can occupy
+// (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
+// and ShowroomEditorPage.jsx's saveDraft for why this needs to be tracked
+// separately from draftConfig itself.
+function captureFieldsSnapshot(config) {
+  return {
+    lastSyncedThumbnailAssetId: config?.thumbnailAssetId ?? null,
+    lastSyncedGallery: normalizeGallery(config?.gallery),
+  };
+}
+
 const DEFAULT_CONFIG = {
   name: "",
   slug: "",
@@ -73,6 +84,10 @@ export const useShowroomEditorStore = create((set, get) => ({
   draftConfig: normalizeConfig(),
   draftVersion: null,
   checklist: null,
+  // Last server-confirmed thumbnailAssetId/gallery — see markSaved's
+  // preserveDraftConfig option and captureFieldsSnapshot() above.
+  lastSyncedThumbnailAssetId: null,
+  lastSyncedGallery: [],
   selectedPlacementId: null,
   hoveredPlacementId: null,
   isDirty: false,
@@ -103,6 +118,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       lastCommandAt: 0,
       undoStack: [],
       redoStack: [],
+      ...captureFieldsSnapshot(config),
     });
   },
 
@@ -110,11 +126,19 @@ export const useShowroomEditorStore = create((set, get) => ({
     set({ checklist });
   },
 
-  markSaved({ version, checklist, configSnapshot }, dispatchedRevision = null) {
+  // `preserveDraftConfig`: used after an autosave that deliberately sent
+  // thumbnailAssetId/gallery reverted to their last-synced value (because a
+  // captured-viewport image is still local-only and the backend rejects a
+  // local-* placeholder id — see ShowroomEditorPage.jsx's saveDraft). In that
+  // case the live draftConfig is intentionally AHEAD of what was just sent,
+  // so this must not overwrite it — same shape as the editedSinceDispatch
+  // branch below, forced regardless of whether a real edit race happened.
+  markSaved({ version, checklist, configSnapshot }, dispatchedRevision = null, { preserveDraftConfig = false } = {}) {
     set((state) => {
       const editedSinceDispatch = dispatchedRevision != null && dispatchedRevision !== state.editRevision;
-      if (editedSinceDispatch) {
-        // The operator edited while this save was in flight. Adopt the server
+      if (editedSinceDispatch || preserveDraftConfig) {
+        // The operator edited while this save was in flight (or the caller
+        // explicitly asked to preserve local state). Adopt the server
         // version/checklist so the next save is not a conflict, but keep the
         // newer local draftConfig and stay dirty so autosave persists it.
         return {
@@ -124,13 +148,15 @@ export const useShowroomEditorStore = create((set, get) => ({
           autosaveStatus: "idle",
         };
       }
+      const nextConfig = configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig;
       return {
         draftVersion: version ?? state.draftVersion,
         checklist: checklist ?? state.checklist,
-        draftConfig: configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig,
+        draftConfig: nextConfig,
         isDirty: false,
         autosaveStatus: "saved",
         lastSavedAt: new Date(),
+        ...(configSnapshot ? captureFieldsSnapshot(nextConfig) : {}),
       };
     });
   },
@@ -220,6 +246,37 @@ export const useShowroomEditorStore = create((set, get) => ({
         thumbnailAssetId: null,
       },
     }));
+  },
+
+  // Swaps every reference to a locally-held (not-yet-uploaded) capture's
+  // placeholder id for the real, promoted Asset — called once a save preflight
+  // finishes uploading it. Patches identity fields only (assetId/key/url) so any
+  // title/description/altText the user already typed on the pending gallery item
+  // survives the swap. A single command (not two) so undo/redo treats "capture
+  // resolved to a real asset" as one atomic step.
+  resolveLocalCapture(localId, realAsset) {
+    pushCommand(set, "resolve_local_capture", (state) => {
+      const gallery = normalizeGallery(state.draftConfig.gallery).map((item) =>
+        item.assetId === localId
+          ? {
+            ...item,
+            assetId: realAsset.id,
+            key: realAsset.key ?? item.key,
+            url: realAsset.publicUrl ?? realAsset.url ?? item.url,
+          }
+          : item
+      );
+      const thumbnailAssetId = state.draftConfig.thumbnailAssetId === localId
+        ? realAsset.id
+        : state.draftConfig.thumbnailAssetId;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery,
+          thumbnailAssetId,
+        },
+      };
+    });
   },
 
   updateRoomConfig(patch, label = "update_room") {

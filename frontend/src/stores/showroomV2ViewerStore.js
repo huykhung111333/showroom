@@ -55,6 +55,16 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
     // unmount while activePlacementId is set, so there's nothing left that
     // needs the lock while the modal is open.
     globalThis.document?.exitPointerLock?.();
+    // The click that opened this modal is still bubbling (React's onClick
+    // and R3F's mesh onClick both fire before the native event reaches
+    // `document`), and PointerLockControls' own click-to-lock listener
+    // (bound to `document` — see ShowroomV2Viewer.jsx) doesn't unmount
+    // until the next render, so it can re-acquire the lock immediately
+    // after the exitPointerLock() call above, right there in the same
+    // event dispatch — leaving the modal's OrbitControls unusable until
+    // the visitor presses Escape. Release it again once this event has
+    // fully finished dispatching so that re-lock (if any) is undone.
+    globalThis.setTimeout?.(() => globalThis.document?.exitPointerLock?.(), 0);
     set({ activePlacementId: placementId });
   },
 

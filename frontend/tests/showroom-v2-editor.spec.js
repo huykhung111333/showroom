@@ -91,28 +91,50 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
     await page.getByTitle("Media").click();
     await expect(page.locator(".v2-media-panel")).toBeVisible();
     await expect(page.locator(".v2-inspector").getByRole("heading", { name: "Gallery" })).toBeVisible();
-    await expect(page.locator(".v2-media-panel").getByText("Title")).toHaveCount(0);
+    // The image library now lives in the right inspector alongside Gallery,
+    // not in the left Media tab (which only keeps the Thumbnail section).
+    await expect(page.locator(".v2-media-panel").locator(".v2-media-library__item")).toHaveCount(0);
 
-    const firstLibraryItem = page.locator(".v2-media-library__item").first();
+    const firstLibraryItem = page.locator(".v2-inspector .v2-media-library__item").first();
     const addButton = firstLibraryItem.getByRole("button", { name: /Add to gallery/ });
     await expect(addButton).toBeVisible({ timeout: 10_000 });
     await addButton.click();
 
-    await expect(page.locator(".v2-inspector .v2-media-gallery-item")).toHaveCount(1);
-    const titleInput = page.locator(".v2-inspector").getByLabel("Title").first();
-    await expect(titleInput).toBeVisible();
-    await expect(page.locator(".v2-media-panel").getByText("Title")).toHaveCount(0);
+    // Each gallery entry renders as a single compact row; Title/Description/Alt
+    // text are not shown inline (they live behind the row's edit button) so
+    // one image never takes more than one line in the list.
+    await expect(page.locator(".v2-inspector .v2-media-gallery-row")).toHaveCount(1);
+    await expect(page.locator(".v2-inspector .v2-media-gallery-row").getByLabel("Title")).toHaveCount(0);
 
-    // Adding an image selects it: the matching gallery card highlights and its
-    // Title field takes focus so the caption can be typed immediately.
-    await expect(page.locator(".v2-inspector .v2-media-gallery-item.is-selected")).toHaveCount(1);
-    await expect(titleInput).toBeFocused();
+    // Adding an image selects it: the matching gallery row highlights.
+    await expect(page.locator(".v2-inspector .v2-media-gallery-row.is-selected")).toHaveCount(1);
 
     // The library row now offers "View in gallery" instead of a dead-end
-    // "Added" state — clicking it should keep the same card selected.
+    // "Added" state — clicking it should keep the same row selected.
     await expect(firstLibraryItem.getByRole("button", { name: /View in gallery/ })).toBeVisible();
     await firstLibraryItem.getByRole("button", { name: /View in gallery/ }).click();
-    await expect(page.locator(".v2-inspector .v2-media-gallery-item.is-selected")).toHaveCount(1);
+    await expect(page.locator(".v2-inspector .v2-media-gallery-row.is-selected")).toHaveCount(1);
+
+    // Title/Description/Alt text are edited in a floating popup opened from
+    // the row's edit button, not inline in the list.
+    await page.locator(".v2-inspector .v2-media-gallery-row").getByRole("button", { name: "Edit image details" }).click();
+    const editDialog = page.getByRole("dialog", { name: "Gallery image details" });
+    const titleInput = editDialog.getByLabel("Title");
+    await expect(titleInput).toBeVisible();
+    await expect(titleInput).toBeFocused();
+    await titleInput.fill("Front view");
+    await editDialog.getByRole("button", { name: "Close" }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(page.locator(".v2-inspector .v2-media-gallery-row__title")).toHaveText("Front view");
+
+    // Clicking a gallery thumbnail opens it enlarged, centered, chrome-free.
+    await page.locator(".v2-inspector .v2-media-gallery-row__thumb").first().click();
+    const lightbox = page.locator(".v2-lightbox");
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.locator("img")).toBeVisible();
+    // Click the backdrop (away from the centered image) to dismiss it.
+    await lightbox.click({ position: { x: 5, y: 5 } });
+    await expect(lightbox).toBeHidden();
 
     expect(failedResponses.values()).toEqual([]);
     expect(consoleErrors.values()).toEqual([]);

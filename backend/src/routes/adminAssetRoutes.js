@@ -3,6 +3,7 @@ import {
   assertReadyAsset,
   assertAssetCanBeDeleted,
   assetReferenceInclude,
+  buildExtraAssetReferenceMap,
   deleteInvalidAssets,
   isAssetReferenced,
   serializeAsset,
@@ -67,13 +68,16 @@ router.get(
     // a hard default of 50 would silently hide older assets.
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const { limit, offset } = parsePagination(req.query);
-    const assets = await prisma.asset.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      ...(paginate ? { take: limit, skip: offset } : {}),
-      include: assetReferenceInclude,
-    });
-    res.json(assets.map((asset) => serializeAsset(req, asset)));
+    const [assets, extraReferences] = await Promise.all([
+      prisma.asset.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        ...(paginate ? { take: limit, skip: offset } : {}),
+        include: assetReferenceInclude,
+      }),
+      buildExtraAssetReferenceMap(),
+    ]);
+    res.json(assets.map((asset) => serializeAsset(req, asset, extraReferences)));
   }),
 );
 
@@ -115,7 +119,11 @@ router.post(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    res.json(serializeAsset(req, await requireAsset(req.params.id, req.actor, "read")));
+    const [asset, extraReferences] = await Promise.all([
+      requireAsset(req.params.id, req.actor, "read"),
+      buildExtraAssetReferenceMap(),
+    ]);
+    res.json(serializeAsset(req, asset, extraReferences));
   }),
 );
 

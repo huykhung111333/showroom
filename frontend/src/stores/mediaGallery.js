@@ -1,3 +1,28 @@
+// Placeholder id assigned to a captured-viewport image while it's still only
+// held client-side (see admin/editor/localCaptureRepository.js) — not yet a
+// real, uploaded Asset. Shared prefix so both the save preflight (which
+// promotes these) and the autosave path (which must NOT promote these) agree
+// on what counts as "pending".
+const LOCAL_CAPTURE_PREFIX = "local-capture-";
+
+function isLocalCaptureId(value) {
+  return typeof value === "string" && value.startsWith(LOCAL_CAPTURE_PREFIX);
+}
+
+/** Every local-capture id still referenced by a config's thumbnail/gallery, deduped. */
+export function findPendingLocalCaptureIds(config) {
+  const ids = new Set();
+  if (isLocalCaptureId(config?.thumbnailAssetId)) ids.add(config.thumbnailAssetId);
+  for (const item of config?.gallery ?? []) {
+    if (isLocalCaptureId(item?.assetId)) ids.add(item.assetId);
+  }
+  return ids;
+}
+
+export function hasPendingLocalCaptures(config) {
+  return findPendingLocalCaptureIds(config).size > 0;
+}
+
 export function createGalleryImageId() {
   const value = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   return `gallery-${String(value).slice(0, 12)}`;

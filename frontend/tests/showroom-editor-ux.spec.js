@@ -11,9 +11,9 @@ test("showroom editor empty state routes to the asset library", async ({ page })
     await expect(page.getByText("Start building your showroom")).toBeVisible();
     await expect(page.getByLabel("FPS")).toBeVisible();
     await page.getByRole("main").getByRole("button", { name: "Browse assets" }).click();
-    await expect(page.getByRole("region", { name: "Upload local model" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Upload a local file" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Asset Upload" })).toHaveAttribute("target", "_blank");
-    await expect(page.getByRole("button", { name: /Drop a local 3D model/ })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("button", { name: /Drop a 3D model or image here/ })).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("button", { name: /Visitor start/ })).toBeVisible();
     await page.getByRole("button", { name: /Visitor start/ }).click();
     await expect(page.getByLabel("Spawn X")).toBeVisible();

@@ -23,7 +23,13 @@ export const assetReferenceInclude = {
   ...previewJobInclude,
 };
 
-export function serializeAsset(req, asset) {
+// `extraReferences` (optional) is a Map<assetId, {type,id,name}[]> from
+// buildExtraAssetReferenceMap() — references that live outside the Prisma
+// relations in assetReferenceInclude (JSON-embedded gallery items, and the
+// relation-less ProductPreset.thumbnailAssetId). Callers that don't pass one
+// (most single-asset write endpoints) just get the relation-based references,
+// same as before this existed.
+export function serializeAsset(req, asset, extraReferences) {
   const previewJob = asset.previewSourceJobs?.[0] ?? null;
   const previewImage = previewJob?.outputImageAsset
     ? serializePreviewImage(req, previewJob.outputImageAsset)
@@ -89,6 +95,7 @@ export function serializeAsset(req, asset) {
         id: item.id,
         name: item.name,
       })),
+      ...(extraReferences?.get(asset.id) ?? []),
     ],
     tags: (asset.tags ?? []).map((item) => item.tag),
     modelProducts: undefined,
@@ -190,18 +197,66 @@ export function isAssetReferenced(asset) {
   );
 }
 
-// Showroom galleries are JSON blobs (Showroom{Draft,PublishedConfig}.configSnapshot.gallery),
-// not a Prisma relation, so they're invisible to assetReferenceInclude/isAssetReferenced above.
-// Scan them directly so a gallery-referenced image can't be deleted out from under a showroom.
-async function isReferencedInShowroomGalleries(assetId) {
-  const [drafts, published] = await Promise.all([
-    prisma.showroomDraft.findMany({ select: { configSnapshot: true } }),
-    prisma.showroomPublishedConfig.findMany({ select: { configSnapshot: true } }),
+// Some references live outside assetReferenceInclude/isAssetReferenced:
+//   - Showroom/Product galleries AND draft thumbnails are JSON blobs
+//     ({Showroom,Product}{Draft,PublishedConfig}.configSnapshot.{gallery,
+//     thumbnailAssetId}), not a Prisma relation. The published thumbnail is
+//     also mirrored onto a real relation (showroomThumbnails/
+//     productThumbnails in assetReferenceInclude), but a *draft-only*
+//     thumbnail — captured and saved but not yet published — only exists in
+//     this JSON, so it must be scanned here too or it looks unreferenced.
+//   - ProductPreset.thumbnailAssetId is a bare String column with no
+//     @relation, so it's invisible to assetReferenceInclude too.
+// Built once per request (not per asset) — a single caller wanting an answer
+// for just one assetId still has to read every draft/published row, since
+// nothing here is indexable by assetId at the DB level (JSON containment
+// query would need raw SQL this codebase doesn't otherwise use), so batching
+// is free for a list and just as cheap as a single targeted scan otherwise.
+export async function buildExtraAssetReferenceMap() {
+  const [showroomDrafts, showroomPublished, productDrafts, productPublished, presets] = await Promise.all([
+    prisma.showroomDraft.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } } }),
+    prisma.showroomPublishedConfig.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } } }),
+    prisma.productDraft.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } } }),
+    prisma.productPublishedConfig.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } } }),
+    prisma.productPreset.findMany({ where: { thumbnailAssetId: { not: null } }, select: { id: true, name: true, thumbnailAssetId: true } }),
   ]);
-  return [...drafts, ...published].some(({ configSnapshot }) => {
-    const gallery = Array.isArray(configSnapshot?.gallery) ? configSnapshot.gallery : [];
-    return gallery.some((item) => item?.assetId === assetId);
-  });
+
+  const map = new Map();
+  function add(assetId, ref) {
+    const list = map.get(assetId) ?? [];
+    if (!list.some((existing) => existing.type === ref.type && existing.id === ref.id)) list.push(ref);
+    map.set(assetId, list);
+  }
+  function addGalleryRefs(rows, type) {
+    for (const row of rows) {
+      const related = row.showroom ?? row.product;
+      if (!related) continue;
+      const gallery = Array.isArray(row.configSnapshot?.gallery) ? row.configSnapshot.gallery : [];
+      for (const item of gallery) {
+        if (item?.assetId) add(item.assetId, { type, id: related.id, name: related.name });
+      }
+    }
+  }
+  function addThumbnailRefs(rows, type) {
+    for (const row of rows) {
+      const related = row.showroom ?? row.product;
+      if (!related) continue;
+      const thumbnailAssetId = row.configSnapshot?.thumbnailAssetId;
+      if (thumbnailAssetId) add(thumbnailAssetId, { type, id: related.id, name: related.name });
+    }
+  }
+  addGalleryRefs(showroomDrafts, "SHOWROOM_GALLERY");
+  addGalleryRefs(showroomPublished, "SHOWROOM_GALLERY");
+  addGalleryRefs(productDrafts, "PRODUCT_GALLERY");
+  addGalleryRefs(productPublished, "PRODUCT_GALLERY");
+  addThumbnailRefs(showroomDrafts, "SHOWROOM_THUMBNAIL");
+  addThumbnailRefs(showroomPublished, "SHOWROOM_THUMBNAIL");
+  addThumbnailRefs(productDrafts, "PRODUCT_THUMBNAIL");
+  addThumbnailRefs(productPublished, "PRODUCT_THUMBNAIL");
+  for (const preset of presets) {
+    add(preset.thumbnailAssetId, { type: "PRODUCT_PRESET_THUMBNAIL", id: preset.id, name: preset.name });
+  }
+  return map;
 }
 
 export async function assertAssetCanBeDeleted(assetId) {
@@ -210,7 +265,8 @@ export async function assertAssetCanBeDeleted(assetId) {
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  if (isAssetReferenced(asset) || (asset.kind === "IMAGE" && await isReferencedInShowroomGalleries(assetId))) {
+  const extraReferences = await buildExtraAssetReferenceMap();
+  if (isAssetReferenced(asset) || (extraReferences.get(assetId)?.length ?? 0) > 0) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
   return asset;
@@ -222,7 +278,8 @@ export async function deleteInvalidAssets(client = prisma) {
     include: assetReferenceInclude,
   });
 
-  const deletable = candidates.filter((a) => !isAssetReferenced(a));
+  const extraReferences = await buildExtraAssetReferenceMap();
+  const deletable = candidates.filter((a) => !isAssetReferenced(a) && (extraReferences.get(a.id)?.length ?? 0) === 0);
 
   for (const asset of deletable) {
     if (storageProvider.deleteObject) {
