@@ -2948,10 +2948,11 @@ function MediaLibrarySection({
   const normalizedQuery = query.trim().toLowerCase();
   const filteredAssets = useMemo(() => {
     return assets
-      // Already attached to THIS showroom (as its thumbnail or already in its
-      // gallery) — shown with its own badge in the panel above, so repeating
-      // it here in the pick-from-library list is pure duplication, not signal.
-      .filter((asset) => asset.id !== thumbnailAssetId && !galleryAssetIds.has(asset.id))
+      // Gallery members stay in the list (they render a "View in gallery"
+      // action that re-selects the existing row) so adding an image is not a
+      // dead end. A pure thumbnail pick that is NOT also in the gallery is
+      // still hidden — it already shows with its own badge in the panel above.
+      .filter((asset) => galleryAssetIds.has(asset.id) || asset.id !== thumbnailAssetId)
       .filter((asset) => !unusedOnly || (asset.referencedBy?.length ?? 0) === 0)
       .filter((asset) =>
         `${asset.metadata?.name ?? ""} ${asset.key ?? ""}`.toLowerCase().includes(normalizedQuery),
@@ -2991,10 +2992,11 @@ function MediaLibrarySection({
       </label>
       <div className="v2-media-library v2-media-library--compact" role="list" aria-label={t("thumbnailPanel.library")}>
         {filteredAssets.map((asset) => {
-          // Every item here already excludes this showroom's own thumbnail/gallery
-          // picks (see filteredAssets above) — "used elsewhere" means referenced
-          // by some OTHER showroom, product, environment, etc. anywhere in the org.
+          // "used elsewhere" means referenced by some OTHER showroom, product,
+          // environment, etc. anywhere in the org (this showroom's own gallery
+          // membership is surfaced via the "View in gallery" action instead).
           const usedElsewhere = (asset.referencedBy?.length ?? 0) > 0;
+          const inGallery = galleryAssetIds.has(asset.id);
           return (
             <div className="v2-media-library__item" role="listitem" key={asset.id}>
               <button
@@ -3013,18 +3015,30 @@ function MediaLibrarySection({
                 {usedElsewhere ? t("mediaPanel.usedElsewhere") : t("mediaPanel.unused")}
               </span>
               <div className="v2-media-library__actions">
-                <button
-                  type="button"
-                  className="v2-toolbar-btn"
-                  title={t("mediaPanel.addToGallery")}
-                  aria-label={t("mediaPanel.addToGallery")}
-                  onClick={() => {
-                    onAddGalleryImage(asset);
-                    onSelectMediaAsset(asset.id);
-                  }}
-                >
-                  <ImagePlus size={13} />
-                </button>
+                {inGallery ? (
+                  <button
+                    type="button"
+                    className="v2-toolbar-btn"
+                    title={t("mediaPanel.viewInGallery")}
+                    aria-label={t("mediaPanel.viewInGallery")}
+                    onClick={() => onSelectMediaAsset(asset.id)}
+                  >
+                    <Eye size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="v2-toolbar-btn"
+                    title={t("mediaPanel.addToGallery")}
+                    aria-label={t("mediaPanel.addToGallery")}
+                    onClick={() => {
+                      onAddGalleryImage(asset);
+                      onSelectMediaAsset(asset.id);
+                    }}
+                  >
+                    <ImagePlus size={13} />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="v2-toolbar-btn"
