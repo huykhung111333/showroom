@@ -1,4 +1,5 @@
 import { INTRO_EASINGS } from "../canvas/introPresets.js";
+import { isBlockingHit } from "../canvas/occlusion.js";
 
 // Marker "shape" presets — deliberately a small closed set (like
 // CEILING_LIGHT_TYPES) rather than freeform geometry, since this is a
@@ -262,14 +263,10 @@ export function computeMarkerOpacity(distance, navigation) {
   return 1 - (distance - fadeStart) / (radius - fadeStart);
 }
 
-const OCCLUSION_EPSILON = 0.05;
-
 // closestBlockingDistance is the distance to the nearest scene-geometry hit
 // along the camera->marker ray (excluding the marker itself), or null if
-// nothing was hit before reaching the marker. A small epsilon avoids treating
-// a hit essentially at the marker's own distance as occlusion (flicker guard).
+// nothing was hit before reaching the marker.
 export function shouldHideForOcclusion(distanceToMarker, closestBlockingDistance, behavior) {
   if (behavior !== "hide_when_occluded") return false;
-  if (closestBlockingDistance == null) return false;
-  return closestBlockingDistance < distanceToMarker - OCCLUSION_EPSILON;
+  return isBlockingHit(distanceToMarker, closestBlockingDistance);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
   Link,
@@ -18,9 +18,12 @@ import {
   Box,
   Check,
   ChevronLeft,
+  ExternalLink,
+  Search,
   MapPinned,
   MousePointerClick,
   Share2,
+  X,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
@@ -121,10 +124,13 @@ function ViewerShell({ backLabel, backTo, children }) {
 function ProductViewerRoute() {
   const { t } = useTranslation("public");
   const { id } = useParams();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const previewToken = searchParams.get("preview");
+  const backTo = location.state?.backTo ?? `/products/${encodeURIComponent(id)}`;
+  const backLabel = location.state?.backLabel ?? t("viewerGate.backToProduct");
   return (
-    <ViewerShell backLabel={t("viewerGate.backToProduct")} backTo={`/products/${encodeURIComponent(id)}`}>
+    <ViewerShell backLabel={backLabel} backTo={backTo}>
       <PublicProductViewerPage key={`${id}-${previewToken ?? ""}`} productId={id} previewToken={previewToken} />
     </ViewerShell>
   );
@@ -339,10 +345,11 @@ function FeatureCard({ description, icon: Icon, title }) {
 }
 
 function ProductsPage() {
-  const { t } = useTranslation("public");
   const productsState = usePublishedProducts();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
+  const previewProductId = searchParams.get("preview");
+  const previewProduct = productsState.products.find((product) => product.id === previewProductId) ?? null;
 
   function handleQueryChange(event) {
     const value = event.target.value;
@@ -351,30 +358,76 @@ function ProductsPage() {
         const next = new URLSearchParams(previous);
         if (value) next.set("q", value);
         else next.delete("q");
+        next.delete("preview");
         return next;
       },
       { replace: true },
     );
   }
 
+  const handleClosePreview = useCallback(function handleClosePreview() {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("preview");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
   return (
-    <section className="public-section public-page-intro">
-      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.products") }]} />
-      <div className="public-section-heading">
-        <Badge className="public-content-badge" variant="info">{t("products.badge")}</Badge>
-        <h1>{t("products.title")}</h1>
-        <p>{t("products.description")}</p>
-      </div>
-      <div className="public-catalog-search">
-        <input
-          aria-label={t("products.searchAriaLabel")}
-          onChange={handleQueryChange}
-          placeholder={t("products.searchPlaceholder")}
-          type="search"
-          value={query}
+    <section className="public-section public-page-intro public-products-page">
+      <ProductsPageHeader />
+      <ProductsSearchBar onQueryChange={handleQueryChange} query={query} />
+      <ProductState query={query} quickView state={productsState} />
+      {previewProductId && (
+        <ProductQuickViewModal
+          catalogSearchParams={searchParams}
+          key={previewProductId}
+          onClose={handleClosePreview}
+          product={previewProduct}
+          productId={previewProductId}
         />
+      )}
+    </section>
+  );
+}
+
+function ProductsPageHeader() {
+  const { t } = useTranslation("public");
+
+  return (
+    <div className="public-products-header">
+      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.products") }]} />
+      <div className="public-products-header__bar">
+        <div className="public-products-header__copy">
+          <Badge className="public-content-badge" variant="info">{t("products.badge")}</Badge>
+          <h1>{t("products.title")}</h1>
+          <p>{t("products.description")}</p>
+        </div>
       </div>
-      <ProductState query={query} state={productsState} />
+    </div>
+  );
+}
+
+function ProductsSearchBar({ onQueryChange, query }) {
+  const { t } = useTranslation("public");
+  return (
+    <section className="public-products-toolbar" aria-label={t("products.toolbarAriaLabel")}>
+      <div className="public-products-toolbar__search">
+        <span className="public-products-toolbar__label">{t("products.searchLabel")}</span>
+        <label className="public-products-toolbar__input-wrap">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label={t("products.searchAriaLabel")}
+            onChange={onQueryChange}
+            placeholder={t("products.searchPlaceholder")}
+            type="search"
+            value={query}
+          />
+        </label>
+      </div>
     </section>
   );
 }
@@ -385,12 +438,19 @@ function ShowroomsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const spaceType = searchParams.get("type") ?? "";
+  const sort = searchParams.get("sort") ?? "newest";
+  const visibleCount = Math.max(12, Number.parseInt(searchParams.get("visible") ?? "12", 10) || 12);
 
   const spaceTypeOptions = [
     { value: "", label: t("showroom.spaceType.all") },
     { value: "INFINITE_STUDIO", label: t("showroom.spaceType.INFINITE_STUDIO") },
     { value: "BOUNDED_ROOM", label: t("showroom.spaceType.BOUNDED_ROOM") },
     { value: "TEMPLATE", label: t("showroom.spaceType.TEMPLATE") },
+  ];
+  const sortOptions = [
+    { value: "newest", label: t("showrooms.sortNewest") },
+    { value: "name", label: t("showrooms.sortName") },
+    { value: "placements", label: t("showrooms.sortPlacements") },
   ];
 
   function updateParam(key, value) {
@@ -399,39 +459,46 @@ function ShowroomsPage() {
         const next = new URLSearchParams(previous);
         if (value) next.set(key, value);
         else next.delete(key);
+        if (key === "q" || key === "type" || key === "sort") next.delete("visible");
         return next;
       },
       { replace: true },
     );
   }
 
-  const filteredShowrooms = state.showrooms.filter(
-    (showroom) => matchesShowroomQuery(showroom, query) && matchesSpaceType(showroom, spaceType),
+  function showMore() {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("visible", String(visibleCount + 12));
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  const filteredShowrooms = sortShowrooms(
+    state.showrooms.filter(
+      (showroom) => matchesShowroomQuery(showroom, query) && matchesSpaceType(showroom, spaceType),
+    ),
+    sort,
   );
+  const visibleShowrooms = filteredShowrooms.slice(0, visibleCount);
   const isFiltered = Boolean(query || spaceType);
 
   return (
-    <section className="public-section public-page-intro">
-      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.showrooms") }]} />
-      <div className="public-section-heading">
-        <Badge className="public-content-badge" variant="info">{t("showrooms.badge")}</Badge>
-        <h1>{t("showrooms.title")}</h1>
-        <p>{t("showrooms.description")}</p>
-      </div>
-      <div className="public-catalog-search">
-        <input
-          aria-label={t("showrooms.searchAriaLabel")}
-          onChange={(event) => updateParam("q", event.target.value)}
-          placeholder={t("showrooms.searchPlaceholder")}
-          type="search"
-          value={query}
-        />
-        <select aria-label={t("showrooms.filterAriaLabel")} onChange={(event) => updateParam("type", event.target.value)} value={spaceType}>
-          {spaceTypeOptions.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
-          ))}
-        </select>
-      </div>
+    <section className="public-section public-page-intro public-showrooms-page">
+      <ShowroomsPageHeader />
+      <ShowroomsToolbar
+        onQueryChange={(event) => updateParam("q", event.target.value)}
+        onSortChange={(event) => updateParam("sort", event.target.value === "newest" ? "" : event.target.value)}
+        onTypeChange={(event) => updateParam("type", event.target.value)}
+        query={query}
+        sort={sort}
+        sortOptions={sortOptions}
+        spaceType={spaceType}
+        spaceTypeOptions={spaceTypeOptions}
+      />
       {state.loading && <PublicStatus>{t("showrooms.loading")}</PublicStatus>}
       {state.error && <PublicStatus error>{t("showrooms.loadError")}</PublicStatus>}
       {!state.loading && !state.error && filteredShowrooms.length === 0 && (
@@ -440,27 +507,148 @@ function ShowroomsPage() {
         </PublicStatus>
       )}
       {!state.loading && filteredShowrooms.length > 0 && (
-        <div className="public-catalog-list">
-          {filteredShowrooms.map((showroom) => (
-            <article className="public-catalog-card" key={showroom.id}>
-              <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
-                <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
-                <div className="public-catalog-main">
-                  <div className="public-catalog-meta">
-                    <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
-                    <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
-                  </div>
-                  <h2>{showroom.name}</h2>
-                  <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
-                </div>
-                <span className="public-catalog-action">{t("showrooms.enterShowroom")} <ArrowRight aria-hidden="true" /></span>
-              </Link>
-            </article>
-          ))}
-        </div>
+        <ShowroomCatalogGrid
+          onShowMore={showMore}
+          showrooms={visibleShowrooms}
+          totalCount={filteredShowrooms.length}
+        />
       )}
     </section>
   );
+}
+
+function ShowroomsPageHeader() {
+  const { t } = useTranslation("public");
+
+  return (
+    <div className="public-showrooms-header">
+      <Breadcrumbs items={[{ label: t("nav.home"), href: "/" }, { label: t("nav.showrooms") }]} />
+      <div className="public-showrooms-header__bar">
+        <div className="public-showrooms-header__copy">
+          <Badge className="public-content-badge" variant="info">{t("showrooms.badge")}</Badge>
+          <h1>{t("showrooms.title")}</h1>
+          <p>{t("showrooms.description")}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, query, sort, sortOptions, spaceType, spaceTypeOptions }) {
+  const { t } = useTranslation("public");
+
+  return (
+    <section className="public-showrooms-toolbar" aria-label={t("showrooms.toolbarAriaLabel")}>
+      <div className="public-showrooms-toolbar__field public-showrooms-toolbar__field--search">
+        <span className="public-showrooms-toolbar__label">{t("showrooms.searchLabel")}</span>
+        <label className="public-showrooms-toolbar__input-wrap">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label={t("showrooms.searchAriaLabel")}
+            onChange={onQueryChange}
+            placeholder={t("showrooms.searchPlaceholder")}
+            type="search"
+            value={query}
+          />
+        </label>
+      </div>
+      <label className="public-showrooms-toolbar__field public-showrooms-toolbar__field--type">
+        <span className="public-showrooms-toolbar__label">{t("showrooms.filterLabel")}</span>
+        <select aria-label={t("showrooms.filterAriaLabel")} onChange={onTypeChange} value={spaceType}>
+          {spaceTypeOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="public-showrooms-toolbar__field public-showrooms-toolbar__field--sort">
+        <span className="public-showrooms-toolbar__label">{t("showrooms.sortLabel")}</span>
+        <select aria-label={t("showrooms.sortAriaLabel")} onChange={onSortChange} value={sort}>
+          {sortOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+    </section>
+  );
+}
+
+function ShowroomCatalogGrid({ onShowMore, showrooms, totalCount }) {
+  const { t } = useTranslation("public");
+  const hasMore = showrooms.length < totalCount;
+
+  return (
+    <>
+      <div className="public-showrooms-summary" aria-live="polite">
+        <div>
+          <span className="public-showrooms-summary__eyebrow">{t("showrooms.toolbarBrowse")}</span>
+          <strong>{t("showrooms.resultsCount", { count: totalCount })}</strong>
+        </div>
+      </div>
+      <div className="public-showrooms-grid">
+        {showrooms.map((showroom) => (
+          <ShowroomCatalogCard key={showroom.id} showroom={showroom} />
+        ))}
+      </div>
+      {hasMore && (
+        <div className="public-showrooms-load-more">
+          <button type="button" onClick={onShowMore}>
+            {t("showrooms.loadMore", { remaining: totalCount - showrooms.length })}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ShowroomCatalogCard({ showroom }) {
+  const { t } = useTranslation("public");
+  const slugOrId = showroom.slug || showroom.id;
+  const detailHref = `/showrooms/${encodeURIComponent(slugOrId)}`;
+  const enterHref = `${detailHref}/enter`;
+
+  return (
+    <article className="public-showrooms-card">
+      <Link className={`public-showrooms-card__media public-showrooms-card__media--${String(showroom.spaceType ?? "default").toLowerCase().replaceAll("_", "-")}`} to={detailHref} aria-label={showroom.name}>
+        {showroom.thumbnailUrl ? (
+          <img src={showroom.thumbnailUrl} alt="" loading="lazy" />
+        ) : (
+          <MapPinned aria-hidden="true" />
+        )}
+      </Link>
+      <div className="public-showrooms-card__body">
+        <div className="public-showrooms-card__meta">
+          <Badge className="public-content-badge" size="sm" variant="info">
+            {t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}
+          </Badge>
+          <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
+        </div>
+        <h2>
+          <Link to={detailHref}>{showroom.name}</Link>
+        </h2>
+        <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
+        <div className="public-showrooms-card__actions">
+          <Link className="public-showrooms-card__details" to={detailHref}>
+            {t("showrooms.viewDetails")}
+          </Link>
+          <Link className="public-showrooms-card__enter" to={enterHref}>
+            <span>{t("showrooms.enterShowroom")}</span>
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function sortShowrooms(showrooms, sort) {
+  const items = [...showrooms];
+  if (sort === "name") {
+    return items.sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")));
+  }
+  if (sort === "placements") {
+    return items.sort((a, b) => (b.placements?.length ?? 0) - (a.placements?.length ?? 0));
+  }
+  return items.sort((a, b) => new Date(b.publishedAt ?? b.updatedAt ?? 0) - new Date(a.publishedAt ?? a.updatedAt ?? 0));
 }
 
 function PublicProductViewerPage({ productId, previewToken }) {
@@ -490,6 +678,133 @@ function PublicProductViewerPage({ productId, previewToken }) {
   return <ProductViewerExperience sourceConfig={state.product} />;
 }
 
+function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId }) {
+  const { t } = useTranslation("public");
+  const navigate = useNavigate();
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [state, setState] = useState({ product: null, loading: true, error: null });
+  const productName = state.product?.name ?? product?.name ?? productId;
+  const catalogUrl = getCatalogUrlWithoutPreview(catalogSearchParams);
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement;
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+
+    if (!dialog.open) dialog.showModal();
+    closeButtonRef.current?.focus();
+
+    function handleCancel(event) {
+      event.preventDefault();
+      onClose();
+    }
+
+    dialog.addEventListener("cancel", handleCancel);
+    return () => {
+      dialog.removeEventListener("cancel", handleCancel);
+      if (dialog.open) dialog.close();
+      previousFocusRef.current?.focus?.();
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedProductConfig(productId, { signal: controller.signal })
+      .then((productConfig) => {
+        setState({ product: productConfig, loading: false, error: null });
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ product: null, loading: false, error });
+      });
+    return () => controller.abort();
+  }, [productId, retryNonce]);
+
+  function retry() {
+    setState({ product: null, loading: true, error: null });
+    setRetryNonce((value) => value + 1);
+  }
+
+  function handleDialogClick(event) {
+    if (event.target === event.currentTarget) onClose();
+  }
+
+  function openFullViewer(event) {
+    event.preventDefault();
+    navigate(`/products/${encodeURIComponent(productId)}/view`, {
+      replace: true,
+      state: {
+        backTo: catalogUrl,
+        backLabel: t("viewerGate.backToProducts"),
+      },
+    });
+  }
+
+  return (
+    <dialog
+      aria-label={t("quickView.ariaLabel", { name: productName })}
+      className="public-product-quick-view"
+      onClick={handleDialogClick}
+      ref={dialogRef}
+    >
+      <div className="public-product-quick-view__shell">
+        <header className="public-product-quick-view__header">
+          <h2>{productName}</h2>
+          <div className="public-product-quick-view__actions">
+            <Link
+              className="public-product-quick-view__full"
+              onClick={openFullViewer}
+              to={`/products/${encodeURIComponent(productId)}/view`}
+            >
+              <ExternalLink aria-hidden="true" />
+              <span>{t("quickView.openFullViewer")}</span>
+            </Link>
+            <button
+              aria-label={t("quickView.close")}
+              className="public-product-quick-view__close"
+              onClick={onClose}
+              ref={closeButtonRef}
+              type="button"
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <div className="public-product-quick-view__body">
+          {state.loading && <QuickViewStatus>{t("quickView.loading")}</QuickViewStatus>}
+          {state.error && (
+            <QuickViewStatus error>
+              <span>{t("quickView.loadError")}</span>
+              <button type="button" onClick={retry}>
+                {t("products.retry")}
+              </button>
+            </QuickViewStatus>
+          )}
+          {state.product && (
+            <ProductViewerExperience
+              key={`${productId}-${retryNonce}`}
+              mode="quick-view"
+              modelErrorActionLabel={t("products.retry")}
+              onModelErrorAction={retry}
+              sourceConfig={withModelRetryParam(state.product, retryNonce)}
+            />
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function QuickViewStatus({ children, error = false }) {
+  return (
+    <div className={`public-product-quick-view__status${error ? " is-error" : ""}`} role={error ? "alert" : "status"}>
+      {children}
+    </div>
+  );
+}
+
 function ViewerStatus({ children, error = false }) {
   return (
     <section className="public-product-viewer public-product-viewer--status">
@@ -501,81 +816,139 @@ function ViewerStatus({ children, error = false }) {
 function ProductGridSkeleton() {
   const { t } = useTranslation("public");
   return (
-    <div className="public-catalog-list" aria-busy="true" aria-label={t("products.loadingSkeletonAriaLabel")}>
-      {Array.from({ length: 4 }).map((_, i) => (
-        <article key={i} className="public-catalog-card" aria-hidden="true">
-          <span className="public-catalog-thumb skeleton" />
-          <div className="public-catalog-main">
-            <div className="public-catalog-meta">
-              <span className="skeleton" style={{ width: "2.4rem", height: "0.8rem" }} />
-              <span className="skeleton" style={{ width: "5rem", height: "1.1rem", borderRadius: "999px" }} />
+    <div className="public-products-grid" aria-busy="true" aria-label={t("products.loadingSkeletonAriaLabel")}>
+      {Array.from({ length: 3 }).map((_, i) => (
+        <article key={i} className="public-products-card public-catalog-card" aria-hidden="true">
+          <div className="public-products-card__link">
+            <span className="public-products-card__media skeleton" />
+            <div className="public-products-card__body">
+              <span className="skeleton" style={{ width: "48%", height: "1rem" }} />
             </div>
-            <span className="skeleton" style={{ width: "48%", height: "1.6rem" }} />
-            <span className="skeleton" style={{ width: "90%", height: "0.85rem" }} />
-            <span className="skeleton" style={{ width: "62%", height: "0.85rem" }} />
           </div>
-          <span className="public-catalog-action skeleton" />
         </article>
       ))}
     </div>
   );
 }
 
-function ProductState({ limit, query, state }) {
-  const { t } = useTranslation("public");
-
+function ProductState({ limit, query, quickView = false, state }) {
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
 
   if (state.error) {
-    return <PublicStatus error>{t("products.loadError")}</PublicStatus>;
+    return <ProductsLoadError onRetry={state.retry} />;
   }
 
-  const filtered = query ? state.products.filter((product) => matchesProductQuery(product, query)) : state.products;
-  const products = limit ? filtered.slice(0, limit) : filtered;
+  const products = getVisibleProducts(state.products, { limit, query });
   if (products.length === 0) {
-    return (
-      <PublicStatus>
-        {query ? t("products.emptyFiltered") : t("products.emptyDefault")}
-      </PublicStatus>
-    );
+    return <ProductsEmptyState query={query} />;
   }
+
+  return <ProductGrid products={products} quickView={quickView} />;
+}
+
+function ProductsLoadError({ onRetry }) {
+  const { t } = useTranslation("public");
+  return (
+    <PublicStatus error>
+      <div className="public-status__content">
+        <span>{t("products.loadError")}</span>
+        <button className="public-status__action" onClick={onRetry} type="button">
+          {t("products.retry")}
+        </button>
+      </div>
+    </PublicStatus>
+  );
+}
+
+function ProductsEmptyState({ query }) {
+  const { t } = useTranslation("public");
+  return <PublicStatus>{query ? t("products.emptyFiltered") : t("products.emptyDefault")}</PublicStatus>;
+}
+
+function ProductGrid({ products, quickView = false }) {
+  const { t } = useTranslation("public");
+  const [searchParams] = useSearchParams();
 
   return (
-    <div className="public-catalog-list">
-      {products.map((product, index) => (
-        <article className="public-catalog-card" key={product.id}>
-          <Link
-            className="public-catalog-link"
-            to={`/products/${encodeURIComponent(product.id)}`}
-          >
-            <span className="public-catalog-thumb" aria-hidden="true">
-              {product.thumbnailUrl ? (
-                <img src={product.thumbnailUrl} alt="" loading="lazy" />
-              ) : (
-                <Box />
-              )}
-            </span>
-            <div className="public-catalog-main">
-              <div className="public-catalog-meta">
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                <Badge className="public-content-badge" size="sm" variant="info">
-                  {t("status.PUBLISHED", { ns: "common" })}
-                </Badge>
-                <span>{product.id}</span>
-              </div>
-              <h2>{product.name}</h2>
-              <p>{product.description ?? t("products.fallbackDescription")}</p>
-            </div>
-            <span className="public-catalog-action">
-              {t("products.viewProduct")} <ArrowRight aria-hidden="true" />
-            </span>
-          </Link>
-        </article>
+    <>
+      <div className="public-products-summary" aria-live="polite">
+        <div>
+          <span className="public-products-summary__eyebrow">{t("products.toolbarBrowse")}</span>
+          <strong>{t("products.resultsCount", { count: products.length })}</strong>
+        </div>
+      </div>
+      <div className="public-products-grid">
+      {products.map((product) => (
+        <ProductCard key={product.id} product={product} quickView={quickView} searchParams={searchParams} />
       ))}
-    </div>
+      </div>
+    </>
   );
+}
+
+function ProductCard({ product, quickView = false, searchParams }) {
+  const to = quickView
+    ? getProductQuickViewUrl(product.id, searchParams)
+    : `/products/${encodeURIComponent(product.id)}`;
+
+  return (
+    <article className="public-products-card public-catalog-card">
+      <Link
+        className="public-products-card__link"
+        to={to}
+      >
+        <span className="public-products-card__media" aria-hidden="true">
+          {product.thumbnailUrl ? (
+            <img src={product.thumbnailUrl} alt="" loading="lazy" />
+          ) : (
+            <Box />
+          )}
+        </span>
+        <div className="public-products-card__body">
+          <h2>{product.name}</h2>
+        </div>
+      </Link>
+    </article>
+  );
+}
+
+function getProductQuickViewUrl(productId, searchParams) {
+  const next = new URLSearchParams(searchParams);
+  next.set("preview", productId);
+  return `/products?${next.toString()}`;
+}
+
+function getCatalogUrlWithoutPreview(searchParams) {
+  const next = new URLSearchParams(searchParams);
+  next.delete("preview");
+  const query = next.toString();
+  return `/products${query ? `?${query}` : ""}`;
+}
+
+function withModelRetryParam(productConfig, retryNonce) {
+  if (!retryNonce || !productConfig?.modelUrl) return productConfig;
+  return {
+    ...productConfig,
+    modelUrl: appendUrlParam(productConfig.modelUrl, "modelRetry", String(retryNonce)),
+  };
+}
+
+function appendUrlParam(value, key, paramValue) {
+  try {
+    const url = new URL(value);
+    url.searchParams.set(key, paramValue);
+    return url.toString();
+  } catch {
+    const separator = value.includes("?") ? "&" : "?";
+    return `${value}${separator}${encodeURIComponent(key)}=${encodeURIComponent(paramValue)}`;
+  }
+}
+
+function getVisibleProducts(products, { limit, query }) {
+  const filtered = query ? products.filter((product) => matchesProductQuery(product, query)) : products;
+  return limit ? filtered.slice(0, limit) : filtered;
 }
 
 function NotFoundPage() {
@@ -589,6 +962,7 @@ function NotFoundPage() {
 
 function usePublishedProducts() {
   const [state, setState] = useState({ products: [], loading: true, error: null });
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -600,13 +974,19 @@ function usePublishedProducts() {
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [retryNonce]);
 
-  return state;
+  function retry() {
+    setState((current) => ({ ...current, loading: true, error: null }));
+    setRetryNonce((value) => value + 1);
+  }
+
+  return { ...state, retry };
 }
 
 function usePublishedShowroomsList() {
   const [state, setState] = useState({ showrooms: [], loading: true, error: null });
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -616,6 +996,21 @@ function usePublishedShowroomsList() {
         if (error.name !== "AbortError") setState({ showrooms: [], loading: false, error });
       });
     return () => controller.abort();
+  }, [refreshNonce]);
+
+  useEffect(() => {
+    function refresh() {
+      setRefreshNonce((value) => value + 1);
+    }
+    function refreshWhenVisible() {
+      if (document.visibilityState === "visible") refresh();
+    }
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, []);
 
   return state;

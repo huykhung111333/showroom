@@ -113,6 +113,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
           data.product.slug ?? null,
           data.draft?.previewToken ?? null,
           adminApiKey,
+          data.hotspotClickCounts ?? {},
         );
         setLoadError(null);
       } catch (err) {
@@ -193,6 +194,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         data.product.slug ?? null,
         data.draft?.previewToken ?? null,
         adminApiKey,
+        data.hotspotClickCounts ?? {},
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure

@@ -113,6 +113,7 @@ class ModelErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
+    useGLTF.clear?.(this.props.url);
     this.props.onError?.(error);
   }
 

@@ -3,6 +3,7 @@ import {
   assertReadyAsset,
   assertAssetCanBeDeleted,
   assetReferenceInclude,
+  buildExtraAssetReferenceMap,
   deleteInvalidAssets,
   isAssetReferenced,
   serializeAsset,
@@ -15,7 +16,12 @@ import {
   backfillPrimaryPreviewJobs,
   enqueuePrimaryPreviewJob,
 } from "../lib/assetPreviewService.js";
-import { parsePagination } from "../lib/pagination.js";
+import { clampInteger, parsePagination } from "../lib/pagination.js";
+import {
+  DUPLICATE_SCAN_DEFAULT_LIMIT,
+  DUPLICATE_SCAN_MAX_LIMIT,
+  scanDuplicateAssets,
+} from "../lib/assetDedup.js";
 import prisma from "../lib/prisma.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
@@ -27,6 +33,7 @@ import {
   assetCreateSchema,
   assetPreviewImageSchema,
   assetPreviewBackfillSchema,
+  assetPurposeTag,
   assetUpdateSchema,
 } from "../validation/assetSchemas.js";
 
@@ -42,6 +49,10 @@ router.get(
     if (req.query.status && !["PENDING", "READY", "INVALID", "MISSING"].includes(req.query.status)) {
       throw new ApiError(400, "Invalid asset status filter");
     }
+    const tagList = req.query.tags ? String(req.query.tags).split(",").filter(Boolean) : [];
+    if (tagList.some((tag) => !assetPurposeTag.options.includes(tag))) {
+      throw new ApiError(400, "Invalid asset tag filter");
+    }
     const where = {
       ...resourceScopeWhere(req.actor),
       ...(req.query.kind ? { kind: req.query.kind } : {}),
@@ -51,19 +62,27 @@ router.get(
       // for a placement/thumbnail don't want auto-generated previews mixed in
       // with real uploads.
       ...(req.query.excludePreviewOutputs === "true" ? { previewOutputJobs: { none: {} } } : {}),
+      // Purpose tags are OR-matched and purely additive: an asset can carry
+      // several (e.g. a screenshot reused as both a gallery photo and a
+      // hotspot image), so this narrows the pool without excluding anything
+      // that doesn't have tags set at all when the caller omits this param.
+      ...(tagList.length ? { tags: { some: { tag: { in: tagList } } } } : {}),
     };
     // Apply pagination only when the caller explicitly requests it.
     // The admin list page fetches everything and filters client-side, so
     // a hard default of 50 would silently hide older assets.
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const { limit, offset } = parsePagination(req.query);
-    const assets = await prisma.asset.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      ...(paginate ? { take: limit, skip: offset } : {}),
-      include: assetReferenceInclude,
-    });
-    res.json(assets.map((asset) => serializeAsset(req, asset)));
+    const [assets, extraReferences] = await Promise.all([
+      prisma.asset.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        ...(paginate ? { take: limit, skip: offset } : {}),
+        include: assetReferenceInclude,
+      }),
+      buildExtraAssetReferenceMap(),
+    ]);
+    res.json(assets.map((asset) => serializeAsset(req, asset, extraReferences)));
   }),
 );
 
@@ -102,10 +121,32 @@ router.post(
   }),
 );
 
+// Advisory: groups READY assets that share (kind, sizeBytes, etag) so an
+// operator can spot content duplicates already in the library. EXACT-ownership
+// scoped (org actors see only their org; system actors see only system-owned
+// assets) — no cross-tenant grouping. Registered before "/:id" so "duplicates"
+// is not captured as an asset id. See scanDuplicateAssets for the advisory
+// truncation contract.
+router.get(
+  "/duplicates",
+  asyncHandler(async (req, res) => {
+    const limit = clampInteger(req.query.limit, DUPLICATE_SCAN_DEFAULT_LIMIT, DUPLICATE_SCAN_MAX_LIMIT);
+    const result = await scanDuplicateAssets(prisma, {
+      organizationId: req.actor?.organizationId ?? null,
+      limit,
+    });
+    res.json(result);
+  }),
+);
+
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    res.json(serializeAsset(req, await requireAsset(req.params.id, req.actor, "read")));
+    const [asset, extraReferences] = await Promise.all([
+      requireAsset(req.params.id, req.actor, "read"),
+      buildExtraAssetReferenceMap(),
+    ]);
+    res.json(serializeAsset(req, asset, extraReferences));
   }),
 );
 
@@ -114,7 +155,7 @@ router.post(
   validateBody(assetCreateSchema),
   asyncHandler(async (req, res) => {
     const key = storageProvider.validateKey(req.validatedBody.key);
-    const { kind, status, name, description } = req.validatedBody;
+    const { kind, status, name, description, tags } = req.validatedBody;
     const metadata = {
       ...(name !== undefined ? { name } : {}),
       ...(description !== undefined ? { description } : {}),
@@ -129,6 +170,7 @@ router.post(
         createdByUserId: req.actor?.userId ?? null,
         ...(status !== undefined ? { status } : {}),
         ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+        ...(tags?.length ? { tags: { createMany: { data: tags.map((tag) => ({ tag })), skipDuplicates: true } } } : {}),
       },
       include: assetReferenceInclude,
     });

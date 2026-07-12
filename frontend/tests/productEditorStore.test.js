@@ -77,6 +77,19 @@ describe("useProductEditorStore", () => {
       getState().init("p5", { name: "Y", status: "DRAFT" }, null, null, null);
       assert.equal(getState().currentCameraState, null);
     });
+
+    it("stores hotspotClickCounts (T4.3)", () => {
+      getState().init("p6", { name: "Y", status: "DRAFT" }, null, null, null, null, null, null, { "hs-1": 5 });
+      assert.deepEqual(getState().hotspotClickCounts, { "hs-1": 5 });
+    });
+
+    it("defaults hotspotClickCounts to an empty object when omitted or malformed", () => {
+      getState().init("p7", { name: "Y", status: "DRAFT" }, null, null, null);
+      assert.deepEqual(getState().hotspotClickCounts, {});
+
+      getState().init("p8", { name: "Y", status: "DRAFT" }, null, null, null, null, null, null, null);
+      assert.deepEqual(getState().hotspotClickCounts, {});
+    });
   });
 
   describe("updateConfig", () => {
@@ -293,6 +306,38 @@ describe("useProductEditorStore", () => {
       assert.equal(getState().draftConfig.gallery[0].sortOrder, 0);
       assert.equal(getState().draftConfig.thumbnailAssetId, "image-1");
     });
+
+    it("sets and clears thumbnail without mutating gallery", () => {
+      getState().addGalleryImage({ id: "image-1", key: "images/a.png", publicUrl: "https://assets.example/a.png" });
+      clearTimeout(getState()._autosaveTimer);
+
+      const beforeGallery = getState().draftConfig.gallery;
+      getState().setThumbnailAsset("standalone-image");
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, "standalone-image");
+      assert.deepEqual(getState().draftConfig.gallery, beforeGallery);
+
+      getState().clearThumbnailAsset();
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, null);
+      assert.deepEqual(getState().draftConfig.gallery, beforeGallery);
+    });
+
+    it("clears thumbnail when removing the gallery image used as thumbnail", () => {
+      getState().addGalleryImage({ id: "image-1", key: "images/a.png", publicUrl: "https://assets.example/a.png" });
+      getState().addGalleryImage({ id: "image-2", key: "images/b.png", publicUrl: "https://assets.example/b.png" });
+      clearTimeout(getState()._autosaveTimer);
+
+      const targetId = getState().draftConfig.gallery[0].id;
+      getState().setDefaultGalleryImage(targetId);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, "image-1");
+
+      getState().removeGalleryImage(targetId);
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.thumbnailAssetId, null);
+      assert.equal(getState().draftConfig.gallery.length, 1);
+    });
   });
 
   describe("autosave (_doAutosave)", () => {
@@ -434,6 +479,195 @@ describe("useProductEditorStore", () => {
       const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
       assert.equal(hs.title, "New Hotspot");
     });
+
+    it("reorderHotspots moves hotspots correctly", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+      assert.equal(hotspots[0].localId, b);
+      assert.equal(hotspots[1].localId, a);
+    });
+
+    it("undoHotspot restores hotspot order after reorderHotspots", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+      assert.equal(hotspots[0].localId, a);
+      assert.equal(hotspots[1].localId, b);
+    });
+
+    it("duplicateHotspot inserts an independent copy right after the source and selects it", () => {
+      const a = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(a, { title: "Handle", action: { type: "open_url", url: "https://x.test" } });
+      clearTimeout(getState()._autosaveTimer);
+
+      const copyId = getState().duplicateHotspot(a);
+      clearTimeout(getState()._autosaveTimer);
+      const hotspots = getState().draftConfig.hotspots;
+
+      assert.equal(hotspots.length, 2);
+      assert.equal(hotspots[0].localId, a, "source stays first");
+      assert.equal(hotspots[1].localId, copyId, "copy is inserted right after");
+      assert.notEqual(copyId, a);
+      assert.equal(hotspots[1].id, undefined, "copy has no persisted id");
+      assert.equal(hotspots[1].title, "Handle copy");
+      assert.equal(hotspots[1].action.url, "https://x.test", "deep fields are cloned");
+      assert.equal(getState().selectedHotspotLocalId, copyId);
+
+      // The copy must be independent — mutating it does not touch the source.
+      getState().updateHotspot(copyId, { title: "Changed" });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().draftConfig.hotspots[0].title, "Handle");
+    });
+
+    it("duplicateHotspot returns null for an unknown id", () => {
+      assert.equal(getState().duplicateHotspot("missing"), null);
+    });
+
+    it("startMovingHotspot marks a hotspot as moving and selects it", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().selectHotspot(null);
+      getState().startMovingHotspot(id);
+      assert.equal(getState().movingHotspotLocalId, id);
+      assert.equal(getState().selectedHotspotLocalId, id);
+    });
+
+    it("stopMovingHotspot clears the moving flag", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+      getState().stopMovingHotspot();
+      assert.equal(getState().movingHotspotLocalId, null);
+    });
+
+    it("selectHotspot and addHotspot clear an in-progress move", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+      getState().selectHotspot(id);
+      assert.equal(getState().movingHotspotLocalId, null);
+
+      getState().startMovingHotspot(id);
+      getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      assert.equal(getState().movingHotspotLocalId, null);
+    });
+
+    it("repositionHotspot re-anchors a hotspot while preserving its identity and marker style", () => {
+      const anchor = {
+        type: "mesh_surface",
+        objectPath: "Root[0]/Mesh[0]",
+        objectName: "Body",
+        materialName: "Paint",
+        faceIndex: 3,
+        localPosition: [0.1, 0.2, 0.3],
+        localNormal: [0, 1, 0],
+        worldPosition: [1, 2, 3],
+        worldNormal: [0, 1, 0],
+      };
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface", anchor });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, {
+        title: "Seat",
+        marker: { ...getState().draftConfig.hotspots[0].marker, style: { color: "#22d3ee", size: "l" } },
+      });
+      clearTimeout(getState()._autosaveTimer);
+      getState().startMovingHotspot(id);
+
+      const newAnchor = { ...anchor, faceIndex: 9, worldPosition: [4, 5, 6], localPosition: [0.4, 0.5, 0.6] };
+      getState().repositionHotspot(id, {
+        x: 4, y: 5, z: 6,
+        normal: [1, 0, 0],
+        anchor: newAnchor,
+        objectName: "Body",
+        materialName: "Paint",
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.equal(getState().draftConfig.hotspots.length, 1, "no new hotspot is created");
+      assert.deepEqual(hs.markerPosition, [4, 5, 6]);
+      assert.deepEqual(hs.marker.position, [4, 5, 6]);
+      assert.deepEqual(hs.marker.normal, [1, 0, 0]);
+      assert.equal(hs.marker.anchorMode, "surface");
+      assert.deepEqual(hs.marker.anchor, newAnchor);
+      assert.equal(hs.title, "Seat", "unrelated fields preserved");
+      assert.deepEqual(hs.marker.style, { color: "#22d3ee", size: "l" }, "marker style preserved");
+      assert.deepEqual(hs.focus.target, [4, 5, 6], "focus target follows the marker");
+      assert.equal(getState().movingHotspotLocalId, null, "move completes");
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("repositionHotspot is undoable", () => {
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().repositionHotspot(id, { x: 9, y: 9, z: 9, normal: [0, 1, 0], anchor: null });
+      clearTimeout(getState()._autosaveTimer);
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(getState().draftConfig.hotspots[0].markerPosition, [1, 2, 3]);
+    });
+
+    it("repositionHotspot ignores an unknown id", () => {
+      getState().repositionHotspot("missing", { x: 0, y: 0, z: 0, normal: [0, 1, 0] });
+      assert.equal(getState().draftConfig.hotspots.length, 0);
+    });
+
+    it("addHotspot frames a back-facing hotspot with the camera outside the model, not through it", () => {
+      // Regression test: the old formula added a flat +2 to Z regardless of
+      // the normal, so a hotspot on the back face (normal pointing away from
+      // the origin in -Z) ended up with a camera position pulled back toward
+      // the model instead of away from it.
+      const id = getState().addHotspot({ x: 0, y: 0, z: -1, normal: [0, 0, -1] });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      const [, , cameraZ] = hotspot.focus.cameraPosition;
+      // The camera must end up further from the origin (more negative Z)
+      // than the marker itself, i.e. behind the back face looking in - not
+      // pulled toward/through the model at a less-negative Z.
+      assert.ok(cameraZ < -1, `camera should be behind the back face (z < -1), got ${cameraZ}`);
+    });
+
+    it("addHotspot frames a front-facing hotspot exactly as before (no regression)", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 1, normal: [0, 0, 1] });
+      clearTimeout(getState()._autosaveTimer);
+      const hotspot = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.deepEqual(hotspot.focus.cameraPosition, [0, 0.5, 3.8]);
+    });
+
+    it("repositionHotspot preserves a manually-customized focus instead of recomputing it", () => {
+      const id = getState().addHotspot({ x: 1, y: 2, z: 3, anchorMode: "surface" });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, {
+        focus: {
+          ...getState().draftConfig.hotspots[0].focus,
+          cameraPosition: [10, 10, 10],
+          target: [1, 2, 3],
+          customized: true,
+        },
+      });
+      clearTimeout(getState()._autosaveTimer);
+
+      getState().repositionHotspot(id, { x: -5, y: -5, z: -5, normal: [0, 0, -1] });
+      clearTimeout(getState()._autosaveTimer);
+
+      const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
+      assert.deepEqual(hs.markerPosition, [-5, -5, -5], "marker still moves");
+      assert.deepEqual(hs.focus.cameraPosition, [10, 10, 10], "customized camera position is preserved");
+      assert.deepEqual(hs.focus.target, [1, 2, 3], "customized target is preserved, not re-pointed at the new marker");
+    });
   });
 
   describe("tour actions", () => {
@@ -472,6 +706,85 @@ describe("useProductEditorStore", () => {
       const steps = getState().draftConfig.tour.steps;
       assert.equal(steps[0].localId, b);
       assert.equal(steps[1].localId, a);
+    });
+  });
+
+  describe("hotspot navigation authoring", () => {
+    it("defaults hotspot navigation to disabled for existing and new drafts", () => {
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: false, showNumbers: true });
+      getState().init("product-nav", { name: "Nav" }, { hotspots: [] }, null, null);
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: false, showNumbers: true });
+    });
+
+    it("stores hotspot navigation settings through the normal autosave config path", () => {
+      getState().updateConfig({ hotspotNavigation: { enabled: true, showNumbers: false } });
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: true, showNumbers: false });
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("reorderHotspots rewrites displayOrder to match the canonical array order", () => {
+      useProductEditorStore.setState({
+        draftConfig: {
+          ...getState().draftConfig,
+          hotspots: [
+            { localId: "hs-a", displayOrder: 8 },
+            { localId: "hs-b", displayOrder: 3 },
+          ],
+        },
+      });
+      getState().reorderHotspots(0, 1);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        [
+          { localId: "hs-b", displayOrder: 0 },
+          { localId: "hs-a", displayOrder: 1 },
+        ],
+      );
+    });
+  });
+
+  describe("hotspot focus capture", () => {
+    it("saves the selected hotspot focus from the current editor camera", () => {
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().setCurrentCameraState({ position: [7, 8, 9], target: [0.25, 0.5, 0.75] });
+
+      const saved = getState().setSelectedHotspotFocusFromCurrentCamera();
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(saved, true);
+      const hotspot = getState().draftConfig.hotspots.find((entry) => entry.localId === localId);
+      assert.deepEqual(hotspot.focus.cameraPosition, [7, 8, 9]);
+      assert.deepEqual(hotspot.focus.target, [0.25, 0.5, 0.75]);
+      assert.equal(hotspot.focus.enabled, true);
+      assert.equal(hotspot.focus.customized, true);
+      assert.equal(getState().isDirty, true);
+    });
+
+    it("does not save focus without a selected hotspot or live camera state", () => {
+      assert.equal(getState().setSelectedHotspotFocusFromCurrentCamera(), false);
+
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().selectHotspot(localId);
+      assert.equal(getState().setSelectedHotspotFocusFromCurrentCamera(), false);
+    });
+
+    it("undoHotspot restores the previous focus after capture", () => {
+      const localId = getState().addHotspot({ x: 1, y: 2, z: 3 });
+      clearTimeout(getState()._autosaveTimer);
+      const before = getState().draftConfig.hotspots.find((entry) => entry.localId === localId).focus;
+      getState().setCurrentCameraState({ position: [7, 8, 9], target: [0.25, 0.5, 0.75] });
+      getState().setSelectedHotspotFocusFromCurrentCamera();
+      clearTimeout(getState()._autosaveTimer);
+
+      getState().undoHotspot();
+      clearTimeout(getState()._autosaveTimer);
+
+      const hotspot = getState().draftConfig.hotspots.find((entry) => entry.localId === localId);
+      assert.deepEqual(hotspot.focus, before);
     });
   });
 

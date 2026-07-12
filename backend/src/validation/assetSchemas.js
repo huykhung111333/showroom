@@ -4,6 +4,16 @@ import { safeStorageKeySchema } from "./productSchemas.js";
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 const assetStatus = z.enum(["PENDING", "READY", "INVALID", "MISSING"]);
 const previewableAssetKind = z.enum(["MODEL", "HDR"]);
+export const assetPurposeTag = z.enum([
+  "PRODUCT_GALLERY",
+  "PRODUCT_THUMBNAIL",
+  "SHOWROOM_GALLERY",
+  "SHOWROOM_THUMBNAIL",
+  "TEMPLATE_THUMBNAIL",
+  "PRESET_THUMBNAIL",
+  "HOTSPOT_MEDIA",
+  "CAPTURE",
+]);
 
 export const assetCreateSchema = z
   .object({
@@ -12,6 +22,7 @@ export const assetCreateSchema = z
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
     status: assetStatus.optional(),
+    tags: z.array(assetPurposeTag).max(assetPurposeTag.options.length).optional(),
   })
   .strict();
 

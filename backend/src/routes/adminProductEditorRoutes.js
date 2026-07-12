@@ -16,6 +16,7 @@ import { hasPermission } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
+import { getHotspotClickCounts } from "../lib/hotspotClicks.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
@@ -69,6 +70,12 @@ const hotspotFocusSchema = z.object({
   easingId: z.string().max(64).optional(),
 }).passthrough();
 
+const hotspotMediaSchema = z.object({
+  type: z.enum(["none", "image", "video"]).optional(),
+  assetKey: z.string().max(512).optional(),
+  alt: z.string().max(300).optional(),
+});
+
 const hotspotActionSchema = z.object({
   type: z.enum(["show_panel", "show_callout", "open_url", "play_tour_step", "toggle_variant", "none"]).optional(),
   title: z.string().max(200).optional(),
@@ -77,6 +84,7 @@ const hotspotActionSchema = z.object({
   variantColorId: z.string().max(128).nullable().optional(),
   variantMaterialId: z.string().max(128).nullable().optional(),
   tourStepId: z.string().max(128).nullable().optional(),
+  media: hotspotMediaSchema.optional(),
 }).passthrough();
 
 const hotspotSchema = z.object({
@@ -229,6 +237,7 @@ router.get(
         : null,
       publishedConfig,
       checklist: { valid, errors, warnings },
+      hotspotClickCounts: await getHotspotClickCounts(req.params.id),
     });
   }),
 );

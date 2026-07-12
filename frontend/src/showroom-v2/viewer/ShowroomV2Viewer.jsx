@@ -141,10 +141,32 @@ function CenterRaycaster({ placements, enabled }) {
   return null;
 }
 
-function ViewerScene({ onModelLoad, showroom, placements, locked, setLocked }) {
+// A visitor closing the product modal gets their real cursor back at
+// whatever screen position it was at when they originally clicked the
+// placement — almost always still resting right on top of that same mesh.
+// ShowroomV2Scene's placement onClick is a raw R3F pointer event, wired
+// straight to openProductModal, completely independent of `locked` (unlike
+// the crosshair-based clickViewer path below, which already gates on
+// `locked` and therefore can't fire until a relock has actually completed).
+// So the very click meant to "resume exploring" (re-acquire pointer lock)
+// can also land on that mesh and reopen the same modal instantly, forever.
+// needsRelockPrompt (closeProductModal in the store) exists exactly for
+// this: the first placement click after a close is swallowed here instead
+// of reopening the modal. Guided-waypoints showrooms don't use pointer lock
+// at all, so there's no such race there — skip the guard for them so a
+// visitor never has to double-click a product after the first one closes.
+function openPlacementModal(placementId, guided) {
+  const store = useShowroomV2ViewerStore.getState();
+  if (!guided && store.needsRelockPrompt) {
+    store.setRelockPrompt(false);
+    return;
+  }
+  store.openProductModal(placementId);
+}
+
+function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLocked }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
-  const openProductModal = useShowroomV2ViewerStore((state) => state.openProductModal);
   const guided = isGuidedWaypointsMode(showroom);
   return (
     <>
@@ -155,7 +177,25 @@ function ViewerScene({ onModelLoad, showroom, placements, locked, setLocked }) {
           {!activePlacementId && (
             <PointerLockControls
               pointerSpeed={getLookSensitivity(showroom?.roomConfig)}
-              onLock={() => setLocked(true)}
+              // Without a selector, drei's own click-to-lock listener binds
+              // to `document` (see PointerLockControls.js), so ANY click
+              // anywhere on the page engages free-look — including a
+              // misclick on the entry gate's backdrop, before "Enter
+              // showroom" was ever pressed and while entered is still false
+              // (so the CTA never hides even though the visitor is now
+              // walking around). Scope it to just the CTA until entered;
+              // afterwards the gate is gone, so document-wide is exactly
+              // what lets a visitor click anywhere to resume exploring.
+              selector={entered ? undefined : ".v2-entry-cta"}
+              onLock={() => {
+                setLocked(true);
+                // Regaining the lock is the normal signal that the visitor
+                // has resumed exploring — clear the guard here rather than
+                // only inside openPlacementModal, so a relock click that
+                // lands on empty space (not a placement) doesn't leave the
+                // very next, unrelated product click swallowed too.
+                useShowroomV2ViewerStore.getState().setRelockPrompt(false);
+              }}
               onUnlock={() => setLocked(false)}
             />
           )}
@@ -167,7 +207,7 @@ function ViewerScene({ onModelLoad, showroom, placements, locked, setLocked }) {
         showroom={showroom}
         placements={placements}
         hoveredPlacementId={hoveredPlacementId}
-        onPlacementClick={openProductModal}
+        onPlacementClick={(placementId) => openPlacementModal(placementId, guided)}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
         onPlacementModelLoad={onModelLoad}
       />
@@ -192,6 +232,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const hoveredWaypoint = useShowroomV2ViewerStore((state) => state.hoveredWaypoint);
+  const needsRelockPrompt = useShowroomV2ViewerStore((state) => state.needsRelockPrompt);
   const hasDraggedLook = useShowroomV2ViewerStore((state) => state.hasDraggedLook);
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const closeProductModal = useShowroomV2ViewerStore((state) => state.closeProductModal);
@@ -203,7 +244,18 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
   const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
   const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
-  const combinedLoading = assetLoading || resourceProgress.active;
+  // resourceProgress comes from drei's useProgress(), which is backed by
+  // THREE.DefaultLoadingManager — a page-wide singleton shared with
+  // ProductModalOverlay's own separate <Canvas>. Opening a product modal
+  // loads that product's model through the same global manager, so without
+  // this guard, resourceProgress.active would flip true/false again for a
+  // model that has nothing to do with this room, re-triggering
+  // SceneWarmupBridge below and snapping the visitor's camera back to the
+  // spawn point every time they close a product. The room's own placements
+  // never change after the initial load (no live editing in the public
+  // viewer), so assetLoading alone is a reliable, room-scoped signal once
+  // the room has warmed up once.
+  const combinedLoading = assetLoading || (!warmedUp && resourceProgress.active);
   const sceneReady = warmedUp && !combinedLoading;
   const loadingPercent = expectedModelUrls.length > 0
     ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
@@ -287,7 +339,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas shadows={{ type: PCFShadowMap }} camera={{ fov: 75, near: 0.1, far: 200 }}>
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} />
+        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} />
       </Canvas>
       <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">
@@ -327,7 +379,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         </div>
       )}
       {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
-      {!guided && !locked && entered && !activePlacement && <div className="v2-enter-hint">{t("showroomViewer.resumeExploring")}</div>}
+      {!guided && !locked && entered && !activePlacement && (
+        needsRelockPrompt
+          ? <div className="v2-relock-hint"><p>{t("showroomViewer.relockPrompt")}</p></div>
+          : <div className="v2-enter-hint">{t("showroomViewer.resumeExploring")}</div>
+      )}
       {guided && effectivelyEntered && !activePlacement && !hasDraggedLook && <div className="v2-enter-hint">{t("showroomViewer.guidedHint")}</div>}
       {/* Same fixed corner-hint style in both modes (see comment below on why
           it's fixed rather than 3D-anchored) — free-roam used to also show

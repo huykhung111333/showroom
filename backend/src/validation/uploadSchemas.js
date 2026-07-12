@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { safeStorageKeySchema } from "./productSchemas.js";
+import { assetPurposeTag } from "./assetSchemas.js";
 
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 
@@ -19,5 +20,6 @@ export const uploadCreateSchema = z
     declaredContentType: z.string().trim().min(1).max(255),
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
+    tags: z.array(assetPurposeTag).max(assetPurposeTag.options.length).optional(),
   })
   .strict();

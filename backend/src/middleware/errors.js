@@ -1,4 +1,5 @@
 import { captureBackendException } from "../lib/monitoring.js";
+import { logger } from "../lib/logger.js";
 import { InvalidStorageKeyError, MissingStorageObjectError } from "../lib/storageErrors.js";
 
 export class ApiError extends Error {
@@ -56,7 +57,7 @@ export function errorHandler(error, req, res, next) {
     ? error.message
     : mappedError?.message ?? "Internal server error";
 
-  logError(error, status, message, req.requestId);
+  logError(error, status, message, req);
   captureBackendException(error, req, status);
 
   return res.status(status).json({
@@ -66,11 +67,14 @@ export function errorHandler(error, req, res, next) {
   });
 }
 
-function logError(error, status, message, requestId) {
+function logError(error, status, message, req) {
+  const log = req.log ?? logger;
+  const context = { requestId: req.requestId, status };
+
   if ([400, 401, 404, 409].includes(status)) {
-    console.warn(`[${requestId ?? "no-request-id"}] ${message}`);
+    log.warn(context, message);
     return;
   }
 
-  console.error(`[${requestId ?? "no-request-id"}] ${message}`);
+  log.error({ ...context, err: error }, message);
 }

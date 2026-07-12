@@ -28,6 +28,7 @@ const SHOWROOM_STATUS_TRANSITIONS = {
 };
 
 export const showroomInclude = {
+  thumbnailAsset: true,
   template: {
     include: {
       modelAsset: true,
@@ -55,6 +56,8 @@ export function createDefaultShowroomConfig(showroom) {
     status: showroom.status ?? "DRAFT",
     spaceType: showroom.spaceType ?? "INFINITE_STUDIO",
     templateId: showroom.templateId ?? null,
+    thumbnailAssetId: showroom.thumbnailAssetId ?? null,
+    gallery: normalizeShowroomGallery(showroom.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? []),
     roomConfig: showroom.roomConfig ?? defaultRoomConfig(),
     environmentConfig: showroom.environmentConfig ?? defaultEnvironmentConfig(),
     lightingConfig: showroom.lightingConfig ?? defaultLightingConfig(),
@@ -113,10 +116,26 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
     }
   }
   const current = objectOrEmpty(draft.configSnapshot);
+  const nextConfig = { ...current, ...patch };
+  const thumbnailIssue = await getShowroomThumbnailAssetIssue(nextConfig.thumbnailAssetId, client);
+  if (thumbnailIssue) {
+    throw new ApiError(400, thumbnailIssue.message, {
+      code: thumbnailIssue.code,
+      field: thumbnailIssue.field,
+    });
+  }
+  const galleryIssues = await getShowroomGalleryIssues(nextConfig.gallery, client);
+  if (galleryIssues.length > 0) {
+    const galleryIssue = galleryIssues[0];
+    throw new ApiError(400, galleryIssue.message, {
+      code: galleryIssue.code,
+      field: galleryIssue.field,
+    });
+  }
   return client.showroomDraft.update({
     where: { showroomId },
     data: {
-      configSnapshot: { ...current, ...patch },
+      configSnapshot: nextConfig,
       version: { increment: 1 },
     },
   });
@@ -245,6 +264,12 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
     }
   }
 
+  if (config.thumbnailAssetId) {
+    const thumbnailIssue = await getShowroomThumbnailAssetIssue(config.thumbnailAssetId, client);
+    if (thumbnailIssue) errors.push(thumbnailIssue);
+  }
+  errors.push(...await getShowroomGalleryIssues(config.gallery, client));
+
   const placements = Array.isArray(config.placements) ? config.placements : [];
   if (placements.length === 0) {
     errors.push(issue("MISSING_PLACEMENTS", "placements", "At least one placement is required"));
@@ -355,15 +380,6 @@ export async function publishShowroomDraft(showroomId, client = prisma) {
         })),
       });
     }
-    const updated = await tx.showroom.update({
-      where: { id: showroomId },
-      data: {
-        ...liveFields,
-        status: "PUBLISHED",
-        publishedAt: new Date(),
-      },
-      include: showroomInclude,
-    });
     await tx.showroomPublishedConfig.upsert({
       where: { showroomId },
       create: {
@@ -377,17 +393,28 @@ export async function publishShowroomDraft(showroomId, client = prisma) {
         publishedAt: new Date(),
       },
     });
-    return updated;
+    // publishedConfig is included below, so it must be written above first —
+    // otherwise this returns the pre-publish (possibly null) snapshot.
+    return tx.showroom.update({
+      where: { id: showroomId },
+      data: {
+        ...liveFields,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+      include: showroomInclude,
+    });
   });
 }
 
 export async function serializeShowroom(req, showroom, { includeDraft = true, environmentCache = new Map() } = {}) {
   const draftConfig = showroom.draft?.configSnapshot ? objectOrEmpty(showroom.draft.configSnapshot) : null;
+  const liveGallerySource = showroom.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? [];
   // Only serialize the draft config (which may need an environment lookup)
   // when it's actually going to be returned — includeDraft=false callers
   // (the public showroom routes) used to pay for this and throw it away.
   const needsDraftConfig = includeDraft && Boolean(showroom.draft);
-  const [baseConfig, environmentConfig, publishedConfigSnapshot] = await Promise.all([
+  const [baseConfig, environmentConfig, publishedConfigSnapshot, gallery] = await Promise.all([
     needsDraftConfig
       ? serializeShowroomConfig(req, draftConfig ?? createDefaultShowroomConfig(showroom), environmentCache)
       : null,
@@ -395,6 +422,7 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
     showroom.publishedConfig
       ? serializeShowroomConfig(req, showroom.publishedConfig.configSnapshot, environmentCache)
       : null,
+    serializeShowroomGallery(req, liveGallerySource),
   ]);
   return {
     id: showroom.id,
@@ -404,6 +432,9 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
     status: showroom.status,
     spaceType: showroom.spaceType,
     templateId: showroom.templateId,
+    thumbnailAssetId: showroom.thumbnailAssetId ?? null,
+    thumbnailUrl: showroom.thumbnailAsset?.key ? storageProvider.resolvePublicUrl(showroom.thumbnailAsset.key, req) : null,
+    gallery,
     template: serializeTemplate(req, showroom.template),
     roomConfig: showroom.roomConfig,
     environmentConfig,
@@ -438,10 +469,126 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
 
 export async function serializeShowroomConfig(req, config, environmentCache = new Map()) {
   const snapshot = objectOrEmpty(config);
+  const [thumbnailUrl, gallery] = await Promise.all([
+    snapshot.thumbnailAssetId
+      ? resolveImageAssetPublicUrl(req, snapshot.thumbnailAssetId)
+      : null,
+    serializeShowroomGallery(req, snapshot.gallery),
+  ]);
   return {
     ...snapshot,
+    thumbnailAssetId: snapshot.thumbnailAssetId ?? null,
+    thumbnailUrl,
+    gallery,
     environmentConfig: await serializeEnvironmentConfig(req, snapshot.environmentConfig, { cache: environmentCache }),
   };
+}
+
+async function resolveImageAssetPublicUrl(req, assetId, client = prisma) {
+  const asset = await client.asset.findUnique({ where: { id: assetId } });
+  if (!asset || asset.kind !== "IMAGE" || asset.status !== "READY") return null;
+  return storageProvider.resolvePublicUrl(asset.key, req);
+}
+
+async function getShowroomThumbnailAssetIssue(assetId, client = prisma) {
+  if (!assetId) return null;
+  const thumbnailAsset = await client.asset.findUnique({ where: { id: assetId } });
+  if (!thumbnailAsset) {
+    return issue("THUMBNAIL_NOT_FOUND", "thumbnailAssetId", "Showroom thumbnail asset was not found");
+  }
+  if (thumbnailAsset.kind !== "IMAGE") {
+    return issue("THUMBNAIL_INVALID_KIND", "thumbnailAssetId", "Showroom thumbnail must reference an IMAGE asset");
+  }
+  if (thumbnailAsset.status !== "READY" || (Array.isArray(thumbnailAsset.validationErrors) && thumbnailAsset.validationErrors.length > 0)) {
+    return issue("THUMBNAIL_NOT_READY", "thumbnailAssetId", `Showroom thumbnail asset must be READY (currently ${thumbnailAsset.status})`);
+  }
+  return null;
+}
+
+async function serializeShowroomGallery(req, gallery, client = prisma) {
+  const items = normalizeShowroomGallery(gallery);
+  const assetIds = [...new Set(items.map((item) => item.assetId).filter(Boolean))];
+  const assets = assetIds.length > 0
+    ? await client.asset.findMany({ where: { id: { in: assetIds } } })
+    : [];
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+
+  return items
+    .map((item) => {
+      const asset = item.assetId ? assetById.get(item.assetId) : null;
+      const isReadyImage = asset?.kind === "IMAGE" && asset.status === "READY" && Boolean(asset.key);
+      if (!isReadyImage) return null;
+      return {
+        ...item,
+        key: asset.key,
+        url: storageProvider.resolvePublicUrl(asset.key, req),
+      };
+    })
+    .filter(Boolean);
+}
+
+async function getShowroomGalleryIssues(gallery, client = prisma) {
+  const items = Array.isArray(gallery) ? gallery : [];
+  if (items.length === 0) return [];
+
+  const errors = [];
+  const assetIds = [...new Set(items.map((item) => item?.assetId).filter(Boolean))];
+  const assets = assetIds.length > 0
+    ? await client.asset.findMany({ where: { id: { in: assetIds } } })
+    : [];
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+
+  items.forEach((item, index) => {
+    const field = `gallery.${index}.assetId`;
+    if (!item?.assetId) {
+      errors.push(issue("GALLERY_IMAGE_MISSING_ASSET", field, "Showroom gallery image must reference an asset"));
+      return;
+    }
+    const asset = assetById.get(item.assetId);
+    if (!asset) {
+      errors.push(issue("GALLERY_IMAGE_NOT_FOUND", field, "Showroom gallery image asset was not found"));
+      return;
+    }
+    if (asset.kind !== "IMAGE") {
+      errors.push(issue("GALLERY_IMAGE_INVALID_KIND", field, "Showroom gallery items must reference IMAGE assets"));
+      return;
+    }
+    if (asset.status !== "READY" || (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0)) {
+      errors.push(issue("GALLERY_IMAGE_NOT_READY", field, `Showroom gallery image asset must be READY (currently ${asset.status})`));
+    }
+  });
+
+  return errors;
+}
+
+function normalizeShowroomGallery(gallery) {
+  const seen = new Set();
+  const items = Array.isArray(gallery) ? gallery : [];
+  const normalized = [];
+  for (const item of items) {
+    const source = item && typeof item === "object" ? item : {};
+    const next = {
+      id: optionalString(source.id) || `gallery-${normalized.length + 1}`,
+      assetId: optionalString(source.assetId ?? source.imageAssetId),
+      key: optionalString(source.key),
+      url: optionalString(source.url ?? source.publicUrl ?? source.thumbnailUrl),
+      title: optionalString(source.title ?? source.label ?? source.name),
+      description: optionalString(source.description),
+      altText: optionalString(source.altText ?? source.alt),
+      sortOrder: Number.isInteger(source.sortOrder) ? source.sortOrder : normalized.length,
+    };
+    if (!next.assetId && !next.key && !next.url) continue;
+    const dedupeKey = next.assetId || next.key || next.url;
+    if (dedupeKey && seen.has(dedupeKey)) continue;
+    if (dedupeKey) seen.add(dedupeKey);
+    normalized.push(next);
+  }
+  return normalized.map((item, index) => ({ ...item, sortOrder: index }));
+}
+
+function optionalString(value) {
+  if (value == null) return "";
+  return String(value);
 }
 
 // Batch-preloads every catalog Environment (+ its linked HDR Asset)
@@ -600,6 +747,7 @@ function extractShowroomLiveFields(config) {
     description: config.description ?? null,
     spaceType: config.spaceType ?? "INFINITE_STUDIO",
     templateId: config.templateId ?? null,
+    thumbnailAssetId: config.thumbnailAssetId ?? null,
     roomConfig: config.roomConfig ?? null,
     environmentConfig: config.environmentConfig ?? null,
     lightingConfig: config.lightingConfig ?? null,

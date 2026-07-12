@@ -386,9 +386,9 @@ export function InfoHint({ text }) {
 
 // ── ShortcutHelp ───────────────────────────────────────────────────────────
 
-export function ShortcutHelp() {
+export function ShortcutHelp({ shortcuts } = {}) {
   const { t } = useTranslation("common");
-  const SHORTCUTS = [
+  const SHORTCUTS = shortcuts ?? [
     { key: "?", desc: t("shortcuts.toggleHelp") },
     { key: "Escape", desc: t("shortcuts.closeDialog") },
   ];

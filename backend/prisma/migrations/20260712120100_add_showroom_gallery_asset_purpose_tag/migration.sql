@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AssetPurposeTag" ADD VALUE 'SHOWROOM_GALLERY';

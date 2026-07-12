@@ -37,6 +37,17 @@ enum AssetPreviewPurpose {
   PRIMARY_PREVIEW
 }
 
+enum AssetPurposeTag {
+  PRODUCT_GALLERY
+  PRODUCT_THUMBNAIL
+  SHOWROOM_GALLERY
+  SHOWROOM_THUMBNAIL
+  TEMPLATE_THUMBNAIL
+  PRESET_THUMBNAIL
+  HOTSPOT_MEDIA
+  CAPTURE
+}
+
 enum ShowroomStatus {
   DRAFT
   PUBLISHED
@@ -121,11 +132,13 @@ model Asset {
   modelProducts    Product[]  @relation("ProductModelAsset")
   productThumbnails Product[] @relation("ProductThumbnail")
   hdrEnvironments Environment[] @relation("EnvironmentHdrAsset")
+  showroomThumbnails Showroom[] @relation("ShowroomThumbnail")
   showroomTemplates ShowroomTemplate[] @relation("ShowroomTemplateModelAsset")
   showroomTemplateThumbnails ShowroomTemplate[] @relation("ShowroomTemplateThumbnail")
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
   previewSourceJobs AssetPreviewJob[] @relation("AssetPreviewSource")
   previewOutputJobs AssetPreviewJob[] @relation("AssetPreviewOutput")
+  tags             AssetTag[]
   visibility       AssetVisibility @default(SYSTEM)
   organizationId   String?
   organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
@@ -140,6 +153,17 @@ model Asset {
   @@index([organizationId])
   @@index([visibility])
   @@index([deletedAt])
+}
+
+model AssetTag {
+  id        String          @id @default(cuid())
+  assetId   String
+  asset     Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag       AssetPurposeTag
+  createdAt DateTime        @default(now())
+
+  @@unique([assetId, tag])
+  @@index([tag])
 }
 
 model AssetPreviewJob {
@@ -207,6 +231,7 @@ model Product {
   cameraConfig      Json?
   introConfig       Json?
   hotspots          Hotspot[]
+  hotspotClickCounts HotspotClickCount[]
   tourSteps         TourStep[]
   colors            ProductColor[]
   materials         ProductMaterial[]
@@ -259,10 +284,28 @@ model Hotspot {
   markerPosition Json
   cameraPosition Json
   target         Json
+  displayOrder   Int        @default(0)
   tourSteps      TourStep[]
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
+  @@index([productId])
+  @@index([productId, displayOrder])
+}
+
+// Aggregate click counter for hotspot analytics (T4.3) — count-only, no PII.
+// hotspotId is the localId/id used in the draft/published configSnapshot
+// (the schema-v2 source of truth), not a foreign key to the lossy relational
+// Hotspot row above, so counts survive re-publishes that don't touch Hotspot.
+model HotspotClickCount {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  hotspotId String
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, hotspotId])
   @@index([productId])
 }
 
@@ -293,6 +336,8 @@ model Showroom {
   spaceType       ShowroomSpaceType  @default(INFINITE_STUDIO)
   templateId      String?
   template        ShowroomTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  thumbnailAssetId String?
+  thumbnailAsset   Asset?             @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
   roomConfig      Json?
   environmentConfig Json?
   lightingConfig  Json?
@@ -316,6 +361,7 @@ model Showroom {
 
   @@index([status])
   @@index([spaceType])
+  @@index([thumbnailAssetId])
   @@index([templateId])
   @@index([slug])
   @@index([organizationId])
@@ -385,6 +431,7 @@ model TourStep {
   target           Json
   duration         Float
   transitionPreset String?  @default("smooth_orbit")
+  dwellDuration    Float?   @default(3000)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

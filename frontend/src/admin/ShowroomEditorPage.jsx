@@ -2,10 +2,9 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Trash2, Undo2, Unlock, Upload } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, ImagePlus, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Star, Trash2, Undo2, Unlock, Upload, X } from "lucide-react";
 import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, InfoHint, useToast } from "./AdminCommon";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import {
   cancelUpload,
   completeUpload,
@@ -25,6 +24,8 @@ import {
   validateShowroomEditor,
 } from "./adminApi";
 import { canPublishDirect, canSubmitForReview, findActiveReview, findLastResolvedReview } from "./editor/publishReviewLogic";
+import { createLocalCaptureRecord, createLocalCaptureRepository } from "./editor/localCaptureRepository";
+import { promoteAllWithApiKey } from "./editor/promoteLocalAsset";
 import { buildAssetStorageKey, fileExtension, resolveContentType } from "./assetUploadHelpers";
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
 import { SceneWarmupBridge } from "../showroom-v2/SceneWarmupBridge";
@@ -84,6 +85,7 @@ import {
 import { EditorCameraController } from "./showroom-editor/cameraControls";
 import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
+import { displayGalleryTitle, findPendingLocalCaptureIds, hasPendingLocalCaptures, normalizeGallery, prettyAssetTitle } from "../stores/mediaGallery.js";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 
@@ -113,6 +115,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [leftPanelTab, setLeftPanelTab] = useState("scene");
+  const [selectedMediaAssetId, setSelectedMediaAssetId] = useState(null);
   const [checklistLoading, setChecklistLoading] = useState(false);
   const [editorDisplay, setEditorDisplay] = useState(createDefaultEditorDisplay);
   const [viewportOptions, setViewportOptions] = useState({ isolateSelected: false });
@@ -161,6 +164,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const clickRaycasterRef = useRef(null);
   const suppressMissedRef = useRef(false);
   const placingLightTypeRef = useRef(null);
+  // Holds captured-viewport blobs locally (see localCaptureRepository.js) until a
+  // save preflight promotes them to real uploaded Assets — never persisted across
+  // reloads, only released on unmount.
+  const captureRepoRef = useRef(null);
+  if (!captureRepoRef.current) captureRepoRef.current = createLocalCaptureRepository();
+  // promotionState: null | { phase: "promoting"|"done", total, succeeded, failed: [{localId, error, assetId}] }
+  const [promotionState, setPromotionState] = useState(null);
+
+  useEffect(() => () => captureRepoRef.current?.revokeAll(), []);
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
   const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
@@ -183,6 +195,14 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const updateRoomConfig = useShowroomEditorStore((state) => state.updateRoomConfig);
   const updateEnvironmentConfig = useShowroomEditorStore((state) => state.updateEnvironmentConfig);
   const updateLightingConfig = useShowroomEditorStore((state) => state.updateLightingConfig);
+  const addGalleryImage = useShowroomEditorStore((state) => state.addGalleryImage);
+  const updateGalleryImage = useShowroomEditorStore((state) => state.updateGalleryImage);
+  const removeGalleryImage = useShowroomEditorStore((state) => state.removeGalleryImage);
+  const reorderGalleryImage = useShowroomEditorStore((state) => state.reorderGalleryImage);
+  const setDefaultGalleryImage = useShowroomEditorStore((state) => state.setDefaultGalleryImage);
+  const setThumbnailAsset = useShowroomEditorStore((state) => state.setThumbnailAsset);
+  const clearThumbnailAsset = useShowroomEditorStore((state) => state.clearThumbnailAsset);
+  const resolveLocalCapture = useShowroomEditorStore((state) => state.resolveLocalCapture);
   const addPlacement = useShowroomEditorStore((state) => state.addPlacement);
   const duplicatePlacement = useShowroomEditorStore((state) => state.duplicatePlacement);
   const removePlacement = useShowroomEditorStore((state) => state.removePlacement);
@@ -420,21 +440,60 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     if (!isDirty || conflict || sessionExpired) return;
     if (autosaveRef.current) window.clearTimeout(autosaveRef.current);
     autosaveRef.current = window.setTimeout(() => {
-      void saveDraft(false);
+      void saveDraft(false, { auto: true });
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(autosaveRef.current);
   }, [isDirty, config, conflict, sessionExpired]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function saveDraft(showToast = true) {
+  // `auto: true` marks the ambient autosave timer specifically (see the
+  // useEffect below) — every other caller (Save button, Publish, Submit for
+  // review, Retry-promotion) is a deliberate user action and must keep the
+  // default `auto: false`, which always fully promotes a pending capture.
+  // Autosave, by contrast, must never silently upload a capture the visitor
+  // hasn't committed to — see the plan's Context for why (a captured image
+  // only stays local for ~1.2s otherwise, which is too short to matter for
+  // "try a few angles, keep one").
+  async function saveDraft(showToast = true, { auto = false } = {}) {
     if (!showroomStoreId) return false;
+    // Never let two PATCHes for this draft be in flight at once — an
+    // in-flight autosave (which may be about to send reverted capture
+    // fields) racing an explicit Save (sending the real, promoted fields)
+    // could otherwise land out of order and stomp the real value back to
+    // the reverted one.
+    if (useShowroomEditorStore.getState().autosaveStatus === "saving") return false;
+
+    const liveConfig = useShowroomEditorStore.getState().draftConfig;
+    const pendingCapture = auto && hasPendingLocalCaptures(liveConfig);
+
+    let bodyConfig;
+    if (pendingCapture) {
+      // Autosave must not promote/upload a capture the visitor hasn't
+      // committed to (see saveDraft's doc comment) — send the last
+      // server-confirmed thumbnail/gallery instead of the live local-*
+      // placeholder, which patchShowroomDraft would 400 on anyway.
+      const { lastSyncedThumbnailAssetId, lastSyncedGallery } = useShowroomEditorStore.getState();
+      bodyConfig = { ...liveConfig, thumbnailAssetId: lastSyncedThumbnailAssetId, gallery: lastSyncedGallery };
+    } else {
+      // Upload any not-yet-uploaded captures still referenced by the draft —
+      // patchShowroomDraft 400s on a thumbnailAssetId/gallery assetId that
+      // isn't a real READY asset, so local-* placeholders must be resolved
+      // before this can proceed.
+      const preflight = await resolvePendingLocalCaptures();
+      if (!preflight.ok) return false;
+      // Re-read after the preflight — it may have rewritten local-*
+      // placeholder ids to real asset ids via resolveLocalCapture, and
+      // `liveConfig` (read before the preflight ran) would now be stale.
+      bodyConfig = useShowroomEditorStore.getState().draftConfig;
+    }
+
     // Capture the edit revision at dispatch so a stale response cannot clobber
     // edits made while this save is in flight (see store.markSaved).
     const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
     setAutosaveStatus("saving");
     setSaveError(null);
     try {
-      const body = await patchShowroomDraft(showroomStoreId, config, draftVersion, adminApiKey);
-      markSaved(body, dispatchedRevision);
+      const body = await patchShowroomDraft(showroomStoreId, bodyConfig, draftVersion, adminApiKey);
+      markSaved(body, dispatchedRevision, { preserveDraftConfig: pendingCapture });
       if (showToast) toast?.(t("toasts.showroomSaved"));
       return true;
     } catch (error) {
@@ -484,10 +543,13 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   async function keepMyChanges() {
     setConflictBusy(true);
     try {
+      const preflight = await resolvePendingLocalCaptures();
+      if (!preflight.ok) return;
       const editorData = await getShowroomEditorData(showroomId, adminApiKey);
       const latestVersion = editorData.draft?.version ?? draftVersion;
       const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
-      const body = await patchShowroomDraft(showroomStoreId, config, latestVersion, adminApiKey);
+      const latestConfig = useShowroomEditorStore.getState().draftConfig;
+      const body = await patchShowroomDraft(showroomStoreId, latestConfig, latestVersion, adminApiKey);
       markSaved(body, dispatchedRevision);
       setConflict(false);
       toast?.(t("toasts.yourChangesWereKept"));
@@ -659,6 +721,110 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       setSaveError(error);
     }
   }, [adminApiKey, selectedPlacement, t]);
+
+  // Shared by both capture buttons (thumbnail + gallery) — grabs whatever the
+  // editor viewport's WebGL canvas currently has drawn and stashes it LOCALLY
+  // (see localCaptureRepository.js) instead of uploading it right away. A
+  // capture that's never actually kept in the saved draft should never touch
+  // R2/Postgres — see resolvePendingLocalCaptures for where the real upload
+  // finally happens, right before the draft is saved. Callers decide what to do
+  // with the placeholder (setThumbnailAsset vs addGalleryImage) so the two
+  // buttons stay independent instead of one silently doing both.
+  const captureViewportImage = useCallback(async (nameSuffix) => {
+    const canvas = viewportRef.current?.querySelector?.("canvas");
+    if (!canvas) {
+      throw new Error(t("thumbnailPanel.captureCanvasMissing"));
+    }
+    invalidateCanvas();
+    await waitForNextAnimationFrame();
+    await waitForNextAnimationFrame();
+    const blob = await canvasToBlob(canvas, "image/png", 0.92);
+    const filename = `${config.slug || showroomId || "showroom"}-${nameSuffix}.png`;
+    const displayName = `${config.name || showroomMeta?.name || showroomId || "Showroom"} ${nameSuffix}`;
+    const localId = `local-capture-${crypto.randomUUID()}`;
+    const record = captureRepoRef.current.save(createLocalCaptureRecord(localId, blob, filename));
+    const placeholder = {
+      id: localId,
+      kind: "IMAGE",
+      status: "LOCAL",
+      publicUrl: record.objectUrl,
+      metadata: { name: displayName },
+    };
+    // So ThumbnailPanel's `assets.find(a => a.id === thumbnailAssetId)` preview
+    // lookup resolves immediately, same as for a real uploaded asset.
+    setAssets((current) => upsertAsset(current, placeholder));
+    return placeholder;
+  }, [config.name, config.slug, invalidateCanvas, showroomId, showroomMeta?.name, t]);
+
+  const handleCaptureThumbnail = useCallback(async () => {
+    try {
+      const placeholder = await captureViewportImage("thumbnail");
+      setThumbnailAsset(placeholder.id);
+      toast?.(t("toasts.thumbnailCaptured"));
+    } catch (error) {
+      setSaveError(error);
+    }
+  }, [captureViewportImage, setThumbnailAsset, t, toast]);
+
+  const handleCaptureGalleryImage = useCallback(async () => {
+    try {
+      const placeholder = await captureViewportImage("gallery-image");
+      addGalleryImage(placeholder);
+      toast?.(t("toasts.mediaImageCaptured"));
+    } catch (error) {
+      setSaveError(error);
+    }
+  }, [addGalleryImage, captureViewportImage, t, toast]);
+
+  // Save preflight: finds every not-yet-uploaded local capture still referenced
+  // by the draft (as thumbnailAssetId and/or a gallery item's assetId — a single
+  // capture can be both, deduped via localIds), uploads each for real, and
+  // rewrites the draft's references to the resulting Asset ids. Returns
+  // { ok: true } when there was nothing to do or everything promoted; { ok:
+  // false, failed } when at least one upload failed, in which case the caller
+  // must not proceed to patchShowroomDraft (a local-* id would 400) — the
+  // promotion banner's Retry button re-runs this same saga for just the
+  // failures, reusing the partial assetId so a retry doesn't re-upload from
+  // scratch.
+  const resolvePendingLocalCaptures = useCallback(async (retryFailed) => {
+    const store = useShowroomEditorStore.getState();
+    let items;
+    if (retryFailed) {
+      items = retryFailed.map((f) => {
+        const record = captureRepoRef.current?.get(f.localId);
+        return record ? { localAsset: record, previousAssetId: f.assetId } : null;
+      }).filter(Boolean);
+    } else {
+      const localIds = findPendingLocalCaptureIds(store.draftConfig);
+      items = [...localIds].map((localId) => {
+        const record = captureRepoRef.current?.get(localId);
+        return record ? { localAsset: record } : null;
+      }).filter(Boolean);
+    }
+
+    if (items.length === 0) return { ok: true };
+
+    setPromotionState({ phase: "promoting", total: items.length, succeeded: 0, failed: [] });
+    const results = await promoteAllWithApiKey(items, adminApiKey);
+    const succeeded = results.filter((r) => !r.error);
+    const failed = results.filter((r) => r.error);
+    setPromotionState({ phase: "done", total: items.length, succeeded: succeeded.length, failed });
+
+    for (const s of succeeded) {
+      resolveLocalCapture(s.localId, s.result);
+      setAssets((current) => upsertAsset(current.filter((a) => a.id !== s.localId), s.result));
+      captureRepoRef.current?.delete(s.localId);
+    }
+    if (failed.length === 0) setPromotionState(null);
+
+    return { ok: failed.length === 0, failed };
+  }, [adminApiKey, resolveLocalCapture]);
+
+  const handleRetryPromotion = useCallback(async () => {
+    if (!promotionState?.failed?.length) return;
+    const preflight = await resolvePendingLocalCaptures(promotionState.failed);
+    if (preflight.ok) await saveDraft();
+  }, [promotionState, resolvePendingLocalCaptures]); // eslint-disable-line react-hooks/exhaustive-deps -- saveDraft is defined below and stable across renders like every other handler here
 
   const handleToggleLock = useCallback((id, editorLocked) => {
     updatePlacement(id, { editorLocked }, editorLocked ? "lock_placement" : "unlock_placement");
@@ -1303,7 +1469,17 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         <div className="v2-topbar-left">
           <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> {t("shell.back")}</button>
           <span className={`v2-save-status v2-save-status--${autosaveStatus === "saving" ? "saving" : autosaveStatus === "conflict" ? "conflict" : isDirty ? "dirty" : "saved"}`}>
-            {autosaveStatus === "saving" ? t("shell.savingEllipsis") : autosaveStatus === "conflict" ? t("shell.versionConflict") : isDirty ? t("shell.unsavedChanges") : t("shell.saved")}
+            {autosaveStatus === "saving"
+              ? t("shell.savingEllipsis")
+              : autosaveStatus === "conflict"
+                ? t("shell.versionConflict")
+                : isDirty
+                  // Autosave deliberately never promotes a pending capture (see
+                  // saveDraft) — while draftConfig still references one, the
+                  // generic "unsaved changes" message would be misleading since
+                  // autosave otherwise silently keeps everything else in sync.
+                  ? (hasPendingLocalCaptures(config) ? t("shell.unsavedCapture") : t("shell.unsavedChanges"))
+                  : t("shell.saved")}
           </span>
         </div>
 
@@ -1381,7 +1557,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               </button>
             )
           )}
-          <LanguageSwitcher />
         </div>
       </header>
 
@@ -1392,14 +1567,44 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         </div>
       )}
 
+      {promotionState && (
+        <div className="v2-promotion-banner" role="status">
+          {promotionState.phase === "promoting" ? (
+            <span>{t("shell.promotionUploading", { count: promotionState.total })}</span>
+          ) : (
+            <>
+              <span>
+                {t("shell.promotionResult", { succeeded: promotionState.succeeded, total: promotionState.total })}
+                {promotionState.failed.length > 0 && t("shell.promotionFailedSuffix", { count: promotionState.failed.length })}
+              </span>
+              {promotionState.failed.length > 0 && (
+                <button type="button" className="v2-toolbar-btn" onClick={handleRetryPromotion}>
+                  {t("shell.promotionRetry")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="v2-save-error-dismiss"
+                aria-label={t("shell.promotionDismiss")}
+                onClick={() => setPromotionState(null)}
+              >x</button>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="v2-body">
         <aside className="v2-sidebar" aria-label={t("shell.showroomAssetsAndScene")}>
           <ScenePanel
             adminApiKey={adminApiKey}
             assets={assets}
+            gallery={config.gallery}
+            thumbnailAssetId={config.thumbnailAssetId}
             tab={leftPanelTab}
             onTabChange={setLeftPanelTab}
             onAssetsChange={setAssets}
+            onClearThumbnailAsset={clearThumbnailAsset}
+            onCaptureThumbnail={handleCaptureThumbnail}
             placements={placements}
             selectedPlacementId={selectedPlacementId}
             onAddAsset={addPlacement}
@@ -1474,6 +1679,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           <Canvas
             dpr={1}
             frameloop="demand"
+            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true }}
             shadows={{ type: PCFShadowMap }}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
             onPointerDown={handleCanvasPointerDown}
@@ -1723,42 +1929,61 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           </div>
         </main>
         <aside className="v2-inspector" aria-label={t("shell.showroomInspector")}>
-          <Inspector
-            config={config}
-            placement={selectedPlacement}
-            waypoint={selectedWaypoint}
-            light={selectedLight}
-            linkedProducts={selectedPlacement?.assetId === linkedProductsAssetId ? linkedProducts : []}
-            productsLoading={productsLoading}
-            checklist={checklist}
-            checklistLoading={checklistLoading}
-            onConfig={updateConfig}
-            onRoom={updateRoomConfig}
-            environments={readyEnvironments}
-            onEnvironment={updateEnvironmentConfig}
-            onUpdateCeilingLight={handleUpdateCeilingLight}
-            onRemoveCeilingLight={handleRemoveCeilingLight}
-            onAttachLightToCeiling={handleAttachLightToCeiling}
-            onCenterLightInView={handleCenterLightInView}
-            onAimLightAtSelectedProduct={handleAimLightAtSelectedProduct}
-            onPlacement={handlePlacementPatch}
-            onWaypoint={handleUpdateWaypoint}
-            onSetEntryWaypoint={handleSetEntryWaypoint}
-            onConnectWaypoints={handleConnectWaypoints}
-            onDisconnectWaypoints={handleDisconnectWaypoints}
-            onRemoveWaypoint={handleRemoveWaypoint}
-            getWaypointReferences={waypointReferences}
-            onSelectWaypoint={handleSelectWaypoint}
-            onPreviewFromWaypoint={previewFromWaypoint}
-            onSetWaypointFacingFromCamera={setWaypointFacingFromCamera}
-            onUnlockPlacement={handleUnlockPlacement}
-            onCreateProduct={createProductForPlacement}
-            onRefreshProducts={refreshLinkedProducts}
-            onPlaceOnFloor={placeSelectedOnFloor}
-            canPlaceOnFloor={Boolean(selectedPlacement && !selectedPlacement.editorLocked && selectedObject && selectedModel)}
-            canAimLightAtSelectedProduct={Boolean((selectedPlacementId ?? lightAimPlacementId) && boundsByPlacementId[selectedPlacementId ?? lightAimPlacementId])}
-            autoBounds={boundsByPlacementId[selectedPlacementId]}
-          />
+          {leftPanelTab === "media" ? (
+            <MediaGalleryInspector
+              adminApiKey={adminApiKey}
+              assets={assets}
+              gallery={config.gallery}
+              thumbnailAssetId={config.thumbnailAssetId}
+              selectedAssetId={selectedMediaAssetId}
+              onAddGalleryImage={addGalleryImage}
+              onAssetsChange={setAssets}
+              onCaptureGalleryImage={handleCaptureGalleryImage}
+              onRemoveGalleryImage={removeGalleryImage}
+              onReorderGalleryImage={reorderGalleryImage}
+              onSelectMediaAsset={setSelectedMediaAssetId}
+              onSetDefaultGalleryImage={setDefaultGalleryImage}
+              onSetThumbnailAsset={setThumbnailAsset}
+              onUpdateGalleryImage={updateGalleryImage}
+            />
+          ) : (
+            <Inspector
+              config={config}
+              placement={selectedPlacement}
+              waypoint={selectedWaypoint}
+              light={selectedLight}
+              linkedProducts={selectedPlacement?.assetId === linkedProductsAssetId ? linkedProducts : []}
+              productsLoading={productsLoading}
+              checklist={checklist}
+              checklistLoading={checklistLoading}
+              onConfig={updateConfig}
+              onRoom={updateRoomConfig}
+              environments={readyEnvironments}
+              onEnvironment={updateEnvironmentConfig}
+              onUpdateCeilingLight={handleUpdateCeilingLight}
+              onRemoveCeilingLight={handleRemoveCeilingLight}
+              onAttachLightToCeiling={handleAttachLightToCeiling}
+              onCenterLightInView={handleCenterLightInView}
+              onAimLightAtSelectedProduct={handleAimLightAtSelectedProduct}
+              onPlacement={handlePlacementPatch}
+              onWaypoint={handleUpdateWaypoint}
+              onSetEntryWaypoint={handleSetEntryWaypoint}
+              onConnectWaypoints={handleConnectWaypoints}
+              onDisconnectWaypoints={handleDisconnectWaypoints}
+              onRemoveWaypoint={handleRemoveWaypoint}
+              getWaypointReferences={waypointReferences}
+              onSelectWaypoint={handleSelectWaypoint}
+              onPreviewFromWaypoint={previewFromWaypoint}
+              onSetWaypointFacingFromCamera={setWaypointFacingFromCamera}
+              onUnlockPlacement={handleUnlockPlacement}
+              onCreateProduct={createProductForPlacement}
+              onRefreshProducts={refreshLinkedProducts}
+              onPlaceOnFloor={placeSelectedOnFloor}
+              canPlaceOnFloor={Boolean(selectedPlacement && !selectedPlacement.editorLocked && selectedObject && selectedModel)}
+              canAimLightAtSelectedProduct={Boolean((selectedPlacementId ?? lightAimPlacementId) && boundsByPlacementId[selectedPlacementId ?? lightAimPlacementId])}
+              autoBounds={boundsByPlacementId[selectedPlacementId]}
+            />
+          )}
         </aside>
       </div>
     </div>
@@ -2302,12 +2527,16 @@ const CanvasGuidance = memo(function CanvasGuidance({ empty, onBrowseAssets }) {
 const ScenePanel = memo(function ScenePanel({
   adminApiKey,
   assets,
+  gallery,
+  thumbnailAssetId,
   tab,
   onTabChange,
   placements,
   selectedPlacementId,
   onAddAsset,
   onAssetsChange,
+  onClearThumbnailAsset,
+  onCaptureThumbnail,
   onDuplicate,
   onRemove,
   onSelect,
@@ -2348,6 +2577,7 @@ const ScenePanel = memo(function ScenePanel({
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
   const [assetUploadBusy, setAssetUploadBusy] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState(null);
   const normalizedQuery = query.trim().toLowerCase();
   const usedAssetIds = useMemo(() => new Set(placements.map((placement) => placement.assetId)), [placements]);
   const assetPreviewById = useMemo(() => {
@@ -2355,6 +2585,16 @@ const ScenePanel = memo(function ScenePanel({
     for (const asset of assets) map.set(asset.id, asset.previewImage?.publicUrl ?? null);
     return map;
   }, [assets]);
+  // Feeds ThumbnailPanel's current-selection preview lookup only (not a
+  // pickable list) — must also match a pending capture's LOCAL placeholder
+  // (see localCaptureRepository.js) so the preview doesn't go blank while
+  // autosave is deliberately holding off on promoting it. MediaGalleryInspector
+  // has its own separate READY-only imageAssets for the actual "pick an
+  // existing image" library list, which correctly excludes local placeholders.
+  const imageAssets = useMemo(
+    () => assets.filter((asset) => asset.kind === "IMAGE" && (asset.status === "READY" || asset.status === "LOCAL")),
+    [assets],
+  );
   const filteredAssets = useMemo(() => {
     return assets
       .filter((asset) => {
@@ -2381,7 +2621,7 @@ const ScenePanel = memo(function ScenePanel({
         `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
       );
   }, [placements, normalizedQuery, placementFilter]);
-  const showSearch = tab === "scene" ? placements.length > 0 : assets.length > 0;
+  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets" ? assets.length > 0 : false;
   const resetFilters = () => {
     setQuery("");
     setPlacementFilter("all");
@@ -2401,6 +2641,7 @@ const ScenePanel = memo(function ScenePanel({
           <Box size={16} />
         </button>
         <button type="button" className={tab === "assets" ? "active" : ""} title={t("scenePanel.assetsTab")} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={16} /></button>
+        <button type="button" className={tab === "media" ? "active" : ""} title={t("scenePanel.mediaTab")} onClick={() => { onTabChange("media"); resetFilters(); }}><Image size={16} /></button>
         <button type="button" className={tab === "waypoints" ? "active" : ""} title={t("scenePanel.navigationTab")} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={16} /></button>
         <button type="button" className={tab === "lighting" ? "active" : ""} title={t("scenePanel.lightsTab")} onClick={() => { onTabChange("lighting"); resetFilters(); }}><Lightbulb size={16} /></button>
       </div>
@@ -2439,6 +2680,14 @@ const ScenePanel = memo(function ScenePanel({
           onSetMode={onSetNavigationMode}
           onSetSpawnFromCamera={onSetSpawnFromCamera}
           onSpawn={onSpawn}
+        />
+      ) : tab === "media" ? (
+        <ThumbnailPanel
+          assets={imageAssets}
+          gallery={gallery}
+          thumbnailAssetId={thumbnailAssetId}
+          onClearThumbnailAsset={onClearThumbnailAsset}
+          onCaptureThumbnail={onCaptureThumbnail}
         />
       ) : tab === "scene" ? (
         <div className="v2-outliner">
@@ -2480,24 +2729,36 @@ const ScenePanel = memo(function ScenePanel({
               </select>
             </div>
           )}
-          {filteredPlacements.map((placement) => (
+          {filteredPlacements.map((placement) => {
+            const placementPreviewUrl = assetPreviewById.get(placement.assetId) ?? null;
+            return (
             <div key={placement.id} className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
-              <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
-                <AssetPreviewThumb url={assetPreviewById.get(placement.assetId) ?? null} />
-                <span className="v2-tree-select-info">
-                  <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
-                    {placement.instanceLabel || placement.asset?.key}
+              <span className="v2-tree-select-group">
+                <button
+                  type="button"
+                  className="v2-tree-thumb-btn"
+                  disabled={!placementPreviewUrl}
+                  onClick={() => setLightboxSrc(placementPreviewUrl)}
+                  aria-label={t("mediaPanel.viewLarge")}
+                >
+                  <AssetPreviewThumb url={placementPreviewUrl} />
+                </button>
+                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                  <span className="v2-tree-select-info">
+                    <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
+                      {placement.instanceLabel || placement.asset?.key}
+                    </span>
+                    <span className="v2-tree-meta">
+                      {placement.asset?.kind === "IMAGE"
+                        ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.image")}</span>
+                        : placement.isInteractive === false
+                        ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.decoration")}</span>
+                        : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? t("scenePanel.product") : t("scenePanel.noProduct")}</span>}
+                      {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> {t("scenePanel.lockedBadge")}</span>}
+                    </span>
                   </span>
-                  <span className="v2-tree-meta">
-                    {placement.asset?.kind === "IMAGE"
-                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.image")}</span>
-                      : placement.isInteractive === false
-                      ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.decoration")}</span>
-                      : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? t("scenePanel.product") : t("scenePanel.noProduct")}</span>}
-                    {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> {t("scenePanel.lockedBadge")}</span>}
-                  </span>
-                </span>
-              </button>
+                </button>
+              </span>
               <button
                 type="button"
                 aria-label={placement.visible === false ? t("scenePanel.showPlacement") : t("scenePanel.hidePlacement")}
@@ -2520,7 +2781,8 @@ const ScenePanel = memo(function ScenePanel({
                 onRemove={() => onRemove(placement.id)}
               />
             </div>
-          ))}
+            );
+          })}
           {placements.length === 0 && (
             <div className="v2-panel-empty">
               <Box size={20} />
@@ -2579,7 +2841,15 @@ const ScenePanel = memo(function ScenePanel({
           <ul className="v2-product-list">
             {filteredAssets.map((asset) => (
               <li key={asset.id} className="v2-library-item">
-                <AssetPreviewThumb url={assetPreviewById.get(asset.id) ?? null} />
+                <button
+                  type="button"
+                  className="v2-tree-thumb-btn"
+                  disabled={!assetPreviewById.get(asset.id)}
+                  onClick={() => setLightboxSrc(assetPreviewById.get(asset.id) ?? null)}
+                  aria-label={t("mediaPanel.viewLarge")}
+                >
+                  <AssetPreviewThumb url={assetPreviewById.get(asset.id) ?? null} />
+                </button>
                 <div className="v2-library-meta">
                   <strong title={asset.metadata?.name || asset.key}>{asset.metadata?.name || asset.key?.split("/").at(-1)}</strong>
                   <span className="v2-library-badges">
@@ -2591,8 +2861,14 @@ const ScenePanel = memo(function ScenePanel({
                     </span>
                   </span>
                 </div>
-                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={() => { onAddAsset(asset); onTabChange("scene"); }}>
-                  <Plus size={13} /> {asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                <button
+                  type="button"
+                  className="v2-toolbar-btn v2-toolbar-btn--primary"
+                  onClick={() => { onAddAsset(asset); onTabChange("scene"); }}
+                  aria-label={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                  title={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                >
+                  {asset.kind === "IMAGE" ? <ImagePlus size={14} /> : <Plus size={14} />}
                 </button>
               </li>
             ))}
@@ -2605,9 +2881,403 @@ const ScenePanel = memo(function ScenePanel({
           </ul>
         </>
       )}
+      <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
     </div>
   );
 });
+
+function ThumbnailPanel({ assets, gallery, thumbnailAssetId, onClearThumbnailAsset, onCaptureThumbnail }) {
+  const { t } = useTranslation("showroomEditor");
+  const [lightboxSrc, setLightboxSrc] = useState(null);
+  const galleryItems = useMemo(() => normalizeGallery(gallery), [gallery]);
+  const selectedAsset = assets.find((asset) => asset.id === thumbnailAssetId) ?? null;
+  const selectedGalleryItem = galleryItems.find((item) => item.assetId === thumbnailAssetId) ?? null;
+  const selectedPreviewUrl = selectedAsset?.publicUrl ?? selectedGalleryItem?.url ?? null;
+
+  return (
+    <div className="v2-media-panel">
+      <section className="v2-thumbnail-panel">
+        <div className="v2-thumbnail-panel__head">
+          <div>
+            <strong>{t("mediaPanel.thumbnailTitle")}</strong>
+            {!thumbnailAssetId && <small>{t("thumbnailPanel.empty")}</small>}
+          </div>
+        </div>
+        <button
+          type="button"
+          className={`v2-thumbnail-panel__preview${selectedPreviewUrl ? " is-clickable" : " is-empty"}`}
+          disabled={!selectedPreviewUrl}
+          onClick={() => setLightboxSrc(selectedPreviewUrl)}
+          aria-label={selectedPreviewUrl ? t("mediaPanel.viewLarge") : undefined}
+        >
+          {selectedPreviewUrl ? <img src={selectedPreviewUrl} alt="" /> : <Image size={18} />}
+          {!selectedPreviewUrl && <span>{t("thumbnailPanel.previewFallback")}</span>}
+        </button>
+        <div className="v2-thumbnail-panel__actions">
+          <button type="button" className="v2-toolbar-btn" onClick={onCaptureThumbnail}>
+            <Camera size={13} /> {t("thumbnailPanel.capture")}
+          </button>
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger" disabled={!thumbnailAssetId} onClick={onClearThumbnailAsset}>
+            <Trash2 size={13} /> {t("thumbnailPanel.clear")}
+          </button>
+        </div>
+      </section>
+      <div className="v2-media-hint" role="note">
+        <Image size={14} />
+        <span>{t("mediaPanel.libraryMovedHint")}</span>
+      </div>
+      <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+    </div>
+  );
+}
+
+function MediaLibrarySection({
+  adminApiKey,
+  assets,
+  thumbnailAssetId,
+  galleryAssetIds,
+  onAddGalleryImage,
+  onSetThumbnailAsset,
+  onAssetsChange,
+  onSelectMediaAsset,
+  onPreview,
+}) {
+  const { t } = useTranslation("showroomEditor");
+  const [query, setQuery] = useState("");
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredAssets = useMemo(() => {
+    return assets
+      // Gallery members stay in the list (they render a "View in gallery"
+      // action that re-selects the existing row) so adding an image is not a
+      // dead end. A pure thumbnail pick that is NOT also in the gallery is
+      // still hidden — it already shows with its own badge in the panel above.
+      .filter((asset) => galleryAssetIds.has(asset.id) || asset.id !== thumbnailAssetId)
+      .filter((asset) => !unusedOnly || (asset.referencedBy?.length ?? 0) === 0)
+      .filter((asset) =>
+        `${asset.metadata?.name ?? ""} ${asset.key ?? ""}`.toLowerCase().includes(normalizedQuery),
+      );
+  }, [assets, normalizedQuery, thumbnailAssetId, galleryAssetIds, unusedOnly]);
+
+  return (
+    <section className="v2-media-section">
+      <div className="v2-media-section__head">
+        <div>
+          <strong>{t("mediaPanel.libraryTitle")}</strong>
+          <small>{t("mediaPanel.libraryHint")}</small>
+        </div>
+      </div>
+      <ShowroomAssetUpload
+        adminApiKey={adminApiKey}
+        allowedKinds={["IMAGE"]}
+        onBusyChange={() => {}}
+        onUploaded={(asset) => {
+          onAssetsChange((current) => upsertAsset(current, asset));
+          onAddGalleryImage(asset);
+        }}
+      />
+      <label className="v2-panel-search">
+        <Search size={13} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label={t("mediaPanel.searchImages")}
+          placeholder={t("mediaPanel.searchImagesPlaceholder")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+      <label className="v2-toggle v2-toggle--compact">
+        <input type="checkbox" checked={unusedOnly} onChange={(event) => setUnusedOnly(event.target.checked)} />
+        <span>{t("mediaPanel.unusedOnly")}</span>
+      </label>
+      <div className="v2-media-library v2-media-library--compact" role="list" aria-label={t("thumbnailPanel.library")}>
+        {filteredAssets.map((asset) => {
+          // "used elsewhere" means referenced by some OTHER showroom, product,
+          // environment, etc. anywhere in the org (this showroom's own gallery
+          // membership is surfaced via the "View in gallery" action instead).
+          const usedElsewhere = (asset.referencedBy?.length ?? 0) > 0;
+          const inGallery = galleryAssetIds.has(asset.id);
+          return (
+            <div className="v2-media-library__item" role="listitem" key={asset.id}>
+              <button
+                type="button"
+                className="v2-media-library__thumb"
+                disabled={!asset.publicUrl}
+                onClick={() => onPreview(asset.publicUrl)}
+                aria-label={t("mediaPanel.viewLarge")}
+              >
+                <AssetPreviewThumb url={asset.publicUrl ?? null} />
+              </button>
+              <span className="v2-media-library__title" title={asset.metadata?.name || asset.key}>
+                {prettyAssetTitle(asset) || asset.id}
+              </span>
+              <span className="v2-media-library__status">
+                {usedElsewhere ? t("mediaPanel.usedElsewhere") : t("mediaPanel.unused")}
+              </span>
+              <div className="v2-media-library__actions">
+                {inGallery ? (
+                  <button
+                    type="button"
+                    className="v2-toolbar-btn"
+                    title={t("mediaPanel.viewInGallery")}
+                    aria-label={t("mediaPanel.viewInGallery")}
+                    onClick={() => onSelectMediaAsset(asset.id)}
+                  >
+                    <Eye size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="v2-toolbar-btn"
+                    title={t("mediaPanel.addToGallery")}
+                    aria-label={t("mediaPanel.addToGallery")}
+                    onClick={() => {
+                      onAddGalleryImage(asset);
+                      onSelectMediaAsset(asset.id);
+                    }}
+                  >
+                    <ImagePlus size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="v2-toolbar-btn"
+                  title={t("mediaPanel.useAsThumbnail")}
+                  aria-label={t("mediaPanel.useAsThumbnail")}
+                  onClick={() => onSetThumbnailAsset(asset.id)}
+                >
+                  <Star size={13} />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {assets.length > 0 && filteredAssets.length === 0 && (
+          <p className="v2-panel-msg">{t("scenePanel.noAssetsMatchQuery", { query })}</p>
+        )}
+        {assets.length === 0 && <p className="v2-panel-msg">{t("thumbnailPanel.noImages")}</p>}
+      </div>
+    </section>
+  );
+}
+
+function GalleryItemEditModal({ item, onChange, onClose }) {
+  const { t } = useTranslation("showroomEditor");
+  const titleInputRef = useRef(null);
+
+  useEffect(() => {
+    titleInputRef.current?.focus();
+    function handleKeyDown(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="v2-gallery-edit-overlay" onClick={onClose}>
+      <div
+        className="v2-gallery-edit-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("mediaPanel.editItemTitle")}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="v2-gallery-edit-modal__head">
+          {item.url ? (
+            <img className="v2-gallery-edit-modal__thumb" src={item.url} alt="" />
+          ) : (
+            <span className="v2-gallery-edit-modal__thumb v2-gallery-edit-modal__thumb--empty"><Image size={14} /></span>
+          )}
+          <strong className="v2-gallery-edit-modal__title">{t("mediaPanel.editItemTitle")}</strong>
+          <button type="button" className="v2-toolbar-btn v2-gallery-edit-modal__close" onClick={onClose} aria-label={t("mediaPanel.closeEditor")}>
+            <X size={14} />
+          </button>
+        </div>
+        <div className="v2-media-gallery-item__fields">
+          <label>
+            <span>{t("mediaPanel.titleLabel")}</span>
+            <input
+              ref={titleInputRef}
+              value={displayGalleryTitle(item)}
+              onChange={(event) => onChange({ title: event.target.value })}
+              placeholder={t("mediaPanel.titlePlaceholder")}
+            />
+          </label>
+          <label>
+            <span>{t("mediaPanel.descriptionLabel")}</span>
+            <textarea
+              rows={3}
+              value={item.description}
+              onChange={(event) => onChange({ description: event.target.value })}
+              placeholder={t("mediaPanel.descriptionPlaceholder")}
+            />
+          </label>
+          <label>
+            <span>{t("mediaPanel.altTextLabel")}</span>
+            <input
+              value={item.altText}
+              onChange={(event) => onChange({ altText: event.target.value })}
+              placeholder={t("mediaPanel.altTextPlaceholder")}
+            />
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImageLightbox({ src, onClose }) {
+  useEffect(() => {
+    if (!src) return undefined;
+    function handleKeyDown(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [src, onClose]);
+
+  if (!src) return null;
+  return (
+    <div className="v2-lightbox" role="dialog" aria-modal="true" onClick={onClose}>
+      <img src={src} alt="" onClick={(event) => event.stopPropagation()} />
+    </div>
+  );
+}
+
+function MediaGalleryInspector({
+  adminApiKey,
+  assets,
+  gallery,
+  thumbnailAssetId,
+  selectedAssetId,
+  onAddGalleryImage,
+  onAssetsChange,
+  onCaptureGalleryImage,
+  onRemoveGalleryImage,
+  onReorderGalleryImage,
+  onSelectMediaAsset,
+  onSetDefaultGalleryImage,
+  onSetThumbnailAsset,
+  onUpdateGalleryImage,
+}) {
+  const { t } = useTranslation("showroomEditor");
+  const galleryItems = useMemo(() => normalizeGallery(gallery), [gallery]);
+  const itemRefs = useRef(new Map());
+  const [editingItemId, setEditingItemId] = useState(null);
+  const [lightboxSrc, setLightboxSrc] = useState(null);
+  const editingItem = galleryItems.find((item) => item.id === editingItemId) ?? null;
+  const imageAssets = useMemo(
+    () => assets.filter((asset) => asset.kind === "IMAGE" && asset.status === "READY"),
+    [assets],
+  );
+  const galleryAssetIds = useMemo(
+    () => new Set(galleryItems.map((item) => item.assetId).filter(Boolean)),
+    [galleryItems],
+  );
+
+  useEffect(() => {
+    if (!selectedAssetId) return;
+    itemRefs.current.get(selectedAssetId)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selectedAssetId, galleryItems]);
+
+  return (
+    <div className="v2-panel">
+      <div className="v2-inspector-heading-row">
+        <div>
+          <h2 className="v2-inspector-title">{t("mediaPanel.galleryTitle")}</h2>
+          <div className="v2-inspector-heading-row__meta">
+            <p>{t("mediaPanel.galleryCount", { count: galleryItems.length })}</p>
+            <button type="button" className="v2-toolbar-btn" onClick={onCaptureGalleryImage}>
+              <Camera size={13} /> {t("mediaPanel.captureImage")}
+            </button>
+          </div>
+        </div>
+      </div>
+      {galleryItems.length === 0 ? (
+        <div className="v2-panel-empty v2-media-gallery-empty">
+          <Image size={20} />
+          <strong>{t("mediaPanel.emptyGalleryTitle")}</strong>
+          <span>{t("mediaPanel.emptyGalleryHint")}</span>
+        </div>
+      ) : (
+        <ol className="v2-media-gallery-list v2-media-gallery-list--compact">
+          {galleryItems.map((item, index) => {
+            const isThumbnail = item.assetId && item.assetId === thumbnailAssetId;
+            const isSelected = item.assetId && item.assetId === selectedAssetId;
+            return (
+              <li
+                key={item.id}
+                ref={(el) => {
+                  if (!item.assetId) return;
+                  if (el) itemRefs.current.set(item.assetId, el);
+                  else itemRefs.current.delete(item.assetId);
+                }}
+                className={`v2-media-gallery-row${isThumbnail ? " is-thumbnail" : ""}${isSelected ? " is-selected" : ""}`}
+              >
+                <button
+                  type="button"
+                  className="v2-media-gallery-row__thumb"
+                  disabled={!item.url}
+                  onClick={() => setLightboxSrc(item.url)}
+                  aria-label={t("mediaPanel.viewLarge")}
+                >
+                  {item.url ? <img src={item.url} alt="" loading="lazy" /> : <Image size={14} />}
+                </button>
+                <span className="v2-media-gallery-row__title" title={displayGalleryTitle(item)}>
+                  {displayGalleryTitle(item)}
+                </span>
+                {isThumbnail && (
+                  <span className="v2-media-gallery-row__badge" title={t("mediaPanel.thumbnailBadge")}>
+                    <Star size={10} />
+                  </span>
+                )}
+                <div className="v2-media-gallery-row__actions" aria-label={t("mediaPanel.galleryItemActions")}>
+                  <button type="button" className="v2-toolbar-btn" disabled={index === 0} onClick={() => onReorderGalleryImage(index, index - 1)} aria-label={t("mediaPanel.moveUp")} title={t("mediaPanel.moveUp")}>
+                    <ArrowUp size={12} />
+                  </button>
+                  <button type="button" className="v2-toolbar-btn" disabled={index === galleryItems.length - 1} onClick={() => onReorderGalleryImage(index, index + 1)} aria-label={t("mediaPanel.moveDown")} title={t("mediaPanel.moveDown")}>
+                    <ArrowDown size={12} />
+                  </button>
+                  <button type="button" className="v2-toolbar-btn" disabled={!item.assetId || isThumbnail} onClick={() => onSetDefaultGalleryImage(item.id)} aria-label={t("mediaPanel.setThumbnail")} title={t("mediaPanel.setThumbnail")}>
+                    <Star size={12} />
+                  </button>
+                  <button type="button" className="v2-toolbar-btn" onClick={() => setEditingItemId(item.id)} aria-label={t("mediaPanel.editItem")} title={t("mediaPanel.editItem")}>
+                    <Pencil size={12} />
+                  </button>
+                  <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger" onClick={() => onRemoveGalleryImage(item.id)} aria-label={t("scenePanel.remove")} title={t("scenePanel.remove")}>
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <MediaLibrarySection
+        adminApiKey={adminApiKey}
+        assets={imageAssets}
+        thumbnailAssetId={thumbnailAssetId}
+        galleryAssetIds={galleryAssetIds}
+        onAddGalleryImage={onAddGalleryImage}
+        onSetThumbnailAsset={onSetThumbnailAsset}
+        onAssetsChange={onAssetsChange}
+        onSelectMediaAsset={onSelectMediaAsset}
+        onPreview={setLightboxSrc}
+      />
+
+      {editingItem && (
+        <GalleryItemEditModal
+          item={editingItem}
+          onChange={(patch) => onUpdateGalleryImage(editingItem.id, patch)}
+          onClose={() => setEditingItemId(null)}
+        />
+      )}
+      <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+    </div>
+  );
+}
 
 function AssetPreviewThumb({ url }) {
   if (!url) {
@@ -2693,12 +3363,21 @@ const UPLOAD_KIND_RULES = {
   IMAGE: { extensions: [".png", ".jpg", ".jpeg", ".webp"], accept: ".png,.jpg,.jpeg,.webp", labelKey: "assetUpload.imageKind", typesLabelKey: "assetUpload.imageTypesLabel", dropSubKey: "assetUpload.imageDropSub" },
 };
 
-function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
+// With no kind toggle in the UI, the kind is inferred from the file's own
+// extension once one is picked/dropped — extensions never overlap between
+// MODEL and IMAGE, so this is unambiguous.
+function detectKindFromFilename(filename, allowedKinds) {
+  const extension = fileExtension(filename);
+  return allowedKinds.find((candidate) => UPLOAD_KIND_RULES[candidate].extensions.includes(extension)) ?? null;
+}
+
+function ShowroomAssetUpload({ adminApiKey, allowedKinds = ["MODEL", "IMAGE"], onBusyChange, onUploaded }) {
   const { t } = useTranslation("showroomEditor");
   const inputRef = useRef(null);
   const controllerRef = useRef(null);
   const pendingAssetIdRef = useRef(null);
-  const [kind, setKind] = useState("MODEL");
+  const isMultiKind = allowedKinds.length > 1;
+  const [kind, setKind] = useState(isMultiKind ? null : allowedKinds[0] ?? "IMAGE");
   const [capabilities, setCapabilities] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [upload, setUpload] = useState({
@@ -2708,7 +3387,8 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
     asset: null,
     error: null,
   });
-  const kindRules = UPLOAD_KIND_RULES[kind];
+  const kindRules = kind ? UPLOAD_KIND_RULES[kind] : null;
+  const combinedAccept = allowedKinds.map((candidate) => UPLOAD_KIND_RULES[candidate].accept).join(",");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2751,13 +3431,8 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
 
   function selectFile(file) {
     if (!file) return;
+    if (isMultiKind) setKind(detectKindFromFilename(file.name, allowedKinds) ?? allowedKinds[0]);
     setUpload({ file, phase: "idle", progress: 0, asset: null, error: null });
-  }
-
-  function selectKind(nextKind) {
-    if (nextKind === kind || busy) return;
-    setKind(nextKind);
-    setUpload({ file: null, phase: "idle", progress: 0, asset: null, error: null });
   }
 
   async function startUpload() {
@@ -2820,25 +3495,10 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
   }
 
   return (
-    <section className="v2-inline-upload" aria-label={t("assetUpload.uploadLocalKind", { kind: t(kindRules.labelKey) })}>
-      <div className="v2-inline-upload-kind" role="group" aria-label={t("assetUpload.uploadType")}>
-        <button
-          type="button"
-          className={`v2-toolbar-btn${kind === "MODEL" ? " v2-toolbar-btn--primary" : ""}`}
-          disabled={busy}
-          onClick={() => selectKind("MODEL")}
-        >
-          {t("scenePanel.model")}
-        </button>
-        <button
-          type="button"
-          className={`v2-toolbar-btn${kind === "IMAGE" ? " v2-toolbar-btn--primary" : ""}`}
-          disabled={busy}
-          onClick={() => selectKind("IMAGE")}
-        >
-          {t("scenePanel.image")}
-        </button>
-      </div>
+    <section
+      className="v2-inline-upload"
+      aria-label={kindRules ? t("assetUpload.uploadLocalKind", { kind: t(kindRules.labelKey) }) : t("assetUpload.uploadLocalAny")}
+    >
       <div
         className={`v2-dropzone${dragging ? " v2-dropzone--over" : ""}${dropzoneDisabled ? " v2-dropzone--disabled" : ""}`}
         role="button"
@@ -2857,13 +3517,19 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
         }}
       >
         <Upload size={20} />
-        <strong>{upload.file ? upload.file.name : t("assetUpload.dropLocalKind", { kind: t(kindRules.labelKey) })}</strong>
-        <span className="v2-dropzone-sub">{t(kindRules.dropSubKey)}</span>
+        <strong>
+          {upload.file
+            ? upload.file.name
+            : kindRules
+            ? t("assetUpload.dropLocalKind", { kind: t(kindRules.labelKey) })
+            : t("assetUpload.dropLocalAny")}
+        </strong>
+        <span className="v2-dropzone-sub">{kindRules ? t(kindRules.dropSubKey) : t("assetUpload.combinedTypesSub")}</span>
         <input
           ref={inputRef}
           hidden
           type="file"
-          accept={kindRules.accept}
+          accept={kindRules ? kindRules.accept : combinedAccept}
           disabled={dropzoneDisabled}
           onChange={(event) => {
             selectFile(event.target.files?.[0]);
@@ -2879,7 +3545,11 @@ function ShowroomAssetUpload({ adminApiKey, onBusyChange, onUploaded }) {
           </a>
         </div>
       )}
-      {invalidType && <p className="v2-panel-msg v2-panel-msg--error">{t("assetUpload.chooseFileType", { types: kindRules.typesLabel })}</p>}
+      {invalidType && (
+        <p className="v2-panel-msg v2-panel-msg--error">
+          {t("assetUpload.chooseFileType", { types: kindRules ? t(kindRules.typesLabelKey) : t("assetUpload.combinedTypesLabel") })}
+        </p>
+      )}
       {tooLarge && <p className="v2-panel-msg v2-panel-msg--error">{t("assetUpload.exceedsSizeLimit", { kind: kind === "IMAGE" ? t("scenePanel.image").toLowerCase() : t("scenePanel.model").toLowerCase() })}</p>}
       {upload.error && <AdminError error={upload.error} />}
       {busy && <progress max="100" value={upload.progress} />}
@@ -3876,6 +4546,23 @@ function vec3OrDefault(value, fallback) {
 
 function upsertAsset(assets, asset) {
   return [...assets.filter((item) => item.id !== asset.id), asset];
+}
+
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Canvas capture failed."));
+      }, type, quality);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function waitForNextAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 function recoveryKey(showroomId) {

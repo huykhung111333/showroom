@@ -41,6 +41,7 @@ Manual input required:
 | Visual WebGL regression coverage is limited | Add stable screenshots/traces where possible |
 | Dense Admin catalog UI has limited visual regression coverage | Add screenshots for assets, environments, audit, and modal scroll states |
 | R2/public asset state is external | Must be verified before relying on R2-only delivery |
+| New hotspot-config fields must be added to `responseValidation.js`'s whitelist or they are silently dropped before reaching visitors | Found and fixed for `layerId`/`visibilityRule` 2026-07-11; see `docs/03_CURRENT_STATE.md` § Current Risks and `docs/05_DECISIONS.md` |
 
 ## Duplicate And Conflicting Information Found
 

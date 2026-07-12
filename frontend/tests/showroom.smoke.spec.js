@@ -34,13 +34,16 @@ test("loads a product viewer config and runtime UI", async ({ page }) => {
   await expect(page.getByRole("complementary", { name: "Product information" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.getByRole("group", { name: "View mode" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start tour" })).toBeVisible();
+  // Guided tour was replaced by ordered hotspot navigation (docs/05_DECISIONS.md,
+  // 2026-07-12): a product with a compatible legacy tour now resolves to the
+  // "legacy-adapter" runtime and renders the annotation nav panel, not "Start tour".
+  await expect(page.locator(".pv-annotation-nav")).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
 
   expect(consoleErrors.values()).toEqual([]);
 });
 
-test("opens viewer controls and preserves guided tour behavior", async ({ page }) => {
+test("opens viewer controls and drives ordered hotspot navigation", async ({ page }) => {
   await page.goto("/products/chair/view");
   await expect(page.locator(".pv-loading-overlay")).toHaveCount(0, { timeout: 30_000 });
 
@@ -49,12 +52,16 @@ test("opens viewer controls and preserves guided tour behavior", async ({ page }
   await page.getByRole("button", { name: "Showcase" }).click();
   await expect(page.getByRole("button", { name: "Showcase" })).toHaveClass(/is-active/);
 
-  await page.getByRole("button", { name: "Start tour" }).click();
-  await expect(page.locator(".pv-tour-panel")).toBeVisible();
-  const stopTour = page.getByRole("button", { name: "Stop" });
-  await expect(stopTour).toBeVisible();
-  await stopTour.click();
-  await expect(page.locator(".pv-tour-panel")).toHaveCount(0);
+  // Ordered hotspot navigation replaces the old start/stop tour panel: the nav
+  // panel is always present (no start button); Next advances to the first
+  // annotation and Overview returns to the un-focused state.
+  const nav = page.locator(".pv-annotation-nav");
+  await expect(nav).toBeVisible();
+  await expect(nav).toContainText("Overview");
+  await nav.getByRole("button", { name: "Next" }).click();
+  await expect(nav).toContainText("1 /");
+  await nav.getByRole("button", { name: "Overview" }).click();
+  await expect(nav).toContainText("Overview");
 });
 
 test("renders the canonical viewer error state when backend is unavailable", async ({ page }) => {

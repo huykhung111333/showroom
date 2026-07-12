@@ -2,12 +2,20 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, Save } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
-import { LanguageSwitcher } from "../../i18n/LanguageSwitcher.jsx";
+import { ShortcutHelp } from "../AdminCommon.jsx";
 import { AutosaveIndicator } from "./AutosaveIndicator";
 import { PublishButton } from "./PublishButton";
 
 export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
   const { t } = useTranslation("editor");
+  const editorShortcuts = [
+    { key: "Ctrl/Cmd+S", desc: t("shortcuts.save") },
+    { key: "H", desc: t("shortcuts.hotspotMode") },
+    { key: "T", desc: t("shortcuts.tourMode") },
+    { key: "V", desc: t("shortcuts.variantsMode") },
+    { key: "P", desc: t("shortcuts.openPreview") },
+    { key: "Escape", desc: t("shortcuts.backToSettings") },
+  ];
   const productId = useProductEditorStore((s) => s.productId);
   const productMeta = useProductEditorStore((s) => s.productMeta);
   const draftName = useProductEditorStore((s) => s.draftConfig.name);
@@ -68,7 +76,7 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
           <Save size={14} /> {t("save")}
         </button>
         <PublishButton adminApiKey={adminApiKey} onPublished={onPublished} me={me} />
-        <LanguageSwitcher />
+        <ShortcutHelp shortcuts={editorShortcuts} />
       </div>
     </header>
   );

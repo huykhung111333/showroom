@@ -567,6 +567,183 @@ test("unpublishing a showroom removes it from the public listing", async () => {
   assert.equal(list.data.some((item) => item.slug === slug), false);
 });
 
+test("showroom thumbnail asset publishes and is exposed on public list/detail", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const thumbnail = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `images/showroom-thumbnail-${randomUUID()}.png`,
+      kind: "IMAGE",
+      status: "READY",
+    },
+  });
+
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Thumbnail ${randomUUID().slice(0, 8)}` }),
+  });
+  const config = {
+    ...created.body.draft.configSnapshot,
+    thumbnailAssetId: thumbnail.id,
+    gallery: [{
+      id: "gallery-1",
+      assetId: thumbnail.id,
+      key: thumbnail.key,
+      title: "Showroom angle",
+      description: "Captured showroom image",
+      altText: "Showroom gallery image",
+      sortOrder: 0,
+    }],
+    placements: [{
+      localId: "p1",
+      assetId: asset.id,
+      linkedProductId: null,
+      instanceLabel: "Decoration",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+
+  const saved = await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config, version: created.body.draft.version }),
+  });
+  assert.equal(saved.response.status, 200);
+  assert.equal(saved.body.configSnapshot.thumbnailAssetId, thumbnail.id);
+  assert.equal(saved.body.configSnapshot.thumbnailUrl, `http://cdn.example/storage/${thumbnail.key}`);
+  assert.equal(saved.body.configSnapshot.gallery[0].assetId, thumbnail.id);
+  assert.equal(saved.body.configSnapshot.gallery[0].url, `http://cdn.example/storage/${thumbnail.key}`);
+
+  const published = await adminShowroomRequest(`/${created.body.id}/publish`, { method: "POST" });
+  assert.equal(published.response.status, 200);
+  assert.equal(published.body.thumbnailAssetId, thumbnail.id);
+  assert.equal(published.body.thumbnailUrl, `http://cdn.example/storage/${thumbnail.key}`);
+  assert.equal(published.body.gallery[0].assetId, thumbnail.id);
+  assert.equal(published.body.gallery[0].url, `http://cdn.example/storage/${thumbnail.key}`);
+
+  const list = await (await fetch(`${apiBaseUrl}/showrooms?limit=100`)).json();
+  const listItem = list.data.find((item) => item.id === created.body.id);
+  assert.equal(listItem.thumbnailAssetId, thumbnail.id);
+  assert.equal(listItem.thumbnailUrl, `http://cdn.example/storage/${thumbnail.key}`);
+
+  const detail = await (await fetch(`${apiBaseUrl}/showrooms/${published.body.slug}`)).json();
+  assert.equal(detail.thumbnailAssetId, thumbnail.id);
+  assert.equal(detail.thumbnailUrl, `http://cdn.example/storage/${thumbnail.key}`);
+  assert.equal(detail.gallery[0].assetId, thumbnail.id);
+  assert.equal(detail.gallery[0].url, `http://cdn.example/storage/${thumbnail.key}`);
+});
+
+test("draft validation rejects a showroom thumbnail asset that is not a READY image", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const pendingImage = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `images/showroom-thumbnail-pending-${randomUUID()}.png`,
+      kind: "IMAGE",
+      status: "PENDING",
+    },
+  });
+  const modelAsThumbnail = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `models/showroom-thumbnail-wrong-kind-${randomUUID()}.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  async function patchThumbnail(thumbnailAssetId) {
+    const created = await adminShowroomRequest("", {
+      method: "POST",
+      body: JSON.stringify({ name: `Bad Thumb ${randomUUID().slice(0, 8)}` }),
+    });
+    const config = {
+      ...created.body.draft.configSnapshot,
+      thumbnailAssetId,
+      placements: [{
+        localId: "p1",
+        assetId: asset.id,
+        linkedProductId: null,
+        instanceLabel: "Decoration",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        visible: true,
+        isInteractive: false,
+      }],
+    };
+    return adminShowroomRequest(`/${created.body.id}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config, version: created.body.draft.version }),
+    });
+  }
+
+  const pending = await patchThumbnail(pendingImage.id);
+  assert.equal(pending.response.status, 400);
+  assert.equal(pending.body.details?.code, "THUMBNAIL_NOT_READY");
+
+  const wrongKind = await patchThumbnail(modelAsThumbnail.id);
+  assert.equal(wrongKind.response.status, 400);
+  assert.equal(wrongKind.body.details?.code, "THUMBNAIL_INVALID_KIND");
+});
+
+test("draft validation rejects showroom gallery assets that are not READY images", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const pendingImage = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `images/showroom-gallery-pending-${randomUUID()}.png`,
+      kind: "IMAGE",
+      status: "PENDING",
+    },
+  });
+  const modelAsGalleryImage = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `models/showroom-gallery-wrong-kind-${randomUUID()}.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  async function patchGallery(galleryAssetId) {
+    const created = await adminShowroomRequest("", {
+      method: "POST",
+      body: JSON.stringify({ name: `Bad Gallery ${randomUUID().slice(0, 8)}` }),
+    });
+    const config = {
+      ...created.body.draft.configSnapshot,
+      gallery: [{ id: "gallery-1", assetId: galleryAssetId, sortOrder: 0 }],
+      placements: [{
+        localId: "p1",
+        assetId: asset.id,
+        linkedProductId: null,
+        instanceLabel: "Decoration",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        visible: true,
+        isInteractive: false,
+      }],
+    };
+    return adminShowroomRequest(`/${created.body.id}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config, version: created.body.draft.version }),
+    });
+  }
+
+  const pending = await patchGallery(pendingImage.id);
+  assert.equal(pending.response.status, 400);
+  assert.equal(pending.body.details?.code, "GALLERY_IMAGE_NOT_READY");
+
+  const wrongKind = await patchGallery(modelAsGalleryImage.id);
+  assert.equal(wrongKind.response.status, 400);
+  assert.equal(wrongKind.body.details?.code, "GALLERY_IMAGE_INVALID_KIND");
+});
+
 test("publish validation rejects a missing or non-ready HDR environment", async () => {
   const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
 

@@ -1,0 +1,16 @@
+CREATE TYPE "AssetPurposeTag" AS ENUM ('PRODUCT_GALLERY', 'PRODUCT_THUMBNAIL', 'SHOWROOM_THUMBNAIL', 'TEMPLATE_THUMBNAIL', 'PRESET_THUMBNAIL', 'HOTSPOT_MEDIA', 'CAPTURE');
+
+CREATE TABLE "AssetTag" (
+    "id" TEXT NOT NULL,
+    "assetId" TEXT NOT NULL,
+    "tag" "AssetPurposeTag" NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AssetTag_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "AssetTag_assetId_tag_key" ON "AssetTag"("assetId", "tag");
+
+CREATE INDEX "AssetTag_tag_idx" ON "AssetTag"("tag");
+
+ALTER TABLE "AssetTag" ADD CONSTRAINT "AssetTag_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset"("id") ON DELETE CASCADE ON UPDATE CASCADE;

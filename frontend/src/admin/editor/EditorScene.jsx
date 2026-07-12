@@ -2,8 +2,10 @@ import { Component, Suspense, useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
 import { useGLTF, Environment } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
-import { createMeshSurfaceAnchor } from "../../canvas/hotspotAnchors";
+import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
+import { ProductKeyLight } from "../../canvas/ProductKeyLight";
+import { DefaultStudioEnvironment } from "../../canvas/DefaultStudioEnvironment";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -42,9 +44,12 @@ function ShowcaseBackground() {
 
 function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMaterialTargetName, url }) {
   const { scene } = useGLTF(url);
+  const { camera } = useThree();
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const addHotspot = useProductEditorStore((s) => s.addHotspot);
+  const repositionHotspot = useProductEditorStore((s) => s.repositionHotspot);
   const cloned = useMemo(() => {
     const next = scene.clone(true);
     prepareVariantMaterials(next);
@@ -58,34 +63,43 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   }, [cloned, activeColor, activeMaterial, selectedMaterialTargetName]);
 
   function handleSurfaceClick(event) {
-    if (editorMode !== "hotspot" || placementMode !== "surface") return;
+    if (editorMode !== "hotspot") return;
+    const isMoving = Boolean(movingHotspotLocalId);
+    const isPlacing = placementMode === "surface";
+    if (!isMoving && !isPlacing) return;
     event.stopPropagation();
-    const point = event.point;
+    // Prefer the nearest camera-facing surface so hotspots never land on an
+    // interior/back face of hollow models. If the ray only reaches back faces,
+    // ignore the click rather than placing a hotspot "inside" the model.
+    const hit = selectFrontFacingHit(event.intersections, camera);
+    const point = hit?.point;
     if (!point) return;
-    const normal = event.face?.normal?.clone?.();
-    if (normal && event.object?.matrixWorld) normal.transformDirection(event.object.matrixWorld);
-    const materials = Array.isArray(event.object?.material)
-      ? event.object.material
-      : [event.object?.material].filter(Boolean);
+    const normal = hit.face?.normal?.clone?.();
+    if (normal && hit.object?.matrixWorld) normal.transformDirection(hit.object.matrixWorld);
+    const materials = Array.isArray(hit.object?.material)
+      ? hit.object.material
+      : [hit.object?.material].filter(Boolean);
     const materialName = materials[0]?.name ?? null;
     const pointArray = [point.x, point.y, point.z];
     const normalArray = normal ? [normal.x, normal.y, normal.z] : [0, 1, 0];
-    addHotspot({
+    const placement = {
       x: point.x,
       y: point.y,
       z: point.z,
       normal: normalArray,
       anchorMode: "surface",
       anchor: createMeshSurfaceAnchor({
-        faceIndex: event.faceIndex,
+        faceIndex: hit.faceIndex,
         materialName,
         normal: normalArray,
-        object: event.object,
+        object: hit.object,
         point: pointArray,
       }),
-      objectName: event.object?.name ?? null,
+      objectName: hit.object?.name ?? null,
       materialName,
-    });
+    };
+    if (isMoving) repositionHotspot(movingHotspotLocalId, placement);
+    else addHotspot(placement);
   }
 
   const { frame, offset, scale } = useMemo(() => {
@@ -177,23 +191,20 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       <ambientLight intensity={ambientIntensity} />
 
       {/* Key light */}
-      <directionalLight
-        position={[5, 8, 5]}
-        intensity={dirIntensity}
-        castShadow={shadowEnabled}
-        shadow-mapSize={[1024, 1024]}
-      />
+      <ProductKeyLight intensity={dirIntensity} castShadow={shadowEnabled} />
 
       {/* Fill light */}
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
 
       {/* Environment */}
-      {envId && (
+      {envId ? (
         <Environment
           preset={envId}
           background={showHdrBackground}
           backgroundBlurriness={backgroundBlurriness}
         />
+      ) : (
+        <DefaultStudioEnvironment />
       )}
       {showFallbackBackground && <ShowcaseBackground />}
 

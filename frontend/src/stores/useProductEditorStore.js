@@ -40,6 +40,7 @@ function createEmptyConfig(name = "") {
     productInfo: {},
     gallery: [],
     hotspots: [],
+    hotspotNavigation: { enabled: false, showNumbers: true },
     tour: { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
     colors: [createOriginalColor()],
     materials: [],
@@ -64,6 +65,7 @@ export const useProductEditorStore = create((set, get) => ({
   selectedHotspotLocalId: null,
   selectedTourStepLocalId: null,
   hotspotPlacementMode: "idle", // idle | surface | floor
+  movingHotspotLocalId: null, // localId of the hotspot being re-anchored via move-mode
   hotspotPreviewRequest: null,
   hotspotAnchorStatus: {},
   currentCameraState: null,
@@ -89,6 +91,9 @@ export const useProductEditorStore = create((set, get) => ({
   checklist: null,
   checklistValidating: false,
 
+  // Per-hotspot click analytics (T4.3), count-only. Keyed by hotspot localId/id.
+  hotspotClickCounts: {},
+
   // Undo stack for hotspot edits (session only)
   _undoStack: [],
   _redoStack: [],
@@ -103,7 +108,7 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null, hotspotClickCounts = {}) {
     const base = draftSnapshot && typeof draftSnapshot === "object"
       ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
       : createEmptyConfig(productMeta?.name);
@@ -132,6 +137,10 @@ export const useProductEditorStore = create((set, get) => ({
       };
     }
     base.colors = normalizeColors(base.colors);
+    base.hotspotNavigation = {
+      enabled: base.hotspotNavigation?.enabled === true,
+      showNumbers: base.hotspotNavigation?.showNumbers !== false,
+    };
     if (base.defaultColorId && !base.colors.some((color) => color.id === base.defaultColorId)) {
       base.defaultColorId = ORIGINAL_COLOR_ID;
     }
@@ -156,6 +165,7 @@ export const useProductEditorStore = create((set, get) => ({
       publishedConfigSnapshot: publishedConfigSnapshot ?? null,
       checklist: checklist ?? null,
       checklistValidating: false,
+      hotspotClickCounts: hotspotClickCounts && typeof hotspotClickCounts === "object" ? hotspotClickCounts : {},
       editorMode: newMode,
       isDirty: false,
       autosaveStatus: "idle",
@@ -165,6 +175,7 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
       hotspotPlacementMode: "idle",
+      movingHotspotLocalId: null,
       hotspotPreviewRequest: null,
       hotspotAnchorStatus: {},
       modelMaterialOptions: [],
@@ -429,6 +440,23 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
+  setThumbnailAsset(assetId) {
+    set((state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: assetId ?? null,
+      },
+      isDirty: true,
+      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftRedoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  clearThumbnailAsset() {
+    get().setThumbnailAsset(null);
+  },
+
   // Autosave internals
 
   _scheduleAutosave() {
@@ -512,13 +540,11 @@ export const useProductEditorStore = create((set, get) => ({
         ? createFloorAnchor({ position: markerPosition, normal })
         : null
     );
-    const cameraPosition = [
-      position.x + normal[0] * 0.8,
-      position.y + Math.max(0.5, normal[1] * 0.8),
-      position.z + normal[2] * 0.8 + 2,
-    ];
+    const cameraPosition = computeHotspotCameraPosition(markerPosition, normal);
+    const displayOrder = get().draftConfig.hotspots.length;
     const newHotspot = {
       localId,
+      displayOrder,
       markerPosition,
       cameraPosition,
       target: markerPosition,
@@ -537,6 +563,7 @@ export const useProductEditorStore = create((set, get) => ({
         transitionPreset: "smooth_orbit",
         durationMs: 1200,
         easingId: "smooth",
+        customized: false,
       },
       action: {
         type: "show_panel",
@@ -559,6 +586,7 @@ export const useProductEditorStore = create((set, get) => ({
       draftConfig: { ...s.draftConfig, hotspots: [...s.draftConfig.hotspots, newHotspot] },
       selectedHotspotLocalId: localId,
       hotspotPlacementMode: "idle",
+      movingHotspotLocalId: null,
       isDirty: true,
       _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId }),
       _redoStack: [],
@@ -593,7 +621,9 @@ export const useProductEditorStore = create((set, get) => ({
     set((s) => ({
       draftConfig: {
         ...s.draftConfig,
-        hotspots: s.draftConfig.hotspots.filter((hs) => getHotspotIdentity(hs) !== localId),
+        hotspots: s.draftConfig.hotspots
+          .filter((hs) => getHotspotIdentity(hs) !== localId)
+          .map((hotspot, displayOrder) => ({ ...hotspot, displayOrder })),
       },
       selectedHotspotLocalId:
         s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
@@ -604,13 +634,112 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
+  reorderHotspots(fromIndex, toIndex) {
+    const state = get();
+    const before = state.draftConfig.hotspots;
+    const hotspots = [...before];
+    const [moved] = hotspots.splice(fromIndex, 1);
+    hotspots.splice(toIndex, 0, moved);
+    const orderedHotspots = hotspots.map((hotspot, displayOrder) => ({ ...hotspot, displayOrder }));
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots: orderedHotspots },
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_reorder", before, localId: null }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+  },
+
+  duplicateHotspot(localId) {
+    const before = get().draftConfig.hotspots;
+    const index = before.findIndex((hs) => getHotspotIdentity(hs) === localId);
+    if (index === -1) return null;
+    const newLocalId = `hs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const clone = structuredClone(before[index]);
+    clone.localId = newLocalId;
+    delete clone.id;
+    clone.title = clone.title ? `${clone.title} copy` : "New Hotspot";
+    const hotspots = [...before];
+    hotspots.splice(index + 1, 0, clone);
+    const orderedHotspots = hotspots.map((hotspot, displayOrder) => ({ ...hotspot, displayOrder }));
+    set((s) => ({
+      draftConfig: { ...s.draftConfig, hotspots: orderedHotspots },
+      selectedHotspotLocalId: newLocalId,
+      hotspotPlacementMode: "idle",
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId: newLocalId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+    return newLocalId;
+  },
+
   selectHotspot(localId) {
-    set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle" });
+    set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle", movingHotspotLocalId: null });
   },
 
   setHotspotPlacementMode(mode) {
     const next = ["idle", "surface", "floor"].includes(mode) ? mode : "idle";
-    set({ hotspotPlacementMode: next });
+    set({ hotspotPlacementMode: next, movingHotspotLocalId: null });
+  },
+
+  // Move-mode: after selecting a hotspot the user clicks the model to re-anchor it.
+  startMovingHotspot(localId) {
+    if (!localId) return;
+    set({ movingHotspotLocalId: localId, selectedHotspotLocalId: localId, hotspotPlacementMode: "idle" });
+  },
+
+  stopMovingHotspot() {
+    set({ movingHotspotLocalId: null });
+  },
+
+  // Re-anchor an existing hotspot to a fresh surface hit while preserving its
+  // identity, title, marker style, action, etc. Mirrors addHotspot's geometry
+  // math (camera framing follows the new point) but patches in place - unless
+  // the admin already captured a custom focus, which is left untouched.
+  repositionHotspot(localId, placement) {
+    if (!localId || !placement) return;
+    const before = get().draftConfig.hotspots;
+    if (!before.some((hs) => getHotspotIdentity(hs) === localId)) return;
+    const markerPosition = normalizeVector3Array([placement.x, placement.y, placement.z]);
+    const normal = normalizeVector3Array(placement.normal, [0, 1, 0]);
+    const cameraPosition = computeHotspotCameraPosition(markerPosition, normal);
+    set((s) => ({
+      draftConfig: {
+        ...s.draftConfig,
+        hotspots: s.draftConfig.hotspots.map((hs) => {
+          if (getHotspotIdentity(hs) !== localId) return hs;
+          // A manually-captured focus (see setFocusFromCurrentCamera) is a
+          // deliberately composed shot - position and target were chosen
+          // together, so re-anchoring the marker must not recompute either
+          // half of it. Only auto-computed focus follows the marker.
+          const isCustomized = hs.focus?.customized === true;
+          return {
+            ...hs,
+            markerPosition,
+            ...(isCustomized ? {} : { cameraPosition, target: markerPosition }),
+            marker: {
+              ...(hs.marker ?? {}),
+              position: markerPosition,
+              normal,
+              anchorMode: "surface",
+              anchor: placement.anchor ?? null,
+              objectName: placement.objectName ?? hs.marker?.objectName ?? null,
+              materialName: placement.materialName ?? hs.marker?.materialName ?? null,
+            },
+            focus: isCustomized
+              ? (hs.focus ?? {})
+              : { ...(hs.focus ?? {}), cameraPosition, target: markerPosition },
+          };
+        }),
+      },
+      selectedHotspotLocalId: localId,
+      movingHotspotLocalId: null,
+      isDirty: true,
+      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_update", before, localId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
   },
 
   previewHotspot(localId, mode = "focus") {
@@ -621,6 +750,41 @@ export const useProductEditorStore = create((set, get) => ({
         nonce: Date.now(),
       },
     });
+  },
+
+  setSelectedHotspotFocusFromCurrentCamera() {
+    const state = get();
+    return get().setHotspotFocusFromCurrentCamera(state.selectedHotspotLocalId, state.currentCameraState);
+  },
+
+  setHotspotFocusFromCurrentCamera(localId, cameraState = get().currentCameraState) {
+    if (!localId || !Array.isArray(cameraState?.position)) return false;
+    const before = get().draftConfig.hotspots;
+    let didUpdate = false;
+    const nextHotspots = before.map((hotspot) => {
+      if (getHotspotIdentity(hotspot) !== localId) return hotspot;
+      didUpdate = true;
+      const markerPosition = hotspot.marker?.position ?? hotspot.markerPosition ?? hotspot.target ?? [0, 0, 0];
+      return {
+        ...hotspot,
+        focus: {
+          ...(hotspot.focus ?? {}),
+          enabled: true,
+          cameraPosition: [...cameraState.position],
+          target: Array.isArray(cameraState.target) ? [...cameraState.target] : markerPosition,
+          customized: true,
+        },
+      };
+    });
+    if (!didUpdate) return false;
+    set((state) => ({
+      draftConfig: { ...state.draftConfig, hotspots: nextHotspots },
+      isDirty: true,
+      _undoStack: pushHotspotUndo(state._undoStack, { type: "hotspot_update", before, localId }),
+      _redoStack: [],
+    }));
+    get()._scheduleAutosave();
+    return true;
   },
 
   setHotspotAnchorStatus(localId, status) {
@@ -929,4 +1093,21 @@ function pushHotspotUndo(stack, entry) {
 
 function getHotspotIdentity(hotspot) {
   return hotspot?.localId ?? hotspot?.id;
+}
+
+// Default camera framing for a newly-placed (or re-anchored) hotspot: offset
+// from the marker along its normal by a single uniform distance on all three
+// axes. FRAMING_DISTANCE = 2.8 reproduces the exact same result the old
+// front-facing-only formula gave (it added 0.8*normal to every axis, then an
+// unconditional +2 to Z alone) - but because this offsets Z through the
+// normal like the other axes instead of a flat Z bias, it also frames
+// hotspots correctly on every other face, including the back, where the old
+// formula pulled the camera toward/through the model instead of away from it.
+export const HOTSPOT_FRAMING_DISTANCE = 2.8;
+export function computeHotspotCameraPosition(markerPosition, normal) {
+  return [
+    markerPosition[0] + normal[0] * HOTSPOT_FRAMING_DISTANCE,
+    markerPosition[1] + Math.max(0.5, normal[1] * HOTSPOT_FRAMING_DISTANCE),
+    markerPosition[2] + normal[2] * HOTSPOT_FRAMING_DISTANCE,
+  ];
 }

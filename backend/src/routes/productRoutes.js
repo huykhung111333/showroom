@@ -7,6 +7,8 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
+import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
+import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
@@ -30,7 +32,43 @@ import {
 } from "../validation/productSchemas.js";
 
 const router = express.Router();
+
+// Hotspot identity in configSnapshot is the editor's localId (falling back to
+// id for older data), not the relational Hotspot table's generated cuid —
+// see docs/05_DECISIONS.md "Hotspot Schema V2 Needed No Prisma Migration".
+function productHasHotspot(publishedConfig, hotspotId) {
+  const hotspots = publishedConfig?.configSnapshot?.hotspots;
+  if (!Array.isArray(hotspots)) return false;
+  return hotspots.some((hotspot) => (hotspot?.localId ?? hotspot?.id) === hotspotId);
+}
+
+// Registered before the admin-auth gate below: anonymous viewers must be able
+// to record a click. Count-only, no PII (see hotspotClicks.js) — never
+// reveals whether a product id exists or its publish state either way.
+router.post(
+  "/:id/hotspots/:hotspotId/click",
+  asyncHandler(async (req, res) => {
+    if (!isValidHotspotId(req.params.hotspotId)) {
+      throw new ApiError(400, "hotspotId must be a non-empty string up to 120 characters");
+    }
+    const product = await prisma.product.findFirst({
+      where: { id: req.params.id, status: "PUBLISHED" },
+      select: { id: true, publishedConfig: { select: { configSnapshot: true } } },
+    });
+    if (product && productHasHotspot(product.publishedConfig, req.params.hotspotId)) {
+      await recordHotspotClick(product.id, req.params.hotspotId);
+    }
+    res.status(204).end();
+  }),
+);
+
 router.use(requireAdminApiKey);
+
+const publicProductCardInclude = {
+  modelAsset: true,
+  thumbnailAsset: true,
+  publishedConfig: true,
+};
 
 const requireProduct = async (id) => {
   const product = await prisma.product.findUnique({ where: { id } });
@@ -208,9 +246,10 @@ router.get(
       orderBy: { createdAt: "desc" },
       take: limit,
       skip: offset,
+      include: publicProductCardInclude,
     });
 
-    res.json(products.map((product) => serializeProduct(req, product)));
+    res.json(await Promise.all(products.map((product) => serializePublishedProductCard(req, product))));
   }),
 );
 
@@ -301,14 +340,12 @@ router.get(
 
 async function serializePublishedProductConfig(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = serialized.publishedConfig?.configSnapshot &&
-    typeof serialized.publishedConfig.configSnapshot === "object"
-    ? serialized.publishedConfig.configSnapshot
-    : {};
-  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  const source = getPublishedSnapshot(serialized);
+  const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
     ...serialized,
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
     environmentConfig: source.environmentConfig ?? serialized.environmentConfig ?? null,
     floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
@@ -316,12 +353,13 @@ async function serializePublishedProductConfig(req, product) {
     introConfig: source.introConfig ?? serialized.introConfig ?? null,
     viewMode: source.viewMode ?? serialized.viewMode ?? "orbit",
     productInfo: source.productInfo ?? serialized.productInfo ?? {},
-    gallery: await serializeGalleryItems(req, gallerySource),
+    gallery,
     colors: Array.isArray(source.colors) ? source.colors : serialized.colors,
     materials: Array.isArray(source.materials) ? source.materials : serialized.materials,
     defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
-    hotspots: Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots,
+    hotspots: resolveHotspotMediaUrls(req, Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots),
+    hotspotNavigation: source.hotspotNavigation ?? serialized.hotspotNavigation ?? null,
     tour: source.tour ?? serialized.tour ?? null,
     tourSteps: Array.isArray(source.tour?.steps) ? source.tour.steps : serialized.tourSteps,
   };
@@ -373,7 +411,8 @@ async function serializeDraftProductConfig(req, product) {
     materials: Array.isArray(source.materials) ? source.materials : [],
     defaultColorId: source.defaultColorId ?? null,
     defaultMaterialId: source.defaultMaterialId ?? null,
-    hotspots,
+    hotspots: resolveHotspotMediaUrls(req, hotspots),
+    hotspotNavigation: source.hotspotNavigation ?? null,
     tour: source.tour ?? { enabled: tourSteps.length > 0, autoPlay: false, loopMode: "none", steps: tourSteps },
     tourSteps,
   };
@@ -508,16 +547,41 @@ router.get(
 
 async function serializePublishedProductDetail(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = serialized.publishedConfig?.configSnapshot &&
-    typeof serialized.publishedConfig.configSnapshot === "object"
-    ? serialized.publishedConfig.configSnapshot
-    : {};
-  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  const source = getPublishedSnapshot(serialized);
+  const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
     ...serialized,
-    gallery: await serializeGalleryItems(req, gallerySource),
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+    gallery,
   };
+}
+
+async function serializePublishedProductCard(req, product) {
+  const serialized = serializeProduct(req, product);
+  const gallery = await serializePublishedGallery(req, serialized);
+  return {
+    ...serialized,
+    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+  };
+}
+
+function getPublishedSnapshot(serialized) {
+  return serialized.publishedConfig?.configSnapshot &&
+    typeof serialized.publishedConfig.configSnapshot === "object"
+    ? serialized.publishedConfig.configSnapshot
+    : {};
+}
+
+async function serializePublishedGallery(req, serialized, source = getPublishedSnapshot(serialized)) {
+  const gallerySource = Array.isArray(source.gallery) ? source.gallery : serialized.gallery;
+  return serializeGalleryItems(req, gallerySource);
+}
+
+function resolvePublicThumbnailUrl(serialized, gallery = []) {
+  if (serialized.thumbnailUrl) return serialized.thumbnailUrl;
+  const fallback = Array.isArray(gallery) ? gallery.find((item) => item?.url)?.url : null;
+  return fallback ?? null;
 }
 
 router.patch(

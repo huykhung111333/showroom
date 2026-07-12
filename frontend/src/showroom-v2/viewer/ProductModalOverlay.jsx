@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ProductViewerExperience } from "../../viewer/ProductViewerExperience";
 import { fetchPublishedProductConfig } from "../../public/publicApi";
@@ -33,13 +32,10 @@ export function ProductModalOverlay({ placement, onClose }) {
   return (
     <div className="v2-modal-overlay" role="dialog" aria-modal="true" aria-label={t("productModal.ariaLabel")} onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="v2-modal-shell">
-        <button type="button" className="v2-modal-close" aria-label={t("productModal.close")} onClick={onClose}>
-          <X size={20} aria-hidden="true" />
-        </button>
         <div className="v2-modal-content" onClick={(event) => event.stopPropagation()}>
           {state.loading && <div className="v2-modal-loading">{t("productModal.loading")}</div>}
           {state.error && <div className="v2-modal-loading">{t("productModal.loadError")}</div>}
-          {state.product && <ProductViewerExperience sourceConfig={state.product} />}
+          {state.product && <ProductViewerExperience mode="showroom-modal" sourceConfig={state.product} />}
         </div>
       </div>
     </div>

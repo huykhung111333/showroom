@@ -1,4 +1,22 @@
 import { create } from "zustand";
+import {
+  normalizeGallery,
+  removeGalleryItem,
+  reorderGallery,
+  updateGalleryItem,
+  upsertGalleryAsset,
+} from "./mediaGallery.js";
+
+// Mirrors just the two draft fields a captured-viewport image can occupy
+// (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
+// and ShowroomEditorPage.jsx's saveDraft for why this needs to be tracked
+// separately from draftConfig itself.
+function captureFieldsSnapshot(config) {
+  return {
+    lastSyncedThumbnailAssetId: config?.thumbnailAssetId ?? null,
+    lastSyncedGallery: normalizeGallery(config?.gallery),
+  };
+}
 
 const DEFAULT_CONFIG = {
   name: "",
@@ -6,6 +24,8 @@ const DEFAULT_CONFIG = {
   description: "",
   spaceType: "INFINITE_STUDIO",
   templateId: null,
+  thumbnailAssetId: null,
+  gallery: [],
   roomConfig: {
     width: 12,
     depth: 12,
@@ -39,7 +59,12 @@ function clone(value) {
 }
 
 function normalizeConfig(config) {
-  return { ...clone(DEFAULT_CONFIG), ...(config && typeof config === "object" ? clone(config) : {}) };
+  const source = { ...clone(DEFAULT_CONFIG), ...(config && typeof config === "object" ? clone(config) : {}) };
+  return {
+    ...source,
+    thumbnailAssetId: source.thumbnailAssetId ?? null,
+    gallery: normalizeGallery(source.gallery),
+  };
 }
 
 function localId() {
@@ -59,6 +84,10 @@ export const useShowroomEditorStore = create((set, get) => ({
   draftConfig: normalizeConfig(),
   draftVersion: null,
   checklist: null,
+  // Last server-confirmed thumbnailAssetId/gallery — see markSaved's
+  // preserveDraftConfig option and captureFieldsSnapshot() above.
+  lastSyncedThumbnailAssetId: null,
+  lastSyncedGallery: [],
   selectedPlacementId: null,
   hoveredPlacementId: null,
   isDirty: false,
@@ -89,6 +118,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       lastCommandAt: 0,
       undoStack: [],
       redoStack: [],
+      ...captureFieldsSnapshot(config),
     });
   },
 
@@ -96,11 +126,19 @@ export const useShowroomEditorStore = create((set, get) => ({
     set({ checklist });
   },
 
-  markSaved({ version, checklist, configSnapshot }, dispatchedRevision = null) {
+  // `preserveDraftConfig`: used after an autosave that deliberately sent
+  // thumbnailAssetId/gallery reverted to their last-synced value (because a
+  // captured-viewport image is still local-only and the backend rejects a
+  // local-* placeholder id — see ShowroomEditorPage.jsx's saveDraft). In that
+  // case the live draftConfig is intentionally AHEAD of what was just sent,
+  // so this must not overwrite it — same shape as the editedSinceDispatch
+  // branch below, forced regardless of whether a real edit race happened.
+  markSaved({ version, checklist, configSnapshot }, dispatchedRevision = null, { preserveDraftConfig = false } = {}) {
     set((state) => {
       const editedSinceDispatch = dispatchedRevision != null && dispatchedRevision !== state.editRevision;
-      if (editedSinceDispatch) {
-        // The operator edited while this save was in flight. Adopt the server
+      if (editedSinceDispatch || preserveDraftConfig) {
+        // The operator edited while this save was in flight (or the caller
+        // explicitly asked to preserve local state). Adopt the server
         // version/checklist so the next save is not a conflict, but keep the
         // newer local draftConfig and stay dirty so autosave persists it.
         return {
@@ -110,13 +148,15 @@ export const useShowroomEditorStore = create((set, get) => ({
           autosaveStatus: "idle",
         };
       }
+      const nextConfig = configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig;
       return {
         draftVersion: version ?? state.draftVersion,
         checklist: checklist ?? state.checklist,
-        draftConfig: configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig,
+        draftConfig: nextConfig,
         isDirty: false,
         autosaveStatus: "saved",
         lastSavedAt: new Date(),
+        ...(configSnapshot ? captureFieldsSnapshot(nextConfig) : {}),
       };
     });
   },
@@ -127,8 +167,116 @@ export const useShowroomEditorStore = create((set, get) => ({
 
   updateConfig(patch, label = "update_showroom") {
     pushCommand(set, label, (state) => ({
-      draftConfig: { ...state.draftConfig, ...clone(patch) },
+      draftConfig: normalizeConfig({ ...state.draftConfig, ...clone(patch) }),
     }));
+  },
+
+  addGalleryImage(asset) {
+    if (asset?.kind && asset.kind !== "IMAGE") return;
+    pushCommand(set, "add_showroom_gallery_image", (state) => {
+      const nextGallery = upsertGalleryAsset(state.draftConfig.gallery, asset);
+      const nextThumbnailAssetId = state.draftConfig.thumbnailAssetId || asset?.id || null;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery: nextGallery,
+          thumbnailAssetId: nextThumbnailAssetId,
+        },
+      };
+    });
+  },
+
+  updateGalleryImage(id, patch) {
+    pushCommand(set, "update_showroom_gallery_image", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: updateGalleryItem(state.draftConfig.gallery, id, patch),
+      },
+    }));
+  },
+
+  removeGalleryImage(id) {
+    pushCommand(set, "remove_showroom_gallery_image", (state) => {
+      const current = normalizeGallery(state.draftConfig.gallery);
+      const removed = current.find((item) => item.id === id);
+      const clearsThumbnail = removed?.assetId && removed.assetId === state.draftConfig.thumbnailAssetId;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery: removeGalleryItem(current, id),
+          thumbnailAssetId: clearsThumbnail ? null : state.draftConfig.thumbnailAssetId,
+        },
+      };
+    });
+  },
+
+  reorderGalleryImage(fromIndex, toIndex) {
+    pushCommand(set, "reorder_showroom_gallery_image", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        gallery: reorderGallery(state.draftConfig.gallery, fromIndex, toIndex),
+      },
+    }));
+  },
+
+  setDefaultGalleryImage(id) {
+    const item = normalizeGallery(get().draftConfig.gallery).find((entry) => entry.id === id);
+    if (!item?.assetId) return;
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: item.assetId,
+      },
+    }));
+  },
+
+  setThumbnailAsset(assetId) {
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: assetId ?? null,
+      },
+    }));
+  },
+
+  clearThumbnailAsset() {
+    pushCommand(set, "set_showroom_thumbnail", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        thumbnailAssetId: null,
+      },
+    }));
+  },
+
+  // Swaps every reference to a locally-held (not-yet-uploaded) capture's
+  // placeholder id for the real, promoted Asset — called once a save preflight
+  // finishes uploading it. Patches identity fields only (assetId/key/url) so any
+  // title/description/altText the user already typed on the pending gallery item
+  // survives the swap. A single command (not two) so undo/redo treats "capture
+  // resolved to a real asset" as one atomic step.
+  resolveLocalCapture(localId, realAsset) {
+    pushCommand(set, "resolve_local_capture", (state) => {
+      const gallery = normalizeGallery(state.draftConfig.gallery).map((item) =>
+        item.assetId === localId
+          ? {
+            ...item,
+            assetId: realAsset.id,
+            key: realAsset.key ?? item.key,
+            url: realAsset.publicUrl ?? realAsset.url ?? item.url,
+          }
+          : item
+      );
+      const thumbnailAssetId = state.draftConfig.thumbnailAssetId === localId
+        ? realAsset.id
+        : state.draftConfig.thumbnailAssetId;
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          gallery,
+          thumbnailAssetId,
+        },
+      };
+    });
   },
 
   updateRoomConfig(patch, label = "update_room") {

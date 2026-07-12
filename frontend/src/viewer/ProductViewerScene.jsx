@@ -2,11 +2,15 @@ import { Suspense, useEffect } from "react";
 import { useThree } from "@react-three/fiber";
 import { Environment } from "@react-three/drei";
 import { CanvasTexture } from "three";
+import { filterHotspotsByHiddenLayers } from "../canvas/hotspotLayers";
+import { isHotspotVisible } from "../canvas/hotspotVisibility";
 import {
   resolveHdrBackgroundBlurriness,
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "./environmentDisplay";
+import { ProductKeyLight } from "../canvas/ProductKeyLight";
+import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
 
@@ -35,11 +39,15 @@ function ShowcaseBackground() {
 
 export function ProductViewerScene({
   activeColor,
+  activeColorId,
   activeHotspotId,
   activeMaterial,
+  activeMaterialId,
+  activeTourStepId,
   config,
   environmentConfig,
   floorConfig,
+  hiddenLayers,
   hotspotsVisible,
   lightingConfig,
   modelUrl,
@@ -47,6 +55,7 @@ export function ProductViewerScene({
   onModelError,
   onModelReady,
   selectedMaterialTargetName,
+  showHotspotNumbers,
   viewMode,
 }) {
   const floor = floorConfig ?? {};
@@ -66,21 +75,18 @@ export function ProductViewerScene({
     <>
       <color attach="background" args={["#080a0f"]} />
       <ambientLight intensity={ambientIntensity} />
-      <directionalLight
-        castShadow={shadowEnabled}
-        intensity={dirIntensity}
-        position={[5, 8, 5]}
-        shadow-mapSize={[1024, 1024]}
-      />
+      <ProductKeyLight castShadow={shadowEnabled} intensity={dirIntensity} />
       <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
 
       <Suspense fallback={null}>
-        {envId && (
+        {envId ? (
           <Environment
             background={showHdrBackground}
             backgroundBlurriness={backgroundBlurriness}
             preset={envId}
           />
+        ) : (
+          <DefaultStudioEnvironment />
         )}
         {showFallbackBackground && <ShowcaseBackground />}
       </Suspense>
@@ -114,8 +120,11 @@ export function ProductViewerScene({
 
       <ViewerHotspots
         activeHotspotId={activeHotspotId}
-        hotspots={config?.hotspots ?? []}
+        hotspots={filterHotspotsByHiddenLayers(config?.hotspots, hiddenLayers).filter((hotspot) =>
+          isHotspotVisible(hotspot, { activeColorId, activeMaterialId, activeTourStepId }),
+        )}
         onHotspotClick={onHotspotClick}
+        showNumbers={showHotspotNumbers}
         visible={hotspotsVisible}
       />
     </>

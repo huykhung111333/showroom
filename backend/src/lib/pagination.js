@@ -11,7 +11,7 @@ export function parsePagination(query) {
   };
 }
 
-function clampInteger(value, defaultValue, max = Number.POSITIVE_INFINITY) {
+export function clampInteger(value, defaultValue, max = Number.POSITIVE_INFINITY) {
   const parsedValue = Number.parseInt(value ?? "", 10);
 
   if (!Number.isInteger(parsedValue) || parsedValue < 0) {

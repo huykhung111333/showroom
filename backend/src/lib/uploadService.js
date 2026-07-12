@@ -1,6 +1,7 @@
 import prisma from "./prisma.js";
 import { randomUUID } from "node:crypto";
 import { assetReferenceInclude, serializeAsset, validateAsset } from "./assetService.js";
+import { extractEtag, findPotentialDuplicateAssets } from "./assetDedup.js";
 import { enqueuePrimaryPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
 import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
@@ -61,6 +62,9 @@ export async function createUpload(req, input) {
         visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
         createdByUserId: req.actor?.userId ?? null,
         metadata: uploadMetadata(input, "PENDING"),
+        ...(input.tags?.length
+          ? { tags: { createMany: { data: input.tags.map((tag) => ({ tag })), skipDuplicates: true } } }
+          : {}),
       },
       include: assetReferenceInclude,
     });
@@ -99,7 +103,7 @@ export async function completeUpload(req, assetId) {
   const asset = await requireUploadAsset(assetId);
   if (!canAccessResource(req.actor, asset, "write")) throw new ApiError(403, "Insufficient permissions");
   const upload = asset.metadata?.upload;
-  if (upload.state === "COMPLETED") return serializeAsset(req, asset);
+  if (upload.state === "COMPLETED") return serializeCompletedUpload(req, asset);
   if (upload.state === "CANCELLED") throw new ApiError(409, "Cancelled uploads cannot be completed");
   if (asset.status !== "PENDING") throw new ApiError(409, "Upload is not pending");
 
@@ -127,12 +131,39 @@ export async function completeUpload(req, assetId) {
   });
   if (completed.status === "READY" && PREVIEWABLE_ASSET_KINDS.has(completed.kind)) {
     await enqueuePrimaryPreviewJob(completed, "upload-complete", prisma);
-    return serializeAsset(req, await prisma.asset.findUniqueOrThrow({
+    return serializeCompletedUpload(req, await prisma.asset.findUniqueOrThrow({
       where: { id: completed.id },
       include: assetReferenceInclude,
     }));
   }
-  return serializeAsset(req, completed);
+  return serializeCompletedUpload(req, completed);
+}
+
+// Every successful completeUpload branch (early COMPLETED replay, previewable
+// requery, and the plain final return) funnels through this so the additive
+// `duplicateCandidates` field is present and identical on repeated calls —
+// completeUpload must stay idempotent. Detection is advisory and best-effort:
+// a lookup failure must never fail an otherwise-valid completed upload, so it
+// degrades to an empty list. Non-READY assets carry no candidates.
+async function serializeCompletedUpload(req, asset, client = prisma) {
+  const serialized = serializeAsset(req, asset);
+  const duplicateCandidates =
+    asset.status === "READY" ? await safeFindDuplicates(asset, client) : [];
+  return { ...serialized, duplicateCandidates };
+}
+
+export async function safeFindDuplicates(asset, client = prisma) {
+  try {
+    return await findPotentialDuplicateAssets(client, {
+      organizationId: asset.organizationId ?? null,
+      kind: asset.kind,
+      etag: extractEtag(asset),
+      sizeBytes: asset.sizeBytes ?? null,
+      excludeId: asset.id,
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function cancelUpload(req, assetId) {

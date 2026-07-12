@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Products Demo - Editorial List</title>
+    <style>
+      :root {
+        --bg: #f6f1e9;
+        --panel: #fffdf9;
+        --text: #171411;
+        --muted: #72665b;
+        --line: rgba(23, 20, 17, 0.12);
+        --accent: #9a5d37;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top right, rgba(168, 107, 61, 0.12), transparent 22%),
+          linear-gradient(180deg, #faf6ef, var(--bg));
+      }
+
+      main {
+        width: min(1180px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 44px 0 80px;
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 44px;
+      }
+
+      .topbar a,
+      .toolbar span {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 14px;
+      }
+
+      .toolbar {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .toolbar span {
+        padding: 10px 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.65);
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 24px;
+        margin-bottom: 40px;
+      }
+
+      .hero h1 {
+        margin: 0 0 16px;
+        font-size: clamp(42px, 7vw, 88px);
+        line-height: 0.92;
+        letter-spacing: -0.05em;
+      }
+
+      .hero p {
+        margin: 0;
+        max-width: 640px;
+        color: var(--muted);
+        font-size: 18px;
+        line-height: 1.7;
+      }
+
+      .hero-side {
+        display: flex;
+        justify-content: flex-end;
+        align-items: flex-end;
+      }
+
+      .hero-side .box {
+        width: min(100%, 360px);
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: rgba(255, 255, 255, 0.72);
+      }
+
+      .hero-side strong {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 15px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .hero-side p {
+        font-size: 15px;
+      }
+
+      .list {
+        display: grid;
+        gap: 18px;
+      }
+
+      .item {
+        display: grid;
+        grid-template-columns: 320px 1fr auto;
+        gap: 24px;
+        align-items: center;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: var(--panel);
+      }
+
+      .media {
+        aspect-ratio: 1.2;
+        border-radius: 22px;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.4), transparent 20%),
+          linear-gradient(135deg, #c6c1b7, #8d684d 48%, #2b1d18);
+      }
+
+      .media.warm {
+        background:
+          radial-gradient(circle at 65% 24%, rgba(255, 255, 255, 0.38), transparent 18%),
+          linear-gradient(135deg, #f0ddca, #c88c55 46%, #64483b);
+      }
+
+      .media.cool {
+        background:
+          radial-gradient(circle at 42% 25%, rgba(255, 255, 255, 0.32), transparent 18%),
+          linear-gradient(135deg, #d3dce3, #8a98a7 46%, #2d3238);
+      }
+
+      .content small {
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .content h2 {
+        margin: 10px 0 10px;
+        font-size: clamp(28px, 4vw, 42px);
+        line-height: 1;
+      }
+
+      .content p {
+        margin: 0 0 14px;
+        max-width: 620px;
+        color: var(--muted);
+        font-size: 17px;
+        line-height: 1.65;
+      }
+
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .tags span,
+      .cta a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font-size: 14px;
+        text-decoration: none;
+        color: var(--text);
+      }
+
+      .cta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+      }
+
+      .cta .price {
+        font-size: 28px;
+        font-weight: 700;
+      }
+
+      .cta a.primary {
+        border-color: transparent;
+        background: var(--text);
+        color: white;
+      }
+
+      @media (max-width: 900px) {
+        .hero,
+        .item {
+          grid-template-columns: 1fr;
+        }
+
+        .hero-side {
+          justify-content: flex-start;
+        }
+
+        .cta {
+          align-items: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="topbar">
+        <a href="./index.html">← Quay lại danh sách demo</a>
+        <div class="toolbar">
+          <span>Sort by newest</span>
+          <span>Indoor</span>
+          <span>Premium materials</span>
+        </div>
+      </div>
+
+      <section class="hero">
+        <div>
+          <h1>Editorial product list</h1>
+          <p>
+            Bố cục này khá phổ biến trên các brand nội thất cao cấp và fashion
+            house. Trọng tâm là typography, mô tả và nhịp điệu duyệt sản phẩm
+            chậm, có chủ đích.
+          </p>
+        </div>
+        <div class="hero-side">
+          <div class="box">
+            <strong>Khi nào nên dùng</strong>
+            <p>
+              Hợp khi mỗi sản phẩm có câu chuyện, vật liệu hoặc concept riêng.
+              Không hợp nếu catalog quá dài hoặc cần scan nhanh hàng chục item.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="list">
+        <article class="item">
+          <div class="media warm"></div>
+          <div class="content">
+            <small>Lounge / 2026</small>
+            <h2>Atelier Chair</h2>
+            <p>
+              Ghế lounge bọc da với form rộng, thiên về trải nghiệm vật liệu.
+              Dùng layout này, bạn có thể nhấn mạnh chất liệu, câu chuyện thiết
+              kế và CTA sang detail/viewer.
+            </p>
+            <div class="tags">
+              <span>Leather</span>
+              <span>Walnut</span>
+              <span>3D View</span>
+            </div>
+          </div>
+          <div class="cta">
+            <div class="price">$1,280</div>
+            <a class="primary" href="#">View product</a>
+            <a href="#">Open 3D preview</a>
+          </div>
+        </article>
+
+        <article class="item">
+          <div class="media"></div>
+          <div class="content">
+            <small>Dining / Bestseller</small>
+            <h2>Contour Table</h2>
+            <p>
+              Có thể dùng khi muốn mỗi hàng sản phẩm trông như một "editorial
+              block" riêng. Không khí sang, ít nhiễu, rất hợp showroom premium.
+            </p>
+            <div class="tags">
+              <span>Oak</span>
+              <span>Round 140 cm</span>
+              <span>Configurable</span>
+            </div>
+          </div>
+          <div class="cta">
+            <div class="price">$2,640</div>
+            <a class="primary" href="#">View product</a>
+            <a href="#">Compare finishes</a>
+          </div>
+        </article>
+
+        <article class="item">
+          <div class="media cool"></div>
+          <div class="content">
+            <small>Lighting / Signature</small>
+            <h2>Halo Pendant</h2>
+            <p>
+              Danh sách kiểu này cũng hỗ trợ tốt cho badge, season, hoặc một số
+              metadata như kích thước, môi trường đặt, tình trạng còn hàng.
+            </p>
+            <div class="tags">
+              <span>Brushed steel</span>
+              <span>Indoor</span>
+              <span>Ambient scene</span>
+            </div>
+          </div>
+          <div class="cta">
+            <div class="price">$840</div>
+            <a class="primary" href="#">View product</a>
+            <a href="#">See in collection</a>
+          </div>
+        </article>
+      </section>
+    </main>
+  </body>
+  </html>

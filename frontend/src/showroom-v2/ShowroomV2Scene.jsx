@@ -5,6 +5,7 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 RectAreaLightUniformsLib.init();
+import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
@@ -504,6 +505,25 @@ export function ShowroomV2Scene({
     [placements, selectedPlacementId],
   );
   const clearHover = useMemo(() => () => onPlacementHover?.(null), [onPlacementHover]);
+  // Fit the shadow camera to where content actually is. Unlike the single-
+  // product scenes (models are ~2 units), showroom models sit at real scale in
+  // a room of variable size, so a fixed frustum would either waste resolution
+  // (infinite studio's 100-unit floor) or clip (large placements). Size a
+  // symmetric, origin-centred frustum to the placement reach plus the room
+  // floor, clamped so a lone small product still gets crisp shadows and a
+  // sprawling scene never tanks shadow-map resolution / FPS.
+  const shadowHalfExtent = useMemo(() => {
+    let reach = 0;
+    for (const placement of placements ?? []) {
+      const [x, , z] = vec3(placement.position, [0, 0, 0]);
+      reach = Math.max(reach, Math.abs(x), Math.abs(z));
+    }
+    if (spaceType !== "INFINITE_STUDIO") {
+      const dims = getRoomDimensions(showroom?.roomConfig);
+      reach = Math.max(reach, dims.width / 2, dims.depth / 2);
+    }
+    return Math.min(30, Math.max(6, reach + 4));
+  }, [placements, spaceType, showroom?.roomConfig]);
   return (
     <group name="showroom-v2-scene">
       <ambientLight intensity={lighting.ambientIntensity ?? 0.8} />
@@ -511,8 +531,19 @@ export function ShowroomV2Scene({
         castShadow
         position={[5, 10, 5]}
         intensity={lighting.dirIntensity ?? 1.2}
-        shadow-mapSize={[1024, 1024]}
-      />
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.00005}
+        shadow-normalBias={0.03}
+      >
+        {/* Frustum fit to content (see shadowHalfExtent). Constructed via args
+            so the projection recomputes when the extent changes; keyed so the
+            camera is rebuilt rather than mutated in place. */}
+        <orthographicCamera
+          key={shadowHalfExtent}
+          attach="shadow-camera"
+          args={[-shadowHalfExtent, shadowHalfExtent, shadowHalfExtent, -shadowHalfExtent, 1, shadowHalfExtent * 2 + 30]}
+        />
+      </directionalLight>
       <directionalLight position={[-5, 6, -5]} intensity={0.35} />
       <CeilingLights
         lights={lighting.ceilingLights}
@@ -756,7 +787,7 @@ function makeLineGeometry(points) {
 
 function ShowroomEnvironment({ config, showBackground }) {
   const hdrUrl = config?.hdrPublicUrl;
-  if (!hdrUrl || config?.hdrReady === false) return null;
+  if (!hdrUrl || config?.hdrReady === false) return <DefaultStudioEnvironment />;
   return (
     <EnvironmentErrorBoundary url={hdrUrl}>
       <Suspense fallback={null}>

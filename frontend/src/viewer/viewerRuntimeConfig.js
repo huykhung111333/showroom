@@ -23,6 +23,7 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
     productInfo: cloneConfigObject(source.productInfo) ?? {},
     gallery: cloneArray(source.gallery),
     hotspots: cloneArray(source.hotspots),
+    hotspotNavigation: cloneConfigObject(source.hotspotNavigation),
     tour: cloneConfigObject(source.tour) ?? { enabled: false, autoPlay: false, loopMode: "none", steps: [] },
     colors: cloneArray(source.colors),
     materials: cloneArray(source.materials),
@@ -42,6 +43,7 @@ export function createViewerInitialState(config) {
     activeColorId: config?.defaultColorId ?? config?.colors?.[0]?.id ?? null,
     activeMaterialId: config?.defaultMaterialId ?? config?.materials?.[0]?.id ?? null,
     hotspotsVisible: true,
+    hiddenLayers: [],
   };
 }
 

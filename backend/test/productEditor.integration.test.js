@@ -9,6 +9,7 @@ const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all
   import("../src/lib/prisma.js"),
   import("../src/server.js"),
 ]);
+const { applyProductGuidedTourMigration } = await import("../src/lib/guidedTourMigration.js");
 
 let server;
 let apiBaseUrl;
@@ -171,6 +172,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
         modelAssetId: asset.id,
         gallery: [{ id: "gallery-1", assetId: imageAsset.id, title: "Hero", altText: "Hero image" }],
         thumbnailAssetId: imageAsset.id,
+        hotspotNavigation: { enabled: true, showNumbers: false },
         colors: [{ id: "color-preview", label: "Preview", value: "#ffffff", preserveOriginal: true }],
       },
     },
@@ -184,6 +186,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(ok.status, 200);
     assert.equal(body.name, "Draft Preview Name");
     assert.equal(body.colors[0].id, "color-preview");
+    assert.deepEqual(body.hotspotNavigation, { enabled: true, showNumbers: false });
     assert.match(body.modelUrl, /model\.glb/);
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
@@ -215,7 +218,7 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
   try {
     const { response, body } = await adminRequest(`/${productId}/draft`, {
       method: "PATCH",
-      body: JSON.stringify({ config: { name: "New Name", slug: "new-slug" } }),
+      body: JSON.stringify({ config: { name: "New Name", slug: "new-slug", hotspotNavigation: { enabled: true, showNumbers: true } } }),
     });
     assert.equal(response.status, 200);
     assert.ok(body.updatedAt);
@@ -223,6 +226,7 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
     const draft = await prisma.productDraft.findUnique({ where: { productId } });
     assert.equal(draft.configSnapshot.name, "New Name");
     assert.equal(draft.configSnapshot.slug, "new-slug");
+    assert.deepEqual(draft.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
@@ -433,6 +437,137 @@ test("POST /:id/publish succeeds with valid draft, creates PublishedConfig, sets
     assert.equal(product.modelUrl, asset.key);
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("publish preserves schema-v2 hotspot style + easing in the config snapshot", async () => {
+  const productId = `publish-v2-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Styled", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Styled",
+        slug: "styled-hotspot",
+        modelAssetId: asset.id,
+        hotspots: [
+          {
+            localId: "hs-styled",
+            title: "Styled point",
+            marker: {
+              position: [1, 2, 3],
+              normal: [0, 1, 0],
+              anchorMode: "surface",
+              style: { shape: "icon", icon: "info", color: "#ff8800", size: "l", idleAnimation: "ring" },
+            },
+            focus: {
+              enabled: true,
+              cameraPosition: [0, 1, 4],
+              target: [1, 2, 3],
+              transitionPreset: "dolly_in",
+              easingId: "back",
+              durationMs: 1200,
+            },
+            action: { type: "show_panel" },
+          },
+        ],
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    // Rich hotspot fields must round-trip losslessly through the published
+    // config snapshot — no relational Hotspot column carries them (SPEC §3.1).
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    const publishedHotspot = published.configSnapshot.hotspots[0];
+    assert.equal(publishedHotspot.marker.style.shape, "icon");
+    assert.equal(publishedHotspot.marker.style.color, "#ff8800");
+    assert.equal(publishedHotspot.marker.style.idleAnimation, "ring");
+    assert.equal(publishedHotspot.focus.easingId, "back");
+    assert.equal(publishedHotspot.focus.transitionPreset, "dolly_in");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("publish resolves hotspot action.media.assetKey to a public URL on the served product", async () => {
+  const productId = `publish-media-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Media Hotspot", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        name: "Media Hotspot",
+        slug: "media-hotspot",
+        modelAssetId: asset.id,
+        hotspots: [
+          {
+            localId: "hs-media",
+            title: "Detail shot",
+            marker: { position: [1, 2, 3], normal: [0, 1, 0], anchorMode: "surface" },
+            action: { type: "show_panel", media: { type: "image", assetKey: "images/detail-shot.jpg", alt: "Close-up" } },
+          },
+        ],
+      },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    // Stored snapshot keeps the safe relative assetKey (no URL persisted).
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    assert.equal(published.configSnapshot.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
+
+    // The served public product resolves it to a URL the viewer can render directly.
+    const publicResponse = await fetch(`${apiBaseUrl}/products/${productId}/config`);
+    const publicBody = await publicResponse.json();
+    assert.equal(publicResponse.status, 200);
+    assert.equal(publicBody.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
+    assert.equal(publicBody.hotspots[0].action.media.url, "http://cdn.example/storage/images/detail-shot.jpg");
+    assert.equal(publicBody.hotspots[0].action.media.alt, "Close-up");
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
     await prisma.asset.delete({ where: { id: asset.id } });
@@ -852,6 +987,59 @@ test("POST /:id/validate returns TOUR_STEP_INVALID_HOTSPOT_REF when hotspotId do
   }
 });
 
+test("POST /:id/validate returns TOUR_STEP_DUPLICATE_ID when two steps share a localId", async () => {
+  const productId = `val-ts-dup-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Dup Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour Dup Test", slug: "tour-dup-test",
+        tour: {
+          enabled: true,
+          steps: [
+            { localId: "ts-1", order: 0, title: "First", cameraPosition: [0,1,3], cameraTarget: [0,0,0] },
+            { localId: "ts-1", order: 1, title: "Second", cameraPosition: [1,1,3], cameraTarget: [0,0,0] },
+          ],
+        },
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "TOUR_STEP_DUPLICATE_ID"), "expected TOUR_STEP_DUPLICATE_ID");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("POST /:id/validate returns TOUR_STEP_INVALID_DURATION when dwellDuration is out of bounds", async () => {
+  const productId = `val-ts-dwell-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Tour Dwell Test", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(), productId, previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Tour Dwell Test", slug: "tour-dwell-test",
+        tour: {
+          enabled: true,
+          steps: [{ localId: "ts-1", order: 0, title: "Step", cameraPosition: [0,1,3], cameraTarget: [0,0,0], dwellDuration: 999999 }],
+        },
+      },
+    },
+  });
+  try {
+    const { response, body } = await adminRequest(`/${productId}/validate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.errors.some((e) => e.code === "TOUR_STEP_INVALID_DURATION"), "expected TOUR_STEP_INVALID_DURATION");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
 // ── end T2 ───────────────────────────────────────────────────────────────────
 
 test("POST /:id/validate returns HOTSPOT_INVALID_ACTION_URL for unsafe hotspot URL action", async () => {
@@ -989,6 +1177,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
         name: "Tour Sync Product",
         slug: "tour-sync-product",
         modelAssetId: asset.id,
+        hotspotNavigation: { enabled: true, showNumbers: true },
         hotspots: [
           {
             localId: "hs-local-1",
@@ -1080,10 +1269,12 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
     assert.equal(tourSteps.length, 2, "two TourStep rows expected");
     assert.equal(tourSteps[0].title, "Front View");
     assert.equal(tourSteps[0].transitionPreset, "smooth_orbit");
+    assert.equal(tourSteps[0].dwellDuration, 3000);
     assert.deepEqual(tourSteps[0].cameraPosition, [0, 1, 3]);
     assert.deepEqual(tourSteps[0].target, [0, 0, 0]);
     assert.equal(tourSteps[1].title, "Side View");
     assert.equal(tourSteps[1].transitionPreset, "fly_in");
+    assert.equal(tourSteps[1].dwellDuration, 0);
 
     // Hotspot table must be populated
     const hotspots = await prisma.hotspot.findMany({ where: { productId } });
@@ -1095,6 +1286,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
 
     const publishedConfig = await prisma.productPublishedConfig.findUnique({ where: { productId } });
     const publishedHotspot = publishedConfig.configSnapshot.hotspots[0];
+    assert.deepEqual(publishedConfig.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
     assert.equal(publishedHotspot.action.type, "show_panel");
     assert.equal(publishedHotspot.marker.anchor.type, "mesh_surface");
     assert.deepEqual(publishedHotspot.focus.cameraPosition, [0, 1.5, 2]);
@@ -1102,10 +1294,65 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
     const publicResponse = await fetch(`${apiBaseUrl}/products/${productId}/config`);
     const publicBody = await publicResponse.json();
     assert.equal(publicResponse.status, 200);
+    assert.deepEqual(publicBody.hotspotNavigation, { enabled: true, showNumbers: true });
     assert.equal(publicBody.hotspots[0].action.type, "show_panel");
     assert.equal(publicBody.hotspots[0].marker.anchor.type, "mesh_surface");
   } finally {
     await prisma.tourStep.deleteMany({ where: { productId } });
+    await prisma.hotspot.deleteMany({ where: { productId } });
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
+  }
+});
+
+test("POST /:id/publish persists hotspot displayOrder matching the draft's authored order", async () => {
+  const productId = `publish-hotspot-order-${randomUUID().slice(0, 8)}`;
+
+  const asset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model-order.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+
+  await prisma.product.create({
+    data: { id: productId, name: "Hotspot Order Product", modelUrl: asset.key, modelAssetId: asset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Hotspot Order Product",
+        slug: "hotspot-order-product",
+        modelAssetId: asset.id,
+        hotspots: [
+          { localId: "hs-b", title: "Second Authored", markerPosition: [1, 1, 0] },
+          { localId: "hs-a", title: "First Authored", markerPosition: [0, 1, 0] },
+        ],
+      },
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(response.status, 200);
+
+    const hotspots = await prisma.hotspot.findMany({
+      where: { productId },
+      orderBy: { displayOrder: "asc" },
+    });
+    assert.equal(hotspots.length, 2, "two Hotspot rows expected");
+    assert.equal(hotspots[0].title, "Second Authored");
+    assert.equal(hotspots[0].displayOrder, 0);
+    assert.equal(hotspots[1].title, "First Authored");
+    assert.equal(hotspots[1].displayOrder, 1);
+  } finally {
     await prisma.hotspot.deleteMany({ where: { productId } });
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
     await prisma.productDraft.deleteMany({ where: { productId } });
@@ -1552,6 +1799,56 @@ test("POST /:id/validate returns MATERIAL_INVALID_DEFAULT when defaultMaterialId
     assert.ok(body.errors.some((e) => e.code === "MATERIAL_INVALID_DEFAULT"), "expected MATERIAL_INVALID_DEFAULT");
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("guided-tour migration rolls back failed validation and never mutates the published snapshot", async () => {
+  const productId = `tour-migration-${randomUUID().slice(0, 8)}`;
+  const source = {
+    name: "Migration",
+    slug: `migration-${productId}`,
+    hotspots: [{
+      localId: "hs-1",
+      title: "Hotspot",
+      marker: { position: [0, 0, 0] },
+      focus: { enabled: true, cameraPosition: [0, 1, 2], target: [0, 0, 0] },
+    }],
+    tour: { enabled: true, steps: [{
+      localId: "ts-1",
+      hotspotId: "hs-1",
+      title: "Step",
+      cameraPosition: [1, 2, 3],
+      cameraTarget: [0, 1, 0],
+      duration: 1200,
+    }] },
+  };
+  await prisma.product.create({ data: { id: productId, name: "Migration", modelUrl: "" } });
+  await prisma.productDraft.create({ data: { productId, previewToken: randomUUID(), configSnapshot: source } });
+  await prisma.productPublishedConfig.create({ data: { productId, configSnapshot: { marker: "published-before" } } });
+
+  try {
+    await assert.rejects(
+      applyProductGuidedTourMigration(productId, {
+        confirmProductId: productId,
+        validateDraft: async () => ({ valid: false, errors: [{ code: "FORCED_FAILURE" }] }),
+      }, prisma),
+      /FORCED_FAILURE/,
+    );
+    const afterFailure = await prisma.productDraft.findUniqueOrThrow({ where: { productId } });
+    assert.deepEqual(afterFailure.configSnapshot, source);
+
+    const applied = await applyProductGuidedTourMigration(productId, {
+      confirmProductId: productId,
+      validateDraft: async () => ({ valid: true, errors: [], warnings: [] }),
+    }, prisma);
+    assert.equal(applied.status, "applied");
+    const draft = await prisma.productDraft.findUniqueOrThrow({ where: { productId } });
+    assert.equal(draft.configSnapshot.hotspotNavigation.enabled, true);
+    assert.deepEqual(draft.configSnapshot.tour, source.tour);
+    const published = await prisma.productPublishedConfig.findUniqueOrThrow({ where: { productId } });
+    assert.deepEqual(published.configSnapshot, { marker: "published-before" });
+  } finally {
     await prisma.product.delete({ where: { id: productId } });
   }
 });

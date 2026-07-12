@@ -1,18 +1,17 @@
 import { useMemo } from "react";
 import { useThree } from "@react-three/fiber";
-import { resolveHotspotAnchor } from "../canvas/hotspotAnchors";
-import { HotspotPin3D } from "../canvas/HotspotPin3D";
+import { offsetHotspotPosition, resolveHotspotAnchor } from "../canvas/hotspotAnchors";
+import { HotspotPin } from "../canvas/HotspotPin";
 
-const MARKER_OFFSET = 0.075;
-
-export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick, visible = true }) {
+export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick, showNumbers = false, visible = true }) {
   if (!visible || hotspots.length === 0) return null;
 
-  return hotspots.map((hotspot) => {
+  return hotspots.map((hotspot, index) => {
     return (
       <ViewerHotspotMarker
         active={activeHotspotId === hotspot.id || activeHotspotId === hotspot.localId}
         hotspot={hotspot}
+        number={showNumbers ? index + 1 : null}
         key={hotspot.id ?? hotspot.localId}
         onClick={onHotspotClick}
       />
@@ -20,30 +19,29 @@ export function ViewerHotspots({ activeHotspotId, hotspots = [], onHotspotClick,
   });
 }
 
-function ViewerHotspotMarker({ active, hotspot, onClick }) {
+function ViewerHotspotMarker({ active, hotspot, number, onClick }) {
   const { scene } = useThree();
   const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
   const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
   const label = hotspot.title ? `Open ${hotspot.title}` : "Open hotspot";
+  const maxDistance = resolveDistanceFadeMaxDistance(hotspot.visibilityRule);
 
   return (
-    <HotspotPin3D
+    <HotspotPin
       active={active}
+      content={number}
       label={label}
+      markerStyle={number ? { ...hotspot.marker?.style, shape: "numbered" } : hotspot.marker?.style}
+      maxDistance={maxDistance}
       onClick={() => onClick?.(hotspot)}
       position={markerPosition}
+      variant="pv"
     />
   );
 }
 
-function offsetHotspotPosition(position, normal) {
-  if (!Array.isArray(normal) || normal.length !== 3) return position;
-  const [nx, ny, nz] = normal.map(Number);
-  const length = Math.hypot(nx, ny, nz);
-  if (!Number.isFinite(length) || length <= 0.0001) return position;
-  return [
-    position[0] + (nx / length) * MARKER_OFFSET,
-    position[1] + (ny / length) * MARKER_OFFSET,
-    position[2] + (nz / length) * MARKER_OFFSET,
-  ];
+function resolveDistanceFadeMaxDistance(rule) {
+  if (!rule || typeof rule !== "object" || rule.mode !== "distance") return 0;
+  const maxDistance = Number(rule.maxDistance);
+  return Number.isFinite(maxDistance) && maxDistance > 0 ? maxDistance : 0;
 }

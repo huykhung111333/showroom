@@ -2,10 +2,8 @@ import {
   Box,
   Grid3X3,
   MapPin,
-  Navigation,
   Palette,
   Play,
-  Plus,
   Redo2,
   RotateCcw,
   Undo2,
@@ -31,16 +29,12 @@ export function CanvasToolbar() {
   const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
   const canUndoHotspot = useProductEditorStore((s) => s._undoStack.length > 0);
   const canRedoHotspot = useProductEditorStore((s) => s._redoStack.length > 0);
-  const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
-  const addTourStep = useProductEditorStore((s) => s.addTourStep);
   const replayIntro = useProductEditorStore((s) => s.replayIntro);
   const resetVariantPreview = useProductEditorStore((s) => s.resetVariantPreview);
 
-  const tourSteps = draftConfig.tour?.steps ?? [];
   const introEnabled = draftConfig.introConfig?.enabled === true;
   const hasVariantPreview = Boolean(draftConfig.colors?.length || draftConfig.materials?.length);
   const hotspotLimitReached = hotspots.length >= 50;
-  const tourLimitReached = tourSteps.length >= 50;
 
   function toggleGrid() {
     updateConfig({
@@ -149,23 +143,6 @@ export function CanvasToolbar() {
             onClick={redoHotspot}
           >
             <Redo2 size={14} strokeWidth={1.75} />
-          </button>
-        </>
-      )}
-
-      {editorMode === "tour" && (
-        <>
-          <div className="pe-canvas-tool-sep" />
-          <button
-            type="button"
-            className="pe-canvas-tool pe-canvas-tool--wide"
-            aria-label={t("canvasToolbar.captureTourStep")}
-            title={currentCameraState ? t("canvasToolbar.captureTourStep") : t("canvasToolbar.moveCameraFirst")}
-            disabled={tourLimitReached || !currentCameraState}
-            onClick={() => addTourStep(currentCameraState)}
-          >
-            <Navigation size={14} strokeWidth={1.75} />
-            <Plus size={12} strokeWidth={2} />
           </button>
         </>
       )}

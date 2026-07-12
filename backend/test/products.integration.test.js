@@ -141,6 +141,135 @@ test("public product detail serializes gallery images from published config", as
   }
 });
 
+test("public list prefers dedicated thumbnail asset when available", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const productId = `thumbnail-asset-${suffix}`;
+  const modelAsset = await prisma.asset.create({
+    data: { key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const thumbnailAsset = await prisma.asset.create({
+    data: { key: `images/${productId}-thumb.png`, kind: "IMAGE", status: "READY" },
+  });
+  const galleryAsset = await prisma.asset.create({
+    data: { key: `images/${productId}-gallery.png`, kind: "IMAGE", status: "READY" },
+  });
+
+  try {
+    await prisma.product.create({
+      data: {
+        id: productId,
+        name: "Thumbnail Asset Product",
+        modelUrl: modelAsset.key,
+        modelAssetId: modelAsset.id,
+        thumbnailAssetId: thumbnailAsset.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+    await prisma.productPublishedConfig.create({
+      data: {
+        productId,
+        configSnapshot: {
+          gallery: [{ id: "gallery-1", assetId: galleryAsset.id, title: "Gallery image" }],
+        },
+      },
+    });
+
+    const result = await request("");
+    assert.equal(result.response.status, 200);
+    const product = result.body.find((item) => item.id === productId);
+    assert.equal(product.thumbnailUrl, `http://cdn.example/storage/${thumbnailAsset.key}`);
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({
+      where: { id: { in: [modelAsset.id, thumbnailAsset.id, galleryAsset.id] } },
+    });
+  }
+});
+
+test("public list falls back to the first gallery image when no thumbnail asset is set", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const productId = `thumbnail-gallery-${suffix}`;
+  const modelAsset = await prisma.asset.create({
+    data: { key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const firstGalleryAsset = await prisma.asset.create({
+    data: { key: `images/${productId}-first.png`, kind: "IMAGE", status: "READY" },
+  });
+  const secondGalleryAsset = await prisma.asset.create({
+    data: { key: `images/${productId}-second.png`, kind: "IMAGE", status: "READY" },
+  });
+
+  try {
+    await prisma.product.create({
+      data: {
+        id: productId,
+        name: "Gallery Fallback Product",
+        modelUrl: modelAsset.key,
+        modelAssetId: modelAsset.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+    await prisma.productPublishedConfig.create({
+      data: {
+        productId,
+        configSnapshot: {
+          gallery: [
+            { id: "gallery-1", assetId: firstGalleryAsset.id, title: "First image" },
+            { id: "gallery-2", assetId: secondGalleryAsset.id, title: "Second image" },
+          ],
+        },
+      },
+    });
+
+    const listResult = await request("");
+    assert.equal(listResult.response.status, 200);
+    const listProduct = listResult.body.find((item) => item.id === productId);
+    assert.equal(listProduct.thumbnailUrl, `http://cdn.example/storage/${firstGalleryAsset.key}`);
+
+    const detailResult = await request(`/${productId}`);
+    assert.equal(detailResult.response.status, 200);
+    assert.equal(detailResult.body.thumbnailUrl, `http://cdn.example/storage/${firstGalleryAsset.key}`);
+  } finally {
+    await prisma.productPublishedConfig.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({
+      where: { id: { in: [modelAsset.id, firstGalleryAsset.id, secondGalleryAsset.id] } },
+    });
+  }
+});
+
+test("public list keeps thumbnailUrl null when neither thumbnail asset nor gallery exists", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const productId = `thumbnail-empty-${suffix}`;
+  const modelAsset = await prisma.asset.create({
+    data: { key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+
+  try {
+    await prisma.product.create({
+      data: {
+        id: productId,
+        name: "Empty Thumbnail Product",
+        modelUrl: modelAsset.key,
+        modelAssetId: modelAsset.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+
+    const result = await request("");
+    assert.equal(result.response.status, 200);
+    const product = result.body.find((item) => item.id === productId);
+    assert.equal(product.thumbnailUrl, null);
+  } finally {
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({ where: { id: modelAsset.id } });
+  }
+});
+
 test("preserves existing seeded products as published after lifecycle migration", async () => {
   const result = await adminRequest("", { headers: adminHeaders() });
 

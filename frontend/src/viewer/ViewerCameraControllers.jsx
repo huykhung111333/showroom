@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
+import { resolveTransition } from "../canvas/hotspotTransitions";
 
 const ZOOM_LERP = 0.08;
 const ZOOM_SENSITIVITY = 0.0012;
@@ -125,10 +126,14 @@ export function CameraFocusController({ focusActiveRef, onComplete, request }) {
     anim.current = {
       elapsed: 0,
       duration: Math.max(0.3, (request.durationMs ?? 1200) / 1000),
-      startPos: camera.position.clone(),
-      startLook: controls?.target?.clone?.() ?? new Vector3(0, 0, 0),
-      targetPos,
-      targetLook,
+      transition: resolveTransition(request.transitionPreset, request.easingId),
+      ctx: {
+        startPos: camera.position.clone(),
+        startLook: controls?.target?.clone?.() ?? new Vector3(0, 0, 0),
+        targetPos,
+        targetLook,
+      },
+      lookScratch: new Vector3(),
       request,
     };
     return () => {
@@ -144,19 +149,18 @@ export function CameraFocusController({ focusActiveRef, onComplete, request }) {
     if (!current) return;
     current.elapsed += delta;
     const t = Math.min(current.elapsed / current.duration, 1);
-    const ease = 1 - Math.pow(1 - t, 3);
-    camera.position.lerpVectors(current.startPos, current.targetPos, ease);
+    current.transition.sample(t, current.ctx, camera.position, current.lookScratch);
     if (controls?.target) {
-      controls.target.lerpVectors(current.startLook, current.targetLook, ease);
+      controls.target.copy(current.lookScratch);
       controls.update?.();
     } else {
-      camera.lookAt(current.targetLook);
+      camera.lookAt(current.lookScratch);
     }
     if (t >= 1) {
-      camera.position.copy(current.targetPos);
-      controls?.target?.copy(current.targetLook);
+      camera.position.copy(current.ctx.targetPos);
+      controls?.target?.copy(current.ctx.targetLook);
       controls?.update?.();
-      camera.lookAt(current.targetLook);
+      camera.lookAt(current.ctx.targetLook);
       anim.current = null;
       if (focusActiveRef) focusActiveRef.current = false;
       if (completedRequestId.current !== current.request?.id) {

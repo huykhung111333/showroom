@@ -46,15 +46,21 @@ need human/manual validation before production confidence:
 
 ## Admin And Product UX
 
-Product Visual Editor remaining work:
+Product Visual Editor: ProductPreset backend/API + preset picker, revert UI,
+loading skeletons, canvas error boundary, lazy-loaded canvas, draft recovery
+(server-side autosave), a shared `CollapsibleSection`, and drag reorder for
+tour steps/colors/materials/gallery/hotspots are all implemented. Publish-time
+validation covers hotspot and tour duplicate-id/bounds/ref checks, and
+`dwellDuration` round-trips through publish, revert, and duplication. A
+shortcut-help overlay is mounted in the editor's own header. Remaining open
+idea, not a gap:
 
-- Complete publish validation for hotspot and tour data.
-- Persist and publish the remaining tour transition fields.
-- Add ProductPreset backend/API support and preset picker UI.
-- Add version/revert UI, richer product information editing, shortcut help,
-  loading skeletons, and a canvas error boundary.
-- Lazy-load the editor canvas and complete publish/revert/validation E2E and
-  visual regression coverage.
+- Richer product information editing (e.g. SEO meta/keywords) — nothing
+  currently requires it; revisit if content/SEO needs surface.
+
+Full visual-regression/screenshot-diff coverage for the editor canvas remains
+a known gap — see `docs/07_KNOWN_ISSUES.md` ("Visual WebGL regression coverage
+is limited"), not tracked separately here.
 
 Pending Admin UX follow-up:
 
@@ -65,13 +71,6 @@ Pending Admin UX follow-up:
   investigations.
 - Continue consolidating shared Admin table/filter/modal primitives only where
   duplication creates maintenance risk.
-
-Product editor Admin follow-up:
-
-- Shared `CollapsibleSection`.
-- Drag reorder for product config collections.
-- Product editor draft recovery.
-- Shortcut help overlay.
 
 Showroom V2 deferred improvements:
 
@@ -91,9 +90,6 @@ accounts, org-scoped roles, session revocation, login throttling, CSRF, and
 per-operator audit attribution — this is no longer future work. Remaining
 gaps before broad external customer onboarding:
 
-- Enforce `PENDING_PASSWORD_CHANGE`: users created with a temporary password
-  are never forced to change it, and no self-service change-password endpoint
-  exists yet.
 - MFA and an SSO/production identity provider (Google/Microsoft).
 - Email provider for invite/reset flows.
 - Multi-organization membership per user (schema already supports it via
@@ -114,13 +110,26 @@ gaps before broad external customer onboarding:
 
 ## Future Product Ideas
 
-- Richer hotspot and guided-tour authoring beyond the current placement and
-  camera-capture tools.
+- Video hotspot media: `action.media.type: "video"` already round-trips
+  losslessly, but there is no upload path — the only spare `AssetKind` is
+  `OTHER`, which skips extension/content-type/header validation, so wiring
+  video through it would be a real regression rather than a shortcut. Needs a
+  `VIDEO` `AssetKind` (schema decision) before the editor can offer it.
+- Hotspot marker shape/icon/always-on-label variants (`marker.style.shape`
+  already reserves room for `numbered`/`icon`/`label`, only `dot` ships).
+- A real layer registry (rename/delete/reorder as first-class operations) if
+  freeform per-hotspot layer names ever prove insufficient.
+- Richer per-hotspot analytics beyond count-only clicks (e.g. dwell time,
+  funnel/conversion views) if the count-only aggregate proves insufficient —
+  would need a product decision on what additional data is worth collecting
+  without becoming PII.
 - Per-mesh/material variant mapping.
 - Richer room collision, quality presets, and custom collision meshes.
 - Localization/i18n. The first frontend-only UI pass is specified in
   `docs/09_I18N_SPEC.md`.
 - Visitor favorites.
-- Analytics and content lifecycle dashboards.
+- Content lifecycle dashboards (product/showroom draft aging, stale-content
+  reports) — distinct from the count-only hotspot click analytics shipped
+  2026-07-11.
 - Collaborative editing and version history beyond one live version plus one
   working copy.

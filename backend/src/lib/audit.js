@@ -1,4 +1,5 @@
 import prisma from "./prisma.js";
+import { logger } from "./logger.js";
 
 export const AUDIT_ACTIONS = [
   "auth.login",
@@ -61,8 +62,11 @@ export async function recordAuditEvent(event, client = prisma) {
         metadata: sanitizeAuditMetadata(event.metadata),
       },
     });
-  } catch {
-    console.error(`[${event.requestId ?? "no-request-id"}] Audit event could not be recorded`);
+  } catch (error) {
+    logger.error(
+      { requestId: event.requestId, err: error },
+      "Audit event could not be recorded",
+    );
     return null;
   }
 }

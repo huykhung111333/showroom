@@ -12,7 +12,7 @@ const ORIGINAL_COLOR_ID = "original";
 export const productEditorInclude = {
   modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
   thumbnailAsset: { select: { id: true, key: true, kind: true, status: true } },
-  hotspots: true,
+  hotspots: { orderBy: { displayOrder: "asc" } },
   tourSteps: true,
   colors: true,
   materials: true,
@@ -129,6 +129,7 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     }
     validateHotspotMarker(hs, errors);
     validateHotspotFocus(hs, errors);
+    validateHotspotMedia(hs, errors);
     validateHotspotAction(hs, errors, {
       colorIds: colorIdsForHotspots,
       materialIds: materialIdsForHotspots,
@@ -143,6 +144,7 @@ export async function validateProductDraftForPublish(productId, client = prisma)
   }
 
   // Tour step validation
+  const seenTourStepLocalIds = new Set();
   for (const step of steps) {
     if (!step.title || !String(step.title).trim()) {
       errors.push({ code: "TOUR_STEP_MISSING_TITLE", field: "tour", message: `Tour step "${step.localId ?? "?"}" is missing a title` });
@@ -155,6 +157,24 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     }
     if (step.hotspotId && !seenLocalIds.has(step.hotspotId)) {
       errors.push({ code: "TOUR_STEP_INVALID_HOTSPOT_REF", field: "tour", message: `Tour step "${step.localId ?? "?"}" references unknown hotspot "${step.hotspotId}"` });
+    }
+    if (step.duration !== undefined) {
+      const duration = Number(step.duration);
+      if (!Number.isInteger(duration) || duration < 0 || duration > 30000) {
+        errors.push({ code: "TOUR_STEP_INVALID_DURATION", field: "tour", message: `Tour step "${step.localId ?? "?"}" duration must be between 0 and 30000` });
+      }
+    }
+    if (step.dwellDuration !== undefined) {
+      const dwellDuration = Number(step.dwellDuration);
+      if (!Number.isInteger(dwellDuration) || dwellDuration < 0 || dwellDuration > 60000) {
+        errors.push({ code: "TOUR_STEP_INVALID_DURATION", field: "tour", message: `Tour step "${step.localId ?? "?"}" dwellDuration must be between 0 and 60000` });
+      }
+    }
+    if (step.localId) {
+      if (seenTourStepLocalIds.has(step.localId)) {
+        errors.push({ code: "TOUR_STEP_DUPLICATE_ID", field: "tour", message: `Duplicate tour step localId "${step.localId}"` });
+      }
+      seenTourStepLocalIds.add(step.localId);
     }
   }
 
@@ -225,7 +245,7 @@ function isVec3(v) {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && isFinite(n));
 }
 
-function validateHotspotMarker(hotspot, errors) {
+export function validateHotspotMarker(hotspot, errors) {
   const marker = hotspot.marker;
   if (!marker || typeof marker !== "object" || Array.isArray(marker)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
@@ -256,7 +276,7 @@ function validateHotspotMarker(hotspot, errors) {
   }
 }
 
-function validateHotspotFocus(hotspot, errors) {
+export function validateHotspotFocus(hotspot, errors) {
   const focus = hotspot.focus;
   if (!focus || typeof focus !== "object" || Array.isArray(focus)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
@@ -274,7 +294,29 @@ function validateHotspotFocus(hotspot, errors) {
   }
 }
 
-function validateHotspotAction(hotspot, errors, refs) {
+// Media assets are referenced by safe relative keys (never public URLs); the
+// asset-proxy resolves them. New enum-ish media/style fields are otherwise
+// coerced to defaults on read (see frontend hotspotSchema.normalizeHotspot), so
+// only the asset-key format is enforced here.
+export function validateHotspotMedia(hotspot, errors) {
+  const media = hotspot.action?.media;
+  if (!media || typeof media !== "object" || Array.isArray(media)) return;
+  const label = `Hotspot "${hotspot.localId ?? "?"}"`;
+  const assetKey = media.assetKey;
+  if (assetKey !== undefined && assetKey !== null && assetKey !== "" && !isSafeAssetKey(assetKey)) {
+    errors.push({ code: "HOTSPOT_INVALID_MEDIA", field: "hotspots", message: `${label} media.assetKey must be a safe relative asset key, not a URL` });
+  }
+}
+
+function isSafeAssetKey(value) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) return false; // has a scheme → absolute URL / protocol
+  if (value.startsWith("/") || value.startsWith("\\")) return false; // must be relative
+  if (value.split(/[\\/]/).includes("..")) return false; // no path traversal
+  return true;
+}
+
+export function validateHotspotAction(hotspot, errors, refs) {
   const action = hotspot.action;
   if (!action || typeof action !== "object" || Array.isArray(action)) return;
   const label = `Hotspot "${hotspot.localId ?? "?"}"`;
@@ -397,7 +439,8 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
 
   const hotspotIdMap = new Map();
   const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
-  for (const hs of hotspots) {
+  for (let i = 0; i < hotspots.length; i++) {
+    const hs = hotspots[i];
     const dbId = randomUUID();
     const markerPosition = hs.marker?.position ?? hs.markerPosition;
     const cameraPosition = hs.focus?.cameraPosition ?? hs.cameraPosition;
@@ -411,6 +454,7 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
         markerPosition: Array.isArray(markerPosition) ? markerPosition : [0, 0, 0],
         cameraPosition: Array.isArray(cameraPosition) ? cameraPosition : [0, 1, 3],
         target: Array.isArray(target) ? target : [0, 0, 0],
+        displayOrder: i,
       },
     });
     if (hs.localId) hotspotIdMap.set(String(hs.localId), dbId);
@@ -430,6 +474,7 @@ async function syncHotspotsAndTourSteps(productId, config, tx) {
         target: Array.isArray(step.cameraTarget) ? step.cameraTarget : [0, 0, 0],
         duration: typeof step.duration === "number" ? step.duration : 2000,
         transitionPreset: step.transitionPreset ?? null,
+        dwellDuration: typeof step.dwellDuration === "number" ? step.dwellDuration : 3000,
         hotspotId: step.hotspotId ? (hotspotIdMap.get(String(step.hotspotId)) ?? null) : null,
       },
     });
@@ -525,6 +570,7 @@ function buildConfigSnapshotFromProduct(product) {
           cameraTarget: step.target,
           duration: step.duration,
           transitionPreset: step.transitionPreset,
+          dwellDuration: step.dwellDuration,
         })),
     },
     colors: (product.colors ?? []).map((color) => ({
