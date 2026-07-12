@@ -84,8 +84,17 @@ Product Visual Editor:
   opacity fade). None of this required a Prisma migration for the Hotspot
   fields themselves — new fields round-trip losslessly through
   `ProductPublishedConfig.configSnapshot`.
-- Guided-tour editing and camera capture foundation, keyboard-navigable in
-  the public viewer (arrow keys advance/reverse, Escape stops).
+- Product hotspot navigation is opt-in through `hotspotNavigation`: numbered
+  markers, Previous/Next, camera focus, content panel, arrow keys, and Escape
+  all share hotspot `displayOrder`. The Product Editor authors this in the
+  Hotspots tab and previews it through the normal viewer. Legacy Guided Tour
+  steps remain dual-readable and visible in a read-only editor panel during
+  migration; ordinary saves do not delete them.
+- Guided-tour migration tooling is preview-first and product-scoped: it audits
+  classes A-E, supports allowlisted manual resolutions, applies only to
+  `ProductDraft.configSnapshot` inside a validated transaction, and requires
+  exact per-product confirmation. Published snapshots and relational
+  `TourStep` rows remain untouched until the normal publish/removal gates.
 - Per-hotspot click analytics: a count-only aggregate (`HotspotClickCount`;
   no IP, user agent, or per-click timestamp) recorded by an unauthenticated
   `POST /api/products/:id/hotspots/:hotspotId/click`, surfaced as a badge

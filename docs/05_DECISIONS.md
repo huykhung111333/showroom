@@ -361,6 +361,30 @@ Impact: no per-click timeline, no funnel/dwell-time analysis, no way to
 de-duplicate rapid repeat clicks from one visitor. If richer analytics are
 ever wanted, that is a new decision, not an extension of this table.
 
+## 2026-07-12 - Product Guided Tour Is Replaced By Ordered Hotspot Navigation
+
+New product authoring uses `hotspots[]` plus optional `hotspotNavigation`
+instead of writing a second `tour.steps[]` sequence. `displayOrder` is the one
+visitor navigation order; the viewer synchronizes numbered markers, camera
+focus, content, and Previous/Next controls. Existing legacy tours remain
+dual-readable and read-only during the migration window.
+
+Migration decisions: only direct marker clicks increment engagement; camera-
+only steps remain legacy until an operator places a real hotspot; zero legacy
+usage must be observed for 30 days before removal; kiosk auto-play is outside
+the standard product flow and may receive only a time-limited exemption when
+real usage is demonstrated.
+
+Reason: maintaining hotspot and tour-step authoring separately duplicated
+ordering, camera, content, validation, and references while the automatic
+playback fields were not implemented by the viewer. Ordered annotations cover
+the actual showroom use case with less state and safer authoring.
+
+Impact: legacy data is not deleted or rewritten by ordinary editor saves. A
+read-only audit/migration path and runtime kill switch remain until the removal
+entry criteria are satisfied. Showroom V2 Guided Waypoints are unrelated and
+unchanged.
+
 ## Pending Decisions
 
 | Decision | Needed from |
