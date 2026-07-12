@@ -71,6 +71,13 @@ describe("HotspotForm media (T3.1)", () => {
     assert.ok(formSource.includes('kind: "IMAGE"'), "restricts the picker to IMAGE assets");
   });
 
+  it("filters the media picker to purpose tags relevant to hotspot media", () => {
+    assert.ok(
+      formSource.includes('tags: ["HOTSPOT_MEDIA", "CAPTURE", "PRODUCT_GALLERY"]'),
+      "hotspot media picker must scope the asset library by purpose tag, not the whole IMAGE pool",
+    );
+  });
+
   it("defines the media labels in both locales", () => {
     for (const dict of [en, vi]) {
       assert.equal(typeof dict.hotspotForm.media, "string");

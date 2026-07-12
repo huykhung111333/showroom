@@ -37,6 +37,17 @@ enum AssetPreviewPurpose {
   PRIMARY_PREVIEW
 }
 
+enum AssetPurposeTag {
+  PRODUCT_GALLERY
+  PRODUCT_THUMBNAIL
+  SHOWROOM_GALLERY
+  SHOWROOM_THUMBNAIL
+  TEMPLATE_THUMBNAIL
+  PRESET_THUMBNAIL
+  HOTSPOT_MEDIA
+  CAPTURE
+}
+
 enum ShowroomStatus {
   DRAFT
   PUBLISHED
@@ -127,6 +138,7 @@ model Asset {
   showroomPlacements ShowroomPlacement[] @relation("ShowroomPlacementAsset")
   previewSourceJobs AssetPreviewJob[] @relation("AssetPreviewSource")
   previewOutputJobs AssetPreviewJob[] @relation("AssetPreviewOutput")
+  tags             AssetTag[]
   visibility       AssetVisibility @default(SYSTEM)
   organizationId   String?
   organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
@@ -141,6 +153,17 @@ model Asset {
   @@index([organizationId])
   @@index([visibility])
   @@index([deletedAt])
+}
+
+model AssetTag {
+  id        String          @id @default(cuid())
+  assetId   String
+  asset     Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag       AssetPurposeTag
+  createdAt DateTime        @default(now())
+
+  @@unique([assetId, tag])
+  @@index([tag])
 }
 
 model AssetPreviewJob {

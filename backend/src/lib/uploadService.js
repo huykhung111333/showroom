@@ -61,6 +61,9 @@ export async function createUpload(req, input) {
         visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
         createdByUserId: req.actor?.userId ?? null,
         metadata: uploadMetadata(input, "PENDING"),
+        ...(input.tags?.length
+          ? { tags: { createMany: { data: input.tags.map((tag) => ({ tag })), skipDuplicates: true } } }
+          : {}),
       },
       include: assetReferenceInclude,
     });

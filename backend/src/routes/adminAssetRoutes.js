@@ -27,6 +27,7 @@ import {
   assetCreateSchema,
   assetPreviewImageSchema,
   assetPreviewBackfillSchema,
+  assetPurposeTag,
   assetUpdateSchema,
 } from "../validation/assetSchemas.js";
 
@@ -42,6 +43,10 @@ router.get(
     if (req.query.status && !["PENDING", "READY", "INVALID", "MISSING"].includes(req.query.status)) {
       throw new ApiError(400, "Invalid asset status filter");
     }
+    const tagList = req.query.tags ? String(req.query.tags).split(",").filter(Boolean) : [];
+    if (tagList.some((tag) => !assetPurposeTag.options.includes(tag))) {
+      throw new ApiError(400, "Invalid asset tag filter");
+    }
     const where = {
       ...resourceScopeWhere(req.actor),
       ...(req.query.kind ? { kind: req.query.kind } : {}),
@@ -51,6 +56,11 @@ router.get(
       // for a placement/thumbnail don't want auto-generated previews mixed in
       // with real uploads.
       ...(req.query.excludePreviewOutputs === "true" ? { previewOutputJobs: { none: {} } } : {}),
+      // Purpose tags are OR-matched and purely additive: an asset can carry
+      // several (e.g. a screenshot reused as both a gallery photo and a
+      // hotspot image), so this narrows the pool without excluding anything
+      // that doesn't have tags set at all when the caller omits this param.
+      ...(tagList.length ? { tags: { some: { tag: { in: tagList } } } } : {}),
     };
     // Apply pagination only when the caller explicitly requests it.
     // The admin list page fetches everything and filters client-side, so
@@ -114,7 +124,7 @@ router.post(
   validateBody(assetCreateSchema),
   asyncHandler(async (req, res) => {
     const key = storageProvider.validateKey(req.validatedBody.key);
-    const { kind, status, name, description } = req.validatedBody;
+    const { kind, status, name, description, tags } = req.validatedBody;
     const metadata = {
       ...(name !== undefined ? { name } : {}),
       ...(description !== undefined ? { description } : {}),
@@ -129,6 +139,7 @@ router.post(
         createdByUserId: req.actor?.userId ?? null,
         ...(status !== undefined ? { status } : {}),
         ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+        ...(tags?.length ? { tags: { createMany: { data: tags.map((tag) => ({ tag })), skipDuplicates: true } } } : {}),
       },
       include: assetReferenceInclude,
     });

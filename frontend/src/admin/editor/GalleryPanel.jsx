@@ -45,6 +45,7 @@ export function GalleryPanel({ adminApiKey }) {
   const [previewIndex, setPreviewIndex] = useState(null);
   const [expandedImageId, setExpandedImageId] = useState(null);
   const [assetQuery, setAssetQuery] = useState("");
+  const [unusedOnly, setUnusedOnly] = useState(false);
   const [imageLibrary, setImageLibrary] = useState({
     items: [],
     loading: false,
@@ -64,8 +65,10 @@ export function GalleryPanel({ adminApiKey }) {
     [gallery, imageLibrary.items, thumbnailAssetId],
   );
   const filteredAssets = useMemo(
-    () => imageLibrary.items.filter((asset) => matchesAssetSearch(asset, assetQuery)),
-    [assetQuery, imageLibrary.items],
+    () => imageLibrary.items
+      .filter((asset) => matchesAssetSearch(asset, assetQuery))
+      .filter((asset) => !unusedOnly || (asset.referencedBy?.length ?? 0) === 0),
+    [assetQuery, imageLibrary.items, unusedOnly],
   );
   const selectedAssetInLibrary = useMemo(
     () => imageLibrary.items.some((asset) => asset.id === thumbnailAssetId),
@@ -86,6 +89,7 @@ export function GalleryPanel({ adminApiKey }) {
       status: "READY",
       limit: 48,
       excludePreviewOutputs: true,
+      tags: ["PRODUCT_GALLERY", "CAPTURE"],
       signal: controller.signal,
     })
       .then((items) => {
@@ -167,6 +171,7 @@ export function GalleryPanel({ adminApiKey }) {
         declaredSizeBytes: file.size,
         declaredContentType: resolveImageContentType(extension),
         description: "Product gallery image",
+        tags: ["PRODUCT_GALLERY"],
       }, adminApiKey);
       setUpload((state) => ({ ...state, phase: "uploading", asset: prepared.asset, progress: 0 }));
       await uploadAssetFile(prepared.upload, file, {
@@ -257,6 +262,10 @@ export function GalleryPanel({ adminApiKey }) {
           placeholder={t("galleryPanel.searchImageAssets")}
           aria-label={t("galleryPanel.searchImageAssets")}
         />
+        <label className="pe-label pe-label--inline">
+          <input type="checkbox" checked={unusedOnly} onChange={(event) => setUnusedOnly(event.target.checked)} />
+          <span>{t("galleryPanel.unusedOnly")}</span>
+        </label>
         {imageLibrary.loading ? (
           <p className="pe-muted pe-asset-list-state">{t("galleryPanel.loadingImageLibrary")}</p>
         ) : null}

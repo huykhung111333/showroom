@@ -480,7 +480,13 @@ function HotspotMediaField({ adminApiKey, media, onChange }) {
     fetchedRef.current = true;
     let active = true;
     setLibrary((state) => ({ ...state, loading: true, error: null }));
-    loadAdminAssets(adminApiKey, { kind: "IMAGE", status: "READY", limit: 48, excludePreviewOutputs: true })
+    loadAdminAssets(adminApiKey, {
+      kind: "IMAGE",
+      status: "READY",
+      limit: 48,
+      excludePreviewOutputs: true,
+      tags: ["HOTSPOT_MEDIA", "CAPTURE", "PRODUCT_GALLERY"],
+    })
       .then((items) => {
         if (!active) return;
         setLibrary({ items: Array.isArray(items) ? items : [], loading: false, loaded: true, error: null });

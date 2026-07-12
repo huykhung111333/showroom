@@ -19,6 +19,7 @@ export const assetReferenceInclude = {
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
   previewOutputJobs: { select: { id: true } },
+  tags: { select: { tag: true } },
   ...previewJobInclude,
 };
 
@@ -89,6 +90,7 @@ export function serializeAsset(req, asset) {
         name: item.name,
       })),
     ],
+    tags: (asset.tags ?? []).map((item) => item.tag),
     modelProducts: undefined,
     productThumbnails: undefined,
     hdrEnvironments: undefined,
