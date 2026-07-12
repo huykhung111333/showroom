@@ -185,6 +185,20 @@ Layering:
 Cross-cutting backend behavior:
 
 - `x-request-id` is returned on every response and included in JSON errors.
+- `helmet` sets baseline security headers on every response.
+  `contentSecurityPolicy` is disabled (this API serves JSON almost
+  exclusively; the SPA is hosted separately on Vercel, so a document-oriented
+  CSP has no real target here yet). `crossOriginResourcePolicy` is set to
+  `cross-origin` so `/storage/*` (`STORAGE_PROVIDER=local`) stays fetchable by
+  the separately-hosted frontend; helmet's `same-origin` default would
+  otherwise silently block those cross-origin asset loads.
+- Structured request/server logging via `pino`/`pino-http`
+  (`backend/src/lib/logger.js`, `backend/src/middleware/requestLogger.js`),
+  correlated to `x-request-id` via `genReqId`. Cookies, CSRF/admin-API-key
+  headers, and `Set-Cookie` responses are redacted; the `preview` query param
+  used by draft/showroom preview links is stripped from logged URLs so
+  preview tokens never land in logs. Level is `LOG_LEVEL`, defaulting to
+  `silent` under `NODE_ENV=test`.
 - General API rate limit: 180 requests/minute by default (`API_RATE_LIMIT_PER_MINUTE`).
 - Admin API rate limit: 60 requests/minute by default (`ADMIN_RATE_LIMIT_PER_MINUTE`).
 - Rate limits are skipped in `NODE_ENV=test`.

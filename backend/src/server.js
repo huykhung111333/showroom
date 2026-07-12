@@ -2,14 +2,17 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
+import helmet from "helmet";
 import { pathToFileURL } from "node:url";
 import prisma from "./lib/prisma.js";
+import { logger } from "./lib/logger.js";
 import {
   flushBackendMonitoring,
   initBackendMonitoring,
 } from "./lib/monitoring.js";
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
 import { storageConfig } from "./lib/storageProvider.js";
+import { requestLogger } from "./middleware/requestLogger.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
 import adminProductEditorRoutes from "./routes/adminProductEditorRoutes.js";
@@ -40,6 +43,19 @@ let shutdownState = null;
 
 app.set("trust proxy", trustProxySetting);
 app.use(requestIdMiddleware);
+app.use(
+  helmet({
+    // This API serves JSON almost exclusively; the only HTML-ish surface is
+    // the plaintext "/" route, so a document-oriented CSP has no real
+    // protective value here yet. Revisit if this server ever serves the SPA.
+    contentSecurityPolicy: false,
+    // /storage/* (STORAGE_PROVIDER=local) is fetched cross-origin by the
+    // separately-hosted frontend; helmet's default same-origin CORP would
+    // silently block the browser from loading those bytes.
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
+app.use(requestLogger);
 
 const allowedOrigins = new Set(
   (process.env.CORS_ORIGIN || [
@@ -162,18 +178,18 @@ app.use(errorHandler);
 
 export function startServer(port = process.env.PORT || 4000) {
   const server = app.listen(port, () => {
-    console.log(`Backend running at http://localhost:${server.address().port}`);
+    logger.info(`Backend running at http://localhost:${server.address().port}`);
   });
 
   server.on("error", (error) => {
     if (error.code === "EADDRINUSE") {
-      console.error(
+      logger.error(
         `Port ${port} is already in use. Stop the existing backend process and try again.`,
       );
       return;
     }
 
-    console.error("Failed to start backend:", error);
+    logger.error({ err: error }, "Failed to start backend");
   });
 
   registerShutdownHandlers(server);
@@ -211,7 +227,7 @@ function registerShutdownHandlers(server) {
         process.exit(0);
       })
       .catch((error) => {
-        console.error(`Failed to shut down cleanly after ${signal}:`, error);
+        logger.error({ err: error, signal }, "Failed to shut down cleanly");
         process.exit(1);
       });
   };

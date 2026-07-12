@@ -59,6 +59,7 @@ Backend:
 | `PREVIEW_STALE_THRESHOLD_MS` | PROCESSING jobs older than this are reset to PENDING (default: 2× timeout) |
 | `PREVIEW_TOKEN_TTL_DAYS` | Draft preview token TTL, default 7 |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | Optional backend monitoring |
+| `LOG_LEVEL` | Structured (pino) log level (`fatal`/`error`/`warn`/`info`/`debug`/`trace`/`silent`); defaults to `silent` under `NODE_ENV=test`, `info` otherwise |
 
 Frontend:
 

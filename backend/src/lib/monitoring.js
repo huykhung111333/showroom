@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { logger } from "./logger.js";
 
 const SENSITIVE_KEY_PATTERN =
   /(?:authorization|cookie|password|secret|token|api[-_]?key|x-admin-api-key)/i;
@@ -22,7 +23,7 @@ export function initBackendMonitoring() {
     monitoringEnabled = true;
     return true;
   } catch {
-    console.warn("Sentry monitoring initialization failed.");
+    logger.warn("Sentry monitoring initialization failed.");
     return false;
   }
 }
