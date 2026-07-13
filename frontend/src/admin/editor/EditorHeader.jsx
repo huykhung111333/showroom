@@ -11,7 +11,6 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
   const editorShortcuts = [
     { key: "Ctrl/Cmd+S", desc: t("shortcuts.save") },
     { key: "H", desc: t("shortcuts.hotspotMode") },
-    { key: "T", desc: t("shortcuts.tourMode") },
     { key: "V", desc: t("shortcuts.variantsMode") },
     { key: "P", desc: t("shortcuts.openPreview") },
     { key: "Escape", desc: t("shortcuts.backToSettings") },

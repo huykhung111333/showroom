@@ -1,4 +1,4 @@
-import { Box, Clapperboard, Eye, Images, MapPin, Navigation, Palette } from "lucide-react";
+import { Box, Clapperboard, Eye, Images, MapPin, Palette } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
@@ -8,7 +8,6 @@ const TABS = [
   { mode: "gallery",  labelKey: "modeTabs.gallery",  Icon: Images },
   { mode: "variants", labelKey: "modeTabs.variants", Icon: Palette },
   { mode: "hotspot",  labelKey: "modeTabs.hotspots", Icon: MapPin },
-  { mode: "tour",     labelKey: "modeTabs.tour",     Icon: Navigation },
   { mode: "intro",    labelKey: "modeTabs.intro",    Icon: Clapperboard },
 ];
 

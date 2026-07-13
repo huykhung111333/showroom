@@ -101,8 +101,8 @@ async function checkProducts() {
   if (res.status !== 200) { fail("GET /api/products → 200", `got ${res.status}`); return []; }
   ok("GET /api/products → 200");
 
-  const items = res.body;
-  if (!Array.isArray(items)) { fail("response is array", typeof items); return []; }
+  const items = res.body?.data;
+  if (!Array.isArray(items)) { fail("response uses catalog envelope", typeof items); return []; }
   if (items.length === 0) { fail("at least one product returned", "0 items"); return []; }
   ok(`product count: ${items.length}`);
 

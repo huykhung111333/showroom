@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test:editor-modes": "node --test tests/productEditorModes.test.js",
+    "test:landing": "node --test tests/landingPage.test.js tests/catalogQuery.test.js",
     "build": "vite build",
     "build:staging": "vite build",
     "lint": "eslint .",

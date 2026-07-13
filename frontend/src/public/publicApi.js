@@ -1,15 +1,13 @@
 import { captureApiError, captureFrontendException } from "../monitoring";
-import { validateProductConfigResponse, validateProductsResponse } from "../api/responseValidation";
+import { validateProductCatalogResponse, validateProductConfigResponse, validateProductsResponse } from "../api/responseValidation";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
 export async function fetchPublishedProducts(options = {}) {
-  const products = validatePublicProducts(
-    await fetchPublicJson("/products", options),
-    "/products",
-  );
-  return products.filter((product) => product.status === "PUBLISHED");
+  const query = options.query ? `?${options.query}` : "";
+  const catalog = validateProductCatalogResponse(await fetchPublicJson(`/products${query}`, options));
+  return { ...catalog, data: catalog.data.filter((product) => product.status === "PUBLISHED") };
 }
 
 export async function fetchPublishedProduct(productId, options = {}) {
@@ -52,8 +50,9 @@ export async function fetchPublishedShowroom(slugOrId, previewToken, options = {
 }
 
 export async function fetchPublishedShowrooms(options = {}) {
-  const body = await fetchPublicJson("/showrooms", options);
-  return body.data ?? [];
+  const query = options.query ? `?${options.query}` : "";
+  const body = await fetchPublicJson(`/showrooms${query}`, options);
+  return { data: body.data ?? [], total: body.total ?? 0, limit: body.limit ?? 0, offset: body.offset ?? 0 };
 }
 
 async function fetchPublicJson(path, options = {}) {

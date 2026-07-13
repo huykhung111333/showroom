@@ -13,6 +13,15 @@ import { ProductKeyLight } from "../canvas/ProductKeyLight";
 import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
+import { ENVIRONMENT_PRESETS } from "./viewerConfig";
+
+// drei's <Environment preset> throws (uncaught, crashing the whole canvas) if
+// given anything outside its built-in preset list. environmentConfig.id is a
+// preset name for products — but a stray catalog-environment id or a typo must
+// degrade to the default studio environment, never crash the viewer.
+const VALID_ENV_PRESETS = new Set(
+  ENVIRONMENT_PRESETS.map((preset) => preset.value).filter(Boolean),
+);
 
 function ShowcaseBackground() {
   const { scene } = useThree();
@@ -60,7 +69,8 @@ export function ProductViewerScene({
 }) {
   const floor = floorConfig ?? {};
   const lighting = lightingConfig ?? {};
-  const envId = environmentConfig?.id ?? null;
+  const rawEnvId = environmentConfig?.id ?? null;
+  const envId = VALID_ENV_PRESETS.has(rawEnvId) ? rawEnvId : null;
   const isShowcase = viewMode === "showcase";
   const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
   const showFallbackBackground = shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);

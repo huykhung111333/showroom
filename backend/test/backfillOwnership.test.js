@@ -61,7 +61,7 @@ test("public catalog still lists system-owned published products", async () => {
   const response = await fetch(`${apiBaseUrl}/products`);
   assert.equal(response.status, 200);
   const products = await response.json();
-  const ids = products.map((product) => product.id);
+  const ids = products.data.map((product) => product.id);
   assert.ok(ids.includes("chair"), "published chair must remain public");
   assert.ok(ids.includes("table"), "published table must remain public");
 });

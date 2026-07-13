@@ -5,7 +5,6 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
-import { TourPreviewCamera } from "./TourPreviewCamera";
 import { HotspotPreviewCamera } from "./HotspotPreviewCamera";
 import { FpsCounter } from "../../canvas/FpsCounter";
 import { IntroAnimController } from "../../canvas/IntroAnimController";
@@ -379,7 +378,7 @@ export function ProductEditorCanvas() {
   }, [modelUrl, setModelLoadState]);
   const modelTarget = modelFrame?.center ?? [0, 0.5, 0];
   const cameraHomeKey = `${modelUrl ?? "none"}:${viewMode}:${modelTarget.map((value) => Number(value).toFixed(3)).join(",")}`;
-  const lockShowcaseTarget = isShowcase && editorMode !== "hotspot" && editorMode !== "tour";
+  const lockShowcaseTarget = isShowcase && editorMode !== "hotspot";
 
   return (
     <div className="pe-canvas-root">
@@ -405,7 +404,6 @@ export function ProductEditorCanvas() {
             selectedMaterialTargetName={selectedMaterialTargetName}
             viewMode={viewMode}
           />
-          <TourPreviewCamera />
           <HotspotPreviewCamera />
           <OrbitControls
             makeDefault

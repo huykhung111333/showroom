@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Explore interactive 3D products and immersive multi-product showrooms in your browser." />
+    <script>
+      if (location.pathname === "/admin" || location.pathname.startsWith("/admin/")) {
+        const robots = document.createElement("meta");
+        robots.name = "robots";
+        robots.content = "noindex, nofollow";
+        document.head.appendChild(robots);
+      }
+    </script>
     <title>FORM / SPACE Showroom</title>
   </head>
   <body>

@@ -436,6 +436,12 @@ function slugify(value) {
   return String(value ?? "")
     .trim()
     .toLowerCase()
+    // Transliterate diacritics (e.g. Vietnamese "Phòng trưng bày" → "phong
+    // trung bay") before stripping, so accented names don't collapse into a
+    // string of hyphens like "ph-ng-tr-ng-b-y".
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 180);

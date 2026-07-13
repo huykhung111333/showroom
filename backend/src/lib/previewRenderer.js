@@ -125,6 +125,7 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
       import * as THREE from "three";
       import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
       import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+      import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
       window.__previewState = "loading";
       window.__previewError = null;
@@ -138,7 +139,7 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
       renderer.setSize(768, 768, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMappingExposure = 0.95;
       document.body.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
@@ -182,18 +183,31 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
         root.position.sub(center);
-        const radius = Math.max(size.x, size.y, size.z) * 0.5 || 1;
+        // Frame on the true bounding sphere so wide/flat models (e.g. a boombox
+        // that is much wider than tall) aren't cropped. Use a gentle 3/4 view
+        // from slightly above and to the side rather than a steep top-down angle.
+        const radius = size.length() * 0.5 || 1;
         const fov = THREE.MathUtils.degToRad(camera.fov);
-        const distance = (radius / Math.tan(fov / 2)) * 1.5;
+        const distance = (radius / Math.tan(fov / 2)) * 1.35;
         camera.near = Math.max(0.05, distance / 50);
         camera.far = distance * 20;
-        camera.position.set(radius * 0.9, radius * 0.65, distance);
-        camera.lookAt(0, Math.max(0, size.y * 0.15 - center.y), 0);
+        camera.position.set(distance * 0.55, distance * 0.4, distance * 0.85);
+        camera.lookAt(0, 0, 0);
         camera.updateProjectionMatrix();
         keyLight.position.set(distance * 0.5, distance * 0.8, distance * 0.6);
       }
 
       async function renderModel() {
+        // Image-based lighting: without an environment map, metallic/dark
+        // materials (e.g. a glossy black speaker body) render near-black and
+        // vanish against the background. RoomEnvironment gives neutral studio
+        // IBL that mirrors what the live viewer's drei <Environment> provides.
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        // A light neutral backdrop reads better as a catalog thumbnail and keeps
+        // dark products legible.
+        scene.background = new THREE.Color("#eef1f5");
+
         const loader = new GLTFLoader();
         return new Promise((resolve, reject) => {
           loader.load(

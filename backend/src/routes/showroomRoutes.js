@@ -1,6 +1,6 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
-import { parsePagination } from "../lib/pagination.js";
+import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
 import { preloadEnvironmentsForShowrooms, serializeShowroom, showroomInclude } from "../lib/showroomService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -9,16 +9,16 @@ const router = express.Router();
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset } = parsePagination(req.query);
+    const { limit, offset, orderBy, where } = parseShowroomCatalogQuery(req.query);
     const [items, total] = await Promise.all([
       prisma.showroom.findMany({
-        where: { status: "PUBLISHED" },
+        where,
         include: showroomInclude,
-        orderBy: { publishedAt: "desc" },
+        orderBy,
         take: limit,
         skip: offset,
       }),
-      prisma.showroom.count({ where: { status: "PUBLISHED" } }),
+      prisma.showroom.count({ where }),
     ]);
     const environmentCache = await preloadEnvironmentsForShowrooms(items);
     const data = await Promise.all(

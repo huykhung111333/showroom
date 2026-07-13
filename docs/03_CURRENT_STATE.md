@@ -27,6 +27,9 @@ Core platform:
 - Product catalog cards open a desktop-oriented 3D quick-view modal through
   `/products?preview=:id`; the Product Detail page and full product viewer
   remain available at `/products/:id` and `/products/:id/view`.
+- Public product/showroom catalogs share a light editorial design system,
+  server-side search/sort/filter pagination, URL-backed grid/list selection,
+  12-item load-more batches, and consistent loading/error/empty states.
 - V1 product showroom with variants, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, share URL, loading/error fallback.
 - Admin dashboard for products, environments, assets, uploads, audit events,
@@ -87,9 +90,9 @@ Product Visual Editor:
 - Product hotspot navigation is opt-in through `hotspotNavigation`: numbered
   markers, Previous/Next, camera focus, content panel, arrow keys, and Escape
   all share hotspot `displayOrder`. The Product Editor authors this in the
-  Hotspots tab and previews it through the normal viewer. Legacy Guided Tour
-  steps remain dual-readable and visible in a read-only editor panel during
-  migration; ordinary saves do not delete them.
+  Hotspots tab and previews it through the normal viewer. The obsolete Tour tab
+  is no longer exposed in the Product Editor. Legacy Guided Tour steps remain
+  dual-readable during migration; ordinary saves do not delete them.
 - Guided-tour migration tooling is preview-first and product-scoped: it audits
   classes A-E, supports allowlisted manual resolutions, applies only to
   `ProductDraft.configSnapshot` inside a validated transaction, and requires

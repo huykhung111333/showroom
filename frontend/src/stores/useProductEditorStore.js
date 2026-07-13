@@ -12,7 +12,7 @@ import {
 } from "./productGallery.js";
 
 const AUTOSAVE_DELAY_MS = 1500;
-const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "tour", "preview"];
+const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"];
 const HOTSPOT_UNDO_LIMIT = 100;
 export const ORIGINAL_COLOR_ID = "original";
 const ORIGINAL_COLOR = {

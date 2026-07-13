@@ -1,0 +1,1288 @@
+# Kế hoạch xử lý sau Source Audit
+
+## Thông tin kế hoạch
+
+- Ngày lập: 2026-07-13
+- Trạng thái: Proposed — chờ xác nhận trước khi bắt đầu code
+- Nguồn: `docs/11_SOURCE_AUDIT_2026-07-13.md`
+- Phạm vi: tenant isolation, session authorization, editor correctness, preview security, publish atomicity, khả năng mở rộng dữ liệu, hiệu năng frontend/R3F, CI/CD và khả năng bảo trì
+- Hình thức theo dõi: kế hoạch và checklist được giữ trong file duy nhất này
+- Thay đổi code khi lập kế hoạch: không có
+
+## Cập nhật sau rà soát local 2026-07-13
+
+Source local đã có thêm thay đổi sau audit ban đầu. Rà soát lại cho thấy kế hoạch này vẫn là hướng chính, nhưng một số task cần ghi trạng thái rõ hơn:
+
+| Task/nhóm | Trạng thái hiện tại | Hành động tiếp theo |
+|---|---|---|
+| T2 Product duplicate | Vẫn mở | Giữ nguyên ưu tiên P0. Route duplicate vẫn chưa scope source Product và service vẫn tạo Product mới không `organizationId`. |
+| T3-T5 referenced-resource authorization | Vẫn mở | Giữ nguyên. Product/Showroom reference validation vẫn kiểm tồn tại/kind/status nhiều hơn kiểm actor scope. |
+| T6 Disabled organization session | Vẫn mở | Giữ nguyên. Session resolver chưa loại organization disabled và disable route chưa revoke session member. |
+| T7 Product autosave guard | Vẫn mở | Giữ nguyên. Frontend vẫn clear `isDirty` vô điều kiện sau autosave response thành công. |
+| T9 Preview token lifecycle | Vẫn mở | Giữ nguyên. Draft create/upsert/duplicate vẫn không set expiry; public route chỉ enforce expiry nếu field đã tồn tại. |
+| T10 Product approval atomicity | Vẫn mở nhưng cần chốt semantics | Code hiện cố ý chấp nhận hai write tuần tự vì `publishProductDraft` tự mở transaction. Cần quyết định: sửa thành atomic DB transaction thật hay ghi rõ residual risk/ops recovery và đổi wording trong spec. |
+| T11 Status count scope | Vẫn mở | `statusCounts()` chưa nhận `where`; endpoint vẫn global. |
+| T12 Audit registry | Vẫn mở | `AUDIT_ACTIONS` chưa chứa `publish_review.*`, trong khi route audit filter vẫn validate theo registry. |
+| T13 Smoke workflow auth | Đã làm một phần | `scripts/smoke-read.js` dùng username/password, nhưng GitHub workflows vẫn truyền `ADMIN_API_KEY`; cần sửa workflow env và kiểm smoke. |
+| T15-T17 Asset scale | Vẫn mở | Asset admin vẫn có unpaginated default và vẫn quét JSON snapshot toàn dataset mỗi list/delete-invalid. |
+| T18 Public viewer lazy loading | Vẫn mở | `PublicWebsite.jsx` vẫn static import viewer modules; public catalog pagination không đồng nghĩa đã tách Three runtime. |
+| Public catalog pagination | Đã cải thiện ngoài kế hoạch chính | Public `/products` và `/showrooms` đã có server-side search/sort/filter envelope và frontend page cap. Không dùng việc này để đóng T15 vì T15 là Asset admin. |
+
+Không đánh dấu `[x]` cho task nào chỉ vì có một phần code đã đổi. Một task chỉ được tick khi acceptance criteria và verification tương ứng đã chạy và được ghi lại.
+
+## Mục tiêu
+
+Đưa Showroom từ trạng thái production-oriented MVP thành nền tảng multi-tenant có thể vận hành an toàn và mở rộng bền vững, theo thứ tự:
+
+1. Khóa các lỗ hổng tenant isolation và session authorization.
+2. Loại nguy cơ mất dữ liệu trong Product editor.
+3. Thực thi preview và publish contract đúng như tài liệu.
+4. Sửa các điểm vận hành có thể tạo cảm giác kiểm tra giả.
+5. Loại các đường xử lý tăng theo toàn bộ dataset.
+6. Giảm initial frontend cost và quản lý đúng GPU resource lifecycle.
+7. Tách dần các module quá lớn sau khi correctness đã ổn định.
+
+## Kết luận phương hướng
+
+Hướng xử lý chính được chốt như sau:
+
+```text
+Chốt baseline
+    ↓
+Viết test tái hiện P0
+    ↓
+Khóa tenant isolation
+    ↓
+Sửa session organization disable
+    ↓
+Bảo vệ Product autosave
+    ↓
+Chuẩn hóa preview token và publish transaction
+    ↓
+Sửa quick win vận hành
+    ↓
+Scale Asset/data path
+    ↓
+Tối ưu public bundle và GPU lifecycle
+    ↓
+Refactor module và snapshot contract từng bước
+```
+
+Không bắt đầu bằng refactor god file, thêm abstraction tổng quát hoặc viết lại hệ thống. Mọi thay đổi security/correctness phải được dẫn dắt bởi test tái hiện và được triển khai thành vertical slice nhỏ.
+
+## Nguyên tắc thực thi
+
+### 1. Không gom audit thành một PR lớn
+
+Mỗi task/PR phải:
+
+- Giải quyết một ranh giới nghiệp vụ rõ.
+- Có acceptance criteria cụ thể.
+- Có test tái hiện trước khi sửa nếu là bug.
+- Có test regression sau khi sửa.
+- Không trộn refactor không liên quan.
+- Không vượt quá khoảng 3–5 file nếu có thể; task lớn phải chia tiếp.
+
+### 2. Test-first với security và race condition
+
+Thứ tự cho mỗi bug:
+
+1. Xác nhận threat/behavior hiện tại.
+2. Viết test đỏ đúng lý do.
+3. Thay đổi implementation nhỏ nhất.
+4. Chạy test hẹp.
+5. Chạy gate của subsystem.
+6. Review lại bằng actor/resource matrix.
+
+### 3. Authorization phải kiểm ở mọi resource boundary
+
+Không chỉ authorize root Product/Showroom. Mọi ID tham chiếu từ request hoặc snapshot đều là untrusted input:
+
+- Asset model.
+- Asset gallery/thumbnail.
+- Hotspot media.
+- Showroom placement Asset.
+- Linked Product.
+- Environment/HDR.
+- Preset/template reference nếu có ownership contract.
+
+### 4. Không dùng UI filtering làm security boundary
+
+Frontend có thể chỉ hiển thị resource hợp lệ, nhưng backend vẫn phải kiểm ID do client gửi.
+
+### 5. Không thay đổi external provider state trong các task code thông thường
+
+R2, Render, Vercel và GitHub secret chỉ được thay đổi trong task deployment riêng, có checklist và xác nhận rõ.
+
+### 6. Tài liệu thay đổi cùng contract
+
+Nếu thay đổi auth, tenant scope, preview, API, schema, deployment hoặc operational flow, cập nhật tài liệu tương ứng trong cùng task.
+
+## Phạm vi không làm ngay
+
+Các hạng mục sau không nằm trong release-blocking phase đầu:
+
+- Viết lại toàn bộ Showroom editor.
+- Chuyển framework frontend/backend.
+- Thay Prisma hoặc PostgreSQL.
+- Xóa JSON snapshot ngay lập tức.
+- Collaborative editing real-time.
+- Tạo microservice mới.
+- Thay storage provider.
+- Bổ sung analytics phức tạp hoặc PII tracking.
+- Tối ưu scene dựa trên threshold chưa đo thực tế.
+
+## Dependency graph
+
+```text
+T0 Baseline
+ └─ T1 Security reproduction tests
+     ├─ T2 Product duplicate scope
+     ├─ T3 Referenced-resource helper
+     │   ├─ T4 Product references
+     │   └─ T5 Showroom references
+     └─ T6 Disabled organization session
+
+T2–T6 complete
+ └─ Security checkpoint
+     ├─ T7 Product autosave frontend guard
+     │   └─ T8 Backend optimistic revision
+     ├─ T9 Preview token lifecycle
+     └─ T10 Product approval atomicity
+
+Correctness checkpoint
+ ├─ T11 Status count scope
+ ├─ T12 Audit registry
+ ├─ T13 Smoke workflow auth
+ └─ T14 Liveness/readiness
+
+Operational checkpoint
+ ├─ T15 Asset server pagination
+ │   └─ T16 Reference detail split
+ │       └─ T17 AssetUsage projection
+ └─ T18 Public viewer lazy loading
+     ├─ T19 Material lifecycle
+     └─ T20 Scene budget
+
+Stable contracts and measurements
+ ├─ T21 Incremental god-file split
+ └─ T22 Snapshot/projection architecture
+```
+
+## Phase 0 — Chốt baseline và tái hiện rủi ro
+
+## T0 — Xác định baseline an toàn
+
+**Mục tiêu:** chốt chính xác branch/commit/worktree dùng làm nền trước khi sửa.
+
+**Lý do:** worktree hiện có nhiều thay đổi chưa commit và đã biến động trong quá trình audit. Nếu không chốt baseline, rất khó phân biệt regression mới với thay đổi có sẵn.
+
+**Công việc:**
+
+- [ ] Ghi branch hiện tại.
+- [ ] Ghi commit SHA hiện tại.
+- [ ] Ghi danh sách modified/untracked files.
+- [ ] Xác định thay đổi nào thuộc feature đang phát triển.
+- [ ] Không reset, revert hoặc ghi đè thay đổi không thuộc task.
+- [ ] Ghi kết quả test baseline.
+
+**Acceptance criteria:**
+
+- [ ] Có commit SHA làm baseline.
+- [ ] Có thể phân biệt thay đổi có sẵn với thay đổi của từng task sau.
+- [ ] Không có file người dùng đang sửa bị mất hoặc bị revert.
+- [ ] Backend/frontend/Worker baseline status được ghi lại.
+
+**Verification:**
+
+```powershell
+git status --short
+git branch --show-current
+git rev-parse HEAD
+git diff --stat
+```
+
+**Dependencies:** không có.
+
+**Phạm vi:** XS, read-only.
+
+## T1 — Viết test tái hiện các vấn đề P0
+
+**Mục tiêu:** chứng minh behavior hiện tại bằng integration test trước khi thay đổi implementation.
+
+**Test cases bắt buộc:**
+
+- [ ] Org A không được duplicate Product của org B.
+- [ ] Org A không được gắn Asset của org B vào Product.
+- [ ] Org A không được gắn Asset của org B vào Showroom.
+- [ ] Org A không được link Product của org B vào Showroom placement.
+- [ ] Session của member không còn org permission sau khi organization bị disable.
+- [ ] Duplicate Product của own org phải có đúng ownership.
+
+**Acceptance criteria:**
+
+- [ ] Test đỏ đúng tại authorization/ownership behavior cần sửa.
+- [ ] Test không đỏ do fixture, migration hoặc login setup sai.
+- [ ] Cross-org read không vô tình lộ resource tồn tại.
+- [ ] Shared-resource behavior được giữ thành test riêng.
+
+**Verification:**
+
+- [ ] Chạy từng test file hẹp.
+- [ ] Xác nhận failure message/status đúng vấn đề.
+- [ ] Chưa thay đổi production implementation trong task reproduction nếu có thể.
+
+**Files dự kiến:**
+
+- `backend/test/productScoping.integration.test.js` hoặc test gần nhất hiện có.
+- `backend/test/assetScoping.integration.test.js`.
+- `backend/test/showroomScoping.integration.test.js`.
+- `backend/test/sessionAuth.integration.test.js`.
+
+**Dependencies:** T0.
+
+**Phạm vi:** M; nên chia thành nhiều test commit nếu file liên quan độc lập.
+
+## Checkpoint A — Baseline và reproduction
+
+- [ ] Baseline commit/worktree đã được ghi.
+- [ ] Mỗi P0 có test tái hiện rõ.
+- [ ] Test thất bại đúng nguyên nhân, không do môi trường.
+- [ ] Human review xác nhận semantics mong muốn trước khi sửa auth logic.
+
+## Phase 1 — Tenant isolation hardening
+
+## T2 — Sửa cross-tenant Product duplicate
+
+**Mục tiêu:** chỉ cho phép duplicate source Product actor được quyền đọc và tạo Product mới với ownership đúng.
+
+**Hướng thiết kế:**
+
+- Route authorize source Product trước khi gọi service.
+- Service không chỉ nhận `sourceProductId` rồi query không scope.
+- Service nhận actor/owner context rõ ràng.
+- Product mới luôn có `organizationId` theo business rule.
+- Ghi `createdByUserId` khi có user actor.
+- Asset reference được copy phải hợp lệ với actor.
+
+**Contract service đề xuất:**
+
+```text
+duplicateProduct({
+  sourceProductId,
+  name,
+  actor,
+  client
+})
+```
+
+Đây là định hướng, không bắt buộc giữ đúng tên/signature nếu pattern code hiện tại có lựa chọn phù hợp hơn.
+
+**Acceptance criteria:**
+
+- [ ] Cross-org duplicate bị từ chối mà không lộ source tồn tại.
+- [ ] Own-org duplicate thành công.
+- [ ] Shared Product duplicate tuân theo policy đã chốt.
+- [ ] Product mới có đúng `organizationId`.
+- [ ] Product mới có đúng `createdByUserId`.
+- [ ] Không copy được reference actor không có quyền sử dụng.
+
+**Verification:**
+
+- [ ] Test duplicate/scoping hẹp pass.
+- [ ] Backend full test pass.
+- [ ] Audit behavior được kiểm tra nếu duplicate được audit.
+
+**Files dự kiến:**
+
+- `backend/src/routes/adminProductEditorRoutes.js`
+- `backend/src/lib/productDraftService.js`
+- Test Product scoping/duplicate liên quan
+
+**Dependencies:** T1.
+
+**Phạm vi:** M.
+
+## T3 — Chuẩn hóa helper kiểm quyền resource được tham chiếu
+
+**Mục tiêu:** tạo một pattern thống nhất để kiểm ownership/access trước khi dùng Asset/Product làm reference.
+
+**Semantics đề xuất:**
+
+```text
+own organization:
+  cho phép nếu actor có quyền phù hợp
+
+system/shared:
+  cho phép đọc/sử dụng theo shared-resource policy
+
+organization khác:
+  trả 404 để không lộ tồn tại
+
+deleted:
+  trả 404
+
+sai kind hoặc không READY:
+  trả validation error/409 phù hợp
+```
+
+**Nguyên tắc thiết kế:**
+
+- Ownership/access check và kind/lifecycle validation có thể là hai helper riêng.
+- Không tạo một hàm tổng quát quá lớn cho mọi domain.
+- Không thay cơ học mọi `findUnique`; mỗi query phải được phân loại theo trust boundary.
+
+**Acceptance criteria:**
+
+- [ ] Có helper/pattern thống nhất cho referenced Asset.
+- [ ] Có helper/pattern thống nhất cho linked Product.
+- [ ] Shared resource tiếp tục sử dụng được theo permission hiện tại.
+- [ ] Cross-org resource trả response không lộ tồn tại.
+- [ ] Helper có unit hoặc integration coverage trực tiếp.
+
+**Verification:**
+
+```powershell
+rg -n "asset\.findUnique|product\.findUnique|showroom\.findUnique" backend/src/routes backend/src/lib
+```
+
+Mỗi kết quả phải được phân loại là:
+
+- Root resource đã authorize.
+- Referenced resource đã authorize.
+- Public query.
+- System-only query.
+- Query còn thiếu guard.
+
+**Files dự kiến:**
+
+- `backend/src/middleware/authz.js`
+- `backend/src/lib/authz.js` nếu phù hợp pattern hiện có
+- Test authz/scoping liên quan
+
+**Dependencies:** T1.
+
+**Phạm vi:** S–M.
+
+## T4 — Áp dụng referenced-resource authorization cho Product
+
+**Mục tiêu:** Product không thể lưu hoặc publish reference đến resource ngoài scope.
+
+**Các đường bắt buộc kiểm tra:**
+
+- [ ] Product create với model Asset.
+- [ ] Replace model Asset.
+- [ ] Draft model reference.
+- [ ] Gallery Asset.
+- [ ] Thumbnail Asset.
+- [ ] Hotspot media Asset.
+- [ ] Duplicate Product.
+- [ ] Publish revalidation.
+
+**Acceptance criteria:**
+
+- [ ] Không lưu được cross-org Asset reference.
+- [ ] Nếu Asset đổi ownership/status trước publish, publish bị chặn.
+- [ ] Shared Asset hợp lệ vẫn sử dụng được.
+- [ ] Same-org flow không regression.
+- [ ] Error vẫn sanitized và có request ID.
+
+**Verification:**
+
+- [ ] Product editor integration tests pass.
+- [ ] Product scoping tests pass.
+- [ ] Asset scoping tests pass.
+- [ ] Backend full test pass tại checkpoint.
+
+**Files dự kiến:**
+
+- `backend/src/routes/adminProductEditorRoutes.js`
+- `backend/src/routes/adminProductRoutes.js`
+- `backend/src/lib/productDraftService.js`
+- Test Product/Asset scoping liên quan
+
+**Dependencies:** T2, T3.
+
+**Phạm vi:** chia thành 2–3 task M nếu vượt quá 5 file hoặc một session.
+
+## T5 — Áp dụng referenced-resource authorization cho Showroom
+
+**Mục tiêu:** Showroom không thể lưu hoặc publish placement/media/link ngoài tenant scope.
+
+**Các đường bắt buộc kiểm tra:**
+
+- [ ] Placement Asset.
+- [ ] Linked Product.
+- [ ] Room shell Asset.
+- [ ] IMAGE placement.
+- [ ] Gallery Asset.
+- [ ] Thumbnail Asset.
+- [ ] Environment/HDR nếu có ownership scope.
+- [ ] Publish revalidation.
+
+**Acceptance criteria:**
+
+- [ ] Showroom không publish được cross-org reference.
+- [ ] Interactive placement chỉ link Product actor được quyền đọc.
+- [ ] IMAGE/MODEL kind validation vẫn đúng.
+- [ ] Room-shell constraint không regression.
+- [ ] Shared resource behavior vẫn đúng.
+
+**Verification:**
+
+- [ ] Showroom scoping tests pass.
+- [ ] Multi-product Showroom tests pass.
+- [ ] Asset scoping tests pass.
+- [ ] Backend full test pass tại checkpoint.
+
+**Files dự kiến:**
+
+- `backend/src/routes/adminShowroomRoutes.js`
+- `backend/src/lib/showroomService.js`
+- Route/service liên quan thumbnail/gallery nếu tách riêng
+- Test Showroom/Asset/Product scoping
+
+**Dependencies:** T3.
+
+**Phạm vi:** chia thành 2–3 task M nếu cần.
+
+## T6 — Disable organization phải cắt quyền ngay
+
+**Mục tiêu:** organization bị disable không còn cung cấp permission cho member session hiện tại.
+
+**Hướng thiết kế:**
+
+1. `resolveSessionActor` không derive organization role từ organization `DISABLED`.
+2. Disable organization revoke session của member theo policy đã chốt.
+
+**Quyết định cần xác nhận trước code:**
+
+- User đồng thời có system role và org membership disabled:
+  - Phương án khuyến nghị: loại org membership nhưng giữ system permission.
+  - Phương án đơn giản/an toàn hơn: revoke session và buộc login lại.
+
+Quyết định cuối phải được ghi vào account spec/architecture.
+
+**Acceptance criteria:**
+
+- [ ] Member chỉ có org role không truy cập được sau disable.
+- [ ] Session cũ không tiếp tục dùng org permission.
+- [ ] Enable organization không tự khôi phục session đã revoke.
+- [ ] System-role behavior có test rõ.
+- [ ] Disable operation có audit phù hợp.
+
+**Verification:**
+
+- [ ] Session auth integration tests pass.
+- [ ] Organization route tests pass.
+- [ ] Backend full test pass.
+
+**Files dự kiến:**
+
+- `backend/src/lib/sessionService.js`
+- `backend/src/routes/adminOrganizationRoutes.js`
+- `backend/test/sessionAuth.integration.test.js`
+- `backend/test/organizationRoutes.integration.test.js`
+- Account/architecture docs nếu semantics thay đổi
+
+**Dependencies:** T1 và quyết định policy system-role.
+
+**Phạm vi:** M.
+
+## Checkpoint B — Security release blocker
+
+- [ ] T2–T6 hoàn tất.
+- [ ] Không còn P0 reproduction test thất bại.
+- [ ] Backend full suite pass.
+- [ ] Cross-tenant actor/resource matrix được review.
+- [ ] Same-org và shared-resource regression tests pass.
+- [ ] Không mở rộng test-only admin API key thành runtime auth.
+- [ ] Tài liệu auth/tenant contract được cập nhật nếu cần.
+
+**Lệnh tối thiểu:**
+
+```powershell
+cd backend
+npm test
+```
+
+Chỉ sau Checkpoint B mới tiếp tục feature multi-tenant mới hoặc release production có tenant thật.
+
+## Phase 2 — Bảo vệ dữ liệu editor
+
+## T7 — Product autosave lost-update guard phía frontend
+
+**Mục tiêu:** response save cũ không được đánh dấu edit mới là đã lưu.
+
+**Hướng thiết kế:**
+
+- Tái sử dụng nguyên tắc đã có ở Showroom editor.
+- Chụp snapshot hoặc sequence tại thời điểm dispatch.
+- Chỉ clear `isDirty` khi state hiện tại vẫn tương ứng request đã gửi.
+- Response cũ không thay đổi save state của request mới.
+- Serialize request hoặc dùng request sequence.
+
+AbortController không đủ làm cơ chế duy nhất vì request bị abort ở browser có thể đã được backend xử lý.
+
+**Acceptance criteria:**
+
+- [ ] Edit mới trong lúc request pending giữ `isDirty = true`.
+- [ ] Hai response về ngược thứ tự không làm mất state mới.
+- [ ] Response lỗi cũ không ghi đè trạng thái request mới.
+- [ ] Retry hoạt động mà không tạo trạng thái saved giả.
+
+**Verification:**
+
+- [ ] Product editor store unit tests pass.
+- [ ] Test lost-update mới pass.
+- [ ] Frontend lint pass.
+- [ ] Frontend build pass.
+
+**Files dự kiến:**
+
+- `frontend/src/stores/useProductEditorStore.js`
+- `frontend/tests/productEditorStore.test.js`
+
+**Dependencies:** Checkpoint B.
+
+**Phạm vi:** S–M.
+
+## T8 — Optimistic revision cho Product draft
+
+**Mục tiêu:** bảo vệ conflict giữa nhiều tab, nhiều user và request retry/out-of-order.
+
+**Hướng thiết kế đề xuất:**
+
+```text
+client gửi baseRevision
+server update nếu current revision == baseRevision
+server tăng revision
+conflict trả 409
+response trả revision mới
+```
+
+Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
+
+**Công việc:**
+
+- [ ] Chốt schema/API contract revision.
+- [ ] Viết migration nếu thêm field.
+- [ ] Backend conditional update/transaction.
+- [ ] Frontend gửi và lưu revision.
+- [ ] UI xử lý 409 thành conflict rõ ràng.
+- [ ] Cập nhật API/spec liên quan.
+
+**Acceptance criteria:**
+
+- [ ] Hai client sửa cùng revision: chỉ một save thành công.
+- [ ] Request stale trả 409 sanitized.
+- [ ] Frontend không âm thầm ghi đè draft mới.
+- [ ] Revision tăng đúng sau mỗi save thành công.
+- [ ] Existing draft được backfill an toàn.
+
+**Verification:**
+
+- [ ] Prisma validate/migration verification pass.
+- [ ] Backend concurrency integration test pass.
+- [ ] Frontend store/API tests pass.
+- [ ] Backend và frontend full gates pass tại checkpoint.
+
+**Files dự kiến:** hơn 5 file; phải tách thành schema/backend/frontend slices nếu cần.
+
+**Dependencies:** T7 và chốt API contract.
+
+**Phạm vi:** L; bắt buộc chia nhỏ trước khi code.
+
+## Checkpoint C — Editor correctness
+
+- [ ] Frontend lost-update guard hoàn tất.
+- [ ] Backend optimistic conflict được thực thi.
+- [ ] Hai tab không âm thầm ghi đè lẫn nhau.
+- [ ] UI có trạng thái conflict/retry rõ.
+- [ ] Product và Showroom concurrency semantics được so sánh, phần khác biệt được ghi rõ.
+
+## Phase 3 — Preview và publish contract
+
+## T9 — Chuẩn hóa preview token lifecycle
+
+**Mục tiêu:** preview URL có TTL thật, rotate/revoke được và không rò qua referrer/log.
+
+**Service contract cần có:**
+
+- Sinh token.
+- Tính expiry.
+- Validate token và expiry.
+- Rotate/revoke.
+- Không log raw token.
+
+**Các đường phải dùng chung service:**
+
+- [ ] Product draft create.
+- [ ] Product duplicate.
+- [ ] Showroom draft create.
+- [ ] Showroom working-copy create nếu sinh token.
+- [ ] Token rotation endpoint/command.
+- [ ] Public preview validation.
+
+**Migration/backfill:**
+
+- Token có `expiresAt = null` không được tiếp tục vô hạn.
+- Khuyến nghị: đặt expiry ngắn từ migration hoặc rotate toàn bộ.
+- Cần migration plan và thông báo nếu preview link cũ bị vô hiệu.
+
+**Acceptance criteria:**
+
+- [ ] Draft mới luôn có token và expiry.
+- [ ] TTL env được parse chặt và có default/min/max.
+- [ ] Token expired không truy cập được.
+- [ ] Rotate làm token cũ mất hiệu lực.
+- [ ] Product/Showroom dùng semantics thống nhất.
+- [ ] Preview response có `Referrer-Policy: no-referrer`.
+- [ ] Audit/log không chứa raw token.
+
+**Verification:**
+
+- [ ] Token service unit tests pass.
+- [ ] Product/Showroom preview integration tests pass.
+- [ ] Migration/backfill test pass.
+- [ ] Header được xác minh bằng HTTP test.
+
+**Dependencies:** Checkpoint B; có thể chạy song song T7 nếu không cùng file.
+
+**Phạm vi:** chia thành service, integration, migration slices.
+
+## T10 — Làm Product approval publish thực sự atomic
+
+**Mục tiêu:** không tồn tại trạng thái Product đã publish nhưng PublishReview vẫn `SUBMITTED` do lỗi giữa chừng.
+
+**Transaction boundary bắt buộc:**
+
+1. Load/lock review.
+2. Kiểm tra review status.
+3. So sánh draft hash.
+4. Validate publish.
+5. Ghi published projection.
+6. Update Product status.
+7. Update PublishReview thành `PUBLISHED`.
+
+`publishProductDraft` cần nhận transaction client hoặc được bao bởi orchestration service không tự mở nested transaction độc lập.
+
+**Acceptance criteria:**
+
+- [ ] Publish và review update commit/rollback cùng nhau.
+- [ ] Hash mismatch chuyển `STALE` đúng contract.
+- [ ] Retry không publish hai lần.
+- [ ] Audit chỉ tạo một logical approval event.
+- [ ] Failure injection giữa publish và review update rollback toàn bộ.
+
+**Verification:**
+
+- [ ] PublishReview Product integration tests pass.
+- [ ] Failure-injection/rollback test pass.
+- [ ] Backend full test pass.
+- [ ] Spec không còn mô tả khác implementation.
+
+**Dependencies:** Checkpoint B; cần phối hợp nếu T8 thay đổi ProductDraft schema.
+
+**Phạm vi:** M.
+
+## Checkpoint D — Correctness contract
+
+- [ ] Autosave/concurrency hoàn tất hoặc có kế hoạch migration đã duyệt.
+- [ ] Preview token mới luôn hết hạn.
+- [ ] Token cũ có backfill/rotation strategy.
+- [ ] Product approval atomic.
+- [ ] Backend full test pass.
+- [ ] Frontend unit/lint/build/i18n pass.
+
+**Lệnh tối thiểu:**
+
+```powershell
+cd backend
+npm test
+
+cd ../frontend
+npm run test:unit
+npm run lint
+npm run build
+npm run check:i18n
+```
+
+## Phase 4 — Quick win vận hành và metadata isolation
+
+## T11 — Scope status counts theo actor
+
+**Mục tiêu:** organization chỉ thấy aggregate trong scope của mình.
+
+**Công việc:**
+
+- [ ] Cho `statusCounts` nhận `where`.
+- [ ] Product endpoint truyền `resourceScopeWhere(req.actor)`.
+- [ ] Showroom endpoint truyền scope tương tự.
+- [ ] Thêm cross-org count test.
+
+**Acceptance criteria:**
+
+- [ ] Org không thấy count tenant khác.
+- [ ] Shared content được tính theo policy hiện tại.
+- [ ] System actor vẫn thấy global count.
+
+**Dependencies:** Checkpoint B.
+
+**Phạm vi:** S.
+
+## T12 — Đồng bộ Audit action registry
+
+**Mục tiêu:** mọi action được emit đều có thể filter từ Audit API/UI.
+
+**Công việc:**
+
+- [ ] Tạo registry duy nhất hoặc tổng hợp domain constants.
+- [ ] Bổ sung `publish_review.*`.
+- [ ] Bổ sung `showroom.status.*` và action đang thiếu khác.
+- [ ] Backend filter dùng cùng registry.
+- [ ] UI filter dùng cùng contract nếu có danh sách tĩnh.
+
+**Acceptance criteria:**
+
+- [ ] Mọi emitted action được API filter chấp nhận.
+- [ ] Unknown action vẫn bị từ chối.
+- [ ] Không làm yếu input validation bằng arbitrary unbounded action.
+
+**Dependencies:** không phụ thuộc T11; có thể làm song song sau Checkpoint B.
+
+**Phạm vi:** S–M.
+
+## T13 — Sửa CI smoke workflow theo session auth
+
+**Mục tiêu:** production/staging smoke thực sự chạy authenticated checks.
+
+**Công việc:**
+
+- [ ] Thay API-key secret mapping bằng `ADMIN_USERNAME`/`ADMIN_PASSWORD`.
+- [ ] Dùng smoke account permission tối thiểu.
+- [ ] Read smoke báo rõ passed/skipped/failed.
+- [ ] Release smoke fail nếu required authenticated check bị skip.
+- [ ] Staging write smoke cleanup resource sau chạy.
+- [ ] Không bật runtime `x-admin-api-key` ngoài test.
+
+**Acceptance criteria:**
+
+- [ ] Read smoke đăng nhập bằng session thành công khi secret được cấu hình.
+- [ ] Write smoke không từ chối vì thiếu credential mapping.
+- [ ] Log không lộ password/cookie/CSRF/token.
+- [ ] Fork/branch không có secret vẫn skip an toàn và minh bạch.
+
+**Dependencies:** không phụ thuộc code auth mới nếu contract session không đổi.
+
+**Phạm vi:** S–M; external secret update là bước riêng cần xác nhận.
+
+## T14 — Tách liveness và readiness
+
+**Mục tiêu:** dependency ngoài chập chờn không gây restart process không cần thiết.
+
+**Contract đề xuất:**
+
+- `/live`: process/event loop cơ bản.
+- `/ready`: dependency bắt buộc để nhận traffic.
+- Health detail: trạng thái dependency dành cho operator.
+
+**Acceptance criteria:**
+
+- [ ] Liveness không phụ thuộc R2.
+- [ ] Readiness phản ánh database và dependency đã chốt.
+- [ ] Health detail không lộ credential/internal config.
+- [ ] Deployment probe dùng đúng endpoint.
+
+**Dependencies:** cần xác minh Render/provider probe config trước khi đổi external state.
+
+**Phạm vi:** M.
+
+## Checkpoint E — Vận hành
+
+- [ ] Metadata count không cross-tenant.
+- [ ] Audit filter không drift với emitter.
+- [ ] Smoke auth khớp runtime auth.
+- [ ] Probe semantics được ghi rõ.
+- [ ] Không có secret trong diff/log.
+
+## Phase 5 — Scale dữ liệu và Asset admin
+
+## T15 — Server-side pagination/filter/sort cho Asset
+
+**Mục tiêu:** mọi Asset list/picker request có bound và được query ở database.
+
+**API capability:**
+
+- Limit/offset hoặc cursor.
+- Search.
+- Kind/status/tag filter.
+- Sort allowlist.
+- Total hoặc `hasMore`.
+
+**Acceptance criteria:**
+
+- [ ] Không còn Asset list request unbounded.
+- [ ] Filter/sort chạy ở database.
+- [ ] Admin list giữ page/filter state.
+- [ ] Asset picker dùng bound query.
+- [ ] Existing permission scope được áp dụng trước pagination.
+- [ ] Response có limit cap chặt.
+
+**Verification:**
+
+- [ ] Backend pagination/filter tests pass.
+- [ ] Frontend list/picker tests pass.
+- [ ] Build/lint pass.
+- [ ] Manual test với dataset đủ lớn.
+
+**Dependencies:** correctness/security checkpoint; API contract cần chốt trước frontend.
+
+**Phạm vi:** L; chia backend API và từng frontend consumer.
+
+## T16 — Tách Asset reference detail khỏi list
+
+**Mục tiêu:** list Asset không full-scan mọi Product/Showroom snapshot.
+
+**Công việc:**
+
+- [ ] List trả projection nhẹ.
+- [ ] `referencedBy` đầy đủ chỉ tải ở detail hoặc khi cần delete confirmation.
+- [ ] Delete guard vẫn chính xác và transactionally safe.
+- [ ] Không polling full reference map từ list.
+
+**Acceptance criteria:**
+
+- [ ] Asset list không gọi full `buildExtraAssetReferenceMap`.
+- [ ] Asset detail vẫn hiển thị đúng reference.
+- [ ] Referenced Asset vẫn không thể xóa.
+- [ ] Draft và published references vẫn được tính đúng.
+
+**Dependencies:** T15.
+
+**Phạm vi:** M.
+
+## T17 — Thiết kế và triển khai AssetUsage projection
+
+**Mục tiêu:** biến Asset reference thành dữ liệu indexable thay vì scan JSON toàn hệ thống.
+
+**Bắt buộc có spec/ADR trước code:**
+
+- Update đồng bộ trong transaction hay outbox/eventual consistency.
+- Draft và published usage model.
+- Reconciliation strategy.
+- Delete guard source of truth.
+- Backfill/migration.
+- Organization scope và index.
+
+**Schema định hướng:**
+
+```text
+assetId
+targetType
+targetId
+usageType
+snapshotKind
+organizationId
+updatedAt
+```
+
+**Acceptance criteria:**
+
+- [ ] Asset detail lookup dùng index.
+- [ ] Save/publish cập nhật usage đúng.
+- [ ] Backfill idempotent.
+- [ ] Reconciliation phát hiện và sửa drift.
+- [ ] Delete guard không dựa vào stale projection mà không có mitigation.
+
+**Dependencies:** T16 và ADR được duyệt.
+
+**Phạm vi:** XL nếu làm một lần; bắt buộc chia schema/backfill/write path/read path/reconciliation.
+
+## Checkpoint F — Data scale
+
+- [ ] Asset list có bound.
+- [ ] List không scan toàn bộ content.
+- [ ] Asset detail/delete vẫn chính xác.
+- [ ] Có benchmark/load test với dataset mục tiêu.
+- [ ] Query plan/index được kiểm tra.
+
+## Phase 6 — Public performance và R3F lifecycle
+
+## T18 — Lazy-load Product và Showroom viewer
+
+**Mục tiêu:** landing/catalog không tải Three.js runtime trước khi cần.
+
+**Công việc:**
+
+- [ ] Product viewer lazy theo route/modal.
+- [ ] Showroom viewer lazy theo route.
+- [ ] Loading fallback rõ.
+- [ ] Deep link viewer hoạt động.
+- [ ] Prefetch khi hover/focus hoặc idle nếu có lợi.
+- [ ] Đặt initial-route bundle budget.
+
+**Acceptance criteria:**
+
+- [ ] Landing initial graph không tải `three-vendor` trước khi mở 3D.
+- [ ] Viewer loading/error state không regression.
+- [ ] Public route E2E pass.
+- [ ] Bundle gate kiểm tổng initial route, không chỉ từng chunk.
+- [ ] Limit 500/600 KB hiện có được thống nhất.
+
+**Verification:**
+
+- [ ] Vite build/chunk inspection.
+- [ ] Browser network waterfall.
+- [ ] Public Playwright smoke.
+- [ ] Frontend unit/lint/build/bundle gates.
+
+**Dependencies:** có thể làm sau Checkpoint D; không phụ thuộc AssetUsage.
+
+**Phạm vi:** M.
+
+## T19 — Quản lý lifecycle material clone và per-frame allocation
+
+**Mục tiêu:** không tăng GPU material/program vô hạn khi đổi model/navigation.
+
+**Công việc:**
+
+- [ ] Dispose material do variant layer clone.
+- [ ] Không dispose shared GLTF geometry/texture.
+- [ ] Loại Vector3 allocation dễ thấy trong `useFrame`.
+- [ ] Thêm development measurement hoặc browser regression procedure.
+
+**Acceptance criteria:**
+
+- [ ] Nhiều vòng mount/unmount không làm material/program tăng không giới hạn.
+- [ ] Geometry/texture shared không bị dispose sớm.
+- [ ] Viewer/editor vẫn render variant đúng.
+- [ ] Không tạo new vector mỗi frame ở các path đã xác định.
+
+**Verification:**
+
+- [ ] R3F unit/source tests liên quan pass.
+- [ ] Browser test với `renderer.info.memory`.
+- [ ] Manual đổi model lặp lại không có WebGL warning.
+
+**Dependencies:** không bắt buộc T18, nhưng nên đo sau khi chunk/runtime path đã rõ.
+
+**Phạm vi:** S–M.
+
+## T20 — Thiết lập scene complexity budget
+
+**Mục tiêu:** editor cảnh báo scene nặng trước publish dựa trên số liệu thực tế.
+
+**Chỉ số cần nghiên cứu:**
+
+- Triangle.
+- Draw call.
+- Texture count/dimension.
+- Material count.
+- Estimated GPU memory.
+- Placement/model visible.
+- Shader/program count.
+
+**Nguyên tắc:**
+
+- Không đặt threshold bằng cảm tính.
+- Đo trên thiết bị mục tiêu trước.
+- Phân biệt warning và hard publish limit.
+- Không block content chỉ vì một metric đơn lẻ nếu chưa có bằng chứng.
+
+**Acceptance criteria:**
+
+- [ ] Có benchmark trên thiết bị mục tiêu.
+- [ ] Threshold có rationale.
+- [ ] Editor hiển thị warning thực dụng.
+- [ ] Viewer performance regression test hoặc runbook tồn tại.
+
+**Dependencies:** T19 và performance measurement.
+
+**Phạm vi:** L; chia measurement và UI warning.
+
+## Checkpoint G — Frontend/3D performance
+
+- [ ] Landing không tải 3D runtime trước khi cần.
+- [ ] Initial route budget được gate.
+- [ ] GPU material lifecycle được xác minh.
+- [ ] Scene warning dựa trên số liệu, không cảm tính.
+- [ ] Public E2E và viewer tests pass.
+
+## Phase 7 — Bảo trì và kiến trúc dài hạn
+
+## T21 — Tách god files từng bước
+
+**Mục tiêu:** giảm blast radius và merge conflict mà không đổi behavior.
+
+**Thứ tự extraction:**
+
+1. Pure helper không phụ thuộc React.
+2. Inspector section độc lập.
+3. API/save orchestration hook.
+4. Camera/keyboard controller.
+5. Editor layout shell.
+
+**Nguyên tắc:**
+
+- Không viết lại toàn bộ `ShowroomEditorPage.jsx` một lần.
+- Không trộn refactor với feature.
+- Không tạo abstraction chỉ có một consumer nếu chưa cần.
+- Mỗi extraction phải giữ test/build pass.
+
+**Acceptance criteria:**
+
+- [ ] Behavior không đổi.
+- [ ] Module boundary có trách nhiệm rõ.
+- [ ] Test hiện có tiếp tục pass.
+- [ ] Không tăng circular dependency.
+- [ ] Diff của mỗi bước review được trong một phiên.
+
+**Dependencies:** security/correctness ổn định; không làm trước Phase 1–3.
+
+**Phạm vi:** chuỗi task S–M, không phải một task XL.
+
+## T22 — Chuẩn hóa snapshot/projection contract
+
+**Mục tiêu:** làm rõ nguồn sự thật cho Draft, Published và relational projection.
+
+**Bắt buộc có spec/ADR:**
+
+- Canonical draft state.
+- Canonical published state.
+- Relational projection dùng cho query/index.
+- `schemaVersion`.
+- Migration snapshot cũ.
+- Roundtrip contract test.
+- Asset/reference extraction.
+
+**Acceptance criteria:**
+
+- [ ] Draft → publish → public API → frontend normalization không mất field.
+- [ ] Field relational và snapshot không drift âm thầm.
+- [ ] Snapshot cũ có migration path.
+- [ ] Public serializer contract có test dùng chung fixture.
+- [ ] Không xóa representation cũ trước khi migration/backfill được chứng minh.
+
+**Dependencies:** T8, T10, T17 và ADR được duyệt.
+
+**Phạm vi:** chương trình nhiều task; không triển khai trong một PR.
+
+## Checkpoint H — Maintainability
+
+- [ ] Các module lớn được giảm theo capability, không theo số dòng tùy ý.
+- [ ] Snapshot contract có tài liệu và test.
+- [ ] Không còn manual boundary quan trọng không có contract coverage.
+- [ ] Không phát sinh abstraction lớn không có nhu cầu thực tế.
+
+## Thứ tự triển khai được chốt
+
+Thứ tự ưu tiên thực tế:
+
+1. [ ] T0 — Chốt baseline.
+2. [ ] T1 — Test tái hiện P0.
+3. [ ] T2 — Cross-tenant Product duplicate.
+4. [ ] T3 — Referenced-resource helper.
+5. [ ] T4 — Product references.
+6. [ ] T5 — Showroom references.
+7. [ ] T6 — Disabled organization session.
+8. [ ] Checkpoint B — Security release blocker.
+9. [ ] T7 — Product autosave frontend guard.
+10. [ ] T8 — Backend optimistic revision.
+11. [ ] T9 — Preview token lifecycle.
+12. [ ] T10 — Product approval atomicity.
+13. [ ] Checkpoint D — Correctness contract.
+14. [ ] T11 — Status count scope.
+15. [ ] T12 — Audit registry.
+16. [ ] T13 — Smoke workflow auth.
+17. [ ] T14 — Liveness/readiness.
+18. [ ] T15 — Asset server pagination.
+19. [ ] T16 — Reference detail split.
+20. [ ] T18 — Lazy-load viewer.
+21. [ ] T19 — Material lifecycle.
+22. [ ] T17 — AssetUsage projection.
+23. [ ] T20 — Scene complexity budget.
+24. [ ] T21 — Incremental god-file split.
+25. [ ] T22 — Snapshot/projection architecture.
+
+T17 có thể được đưa trước T18/T19 nếu Asset dataset đã là bottleneck production thực tế. Nếu chưa có telemetry, ưu tiên T18 vì phạm vi nhỏ hơn và tác động public UX dễ đo hơn.
+
+## Ma trận release
+
+### Release blocker bắt buộc
+
+- [ ] T2–T6 tenant/security hoàn tất.
+- [ ] T7 autosave frontend guard hoàn tất.
+- [ ] T9 preview token không còn vô hạn cho token mới.
+- [ ] Backend full tests pass.
+- [ ] Frontend unit/lint/build/i18n pass.
+- [ ] Cross-tenant integration matrix pass.
+- [ ] Critical admin/product/showroom E2E pass.
+- [ ] Staging smoke dùng session auth thật.
+
+T8 optimistic revision và T10 atomic approval nên là blocker nếu release có nhiều editor đồng thời hoặc publish approval được dùng production. Nếu chưa thể hoàn tất, phải ghi rõ residual risk và giới hạn rollout; không được coi là đã giải quyết.
+
+### Có thể chuyển sang release kế tiếp
+
+- [ ] AssetUsage projection.
+- [ ] God-file refactor.
+- [ ] Scene complexity budget.
+- [ ] Operational retention nâng cao.
+- [ ] Snapshot architecture migration đầy đủ.
+
+### Quick win có thể xen kẽ sau Checkpoint B
+
+- [ ] Status count scope.
+- [ ] Audit action registry.
+- [ ] Smoke workflow credential mapping.
+- [ ] Material cleanup nếu diff nhỏ và test được.
+
+## Definition of Done chung
+
+Một task chỉ được đánh dấu hoàn tất khi:
+
+- [ ] Acceptance criteria của task đều đạt.
+- [ ] Test tái hiện bug đã chuyển từ đỏ sang xanh.
+- [ ] Test hẹp pass.
+- [ ] Full gate phù hợp với phạm vi pass.
+- [ ] Không có secret trong diff/log.
+- [ ] Error public vẫn sanitized và có request ID khi liên quan backend.
+- [ ] Auth/audit/storage contract không bị phá vỡ.
+- [ ] Tài liệu được cập nhật nếu contract thay đổi.
+- [ ] Không revert hoặc ghi đè thay đổi không thuộc task.
+- [ ] Diff được review theo security/correctness/performance/maintainability.
+- [ ] Phần chưa kiểm tra được được ghi rõ.
+
+## Gate kiểm tra chuẩn
+
+### Backend
+
+```powershell
+cd backend
+npm test
+```
+
+Nếu thay Prisma/schema/migration, chạy thêm các script schema/migration được package hoặc CI khai báo tại thời điểm thực hiện.
+
+### Frontend
+
+```powershell
+cd frontend
+npm run test:unit
+npm run test:landing
+npm run test:editor-modes
+npm run lint
+npm run check:i18n
+npm run build
+npm run check:bundle
+```
+
+### E2E
+
+```powershell
+cd frontend
+npm run test:e2e:ci
+```
+
+Chỉ chạy full E2E khi môi trường/database/ports đúng theo README và CI scripts hiện tại.
+
+### Worker
+
+Chạy Worker test command được khai báo trong package scripts hiện tại tại thời điểm task chạm Worker hoặc deployment asset contract.
+
+### Git hygiene
+
+```powershell
+git status --short
+git diff --check
+git diff --stat
+```
+
+## Threat model rút gọn cho Phase 1–3
+
+| Threat | Abuse case | Control bắt buộc |
+|---|---|---|
+| Elevation of privilege | Org A dùng ID resource org B | Server-side referenced-resource authorization |
+| Information disclosure | Duplicate draft Product cross-org | Root read scope + reference revalidation |
+| Tampering | Request stale ghi đè draft mới | Optimistic revision |
+| Spoofing/session misuse | Org disabled vẫn có actor | Session resolver check org status + revoke policy |
+| Information disclosure | Preview URL sống vô hạn | TTL, rotate, no-referrer, no token logs |
+| Repudiation | Publish/review state lệch | Atomic transaction + audit request ID |
+| Denial of service | Asset list scan toàn dataset | Pagination, indexed projection, input limits |
+
+## Rủi ro và cách giảm thiểu
+
+| Rủi ro | Mức | Cách giảm thiểu |
+|---|---|---|
+| Worktree dirty gây ghi đè thay đổi | Cao | Chốt T0, kiểm status trước/sau mỗi task, không reset/revert |
+| Authorization helper quá tổng quát | Cao | Tách access check và lifecycle validation, áp dụng theo domain |
+| Security fix làm shared content không dùng được | Cao | Shared-resource regression test cho mọi reference type |
+| Revision migration làm editor cũ lỗi | Cao | API compatibility plan, migration/backfill, staged rollout |
+| Preview token backfill phá link đang dùng | Trung bình–cao | Chốt cutover, TTL grace ngắn, thông báo operator |
+| AssetUsage bị stale | Cao | Transaction/outbox rõ, reconciliation, không tin projection mù quáng |
+| Lazy loading làm viewer flash/error | Trung bình | Suspense/loading/error state và deep-link E2E |
+| Dispose nhầm shared GLTF resource | Cao | Chỉ dispose cloned material, browser memory test |
+| Refactor god file tạo regression | Trung bình | Incremental extraction, không đổi behavior, test mỗi bước |
+| Smoke workflow lộ credential | Cao | GitHub secrets, log redaction, smoke account least privilege |
+
+## Các quyết định cần người phụ trách xác nhận
+
+Trước khi bắt đầu task tương ứng, cần chốt:
+
+1. **Duplicate shared Product:** Product mới thuộc organization của actor hay tiếp tục shared chỉ với system actor?
+2. **Organization disable:** user có system role giữ system session hay bị logout hoàn toàn?
+3. **Cross-org error semantics:** giữ 404 cho read/reference để không lộ tồn tại; write root dùng 403 theo pattern hiện tại?
+4. **Draft revision:** integer revision hay timestamp/ETag? Khuyến nghị integer revision.
+5. **Preview token cũ:** expire ngay, grace period hay rotate toàn bộ?
+6. **Expired preview response:** 404 hay 410? Cần thống nhất Product và Showroom.
+7. **Asset pagination:** offset hay cursor? Offset đủ cho admin MVP; cursor tốt hơn nếu dataset/insert rate lớn.
+8. **AssetUsage consistency:** synchronous transaction hay eventual consistency/outbox?
+9. **Release policy:** T8 và T10 có phải blocker cho release sắp tới không?
+10. **Thiết bị hiệu năng mục tiêu:** desktop vận hành, mobile visitor và mức GPU/RAM tối thiểu nào?
+
+## Cơ hội thực hiện song song
+
+Chỉ thực hiện song song sau khi contract chung đã chốt.
+
+### Có thể song song
+
+- T2 Product duplicate và T6 organization session nếu không chạm cùng auth helper.
+- T4 Product references và T5 Showroom references sau khi T3 đã ổn định.
+- T11 status count và T12 audit registry.
+- T13 workflow docs/config và T19 material cleanup nếu team khác nhau.
+- T15 Asset API và thiết kế UI consumer sau khi API contract được khóa.
+
+### Phải tuần tự
+
+- T0 → T1.
+- T3 → T4/T5.
+- T7 → T8 frontend integration.
+- T15 → T16 → T17.
+- ADR snapshot → T22 implementation.
+- Schema migration và consumer rollout nếu không backward-compatible.
+
+### Cần phối hợp chặt
+
+- T8 revision contract giữa backend/frontend.
+- T9 preview token giữa migration/API/public frontend.
+- T13 smoke workflow với GitHub secrets/provider state.
+- T17 AssetUsage giữa save/publish/delete/read paths.
+
+## Cách cập nhật file kế hoạch
+
+Trong quá trình triển khai:
+
+- Đánh dấu `[x]` khi acceptance criteria đã được kiểm chứng.
+- Không đánh dấu task hoàn tất chỉ vì code đã viết.
+- Ghi commit/PR hoặc ngày hoàn tất cạnh tiêu đề task nếu cần.
+- Nếu scope thay đổi, cập nhật dependency và lý do.
+- Nếu một quyết định kiến trúc được chấp nhận, tạo ADR riêng và liên kết từ đây.
+- Không xóa phát hiện hoặc task cũ; đánh dấu superseded/deferred kèm lý do.
+
+## Bước bắt đầu được chốt
+
+Bước đầu tiên sau khi kế hoạch được duyệt là:
+
+> **Thực hiện T0 và T1: chốt baseline, sau đó viết integration test tái hiện Product duplicate cross-org, referenced Asset/Product cross-org và session sau khi organization bị disable.**
+
+Chưa sửa production implementation cho đến khi test tái hiện chứng minh đúng behavior và semantics mong muốn đã được xác nhận. Sau đó bắt đầu T2 — Product duplicate — vì đây là lỗ hổng nghiêm trọng nhất nhưng có phạm vi tương đối nhỏ, đồng thời tạo pattern cho các authorization task tiếp theo.

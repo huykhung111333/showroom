@@ -27,16 +27,16 @@ Routes:
 
 - `/`: public Home/Landing (product + showroom CTAs, hero search, featured
   rails for both).
-- `/products`: public product catalog listing, with client-side name/
-  description search (`?q=`).
+- `/products`: paginated public product catalog with server-side search,
+  sorting, and shareable grid/list state (`?q=&sort=&view=&page=`).
 - `/products/:id`: public Product Detail page (description, gallery,
   status; CTA into the 3D viewer).
 - `/products/:id/view`: public V1 product 3D viewer.
 - `/showroom/:productId`: legacy alias, redirects to `/products/:productId`
   preserving the query string.
-- `/showrooms`: public V2 compact showroom catalog listing for high-volume
-  browsing, with client-side name/description search (`?q=`), a `spaceType`
-  filter (`?type=`), detail links, and separate enter-viewer CTAs.
+- `/showrooms`: paginated public showroom catalog with server-side search,
+  `spaceType` filtering, sorting, shareable grid/list state, detail links, and
+  separate enter-viewer CTAs.
 - `/showrooms/:id`: public Showroom Detail page (description, spaceType,
   linked-product list; CTA into the FPS viewer).
 - `/showrooms/:id/enter`: public V2 FPS/guided-waypoints viewer.
@@ -391,7 +391,8 @@ unchanged.
 Public:
 
 - `GET /api/health`
-- `GET /api/products`
+- `GET /api/products` — `{ data, total, limit, offset }`; allowlisted `q`,
+  `sort`, `limit`, and `offset` query parameters.
 - `GET /api/products/:id`
 - `GET /api/products/:id/config`
 - `GET /api/products/:id/colors`
@@ -404,7 +405,8 @@ Public:
   which products exist or their publish state.
 - `GET /api/products/:id/tour-steps`
 - `GET /api/environments`
-- `GET /api/showrooms`
+- `GET /api/showrooms` — `{ data, total, limit, offset }`; allowlisted `q`,
+  `sort`, `type`, `limit`, and `offset` query parameters.
 - `GET /api/showrooms/:id`
 
 Admin:

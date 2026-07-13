@@ -45,6 +45,16 @@ export function validateProductsResponse(products) {
   });
 }
 
+export function validateProductCatalogResponse(value) {
+  assertObject(value, "product catalog");
+  return {
+    data: validateProductsResponse(value.data),
+    total: requireNonNegativeInteger(value.total, "product catalog.total"),
+    limit: requireNonNegativeInteger(value.limit, "product catalog.limit"),
+    offset: requireNonNegativeInteger(value.offset, "product catalog.offset"),
+  };
+}
+
 function normalizeModelAsset(value, path) {
   if (value == null) return null;
   assertObject(value, path);

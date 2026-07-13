@@ -75,9 +75,9 @@ test("returns multiple seeded products with distinct configs", async () => {
   const tableResult = await request("/table/config");
 
   assert.equal(productsResult.response.status, 200);
-  assert.ok(productsResult.body.some((product) => product.id === "chair"));
+  assert.ok(productsResult.body.data.some((product) => product.id === "chair"));
   assert.ok(
-    productsResult.body.some(
+    productsResult.body.data.some(
       (product) =>
         product.id === "table" &&
         product.name === "Display Table" &&
@@ -177,7 +177,7 @@ test("public list prefers dedicated thumbnail asset when available", async () =>
 
     const result = await request("");
     assert.equal(result.response.status, 200);
-    const product = result.body.find((item) => item.id === productId);
+    const product = result.body.data.find((item) => item.id === productId);
     assert.equal(product.thumbnailUrl, `http://cdn.example/storage/${thumbnailAsset.key}`);
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
@@ -226,7 +226,7 @@ test("public list falls back to the first gallery image when no thumbnail asset 
 
     const listResult = await request("");
     assert.equal(listResult.response.status, 200);
-    const listProduct = listResult.body.find((item) => item.id === productId);
+    const listProduct = listResult.body.data.find((item) => item.id === productId);
     assert.equal(listProduct.thumbnailUrl, `http://cdn.example/storage/${firstGalleryAsset.key}`);
 
     const detailResult = await request(`/${productId}`);
@@ -262,7 +262,7 @@ test("public list keeps thumbnailUrl null when neither thumbnail asset nor galle
 
     const result = await request("");
     assert.equal(result.response.status, 200);
-    const product = result.body.find((item) => item.id === productId);
+    const product = result.body.data.find((item) => item.id === productId);
     assert.equal(product.thumbnailUrl, null);
   } finally {
     await prisma.product.deleteMany({ where: { id: productId } });
@@ -298,16 +298,18 @@ test("applies public list pagination and clamps limit", async () => {
 
     const firstPage = await request("?limit=2");
     assert.equal(firstPage.response.status, 200);
-    assert.equal(firstPage.body.length, 2);
+    assert.equal(firstPage.body.data.length, 2);
+    assert.ok(firstPage.body.total >= 105);
 
     let result = await request("?limit=1&offset=1");
     assert.equal(result.response.status, 200);
-    assert.equal(result.body.length, 1);
-    assert.equal(result.body[0].id, firstPage.body[1].id);
+    assert.equal(result.body.data.length, 1);
+    assert.equal(result.body.data[0].id, firstPage.body.data[1].id);
 
     result = await request("?limit=500");
     assert.equal(result.response.status, 200);
-    assert.equal(result.body.length, 100);
+    assert.equal(result.body.data.length, 100);
+    assert.equal(result.body.limit, 100);
   } finally {
     await prisma.product.deleteMany({
       where: { id: { in: createdIds } },
@@ -671,7 +673,7 @@ test("publishes valid drafts and hides unpublished or archived products from pub
     assert.equal((await request(`/${productId}`)).response.status, 404);
 
     const publicList = await request("");
-    assert.equal(publicList.body.some((product) => product.id === productId), false);
+    assert.equal(publicList.body.data.some((product) => product.id === productId), false);
   } finally {
     await request(`/${productId}`, {
       method: "DELETE",

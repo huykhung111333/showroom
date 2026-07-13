@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildCatalogApiQuery, readCatalogState, updateCatalogParams } from "../src/public/catalogQuery.js";
+
+test("catalog state uses safe URL defaults", () => {
+  assert.deepEqual(readCatalogState(new URLSearchParams("sort=bad&view=bad&page=-1")), { q: "", sort: "newest", view: "grid", page: 1 });
+});
+
+test("catalog updates preserve view and reset pagination", () => {
+  const next = updateCatalogParams(new URLSearchParams("view=list&page=3&sort=name-asc"), { q: "chair" });
+  assert.equal(next.toString(), "view=list&sort=name-asc&q=chair");
+});
+
+test("catalog API batches use stable offsets and filters", () => {
+  const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc", type: "BOUNDED_ROOM" }, 2);
+  assert.equal(query.toString(), "limit=12&offset=24&q=chair&sort=name-desc&type=BOUNDED_ROOM");
+});

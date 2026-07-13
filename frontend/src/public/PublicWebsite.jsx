@@ -19,6 +19,8 @@ import {
   Check,
   ChevronLeft,
   ExternalLink,
+  Grid2X2,
+  List,
   Search,
   MapPinned,
   MousePointerClick,
@@ -33,7 +35,7 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
-import { matchesProductQuery, matchesShowroomQuery, matchesSpaceType } from "./catalogFilters";
+import { buildCatalogApiQuery, MAX_CATALOG_PAGE, readCatalogState, updateCatalogParams } from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
@@ -87,7 +89,7 @@ function ChromeLayout() {
   return (
     <div className={`public-site public-site--${variant}`}>
       <PublicHeader />
-      <main>
+      <main id="public-main">
         <Outlet />
       </main>
       <footer className="public-footer">{t("footer.tagline")}</footer>
@@ -154,6 +156,7 @@ function PublicHeader() {
   const { t } = useTranslation("public");
   return (
     <header className="public-header">
+      <a className="public-skip-link" href="#public-main">{t("nav.skipToContent")}</a>
       <Link className="public-brand" to="/">
         SHOWROOM / 3D
       </Link>
@@ -175,8 +178,8 @@ function PublicHeader() {
 
 function LandingPage() {
   const { t } = useTranslation("public");
-  const productsState = usePublishedProducts();
-  const showroomsState = usePublishedShowroomsList();
+  const productsState = usePublishedProducts(3);
+  const showroomsState = usePublishedShowroomsList(3);
   const navigate = useNavigate();
   const [heroQuery, setHeroQuery] = useState("");
 
@@ -189,11 +192,12 @@ function LandingPage() {
   return (
     <div className="public-landing">
       <section className="public-landing-hero">
+        <span className="public-landing-hero-index" aria-hidden="true">01 / 04</span>
         <div className="public-landing-hero-copy">
           <Badge className="public-landing-badge" variant="info">
             {t("landing.badge")}
           </Badge>
-          <h1>{t("landing.heroTitle")}</h1>
+          <h1><span>{t("landing.heroTitle")}</span></h1>
           <p>{t("landing.heroDescription")}</p>
           <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
             <input
@@ -233,6 +237,7 @@ function LandingPage() {
         <div className="public-landing-feature-grid">
           <FeatureCard
             icon={Box}
+            wide
             title={t("landing.feature1Title")}
             description={t("landing.feature1Description")}
           />
@@ -248,6 +253,7 @@ function LandingPage() {
           />
           <FeatureCard
             icon={Share2}
+            wide
             title={t("landing.feature4Title")}
             description={t("landing.feature4Description")}
           />
@@ -301,7 +307,7 @@ function ProductsPreview({ productsState }) {
   const featuredProducts = productsState.products.slice(0, 3);
 
   return (
-    <div className="public-landing-preview" aria-label={t("landing.previewLabel")}>
+    <div className="public-landing-preview public-landing-hero-frame" aria-label={t("landing.previewLabel")}>
       <div className="public-landing-preview-bar">
         <span>{t("landing.previewHeading")}</span>
         <span className="public-landing-preview-status">{t("landing.previewLive")}</span>
@@ -334,9 +340,9 @@ function ProductsPreview({ productsState }) {
   );
 }
 
-function FeatureCard({ description, icon: Icon, title }) {
+function FeatureCard({ description, icon: Icon, title, wide = false }) {
   return (
-    <article className="public-landing-feature-card">
+    <article className={`public-landing-feature-card${wide ? " public-landing-feature-card--wide" : ""}`}>
       <span className="public-landing-feature-icon"><Icon aria-hidden="true" /></span>
       <h3>{title}</h3>
       <p>{description}</p>
@@ -345,24 +351,15 @@ function FeatureCard({ description, icon: Icon, title }) {
 }
 
 function ProductsPage() {
-  const productsState = usePublishedProducts();
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = searchParams.get("q") ?? "";
+  const catalogState = readCatalogState(searchParams);
+  const catalog = useCatalogPages(fetchPublishedProducts, catalogState);
+  const productsState = { ...catalog, products: catalog.items };
   const previewProductId = searchParams.get("preview");
   const previewProduct = productsState.products.find((product) => product.id === previewProductId) ?? null;
 
-  function handleQueryChange(event) {
-    const value = event.target.value;
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        if (value) next.set("q", value);
-        else next.delete("q");
-        next.delete("preview");
-        return next;
-      },
-      { replace: true },
-    );
+  function updateCatalog(changes, options) {
+    setSearchParams((previous) => updateCatalogParams(previous, changes, options), { replace: true });
   }
 
   const handleClosePreview = useCallback(function handleClosePreview() {
@@ -379,8 +376,24 @@ function ProductsPage() {
   return (
     <section className="public-section public-page-intro public-products-page">
       <ProductsPageHeader />
-      <ProductsSearchBar onQueryChange={handleQueryChange} query={query} />
-      <ProductState query={query} quickView state={productsState} />
+      <ProductsSearchBar
+        key={catalogState.q}
+        onQueryChange={(value) => updateCatalog({ q: value })}
+        onSortChange={(value) => updateCatalog({ sort: value })}
+        onViewChange={(value) => updateCatalog({ view: value }, { resetPage: false })}
+        query={catalogState.q}
+        sort={catalogState.sort}
+        view={catalogState.view}
+      />
+      <ProductState quickView state={productsState} total={productsState.total} view={catalogState.view} />
+      {productsState.products.length < productsState.total && !productsState.loading && !productsState.error && (
+        <CatalogPaginationFooter
+          loading={productsState.loadingMore}
+          onLoadMore={() => updateCatalog({ page: catalogState.page + 1 }, { resetPage: false })}
+          page={catalogState.page}
+          remaining={productsState.total - productsState.products.length}
+        />
+      )}
       {previewProductId && (
         <ProductQuickViewModal
           catalogSearchParams={searchParams}
@@ -411,8 +424,15 @@ function ProductsPageHeader() {
   );
 }
 
-function ProductsSearchBar({ onQueryChange, query }) {
+function ProductsSearchBar({ onQueryChange, onSortChange, onViewChange, query, sort, view }) {
   const { t } = useTranslation("public");
+  const [draft, setDraft] = useState(query);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      if (draft.trim() !== query) onQueryChange(draft.trim());
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [draft, onQueryChange, query]);
   return (
     <section className="public-products-toolbar" aria-label={t("products.toolbarAriaLabel")}>
       <div className="public-products-toolbar__search">
@@ -421,25 +441,32 @@ function ProductsSearchBar({ onQueryChange, query }) {
           <Search size={16} aria-hidden="true" />
           <input
             aria-label={t("products.searchAriaLabel")}
-            onChange={onQueryChange}
+            onChange={(event) => setDraft(event.target.value)}
             placeholder={t("products.searchPlaceholder")}
             type="search"
-            value={query}
+            value={draft}
           />
         </label>
       </div>
+      <label className="public-catalog-control">
+        <span>{t("products.sortLabel")}</span>
+        <select aria-label={t("products.sortAriaLabel")} onChange={(event) => onSortChange(event.target.value)} value={sort}>
+          <option value="newest">{t("products.sortNewest")}</option>
+          <option value="name-asc">{t("products.sortNameAsc")}</option>
+          <option value="name-desc">{t("products.sortNameDesc")}</option>
+        </select>
+      </label>
+      <CatalogViewToggle onChange={onViewChange} value={view} />
     </section>
   );
 }
 
 function ShowroomsPage() {
   const { t } = useTranslation("public");
-  const state = usePublishedShowroomsList();
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = searchParams.get("q") ?? "";
-  const spaceType = searchParams.get("type") ?? "";
-  const sort = searchParams.get("sort") ?? "newest";
-  const visibleCount = Math.max(12, Number.parseInt(searchParams.get("visible") ?? "12", 10) || 12);
+  const catalogState = readCatalogState(searchParams, { showroom: true });
+  const catalog = useCatalogPages(fetchPublishedShowrooms, catalogState);
+  const state = { ...catalog, showrooms: catalog.items };
 
   const spaceTypeOptions = [
     { value: "", label: t("showroom.spaceType.all") },
@@ -449,68 +476,52 @@ function ShowroomsPage() {
   ];
   const sortOptions = [
     { value: "newest", label: t("showrooms.sortNewest") },
-    { value: "name", label: t("showrooms.sortName") },
-    { value: "placements", label: t("showrooms.sortPlacements") },
+    { value: "name-asc", label: t("products.sortNameAsc") },
+    { value: "name-desc", label: t("products.sortNameDesc") },
+    { value: "placements-desc", label: t("showrooms.sortPlacements") },
   ];
 
   function updateParam(key, value) {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        if (value) next.set(key, value);
-        else next.delete(key);
-        if (key === "q" || key === "type" || key === "sort") next.delete("visible");
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams((previous) => updateCatalogParams(previous, { [key]: value }), { replace: true });
   }
-
-  function showMore() {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("visible", String(visibleCount + 12));
-        return next;
-      },
-      { replace: true },
-    );
-  }
-
-  const filteredShowrooms = sortShowrooms(
-    state.showrooms.filter(
-      (showroom) => matchesShowroomQuery(showroom, query) && matchesSpaceType(showroom, spaceType),
-    ),
-    sort,
-  );
-  const visibleShowrooms = filteredShowrooms.slice(0, visibleCount);
-  const isFiltered = Boolean(query || spaceType);
+  const isFiltered = Boolean(catalogState.q || catalogState.type);
 
   return (
     <section className="public-section public-page-intro public-showrooms-page">
       <ShowroomsPageHeader />
       <ShowroomsToolbar
+        key={catalogState.q}
         onQueryChange={(event) => updateParam("q", event.target.value)}
         onSortChange={(event) => updateParam("sort", event.target.value === "newest" ? "" : event.target.value)}
         onTypeChange={(event) => updateParam("type", event.target.value)}
-        query={query}
-        sort={sort}
+        onViewChange={(value) => setSearchParams((previous) => updateCatalogParams(previous, { view: value }, { resetPage: false }), { replace: true })}
+        query={catalogState.q}
+        sort={catalogState.sort}
         sortOptions={sortOptions}
-        spaceType={spaceType}
+        spaceType={catalogState.type}
         spaceTypeOptions={spaceTypeOptions}
+        view={catalogState.view}
       />
       {state.loading && <PublicStatus>{t("showrooms.loading")}</PublicStatus>}
       {state.error && <PublicStatus error>{t("showrooms.loadError")}</PublicStatus>}
-      {!state.loading && !state.error && filteredShowrooms.length === 0 && (
+      {!state.loading && !state.error && state.showrooms.length === 0 && (
         <PublicStatus>
           {isFiltered ? t("showrooms.emptyFiltered") : t("showrooms.emptyDefault")}
         </PublicStatus>
       )}
-      {!state.loading && filteredShowrooms.length > 0 && (
+      {!state.loading && state.showrooms.length > 0 && (
         <ShowroomCatalogGrid
-          onShowMore={showMore}
-          showrooms={visibleShowrooms}
-          totalCount={filteredShowrooms.length}
+          showrooms={state.showrooms}
+          totalCount={state.total}
+          view={catalogState.view}
+        />
+      )}
+      {state.showrooms.length < state.total && !state.loading && !state.error && (
+        <CatalogPaginationFooter
+          loading={state.loadingMore}
+          onLoadMore={() => setSearchParams((previous) => updateCatalogParams(previous, { page: catalogState.page + 1 }, { resetPage: false }), { replace: true })}
+          page={catalogState.page}
+          remaining={state.total - state.showrooms.length}
         />
       )}
     </section>
@@ -534,8 +545,15 @@ function ShowroomsPageHeader() {
   );
 }
 
-function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, query, sort, sortOptions, spaceType, spaceTypeOptions }) {
+function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, onViewChange, query, sort, sortOptions, spaceType, spaceTypeOptions, view }) {
   const { t } = useTranslation("public");
+  const [draft, setDraft] = useState(query);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      if (draft.trim() !== query) onQueryChange({ target: { value: draft.trim() } });
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [draft, onQueryChange, query]);
 
   return (
     <section className="public-showrooms-toolbar" aria-label={t("showrooms.toolbarAriaLabel")}>
@@ -545,10 +563,10 @@ function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, query, so
           <Search size={16} aria-hidden="true" />
           <input
             aria-label={t("showrooms.searchAriaLabel")}
-            onChange={onQueryChange}
+            onChange={(event) => setDraft(event.target.value)}
             placeholder={t("showrooms.searchPlaceholder")}
             type="search"
-            value={query}
+            value={draft}
           />
         </label>
       </div>
@@ -568,14 +586,13 @@ function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, query, so
           ))}
         </select>
       </label>
+      <CatalogViewToggle onChange={onViewChange} value={view} />
     </section>
   );
 }
 
-function ShowroomCatalogGrid({ onShowMore, showrooms, totalCount }) {
+function ShowroomCatalogGrid({ showrooms, totalCount, view = "grid" }) {
   const { t } = useTranslation("public");
-  const hasMore = showrooms.length < totalCount;
-
   return (
     <>
       <div className="public-showrooms-summary" aria-live="polite">
@@ -584,18 +601,11 @@ function ShowroomCatalogGrid({ onShowMore, showrooms, totalCount }) {
           <strong>{t("showrooms.resultsCount", { count: totalCount })}</strong>
         </div>
       </div>
-      <div className="public-showrooms-grid">
+      <div className={`public-showrooms-grid public-catalog-layout public-catalog-layout--${view}`}>
         {showrooms.map((showroom) => (
           <ShowroomCatalogCard key={showroom.id} showroom={showroom} />
         ))}
       </div>
-      {hasMore && (
-        <div className="public-showrooms-load-more">
-          <button type="button" onClick={onShowMore}>
-            {t("showrooms.loadMore", { remaining: totalCount - showrooms.length })}
-          </button>
-        </div>
-      )}
     </>
   );
 }
@@ -638,17 +648,6 @@ function ShowroomCatalogCard({ showroom }) {
       </div>
     </article>
   );
-}
-
-function sortShowrooms(showrooms, sort) {
-  const items = [...showrooms];
-  if (sort === "name") {
-    return items.sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")));
-  }
-  if (sort === "placements") {
-    return items.sort((a, b) => (b.placements?.length ?? 0) - (a.placements?.length ?? 0));
-  }
-  return items.sort((a, b) => new Date(b.publishedAt ?? b.updatedAt ?? 0) - new Date(a.publishedAt ?? a.updatedAt ?? 0));
 }
 
 function PublicProductViewerPage({ productId, previewToken }) {
@@ -733,8 +732,10 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
 
   function openFullViewer(event) {
     event.preventDefault();
+    // Push (not replace): the Quick View modal already pushed a history
+    // entry (`?preview=id`), so browser Back from the full viewer should
+    // land back on the modal, not skip past it to the plain catalog.
     navigate(`/products/${encodeURIComponent(productId)}/view`, {
-      replace: true,
       state: {
         backTo: catalogUrl,
         backLabel: t("viewerGate.backToProducts"),
@@ -831,7 +832,7 @@ function ProductGridSkeleton() {
   );
 }
 
-function ProductState({ limit, query, quickView = false, state }) {
+function ProductState({ limit, quickView = false, state, total, view = "grid" }) {
   if (state.loading) {
     return <ProductGridSkeleton />;
   }
@@ -840,12 +841,12 @@ function ProductState({ limit, query, quickView = false, state }) {
     return <ProductsLoadError onRetry={state.retry} />;
   }
 
-  const products = getVisibleProducts(state.products, { limit, query });
+  const products = limit ? state.products.slice(0, limit) : state.products;
   if (products.length === 0) {
-    return <ProductsEmptyState query={query} />;
+    return <ProductsEmptyState query={state.query} />;
   }
 
-  return <ProductGrid products={products} quickView={quickView} />;
+  return <ProductGrid products={products} quickView={quickView} total={total ?? products.length} view={view} />;
 }
 
 function ProductsLoadError({ onRetry }) {
@@ -867,7 +868,7 @@ function ProductsEmptyState({ query }) {
   return <PublicStatus>{query ? t("products.emptyFiltered") : t("products.emptyDefault")}</PublicStatus>;
 }
 
-function ProductGrid({ products, quickView = false }) {
+function ProductGrid({ products, quickView = false, total = products.length, view = "grid" }) {
   const { t } = useTranslation("public");
   const [searchParams] = useSearchParams();
 
@@ -876,10 +877,10 @@ function ProductGrid({ products, quickView = false }) {
       <div className="public-products-summary" aria-live="polite">
         <div>
           <span className="public-products-summary__eyebrow">{t("products.toolbarBrowse")}</span>
-          <strong>{t("products.resultsCount", { count: products.length })}</strong>
+          <strong>{t("products.resultsCount", { count: total })}</strong>
         </div>
       </div>
-      <div className="public-products-grid">
+      <div className={`public-products-grid public-catalog-layout public-catalog-layout--${view}`}>
       {products.map((product) => (
         <ProductCard key={product.id} product={product} quickView={quickView} searchParams={searchParams} />
       ))}
@@ -889,15 +890,15 @@ function ProductGrid({ products, quickView = false }) {
 }
 
 function ProductCard({ product, quickView = false, searchParams }) {
-  const to = quickView
-    ? getProductQuickViewUrl(product.id, searchParams)
-    : `/products/${encodeURIComponent(product.id)}`;
+  const { t } = useTranslation("public");
+  const detailTo = `/products/${encodeURIComponent(product.id)}`;
+  const primaryTo = quickView ? getProductQuickViewUrl(product.id, searchParams) : detailTo;
 
   return (
     <article className="public-products-card public-catalog-card">
       <Link
         className="public-products-card__link"
-        to={to}
+        to={primaryTo}
       >
         <span className="public-products-card__media" aria-hidden="true">
           {product.thumbnailUrl ? (
@@ -908,7 +909,14 @@ function ProductCard({ product, quickView = false, searchParams }) {
         </span>
         <div className="public-products-card__body">
           <h2>{product.name}</h2>
+          <p>{product.description}</p>
         </div>
+      </Link>
+      {/* Separate from the primary link (which opens Quick View) so this
+          always navigates to the full detail page - two nested <a> elements
+          aren't valid HTML, so it has to be a sibling, not nested inside. */}
+      <Link className="public-products-card__detail-link" to={detailTo}>
+        {t("products.viewDetails")} <ArrowRight aria-hidden="true" />
       </Link>
     </article>
   );
@@ -946,35 +954,65 @@ function appendUrlParam(value, key, paramValue) {
   }
 }
 
-function getVisibleProducts(products, { limit, query }) {
-  const filtered = query ? products.filter((product) => matchesProductQuery(product, query)) : products;
-  return limit ? filtered.slice(0, limit) : filtered;
-}
-
 function NotFoundPage() {
   const { t } = useTranslation("public");
   return (
-    <PublicStatus error>
-      {t("notFound.message")} <Link to="/">{t("notFound.returnHome")}</Link>
-    </PublicStatus>
+    <section className="public-section public-not-found">
+      <span className="public-not-found__code" aria-hidden="true">404</span>
+      <h1>{t("notFound.message")}</h1>
+      <Link to="/">{t("notFound.returnHome")} <ArrowRight aria-hidden="true" /></Link>
+    </section>
   );
 }
 
-function usePublishedProducts() {
+function CatalogViewToggle({ onChange, value }) {
+  const { t } = useTranslation("public");
+  return (
+    <div className="public-catalog-view-toggle" role="group" aria-label={t("catalog.viewLabel")}>
+      <button aria-pressed={value === "grid"} onClick={() => onChange("grid")} type="button"><Grid2X2 aria-hidden="true" /><span>{t("catalog.grid")}</span></button>
+      <button aria-pressed={value === "list"} onClick={() => onChange("list")} type="button"><List aria-hidden="true" /><span>{t("catalog.list")}</span></button>
+    </div>
+  );
+}
+
+// Below the page cap: a "Load N more" button. At the cap: the safety valve
+// (Task 2) that bounds the cold-load reconstruction path in useCatalogPages
+// has been reached, so the button is replaced by an explanatory message
+// instead of staying visible but permanently inert.
+function CatalogPaginationFooter({ loading, onLoadMore, page, remaining }) {
+  const { t } = useTranslation("public");
+  if (page >= MAX_CATALOG_PAGE) {
+    return <PublicStatus>{t("catalog.refineSearch")}</PublicStatus>;
+  }
+  return <CatalogLoadMore loading={loading} onClick={onLoadMore} remaining={remaining} />;
+}
+
+function CatalogLoadMore({ loading = false, onClick, remaining }) {
+  const { t } = useTranslation("public");
+  return (
+    <div className="public-catalog-load-more">
+      <button disabled={loading} onClick={onClick} type="button">
+        {loading ? t("catalog.loadingMore") : t("catalog.loadMore", { count: remaining })}
+      </button>
+    </div>
+  );
+}
+
+function usePublishedProducts(limit = 12) {
   const [state, setState] = useState({ products: [], loading: true, error: null });
   const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPublishedProducts({ signal: controller.signal })
-      .then((products) => setState({ products, loading: false, error: null }))
+    fetchPublishedProducts({ signal: controller.signal, query: new URLSearchParams({ limit: String(limit), offset: "0" }) })
+      .then((catalog) => setState({ products: catalog.data, total: catalog.total, loading: false, error: null }))
       .catch((error) => {
         if (error.name !== "AbortError") {
           setState({ products: [], loading: false, error });
         }
       });
     return () => controller.abort();
-  }, [retryNonce]);
+  }, [limit, retryNonce]);
 
   function retry() {
     setState((current) => ({ ...current, loading: true, error: null }));
@@ -984,19 +1022,96 @@ function usePublishedProducts() {
   return { ...state, retry };
 }
 
-function usePublishedShowroomsList() {
+// Reconstructs the full accumulated list on cold load / filter change / an
+// arbitrary page jump (e.g. a shared `?page=3` URL, or browser back/forward),
+// but only fetches the single new batch when `page` grows by exactly 1 from
+// an already-loaded state with the same filters - the common "Load more"
+// click path. Avoids re-fetching every earlier batch on each click.
+//
+// `loading`/`loadingMore` are derived at render time from how `state`
+// (loadedPage/filterKey/error) compares to the currently-requested
+// page/filterKey, rather than stored and set synchronously inside the
+// effect - an effect's job is to report the fetch's outcome via setState,
+// not to flip a "now loading" flag itself.
+function useCatalogPages(fetcher, catalogState) {
+  const [state, setState] = useState({ items: [], total: 0, error: null, loadedPage: 0, filterKey: null });
+  const [retryNonce, setRetryNonce] = useState(0);
+  const { page, q, sort, type = "" } = catalogState;
+  const filterKey = `${q}|${sort}|${type}`;
+
+  const hasLoadedCurrent = state.filterKey === filterKey && state.loadedPage === page;
+  const isIncrementalNextPage = state.filterKey === filterKey && page === state.loadedPage + 1;
+  const loading = !state.error && !hasLoadedCurrent && !isIncrementalNextPage;
+  const loadingMore = !state.error && !hasLoadedCurrent && isIncrementalNextPage;
+
+  useEffect(() => {
+    if (state.filterKey === filterKey && state.loadedPage === page) return undefined;
+
+    const controller = new AbortController();
+
+    if (state.filterKey === filterKey && page === state.loadedPage + 1) {
+      fetcher({ signal: controller.signal, query: buildCatalogApiQuery({ q, sort, type }, page - 1) })
+        .then((result) => setState((current) => ({
+          items: [...current.items, ...result.data],
+          total: result.total,
+          error: null,
+          loadedPage: page,
+          filterKey,
+        })))
+        .catch((error) => {
+          if (error.name !== "AbortError") setState((current) => ({ ...current, error }));
+        });
+    } else {
+      Promise.all(
+        Array.from({ length: page }, (_, batchIndex) =>
+          fetcher({ signal: controller.signal, query: buildCatalogApiQuery({ q, sort, type }, batchIndex) }),
+        ),
+      )
+        .then((pages) => setState({
+          items: pages.flatMap((batch) => batch.data),
+          total: pages.at(-1)?.total ?? 0,
+          error: null,
+          loadedPage: page,
+          filterKey,
+        }))
+        .catch((error) => {
+          if (error.name !== "AbortError") {
+            setState({ items: [], total: 0, error, loadedPage: 0, filterKey });
+          }
+        });
+    }
+
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- q/sort/type folded into filterKey (the authoritative dep); `state` is read via closure intentionally, so a fetch's own setState doesn't retrigger this effect
+  }, [fetcher, page, filterKey, retryNonce]);
+
+  return {
+    items: state.items,
+    total: state.total,
+    loading,
+    loadingMore,
+    error: state.error,
+    query: q,
+    retry() {
+      setState((current) => ({ ...current, error: null }));
+      setRetryNonce((value) => value + 1);
+    },
+  };
+}
+
+function usePublishedShowroomsList(limit = 12) {
   const [state, setState] = useState({ showrooms: [], loading: true, error: null });
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPublishedShowrooms({ signal: controller.signal })
-      .then((showrooms) => setState({ showrooms, loading: false, error: null }))
+    fetchPublishedShowrooms({ signal: controller.signal, query: new URLSearchParams({ limit: String(limit), offset: "0" }) })
+      .then((catalog) => setState({ showrooms: catalog.data, total: catalog.total, loading: false, error: null }))
       .catch((error) => {
         if (error.name !== "AbortError") setState({ showrooms: [], loading: false, error });
       });
     return () => controller.abort();
-  }, [refreshNonce]);
+  }, [limit, refreshNonce]);
 
   useEffect(() => {
     function refresh() {
@@ -1037,7 +1152,9 @@ function ShowroomPreviewState({ limit, state }) {
       {showrooms.map((showroom) => (
         <article className="public-catalog-card" key={showroom.id}>
           <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
-            <span className="public-catalog-thumb" aria-hidden="true"><Box /></span>
+            <span className="public-catalog-thumb public-catalog-thumb--showroom" aria-hidden="true">
+              {showroom.thumbnailUrl ? <img src={showroom.thumbnailUrl} alt="" loading="lazy" /> : <MapPinned />}
+            </span>
             <div className="public-catalog-main">
               <div className="public-catalog-meta">
                 <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>

@@ -240,7 +240,7 @@ describe("useProductEditorStore", () => {
 
   describe("setEditorMode", () => {
     it("accepts known modes", () => {
-      for (const mode of ["settings", "asset", "gallery", "variants", "intro", "hotspot", "tour", "preview"]) {
+      for (const mode of ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"]) {
         getState().setEditorMode(mode);
         assert.equal(getState().editorMode, mode);
       }
@@ -716,6 +716,12 @@ describe("useProductEditorStore", () => {
       assert.deepEqual(getState().draftConfig.hotspotNavigation, { enabled: false, showNumbers: true });
     });
 
+    it("ignores the removed legacy tour mode", () => {
+      getState().setEditorMode("settings");
+      getState().setEditorMode("tour");
+      assert.equal(getState().editorMode, "settings");
+    });
+
     it("stores hotspot navigation settings through the normal autosave config path", () => {
       getState().updateConfig({ hotspotNavigation: { enabled: true, showNumbers: false } });
       clearTimeout(getState()._autosaveTimer);
@@ -827,7 +833,7 @@ describe("useProductEditorStore", () => {
     });
 
     it("setEditorMode cycles through all modes correctly", () => {
-      for (const mode of ["settings", "asset", "hotspot", "tour", "preview"]) {
+      for (const mode of ["settings", "asset", "hotspot", "preview"]) {
         getState().setEditorMode(mode);
         assert.equal(getState().editorMode, mode);
       }

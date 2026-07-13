@@ -11,7 +11,6 @@ import { GalleryPanel } from "./GalleryPanel";
 import { RightPanel } from "./RightPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { HotspotPanel } from "./HotspotPanel";
-import { TourPanel } from "./TourPanel";
 import { VariantsPanel } from "./VariantsPanel";
 import { IntroPanel } from "./IntroPanel";
 import { CanvasToolbar } from "./CanvasToolbar";
@@ -155,7 +154,6 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
       }
       if (!isMeta) {
         if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
-        if (e.key === "t" || e.key === "T") { setEditorMode("tour"); return; }
         if (e.key === "p" || e.key === "P") { openPreviewTab(); return; }
         if (e.key === "v" || e.key === "V") { setEditorMode("variants"); return; }
         if (e.key === "Escape") { setEditorMode("settings"); return; }
@@ -224,7 +222,6 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         {editorMode === "variants" && <VariantsPanel />}
         {editorMode === "intro" && <IntroPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
-        {editorMode === "tour" && <TourPanel />}
         {previewMode && (
           <div className="pe-panel pe-panel--placeholder">
             <h3 className="pe-panel-title">{t("previewPanelTitle")}</h3>

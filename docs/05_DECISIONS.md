@@ -2,6 +2,31 @@
 
 Last consolidated: 2026-07-09.
 
+## 2026-07-13 - Public Site Stays Light-Only
+
+The public editorial theme (`--public-*` tokens in `index.css`) has no
+dark-mode variant, even though the app root declares `color-scheme: light
+dark` for the rest of the app.
+
+Reason: an earlier attempt at a darker, "3D-first" public catalog surface was
+started and abandoned (dead i18n keys like `toolbarDarkMode`, `heroPanelTitle`
+referenced a demo-only dark catalog panel that was never wired up); the
+current editorial light theme is the intentional design direction.
+
+Impact: do not reintroduce partial dark-mode work for `/`, `/products`, or
+`/showrooms` without a full design pass across the `--public-*` token set.
+The dead i18n keys from the abandoned attempt were removed.
+
+## 2026-07-13 - Public Catalogs Use Paginated Envelopes
+
+Public routes outside Admin and full-screen viewers use one light,
+Unicode-safe editorial design system. Product and showroom list endpoints
+return `{ data, total, limit, offset }` and validate allowlisted query state at
+the API boundary. Catalog view, filters, sorting, and load-more depth remain in
+the URL. The product envelope is an intentional breaking contract change;
+in-repo clients, smoke scripts, validation, tests, and documentation migrate
+together.
+
 ## 2026-06-13 - Selectable Local Or R2 Storage
 
 Business routes use one storage-provider contract selected at startup by
@@ -382,7 +407,9 @@ the actual showroom use case with less state and safer authoring.
 
 Impact: legacy data is not deleted or rewritten by ordinary editor saves. A
 read-only audit/migration path and runtime kill switch remain until the removal
-entry criteria are satisfied. Showroom V2 Guided Waypoints are unrelated and
+entry criteria are satisfied. The obsolete Product Editor Tour tab and its
+keyboard shortcut are removed; legacy data remains available to migration
+tooling and compatible viewer fallbacks. Showroom V2 Guided Waypoints are unrelated and
 unchanged.
 
 ## Pending Decisions

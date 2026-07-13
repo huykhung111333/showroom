@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
 
+function fulfillShowroomCatalog(route, sourceItems) {
+  const url = new URL(route.request().url());
+  const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+  const type = url.searchParams.get("type") ?? "";
+  const sort = url.searchParams.get("sort") ?? "newest";
+  const limit = Number(url.searchParams.get("limit") ?? 50);
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  const items = sourceItems
+    .filter((item) => (!q || `${item.name} ${item.description}`.toLowerCase().includes(q)) && (!type || item.spaceType === type))
+    .sort((a, b) => sort === "name-asc" ? a.name.localeCompare(b.name) : sort === "name-desc" ? b.name.localeCompare(a.name) : 0);
+  return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: items.slice(offset, offset + limit), total: items.length, limit, offset }) });
+}
+
 test("landing and product list render published products", async ({ page }) => {
   const moduleRequests = [];
   page.on("request", (request) => moduleRequests.push(request.url()));
@@ -171,11 +184,7 @@ test("product catalog search filters client-side and reflects in the URL", async
 
 test("showroom catalog uses compact cards with separate detail and enter links", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
-  await page.route("**/api/showrooms", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({
-      data: [
+  const showrooms = [
         {
           id: "showroom-studio",
           slug: "studio-loft",
@@ -197,10 +206,8 @@ test("showroom catalog uses compact cards with separate detail and enter links",
           publishedAt: "2025-01-01T00:00:00.000Z",
           placements: [{ id: "placement-3" }],
         },
-      ],
-      pagination: { total: 2, limit: 100, offset: 0 },
-    }),
-  }));
+      ];
+  await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
 
   await page.goto("/showrooms");
 
@@ -213,30 +220,26 @@ test("showroom catalog uses compact cards with separate detail and enter links",
   await expect(studioCard.getByRole("link", { name: /View details/ })).toHaveAttribute("href", "/showrooms/studio-loft");
   await expect(studioCard.getByRole("link", { name: /Enter showroom/ })).toHaveAttribute("href", "/showrooms/studio-loft/enter");
 
-  await page.getByLabel("Sort showrooms").selectOption("name");
-  await expect(page).toHaveURL(/\/showrooms\?sort=name$/);
+  await page.getByLabel("Sort showrooms").selectOption("name-asc");
+  await expect(page).toHaveURL(/\/showrooms\?sort=name-asc$/);
   await expect(page.locator(".public-showrooms-card").first()).toContainText("Bounded Room");
 
   await page.getByLabel("Search showrooms").fill("studio");
-  await expect(page).toHaveURL(/\/showrooms\?sort=name&q=studio$/);
+  await expect(page).toHaveURL(/\/showrooms\?sort=name-asc&q=studio$/);
   await expect(page.locator(".public-showrooms-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Studio Loft" })).toBeVisible();
 
   await page.getByLabel("Search showrooms").fill("");
-  await expect(page).toHaveURL(/\/showrooms\?sort=name$/);
+  await expect(page).toHaveURL(/\/showrooms\?sort=name-asc$/);
   await page.getByLabel("Filter by space type").selectOption("BOUNDED_ROOM");
-  await expect(page).toHaveURL(/\/showrooms\?sort=name&type=BOUNDED_ROOM$/);
+  await expect(page).toHaveURL(/\/showrooms\?sort=name-asc&type=BOUNDED_ROOM$/);
   await expect(page.locator(".public-showrooms-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Bounded Room" })).toBeVisible();
 });
 
 test("showroom catalog load-more keeps URL state", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
-  await page.route("**/api/showrooms", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({
-      data: Array.from({ length: 13 }, (_, index) => ({
+  const showrooms = Array.from({ length: 13 }, (_, index) => ({
         id: `showroom-${index + 1}`,
         slug: `showroom-${index + 1}`,
         name: `Showroom ${String(index + 1).padStart(2, "0")}`,
@@ -245,15 +248,13 @@ test("showroom catalog load-more keeps URL state", async ({ page }) => {
         spaceType: "INFINITE_STUDIO",
         publishedAt: `2025-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
         placements: [],
-      })),
-      pagination: { total: 13, limit: 100, offset: 0 },
-    }),
-  }));
+      }));
+  await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
 
-  await page.goto("/showrooms?sort=name");
+  await page.goto("/showrooms?sort=name-asc");
   await expect(page.locator(".public-showrooms-card")).toHaveCount(12);
   await page.getByRole("button", { name: /Load more/ }).click();
-  await expect(page).toHaveURL(/\/showrooms\?sort=name&visible=24$/);
+  await expect(page).toHaveURL(/\/showrooms\?sort=name-asc&page=2$/);
   await expect(page.locator(".public-showrooms-card")).toHaveCount(13);
 });
 

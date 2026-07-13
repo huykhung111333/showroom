@@ -1,5 +1,6 @@
 import express from "express";
 import { parsePagination } from "../lib/pagination.js";
+import { parseProductCatalogQuery } from "../lib/publicCatalogQuery.js";
 import prisma from "../lib/prisma.js";
 import { assertReadyAsset, resolveAssetForKey } from "../lib/assetService.js";
 import {
@@ -240,16 +241,18 @@ function validateTourStepHotspotReferences(tourSteps, hotspots) {
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset } = parsePagination(req.query);
-    const products = await prisma.product.findMany({
-      where: { status: "PUBLISHED" },
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
-      include: publicProductCardInclude,
-    });
+    const { limit, offset, orderBy, where } = parseProductCatalogQuery(req.query);
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({ where, orderBy, take: limit, skip: offset, include: publicProductCardInclude }),
+      prisma.product.count({ where }),
+    ]);
 
-    res.json(await Promise.all(products.map((product) => serializePublishedProductCard(req, product))));
+    res.json({
+      data: await Promise.all(products.map((product) => serializePublishedProductCard(req, product))),
+      total,
+      limit,
+      offset,
+    });
   }),
 );
 

@@ -5,10 +5,19 @@ import { describe, it } from "node:test";
 // HotspotPanel is a React component (no DOM renderer under node --test), so we
 // assert on its source plus the i18n keys the new list actions depend on.
 const panelSource = readFileSync(new URL("../src/admin/editor/HotspotPanel.jsx", import.meta.url), "utf8");
+const editorStyles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const en = JSON.parse(readFileSync(new URL("../src/i18n/locales/en/editor.json", import.meta.url), "utf8"));
 const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/editor.json", import.meta.url), "utf8"));
 
 describe("HotspotPanel list actions", () => {
+  it("resets the hotspot row button inside the inspector container", () => {
+    assert.match(
+      editorStyles,
+      /\.pe-hotspot-inspector button\.pe-hotspot-card-select\s*\{/,
+      "the row button must not fall back to the browser's default button layout",
+    );
+  });
+
   it("removes duplicate and dedicated fly-to buttons from the compact hotspot row", () => {
     assert.ok(!panelSource.includes("Copy"), "must not render the duplicate icon");
     assert.ok(!panelSource.includes("duplicateHotspot"), "must not wire duplicateHotspot from the list UI");
