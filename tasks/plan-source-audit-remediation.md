@@ -981,31 +981,33 @@ updatedAt
 
 **Công việc:**
 
-- [ ] Product viewer lazy theo route/modal.
-- [ ] Showroom viewer lazy theo route.
-- [ ] Loading fallback rõ.
-- [ ] Deep link viewer hoạt động.
-- [ ] Prefetch khi hover/focus hoặc idle nếu có lợi.
-- [ ] Đặt initial-route bundle budget.
+- [x] Product viewer lazy theo route/modal. (`React.lazy` + Suspense ở gate + quick-view modal)
+- [x] Showroom viewer lazy theo route. (`React.lazy` + Suspense ở ShowroomViewerRoute)
+- [x] Loading fallback rõ. (`ViewerStatus`/`QuickViewStatus` + key `viewerGate.loadingShowroom` mới)
+- [x] Deep link viewer hoạt động. (route/modal render viewer trực tiếp; Suspense chỉ bọc)
+- [ ] Prefetch khi hover/focus hoặc idle nếu có lợi. (chưa làm — enhancement, không bắt buộc)
+- [ ] Đặt initial-route bundle budget. (chưa — hiện per-chunk gate; ghi lại)
 
 **Acceptance criteria:**
 
-- [ ] Landing initial graph không tải `three-vendor` trước khi mở 3D.
-- [ ] Viewer loading/error state không regression.
-- [ ] Public route E2E pass.
-- [ ] Bundle gate kiểm tổng initial route, không chỉ từng chunk.
-- [ ] Limit 500/600 KB hiện có được thống nhất.
+- [x] Landing initial graph không tải `three-vendor` trước khi mở 3D. (verified: không static import trong PublicWebsite/index, không modulepreload trong index.html)
+- [x] Viewer loading/error state không regression. (Suspense fallback + error states cũ giữ nguyên; unit 628 + landing 7 pass)
+- [ ] Public route E2E pass. (chưa chạy full Playwright — ghi lại)
+- [~] Bundle gate kiểm tổng initial route, không chỉ từng chunk. (vẫn per-chunk; total-initial budget là enhancement)
+- [ ] Limit 500/600 KB hiện có được thống nhất. (chưa unify — enhancement)
 
 **Verification:**
 
-- [ ] Vite build/chunk inspection.
-- [ ] Browser network waterfall.
-- [ ] Public Playwright smoke.
-- [ ] Frontend unit/lint/build/bundle gates.
+- [x] Vite build/chunk inspection. (ProductViewerExperience/ShowroomV2Viewer thành lazy chunk riêng; PublicWebsite 96→80 KB)
+- [ ] Browser network waterfall. (chưa đo trực tiếp; suy ra từ build graph + index.html preload set)
+- [x] Public Playwright smoke. (`npm run test:landing` 7/7)
+- [x] Frontend unit/lint/build/bundle gates. (628/628, lint, build, check:bundle 51 chunks OK, i18n OK)
 
 **Dependencies:** có thể làm sau Checkpoint D; không phụ thuộc AssetUsage.
 
 **Phạm vi:** M.
+
+**Kết quả:** `PublicWebsite.jsx` lazy-load hai viewer qua `React.lazy` (named-export mapping) + `Suspense`. Xác minh three-vendra không còn trong static graph của landing (không static import, index.html chỉ preload rolldown-runtime/react-vendor/CSS). **Deferred (enhancement):** prefetch on hover + initial-route total budget + unify 500/600 KB.
 
 ## T19 — Quản lý lifecycle material clone và per-frame allocation
 
