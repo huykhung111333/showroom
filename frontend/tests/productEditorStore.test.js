@@ -512,6 +512,56 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  // --- T8: optimistic draft revision ----------------------------------------
+  describe("optimistic revision (T8)", () => {
+    function primeSave() {
+      clearTimeout(getState()._autosaveTimer);
+      useProductEditorStore.setState({ _autosaveTimer: null });
+    }
+
+    it("seeds draftRevision from init and sends it as baseRevision, advancing on save", async () => {
+      getState().init("prod-rev", { name: "R", status: "DRAFT" }, { name: "R" }, null, null, null, null, "__session__", {}, 5);
+      assert.equal(getState().draftRevision, 5);
+
+      getState().updateConfig({ slug: "x" });
+      primeSave();
+      _fetchResponse = { ok: true, status: 200, json: async () => ({ revision: 6 }) };
+      await getState()._doAutosave();
+
+      const patch = _fetchCalls.find((c) => c.options?.method === "PATCH");
+      assert.equal(JSON.parse(patch.options.body).baseRevision, 5, "sends the known revision");
+      assert.equal(getState().draftRevision, 6, "advances to the server revision");
+      assert.equal(getState().autosaveStatus, "saved");
+      assert.equal(getState().isDirty, false);
+    });
+
+    it("does not send baseRevision when the revision is unknown (legacy load)", async () => {
+      getState().init("prod-rev-legacy", { name: "R", status: "DRAFT" }, { name: "R" }, null, null);
+      assert.equal(getState().draftRevision, null);
+      getState().updateConfig({ slug: "x" });
+      primeSave();
+      await getState()._doAutosave();
+      const patch = _fetchCalls.find((c) => c.options?.method === "PATCH");
+      assert.equal("baseRevision" in JSON.parse(patch.options.body), false);
+    });
+
+    it("marks a conflict on 409 and keeps the draft dirty (no silent overwrite)", async () => {
+      getState().init("prod-rev2", { name: "R", status: "DRAFT" }, { name: "R" }, null, null, null, null, "__session__", {}, 2);
+      getState().updateConfig({ slug: "y" });
+      primeSave();
+      _fetchResponse = {
+        ok: false,
+        status: 409,
+        json: async () => ({ message: "conflict", details: { code: "DRAFT_REVISION_CONFLICT", currentRevision: 3 } }),
+      };
+      const result = await getState()._doAutosave();
+      assert.equal(result.ok, false);
+      assert.equal(result.conflict, true);
+      assert.equal(getState().autosaveStatus, "conflict");
+      assert.equal(getState().isDirty, true, "keeps unsaved edits");
+    });
+  });
+
   describe("hotspot actions", () => {
     it("addHotspot creates a hotspot with a localId", () => {
       const localId = getState().addHotspot({ x: 1, y: 0, z: 2 });

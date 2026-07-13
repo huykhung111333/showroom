@@ -283,6 +283,42 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
   }
 });
 
+test("T8: optimistic revision rejects a stale baseRevision (409) and advances on success", async () => {
+  const productId = `revision-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Rev", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: { id: randomUUID(), productId, configSnapshot: { name: "Rev" }, revision: 1 },
+  });
+
+  const patch = (payload) => adminRequest(`/${productId}/draft`, { method: "PATCH", body: JSON.stringify(payload) });
+  try {
+    // Save at the current revision → success, revision advances to 2.
+    const first = await patch({ config: { name: "A" }, baseRevision: 1 });
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body.revision, 2);
+
+    // A second client still on revision 1 is stale → 409, draft unchanged.
+    const stale = await patch({ config: { name: "B" }, baseRevision: 1 });
+    assert.equal(stale.response.status, 409);
+    assert.equal(stale.body.details.code, "DRAFT_REVISION_CONFLICT");
+    assert.equal(stale.body.details.currentRevision, 2);
+    assert.equal((await prisma.productDraft.findUnique({ where: { productId } })).configSnapshot.name, "A");
+
+    // Re-syncing to the current revision succeeds.
+    const resync = await patch({ config: { name: "C" }, baseRevision: 2 });
+    assert.equal(resync.response.status, 200);
+    assert.equal(resync.body.revision, 3);
+
+    // A legacy client that omits baseRevision still works (no conflict check).
+    const legacy = await patch({ config: { name: "D" } });
+    assert.equal(legacy.response.status, 200);
+    assert.equal(legacy.body.revision, 4);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
 test("PATCH /:id/draft creates draft if none exists", async () => {
   const productId = `draft-create-${randomUUID().slice(0, 8)}`;
   await prisma.product.create({ data: { id: productId, name: "No Draft Yet", modelUrl: "" } });

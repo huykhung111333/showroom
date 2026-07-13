@@ -35,7 +35,11 @@ const createProductSchema = z
   .strict();
 
 const patchDraftSchema = z
-  .object({ config: z.record(z.unknown()) })
+  .object({
+    config: z.record(z.unknown()),
+    // Optional optimistic-concurrency guard: the revision the client last saw.
+    baseRevision: z.number().int().min(1).optional(),
+  })
   .strict();
 
 const duplicateSchema = z
@@ -236,6 +240,7 @@ router.get(
             configSnapshot: draftSnapshot,
             previewToken: product.draft.previewToken,
             previewTokenExpiresAt: product.draft.previewTokenExpiresAt,
+            revision: product.draft.revision,
             updatedAt: product.draft.updatedAt,
           }
         : null,
@@ -272,9 +277,9 @@ router.patch(
     const body = req.validatedBody;
     await requireProductExists(req.params.id, req.actor, "write");
     await assertProductDraftReferencesAccessible(req.actor, body.config);
-    const draft = await upsertDraft(req.params.id, body.config);
+    const draft = await upsertDraft(req.params.id, body.config, { baseRevision: body.baseRevision });
     await markStaleIfDraftChanged("PRODUCT", req.params.id, computeDraftHash(draft.configSnapshot));
-    res.json({ updatedAt: draft.updatedAt });
+    res.json({ updatedAt: draft.updatedAt, revision: draft.revision });
   }),
 );
 
@@ -491,7 +496,7 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "write");
     const draft = await revertProductDraft(req.params.id, req.actor);
-    res.json({ configSnapshot: draft.configSnapshot, updatedAt: draft.updatedAt });
+    res.json({ configSnapshot: draft.configSnapshot, revision: draft.revision, updatedAt: draft.updatedAt });
   }),
 );
 

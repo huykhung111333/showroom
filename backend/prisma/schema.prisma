@@ -259,6 +259,10 @@ model ProductDraft {
   productId             String    @unique
   product               Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   configSnapshot        Json      @default("{}")
+  // Monotonic optimistic-concurrency counter. A save may pass its baseRevision;
+  // the write only lands if it still matches, otherwise the client is stale
+  // (409). Mirrors ShowroomDraft.version.
+  revision              Int       @default(1)
   previewToken          String    @unique @default(cuid())
   previewTokenExpiresAt DateTime?
   createdAt             DateTime  @default(now())

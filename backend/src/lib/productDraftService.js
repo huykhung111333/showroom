@@ -24,7 +24,17 @@ export const productEditorInclude = {
   publishedConfig: true,
 };
 
-export async function upsertDraft(productId, configPatch, client = prisma) {
+/**
+ * Upsert a product draft, merging `configPatch` over the stored snapshot and
+ * bumping the optimistic `revision`.
+ *
+ * @param {object} [options]
+ * @param {import("@prisma/client").PrismaClient} [options.client]
+ * @param {number} [options.baseRevision] When provided, the update only lands
+ *   if the stored revision still equals it; otherwise a 409 DRAFT_REVISION_CONFLICT
+ *   is thrown so a stale client cannot clobber a newer draft.
+ */
+export async function upsertDraft(productId, configPatch, { client = prisma, baseRevision } = {}) {
   const existing = await client.productDraft.findUnique({ where: { productId } });
 
   if (existing) {
@@ -34,9 +44,26 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
         : {}),
       ...(configPatch && typeof configPatch === "object" ? configPatch : {}),
     };
+
+    if (baseRevision != null) {
+      // Conditional write: a concurrent save that already advanced the revision
+      // makes this match 0 rows → the caller's edit is stale.
+      const result = await client.productDraft.updateMany({
+        where: { productId, revision: baseRevision },
+        data: { configSnapshot: merged, revision: { increment: 1 } },
+      });
+      if (result.count === 0) {
+        throw new ApiError(409, "Draft has changed since it was last loaded", {
+          code: "DRAFT_REVISION_CONFLICT",
+          currentRevision: existing.revision,
+        });
+      }
+      return client.productDraft.findUnique({ where: { productId } });
+    }
+
     return client.productDraft.update({
       where: { productId },
-      data: { configSnapshot: merged },
+      data: { configSnapshot: merged, revision: { increment: 1 } },
     });
   }
 
@@ -45,6 +72,7 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
       id: randomUUID(),
       productId,
       configSnapshot: configPatch && typeof configPatch === "object" ? configPatch : {},
+      revision: 1,
       ...createPreviewToken(),
     },
   });
@@ -555,11 +583,11 @@ export async function revertProductDraft(productId, actor, client = prisma) {
     if (!product?.publishedAt) throw new ApiError(404, "No published version to revert to");
     const snapshot = buildConfigSnapshotFromProduct(product);
     await assertProductDraftReferencesAccessible(actor, snapshot, client);
-    return upsertDraft(productId, snapshot, client);
+    return upsertDraft(productId, snapshot, { client });
   }
 
   await assertProductDraftReferencesAccessible(actor, publishedConfig.configSnapshot, client);
-  return upsertDraft(productId, publishedConfig.configSnapshot, client);
+  return upsertDraft(productId, publishedConfig.configSnapshot, { client });
 }
 
 function buildConfigSnapshotFromProduct(product) {

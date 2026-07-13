@@ -22,7 +22,7 @@ export function VersionPanel({ adminApiKey }) {
     setRevertError(null);
     try {
       const body = await revertProductDraft(productId, adminApiKey);
-      init(productId, productMeta, body.configSnapshot, publishedConfigSnapshot, null, body.configSnapshot?.slug ?? null);
+      init(productId, productMeta, body.configSnapshot, publishedConfigSnapshot, null, body.configSnapshot?.slug ?? null, null, null, {}, body.revision ?? null);
       triggerValidate();
     } catch (err) {
       setRevertError(err.message);

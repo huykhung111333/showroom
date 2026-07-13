@@ -83,9 +83,13 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Autosave
   isDirty: false,
-  autosaveStatus: "idle", // idle | saving | saved | error
+  autosaveStatus: "idle", // idle | saving | saved | error | conflict
   lastSavedAt: null,
   _autosaveTimer: null,
+  // Server-confirmed ProductDraft.revision (optimistic concurrency, T8). Sent as
+  // baseRevision on save; a 409 means another client advanced it and this save
+  // must not clobber theirs.
+  draftRevision: null,
   // Monotonic edit counter, bumped whenever an edit schedules a save. A save
   // captures this value when it dispatches; if it has advanced by the time the
   // response lands, the operator edited mid-flight and the save must NOT mark
@@ -117,7 +121,7 @@ export const useProductEditorStore = create((set, get) => ({
 
   // Actions
 
-  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null, hotspotClickCounts = {}) {
+  init(productId, productMeta, draftSnapshot, publishedConfigSnapshot, checklist, productSlug, draftPreviewToken = null, adminApiKey = null, hotspotClickCounts = {}, draftRevision = null) {
     const base = draftSnapshot && typeof draftSnapshot === "object"
       ? { ...createEmptyConfig(productMeta?.name), ...draftSnapshot }
       : createEmptyConfig(productMeta?.name);
@@ -182,6 +186,7 @@ export const useProductEditorStore = create((set, get) => ({
       _autosaveTimer: null,
       editRevision: 0,
       _savePromise: null,
+      draftRevision: typeof draftRevision === "number" ? draftRevision : null,
       currentCameraState: null,
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
@@ -520,6 +525,7 @@ export const useProductEditorStore = create((set, get) => ({
     if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
     const dispatchedRevision = state.editRevision;
     const dispatchedConfig = state.draftConfig;
+    const baseRevision = state.draftRevision;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     try {
@@ -532,16 +538,29 @@ export const useProductEditorStore = create((set, get) => ({
           csrfToken: getCsrfToken(),
         }),
         credentials: "include",
-        body: JSON.stringify({ config: dispatchedConfig }),
+        body: JSON.stringify({
+          config: dispatchedConfig,
+          // Optimistic concurrency (T8): only send once we know the server
+          // revision. A stale save is rejected instead of clobbering.
+          ...(typeof baseRevision === "number" ? { baseRevision } : {}),
+        }),
       });
+      if (response.status === 409) {
+        // Another client advanced the draft. Surface a conflict and stop —
+        // never silently overwrite the newer server draft.
+        set({ autosaveStatus: "conflict" });
+        return { ok: false, conflict: true };
+      }
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
+      const result = await response.json().catch(() => ({}));
+      const nextRevision = typeof result?.revision === "number" ? { draftRevision: result.revision } : {};
       const editedSinceDispatch = get().editRevision !== dispatchedRevision;
       if (editedSinceDispatch) {
         // Operator edited while this request was in flight. Record progress but
         // stay dirty and "saving" so the loop persists the newest draft next.
-        set({ autosaveStatus: "saving", lastSavedAt: new Date() });
+        set({ autosaveStatus: "saving", lastSavedAt: new Date(), ...nextRevision });
       } else {
-        set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
+        set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date(), ...nextRevision });
       }
       get()._validateChecklist();
       return { ok: true };
