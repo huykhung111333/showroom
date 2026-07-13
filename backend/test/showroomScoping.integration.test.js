@@ -20,6 +20,7 @@ const userIds = [];
 const showroomIds = [];
 const productIds = [];
 const assetIds = [];
+const environmentIds = [];
 
 async function makeOrg(name) {
   const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
@@ -70,6 +71,7 @@ before(async () => {
 
 after(async () => {
   await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
+  await prisma.environment.deleteMany({ where: { id: { in: environmentIds } } });
   // Products reference assets (modelAsset onDelete: Restrict), so delete them first.
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
@@ -78,6 +80,20 @@ after(async () => {
   await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   await shutdownServer(server);
 });
+
+async function makeAsset({ organizationId = null, kind = "MODEL" } = {}) {
+  const asset = await prisma.asset.create({
+    data: {
+      key: `${kind === "IMAGE" ? "images" : kind === "HDR" ? "environments" : "models"}/scoped-${randomUUID()}.${kind === "IMAGE" ? "png" : kind === "HDR" ? "hdr" : "glb"}`,
+      kind,
+      status: "READY",
+      organizationId,
+      visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
+    },
+  });
+  assetIds.push(asset.id);
+  return asset;
+}
 
 test("org actor lists own-org + shared showrooms only", async () => {
   const orgA = await makeOrg("srA");
@@ -247,4 +263,77 @@ test("T5 regression: org A can link a shared product into a placement", async ()
     body: { config, version: created.draft.version },
   });
   assert.equal(saved.status, 200, "a shared/system product stays linkable across orgs");
+});
+
+test("REPRO(T5): Showroom draft cannot reference another org's placement, media, or environment Asset", async () => {
+  const orgA = await makeOrg("showroomRefA");
+  const orgB = await makeOrg("showroomRefB");
+  const authA = await makeOrgUser(orgA.id);
+  const otherModel = await makeAsset({ organizationId: orgB.id });
+  const otherImage = await makeAsset({ organizationId: orgB.id, kind: "IMAGE" });
+  const otherHdr = await makeAsset({ organizationId: orgB.id, kind: "HDR" });
+  const environmentId = `org-b-environment-${randomUUID()}`;
+  environmentIds.push(environmentId);
+  await prisma.environment.create({
+    data: { id: environmentId, name: "Org B HDR", hdrUrl: otherHdr.key, hdrAssetId: otherHdr.id, status: "PUBLIC" },
+  });
+
+  const createdRes = await api("/admin/showrooms", {
+    method: "POST",
+    auth: authA,
+    body: { name: `Cross-tenant assets ${randomUUID()}` },
+  });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  showroomIds.push(created.id);
+
+  const placement = (assetId, isRoomShell = false) => ({
+    localId: `placement-${assetId}`,
+    assetId,
+    linkedProductId: null,
+    instanceLabel: "Cross-tenant asset",
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+    visible: true, isInteractive: false, isRoomShell,
+  });
+  const rejectedConfigs = [
+    { ...created.draft.configSnapshot, placements: [placement(otherModel.id)] },
+    { ...created.draft.configSnapshot, spaceType: "BOUNDED_ROOM", placements: [placement(otherModel.id, true)] },
+    { ...created.draft.configSnapshot, placements: [placement(otherImage.id)] },
+    { ...created.draft.configSnapshot, thumbnailAssetId: otherImage.id },
+    { ...created.draft.configSnapshot, gallery: [{ assetId: otherImage.id, altText: "Other org" }] },
+    { ...created.draft.configSnapshot, environmentConfig: { id: environmentId } },
+  ];
+  for (const config of rejectedConfigs) {
+    const saved = await api(`/admin/showrooms/${created.id}/draft`, {
+      method: "PATCH", auth: authA, body: { config, version: created.draft.version },
+    });
+    assert.equal(saved.status, 404, "cross-org Showroom references must not disclose existence");
+  }
+});
+
+test("REPRO(T5): Showroom publish revalidates reference ownership after a draft is saved", async () => {
+  const orgA = await makeOrg("showroomPublishA");
+  const orgB = await makeOrg("showroomPublishB");
+  const authA = await makeOrgUser(orgA.id);
+  const model = await makeAsset({ organizationId: orgA.id });
+  const createdRes = await api("/admin/showrooms", {
+    method: "POST", auth: authA, body: { name: `Publish revalidation ${randomUUID()}` },
+  });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  showroomIds.push(created.id);
+  const config = {
+    ...created.draft.configSnapshot,
+    placements: [{
+      localId: "owned-placement", assetId: model.id, linkedProductId: null, instanceLabel: "Owned model",
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, isInteractive: false,
+    }],
+  };
+  assert.equal((await api(`/admin/showrooms/${created.id}/draft`, {
+    method: "PATCH", auth: authA, body: { config, version: created.draft.version },
+  })).status, 200);
+
+  await prisma.asset.update({ where: { id: model.id }, data: { organizationId: orgB.id, visibility: "ORGANIZATION" } });
+  const published = await api(`/admin/showrooms/${created.id}/publish`, { method: "POST", auth: authA });
+  assert.equal(published.status, 404, "a reference that moved out of scope blocks publish");
 });

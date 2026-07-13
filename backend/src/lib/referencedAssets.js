@@ -1,5 +1,4 @@
 import prisma from "./prisma.js";
-import { assertReadyAsset } from "./assetService.js";
 import { ApiError } from "../middleware/errors.js";
 
 /**
@@ -36,11 +35,12 @@ export function collectProductAssetReferences(config) {
 }
 
 /**
- * Assert that every asset the product config references is usable by
- * `destinationOrgId`: it exists, is not soft-deleted, and is either shared
- * (organizationId null) or owned by that org. The model reference is
- * additionally required to be a READY MODEL with no validation errors
- * (via {@link assertReadyAsset}).
+ * Assert that copied Product references are usable by `destinationOrgId`.
+ * Duplicate copies draft state, so it deliberately does not enforce READY:
+ * publish owns readiness. Validation instead follows purpose: model requires
+ * MODEL, gallery requires IMAGE when it resolves an Asset row, and thumbnail
+ * plus hotspot media only enforce tenant scope. Key-only gallery/hotspot media
+ * may exist in object storage without a corresponding Asset row.
  *
  * A cross-org, missing, deleted, or otherwise-unusable reference fails the
  * whole operation with a generic 409 that never leaks the referenced
@@ -69,22 +69,26 @@ export async function assertProductReferencesUsable(config, destinationOrgId, cl
 
   for (const ref of references) {
     const asset = (ref.assetId && byId.get(ref.assetId)) || (ref.key && byKey.get(ref.key)) || null;
-    assertReferenceInScope(asset, destinationOrgId);
-    if (ref.purpose === "model" && assertReadyAsset(asset, "MODEL", "model asset")) {
-      throw referenceNotAvailable();
-    }
+    assertReferenceUsableForPurpose(ref, asset, destinationOrgId);
   }
 }
 
-function assertReferenceInScope(asset, destinationOrgId) {
+function assertReferenceUsableForPurpose(ref, asset, destinationOrgId) {
+  if (!asset) {
+    if (ref.purpose === "hotspotMedia" || (ref.purpose === "gallery" && !ref.assetId && ref.key)) return;
+    throw referenceNotAvailable();
+  }
+
   const usable =
-    asset &&
     !asset.deletedAt &&
     (asset.organizationId == null || asset.organizationId === destinationOrgId);
   if (!usable) throw referenceNotAvailable();
+
+  if (ref.purpose === "model" && asset.kind !== "MODEL") throw referenceNotAvailable();
+  if (ref.purpose === "gallery" && asset.kind !== "IMAGE") throw referenceNotAvailable();
 }
 
-// Generic — deliberately identical for cross-org / missing / not-ready so the
+// Generic — deliberately identical for cross-org / missing / wrong-kind so the
 // caller cannot distinguish why a reference was rejected.
 function referenceNotAvailable() {
   return new ApiError(409, "This product references a resource that is not available here");

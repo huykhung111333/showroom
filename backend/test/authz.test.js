@@ -8,6 +8,8 @@ import {
   legacySystemActor,
   resourceScopeWhere,
 } from "../src/lib/authz.js";
+import { ApiError } from "../src/middleware/errors.js";
+import { assertReferencedResourceAccess } from "../src/middleware/authz.js";
 
 function actor({ systemRoles = [], organizationId = null, organizationRole = null, publishPolicy = "DIRECT" }) {
   return {
@@ -73,6 +75,18 @@ test("nobody can access a soft-deleted resource", () => {
   const deleted = { organizationId: "orgA", deletedAt: new Date() };
   assert.equal(canAccessResource(sysAdmin, deleted, "read"), false);
   assert.equal(canAccessResource(orgAdminA, deleted, "write"), false);
+});
+
+test("referenced resources use read scope: own and shared allowed, unavailable or cross-org return 404", () => {
+  assert.doesNotThrow(() => assertReferencedResourceAccess(orgAdminA, orgAowned, "Asset"));
+  assert.doesNotThrow(() => assertReferencedResourceAccess(orgAdminA, shared, "Product"));
+
+  for (const resource of [null, orgBowned, { organizationId: "orgA", deletedAt: new Date() }]) {
+    assert.throws(
+      () => assertReferencedResourceAccess(orgAdminA, resource, "Asset"),
+      (error) => error instanceof ApiError && error.status === 404 && error.message === "Asset not found",
+    );
+  }
 });
 
 test("legacySystemActor is a full system admin for dual-auth compatibility", () => {

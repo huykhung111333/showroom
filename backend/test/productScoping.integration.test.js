@@ -257,7 +257,7 @@ test("T2: duplicate keeps a usable shared model reference", async () => {
   assert.equal(row.modelAssetId, sharedModel.id, "shared model reference survives the copy");
 });
 
-test("T2: duplicate rejects a copied model that is not usable (not READY)", async () => {
+test("T2: duplicate keeps a same-tenant model draft that is not READY", async () => {
   const orgA = await makeOrg("dupPendingA");
   const authA = await makeOrgUser(orgA.id);
   const pendingModel = await makeAsset({ organizationId: orgA.id, kind: "MODEL", status: "PENDING" });
@@ -272,9 +272,8 @@ test("T2: duplicate rejects a copied model that is not usable (not READY)", asyn
     auth: authA,
     body: { name: "Copy with pending model" },
   });
-  const status = res.status;
-  if (status === 201) productIds.push((await res.json()).id);
-  assert.equal(status, 409, "a not-READY copied reference must fail the whole duplicate");
+  assert.equal(res.status, 201, "duplicate copies a draft; readiness is enforced only at publish");
+  productIds.push((await res.json()).id);
 });
 
 test("T2: duplicate rejects a copied snapshot reference owned by another org", async () => {
@@ -297,6 +296,91 @@ test("T2: duplicate rejects a copied snapshot reference owned by another org", a
   const status = res.status;
   if (status === 201) productIds.push((await res.json()).id);
   assert.equal(status, 409, "a cross-org snapshot reference must fail the whole duplicate");
+});
+
+test("T2: duplicate rejects a cross-org relational model even when the snapshot model is shared", async () => {
+  const orgA = await makeOrg("dupRelModelA");
+  const orgB = await makeOrg("dupRelModelB");
+  const authA = await makeOrgUser(orgA.id);
+  const crossOrgModel = await makeAsset({ organizationId: orgB.id, kind: "MODEL" });
+  const sharedModel = await makeAsset({ organizationId: null, kind: "MODEL" });
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    modelAssetId: crossOrgModel.id,
+    draftConfig: { name: "Scoped", modelAssetId: sharedModel.id },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy with hidden cross-org relational model" },
+  });
+  assert.equal(res.status, 409, "both persisted and snapshot model references must be in scope");
+});
+
+test("T2: duplicate keeps hotspot media and gallery keys that have no Asset row", async () => {
+  const orgA = await makeOrg("dupKeyOnlyA");
+  const authA = await makeOrgUser(orgA.id);
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    draftConfig: {
+      name: "Scoped",
+      gallery: [{ key: "images/imported-gallery-only.png" }],
+      hotspots: [{ action: { media: { assetKey: "images/imported-hotspot-only.png" } } }],
+    },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy with key-only media" },
+  });
+  assert.equal(res.status, 201, "key-only media is valid without an Asset row");
+  productIds.push((await res.json()).id);
+});
+
+test("T2: duplicate rejects gallery assets that are cross-org or not IMAGE", async () => {
+  const orgA = await makeOrg("dupGalleryA");
+  const orgB = await makeOrg("dupGalleryB");
+  const authA = await makeOrgUser(orgA.id);
+  const crossOrgImage = await makeAsset({ organizationId: orgB.id, kind: "IMAGE" });
+  const sameOrgModel = await makeAsset({ organizationId: orgA.id, kind: "MODEL" });
+
+  for (const [assetId, name] of [[crossOrgImage.id, "cross-org gallery"], [sameOrgModel.id, "wrong-kind gallery"]]) {
+    const source = await makeProduct({
+      organizationId: orgA.id,
+      draftConfig: { name: "Scoped", gallery: [{ assetId }] },
+    });
+    const res = await api(`/admin/products/${source}/duplicate`, {
+      method: "POST",
+      auth: authA,
+      body: { name },
+    });
+    assert.equal(res.status, 409, `${name} must not be copied`);
+  }
+});
+
+test("T2: duplicate keeps a pending IMAGE gallery and tenant-owned thumbnail of any kind", async () => {
+  const orgA = await makeOrg("dupDraftMediaA");
+  const authA = await makeOrgUser(orgA.id);
+  const pendingImage = await makeAsset({ organizationId: orgA.id, kind: "IMAGE", status: "PENDING" });
+  const nonImageThumbnail = await makeAsset({ organizationId: orgA.id, kind: "MODEL" });
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    draftConfig: {
+      name: "Scoped",
+      thumbnailAssetId: nonImageThumbnail.id,
+      gallery: [{ assetId: pendingImage.id }],
+    },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy draft media" },
+  });
+  assert.equal(res.status, 201, "duplicate must not apply publish readiness or thumbnail-kind rules");
+  productIds.push((await res.json()).id);
 });
 
 test("T2: duplicate is audited with the destination organization", async () => {

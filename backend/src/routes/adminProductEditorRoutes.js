@@ -11,7 +11,7 @@ import {
   productEditorInclude,
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
-import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { assertReferencedResourceAccess, assertResourceAccess, requirePermission } from "../middleware/authz.js";
 import { hasPermission } from "../lib/authz.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { serializeProduct } from "../lib/productLifecycle.js";
@@ -20,6 +20,7 @@ import { getHotspotClickCounts } from "../lib/hotspotClicks.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
+import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -146,6 +147,7 @@ router.post(
     let modelAsset = null;
     if (body.modelAssetId) {
       modelAsset = await prisma.asset.findUnique({ where: { id: body.modelAssetId } });
+      assertReferencedResourceAccess(req.actor, modelAsset, "Asset");
       if (!modelAsset) throw new ApiError(404, "Model asset not found");
       if (modelAsset.kind !== "MODEL") throw new ApiError(409, "Asset must be a MODEL");
       if (modelAsset.status !== "READY") throw new ApiError(409, "Model asset must be READY");
@@ -201,7 +203,7 @@ router.get(
     });
     assertResourceAccess(req.actor, product, "read", "Product");
 
-    const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id);
+    const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id, req.actor);
 
     const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
       ? {
@@ -248,6 +250,7 @@ router.patch(
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
     await requireProductExists(req.params.id, req.actor, "write");
+    await assertProductDraftReferencesAccessible(req.actor, body.config);
     const draft = await upsertDraft(req.params.id, body.config);
     await markStaleIfDraftChanged("PRODUCT", req.params.id, computeDraftHash(draft.configSnapshot));
     res.json({ updatedAt: draft.updatedAt });
@@ -258,7 +261,7 @@ router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "write");
-    const result = await validateProductDraftForPublish(req.params.id);
+    const result = await validateProductDraftForPublish(req.params.id, req.actor);
     res.json(result);
   }),
 );
@@ -285,7 +288,7 @@ router.post(
       throw new ApiError(400, "This product does not use the publish review workflow");
     }
 
-    const { valid, errors, warnings } = await validateProductDraftForPublish(product.id);
+    const { valid, errors, warnings } = await validateProductDraftForPublish(product.id, req.actor);
     if (!valid) {
       throw new ApiError(400, "Product cannot be submitted for review", { validationErrors: errors });
     }
@@ -356,7 +359,7 @@ router.post(
     // inconsistency (worst case: a crash mid-request leaves a SUBMITTED
     // review pointing at an already-published product, recoverable via
     // override-publish).
-    await publishProductDraft(product.id);
+    await publishProductDraft(product.id, req.actor);
     const updatedReview = await prisma.publishReview.update({
       where: { id: review.id },
       data: {
@@ -429,7 +432,7 @@ router.post(
     // stuck SUBMITTED/STALE/REJECTED review (docs/10 Workflow step 8).
     // Always publishes the current draft; PublishReview keeps no separate
     // config snapshot to "replay" an older state.
-    await publishProductDraft(req.params.id);
+    await publishProductDraft(req.params.id, req.actor);
     const updated = await prisma.publishReview.update({
       where: { id: review.id },
       data: {
@@ -447,7 +450,7 @@ router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "publish");
-    const updated = await publishProductDraft(req.params.id);
+    const updated = await publishProductDraft(req.params.id, req.actor);
     res.json(serializeProductForEditor(req, updated));
   }),
 );
@@ -456,7 +459,7 @@ router.post(
   "/:id/revert",
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "write");
-    const draft = await revertProductDraft(req.params.id);
+    const draft = await revertProductDraft(req.params.id, req.actor);
     res.json({ configSnapshot: draft.configSnapshot, updatedAt: draft.updatedAt });
   }),
 );
@@ -467,6 +470,7 @@ router.put(
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
     await requireProductExists(req.params.id, req.actor, "write");
+    await assertProductDraftReferencesAccessible(req.actor, { hotspots: body.hotspots });
     const draft = await upsertDraft(req.params.id, { hotspots: body.hotspots });
     res.json({ hotspots: draft.configSnapshot?.hotspots ?? [], updatedAt: draft.updatedAt });
   }),

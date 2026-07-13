@@ -55,11 +55,11 @@ async function makeAsset({ organizationId = null } = {}) {
   return asset.id;
 }
 
-async function makeReadyAsset({ organizationId = null, etag, sizeBytes = 10 } = {}) {
+async function makeReadyAsset({ organizationId = null, etag, sizeBytes = 10, kind = "MODEL" } = {}) {
   const asset = await prisma.asset.create({
     data: {
-      key: `models/dup-${randomUUID()}.glb`,
-      kind: "MODEL",
+      key: `${kind === "IMAGE" ? "images" : "models"}/dup-${randomUUID()}.${kind === "IMAGE" ? "png" : "glb"}`,
+      kind,
       status: "READY",
       sizeBytes,
       organizationId,
@@ -228,4 +228,144 @@ test("T4 regression: org A can create a product referencing a shared model asset
   const row = await prisma.product.findUnique({ where: { id: created.id } });
   assert.equal(row.modelAssetId, sharedModel);
   assert.equal(row.organizationId, orgA.id);
+});
+
+test("REPRO(T4): Product model replacement and draft references cannot use another org's assets", async () => {
+  const orgA = await makeOrg("productRefA");
+  const orgB = await makeOrg("productRefB");
+  const authA = await makeOrgUser(orgA.id);
+  const ownModel = await makeReadyAsset({ organizationId: orgA.id });
+  const otherModel = await makeReadyAsset({ organizationId: orgB.id });
+  const otherImage = await makeReadyAsset({ organizationId: orgB.id, kind: "IMAGE" });
+
+  const created = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "Scoped Product", modelAssetId: ownModel },
+  });
+  assert.equal(created.status, 201);
+  const { id: productId } = await created.json();
+  productIds.push(productId);
+
+  const replace = await api(`/admin/products/${productId}/model-asset`, {
+    method: "PATCH",
+    auth: authA,
+    body: { assetId: otherModel },
+  });
+  assert.equal(replace.status, 404);
+  assert.ok((await replace.json()).requestId, "cross-org errors retain request correlation");
+
+  const rejectedDrafts = [
+    { modelAssetId: otherModel },
+    { gallery: [{ assetId: otherImage, altText: "Other org" }] },
+    { thumbnailAssetId: otherImage },
+    { hotspots: [{ action: { media: { assetKey: (await prisma.asset.findUniqueOrThrow({ where: { id: otherImage } })).key } } }] },
+  ];
+  for (const config of rejectedDrafts) {
+    const draft = await api(`/admin/products/${productId}/draft`, {
+      method: "PATCH",
+      auth: authA,
+      body: { config },
+    });
+    assert.equal(draft.status, 404, "cross-org draft reference must be indistinguishable from not-found");
+  }
+});
+
+test("REPRO(T4): both Product publish routes revalidate draft asset scope after ownership changes", async () => {
+  const orgA = await makeOrg("publishRefA");
+  const orgB = await makeOrg("publishRefB");
+  const authA = await makeOrgUser(orgA.id);
+  const modelId = await makeReadyAsset({ organizationId: orgA.id });
+
+  const created = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "Revalidate on publish", modelAssetId: modelId },
+  });
+  assert.equal(created.status, 201);
+  const { id: productId } = await created.json();
+  productIds.push(productId);
+
+  await prisma.asset.update({ where: { id: modelId }, data: { organizationId: orgB.id, visibility: "ORGANIZATION" } });
+  const publish = await api(`/admin/products/${productId}/publish`, { method: "POST", auth: authA });
+  assert.equal(publish.status, 404, "a referenced asset that moved to another org blocks publish");
+
+  const legacyPublish = await api(`/admin/products/${productId}/publish`, { method: "PATCH", auth: authA });
+  assert.equal(legacyPublish.status, 404, "the legacy PATCH publish route must enforce the same reference scope");
+
+  await prisma.productPublishedConfig.create({
+    data: { id: randomUUID(), productId, configSnapshot: { name: "Old snapshot", modelAssetId: modelId } },
+  });
+  const revert = await api(`/admin/products/${productId}/revert`, { method: "POST", auth: authA });
+  assert.equal(revert.status, 404, "revert cannot restore a snapshot with a now-cross-org reference");
+});
+
+test("REPRO(T4): legacy PATCH publish revalidates the relational model when its draft snapshot differs", async () => {
+  const orgA = await makeOrg("legacyPublishRelationA");
+  const orgB = await makeOrg("legacyPublishRelationB");
+  const authA = await makeOrgUser(orgA.id);
+  const sharedModel = await makeReadyAsset({ organizationId: null });
+  const ownModel = await makeReadyAsset({ organizationId: orgA.id });
+
+  const created = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "Legacy publish relation scope", modelAssetId: sharedModel },
+  });
+  assert.equal(created.status, 201);
+  const { id: productId } = await created.json();
+  productIds.push(productId);
+
+  const colorId = randomUUID();
+  const materialId = randomUUID();
+  const hotspotId = randomUUID();
+  await prisma.productColor.create({
+    data: { id: colorId, productId, label: "Default", value: "#ffffff" },
+  });
+  await prisma.productMaterial.create({
+    data: { id: materialId, productId, label: "Default", roughness: 0.5, metalness: 0 },
+  });
+  await prisma.hotspot.create({
+    data: {
+      id: hotspotId,
+      productId,
+      title: "Hotspot",
+      description: "Required by the legacy publish validator",
+      markerPosition: [0, 0, 0],
+      cameraPosition: [0, 1, 3],
+      target: [0, 0, 0],
+    },
+  });
+  await prisma.tourStep.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      order: 0,
+      hotspotId,
+      title: "Step",
+      description: "Required by the legacy publish validator",
+      cameraPosition: [0, 1, 3],
+      target: [0, 0, 0],
+      duration: 1000,
+    },
+  });
+  await prisma.product.update({
+    where: { id: productId },
+    data: { defaultColorId: colorId, defaultMaterialId: materialId },
+  });
+
+  const replace = await api(`/admin/products/${productId}/model-asset`, {
+    method: "PATCH",
+    auth: authA,
+    body: { assetId: ownModel },
+  });
+  assert.equal(replace.status, 200);
+
+  await prisma.asset.update({
+    where: { id: ownModel },
+    data: { organizationId: orgB.id, visibility: "ORGANIZATION" },
+  });
+
+  const publish = await api(`/admin/products/${productId}/publish`, { method: "PATCH", auth: authA });
+  assert.equal(publish.status, 404, "the relational model cannot be masked by an accessible draft snapshot");
 });

@@ -151,7 +151,7 @@ router.patch(
   validateBody(patchDraftSchema),
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "write");
-    const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version);
+    const draft = await patchShowroomDraft(req.params.id, req.validatedBody.config, req.validatedBody.version, req.actor);
     await markStaleIfDraftChanged("SHOWROOM", req.params.id, computeDraftHash(draft.configSnapshot));
     res.json({
       configSnapshot: await serializeShowroomConfig(req, draft.configSnapshot),
@@ -165,7 +165,7 @@ router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "read");
-    res.json(await validateShowroomDraftForPublish(req.params.id));
+    res.json(await validateShowroomDraftForPublish(req.params.id, req.actor));
   }),
 );
 
@@ -191,7 +191,7 @@ router.post(
       throw new ApiError(400, "This showroom does not use the publish review workflow");
     }
 
-    const { valid, errors, warnings } = await validateShowroomDraftForPublish(showroom.id);
+    const { valid, errors, warnings } = await validateShowroomDraftForPublish(showroom.id, req.actor);
     if (!valid) {
       throw new ApiError(400, "Showroom cannot be submitted for review", { validationErrors: errors });
     }
@@ -230,7 +230,7 @@ router.post(
     // publishShowroomDraft opens its own internal transaction — see the
     // matching comment on the Product approve route for why this can't be
     // nested inside an outer transaction.
-    await publishShowroomDraft(req.params.id);
+    await publishShowroomDraft(req.params.id, req.actor);
     const updatedReview = await prisma.publishReview.update({
       where: { id: review.id },
       data: {
@@ -298,7 +298,7 @@ router.post(
       throw new ApiError(409, `Review is already ${review.status.toLowerCase()}`);
     }
 
-    await publishShowroomDraft(req.params.id);
+    await publishShowroomDraft(req.params.id, req.actor);
     const updated = await prisma.publishReview.update({
       where: { id: review.id },
       data: {
@@ -316,7 +316,7 @@ router.post(
   "/:id/publish",
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "publish");
-    const updated = await publishShowroomDraft(req.params.id);
+    const updated = await publishShowroomDraft(req.params.id, req.actor);
     res.json(await serializeShowroom(req, updated));
   }),
 );

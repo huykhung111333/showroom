@@ -30,6 +30,18 @@ export function assertResourceAccess(actor, resource, action, label = "Resource"
   }
 }
 
+/**
+ * Guard an Asset, Product, or other resource supplied as a reference rather
+ * than as the route's root resource. References always use read semantics:
+ * same-org and shared resources are usable, while missing, deleted, and
+ * cross-org resources are all reported as 404 so their existence is not
+ * disclosed. Kind and lifecycle checks remain the caller's domain-specific
+ * responsibility.
+ */
+export function assertReferencedResourceAccess(actor, resource, label = "Resource") {
+  assertResourceAccess(actor, resource, "read", label);
+}
+
 export function requirePermission(permission) {
   return (req, res, next) => {
     if (hasPermission(req.actor, permission)) return next();

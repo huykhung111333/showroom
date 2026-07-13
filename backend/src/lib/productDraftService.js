@@ -4,6 +4,7 @@ import { assertReadyAsset } from "./assetService.js";
 import { normalizeGalleryItems, validateGalleryForPublish } from "./productGallery.js";
 import { canAccessResource, isSystemActor } from "./authz.js";
 import { assertProductReferencesUsable } from "./referencedAssets.js";
+import { assertProductDraftReferencesAccessible } from "./productReferenceAccess.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -48,7 +49,7 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
   });
 }
 
-export async function validateProductDraftForPublish(productId, client = prisma) {
+export async function validateProductDraftForPublish(productId, actor, client = prisma) {
   const product = await client.product.findUnique({
     where: { id: productId },
     include: { modelAsset: true, draft: true },
@@ -59,6 +60,16 @@ export async function validateProductDraftForPublish(productId, client = prisma)
     typeof product.draft.configSnapshot === "object")
     ? product.draft.configSnapshot
     : {};
+
+  await assertProductDraftReferencesAccessible(
+    actor,
+    {
+      ...config,
+      modelAssetId: config.modelAssetId ?? product.modelAssetId,
+      thumbnailAssetId: config.thumbnailAssetId ?? product.thumbnailAssetId,
+    },
+    client,
+  );
 
   const errors = [];
   const warnings = [];
@@ -379,8 +390,8 @@ function validateTargetMaterialNames(value, field, label, errors, options = {}) 
   }
 }
 
-export async function publishProductDraft(productId, client = prisma) {
-  const { valid, errors } = await validateProductDraftForPublish(productId, client);
+export async function publishProductDraft(productId, actor, client = prisma) {
+  const { valid, errors } = await validateProductDraftForPublish(productId, actor, client);
   if (!valid) {
     throw new ApiError(400, "Product cannot be published", { validationErrors: errors });
   }
@@ -518,7 +529,7 @@ async function syncColorsAndMaterials(productId, config, tx) {
   }
 }
 
-export async function revertProductDraft(productId, client = prisma) {
+export async function revertProductDraft(productId, actor, client = prisma) {
   const publishedConfig = await client.productPublishedConfig.findUnique({ where: { productId } });
   if (!publishedConfig) {
     const product = await client.product.findUnique({
@@ -526,9 +537,12 @@ export async function revertProductDraft(productId, client = prisma) {
       include: productEditorInclude,
     });
     if (!product?.publishedAt) throw new ApiError(404, "No published version to revert to");
-    return upsertDraft(productId, buildConfigSnapshotFromProduct(product), client);
+    const snapshot = buildConfigSnapshotFromProduct(product);
+    await assertProductDraftReferencesAccessible(actor, snapshot, client);
+    return upsertDraft(productId, snapshot, client);
   }
 
+  await assertProductDraftReferencesAccessible(actor, publishedConfig.configSnapshot, client);
   return upsertDraft(productId, publishedConfig.configSnapshot, client);
 }
 
@@ -606,10 +620,12 @@ function buildConfigSnapshotFromProduct(product) {
  * - `createdByUserId` records the acting user (null only for the test-only
  *   legacy actor).
  * - Every reference carried by the copied snapshot (model, thumbnail, gallery,
- *   hotspot media) is revalidated against the destination owner inside the
- *   transaction; a stale/cross-org/not-ready reference fails the whole
- *   operation with a generic 409 that never leaks the reference's id or owner
- *   and never silently strips it.
+ *   hotspot media), plus the relational `source.modelAssetId` copied onto the
+ *   Product row, is revalidated against the destination owner inside the
+ *   transaction. Duplicate checks tenant + purpose kind, not READY; publish
+ *   owns readiness. An invalid resolved reference fails the whole operation
+ *   with a generic 409 that never leaks its id or owner and never silently
+ *   strips it.
  */
 export async function duplicateProduct({ sourceProductId, name, actor, client = prisma }) {
   const source = await client.product.findUnique({
@@ -635,12 +651,14 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
     name,
     slug: undefined,
   };
-  // The relational model may not be mirrored in the snapshot; validate whatever
-  // the copy will actually carry.
-  const referenceView = { ...newConfig, modelAssetId: newConfig.modelAssetId ?? source.modelAssetId ?? null };
-
   return client.$transaction(async (tx) => {
-    await assertProductReferencesUsable(referenceView, destinationOrgId, tx);
+    // The draft snapshot and Product relation are both copied and may diverge.
+    // Validate independently so a valid snapshot cannot mask a cross-org
+    // relational model that would otherwise be persisted onto the new Product.
+    await assertProductReferencesUsable(newConfig, destinationOrgId, tx);
+    if (source.modelAssetId) {
+      await assertProductReferencesUsable({ modelAssetId: source.modelAssetId }, destinationOrgId, tx);
+    }
 
     const newProduct = await tx.product.create({
       data: {

@@ -7,9 +7,10 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { assertReadyAsset } from "../lib/assetService.js";
+import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
-import { assertResourceAccess } from "../middleware/authz.js";
+import { assertReferencedResourceAccess, assertResourceAccess } from "../middleware/authz.js";
 import { resourceScopeWhere } from "../lib/authz.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -77,6 +78,15 @@ router.patch(
   "/:id/publish",
   asyncHandler(async (req, res) => {
     const product = await findProductConfig(req.params.id, req.actor, "write");
+    const draft = await prisma.productDraft.findUnique({ where: { productId: product.id } });
+    const snapshot = draft?.configSnapshot ?? product.publishedConfig?.configSnapshot ?? {};
+    // Snapshot references and the legacy relational columns can diverge after
+    // PATCH /:id/model-asset, so neither source may mask the other here.
+    await assertProductDraftReferencesAccessible(req.actor, snapshot);
+    await assertProductDraftReferencesAccessible(req.actor, {
+      modelAssetId: product.modelAssetId,
+      thumbnailAssetId: product.thumbnailAssetId,
+    });
     assertProductCanBePublished(product);
 
     const updated = await prisma.product.update({
@@ -123,6 +133,7 @@ router.patch(
     const product = await findProductConfig(req.params.id, req.actor, "write");
 
     const newAsset = await prisma.asset.findUnique({ where: { id: assetId } });
+    if (newAsset) assertReferencedResourceAccess(req.actor, newAsset, "Asset");
     const assetError = assertReadyAsset(newAsset, "MODEL", "model asset");
     if (assetError) throw new ApiError(400, assetError);
 

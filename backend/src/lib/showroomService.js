@@ -3,6 +3,7 @@ import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "./environmentAssets.js";
 import { storageProvider } from "./storageProvider.js";
+import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAccess.js";
 import { ApiError } from "../middleware/errors.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
@@ -99,7 +100,7 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
   });
 }
 
-export async function patchShowroomDraft(showroomId, configPatch, expectedVersion, client = prisma) {
+export async function patchShowroomDraft(showroomId, configPatch, expectedVersion, actor, client = prisma) {
   const draft = await client.showroomDraft.findUnique({ where: { showroomId } });
   if (!draft) throw new ApiError(404, "Showroom draft not found");
   if (expectedVersion != null && Number(expectedVersion) !== draft.version) {
@@ -117,6 +118,7 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
   }
   const current = objectOrEmpty(draft.configSnapshot);
   const nextConfig = { ...current, ...patch };
+  await assertShowroomDraftReferencesAccessible(actor, nextConfig, client);
   const thumbnailIssue = await getShowroomThumbnailAssetIssue(nextConfig.thumbnailAssetId, client);
   if (thumbnailIssue) {
     throw new ApiError(400, thumbnailIssue.message, {
@@ -179,7 +181,7 @@ export async function transitionShowroomStatus(showroomId, targetStatus, client 
   });
 }
 
-export async function validateShowroomDraftForPublish(showroomId, client = prisma) {
+export async function validateShowroomDraftForPublish(showroomId, actor, client = prisma) {
   const showroom = await client.showroom.findUnique({
     where: { id: showroomId },
     include: showroomInclude,
@@ -189,6 +191,8 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
   const config = showroom.draft?.configSnapshot
     ? objectOrEmpty(showroom.draft.configSnapshot)
     : createDefaultShowroomConfig(showroom);
+
+  await assertShowroomDraftReferencesAccessible(actor, config, client);
 
   const errors = [];
   const warnings = [];
@@ -352,8 +356,8 @@ export async function validateShowroomDraftForPublish(showroomId, client = prism
   return { valid: errors.length === 0, errors, warnings };
 }
 
-export async function publishShowroomDraft(showroomId, client = prisma) {
-  const result = await validateShowroomDraftForPublish(showroomId, client);
+export async function publishShowroomDraft(showroomId, actor, client = prisma) {
+  const result = await validateShowroomDraftForPublish(showroomId, actor, client);
   if (!result.valid) {
     throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
   }
