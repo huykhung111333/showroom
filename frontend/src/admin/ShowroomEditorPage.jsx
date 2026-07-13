@@ -39,6 +39,15 @@ import {
   yawDegreesToDirection,
 } from "../showroom-v2/roomGeometry";
 import {
+  directionToYaw,
+  formatVectorSummary,
+  placementModelKey,
+  recoveryKey,
+  roundTransform,
+  upsertAsset,
+  vec3OrDefault,
+} from "./showroomEditorHelpers";
+import {
   classifySceneHealth,
   createDefaultEditorDisplay,
   formatMetric,
@@ -4514,38 +4523,12 @@ function computeObjectBox(object) {
   return box.isEmpty() ? null : box;
 }
 
-function roundTransform(value) {
-  return Number(value.toFixed(4));
-}
-
-function directionToYaw(direction) {
-  const normalized = normalizeSpawnDirection(direction);
-  return Math.atan2(normalized[0], -normalized[2]);
-}
-
-function placementModelKey(placement) {
-  return placement?.modelUrl || placement?.asset?.publicUrl || placement?.assetId || "";
-}
-
 function readRenderer(gl) {
   const context = gl.getContext?.();
   if (!context) return "unknown";
   const debug = context.getExtension?.("WEBGL_debug_renderer_info");
   if (!debug) return context.getParameter(context.RENDERER) || "unknown";
   return context.getParameter(debug.UNMASKED_RENDERER_WEBGL) || "unknown";
-}
-
-function formatVectorSummary(value) {
-  const vector = Array.isArray(value) ? value : [0, 0, 0];
-  return vector.map((number) => Number(number ?? 0).toFixed(2)).join(", ");
-}
-
-function vec3OrDefault(value, fallback) {
-  return Array.isArray(value) && value.length === 3 ? value : fallback;
-}
-
-function upsertAsset(assets, asset) {
-  return [...assets.filter((item) => item.id !== asset.id), asset];
 }
 
 function canvasToBlob(canvas, type, quality) {
@@ -4565,6 +4548,3 @@ function waitForNextAnimationFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-function recoveryKey(showroomId) {
-  return `showroom-editor-recovery:${showroomId}`;
-}

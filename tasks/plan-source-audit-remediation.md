@@ -1091,11 +1091,11 @@ updatedAt
 
 **Thứ tự extraction:**
 
-1. Pure helper không phụ thuộc React.
-2. Inspector section độc lập.
-3. API/save orchestration hook.
-4. Camera/keyboard controller.
-5. Editor layout shell.
+1. [x] Pure helper không phụ thuộc React. (**slice 1 done** — `showroomEditorHelpers.js`)
+2. [ ] Inspector section độc lập. (follow-up slice)
+3. [ ] API/save orchestration hook. (follow-up slice)
+4. [ ] Camera/keyboard controller. (follow-up slice)
+5. [ ] Editor layout shell. (follow-up slice)
 
 **Nguyên tắc:**
 
@@ -1104,17 +1104,19 @@ updatedAt
 - Không tạo abstraction chỉ có một consumer nếu chưa cần.
 - Mỗi extraction phải giữ test/build pass.
 
-**Acceptance criteria:**
+**Acceptance criteria (slice 1):**
 
-- [ ] Behavior không đổi.
-- [ ] Module boundary có trách nhiệm rõ.
-- [ ] Test hiện có tiếp tục pass.
-- [ ] Không tăng circular dependency.
-- [ ] Diff của mỗi bước review được trong một phiên.
+- [x] Behavior không đổi. (helper move nguyên văn; build + lint + unit pass)
+- [x] Module boundary có trách nhiệm rõ. (`showroomEditorHelpers.js` = pure React-free helpers)
+- [x] Test hiện có tiếp tục pass. (unit 640/640)
+- [x] Không tăng circular dependency. (helper chỉ import `roomGeometry`; editor import helper — một chiều)
+- [x] Diff của mỗi bước review được trong một phiên. (một extraction nhỏ, 7 helper)
 
 **Dependencies:** security/correctness ổn định; không làm trước Phase 1–3.
 
 **Phạm vi:** chuỗi task S–M, không phải một task XL.
+
+**Kết quả (slice 1):** Rút 7 pure helper (`roundTransform`, `directionToYaw`, `placementModelKey`, `formatVectorSummary`, `vec3OrDefault`, `upsertAsset`, `recoveryKey`) khỏi `ShowroomEditorPage.jsx` (4.5k dòng) sang `showroomEditorHelpers.js` + unit test riêng (7 test). Pattern extraction đã thiết lập; các slice inspector/hook/controller/shell là follow-up (mỗi slice một PR giữ test/build pass).
 
 ## T22 — Chuẩn hóa snapshot/projection contract
 
