@@ -4,6 +4,7 @@ import { assertReadyAsset } from "./assetService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "./environmentAssets.js";
 import { storageProvider } from "./storageProvider.js";
 import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAccess.js";
+import { createPreviewToken } from "./previewTokenService.js";
 import { ApiError } from "../middleware/errors.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
@@ -95,7 +96,7 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
       id: randomUUID(),
       showroomId,
       configSnapshot: { ...createDefaultShowroomConfig(showroom), ...configPatch },
-      previewToken: randomUUID(),
+      ...createPreviewToken(),
     },
   });
 }
@@ -165,7 +166,7 @@ export async function transitionShowroomStatus(showroomId, targetStatus, client 
           data: {
             id: randomUUID(),
             showroomId,
-            previewToken: randomUUID(),
+            ...createPreviewToken(),
             configSnapshot: createDefaultShowroomConfig(showroom),
           },
         });

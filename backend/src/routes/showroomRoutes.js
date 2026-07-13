@@ -2,6 +2,7 @@ import express from "express";
 import prisma from "../lib/prisma.js";
 import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
 import { preloadEnvironmentsForShowrooms, serializeShowroom, showroomInclude } from "../lib/showroomService.js";
+import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
 const router = express.Router();
@@ -43,10 +44,12 @@ router.get(
       const draft = await prisma.showroomDraft.findFirst({
         where: { showroomId: showroom.id, previewToken: String(req.query.preview) },
       });
-      if (draft) {
-        if (draft.previewTokenExpiresAt && draft.previewTokenExpiresAt < new Date()) {
-          throw new ApiError(410, "Preview link has expired");
-        }
+      // A valid, unexpired token serves the draft. A wrong OR expired token
+      // falls through to the published-or-404 path below (never a distinct 410),
+      // so it is indistinguishable from a missing resource — matching Product.
+      if (draft && !isPreviewTokenExpired(draft.previewTokenExpiresAt)) {
+        // Bearer credential for an unpublished draft — keep it out of Referer.
+        res.set("Referrer-Policy", "no-referrer");
         const previewShowroom = await hydrateSnapshotShowroom(showroom, draft.configSnapshot);
         return res.json(await serializeShowroom(req, previewShowroom, { includeDraft: false }));
       }

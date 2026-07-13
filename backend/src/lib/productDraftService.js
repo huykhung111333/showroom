@@ -5,6 +5,7 @@ import { normalizeGalleryItems, validateGalleryForPublish } from "./productGalle
 import { canAccessResource, isSystemActor } from "./authz.js";
 import { assertProductReferencesUsable } from "./referencedAssets.js";
 import { assertProductDraftReferencesAccessible } from "./productReferenceAccess.js";
+import { createPreviewToken } from "./previewTokenService.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -44,7 +45,7 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
       id: randomUUID(),
       productId,
       configSnapshot: configPatch && typeof configPatch === "object" ? configPatch : {},
-      previewToken: randomUUID(),
+      ...createPreviewToken(),
     },
   });
 }
@@ -682,7 +683,7 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
         id: randomUUID(),
         productId: newId,
         configSnapshot: newConfig,
-        previewToken: randomUUID(),
+        ...createPreviewToken(),
       },
     });
 

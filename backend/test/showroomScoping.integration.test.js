@@ -337,3 +337,41 @@ test("REPRO(T5): Showroom publish revalidates reference ownership after a draft 
   const published = await api(`/admin/showrooms/${created.id}/publish`, { method: "POST", auth: authA });
   assert.equal(published.status, 404, "a reference that moved out of scope blocks publish");
 });
+
+test("T9: showroom preview enforces expiry (404), sets no-referrer, and rotation invalidates the old link", async () => {
+  const org = await makeOrg("previewSR");
+  const auth = await makeOrgUser(org.id);
+
+  const createdRes = await api("/admin/showrooms", { method: "POST", auth, body: { name: `Preview SR ${randomUUID()}` } });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  showroomIds.push(created.id);
+
+  // T9: the real creation path must set an expiry, not an infinite token.
+  const draft = await prisma.showroomDraft.findUnique({ where: { showroomId: created.id } });
+  assert.ok(draft.previewTokenExpiresAt, "newly created showroom draft has a preview expiry");
+  const token = draft.previewToken;
+  const previewUrl = (t) => `${base}/showrooms/${created.id}?preview=${t}`;
+
+  const ok = await fetch(previewUrl(token));
+  assert.equal(ok.status, 200, "valid token serves the draft");
+  assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
+
+  await prisma.showroomDraft.update({
+    where: { showroomId: created.id },
+    data: { previewTokenExpiresAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await fetch(previewUrl(token))).status, 404, "expired token → 404 (not 410)");
+
+  await prisma.showroomDraft.update({
+    where: { showroomId: created.id },
+    data: { previewTokenExpiresAt: new Date(Date.now() + 3_600_000) },
+  });
+  const rotated = await api(`/admin/showrooms/${created.id}/preview/rotate`, { method: "POST", auth });
+  assert.equal(rotated.status, 200);
+  const rbody = await rotated.json();
+  assert.ok(rbody.previewToken && rbody.previewToken !== token, "rotation returns a fresh token");
+  assert.ok(rbody.previewTokenExpiresAt);
+  assert.equal((await fetch(previewUrl(token))).status, 404, "old token invalid after rotation");
+  assert.equal((await fetch(previewUrl(rbody.previewToken))).status, 200, "new token valid");
+});

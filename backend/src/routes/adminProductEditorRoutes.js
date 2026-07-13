@@ -21,6 +21,7 @@ import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
+import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -178,7 +179,7 @@ router.post(
               modelUrl: storageProvider.resolvePublicUrl(modelAsset.key, req),
             } : {}),
           },
-          previewToken: randomUUID(),
+          ...createPreviewToken(),
         },
       });
 
@@ -240,6 +241,25 @@ router.get(
       publishedConfig,
       checklist: { valid, errors, warnings },
       hotspotClickCounts: await getHotspotClickCounts(req.params.id),
+    });
+  }),
+);
+
+// Rotate the draft preview token: mint a new value + expiry so any previously
+// shared preview URL stops working. Write access required.
+router.post(
+  "/:id/preview/rotate",
+  asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "write");
+    const draft = await prisma.productDraft.findUnique({
+      where: { productId: req.params.id },
+      select: { id: true },
+    });
+    if (!draft) throw new ApiError(404, "Product draft not found");
+    const rotated = await rotatePreviewToken(prisma.productDraft, { productId: req.params.id });
+    res.json({
+      previewToken: rotated.previewToken,
+      previewTokenExpiresAt: rotated.previewTokenExpiresAt,
     });
   }),
 );

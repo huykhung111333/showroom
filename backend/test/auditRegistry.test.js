@@ -27,6 +27,7 @@ const EMITTED_ACTIONS = [
   "product.unpublish",
   "product.archive",
   "product.duplicate",
+  "product.preview-rotate",
   // publish_review.${action} for Product and Showroom review routes
   "publish_review.submit",
   "publish_review.approve",
@@ -41,6 +42,7 @@ const EMITTED_ACTIONS = [
   "showroom.working-copy.discard",
   "showroom.publish",
   "showroom.publish-changes",
+  "showroom.preview-rotate",
   // showroom.status.${status.toLowerCase()} for each SHOWROOM_STATUSES value
   "showroom.status.draft",
   "showroom.status.published",

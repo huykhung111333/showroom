@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = [
   "product.unpublish",
   "product.archive",
   "product.duplicate",
+  "product.preview-rotate",
   // Publish-review lifecycle (Product and Showroom share these action strings).
   "publish_review.submit",
   "publish_review.approve",
@@ -32,6 +33,7 @@ export const AUDIT_ACTIONS = [
   "showroom.working-copy.discard",
   "showroom.publish",
   "showroom.publish-changes",
+  "showroom.preview-rotate",
   // Direct showroom status transitions (POST /:id/status), lowercased status.
   "showroom.status.draft",
   "showroom.status.published",

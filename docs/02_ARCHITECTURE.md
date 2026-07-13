@@ -440,5 +440,12 @@ Public showroom behavior:
 - Direct ID can return `PUBLISHED` and `UNLISTED`.
 - Valid `?preview=<token>` returns working-copy snapshot before live-status
   access rules.
-- Expired preview token returns `410 Gone`.
+- Invalid or expired preview tokens both return `404` (Product and Showroom
+  alike), so a response never distinguishes a missing resource from a
+  wrong/expired token. Draft tokens are minted with a TTL
+  (`PREVIEW_TOKEN_TTL_DAYS`, default 7) and a null expiry is treated as
+  expired (fail-closed).
+- `POST /admin/{products,showrooms}/:id/preview/rotate` mints a fresh token +
+  expiry, invalidating any previously shared preview URL (audited, token never
+  logged).
 - Preview responses include `Referrer-Policy: no-referrer`.

@@ -166,6 +166,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
       id: randomUUID(),
       productId,
       previewToken,
+      previewTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       configSnapshot: {
         name: "Draft Preview Name",
         slug: "draft-preview-name",
@@ -191,15 +192,64 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
 
+    // T9: preview responses must not leak the bearer token via Referer.
+    assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
+
     const bad = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=wrong-token`, {
       headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
     });
     assert.equal(bad.status, 404);
+
+    // T9: an expired token is a 404, indistinguishable from a wrong token.
+    await prisma.productDraft.update({
+      where: { productId },
+      data: { previewTokenExpiresAt: new Date(Date.now() - 1000) },
+    });
+    const expired = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=${previewToken}`, {
+      headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+    });
+    assert.equal(expired.status, 404);
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
     await prisma.asset.delete({ where: { id: asset.id } });
     await prisma.asset.delete({ where: { id: imageAsset.id } });
+  }
+});
+
+test("T9: rotating a product's preview token invalidates the old link", async () => {
+  const productId = `preview-rotate-${randomUUID().slice(0, 8)}`;
+  const asset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `products/${productId}/m.glb`, kind: "MODEL", status: "READY" },
+  });
+  await prisma.product.create({
+    data: { id: productId, name: "Rotate", modelUrl: asset.key, modelAssetId: asset.id, status: "DRAFT" },
+  });
+  const initial = await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      previewTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      configSnapshot: { name: "Rotate", slug: `rotate-${productId}`, modelAssetId: asset.id },
+    },
+  });
+  const previewUrl = (token) => `${apiBaseUrl}/products/${productId}/config?preview=${token}`;
+  try {
+    const oldToken = initial.previewToken;
+    assert.equal((await fetch(previewUrl(oldToken))).status, 200, "old token works before rotation");
+
+    const { response, body } = await adminRequest(`/${productId}/preview/rotate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.previewToken && body.previewToken !== oldToken, "returns a fresh token");
+    assert.ok(body.previewTokenExpiresAt, "returns an expiry");
+
+    assert.equal((await fetch(previewUrl(oldToken))).status, 404, "old token no longer resolves");
+    assert.equal((await fetch(previewUrl(body.previewToken))).status, 200, "new token resolves");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
   }
 });
 
