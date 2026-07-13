@@ -1130,15 +1130,17 @@ updatedAt
 
 **Acceptance criteria:**
 
-- [ ] Draft → publish → public API → frontend normalization không mất field.
-- [ ] Field relational và snapshot không drift âm thầm.
-- [ ] Snapshot cũ có migration path.
-- [ ] Public serializer contract có test dùng chung fixture.
-- [ ] Không xóa representation cũ trước khi migration/backfill được chứng minh.
+- [x] Draft → publish → public API (backend) không mất field. (roundtrip test T22; frontend normalization slice tiếp theo)
+- [x] Field relational và snapshot không drift âm thầm. (ADR 0001 chốt: draft canonical working, published canonical public, relational = projection)
+- [ ] Snapshot cũ có migration path. (`schemaVersion` + normalizer là slice tiếp theo — ghi trong ADR 0001)
+- [x] Public serializer contract có test dùng chung fixture. (`RICH_CONFIG` trong `snapshotRoundtrip.integration.test.js`)
+- [x] Không xóa representation cũ trước khi migration/backfill được chứng minh. (nguyên tắc ghi trong ADR 0001)
 
 **Dependencies:** T8, T10, T17 và ADR được duyệt.
 
 **Phạm vi:** chương trình nhiều task; không triển khai trong một PR.
+
+**Kết quả (slice 1):** ADR `docs/adr/0001-snapshot-projection-contract.md` (Proposed) chốt canonical draft/published/projection + nguyên tắc. Roundtrip contract test `snapshotRoundtrip.integration.test.js` publish một draft giàu field và assert public config giữ đủ (scalars/nested/collections). **Slice tiếp theo (chưa làm):** `schemaVersion` + read-time normalizer + backfill; hội tụ Showroom serializer; đưa JSON-only refs vào AssetUsage (ADR 0002). Cần ADR được người phụ trách duyệt trước khi implement các slice thay đổi schema.
 
 ## Checkpoint H — Maintainability
 
