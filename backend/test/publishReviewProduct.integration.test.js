@@ -237,6 +237,39 @@ test("ORG_ADMIN approves a matching-hash review: atomic publish + review PUBLISH
   assert.equal(product.status, "PUBLISHED");
 });
 
+test("T10: a publish failure during approval rolls back the review claim (stays SUBMITTED, product not published)", async () => {
+  const org = await makeOrg("approve-rollback");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  // Break publish WITHOUT touching the draft: flip the model asset to a
+  // non-READY status. The draftHash is unchanged (so the pre-flight passes),
+  // but publishProductDraftWithin's validation now throws inside the tx.
+  const prod = await prisma.product.findUnique({ where: { id: productId } });
+  await prisma.asset.update({ where: { id: prod.modelAssetId }, data: { status: "INVALID" } });
+
+  const approveRes = await api(`/admin/products/${productId}/reviews/${review.id}/approve`, {
+    method: "POST", auth: admin, body: {},
+  });
+  assert.equal(approveRes.status, 400, "publish validation fails");
+
+  // The claim (status → PUBLISHED) must have rolled back with the failed publish.
+  const afterReview = await prisma.publishReview.findUnique({ where: { id: review.id } });
+  assert.equal(afterReview.status, "SUBMITTED", "review claim rolled back");
+  assert.equal(afterReview.publishedAt, null);
+  const afterProduct = await prisma.product.findUnique({ where: { id: productId } });
+  assert.notEqual(afterProduct.status, "PUBLISHED", "product not published");
+  assert.equal(afterProduct.publishedAt, null);
+
+  // Restore so the product can be cleaned up / reused.
+  await prisma.asset.update({ where: { id: prod.modelAssetId }, data: { status: "READY" } });
+});
+
 test("approve rejects a stale draftHash and flips the review to STALE", async () => {
   const org = await makeOrg("approve-stale");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");
