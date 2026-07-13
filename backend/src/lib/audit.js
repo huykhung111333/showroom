@@ -1,6 +1,9 @@
 import prisma from "./prisma.js";
 import { logger } from "./logger.js";
 
+// Every action string emitted by src/middleware/audit.js (and the auth routes)
+// MUST appear here — the Audit API's `action` filter validates against this
+// list, so a missing entry silently makes those events un-filterable.
 export const AUDIT_ACTIONS = [
   "auth.login",
   "auth.change_password",
@@ -17,12 +20,23 @@ export const AUDIT_ACTIONS = [
   "product.unpublish",
   "product.archive",
   "product.duplicate",
+  // Publish-review lifecycle (Product and Showroom share these action strings).
+  "publish_review.submit",
+  "publish_review.approve",
+  "publish_review.reject",
+  "publish_review.cancel",
+  "publish_review.override_publish",
   "environment.default-change",
   "showroom.save",
   "showroom.working-copy.create",
   "showroom.working-copy.discard",
   "showroom.publish",
   "showroom.publish-changes",
+  // Direct showroom status transitions (POST /:id/status), lowercased status.
+  "showroom.status.draft",
+  "showroom.status.published",
+  "showroom.status.unlisted",
+  "showroom.status.archived",
   "user.create",
   "user.update",
   "user.disable",

@@ -95,6 +95,17 @@ test("audit API requires auth, validates filters, paginates, and returns safe re
   );
   assert.equal(failed.body.items.length, 1);
   assert.equal(failed.body.items[0].success, false);
+
+  // T12: an unknown action is rejected, but a real emitter action that used to
+  // be missing from the registry (publish_review.*) is now accepted end-to-end.
+  assert.equal(
+    (await request("/admin/audit-events?action=not-a-real-action", { headers: adminHeaders() })).response.status,
+    400,
+  );
+  assert.equal(
+    (await request("/admin/audit-events?action=publish_review.approve", { headers: adminHeaders() })).response.status,
+    200,
+  );
 });
 
 test("audit events store actor attribution fields and support org/user filters", async () => {
