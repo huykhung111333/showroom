@@ -1015,27 +1015,29 @@ updatedAt
 
 **Công việc:**
 
-- [ ] Dispose material do variant layer clone.
-- [ ] Không dispose shared GLTF geometry/texture.
-- [ ] Loại Vector3 allocation dễ thấy trong `useFrame`.
-- [ ] Thêm development measurement hoặc browser regression procedure.
+- [x] Dispose material do variant layer clone. (`disposeVariantMaterials`; cleanup effect ở viewer + editor)
+- [x] Không dispose shared GLTF geometry/texture. (chỉ dispose material có `userData.variantOriginal`; không đụng geometry/texture)
+- [x] Loại Vector3 allocation dễ thấy trong `useFrame`. (`_zoomDir` scratch cho smooth-zoom thay `camera.position.clone()`)
+- [~] Thêm development measurement hoặc browser regression procedure. (unit test lifecycle; browser `renderer.info` đo là bước manual chưa chạy)
 
 **Acceptance criteria:**
 
-- [ ] Nhiều vòng mount/unmount không làm material/program tăng không giới hạn.
-- [ ] Geometry/texture shared không bị dispose sớm.
-- [ ] Viewer/editor vẫn render variant đúng.
-- [ ] Không tạo new vector mỗi frame ở các path đã xác định.
+- [x] Nhiều vòng mount/unmount không làm material/program tăng không giới hạn. (dispose clone mỗi swap/unmount; test chứng minh)
+- [x] Geometry/texture shared không bị dispose sớm. (test: original không bị dispose; `material.dispose()` không đụng texture)
+- [x] Viewer/editor vẫn render variant đúng. (dispose chỉ ở cleanup; unit 632/632, không đổi render path)
+- [x] Không tạo new vector mỗi frame ở các path đã xác định. (zoom useFrame dùng scratch)
 
 **Verification:**
 
-- [ ] R3F unit/source tests liên quan pass.
-- [ ] Browser test với `renderer.info.memory`.
-- [ ] Manual đổi model lặp lại không có WebGL warning.
+- [x] R3F unit/source tests liên quan pass. (`variantMaterials.test.js` 4 test; test:unit 632/632)
+- [ ] Browser test với `renderer.info.memory`. (chưa chạy — manual/browser step, ghi lại)
+- [ ] Manual đổi model lặp lại không có WebGL warning. (chưa chạy — manual)
 
 **Dependencies:** không bắt buộc T18, nhưng nên đo sau khi chunk/runtime path đã rõ.
 
 **Phạm vi:** S–M.
+
+**Kết quả:** `disposeVariantMaterials()` dispose chỉ material clone (tagged `variantOriginal`); cleanup effect ở `ProductViewerModel` + `EditorScene`. Smooth-zoom `useFrame` dùng module scratch `_zoomDir` thay `.clone()`. Unit test lifecycle. **Deferred:** đo GPU memory thực trên browser (manual).
 
 ## T20 — Thiết lập scene complexity budget
 

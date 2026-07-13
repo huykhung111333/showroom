@@ -12,6 +12,7 @@ import {
   applyMaterialTargetHighlight,
   applyVariantOverrides,
   collectModelMaterialOptions,
+  disposeVariantMaterials,
   prepareVariantMaterials,
 } from "../../canvas/variantMaterials";
 import {
@@ -56,6 +57,10 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
     enableModelShadows(next);
     return next;
   }, [scene]);
+
+  // Dispose this clone's variant materials on model swap / unmount; shared GLTF
+  // geometry and textures are left intact for the drei cache.
+  useEffect(() => () => disposeVariantMaterials(cloned), [cloned]);
 
   useEffect(() => {
     applyVariantOverrides(cloned, { color: activeColor, material: activeMaterial });

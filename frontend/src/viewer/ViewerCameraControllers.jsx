@@ -6,6 +6,10 @@ import { resolveTransition } from "../canvas/hotspotTransitions";
 const ZOOM_LERP = 0.08;
 const ZOOM_SENSITIVITY = 0.0012;
 
+// Reused every zoom frame instead of allocating a fresh Vector3 (see the
+// smooth-zoom useFrame below) — avoids per-frame GC churn on weaker devices.
+const _zoomDir = new Vector3();
+
 export function CameraFovController({ fov }) {
   const { camera } = useThree();
   useEffect(() => {
@@ -76,7 +80,7 @@ export function SmoothZoomController({ focusActiveRef, introActiveRef, onUserZoo
     targetRadius.current = Math.max(minDistance, Math.min(maxDistance, targetRadius.current));
     const lerpedRadius = actualRadius + (targetRadius.current - actualRadius) * ZOOM_LERP;
     if (Math.abs(lerpedRadius - actualRadius) < 0.0001) return;
-    const direction = camera.position.clone().sub(controls.target).normalize();
+    const direction = _zoomDir.copy(camera.position).sub(controls.target).normalize();
     camera.position.copy(controls.target).addScaledVector(direction, lerpedRadius);
   });
 

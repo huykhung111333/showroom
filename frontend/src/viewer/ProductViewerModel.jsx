@@ -5,6 +5,7 @@ import { enableModelShadows } from "../canvas/modelShadows";
 import {
   applyMaterialTargetHighlight,
   applyVariantOverrides,
+  disposeVariantMaterials,
   prepareVariantMaterials,
 } from "../canvas/variantMaterials";
 
@@ -52,6 +53,11 @@ function LoadedProductModel({
     enableModelShadows(next);
     return next;
   }, [scene]);
+
+  // Free this clone's variant materials when the model is swapped or the viewer
+  // unmounts. Shared GLTF geometry/textures are left intact (see
+  // disposeVariantMaterials) so the drei cache stays reusable.
+  useEffect(() => () => disposeVariantMaterials(cloned), [cloned]);
 
   useEffect(() => {
     applyVariantOverrides(cloned, { color: activeColor, material: activeMaterial });

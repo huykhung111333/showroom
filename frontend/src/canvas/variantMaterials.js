@@ -31,6 +31,20 @@ export function prepareVariantMaterials(root) {
   });
 }
 
+// Dispose the per-mount material clones that prepareVariantMaterials created,
+// freeing their GPU program/state when a model is swapped or the viewer
+// unmounts. Only clones we tagged (userData.variantOriginal) are disposed —
+// never the shared GLTF-cache originals, and never geometry/textures (which
+// stay shared with the cache; material.dispose() does not touch textures).
+export function disposeVariantMaterials(root) {
+  root?.traverse?.((object) => {
+    if (!object?.isMesh) return;
+    for (const mat of toMaterialArray(object.material)) {
+      if (mat?.userData?.variantOriginal) mat.dispose?.();
+    }
+  });
+}
+
 export function applyVariantOverrides(root, { color, material } = {}) {
   const colorTargets = new Set(normalizeTargetNames(color?.targetMaterialNames));
   const materialTargets = new Set(normalizeTargetNames(material?.targetMaterialNames));
