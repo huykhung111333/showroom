@@ -8,7 +8,7 @@ Never commit real secrets. Use placeholders in docs and `.env.example` files.
 
 | Unit | Build | Run/deploy | Health |
 | --- | --- | --- | --- |
-| Backend API | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | `GET /api/health` |
+| Backend API | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | Probes: `GET /api/live` (liveness), `GET /api/ready` (readiness); `GET /api/health` (operator detail) |
 | Preview Worker | `npm ci && npx playwright install chromium` | `npm run preview:worker` (separate process) | Heartbeat log every poll cycle |
 | Frontend | `npm ci && npm run build` | Publish `frontend/dist` | Public route smoke |
 | Asset Proxy Worker | `npm ci` | `npm run deploy` | `GET /healthz` |
@@ -161,7 +161,10 @@ node scripts/smoke-write.js --allow-staging-write
    a database that has no `User` rows — legacy env-based/JWT login has been
    removed from the runtime, so without this step nobody can log into Admin
    at all. Idempotent; safe to re-run on later deploys.
-5. Start backend and verify `GET /api/health`.
+5. Start backend and verify `GET /api/ready` (readiness) and `GET /api/health`
+   (detail). Configure the hosting platform's liveness probe to `GET /api/live`
+   and its readiness probe to `GET /api/ready` — liveness must NOT point at
+   `/api/health`, or a transient R2 blip will needlessly restart the instance.
 6. Start the preview worker (separate process or service — see below).
 7. Verify Admin login and read-only Admin routes with session cookie auth,
    from the actual deployed frontend origin against the actual deployed

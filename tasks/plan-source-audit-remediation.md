@@ -849,14 +849,16 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Liveness không phụ thuộc R2.
-- [ ] Readiness phản ánh database và dependency đã chốt.
-- [ ] Health detail không lộ credential/internal config.
-- [ ] Deployment probe dùng đúng endpoint.
+- [x] Liveness không phụ thuộc R2. (`/api/live` không gọi DB/storage; test giữ 200 khi DB down)
+- [x] Readiness phản ánh database và dependency đã chốt. (`/api/ready` gate theo DB; storage degraded-not-unready — test)
+- [x] Health detail không lộ credential/internal config. (test hiện có; `/api/health` giữ nguyên detail)
+- [x] Deployment probe dùng đúng endpoint. (docs/06 ghi probe → /api/live + /api/ready; **cấu hình probe trên Render là bước external**)
 
 **Dependencies:** cần xác minh Render/provider probe config trước khi đổi external state.
 
 **Phạm vi:** M.
+
+**Kết quả:** Thêm `/api/live` (process-only, không dep) và `/api/ready` (gate DB; storage không gate). `/api/health` giữ làm operator detail. Tests T14 (live 200 khi DB down, ready 503 khi DB down, ready 200 khi storage down). Docs/06 hướng probe. **External:** đổi Render liveness→/api/live, readiness→/api/ready.
 
 ## Checkpoint E — Vận hành
 
