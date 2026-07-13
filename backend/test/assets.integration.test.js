@@ -96,7 +96,7 @@ test("asset admin CRUD requires auth and validates MODEL, HDR, missing, and inva
       });
       if (result.response.status === 409) {
         const list = await request(`/admin/assets?kind=${item.kind}`, { headers: adminHeaders });
-        result = { response: { status: 200 }, body: list.body.find((asset) => asset.key === item.key) };
+        result = { response: { status: 200 }, body: list.body.data.find((asset) => asset.key === item.key) };
       } else {
         createdIds.push(result.body.id);
       }
@@ -238,7 +238,7 @@ test("preview regenerate and backfill queue jobs for ready MODEL/HDR assets", as
   assert.equal(result.body.previewStatus, "PENDING");
 
   const list = await request("/admin/assets?kind=MODEL", { headers: adminHeaders });
-  const enriched = list.body.find((asset) => asset.id === chairAsset.id);
+  const enriched = list.body.data.find((asset) => asset.id === chairAsset.id);
   assert.equal(enriched.previewStatus, "PENDING");
   assert.ok(enriched.previewJobId);
 
@@ -424,3 +424,36 @@ function createConfig(id, modelUrl) {
     tourSteps: [{ id: `${id}-step`, order: 0, hotspotId, title: "Step", description: "", cameraPosition: [0, 1, 2], target: [0, 1, 0], duration: 1 }],
   };
 }
+
+test("T15: asset list is a bounded envelope with server-side search, sort, and paging", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const keys = [`images/t15-${suffix}-a.png`, `images/t15-${suffix}-b.png`, `images/t15-${suffix}-c.png`];
+  const ids = [];
+  try {
+    for (const key of keys) {
+      const r = await request("/admin/assets", {
+        method: "POST", headers: adminHeaders, body: JSON.stringify({ key, kind: "IMAGE" }),
+      });
+      ids.push(r.body.id);
+    }
+
+    const page = await request(`/admin/assets?q=t15-${suffix}&limit=2&sort=key&order=asc`, { headers: adminHeaders });
+    assert.equal(page.response.status, 200);
+    assert.ok(Array.isArray(page.body.data), "envelope carries a data array");
+    assert.equal(page.body.limit, 2);
+    assert.equal(page.body.offset, 0);
+    assert.equal(page.body.total, 3, "total reflects the full filtered set, not just the page");
+    assert.equal(page.body.data.length, 2, "page is bounded by limit");
+    assert.equal(page.body.data[0].key, keys[0], "sort=key&order=asc");
+    assert.equal(page.body.data[1].key, keys[1]);
+
+    const page2 = await request(`/admin/assets?q=t15-${suffix}&limit=2&offset=2&sort=key&order=asc`, { headers: adminHeaders });
+    assert.equal(page2.body.data.length, 1, "offset advances the window");
+    assert.equal(page2.body.data[0].key, keys[2]);
+
+    const capped = await request("/admin/assets?limit=99999", { headers: adminHeaders });
+    assert.ok(capped.body.limit <= 100, "limit is capped at the hard maximum");
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: ids } } });
+  }
+});

@@ -53,6 +53,7 @@ router.get(
     if (tagList.some((tag) => !assetPurposeTag.options.includes(tag))) {
       throw new ApiError(400, "Invalid asset tag filter");
     }
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const where = {
       ...resourceScopeWhere(req.actor),
       ...(req.query.kind ? { kind: req.query.kind } : {}),
@@ -67,22 +68,32 @@ router.get(
       // hotspot image), so this narrows the pool without excluding anything
       // that doesn't have tags set at all when the caller omits this param.
       ...(tagList.length ? { tags: { some: { tag: { in: tagList } } } } : {}),
+      // Server-side search over the asset key (safe relative path). Runs in the
+      // database, not client-side over a full fetch.
+      ...(q ? { key: { contains: q, mode: "insensitive" } } : {}),
     };
-    // Apply pagination only when the caller explicitly requests it.
-    // The admin list page fetches everything and filters client-side, so
-    // a hard default of 50 would silently hide older assets.
-    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
+    // Sort from an allowlist only — never interpolate arbitrary columns.
+    const SORT_FIELDS = new Set(["createdAt", "updatedAt", "key"]);
+    const sortField = SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "createdAt";
+    const sortOrder = req.query.order === "asc" ? "asc" : "desc";
+    // T15: always bounded — a default limit and a hard max apply even when the
+    // client sends no pagination params, so no request can fetch the whole table.
     const { limit, offset } = parsePagination(req.query);
-    const [assets, extraReferences] = await Promise.all([
+    // T16: the list serializes relational references only (cheap joins in
+    // assetReferenceInclude). It no longer runs buildExtraAssetReferenceMap(),
+    // which full-scanned every Product/Showroom JSON snapshot on every request;
+    // the complete referencedBy (incl. JSON-embedded refs) loads on GET /:id.
+    const [assets, total] = await Promise.all([
       prisma.asset.findMany({
         where,
-        orderBy: { createdAt: "desc" },
-        ...(paginate ? { take: limit, skip: offset } : {}),
+        orderBy: { [sortField]: sortOrder },
+        take: limit,
+        skip: offset,
         include: assetReferenceInclude,
       }),
-      buildExtraAssetReferenceMap(),
+      prisma.asset.count({ where }),
     ]);
-    res.json(assets.map((asset) => serializeAsset(req, asset, extraReferences)));
+    res.json({ data: assets.map((asset) => serializeAsset(req, asset)), total, limit, offset });
   }),
 );
 

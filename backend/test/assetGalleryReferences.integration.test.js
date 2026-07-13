@@ -86,8 +86,12 @@ test("asset referenced only by a product's published gallery cannot be deleted, 
     assert.equal(ref.id, productId);
 
     const listResult = await request("/admin/assets?kind=IMAGE");
-    const listed = listResult.body.find((a) => a.id === galleryAsset.id);
-    assert.ok(listed.referencedBy.some((r) => r.type === "PRODUCT_GALLERY"), "list endpoint must also surface it");
+    const listed = listResult.body.data.find((a) => a.id === galleryAsset.id);
+    assert.ok(listed, "list endpoint still lists the asset");
+    // T16: JSON-embedded gallery references resolve on the DETAIL endpoint
+    // (asserted above via getResult.body.referencedBy), not on the list — the
+    // list carries relational references only to avoid a full snapshot scan.
+    assert.ok(!listed.referencedBy.some((r) => r.type === "PRODUCT_GALLERY"));
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });

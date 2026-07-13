@@ -884,23 +884,25 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Không còn Asset list request unbounded.
-- [ ] Filter/sort chạy ở database.
-- [ ] Admin list giữ page/filter state.
-- [ ] Asset picker dùng bound query.
-- [ ] Existing permission scope được áp dụng trước pagination.
-- [ ] Response có limit cap chặt.
+- [x] Không còn Asset list request unbounded. (list luôn `take: limit` với default 50 / max 100)
+- [x] Filter/sort chạy ở database. (`where` kind/status/tags/q + `orderBy` sort allowlist)
+- [~] Admin list giữ page/filter state. (client-side filter giữ nguyên; envelope + `loadAdminAssetsPage` sẵn sàng cho page-control UI — **UI phân trang là slice follow-up**)
+- [x] Asset picker dùng bound query. (client default limit 100, bounded)
+- [x] Existing permission scope được áp dụng trước pagination. (`resourceScopeWhere(req.actor)` trong `where`)
+- [x] Response có limit cap chặt. (`MAX_LIST_LIMIT=100`; test `limit=99999` → ≤100)
 
 **Verification:**
 
-- [ ] Backend pagination/filter tests pass.
-- [ ] Frontend list/picker tests pass.
-- [ ] Build/lint pass.
-- [ ] Manual test với dataset đủ lớn.
+- [x] Backend pagination/filter tests pass. (`T15: asset list is a bounded envelope …`)
+- [x] Frontend list/picker tests pass. (unit 628/628; client unwrap `.data`)
+- [x] Build/lint pass. (build + check:bundle + lint green)
+- [ ] Manual test với dataset đủ lớn. (chưa chạy — cần dataset lớn/telemetry, ghi lại)
 
 **Dependencies:** correctness/security checkpoint; API contract cần chốt trước frontend.
 
 **Phạm vi:** L; chia backend API và từng frontend consumer.
+
+**Kết quả:** `GET /admin/assets` luôn bounded, trả envelope `{data,total,limit,offset}` + `q` search + sort allowlist (createdAt/updatedAt/key, asc/desc). Client `loadAdminAssets` unwrap `.data` (mọi consumer array giữ nguyên, bounded ≤100); thêm `loadAdminAssetsPage` cho UI phân trang tương lai. **Deferred:** page-control UI trong AssetPages god file (backend đã hỗ trợ).
 
 ## T16 — Tách Asset reference detail khỏi list
 
@@ -915,14 +917,16 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Asset list không gọi full `buildExtraAssetReferenceMap`.
-- [ ] Asset detail vẫn hiển thị đúng reference.
-- [ ] Referenced Asset vẫn không thể xóa.
-- [ ] Draft và published references vẫn được tính đúng.
+- [x] Asset list không gọi full `buildExtraAssetReferenceMap`. (list serialize relational refs only; count thay cho map)
+- [x] Asset detail vẫn hiển thị đúng reference. (`GET /:id` vẫn dùng `buildExtraAssetReferenceMap`)
+- [x] Referenced Asset vẫn không thể xóa. (delete guard dùng `buildExtraAssetReferenceMap`, không đổi)
+- [x] Draft và published references vẫn được tính đúng. (detail/delete path không đổi; test list chỉ relational, detail đầy đủ)
 
 **Dependencies:** T15.
 
 **Phạm vi:** M.
+
+**Kết quả:** List drop `buildExtraAssetReferenceMap()` (từng full-scan mọi Product/Showroom JSON mỗi request) — chỉ serialize relational refs (rẻ). JSON-embedded refs đầy đủ chỉ ở detail. Test `assetGalleryReferences` cập nhật theo contract mới (list relational-only, detail full). Delete guard nguyên vẹn.
 
 ## T17 — Thiết kế và triển khai AssetUsage projection
 

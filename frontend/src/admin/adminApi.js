@@ -128,16 +128,31 @@ export async function loadAdminProductConfig(productId, adminApiKey, options = {
   });
 }
 
-export function loadAdminAssets(adminApiKey, options = {}) {
+// Server returns a bounded envelope { data, total, limit, offset }. Use this
+// when you need the total/paging metadata (admin list UI).
+export async function loadAdminAssetsPage(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.kind) params.set("kind", options.kind);
   if (options.status) params.set("status", options.status);
-  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.q) params.set("q", options.q);
+  if (options.sort) params.set("sort", options.sort);
+  if (options.order) params.set("order", options.order);
+  // The list is always bounded server-side; default to the max page so pickers
+  // that want "as many as possible" still get a single bounded request.
+  params.set("limit", String(options.limit ?? 100));
   if (options.offset !== undefined) params.set("offset", String(options.offset));
   if (options.excludePreviewOutputs) params.set("excludePreviewOutputs", "true");
   if (options.tags?.length) params.set("tags", options.tags.join(","));
-  const query = params.size > 0 ? `?${params}` : "";
-  return fetchJson(`/admin/assets${query}`, { ...options, adminApiKey });
+  const res = await fetchJson(`/admin/assets?${params}`, { ...options, adminApiKey });
+  // Tolerate either the envelope or a bare array (older/other callers).
+  return Array.isArray(res) ? { data: res, total: res.length, limit: res.length, offset: 0 } : res;
+}
+
+// Convenience: the data array only. Keeps every existing array-based consumer
+// working while the request stays bounded.
+export async function loadAdminAssets(adminApiKey, options = {}) {
+  const page = await loadAdminAssetsPage(adminApiKey, options);
+  return page.data;
 }
 
 export function loadAdminAsset(assetId, adminApiKey, options = {}) {

@@ -121,7 +121,7 @@ test("org actor cannot see or delete another org's asset", async () => {
   const ownB = await makeAsset({ organizationId: orgB.id });
 
   const list = await api("/admin/assets", { auth: authA });
-  const ids = (await list.json()).map((a) => a.id);
+  const ids = (await list.json()).data.map((a) => a.id);
   assert.ok(!ids.includes(ownB), "must not list another org's asset");
   assert.equal((await api(`/admin/assets/${ownB}`, { auth: authA })).status, 404);
 });
