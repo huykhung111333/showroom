@@ -1062,14 +1062,16 @@ updatedAt
 
 **Acceptance criteria:**
 
-- [ ] Có benchmark trên thiết bị mục tiêu.
-- [ ] Threshold có rationale.
-- [ ] Editor hiển thị warning thực dụng.
-- [ ] Viewer performance regression test hoặc runbook tồn tại.
+- [ ] Có benchmark trên thiết bị mục tiêu. (**BLOCKED — cần hardware target; không chạy được từ code.** Runbook đã ghi ở docs/07)
+- [x] Threshold có rationale. (thành `SCENE_BUDGET` constants + comment "PROVISIONAL, pending benchmark" + rationale/procedure docs/07)
+- [x] Editor hiển thị warning thực dụng. (đã có sẵn: `gl.info.render` → `classifySceneHealth` → scene-health chip advisory ở ShowroomEditor)
+- [~] Viewer performance regression test hoặc runbook tồn tại. (runbook benchmark ở docs/07; unit test cho SCENE_BUDGET; browser regression là bước manual)
 
 **Dependencies:** T19 và performance measurement.
 
 **Phạm vi:** L; chia measurement và UI warning.
+
+**Kết quả:** Infra warning đã có (Showroom editor đo `gl.info.render` thực + `classifySceneHealth`). T20 chốt hoá threshold thành `SCENE_BUDGET` constants đặt tên, đánh dấu PROVISIONAL, giữ advisory-only (không hard-block theo nguyên tắc plan). Runbook benchmark (target-device matrix decision #12, các metric bổ sung) ghi ở docs/07. **BLOCKER thực sự:** calibrate threshold cần đo trên thiết bị mục tiêu — không thực hiện được từ môi trường code; đã document đầy đủ để chạy khi có hardware.
 
 ## Checkpoint G — Frontend/3D performance
 

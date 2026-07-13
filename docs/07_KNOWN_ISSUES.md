@@ -2,6 +2,36 @@
 
 Last consolidated: 2026-07-09.
 
+## Scene complexity budget (T20)
+
+The Showroom editor computes live scene metrics from `gl.info.render`
+(draw calls, triangles, textures) plus placement count and classifies them
+`Normal | Heavy | Critical` via `classifySceneHealth` (`SCENE_BUDGET` in
+`frontend/src/showroom-v2/scenePerformance.js`). This surfaces an **advisory**
+scene-health chip in the editor.
+
+The thresholds in `SCENE_BUDGET` are **provisional engineering estimates, not
+yet benchmark-backed**, so the signal is advisory only and never hard-blocks
+publish (per the plan rule: do not block content on a single metric without
+evidence). To turn them into evidence-backed limits:
+
+1. Capture `renderer.info.render` (calls/triangles) and
+   `renderer.info.memory` (geometries/textures) on representative light,
+   medium, and heavy scenes.
+2. Measure on the accepted target-device matrix (decision #12): mid-range
+   mobile visitor (≥4 GB RAM, WebGL2, ~390×844) for the public viewer;
+   4-core/8 GB/integrated-GPU/1920×1080 for the admin editor. Test the two
+   latest stable Chrome/Edge and Safari.
+3. Record FPS / interaction latency at each metric level, set `heavy` at the
+   first sign of sustained degradation and `critical` where the experience is
+   no longer acceptable, and note the rationale next to `SCENE_BUDGET`.
+4. Only after evidence exists, consider promoting `critical` from advisory to a
+   publish warning (still not a hard block unless a specific metric is proven
+   to break the target devices).
+
+Additional metrics worth adding once the harness exists: texture dimensions,
+estimated GPU memory, and shader/program count.
+
 ## Unresolved Knowledge Gaps
 
 Manual input required:

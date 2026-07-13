@@ -89,11 +89,32 @@ export function groupPlacementsForRendering(placements, { selectedPlacementId = 
   return { clonePlacements, instancedGroups };
 }
 
+// Scene complexity budget (T20).
+//
+// PROVISIONAL thresholds — these are engineering estimates, NOT yet validated
+// by on-device benchmarks. They must be calibrated against the target-device
+// matrix in the remediation plan's accepted decision #12 (mid-range mobile
+// visitor: ≥4 GB RAM, WebGL2, ~390×844; admin/editor: 4-core, 8 GB, integrated
+// GPU, 1920×1080) before any value here is treated as authoritative. Until
+// then this drives an ADVISORY warning only — it never hard-blocks publish,
+// per the plan's rule "don't block content on a single metric without evidence".
+// See docs/07_KNOWN_ISSUES.md → "Scene complexity budget" for the benchmark
+// procedure that turns these into evidence-backed limits.
+export const SCENE_BUDGET = {
+  heavy: { placements: 60, drawCalls: 320, triangles: 750_000, textures: 90 },
+  critical: { placements: 120, drawCalls: 650, triangles: 1_500_000, textures: 180 },
+};
+
+function exceedsAny(metrics, limits) {
+  return Object.entries(limits).some(([key, limit]) => (metrics[key] ?? 0) >= limit);
+}
+
 export function classifySceneHealth({ placements = 0, drawCalls = 0, triangles = 0, textures = 0 } = {}) {
-  if (placements >= 120 || drawCalls >= 650 || triangles >= 1_500_000 || textures >= 180) {
+  const metrics = { placements, drawCalls, triangles, textures };
+  if (exceedsAny(metrics, SCENE_BUDGET.critical)) {
     return { level: "critical", label: "Critical" };
   }
-  if (placements >= 60 || drawCalls >= 320 || triangles >= 750_000 || textures >= 90) {
+  if (exceedsAny(metrics, SCENE_BUDGET.heavy)) {
     return { level: "heavy", label: "Heavy" };
   }
   return { level: "normal", label: "Normal" };
