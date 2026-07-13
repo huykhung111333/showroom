@@ -18,6 +18,30 @@ let base;
 const orgIds = [];
 const userIds = [];
 const productIds = [];
+const assetIds = [];
+
+async function makeAsset({ organizationId = null, kind = "MODEL", status = "READY" } = {}) {
+  const asset = await prisma.asset.create({
+    data: {
+      key: `${kind === "IMAGE" ? "images" : "models"}/scoped-${randomUUID()}.${kind === "IMAGE" ? "png" : "glb"}`,
+      kind,
+      status,
+      organizationId,
+      visibility: organizationId ? "ORGANIZATION" : "SYSTEM",
+    },
+  });
+  assetIds.push(asset.id);
+  return asset;
+}
+
+async function waitForAuditEvent(where, attempts = 40) {
+  for (let i = 0; i < attempts; i += 1) {
+    const event = await prisma.auditEvent.findFirst({ where, orderBy: { createdAt: "desc" } });
+    if (event) return event;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return null;
+}
 
 async function makeOrg(name) {
   const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
@@ -46,11 +70,16 @@ async function makeOrgUser(orgId, role = "ORG_ADMIN") {
   };
 }
 
-async function makeProduct({ organizationId = null } = {}) {
+async function makeProduct({ organizationId = null, modelAssetId = null, draftConfig = null } = {}) {
   const id = `scoped-${randomUUID()}`;
   await prisma.product.create({
-    data: { id, name: "Scoped", modelUrl: "models/product.glb", organizationId },
+    data: { id, name: "Scoped", modelUrl: "models/product.glb", organizationId, modelAssetId },
   });
+  if (draftConfig) {
+    await prisma.productDraft.create({
+      data: { id: randomUUID(), productId: id, configSnapshot: draftConfig, previewToken: randomUUID() },
+    });
+  }
   productIds.push(id);
   return id;
 }
@@ -73,7 +102,9 @@ before(async () => {
 });
 
 after(async () => {
+  // Products reference assets (modelAsset onDelete: Restrict), so delete them first.
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
+  await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
@@ -202,4 +233,92 @@ test("T2: an ORG_VIEWER cannot duplicate a product it can read", async () => {
   const status = res.status;
   if (status === 201) productIds.push((await res.json()).id);
   assert.equal(status, 403, "a viewer may read but not create the duplicate");
+});
+
+test("T2: duplicate keeps a usable shared model reference", async () => {
+  const orgA = await makeOrg("dupModelA");
+  const authA = await makeOrgUser(orgA.id);
+  const sharedModel = await makeAsset({ organizationId: null, kind: "MODEL", status: "READY" });
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    modelAssetId: sharedModel.id,
+    draftConfig: { name: "Scoped", modelAssetId: sharedModel.id },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy with shared model" },
+  });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  productIds.push(created.id);
+  const row = await prisma.product.findUnique({ where: { id: created.id } });
+  assert.equal(row.modelAssetId, sharedModel.id, "shared model reference survives the copy");
+});
+
+test("T2: duplicate rejects a copied model that is not usable (not READY)", async () => {
+  const orgA = await makeOrg("dupPendingA");
+  const authA = await makeOrgUser(orgA.id);
+  const pendingModel = await makeAsset({ organizationId: orgA.id, kind: "MODEL", status: "PENDING" });
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    modelAssetId: pendingModel.id,
+    draftConfig: { name: "Scoped", modelAssetId: pendingModel.id },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy with pending model" },
+  });
+  const status = res.status;
+  if (status === 201) productIds.push((await res.json()).id);
+  assert.equal(status, 409, "a not-READY copied reference must fail the whole duplicate");
+});
+
+test("T2: duplicate rejects a copied snapshot reference owned by another org", async () => {
+  const orgA = await makeOrg("dupRefA");
+  const orgB = await makeOrg("dupRefB");
+  const authA = await makeOrgUser(orgA.id);
+  const orgBImage = await makeAsset({ organizationId: orgB.id, kind: "IMAGE", status: "READY" });
+  // Org A's own draft references org B's image (e.g. planted, or a formerly
+  // shared asset that later moved orgs). The duplicate must not carry it over.
+  const source = await makeProduct({
+    organizationId: orgA.id,
+    draftConfig: { name: "Scoped", thumbnailAssetId: orgBImage.id },
+  });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy leaking a cross-org thumbnail" },
+  });
+  const status = res.status;
+  if (status === 201) productIds.push((await res.json()).id);
+  assert.equal(status, 409, "a cross-org snapshot reference must fail the whole duplicate");
+});
+
+test("T2: duplicate is audited with the destination organization", async () => {
+  const orgA = await makeOrg("dupAuditA");
+  const authA = await makeOrgUser(orgA.id);
+  const source = await makeProduct({ organizationId: orgA.id });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Audited copy" },
+  });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  productIds.push(created.id);
+
+  const event = await waitForAuditEvent({ action: "product.duplicate", targetId: created.id });
+  assert.ok(event, "a product.duplicate audit event is recorded");
+  assert.equal(event.metadata?.sourceProductId, source, "audit records the source product");
+  assert.equal(
+    event.metadata?.destinationOrganizationId,
+    orgA.id,
+    "audit records the destination organization even when the actor scope would not",
+  );
 });

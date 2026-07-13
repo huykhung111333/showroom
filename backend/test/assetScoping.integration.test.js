@@ -211,3 +211,21 @@ test("REPRO(T4): org A cannot create a product referencing org B's model asset",
   if (status === 201) productIds.push((await res.json()).id);
   assert.equal(status, 404, "another org's asset ID must be indistinguishable from not-found");
 });
+
+test("T4 regression: org A can create a product referencing a shared model asset", async () => {
+  const orgA = await makeOrg("refShared");
+  const authA = await makeOrgUser(orgA.id);
+  const sharedModel = await makeReadyAsset({ organizationId: null });
+
+  const res = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "References a shared asset", modelAssetId: sharedModel },
+  });
+  assert.equal(res.status, 201, "a shared/system model asset stays usable across orgs");
+  const created = await res.json();
+  productIds.push(created.id);
+  const row = await prisma.product.findUnique({ where: { id: created.id } });
+  assert.equal(row.modelAssetId, sharedModel);
+  assert.equal(row.organizationId, orgA.id);
+});

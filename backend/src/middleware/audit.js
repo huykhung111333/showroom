@@ -144,7 +144,11 @@ function describeAuditedMutation(req) {
       action: "product.duplicate",
       targetType: "Product",
       targetId: body?.id,
-      metadata: { sourceProductId: decode(result[1]), resultStatus: body?.status },
+      metadata: {
+        sourceProductId: decode(result[1]),
+        destinationOrganizationId: body?.organizationId ?? null,
+        resultStatus: body?.status,
+      },
     });
   }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews$/))) {

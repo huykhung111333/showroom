@@ -189,5 +189,62 @@ test("REPRO(T5): org A cannot link org B's product into a showroom placement", a
     auth: authA,
     body: { config, version: created.draft.version },
   });
-  assert.notEqual(saved.status, 200, "linking another org's product must be rejected, not silently saved");
+  assert.equal(saved.status, 404, "another org's linked product must be indistinguishable from not-found");
+});
+
+test("T5 regression: org A can link a shared product into a placement", async () => {
+  const orgA = await makeOrg("lnkSharedA");
+  const authA = await makeOrgUser(orgA.id);
+
+  const sharedModel = await prisma.asset.create({
+    data: { key: `models/shared-${randomUUID()}.glb`, kind: "MODEL", status: "READY", visibility: "SYSTEM" },
+  });
+  assetIds.push(sharedModel.id);
+
+  const sharedProductId = `shared-lnk-${randomUUID()}`;
+  await prisma.product.create({
+    data: {
+      id: sharedProductId,
+      name: "Shared product",
+      slug: sharedProductId,
+      modelUrl: sharedModel.key,
+      modelAssetId: sharedModel.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+      organizationId: null,
+    },
+  });
+  productIds.push(sharedProductId);
+
+  const createdRes = await api("/admin/showrooms", {
+    method: "POST",
+    auth: authA,
+    body: { name: `Shared link ${randomUUID()}` },
+  });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  showroomIds.push(created.id);
+
+  const config = {
+    ...created.draft.configSnapshot,
+    placements: [
+      {
+        localId: "shared-1",
+        assetId: sharedModel.id,
+        linkedProductId: sharedProductId,
+        instanceLabel: "Shared link",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        visible: true,
+        isInteractive: true,
+      },
+    ],
+  };
+  const saved = await api(`/admin/showrooms/${created.id}/draft`, {
+    method: "PATCH",
+    auth: authA,
+    body: { config, version: created.draft.version },
+  });
+  assert.equal(saved.status, 200, "a shared/system product stays linkable across orgs");
 });

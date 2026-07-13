@@ -3,6 +3,7 @@ import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
 import { normalizeGalleryItems, validateGalleryForPublish } from "./productGallery.js";
 import { canAccessResource, isSystemActor } from "./authz.js";
+import { assertProductReferencesUsable } from "./referencedAssets.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -604,9 +605,11 @@ function buildConfigSnapshotFromProduct(product) {
  *   `ORG_VIEWER` and shared copies without `system.shared.manage` are rejected.
  * - `createdByUserId` records the acting user (null only for the test-only
  *   legacy actor).
- * - The copied model reference is revalidated against the destination owner;
- *   a stale/cross-org reference fails the whole operation with a generic 409
- *   that never leaks the referenced resource's id or owner.
+ * - Every reference carried by the copied snapshot (model, thumbnail, gallery,
+ *   hotspot media) is revalidated against the destination owner inside the
+ *   transaction; a stale/cross-org/not-ready reference fails the whole
+ *   operation with a generic 409 that never leaks the reference's id or owner
+ *   and never silently strips it.
  */
 export async function duplicateProduct({ sourceProductId, name, actor, client = prisma }) {
   const source = await client.product.findUnique({
@@ -625,14 +628,6 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
     throw new ApiError(403, "Insufficient permissions");
   }
 
-  if (source.modelAssetId) {
-    const modelAsset = await client.asset.findUnique({
-      where: { id: source.modelAssetId },
-      select: { organizationId: true, deletedAt: true },
-    });
-    assertCopiedReferenceUsable(modelAsset, destinationOrgId);
-  }
-
   const newId = randomUUID();
   const baseConfig = source.draft?.configSnapshot ?? {};
   const newConfig = {
@@ -640,8 +635,13 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
     name,
     slug: undefined,
   };
+  // The relational model may not be mirrored in the snapshot; validate whatever
+  // the copy will actually carry.
+  const referenceView = { ...newConfig, modelAssetId: newConfig.modelAssetId ?? source.modelAssetId ?? null };
 
   return client.$transaction(async (tx) => {
+    await assertProductReferencesUsable(referenceView, destinationOrgId, tx);
+
     const newProduct = await tx.product.create({
       data: {
         id: newId,
@@ -670,22 +670,6 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
 
     return newProduct;
   });
-}
-
-/**
- * A reference copied from a source snapshot is usable only if it still exists
- * and belongs to the destination owner or is shared/system-owned. Anything else
- * (deleted, or owned by another org) fails with a generic 409 that never
- * reveals the referenced resource's id or ownership.
- */
-function assertCopiedReferenceUsable(resource, destinationOrgId) {
-  const usable =
-    resource &&
-    !resource.deletedAt &&
-    (resource.organizationId == null || resource.organizationId === destinationOrgId);
-  if (!usable) {
-    throw new ApiError(409, "Source product references a resource that is not available here");
-  }
 }
 
 async function extractLiveFields(config, product, client = prisma) {

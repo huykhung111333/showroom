@@ -297,7 +297,11 @@ duplicateProduct({
 - [x] Shared Product duplicate → org actor nhận copy thuộc org mình (test riêng); system actor giữ ownership source.
 - [x] Product mới có đúng `organizationId`.
 - [x] Product mới có đúng `createdByUserId`.
-- [x] Model reference được revalidate theo org đích (`409` generic nếu stale/cross-org). Gallery/thumbnail/hotspot reference trong snapshot chuyển sang T4 (referenced-resource helper).
+- [x] **Mọi** reference trong snapshot (model, thumbnail, gallery, hotspot media) được revalidate theo org đích trong cùng transaction qua helper `referencedAssets.js`; cross-org/deleted/not-usable → `409` generic (không strip, không lộ id/owner).
+- [x] Model reference được kiểm `usable` bằng `assertReadyAsset` (kind MODEL, READY, không validationErrors) — asset cùng tenant nhưng FAILED/PENDING vẫn bị chặn.
+- [x] Duplicate được audit với `sourceProductId` + `destinationOrganizationId` (truy được tenant đích kể cả system actor); có integration test.
+
+**Review resolution — 2026-07-13:** Đợt review đầu (Request changes) chỉ ra duplicate mới kiểm `modelAssetId`, bỏ qua thumbnail/gallery/hotspot; model chưa kiểm READY; audit thiếu org đích; T1 tests lỏng. Đã xử lý bằng helper referenced-resource `backend/src/lib/referencedAssets.js` (nền tảng T3, hiện áp cho duplicate path), model dùng `assertReadyAsset` trong transaction, audit ghi org đích + test, và siết T1 (T5 → `404` chính xác, T6 → chứng minh revoke qua route disable = `null`), kèm positive regression cho shared asset/shared linked product.
 
 **Verification:**
 
@@ -1095,7 +1099,7 @@ Thứ tự ưu tiên thực tế:
 
 1. [x] T0 — Chốt baseline. (branch `fix/source-audit-remediation` @ `87f53b19`; baseline `npm test` exit 0)
 2. [x] T1 — Test tái hiện P0. (5 REPRO tests RED đúng nguyên nhân; 17 test cũ vẫn pass)
-3. [x] T2 — Cross-tenant Product duplicate. (REPRO(T2) xanh; full backend suite 372 tests / 369 pass, chỉ còn REPRO T4/T5/T6 đỏ; không regression)
+3. [x] T2 — Cross-tenant Product duplicate. (review-fix áp dụng: full-reference revalidation qua helper + model READY + audit dest-org + siết T1; full backend suite 380 tests / 377 pass, chỉ còn REPRO T4/T5/T6 đỏ; không regression)
 4. [ ] T3 — Referenced-resource helper.
 5. [ ] T4 — Product references.
 6. [ ] T5 — Showroom references.

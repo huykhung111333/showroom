@@ -497,6 +497,7 @@ router.post(
       id: newProduct.id,
       name: newProduct.name,
       status: newProduct.status,
+      organizationId: newProduct.organizationId ?? null,
       editorUrl: `/admin/products/${newProduct.id}/editor`,
     });
   }),

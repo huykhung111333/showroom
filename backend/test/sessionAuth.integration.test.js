@@ -121,10 +121,10 @@ test("admin routes accept a valid session cookie and reject none", async () => {
 });
 
 // --- T1 reproduction (audit P0/P1 "disabled org still resolves" / plan T6) ---
-// A member whose only privileges come from an org must stop deriving that
-// org's permissions once the org is DISABLED. Expected RED until T6 lands.
+// Disabling an org via the real admin action must revoke an org-only member's
+// session so it stops resolving to an actor at all. Expected RED until T6.
 
-test("REPRO(T6): an org-only member's session loses org context after the org is disabled", async () => {
+test("REPRO(T6): disabling an org revokes an org-only member's session", async () => {
   const org = await prisma.organization.create({
     data: { name: `disOrg-${randomUUID()}`, slug: `disorg-${randomUUID()}` },
   });
@@ -146,12 +146,17 @@ test("REPRO(T6): an org-only member's session loses org context after the org is
   assert.equal(before.organizationId, org.id, "active org: member resolves with org context");
   assert.ok(before.permissions.length > 0, "active org: member has org-derived permissions");
 
-  await prisma.organization.update({ where: { id: org.id }, data: { status: "DISABLED" } });
+  // Disable through the real system-admin action, not a raw status write.
+  const disabled = await fetch(`${apiBaseUrl}/admin/organizations/${org.id}/disable`, {
+    method: "POST",
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  assert.equal(disabled.status, 200);
 
   const afterDisable = await resolveSessionActor(token);
-  assert.notEqual(
-    afterDisable?.organizationId,
-    org.id,
-    "disabled org must not keep supplying the actor's organization/permissions",
+  assert.equal(
+    afterDisable,
+    null,
+    "an org-only member's session is revoked (no actor, no permissions) once its org is disabled",
   );
 });
