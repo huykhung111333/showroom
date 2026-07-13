@@ -953,17 +953,19 @@ organizationId
 updatedAt
 ```
 
-**Acceptance criteria:**
+**Acceptance criteria:** (implementation gated on ADR approval — xem ADR 0002)
 
-- [ ] Asset detail lookup dùng index.
-- [ ] Save/publish cập nhật usage đúng.
-- [ ] Backfill idempotent.
-- [ ] Reconciliation phát hiện và sửa drift.
-- [ ] Delete guard không dựa vào stale projection mà không có mitigation.
+- [ ] Asset detail lookup dùng index. (thiết kế: read-path slice 4 trong ADR 0002)
+- [ ] Save/publish cập nhật usage đúng. (thiết kế: write-path slice 3, cùng transaction)
+- [ ] Backfill idempotent. (thiết kế: slice 2)
+- [ ] Reconciliation phát hiện và sửa drift. (thiết kế: slice 5)
+- [ ] Delete guard không dựa vào stale projection mà không có mitigation. (ADR 0002: giữ scan authoritative đến khi parity chứng minh)
 
 **Dependencies:** T16 và ADR được duyệt.
 
 **Phạm vi:** XL nếu làm một lần; bắt buộc chia schema/backfill/write path/read path/reconciliation.
+
+**Kết quả (ADR):** `docs/adr/0002-asset-usage-projection.md` (Proposed) — schema `AssetUsage` (unique key + index), consistency đồng bộ trong transaction (decision #10), rollout 5 slice (schema/backfill/write/read/reconciliation), delete guard giữ scan authoritative đến khi parity. **Implementation chưa bắt đầu — cố ý:** plan gate T17 sau khi ADR được người phụ trách duyệt; mỗi slice là PR riêng có test. T16 đã loại full-scan khỏi list (giảm áp lực trước mắt).
 
 ## Checkpoint F — Data scale
 
