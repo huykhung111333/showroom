@@ -245,10 +245,10 @@ git diff --stat
 
 ## Checkpoint A — Baseline và reproduction
 
-- [ ] Baseline commit/worktree đã được ghi.
-- [ ] Mỗi P0 có test tái hiện rõ.
-- [ ] Test thất bại đúng nguyên nhân, không do môi trường.
-- [ ] Human review xác nhận semantics mong muốn trước khi sửa auth logic.
+- [x] Baseline commit/worktree đã được ghi. Branch `fix/source-audit-remediation` từ HEAD `87f53b19` (branch gốc `feat/account-system-mvp`). Uncommitted trước khi bắt đầu: `docs/05_DECISIONS.md`, `docs/08_ACCOUNT_SYSTEM_SPEC.md`, `tasks/plan-source-audit-remediation.md` (docs/plan). Baseline `npm test` = exit 0 (toàn bộ pass).
+- [x] Mỗi P0 có test tái hiện rõ. Thêm REPRO(T2/T4/T5/T6) vào `productScoping`, `assetScoping`, `showroomScoping`, `sessionAuth` integration tests.
+- [x] Test thất bại đúng nguyên nhân, không do môi trường. Focused run 4 file = 22 tests → 17 pass (harness cũ nguyên vẹn) / 5 fail đúng assertion: duplicate cross-org 201≠404; duplicate own-org `organizationId=null`; asset ref cross-org 201≠404; showroom link cross-org saved 200; session sau disable vẫn giữ `organizationId`.
+- [ ] Human review xác nhận semantics mong muốn trước khi sửa auth logic. (Gate trước T2 — policy đã Accepted 2026-07-13 ở mục "Các quyết định đã được người phụ trách duyệt".)
 
 ## Phase 1 — Tenant isolation hardening
 
@@ -264,6 +264,18 @@ git diff --stat
 - Product mới luôn có `organizationId` theo business rule.
 - Ghi `createdByUserId` khi có user actor.
 - Asset reference được copy phải hợp lệ với actor.
+
+**Policy accepted — 2026-07-13:**
+
+- Org actor chỉ được duplicate Product của own organization hoặc shared Product khi vừa có quyền đọc source vừa có quyền tạo/ghi content; `ORG_VIEWER` không được duplicate.
+- Product mới do org actor tạo luôn thuộc organization của actor, kể cả source là shared; không tạo shared Product ngoài ý muốn.
+- System actor duplicate Product thuộc organization nào thì bản copy giữ organization đó; duplicate shared Product thì bản copy tiếp tục shared. Nếu cần chọn organization đích khác, phải bổ sung input/API riêng thay vì suy diễn từ session.
+- `createdByUserId` luôn là user actor thực hiện duplicate; chỉ test-only legacy actor mới có thể để `null`.
+- Mọi Asset/reference được copy phải được tái kiểm theo organization đích. Same-org và shared reference hợp lệ được giữ; reference organization khác, deleted hoặc không còn usable làm toàn bộ operation thất bại, không tự âm thầm bỏ field.
+- Source Product ngoài scope trả `404`. Reference ID do client gửi ngoài scope cũng trả `404`; lỗi kind/status tiếp tục dùng validation error hoặc `409` theo contract hiện tại. Nếu source hợp lệ nhưng snapshot cũ chứa reference không tương thích với owner đích, trả lỗi `409` generic, không lộ ID hay ownership của resource liên quan.
+- Duplicate là mutation cần audit với actor, organization đích, source Product ID và Product mới; metadata không chứa snapshot hoặc URL/token nhạy cảm.
+
+Lý do: policy này giữ tenant isolation mặc định, tránh vô tình tạo shared content, không che giấu dữ liệu hỏng bằng cách bỏ reference và vẫn cho system operator xử lý content đúng tenant mà không cần mở rộng API trong T2. Quyết định đã được người phụ trách duyệt; implementation và test phải bám contract này.
 
 **Contract service đề xuất:**
 
@@ -455,13 +467,15 @@ Mỗi kết quả phải được phân loại là:
 1. `resolveSessionActor` không derive organization role từ organization `DISABLED`.
 2. Disable organization revoke session của member theo policy đã chốt.
 
-**Quyết định cần xác nhận trước code:**
+**Các phương án đã cân nhắc:**
 
 - User đồng thời có system role và org membership disabled:
-  - Phương án khuyến nghị: loại org membership nhưng giữ system permission.
+  - Phương án được chọn: loại org membership nhưng giữ system permission.
   - Phương án đơn giản/an toàn hơn: revoke session và buộc login lại.
 
-Quyết định cuối phải được ghi vào account spec/architecture.
+**Policy accepted — 2026-07-13:** giữ system session. `resolveSessionActor` phải loại membership của organization `DISABLED`, nên session còn hiệu lực chỉ derive system permissions. Khi disable organization, revoke session của member chỉ có org role; không revoke session của user có system role. Enable organization không tự khôi phục session đã revoke. Audit event ghi số session bị revoke nhưng không ghi token/session secret.
+
+Quyết định đã được đồng bộ vào account spec và `docs/05_DECISIONS.md`.
 
 **Acceptance criteria:**
 
@@ -1079,8 +1093,8 @@ updatedAt
 
 Thứ tự ưu tiên thực tế:
 
-1. [ ] T0 — Chốt baseline.
-2. [ ] T1 — Test tái hiện P0.
+1. [x] T0 — Chốt baseline. (branch `fix/source-audit-remediation` @ `87f53b19`; baseline `npm test` exit 0)
+2. [x] T1 — Test tái hiện P0. (5 REPRO tests RED đúng nguyên nhân; 17 test cũ vẫn pass)
 3. [ ] T2 — Cross-tenant Product duplicate.
 4. [ ] T3 — Referenced-resource helper.
 5. [ ] T4 — Product references.
@@ -1225,20 +1239,22 @@ git diff --stat
 | Refactor god file tạo regression | Trung bình | Incremental extraction, không đổi behavior, test mỗi bước |
 | Smoke workflow lộ credential | Cao | GitHub secrets, log redaction, smoke account least privilege |
 
-## Các quyết định cần người phụ trách xác nhận
+## Các quyết định đã được người phụ trách duyệt
 
-Trước khi bắt đầu task tương ứng, cần chốt:
+**Status:** Accepted — 2026-07-13. Các task tương ứng không cần hỏi lại các policy dưới đây trừ khi source mới cho thấy contract không khả thi hoặc cần thay đổi public API ngoài phạm vi đã duyệt.
 
-1. **Duplicate shared Product:** Product mới thuộc organization của actor hay tiếp tục shared chỉ với system actor?
-2. **Organization disable:** user có system role giữ system session hay bị logout hoàn toàn?
-3. **Cross-org error semantics:** giữ 404 cho read/reference để không lộ tồn tại; write root dùng 403 theo pattern hiện tại?
-4. **Draft revision:** integer revision hay timestamp/ETag? Khuyến nghị integer revision.
-5. **Preview token cũ:** expire ngay, grace period hay rotate toàn bộ?
-6. **Expired preview response:** 404 hay 410? Cần thống nhất Product và Showroom.
-7. **Asset pagination:** offset hay cursor? Offset đủ cho admin MVP; cursor tốt hơn nếu dataset/insert rate lớn.
-8. **AssetUsage consistency:** synchronous transaction hay eventual consistency/outbox?
-9. **Release policy:** T8 và T10 có phải blocker cho release sắp tới không?
-10. **Thiết bị hiệu năng mục tiêu:** desktop vận hành, mobile visitor và mức GPU/RAM tối thiểu nào?
+1. **Duplicate shared Product:** org actor có quyền tạo/ghi content được duplicate shared Product nhưng bản copy thuộc organization của actor; `ORG_VIEWER` không được duplicate; system actor duplicate shared Product thì bản copy tiếp tục shared.
+2. **System actor duplicate Product có owner:** giữ `organizationId` của source. Chỉ đổi organization đích qua API/input riêng có validation và audit rõ ràng.
+3. **Copied references:** tái kiểm theo organization đích, cho phép same-org/shared, reject toàn bộ operation nếu có reference ngoài scope hoặc không usable; không tự xóa reference khỏi snapshot.
+4. **Organization disable:** user có system role giữ session nhưng mất toàn bộ org-derived permission; member chỉ có org role bị revoke session; enable không phục hồi session đã revoke.
+5. **Cross-org error semantics:** `404` cho root read/reference để không lộ tồn tại; write trên root resource đã xác định dùng `403`; lỗi lifecycle/kind dùng validation error hoặc `409`.
+6. **Draft revision:** dùng integer revision tăng đơn điệu. Client gửi expected revision; stale write trả `409`. Backfill draft hiện có về revision khởi tạo thống nhất và rollout backward-compatible trước khi bắt buộc field.
+7. **Preview token cũ:** rotate toàn bộ token đang có `previewTokenExpiresAt = null`, cấp token mới với TTL 7 ngày; không giữ token vô hạn và không có grace cho token cũ sau cutover. Token đã có expiry giữ nguyên đến hạn.
+8. **Expired preview response:** Product và Showroom cùng trả `404`, không dùng `410`, để không phân biệt resource/token tồn tại với token sai hoặc hết hạn.
+9. **Asset pagination:** dùng offset pagination cho Admin MVP, với default limit và maximum limit bắt buộc ngay cả khi client không truyền query. Chỉ chuyển cursor khi telemetry chứng minh insert rate hoặc dataset làm offset không còn phù hợp.
+10. **AssetUsage consistency:** cập nhật projection đồng bộ trong cùng PostgreSQL transaction với save/publish/delete-relevant mutation; có backfill idempotent và reconciliation định kỳ. Projection chưa được làm delete-guard duy nhất cho đến khi parity được chứng minh.
+11. **Release policy:** T8 optimistic revision và T10 atomic Product approval là blocker cho rollout multi-tenant production có concurrent editor hoặc publish approval. Không hoàn tất thì chỉ được release trong rollout giới hạn không bật các flow đó, với residual risk được ghi rõ.
+12. **Thiết bị hiệu năng mục tiêu:** public viewer phải đo trên mobile visitor tầm trung có tối thiểu 4 GB RAM, WebGL2 và viewport khoảng 390×844; Admin/editor đo trên desktop/laptop 4 CPU core, 8 GB RAM, integrated GPU và 1920×1080. Hỗ trợ hai phiên bản stable gần nhất của Chrome/Edge và Safari tương ứng; threshold scene/bundle chỉ chốt sau benchmark trên matrix này.
 
 ## Cơ hội thực hiện song song
 

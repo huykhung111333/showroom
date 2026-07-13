@@ -1,6 +1,67 @@
 # Decisions
 
-Last consolidated: 2026-07-09.
+Last consolidated: 2026-07-13.
+
+## 2026-07-13 - Source Audit Remediation Policies Are Locked
+
+Status: Accepted.
+
+Tenant ownership and authorization:
+
+- An organization actor with content-write permission may duplicate an own-org
+  or shared Product; the copy belongs to that actor's organization.
+  `ORG_VIEWER` cannot duplicate. A system actor preserves the source owner, and
+  a shared source remains shared. Changing the destination organization needs
+  an explicit future API with validation and audit.
+- A duplicate records the real actor in `createdByUserId` and emits bounded
+  audit metadata containing the source Product, new Product, and destination
+  organization; snapshots, URLs, tokens, and other sensitive values are not
+  copied into audit metadata. Only the test-only legacy actor may have no user
+  attribution.
+- Copied or client-supplied references are revalidated against the destination
+  owner. Same-org and shared references are allowed; cross-org, deleted, or
+  unusable references reject the whole operation instead of being stripped.
+- Cross-org root reads and references return `404`; a denied mutation on an
+  already identified root returns `403`; kind/lifecycle conflicts use the
+  existing validation or `409` contract.
+- Disabling an organization revokes sessions for member-only users. Users with
+  a system role keep their session and system permissions but receive no
+  permissions from the disabled membership. Re-enabling does not resurrect a
+  revoked session.
+
+Correctness, lifecycle, and scale:
+
+- Product draft concurrency uses a monotonically increasing integer revision.
+  Clients send the expected revision and stale writes return `409`; rollout is
+  backward-compatible before the field becomes mandatory.
+- Legacy preview tokens with no expiry are rotated at cutover and replaced with
+  tokens having a seven-day TTL. Existing expiring tokens keep their current
+  expiry. Invalid and expired Product/Showroom preview tokens both return `404`.
+- Admin Asset listing uses bounded offset pagination with mandatory default and
+  maximum limits. Cursor pagination is deferred until telemetry justifies it.
+- AssetUsage is maintained synchronously in the same PostgreSQL transaction as
+  relevant mutations, with idempotent backfill and reconciliation. It does not
+  become the sole delete guard until parity is demonstrated.
+
+Release and performance:
+
+- Optimistic Product draft revision (T8) and atomic Product approval (T10) are
+  blockers for multi-tenant production when concurrent editing or publish
+  approval is enabled. A release without them must disable those flows and
+  record the residual risk explicitly.
+- Performance baselines use a mid-tier public mobile device (at least 4 GB RAM,
+  WebGL2, approximately 390x844) and an operator desktop/laptop (4 CPU cores,
+  8 GB RAM, integrated GPU, 1920x1080), covering the latest two stable versions
+  of Chrome/Edge and corresponding Safari versions. Scene and bundle thresholds
+  require measurements on this matrix before becoming hard limits.
+
+Reason: these choices default to tenant isolation and non-disclosure, preserve
+system operations without implicit ownership changes, and choose the simplest
+bounded/transactional contracts that fit the current PostgreSQL Admin MVP.
+
+Impact: T2-T10 and the later Asset/AssetUsage/performance tasks no longer need
+policy discovery for these points. Implementation still requires reproduction
+tests, migrations where specified, and normal review gates.
 
 ## 2026-07-13 - Public Site Stays Light-Only
 
@@ -422,7 +483,7 @@ unchanged.
 | R2 CORS, lifecycle, token scope, custom domain | Operations |
 | PostgreSQL backup retention and restore owner | Operations |
 | Source asset backup/version retention | Operations/product |
-| Expected traffic, SLOs, and supported device matrix | Product/operations |
+| Expected traffic and SLOs | Product/operations |
 | Whether existing showrooms without explicit Infinite Studio radii should use new fallback values | Product |
 | Whether imported-file recovery must work cross-device | Product |
 | Whether public viewer needs configurable look sensitivity | Product |

@@ -89,6 +89,8 @@ hoặc advanced audit permissions.
 | System user | `SYSTEM_ADMIN` không cần thuộc organization. |
 | Existing data migration | Dữ liệu hiện có được backfill là system-owned/shared để không biến mất khỏi Admin/Public. |
 | Shared resources | Tài nguyên shared do system quản lý; client được dùng nhưng không được sửa/xóa. |
+| Duplicate Product ownership | Org actor có quyền ghi duplicate own/shared Product thì bản copy thuộc org actor; system actor giữ owner của source, shared source tiếp tục shared. Mọi copied reference được tái kiểm theo owner đích. |
+| Disabled organization sessions | Member chỉ có org role bị revoke session. User có system role giữ session nhưng organization membership disabled không còn cấp permission; enable không phục hồi session đã revoke. |
 | Public URL | Không đổi public URL trong MVP; organization không xuất hiện trên public URL. |
 | Publish approval | Phase sau. MVP chỉ giữ direct publish theo permission. |
 | Delete behavior | MVP chỉ archive/soft delete cho org resources. Hard delete để phase sau. |
@@ -501,6 +503,14 @@ Semantics:
 - `visibility=SYSTEM`, `organizationId=null`: shared/system resource.
 - `visibility=ORGANIZATION`, `organizationId=<org>`: org-owned resource.
 - Client can use system shared assets but cannot mutate/delete them.
+- Org actor có quyền ghi duplicate own/shared Product thì Product mới luôn thuộc
+  organization của actor. System actor giữ ownership của source; shared source
+  tiếp tục shared. Đổi organization đích cần API riêng có validation và audit.
+- Mọi Asset/Product reference được copy hoặc gắn vào resource phải được tái kiểm
+  theo organization đích. Same-org/shared được dùng; cross-org/deleted/unusable
+  làm operation thất bại toàn bộ, không tự bỏ reference khỏi snapshot.
+- Cross-org root read/reference trả `404`; write trên root đã xác định nhưng
+  không đủ quyền trả `403`; kind/status dùng validation error hoặc `409`.
 - Existing Product/Showroom/Asset rows must be backfilled as shared/system-owned
   unless a separate default-org migration is approved.
 - MVP delete behavior is archive/soft delete only. Hard delete requires phase
@@ -701,6 +711,16 @@ Session expiry:
 - Frontend redirect login.
 - Product/showroom editor phải giữ local draft/recovery state nếu có thể, không
   reset scene hoặc xoá autosave state khi gặp 401/403.
+
+Organization disable:
+
+- `resolveSessionActor` không derive role/permission từ membership có
+  `organization.status=DISABLED`.
+- Disable organization revoke active session của member chỉ có org role.
+- User có system role giữ session và system permissions, nhưng mất toàn bộ
+  org-derived permissions từ organization bị disable.
+- Enable organization không tự khôi phục session đã revoke.
+- Audit ghi số session bị revoke, không ghi token hoặc session secret.
 
 ## API Contract
 
