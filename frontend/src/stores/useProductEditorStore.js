@@ -86,6 +86,15 @@ export const useProductEditorStore = create((set, get) => ({
   autosaveStatus: "idle", // idle | saving | saved | error
   lastSavedAt: null,
   _autosaveTimer: null,
+  // Monotonic edit counter, bumped whenever an edit schedules a save. A save
+  // captures this value when it dispatches; if it has advanced by the time the
+  // response lands, the operator edited mid-flight and the save must NOT mark
+  // those newer edits as saved (lost-update guard). See _persistOnce.
+  editRevision: 0,
+  // Single-flight guard: the promise of the currently-running save chain, or
+  // null. Concurrent autosave/flush callers await the same chain so two PATCHes
+  // never race (out-of-order responses cannot clobber newer state).
+  _savePromise: null,
 
   // Publish checklist
   checklist: null,
@@ -171,6 +180,8 @@ export const useProductEditorStore = create((set, get) => ({
       autosaveStatus: "idle",
       lastSavedAt: null,
       _autosaveTimer: null,
+      editRevision: 0,
+      _savePromise: null,
       currentCameraState: null,
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
@@ -462,8 +473,10 @@ export const useProductEditorStore = create((set, get) => ({
   _scheduleAutosave() {
     const state = get();
     if (state._autosaveTimer) clearTimeout(state._autosaveTimer);
+    // Every edit that schedules a save advances the revision. A save in flight
+    // that dispatched at an older revision therefore knows it is now stale.
     const timer = setTimeout(() => get()._doAutosave(), AUTOSAVE_DELAY_MS);
-    set({ _autosaveTimer: timer });
+    set({ _autosaveTimer: timer, editRevision: state.editRevision + 1 });
   },
 
   _triggerImmediateSave() {
@@ -475,9 +488,38 @@ export const useProductEditorStore = create((set, get) => ({
     return get()._doAutosave();
   },
 
+  // Public entry point for both debounced autosave and immediate flush
+  // (publish/navigation). Funnels through a single-flight loop so at most one
+  // PATCH is in flight at a time and the LATEST draft is always the one left
+  // persisted — concurrent callers await the same running chain.
   async _doAutosave() {
+    if (get()._savePromise) return get()._savePromise;
+    const promise = (async () => {
+      let result = { ok: true, skipped: true };
+      // Loop: an edit that landed while a save was in flight leaves isDirty
+      // true, so we save again with the newer draft instead of clobbering it.
+      while (get().isDirty && get().productId) {
+        result = await get()._persistOnce();
+        if (!result.ok) break;
+      }
+      return result;
+    })();
+    set({ _savePromise: promise });
+    try {
+      return await promise;
+    } finally {
+      set({ _savePromise: null });
+    }
+  },
+
+  // One PATCH of the current draft. Captures editRevision at dispatch; if it
+  // advanced by the time the response lands, newer edits exist and we keep the
+  // draft dirty (the loop persists them) rather than falsely marking it saved.
+  async _persistOnce() {
     const state = get();
     if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
+    const dispatchedRevision = state.editRevision;
+    const dispatchedConfig = state.draftConfig;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     try {
@@ -490,10 +532,17 @@ export const useProductEditorStore = create((set, get) => ({
           csrfToken: getCsrfToken(),
         }),
         credentials: "include",
-        body: JSON.stringify({ config: state.draftConfig }),
+        body: JSON.stringify({ config: dispatchedConfig }),
       });
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
-      set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
+      const editedSinceDispatch = get().editRevision !== dispatchedRevision;
+      if (editedSinceDispatch) {
+        // Operator edited while this request was in flight. Record progress but
+        // stay dirty and "saving" so the loop persists the newest draft next.
+        set({ autosaveStatus: "saving", lastSavedAt: new Date() });
+      } else {
+        set({ autosaveStatus: "saved", isDirty: false, lastSavedAt: new Date() });
+      }
       get()._validateChecklist();
       return { ok: true };
     } catch {

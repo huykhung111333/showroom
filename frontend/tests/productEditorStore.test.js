@@ -408,6 +408,110 @@ describe("useProductEditorStore", () => {
     });
   });
 
+  // --- T7: autosave lost-update guard ---------------------------------------
+  // A save response must never mark edits made *after* it dispatched as saved.
+  describe("autosave lost-update guard (T7)", () => {
+    // Installs a fetch whose FIRST PATCH is held open until release() is called;
+    // every other request (later PATCHes, POST /validate) resolves immediately.
+    function installDeferredPatch() {
+      const patchBodies = [];
+      let release;
+      const original = globalThis.fetch;
+      let patchCount = 0;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH") {
+          patchBodies.push(JSON.parse(options.body));
+          if (++patchCount === 1) {
+            return new Promise((resolve) => {
+              release = () => resolve({ ok: true, json: async () => ({}) });
+            });
+          }
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      };
+      return { patchBodies, release: () => release(), restore: () => { globalThis.fetch = original; } };
+    }
+
+    function primeSave() {
+      // Clear the debounce so we drive _doAutosave() explicitly.
+      clearTimeout(getState()._autosaveTimer);
+      useProductEditorStore.setState({ _autosaveTimer: null });
+    }
+
+    it("re-persists an edit made while a save was in flight (no lost update)", async () => {
+      const fetchCtl = installDeferredPatch();
+      try {
+        getState().updateConfig({ slug: "first" });
+        primeSave();
+        const savePromise = getState()._doAutosave();
+
+        // Operator keeps editing while the first PATCH is still pending.
+        getState().updateConfig({ slug: "second" });
+        primeSave();
+
+        fetchCtl.release();
+        const result = await savePromise;
+
+        assert.equal(result.ok, true);
+        // The newer edit was persisted by a follow-up PATCH, not silently dropped.
+        assert.equal(fetchCtl.patchBodies.length, 2, "a second PATCH persists the mid-flight edit");
+        assert.equal(fetchCtl.patchBodies[0].config.slug, "first");
+        assert.equal(fetchCtl.patchBodies[1].config.slug, "second");
+        assert.equal(getState().draftConfig.slug, "second");
+        assert.equal(getState().isDirty, false, "clean only after the LATEST edit was saved");
+      } finally {
+        fetchCtl.restore();
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+
+    it("does not mark the draft clean when the stale response resolves but newer edits exist", async () => {
+      const fetchCtl = installDeferredPatch();
+      try {
+        getState().updateConfig({ slug: "first" });
+        primeSave();
+        const savePromise = getState()._doAutosave();
+        const revAtDispatch = getState().editRevision;
+
+        getState().updateConfig({ slug: "second" });
+        primeSave();
+        assert.notEqual(getState().editRevision, revAtDispatch, "edit advanced the revision");
+
+        fetchCtl.release();
+        await savePromise;
+
+        // Even though the FIRST (stale) response came back OK, the second edit
+        // drove a fresh PATCH; the guard never let the stale response win.
+        assert.equal(getState().draftConfig.slug, "second");
+      } finally {
+        fetchCtl.restore();
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+
+    it("coalesces concurrent save calls into a single in-flight chain", async () => {
+      const fetchCtl = installDeferredPatch();
+      try {
+        getState().updateConfig({ slug: "only" });
+        primeSave();
+
+        const p1 = getState()._doAutosave();
+        const p2 = getState()._doAutosave(); // must await the same chain, not start a 2nd PATCH
+
+        fetchCtl.release();
+        const [r1, r2] = await Promise.all([p1, p2]);
+
+        assert.equal(r1.ok, true);
+        assert.equal(r2.ok, true);
+        assert.equal(fetchCtl.patchBodies.length, 1, "only one PATCH runs for two concurrent callers");
+        assert.equal(getState().isDirty, false);
+      } finally {
+        fetchCtl.restore();
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+  });
+
   describe("hotspot actions", () => {
     it("addHotspot creates a hotspot with a localId", () => {
       const localId = getState().addHotspot({ x: 1, y: 0, z: 2 });
