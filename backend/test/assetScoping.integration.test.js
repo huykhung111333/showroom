@@ -18,6 +18,7 @@ let base;
 const orgIds = [];
 const userIds = [];
 const assetIds = [];
+const productIds = [];
 
 async function makeOrg(name) {
   const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
@@ -88,6 +89,8 @@ before(async () => {
 });
 
 after(async () => {
+  // Products reference assets (modelAsset onDelete: Restrict), so delete them first.
+  await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -187,4 +190,24 @@ test("an asset created by an org actor is org-owned (ORGANIZATION visibility)", 
   const row = await prisma.asset.findUnique({ where: { id: created.id } });
   assert.equal(row.organizationId, orgA.id);
   assert.equal(row.visibility, "ORGANIZATION");
+});
+
+// --- T1 reproduction (audit P0 "referenced resource by ID" / plan T4) ---
+// Referencing another org's asset by ID must be rejected, not merely
+// kind/status-checked. Expected RED until T3/T4 land.
+
+test("REPRO(T4): org A cannot create a product referencing org B's model asset", async () => {
+  const orgA = await makeOrg("refA");
+  const orgB = await makeOrg("refB");
+  const authA = await makeOrgUser(orgA.id);
+  const orgBModel = await makeReadyAsset({ organizationId: orgB.id });
+
+  const res = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "References another org's asset", modelAssetId: orgBModel },
+  });
+  const status = res.status;
+  if (status === 201) productIds.push((await res.json()).id);
+  assert.equal(status, 404, "another org's asset ID must be indistinguishable from not-found");
 });

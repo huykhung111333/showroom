@@ -131,3 +131,42 @@ test("legacy system admin (api key) still sees every org's products", async () =
   const ids = (await res.json()).data.map((p) => p.id);
   assert.ok(ids.includes(orgBProduct), "system admin sees all orgs");
 });
+
+// --- T1 reproduction (audit P0 "Cross-tenant Product duplicate" / plan T2) ---
+// These assert the SECURE behaviour and are expected to be RED until T2 lands.
+
+test("REPRO(T2): org A cannot duplicate org B's product", async () => {
+  const orgA = await makeOrg("dupSrcA");
+  const orgB = await makeOrg("dupSrcB");
+  const authA = await makeOrgUser(orgA.id);
+  const orgBProduct = await makeProduct({ organizationId: orgB.id });
+
+  const res = await api(`/admin/products/${orgBProduct}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Cross-tenant copy" },
+  });
+  const status = res.status;
+  // Track any leaked copy for cleanup, then assert the secure expectation.
+  if (status === 201) productIds.push((await res.json()).id);
+  assert.equal(status, 404, "cross-org source product must be indistinguishable from not-found");
+});
+
+test("REPRO(T2): duplicating an own-org product yields an org-owned copy", async () => {
+  const orgA = await makeOrg("dupOwnA");
+  const authA = await makeOrgUser(orgA.id);
+  const source = await makeProduct({ organizationId: orgA.id });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Own copy" },
+  });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  productIds.push(created.id);
+
+  const row = await prisma.product.findUnique({ where: { id: created.id } });
+  assert.equal(row.organizationId, orgA.id, "duplicated product must belong to the actor's org");
+  assert.notEqual(row.createdByUserId, null, "duplicated product must record its creator");
+});

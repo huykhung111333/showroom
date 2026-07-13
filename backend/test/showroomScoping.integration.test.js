@@ -18,6 +18,8 @@ let base;
 const orgIds = [];
 const userIds = [];
 const showroomIds = [];
+const productIds = [];
+const assetIds = [];
 
 async function makeOrg(name) {
   const org = await prisma.organization.create({ data: { name, slug: `${name}-${randomUUID()}` } });
@@ -68,6 +70,9 @@ before(async () => {
 
 after(async () => {
   await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
+  // Products reference assets (modelAsset onDelete: Restrict), so delete them first.
+  await prisma.product.deleteMany({ where: { id: { in: productIds } } });
+  await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
@@ -120,4 +125,69 @@ test("legacy system admin sees all orgs' showrooms", async () => {
   });
   const ids = (await res.json()).data.map((s) => s.id);
   assert.ok(ids.includes(ownB));
+});
+
+// --- T1 reproduction (audit P0 "referenced resource by ID" / plan T5) ---
+// Org A must not be able to link org B's product into a placement. The
+// placement asset itself is a legitimately-usable system asset, so the only
+// tenant violation under test is the linked product. Expected RED until T5.
+
+test("REPRO(T5): org A cannot link org B's product into a showroom placement", async () => {
+  const orgA = await makeOrg("lnkA");
+  const orgB = await makeOrg("lnkB");
+  const authA = await makeOrgUser(orgA.id);
+
+  // A system-owned MODEL asset that org A may legitimately place.
+  const sharedModel = await prisma.asset.create({
+    data: { key: `models/shared-${randomUUID()}.glb`, kind: "MODEL", status: "READY", visibility: "SYSTEM" },
+  });
+  assetIds.push(sharedModel.id);
+
+  // A product owned only by org B.
+  const orgBProductId = `lnk-${randomUUID()}`;
+  await prisma.product.create({
+    data: {
+      id: orgBProductId,
+      name: "Org B private product",
+      slug: orgBProductId,
+      modelUrl: sharedModel.key,
+      modelAssetId: sharedModel.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+      organizationId: orgB.id,
+    },
+  });
+  productIds.push(orgBProductId);
+
+  const createdRes = await api("/admin/showrooms", {
+    method: "POST",
+    auth: authA,
+    body: { name: `Cross-tenant link ${randomUUID()}` },
+  });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  showroomIds.push(created.id);
+
+  const config = {
+    ...created.draft.configSnapshot,
+    placements: [
+      {
+        localId: "x-tenant-1",
+        assetId: sharedModel.id,
+        linkedProductId: orgBProductId,
+        instanceLabel: "Cross-tenant link",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        visible: true,
+        isInteractive: true,
+      },
+    ],
+  };
+  const saved = await api(`/admin/showrooms/${created.id}/draft`, {
+    method: "PATCH",
+    auth: authA,
+    body: { config, version: created.draft.version },
+  });
+  assert.notEqual(saved.status, 200, "linking another org's product must be rejected, not silently saved");
 });

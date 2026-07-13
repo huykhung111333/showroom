@@ -22,6 +22,7 @@ let server;
 let apiBaseUrl;
 const userIds = [];
 const showroomIds = [];
+const orgIds = [];
 
 async function makeUser({ status = "ACTIVE", system = true } = {}) {
   const user = await prisma.user.create({
@@ -59,7 +60,9 @@ before(async () => {
 after(async () => {
   await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
+  // Deleting users cascades their OrganizationMembership rows (onDelete: Cascade).
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   await shutdownServer(server);
 });
 
@@ -115,4 +118,40 @@ test("admin routes accept a valid session cookie and reject none", async () => {
     body: JSON.stringify({ name: "no auth" }),
   });
   assert.equal(unauth.status, 401);
+});
+
+// --- T1 reproduction (audit P0/P1 "disabled org still resolves" / plan T6) ---
+// A member whose only privileges come from an org must stop deriving that
+// org's permissions once the org is DISABLED. Expected RED until T6 lands.
+
+test("REPRO(T6): an org-only member's session loses org context after the org is disabled", async () => {
+  const org = await prisma.organization.create({
+    data: { name: `disOrg-${randomUUID()}`, slug: `disorg-${randomUUID()}` },
+  });
+  orgIds.push(org.id);
+
+  const member = await prisma.user.create({
+    data: {
+      email: `member-${randomUUID()}@example.com`,
+      displayName: "Org Member",
+      passwordHash: "hash",
+      // No system role: every permission this actor has comes from the org.
+      memberships: { create: { organizationId: org.id, role: "ORG_ADMIN" } },
+    },
+  });
+  userIds.push(member.id);
+  const token = await makeSession(member.id);
+
+  const before = await resolveSessionActor(token);
+  assert.equal(before.organizationId, org.id, "active org: member resolves with org context");
+  assert.ok(before.permissions.length > 0, "active org: member has org-derived permissions");
+
+  await prisma.organization.update({ where: { id: org.id }, data: { status: "DISABLED" } });
+
+  const afterDisable = await resolveSessionActor(token);
+  assert.notEqual(
+    afterDisable?.organizationId,
+    org.id,
+    "disabled org must not keep supplying the actor's organization/permissions",
+  );
 });
