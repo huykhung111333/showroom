@@ -24,6 +24,7 @@ The canonical project knowledge base is in:
 - `docs/08_ACCOUNT_SYSTEM_SPEC.md`
 - `docs/09_I18N_SPEC.md`
 - `docs/10_PUBLISH_APPROVAL_SPEC.md`
+- `docs/12_CODEX_CLAUDE_LOOP.md` - local Codex planning/review + Claude Code implementation workflow
 
 AI/review guidance is in `CLAUDE.md` and `skills/`.
 
