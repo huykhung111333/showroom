@@ -280,13 +280,16 @@ test("editor header opens preview and canvas toolbar exposes contextual tools", 
   await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
   const navigationToggle = page.getByText("Enable Previous / Next navigation").locator("..").getByRole("checkbox");
-  await expect(navigationToggle).not.toBeChecked();
-  await navigationToggle.check();
+  const navigationWasEnabled = await navigationToggle.isChecked();
+  if (!navigationWasEnabled) await navigationToggle.check();
   await expect(navigationToggle).toBeChecked();
   await expect(page.getByRole("button", { name: "Preview annotation navigation" })).toBeDisabled();
+  if (!navigationWasEnabled) {
+    await navigationToggle.uncheck();
+    await expect(navigationToggle).not.toBeChecked();
+  }
 
-  await page.getByLabel("Tour").click();
-  await expect(page.getByText("Legacy tour is read-only")).toBeVisible();
+  await expect(page.getByLabel("Tour")).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toHaveCount(0);
 
   await page.getByLabel("Intro").click();

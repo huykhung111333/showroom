@@ -276,8 +276,9 @@ detail-page hop, while preserving the full viewer for heavier controls such as
 hotspots, panels, gallery, screenshot, fullscreen, and sharing.
 
 Impact: card clicks on `/products` no longer navigate directly to detail.
-Opening the full viewer from the modal replaces the modal history entry so
-browser Back returns to the catalog with the modal closed.
+Opening the full viewer from the modal pushes a new history entry so browser
+Back returns to the same quick-view modal and preserves the catalog query.
+Closing the modal then returns to the catalog with the query intact.
 
 ## 2026-07-11 - Showroom Catalog Stays Compact For Large Counts
 

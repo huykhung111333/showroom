@@ -57,7 +57,7 @@ test("catalog product cards open a quick 3D preview modal", async ({ page }) => 
   });
 
   await page.goto("/products");
-  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).getByRole("link").click();
+  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?preview=chair$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
   await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
@@ -72,7 +72,7 @@ test("catalog product cards open a quick 3D preview modal", async ({ page }) => 
 
 test("quick preview preserves search params and can enter the full 3D viewer", async ({ page }) => {
   await page.goto("/products?q=chair");
-  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).getByRole("link").click();
+  await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
 
   await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: /full viewer|3D/ }).click();
@@ -81,6 +81,11 @@ test("quick preview preserves search params and can enter the full 3D viewer", a
   await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
 
   await page.goBack();
+  await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
+  await expect(page.locator(".public-products-card").filter({ hasText: "Modern Chair" })).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/products\?q=chair$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
 });
@@ -144,7 +149,7 @@ test("legacy singular /showroom/:id URL redirects to /products/:id preserving qu
 
 test("public routes show an error state when the public API is unavailable", async ({ page }) => {
   let attempts = 0;
-  await page.route("**/api/products", (route) => {
+  await page.route("**/api/products?*", (route) => {
     if (route.request().method() !== "GET") return route.continue();
     attempts += 1;
     if (attempts <= 2) return route.abort();
@@ -157,7 +162,7 @@ test("public routes show an error state when the public API is unavailable", asy
   await expect(page.locator(".public-products-card")).toHaveCount(2);
 });
 
-test("product catalog search filters client-side and reflects in the URL", async ({ page }) => {
+test("product catalog search requests server-side results and reflects in the URL", async ({ page }) => {
   const productRequests = [];
   page.on("request", (request) => {
     if (/\/api\/products(\?|$)/.test(request.url())) productRequests.push(request.url());
@@ -171,7 +176,8 @@ test("product catalog search filters client-side and reflects in the URL", async
   await expect(page).toHaveURL(/\?q=chair$/);
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
-  expect(productRequests.length).toBe(requestsAfterLoad);
+  await expect.poll(() => productRequests.length).toBe(requestsAfterLoad + 1);
+  expect(new URL(productRequests.at(-1)).searchParams.get("q")).toBe("chair");
 
   await page.getByLabel("Tìm sản phẩm").fill("no-such-product-xyz");
   await expect(page.locator(".public-catalog-card")).toHaveCount(0);
@@ -253,7 +259,7 @@ test("showroom catalog load-more keeps URL state", async ({ page }) => {
 
   await page.goto("/showrooms?sort=name-asc");
   await expect(page.locator(".public-showrooms-card")).toHaveCount(12);
-  await page.getByRole("button", { name: /Load more/ }).click();
+  await page.getByRole("button", { name: "Load 1 more" }).click();
   await expect(page).toHaveURL(/\/showrooms\?sort=name-asc&page=2$/);
   await expect(page.locator(".public-showrooms-card")).toHaveCount(13);
 });
@@ -300,17 +306,15 @@ test("showroom detail uses thumbnail hero and keeps enter CTA", async ({ page })
   await expect(page.getByRole("link", { name: /Enter showroom/ })).toHaveAttribute("href", "/showrooms/studio-loft/enter");
 });
 
-test("product cards use a compact caption bar without fabricated engagement metrics", async ({ page }) => {
+test("product cards show editorial copy without fabricated engagement metrics", async ({ page }) => {
   await page.goto("/products");
 
   const chairCard = page.locator(".public-products-card").filter({ hasText: "Modern Chair" });
   await expect(chairCard).not.toContainText("Xem sản phẩm");
   await expect(chairCard).not.toContainText("24k");
   await expect(chairCard).not.toContainText("0.8k");
-  const captionHeight = await chairCard.locator(".public-products-card__body").evaluate(
-    (element) => element.getBoundingClientRect().height,
-  );
-  expect(captionHeight).toBeLessThanOrEqual(44);
+  await expect(chairCard.locator(".public-products-card__body")).toContainText("Demo showroom product");
+  await expect(chairCard.locator(".public-products-card__detail-link")).toBeVisible();
 });
 
 test("switching language updates public UI chrome without changing the URL or touching product content", async ({ page }) => {
