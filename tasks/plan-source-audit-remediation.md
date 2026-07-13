@@ -679,24 +679,27 @@ Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
 
 **Acceptance criteria:**
 
-- [ ] Draft mới luôn có token và expiry.
-- [ ] TTL env được parse chặt và có default/min/max.
-- [ ] Token expired không truy cập được.
-- [ ] Rotate làm token cũ mất hiệu lực.
-- [ ] Product/Showroom dùng semantics thống nhất.
-- [ ] Preview response có `Referrer-Policy: no-referrer`.
-- [ ] Audit/log không chứa raw token.
+- [x] Draft mới luôn có token và expiry. (mọi create site dùng `createPreviewToken()`; test showroom "newly created draft has a preview expiry")
+- [x] TTL env được parse chặt và có default/min/max. (`resolvePreviewTokenTtlDays`: default 7, clamp [1,90], ≤0/NaN → default; unit test)
+- [x] Token expired không truy cập được. (public route dùng `isPreviewTokenExpired`; test product+showroom expired → 404)
+- [x] Rotate làm token cũ mất hiệu lực. (`POST /:id/preview/rotate` cho Product+Showroom; test old→404, new→200)
+- [x] Product/Showroom dùng semantics thống nhất. (cả hai: invalid/expired → 404; Showroom bỏ 410)
+- [x] Preview response có `Referrer-Policy: no-referrer`. (set ở cả hai preview branch; test header)
+- [x] Audit/log không chứa raw token. (rotate audit chỉ ghi action+targetId; service comment cấm log token)
 
 **Verification:**
 
-- [ ] Token service unit tests pass.
-- [ ] Product/Showroom preview integration tests pass.
-- [ ] Migration/backfill test pass.
-- [ ] Header được xác minh bằng HTTP test.
+- [x] Token service unit tests pass. (`previewTokenService.test.js` 3 test)
+- [x] Product/Showroom preview integration tests pass. (productEditor + showroomScoping T9 tests)
+- [x] Migration/backfill test pass. (migration `20260713120000_rotate_null_preview_token_expiry` áp trong `prisma migrate deploy`; suite xanh sau migrate)
+- [x] Header được xác minh bằng HTTP test. (`referrer-policy: no-referrer` assert ở cả hai)
+- [x] Backend full test pass. (`npm test` 401/401 2026-07-13)
 
 **Dependencies:** Checkpoint B; có thể chạy song song T7 nếu không cùng file.
 
 **Phạm vi:** chia thành service, integration, migration slices.
+
+**Kết quả:** `previewTokenService.js` là single source: parse TTL chặt, `createPreviewToken()`, `isPreviewTokenExpired()` (fail-closed null), `rotatePreviewToken()`. 7 create site set expiry; public Product/Showroom enforce expiry + unified 404 + `Referrer-Policy: no-referrer`; rotate endpoint mỗi resource (audit `*.preview-rotate`, không log token). Migration rotate token null-expiry (fresh token + TTL 7 ngày) cho ProductDraft/ShowroomDraft. Docs 02/05/06 đồng bộ. `npm test` 401/401.
 
 ## T10 — Làm Product approval publish thực sự atomic
 
@@ -1140,7 +1143,7 @@ Thứ tự ưu tiên thực tế:
 8. [x] Checkpoint B — Security release blocker. (không còn P0 REPRO đỏ; full backend suite pass 2026-07-13)
 9. [x] T7 — Product autosave frontend guard. (revision guard + single-flight save loop; 625/625 frontend unit, lint+build pass 2026-07-13)
 10. [ ] T8 — Backend optimistic revision.
-11. [ ] T9 — Preview token lifecycle.
+11. [x] T9 — Preview token lifecycle. (previewTokenService + TTL enforce + unified 404 + no-referrer + rotate endpoints + backfill migration; 401/401 backend)
 12. [ ] T10 — Product approval atomicity.
 13. [ ] Checkpoint D — Correctness contract.
 14. [x] T11 — Status count scope. (statusCounts nhận `where` + resourceScopeWhere; cross-org test; 396/396)
