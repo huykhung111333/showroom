@@ -19,8 +19,15 @@ Tenant ownership and authorization:
   copied into audit metadata. Only the test-only legacy actor may have no user
   attribution.
 - Copied or client-supplied references are revalidated against the destination
-  owner. Same-org and shared references are allowed; cross-org, deleted, or
-  unusable references reject the whole operation instead of being stripped.
+  owner. Same-org and shared references are allowed; cross-org or deleted
+  references reject the whole operation instead of being stripped. For a
+  Product **duplicate**, this is a draft-copy boundary rather than a publish
+  boundary: a resolved model Asset must be `MODEL`; a resolved gallery Asset
+  must be `IMAGE`; resolved thumbnail and hotspot-media Assets require tenant
+  scope only. A key-only gallery or hotspot-media reference with no Asset row
+  is retained. Duplicate intentionally does not require `READY`; Product
+  publish remains the boundary that enforces asset readiness and full publish
+  validation.
 - Cross-org root reads and references return `404`; a denied mutation on an
   already identified root returns `403`; kind/lifecycle conflicts use the
   existing validation or `409` contract.

@@ -507,8 +507,13 @@ Semantics:
   organization của actor. System actor giữ ownership của source; shared source
   tiếp tục shared. Đổi organization đích cần API riêng có validation và audit.
 - Mọi Asset/Product reference được copy hoặc gắn vào resource phải được tái kiểm
-  theo organization đích. Same-org/shared được dùng; cross-org/deleted/unusable
-  làm operation thất bại toàn bộ, không tự bỏ reference khỏi snapshot.
+  theo organization đích. Same-org/shared được dùng; cross-org/deleted làm
+  operation thất bại toàn bộ, không tự bỏ reference khỏi snapshot. Riêng
+  duplicate Product là copy của draft, không phải publish: model Asset đã resolve
+  phải là `MODEL`; gallery Asset đã resolve phải là `IMAGE`; thumbnail và
+  hotspot-media Asset đã resolve chỉ kiểm tenant scope. Gallery/hotspot-media
+  chỉ có key nhưng chưa có Asset row được giữ. Duplicate không bắt `READY`;
+  publish vẫn là readiness boundary và thực hiện full validation.
 - Cross-org root read/reference trả `404`; write trên root đã xác định nhưng
   không đủ quyền trả `403`; kind/status dùng validation error hoặc `409`.
 - Existing Product/Showroom/Asset rows must be backfilled as shared/system-owned

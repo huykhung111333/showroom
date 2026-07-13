@@ -125,7 +125,39 @@ router.post(
   "/:id/disable",
   asyncHandler(async (req, res) => {
     await requireOrganization(req.params.id);
-    const org = await prisma.organization.update({ where: { id: req.params.id }, data: { status: "DISABLED" } });
+    const { org, revokedSessionCount } = await prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({
+        where: { id: req.params.id },
+        data: { status: "DISABLED" },
+      });
+
+      // Revoke live sessions of members whose ONLY access came from this org.
+      // A member who also holds a system role keeps their session; resolveSessionActor
+      // drops the disabled org's membership so only their system permissions remain.
+      const memberships = await tx.organizationMembership.findMany({
+        where: { organizationId: req.params.id, status: "ACTIVE" },
+        select: { userId: true },
+      });
+      const memberIds = memberships.map((m) => m.userId);
+      if (memberIds.length === 0) return { org: updated, revokedSessionCount: 0 };
+
+      const systemRoleHolders = await tx.systemRoleAssignment.findMany({
+        where: { userId: { in: memberIds } },
+        select: { userId: true },
+      });
+      const systemUserIds = new Set(systemRoleHolders.map((r) => r.userId));
+      const orgOnlyUserIds = memberIds.filter((id) => !systemUserIds.has(id));
+      if (orgOnlyUserIds.length === 0) return { org: updated, revokedSessionCount: 0 };
+
+      const { count } = await tx.session.updateMany({
+        where: { userId: { in: orgOnlyUserIds }, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return { org: updated, revokedSessionCount: count };
+    });
+
+    // Surfaced to the audit middleware descriptor (no tokens/secrets logged).
+    res.locals.revokedSessionCount = revokedSessionCount;
     res.json(serializeOrganization(org));
   }),
 );

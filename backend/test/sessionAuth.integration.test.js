@@ -160,3 +160,75 @@ test("REPRO(T6): disabling an org revokes an org-only member's session", async (
     "an org-only member's session is revoked (no actor, no permissions) once its org is disabled",
   );
 });
+
+test("T6: a system-role member keeps its session but loses org-derived permission after disable", async () => {
+  const org = await prisma.organization.create({
+    data: { name: `sysOrg-${randomUUID()}`, slug: `sysorg-${randomUUID()}` },
+  });
+  orgIds.push(org.id);
+
+  // System admin who is ALSO an org member: system access must survive disable.
+  const user = await prisma.user.create({
+    data: {
+      email: `sysmember-${randomUUID()}@example.com`,
+      displayName: "System Member",
+      passwordHash: "hash",
+      systemRoles: { create: { role: "SYSTEM_ADMIN" } },
+      memberships: { create: { organizationId: org.id, role: "ORG_ADMIN" } },
+    },
+  });
+  userIds.push(user.id);
+  const token = await makeSession(user.id);
+
+  const before = await resolveSessionActor(token);
+  assert.equal(before.organizationId, org.id, "active org: member resolves with org context");
+
+  const disabled = await fetch(`${apiBaseUrl}/admin/organizations/${org.id}/disable`, {
+    method: "POST",
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  assert.equal(disabled.status, 200);
+
+  const after = await resolveSessionActor(token);
+  assert.ok(after, "system-role member's session is NOT revoked");
+  assert.equal(after.organizationId, null, "disabled org membership is dropped from the actor");
+  assert.equal(after.organizationRole, null, "no org-derived role remains");
+  assert.deepEqual(after.systemRoles, ["SYSTEM_ADMIN"], "system role is retained");
+  assert.ok(after.permissions.includes("system.users.manage"), "system permissions remain");
+});
+
+test("T6: re-enabling an organization does not restore a revoked session", async () => {
+  const org = await prisma.organization.create({
+    data: { name: `reenOrg-${randomUUID()}`, slug: `reenorg-${randomUUID()}` },
+  });
+  orgIds.push(org.id);
+
+  const member = await prisma.user.create({
+    data: {
+      email: `reenmember-${randomUUID()}@example.com`,
+      displayName: "Reenable Member",
+      passwordHash: "hash",
+      memberships: { create: { organizationId: org.id, role: "ORG_ADMIN" } },
+    },
+  });
+  userIds.push(member.id);
+  const token = await makeSession(member.id);
+
+  await fetch(`${apiBaseUrl}/admin/organizations/${org.id}/disable`, {
+    method: "POST",
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  assert.equal(await resolveSessionActor(token), null, "session revoked on disable");
+
+  const enabled = await fetch(`${apiBaseUrl}/admin/organizations/${org.id}/enable`, {
+    method: "POST",
+    headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+  });
+  assert.equal(enabled.status, 200);
+
+  assert.equal(
+    await resolveSessionActor(token),
+    null,
+    "re-enabling the org must not resurrect the already-revoked session",
+  );
+});

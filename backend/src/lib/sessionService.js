@@ -26,7 +26,11 @@ export async function resolveSessionActor(token, client = prisma) {
         include: {
           systemRoles: true,
           memberships: {
-            where: { status: "ACTIVE" },
+            // A membership only grants access while BOTH the membership and its
+            // organization are ACTIVE. Disabling an org therefore strips its
+            // org-derived permissions from any still-live session immediately;
+            // a user who also holds a system role keeps that system access.
+            where: { status: "ACTIVE", organization: { status: "ACTIVE" } },
             include: { organization: true },
           },
         },

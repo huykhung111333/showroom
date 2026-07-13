@@ -317,7 +317,13 @@ function describeAuditedMutation(req) {
     });
   }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/disable$/))) {
-    return simpleTargetAction("organization.disable", "Organization", result[1]);
+    const id = result[1];
+    return () => ({
+      action: "organization.disable",
+      targetType: "Organization",
+      targetId: decode(id),
+      metadata: { revokedSessionCount: req.res?.locals?.revokedSessionCount ?? 0 },
+    });
   }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/enable$/))) {
     return simpleTargetAction("organization.enable", "Organization", result[1]);
