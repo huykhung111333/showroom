@@ -128,6 +128,24 @@ test("org actor sees own-org + shared products, never another org's", async () =
   assert.ok(!ids.includes(orgBProduct), "must NOT see another org's products");
 });
 
+test("T11: product status-counts are scoped to the actor's org, not global", async () => {
+  const orgA = await makeOrg("countA");
+  const orgB = await makeOrg("countB");
+  const authA = await makeOrgUser(orgA.id);
+  const authB = await makeOrgUser(orgB.id);
+
+  // Differential check (immune to shared products other tests left in the DB):
+  // adding a product owned ONLY by org B must not move org A's totals at all.
+  const beforeA = await (await api("/admin/products/status-counts", { auth: authA })).json();
+  await makeProduct({ organizationId: orgB.id });
+  const afterA = await (await api("/admin/products/status-counts", { auth: authA })).json();
+  const afterB = await (await api("/admin/products/status-counts", { auth: authB })).json();
+
+  assert.equal(afterA.total, beforeA.total, "org A's counts must NOT include org B's product");
+  assert.equal(afterA.draft, beforeA.draft, "org A's per-status counts stay tenant-scoped");
+  assert.ok(afterB.total >= 1, "org B sees its own product reflected in its own counts");
+});
+
 test("cross-org detail is 404 and cross-org mutation is blocked", async () => {
   const orgA = await makeOrg("orgA2");
   const orgB = await makeOrg("orgB2");

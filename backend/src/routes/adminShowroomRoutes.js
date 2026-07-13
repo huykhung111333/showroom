@@ -54,7 +54,7 @@ const statusSchema = z.object({
 router.get(
   "/status-counts",
   asyncHandler(async (req, res) => {
-    res.json(await statusCounts(prisma.showroom, SHOWROOM_STATUSES));
+    res.json(await statusCounts(prisma.showroom, SHOWROOM_STATUSES, resourceScopeWhere(req.actor)));
   }),
 );
 

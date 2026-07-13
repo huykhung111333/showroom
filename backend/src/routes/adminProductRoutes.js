@@ -22,7 +22,7 @@ router.use(requireAdminApiKeyForAllMethods);
 router.get(
   "/status-counts",
   asyncHandler(async (req, res) => {
-    res.json(await statusCounts(prisma.product, PRODUCT_STATUSES));
+    res.json(await statusCounts(prisma.product, PRODUCT_STATUSES, resourceScopeWhere(req.actor)));
   }),
 );
 
