@@ -170,3 +170,36 @@ test("REPRO(T2): duplicating an own-org product yields an org-owned copy", async
   assert.equal(row.organizationId, orgA.id, "duplicated product must belong to the actor's org");
   assert.notEqual(row.createdByUserId, null, "duplicated product must record its creator");
 });
+
+test("T2: an org actor duplicating a shared product gets an own-org copy (not shared)", async () => {
+  const orgA = await makeOrg("dupSharedA");
+  const authA = await makeOrgUser(orgA.id);
+  const shared = await makeProduct({ organizationId: null });
+
+  const res = await api(`/admin/products/${shared}/duplicate`, {
+    method: "POST",
+    auth: authA,
+    body: { name: "Copy of shared" },
+  });
+  assert.equal(res.status, 201);
+  const created = await res.json();
+  productIds.push(created.id);
+
+  const row = await prisma.product.findUnique({ where: { id: created.id } });
+  assert.equal(row.organizationId, orgA.id, "copy of a shared product belongs to the actor's org");
+});
+
+test("T2: an ORG_VIEWER cannot duplicate a product it can read", async () => {
+  const orgA = await makeOrg("dupViewerA");
+  const viewer = await makeOrgUser(orgA.id, "ORG_VIEWER");
+  const source = await makeProduct({ organizationId: orgA.id });
+
+  const res = await api(`/admin/products/${source}/duplicate`, {
+    method: "POST",
+    auth: viewer,
+    body: { name: "Viewer copy" },
+  });
+  const status = res.status;
+  if (status === 201) productIds.push((await res.json()).id);
+  assert.equal(status, 403, "a viewer may read but not create the duplicate");
+});

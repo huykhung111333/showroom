@@ -16,6 +16,7 @@ export const AUDIT_ACTIONS = [
   "product.publish",
   "product.unpublish",
   "product.archive",
+  "product.duplicate",
   "environment.default-change",
   "showroom.save",
   "showroom.working-copy.create",

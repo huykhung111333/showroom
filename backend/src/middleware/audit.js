@@ -139,6 +139,14 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/duplicate$/))) {
+    return (body) => ({
+      action: "product.duplicate",
+      targetType: "Product",
+      targetId: body?.id,
+      metadata: { sourceProductId: decode(result[1]), resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews$/))) {
     return (body) => ({
       action: "publish_review.submit",

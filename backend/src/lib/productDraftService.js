@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assertReadyAsset } from "./assetService.js";
 import { normalizeGalleryItems, validateGalleryForPublish } from "./productGallery.js";
+import { canAccessResource, isSystemActor } from "./authz.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -591,18 +592,52 @@ function buildConfigSnapshotFromProduct(product) {
   };
 }
 
-export async function duplicateProduct(sourceProductId, newName, client = prisma) {
+/**
+ * Duplicate a product the actor is allowed to read into a product the actor
+ * owns. Enforces tenant isolation end to end (see docs/05_DECISIONS.md
+ * "Source Audit Remediation Policies", plan T2):
+ *
+ * - A missing or out-of-scope source is indistinguishable from not-found (404).
+ * - A pure org actor always creates the copy inside its own org; a system actor
+ *   preserves the source's ownership (a shared source stays shared).
+ * - The actor must be able to create content in the destination scope, so
+ *   `ORG_VIEWER` and shared copies without `system.shared.manage` are rejected.
+ * - `createdByUserId` records the acting user (null only for the test-only
+ *   legacy actor).
+ * - The copied model reference is revalidated against the destination owner;
+ *   a stale/cross-org reference fails the whole operation with a generic 409
+ *   that never leaks the referenced resource's id or owner.
+ */
+export async function duplicateProduct({ sourceProductId, name, actor, client = prisma }) {
   const source = await client.product.findUnique({
     where: { id: sourceProductId },
     include: { draft: true },
   });
-  if (!source) throw new ApiError(404, "Source product not found");
+  if (!source || source.deletedAt || !canAccessResource(actor, source, "read")) {
+    throw new ApiError(404, "Source product not found");
+  }
+
+  const destinationOrgId = isSystemActor(actor)
+    ? source.organizationId ?? null
+    : actor?.organizationId ?? null;
+
+  if (!canAccessResource(actor, { organizationId: destinationOrgId, deletedAt: null }, "write")) {
+    throw new ApiError(403, "Insufficient permissions");
+  }
+
+  if (source.modelAssetId) {
+    const modelAsset = await client.asset.findUnique({
+      where: { id: source.modelAssetId },
+      select: { organizationId: true, deletedAt: true },
+    });
+    assertCopiedReferenceUsable(modelAsset, destinationOrgId);
+  }
 
   const newId = randomUUID();
   const baseConfig = source.draft?.configSnapshot ?? {};
   const newConfig = {
     ...baseConfig,
-    name: newName,
+    name,
     slug: undefined,
   };
 
@@ -610,10 +645,12 @@ export async function duplicateProduct(sourceProductId, newName, client = prisma
     const newProduct = await tx.product.create({
       data: {
         id: newId,
-        name: newName,
+        name,
         modelUrl: source.modelUrl,
         modelAssetId: source.modelAssetId,
         status: "DRAFT",
+        organizationId: destinationOrgId,
+        createdByUserId: actor?.userId ?? null,
         environmentConfig: source.environmentConfig,
         floorConfig: source.floorConfig,
         lightingConfig: source.lightingConfig,
@@ -633,6 +670,22 @@ export async function duplicateProduct(sourceProductId, newName, client = prisma
 
     return newProduct;
   });
+}
+
+/**
+ * A reference copied from a source snapshot is usable only if it still exists
+ * and belongs to the destination owner or is shared/system-owned. Anything else
+ * (deleted, or owned by another org) fails with a generic 409 that never
+ * reveals the referenced resource's id or ownership.
+ */
+function assertCopiedReferenceUsable(resource, destinationOrgId) {
+  const usable =
+    resource &&
+    !resource.deletedAt &&
+    (resource.organizationId == null || resource.organizationId === destinationOrgId);
+  if (!usable) {
+    throw new ApiError(409, "Source product references a resource that is not available here");
+  }
 }
 
 async function extractLiveFields(config, product, client = prisma) {

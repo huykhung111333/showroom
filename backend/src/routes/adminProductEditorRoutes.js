@@ -488,7 +488,11 @@ router.post(
   validateBody(duplicateSchema),
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
-    const newProduct = await duplicateProduct(req.params.id, body.name);
+    const newProduct = await duplicateProduct({
+      sourceProductId: req.params.id,
+      name: body.name,
+      actor: req.actor,
+    });
     res.status(201).json({
       id: newProduct.id,
       name: newProduct.name,
