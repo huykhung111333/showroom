@@ -87,5 +87,12 @@ jobs:
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
-          ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+          # Session auth is the real runtime admin path — the smoke account logs
+          # in with username/password (least-privilege), NOT the test-only
+          # x-admin-api-key. SMOKE_REQUIRE_ADMIN makes a missing credential a
+          # hard failure so the pipeline cannot go green having skipped the
+          # authenticated checks. (Set ADMIN_SMOKE_USERNAME/PASSWORD secrets.)
+          ADMIN_USERNAME: ${{ secrets.ADMIN_SMOKE_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_SMOKE_PASSWORD }}
+          SMOKE_REQUIRE_ADMIN: "1"
         run: node scripts/smoke-read.js

@@ -46,6 +46,10 @@ jobs:
         env:
           BACKEND_URL: ${{ github.event.inputs.backend_url }}
           WORKER_URL: ${{ github.event.inputs.worker_url }}
-          ADMIN_API_KEY: ${{ secrets.STAGING_ADMIN_API_KEY }}
+          # Session auth via a least-privilege staging smoke account (not the
+          # test-only x-admin-api-key). smoke-write.js refuses to run without
+          # these and cleans up the resources it creates.
+          ADMIN_USERNAME: ${{ secrets.STAGING_ADMIN_SMOKE_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.STAGING_ADMIN_SMOKE_PASSWORD }}
           TARGET_ENVIRONMENT: staging
         run: node scripts/smoke-write.js --allow-staging-write

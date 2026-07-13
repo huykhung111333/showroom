@@ -122,6 +122,20 @@ $env:ADMIN_PASSWORD="<ADMIN_PASSWORD>"
 node scripts/smoke-read.js
 ```
 
+CI wiring (GitHub Actions): the production read smoke (`ci.yml`) and staging
+write smoke (`smoke-write.yml`) authenticate via session login, not the
+test-only `x-admin-api-key`. Configure these repository secrets for a
+least-privilege smoke account:
+
+- Read smoke: `ADMIN_SMOKE_USERNAME`, `ADMIN_SMOKE_PASSWORD` (plus `BACKEND_URL`,
+  `WORKER_URL`). The step sets `SMOKE_REQUIRE_ADMIN=1`, so a missing credential
+  is a hard failure — the pipeline cannot go green having skipped the
+  authenticated checks. Forks/branches without `BACKEND_URL` skip the step.
+- Write smoke: `STAGING_ADMIN_SMOKE_USERNAME`, `STAGING_ADMIN_SMOKE_PASSWORD`.
+  `smoke-write.js` refuses to run without them and cleans up resources it creates.
+
+Do not re-enable `x-admin-api-key` outside `NODE_ENV=test`.
+
 Write smoke is staging-only and refuses known production targets:
 
 ```powershell
