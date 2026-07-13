@@ -297,17 +297,35 @@ duplicateProduct({
 - [x] Shared Product duplicate → org actor nhận copy thuộc org mình (test riêng); system actor giữ ownership source.
 - [x] Product mới có đúng `organizationId`.
 - [x] Product mới có đúng `createdByUserId`.
-- [x] **Mọi** reference trong snapshot (model, thumbnail, gallery, hotspot media) được revalidate theo org đích trong cùng transaction qua helper `referencedAssets.js`; cross-org/deleted/not-usable → `409` generic (không strip, không lộ id/owner).
-- [x] Model reference được kiểm `usable` bằng `assertReadyAsset` (kind MODEL, READY, không validationErrors) — asset cùng tenant nhưng FAILED/PENDING vẫn bị chặn.
+- [x] **Mọi** reference trong snapshot (model, thumbnail, gallery, hotspot media), cùng `source.modelAssetId` được copy vào cột quan hệ, được revalidate theo org đích trong cùng transaction qua helper `referencedAssets.js`; cross-org/deleted/sai kind khi áp dụng → `409` generic (không strip, không lộ id/owner).
+- [x] Validation theo purpose: model yêu cầu `MODEL`; gallery yêu cầu `IMAGE` khi resolve Asset row; thumbnail/hotspot chỉ tenant-check. Duplicate không bắt `READY`; publish tiếp tục là readiness boundary.
 - [x] Duplicate được audit với `sourceProductId` + `destinationOrganizationId` (truy được tenant đích kể cả system actor); có integration test.
 
-**Review resolution — 2026-07-13:** Đợt review đầu (Request changes) chỉ ra duplicate mới kiểm `modelAssetId`, bỏ qua thumbnail/gallery/hotspot; model chưa kiểm READY; audit thiếu org đích; T1 tests lỏng. Đã xử lý bằng helper referenced-resource `backend/src/lib/referencedAssets.js` (nền tảng T3, hiện áp cho duplicate path), model dùng `assertReadyAsset` trong transaction, audit ghi org đích + test, và siết T1 (T5 → `404` chính xác, T6 → chứng minh revoke qua route disable = `null`), kèm positive regression cho shared asset/shared linked product.
+**Review resolution — 2026-07-13:** Đợt review đầu (Request changes) chỉ ra duplicate mới kiểm `modelAssetId`, bỏ qua thumbnail/gallery/hotspot, audit thiếu org đích và T1 tests lỏng. Đã xử lý bằng helper referenced-resource `backend/src/lib/referencedAssets.js` (nền tảng T3, hiện áp cho duplicate path), audit ghi org đích + test, và siết T1 (T5 → `404` chính xác, T6 → chứng minh revoke qua route disable = `null`), kèm positive regression cho shared asset/shared linked product. Contract readiness ban đầu bị thay thế bởi close-out resolution ngay dưới.
+
+**Close-out resolution — 2026-07-13 (contract thay thế phần readiness ở trên):** Chọn **(c) tenant + kind, không READY** cho duplicate. Duplicate là copy của draft, nên không được over-block chỉ vì model/gallery còn `PENDING`/`FAILED`; publish vẫn là boundary duy nhất yêu cầu `READY`. Helper phải áp policy theo `purpose`:
+
+| Purpose | Contract duplicate |
+|---|---|
+| `model` | Asset row bắt buộc phải resolve, thuộc tenant đích hoặc shared, và có `kind=MODEL`; không kiểm `READY`. Phải kiểm cả `source.modelAssetId` (cột quan hệ được copy sang Product mới) và `config.modelAssetId` (snapshot được copy). |
+| `gallery` | Nếu tham chiếu resolve ra Asset row thì phải thuộc tenant đích hoặc shared và có `kind=IMAGE`; không kiểm `READY`. Gallery key-only không resolve ra Asset row được giữ nguyên, không trả `409`. |
+| `thumbnail` | Tenant-only khi Asset row được tham chiếu; không kiểm kind hay `READY`, đúng với publish chỉ cảnh báo thumbnail. |
+| `hotspotMedia` | Key-optional; chỉ tenant-check khi key resolve ra Asset row. Key không có Asset row là hợp lệ, không trả `409`. |
+
+Các cấu hình `environmentConfig`, `floorConfig`, `lightingConfig`, `cameraConfig`, `introConfig` tiếp tục được copy nguyên khối và không scan reference trong T2. Đây là ngoại lệ có chủ đích: environment/HDR hiện có contract shared; mở rộng collector thuộc phạm vi T5/Showroom. `referencedAssets.js` hiện là collector Product-specific dù tên còn chung; T5 phải có collector song song, không tái sử dụng ngầm như helper đa thực thể.
+
+**Việc còn lại trước khi đóng T2:**
+
+- [x] Helper không trả `409` cho hotspot-media key hoặc gallery key-only không resolve Asset row; vẫn trả `409` generic nếu một Asset row đã resolve nhưng sai tenant/deleted/sai kind theo matrix.
+- [x] Validate `source.modelAssetId` riêng ngoài snapshot `config.modelAssetId`, vì cả hai đều được copy. Regression: snapshot dùng shared model hợp lệ nhưng `source.modelAssetId` cross-org trả `409`.
+- [x] Thay readiness gate bằng matrix trên; có regression duplicate thành công với hotspot media/gallery key-only, model/gallery `PENDING`, thumbnail khác kind nhưng cùng tenant, và regression gallery sai kind/cross-tenant.
+- [x] Focused duplicate/scoping đã chạy: `NODE_OPTIONS='--test-name-pattern=T2:' npm test` — 10 test T2 pass; process vẫn exit 1 do `pilotAssetImport.test.js` không tương thích với name filter, ngoài T2.
 
 **Verification:**
 
-- [ ] Test duplicate/scoping hẹp pass.
-- [ ] Backend full test pass.
-- [ ] Audit behavior được kiểm tra nếu duplicate được audit.
+- [x] Test duplicate/scoping hẹp: 10 test T2 pass (2026-07-13).
+- [ ] Backend full test pass — chạy `npm test` 2026-07-13: 381 pass / 3 fail, đều là REPRO đang mở của T4 (asset reference cross-org), T5 (showroom linked Product cross-org), T6 (disable organization session); không phải regression T2.
+- [x] Audit behavior được kiểm tra: regression `T2: duplicate is audited with the destination organization` pass.
 
 **Files dự kiến:**
 
@@ -319,7 +337,7 @@ duplicateProduct({
 
 **Phạm vi:** M.
 
-## T3 — Chuẩn hóa helper kiểm quyền resource được tham chiếu
+## T3 — Chuẩn hóa helper kiểm quyền resource được tham chiếu (hoàn tất 2026-07-13)
 
 **Mục tiêu:** tạo một pattern thống nhất để kiểm ownership/access trước khi dùng Asset/Product làm reference.
 
@@ -350,11 +368,11 @@ sai kind hoặc không READY:
 
 **Acceptance criteria:**
 
-- [ ] Có helper/pattern thống nhất cho referenced Asset.
-- [ ] Có helper/pattern thống nhất cho linked Product.
-- [ ] Shared resource tiếp tục sử dụng được theo permission hiện tại.
-- [ ] Cross-org resource trả response không lộ tồn tại.
-- [ ] Helper có unit hoặc integration coverage trực tiếp.
+- [x] Có helper/pattern thống nhất cho referenced Asset: `assertReferencedResourceAccess()` dùng read scope.
+- [x] Có helper/pattern thống nhất cho linked Product: cùng helper, không gắn vào domain cụ thể.
+- [x] Shared resource tiếp tục sử dụng được theo permission hiện tại.
+- [x] Cross-org resource trả response không lộ tồn tại (`404`).
+- [x] Helper có unit coverage trực tiếp trong `backend/test/authz.test.js`.
 
 **Verification:**
 
@@ -380,35 +398,37 @@ Mỗi kết quả phải được phân loại là:
 
 **Phạm vi:** S–M.
 
-## T4 — Áp dụng referenced-resource authorization cho Product
+**Kết quả:** Helper chỉ chịu trách nhiệm ownership/read scope; kind/lifecycle tiếp tục được kiểm tại domain caller để T4/T5 không bị một abstraction quá rộng. `npm test` 2026-07-13: 382/385 pass; ba REPRO đỏ còn lại thuộc T4, T5, T6.
+
+## T4 — Áp dụng referenced-resource authorization cho Product (hoàn tất 2026-07-13)
 
 **Mục tiêu:** Product không thể lưu hoặc publish reference đến resource ngoài scope.
 
 **Các đường bắt buộc kiểm tra:**
 
-- [ ] Product create với model Asset.
-- [ ] Replace model Asset.
-- [ ] Draft model reference.
-- [ ] Gallery Asset.
-- [ ] Thumbnail Asset.
-- [ ] Hotspot media Asset.
-- [ ] Duplicate Product.
-- [ ] Publish revalidation.
+- [x] Product create với model Asset.
+- [x] Replace model Asset.
+- [x] Draft model reference.
+- [x] Gallery Asset.
+- [x] Thumbnail Asset.
+- [x] Hotspot media Asset.
+- [x] Duplicate Product (T2).
+- [x] Publish revalidation.
 
 **Acceptance criteria:**
 
-- [ ] Không lưu được cross-org Asset reference.
-- [ ] Nếu Asset đổi ownership/status trước publish, publish bị chặn.
-- [ ] Shared Asset hợp lệ vẫn sử dụng được.
-- [ ] Same-org flow không regression.
-- [ ] Error vẫn sanitized và có request ID.
+- [x] Không lưu được cross-org Asset reference.
+- [x] Nếu Asset đổi ownership/status trước publish, publish bị chặn.
+- [x] Shared Asset hợp lệ vẫn sử dụng được.
+- [x] Same-org flow không regression.
+- [x] Error vẫn sanitized và có request ID.
 
 **Verification:**
 
-- [ ] Product editor integration tests pass.
-- [ ] Product scoping tests pass.
-- [ ] Asset scoping tests pass.
-- [ ] Backend full test pass tại checkpoint.
+- [x] Product editor integration tests pass.
+- [x] Product scoping tests pass.
+- [x] Asset scoping tests pass.
+- [ ] Backend full test pass tại checkpoint — 385/387 pass; REPRO T5/T6 còn mở.
 
 **Files dự kiến:**
 
@@ -421,35 +441,37 @@ Mỗi kết quả phải được phân loại là:
 
 **Phạm vi:** chia thành 2–3 task M nếu vượt quá 5 file hoặc một session.
 
-## T5 — Áp dụng referenced-resource authorization cho Showroom
+**Kết quả:** `productReferenceAccess.js` kiểm Asset reference theo read scope cho draft/publish, bao gồm key-only legacy khi key resolve thành Asset row. Cả editor `POST /:id/publish` lẫn legacy `PATCH /:id/publish` tái kiểm snapshot hiệu lực; model create/replace dùng cùng guard. Kind/readiness tiếp tục ở validation domain. `npm test` 2026-07-13: 388/389 pass; lỗi còn lại thuộc T6.
+
+## T5 — Áp dụng referenced-resource authorization cho Showroom (hoàn tất 2026-07-13)
 
 **Mục tiêu:** Showroom không thể lưu hoặc publish placement/media/link ngoài tenant scope.
 
 **Các đường bắt buộc kiểm tra:**
 
-- [ ] Placement Asset.
-- [ ] Linked Product.
-- [ ] Room shell Asset.
-- [ ] IMAGE placement.
-- [ ] Gallery Asset.
-- [ ] Thumbnail Asset.
-- [ ] Environment/HDR nếu có ownership scope.
-- [ ] Publish revalidation.
+- [x] Placement Asset.
+- [x] Linked Product.
+- [x] Room shell Asset.
+- [x] IMAGE placement.
+- [x] Gallery Asset.
+- [x] Thumbnail Asset.
+- [x] Environment/HDR nếu có ownership scope.
+- [x] Publish revalidation.
 
 **Acceptance criteria:**
 
-- [ ] Showroom không publish được cross-org reference.
-- [ ] Interactive placement chỉ link Product actor được quyền đọc.
-- [ ] IMAGE/MODEL kind validation vẫn đúng.
-- [ ] Room-shell constraint không regression.
-- [ ] Shared resource behavior vẫn đúng.
+- [x] Showroom không publish được cross-org reference.
+- [x] Interactive placement chỉ link Product actor được quyền đọc.
+- [x] IMAGE/MODEL kind validation vẫn đúng.
+- [x] Room-shell constraint không regression.
+- [x] Shared resource behavior vẫn đúng.
 
 **Verification:**
 
-- [ ] Showroom scoping tests pass.
-- [ ] Multi-product Showroom tests pass.
-- [ ] Asset scoping tests pass.
-- [ ] Backend full test pass tại checkpoint.
+- [x] Showroom scoping tests pass.
+- [x] Multi-product Showroom tests pass.
+- [x] Asset scoping tests pass.
+- [ ] Backend full test pass tại checkpoint — 388/389 pass; REPRO T6 còn mở.
 
 **Files dự kiến:**
 
@@ -461,6 +483,8 @@ Mỗi kết quả phải được phân loại là:
 **Dependencies:** T3.
 
 **Phạm vi:** chia thành 2–3 task M nếu cần.
+
+**Kết quả:** `showroomReferenceAccess.js` kiểm read scope của placement Asset, linked Product, gallery/thumbnail và HDR Asset của environment tại save/publish/review-publish. Validation kind/readiness/room-shell giữ nguyên ở `showroomService`. `npm test` 2026-07-13: 388/389 pass; lỗi còn lại thuộc T6.
 
 ## T6 — Disable organization phải cắt quyền ngay
 
@@ -483,39 +507,41 @@ Quyết định đã được đồng bộ vào account spec và `docs/05_DECISI
 
 **Acceptance criteria:**
 
-- [ ] Member chỉ có org role không truy cập được sau disable.
-- [ ] Session cũ không tiếp tục dùng org permission.
-- [ ] Enable organization không tự khôi phục session đã revoke.
-- [ ] System-role behavior có test rõ.
-- [ ] Disable operation có audit phù hợp.
+- [x] Member chỉ có org role không truy cập được sau disable. (REPRO(T6) → `resolveSessionActor` = `null`)
+- [x] Session cũ không tiếp tục dùng org permission. (`resolveSessionActor` loại membership khi `organization.status !== ACTIVE`)
+- [x] Enable organization không tự khôi phục session đã revoke. (test "re-enabling ... does not restore a revoked session")
+- [x] System-role behavior có test rõ. (test "system-role member keeps its session but loses org-derived permission")
+- [x] Disable operation có audit phù hợp. (`organization.disable` metadata `revokedSessionCount`; không log token/secret)
 
 **Verification:**
 
-- [ ] Session auth integration tests pass.
-- [ ] Organization route tests pass.
-- [ ] Backend full test pass.
+- [x] Session auth integration tests pass. (6/6, `NODE_ENV=test node --test test/sessionAuth.integration.test.js`)
+- [x] Organization route tests pass. (bao trong full suite)
+- [x] Backend full test pass. (`npm test` 2026-07-13: 392/392 pass)
 
 **Files dự kiến:**
 
 - `backend/src/lib/sessionService.js`
 - `backend/src/routes/adminOrganizationRoutes.js`
+- `backend/src/middleware/audit.js`
 - `backend/test/sessionAuth.integration.test.js`
-- `backend/test/organizationRoutes.integration.test.js`
-- Account/architecture docs nếu semantics thay đổi
+- Account/architecture docs (đã đồng bộ policy tại `docs/05_DECISIONS.md`, `docs/08_ACCOUNT_SYSTEM_SPEC.md`)
 
 **Dependencies:** T1 và quyết định policy system-role.
 
 **Phạm vi:** M.
 
+**Kết quả:** `resolveSessionActor` chỉ derive membership khi cả membership `status=ACTIVE` lẫn `organization.status=ACTIVE`, nên org disabled mất org permission ngay trên session còn sống. Route `/:id/disable` chạy transaction: cập nhật status + revoke session của member không có system role; user có system role giữ session (chỉ mất org permission). Audit ghi `revokedSessionCount`. `npm test` 2026-07-13: 392/392 pass; không còn REPRO P0 đỏ.
+
 ## Checkpoint B — Security release blocker
 
-- [ ] T2–T6 hoàn tất.
-- [ ] Không còn P0 reproduction test thất bại.
-- [ ] Backend full suite pass.
-- [ ] Cross-tenant actor/resource matrix được review.
-- [ ] Same-org và shared-resource regression tests pass.
-- [ ] Không mở rộng test-only admin API key thành runtime auth.
-- [ ] Tài liệu auth/tenant contract được cập nhật nếu cần.
+- [x] T2–T6 hoàn tất.
+- [x] Không còn P0 reproduction test thất bại. (`npm test` 392/392 pass 2026-07-13)
+- [x] Backend full suite pass.
+- [x] Cross-tenant actor/resource matrix được review. (helper `assertReferencedResourceAccess` + product/showroom reference-access; unit coverage `authz.test.js`)
+- [x] Same-org và shared-resource regression tests pass.
+- [x] Không mở rộng test-only admin API key thành runtime auth. (`x-admin-api-key` vẫn gated `NODE_ENV=test`)
+- [x] Tài liệu auth/tenant contract được cập nhật nếu cần. (`docs/05_DECISIONS.md`, `docs/08_ACCOUNT_SYSTEM_SPEC.md`)
 
 **Lệnh tối thiểu:**
 
@@ -544,17 +570,18 @@ AbortController không đủ làm cơ chế duy nhất vì request bị abort �
 
 **Acceptance criteria:**
 
-- [ ] Edit mới trong lúc request pending giữ `isDirty = true`.
-- [ ] Hai response về ngược thứ tự không làm mất state mới.
-- [ ] Response lỗi cũ không ghi đè trạng thái request mới.
-- [ ] Retry hoạt động mà không tạo trạng thái saved giả.
+- [x] Edit mới trong lúc request pending giữ `isDirty = true`. (revision guard: `editedSinceDispatch` không clear `isDirty`; loop re-persist edit mới)
+- [x] Hai response về ngược thứ tự không làm mất state mới. (single-flight `_savePromise` → chỉ một PATCH in-flight tại một thời điểm, không thể out-of-order)
+- [x] Response lỗi cũ không ghi đè trạng thái request mới. (test "keeps the draft dirty for retry" + guard)
+- [x] Retry hoạt động mà không tạo trạng thái saved giả. (`_persistOnce` chỉ set `saved`+`isDirty:false` khi revision không đổi)
 
 **Verification:**
 
-- [ ] Product editor store unit tests pass.
-- [ ] Test lost-update mới pass.
-- [ ] Frontend lint pass.
-- [ ] Frontend build pass.
+- [x] Product editor store unit tests pass. (100/100 `node --test tests/productEditorStore.test.js`)
+- [x] Test lost-update mới pass. (3 test mới trong describe "autosave lost-update guard (T7)")
+- [x] Frontend lint pass. (`npm run lint` clean)
+- [x] Frontend build pass. (`npm run build` OK; cảnh báo `three-vendor` là T18, không đổi)
+- [x] Frontend unit full pass. (`npm run test:unit` 625/625)
 
 **Files dự kiến:**
 
@@ -564,6 +591,8 @@ AbortController không đủ làm cơ chế duy nhất vì request bị abort �
 **Dependencies:** Checkpoint B.
 
 **Phạm vi:** S–M.
+
+**Kết quả:** Thêm `editRevision` (bump mỗi lần `_scheduleAutosave`) + single-flight `_doAutosave` loop qua `_persistOnce`. Save capture revision tại dispatch; nếu revision tiến trước khi response về → giữ `isDirty`, loop lưu lại draft mới nhất. `_triggerImmediateSave` (publish/navigation) đi qua cùng loop nên luôn persist state mới nhất trước khi resolve `{ok:true}`.
 
 ## T8 — Optimistic revision cho Product draft
 
@@ -734,20 +763,22 @@ npm run check:i18n
 
 **Công việc:**
 
-- [ ] Cho `statusCounts` nhận `where`.
-- [ ] Product endpoint truyền `resourceScopeWhere(req.actor)`.
-- [ ] Showroom endpoint truyền scope tương tự.
-- [ ] Thêm cross-org count test.
+- [x] Cho `statusCounts` nhận `where`.
+- [x] Product endpoint truyền `resourceScopeWhere(req.actor)`.
+- [x] Showroom endpoint truyền scope tương tự.
+- [x] Thêm cross-org count test. (`T11: product status-counts are scoped...`, differential immune-to-shared-pollution)
 
 **Acceptance criteria:**
 
-- [ ] Org không thấy count tenant khác.
-- [ ] Shared content được tính theo policy hiện tại.
-- [ ] System actor vẫn thấy global count.
+- [x] Org không thấy count tenant khác.
+- [x] Shared content được tính theo policy hiện tại. (`resourceScopeWhere` giữ nguyên OR shared)
+- [x] System actor vẫn thấy global count. (`resourceScopeWhere` system actor = `{}` → không filter)
 
 **Dependencies:** Checkpoint B.
 
 **Phạm vi:** S.
+
+**Kết quả:** `statusCounts(delegate, statuses, where?)` truyền `where` vào `groupBy`. Product + Showroom status-count endpoint truyền `resourceScopeWhere(req.actor)`. `npm test` 396/396.
 
 ## T12 — Đồng bộ Audit action registry
 
@@ -755,21 +786,23 @@ npm run check:i18n
 
 **Công việc:**
 
-- [ ] Tạo registry duy nhất hoặc tổng hợp domain constants.
-- [ ] Bổ sung `publish_review.*`.
-- [ ] Bổ sung `showroom.status.*` và action đang thiếu khác.
-- [ ] Backend filter dùng cùng registry.
-- [ ] UI filter dùng cùng contract nếu có danh sách tĩnh.
+- [x] Tạo registry duy nhất hoặc tổng hợp domain constants. (giữ `AUDIT_ACTIONS` là single source + test guard đồng bộ emitter)
+- [x] Bổ sung `publish_review.*`. (submit/approve/reject/cancel/override_publish)
+- [x] Bổ sung `showroom.status.*` và action đang thiếu khác. (draft/published/unlisted/archived)
+- [x] Backend filter dùng cùng registry. (`adminAuditRoutes` validate theo `AUDIT_ACTIONS`)
+- [ ] UI filter dùng cùng contract nếu có danh sách tĩnh. (chưa kiểm frontend audit filter — theo dõi riêng nếu có static list)
 
 **Acceptance criteria:**
 
-- [ ] Mọi emitted action được API filter chấp nhận.
-- [ ] Unknown action vẫn bị từ chối.
-- [ ] Không làm yếu input validation bằng arbitrary unbounded action.
+- [x] Mọi emitted action được API filter chấp nhận. (`test/auditRegistry.test.js`: enumerate emitters ⊆ registry; integration: `action=publish_review.approve` → 200)
+- [x] Unknown action vẫn bị từ chối. (integration: `action=not-a-real-action` → 400)
+- [x] Không làm yếu input validation bằng arbitrary unbounded action. (vẫn allowlist)
 
 **Dependencies:** không phụ thuộc T11; có thể làm song song sau Checkpoint B.
 
 **Phạm vi:** S–M.
+
+**Kết quả:** Bổ sung 9 action (5 `publish_review.*`, 4 `showroom.status.*`) vào `AUDIT_ACTIONS` + comment ràng buộc lock-step với emitter. Test unit `auditRegistry.test.js` + assertion integration. `npm test` 396/396.
 
 ## T13 — Sửa CI smoke workflow theo session auth
 
@@ -1100,18 +1133,18 @@ Thứ tự ưu tiên thực tế:
 1. [x] T0 — Chốt baseline. (branch `fix/source-audit-remediation` @ `87f53b19`; baseline `npm test` exit 0)
 2. [x] T1 — Test tái hiện P0. (5 REPRO tests RED đúng nguyên nhân; 17 test cũ vẫn pass)
 3. [x] T2 — Cross-tenant Product duplicate. (review-fix áp dụng: full-reference revalidation qua helper + model READY + audit dest-org + siết T1; full backend suite 380 tests / 377 pass, chỉ còn REPRO T4/T5/T6 đỏ; không regression)
-4. [ ] T3 — Referenced-resource helper.
-5. [ ] T4 — Product references.
-6. [ ] T5 — Showroom references.
-7. [ ] T6 — Disabled organization session.
-8. [ ] Checkpoint B — Security release blocker.
-9. [ ] T7 — Product autosave frontend guard.
+4. [x] T3 — Referenced-resource helper. (`assertReferencedResourceAccess`, unit coverage; 2026-07-13)
+5. [x] T4 — Product references. (385/387 backend tests; only T5/T6 REPRO remain; 2026-07-13)
+6. [x] T5 — Showroom references. (388/389 backend tests; only T6 REPRO remains; 2026-07-13)
+7. [x] T6 — Disabled organization session. (session revoke cho org-only member + resolver loại disabled-org membership; 392/392 backend pass)
+8. [x] Checkpoint B — Security release blocker. (không còn P0 REPRO đỏ; full backend suite pass 2026-07-13)
+9. [x] T7 — Product autosave frontend guard. (revision guard + single-flight save loop; 625/625 frontend unit, lint+build pass 2026-07-13)
 10. [ ] T8 — Backend optimistic revision.
 11. [ ] T9 — Preview token lifecycle.
 12. [ ] T10 — Product approval atomicity.
 13. [ ] Checkpoint D — Correctness contract.
-14. [ ] T11 — Status count scope.
-15. [ ] T12 — Audit registry.
+14. [x] T11 — Status count scope. (statusCounts nhận `where` + resourceScopeWhere; cross-org test; 396/396)
+15. [x] T12 — Audit registry. (thêm publish_review.*/showroom.status.*; auditRegistry.test.js guard; 396/396)
 16. [ ] T13 — Smoke workflow auth.
 17. [ ] T14 — Liveness/readiness.
 18. [ ] T15 — Asset server pagination.
