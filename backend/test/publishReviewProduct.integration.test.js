@@ -270,6 +270,38 @@ test("T10: a publish failure during approval rolls back the review claim (stays 
   await prisma.asset.update({ where: { id: prod.modelAssetId }, data: { status: "READY" } });
 });
 
+test("T10: a draft edit racing approval never publishes the unreviewed snapshot", async () => {
+  const org = await makeOrg("approve-race");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const submitRes = await api(`/admin/products/${productId}/reviews`, { method: "POST", auth: editor, body: {} });
+  const review = await submitRes.json();
+  reviewIds.push(review.id);
+
+  // The reviewed draft has name "Chair" (see makeValidProduct). Fire an approval
+  // and a draft edit that renames it, concurrently — the in-transaction hash
+  // re-check + row lock must ensure the two cannot interleave into publishing
+  // the edited (unreviewed) snapshot.
+  const modelAssetId = (await prisma.product.findUnique({ where: { id: productId } })).modelAssetId;
+  const editedConfig = { name: "Chair (raced edit)", slug: `chair-${productId}`, modelAssetId };
+  await Promise.all([
+    api(`/admin/products/${productId}/reviews/${review.id}/approve`, { method: "POST", auth: admin, body: {} }),
+    api(`/admin/products/${productId}/draft`, { method: "PATCH", auth: editor, body: { config: editedConfig } }),
+  ]);
+
+  // Invariant (holds whichever won the race): if the review published, the
+  // public snapshot is the REVIEWED one ("Chair"), never the raced edit.
+  const finalReview = await prisma.publishReview.findUnique({ where: { id: review.id } });
+  if (finalReview.status === "PUBLISHED") {
+    const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+    assert.equal(published.configSnapshot.name, "Chair", "published the reviewed snapshot, not the raced edit");
+  } else {
+    assert.equal(finalReview.status, "STALE", "otherwise the edit won and the review is STALE");
+  }
+});
+
 test("approve rejects a stale draftHash and flips the review to STALE", async () => {
   const org = await makeOrg("approve-stale");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");

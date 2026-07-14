@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
   Link,
@@ -155,9 +155,11 @@ function ShowroomViewerRoute() {
   // none) - see its `.v2-back-link`, retargeted to the Detail page in T5.
   return (
     <ViewerShell>
-      <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingShowroom")}</ViewerStatus>}>
-        <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />
-      </Suspense>
+      <LazyViewerBoundary fallback={<ViewerLoadError />}>
+        <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingShowroom")}</ViewerStatus>}>
+          <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />
+        </Suspense>
+      </LazyViewerBoundary>
     </ViewerShell>
   );
 }
@@ -685,9 +687,11 @@ function PublicProductViewerPage({ productId, previewToken }) {
   }
 
   return (
-    <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingProduct")}</ViewerStatus>}>
-      <ProductViewerExperience sourceConfig={state.product} />
-    </Suspense>
+    <LazyViewerBoundary fallback={<ViewerLoadError />}>
+      <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingProduct")}</ViewerStatus>}>
+        <ProductViewerExperience sourceConfig={state.product} />
+      </Suspense>
+    </LazyViewerBoundary>
   );
 }
 
@@ -798,15 +802,17 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
             </QuickViewStatus>
           )}
           {state.product && (
-            <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
-              <ProductViewerExperience
-                key={`${productId}-${retryNonce}`}
-                mode="quick-view"
-                modelErrorActionLabel={t("products.retry")}
-                onModelErrorAction={retry}
-                sourceConfig={withModelRetryParam(state.product, retryNonce)}
-              />
-            </Suspense>
+            <LazyViewerBoundary fallback={<QuickViewLoadError />}>
+              <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
+                <ProductViewerExperience
+                  key={`${productId}-${retryNonce}`}
+                  mode="quick-view"
+                  modelErrorActionLabel={t("products.retry")}
+                  onModelErrorAction={retry}
+                  sourceConfig={withModelRetryParam(state.product, retryNonce)}
+                />
+              </Suspense>
+            </LazyViewerBoundary>
           )}
         </div>
       </div>
@@ -828,6 +834,48 @@ function ViewerStatus({ children, error = false }) {
       <PublicStatus error={error}>{children}</PublicStatus>
     </section>
   );
+}
+
+// Suspense only handles the LOADING state of a lazily-imported viewer (T18). If
+// the dynamic import itself REJECTS — a stale-deploy chunk 404, a cache miss, an
+// offline blip — the subtree throws and, without a boundary, takes down the
+// page. React.lazy caches a rejected import, so an in-place "retry" can't
+// re-fetch; a full reload pulls fresh HTML + asset manifest and recovers.
+function ViewerLoadError() {
+  const { t } = useTranslation("public");
+  return (
+    <ViewerStatus error>
+      <span>{t("viewerGate.loadFailed")}</span>{" "}
+      <button type="button" className="public-status__retry" onClick={() => window.location.reload()}>
+        {t("viewerGate.retry")}
+      </button>
+    </ViewerStatus>
+  );
+}
+
+function QuickViewLoadError() {
+  const { t } = useTranslation("public");
+  return (
+    <QuickViewStatus error>
+      <span>{t("viewerGate.loadFailed")}</span>
+      <button type="button" onClick={() => window.location.reload()}>{t("viewerGate.retry")}</button>
+    </QuickViewStatus>
+  );
+}
+
+class LazyViewerBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
 }
 
 function ProductGridSkeleton() {

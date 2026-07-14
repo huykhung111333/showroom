@@ -17,6 +17,14 @@ test("resolvePreviewTokenTtlDays parses strictly with default/min/max", () => {
   assert.equal(resolvePreviewTokenTtlDays("abc"), 7, "non-numeric → default");
   assert.equal(resolvePreviewTokenTtlDays("1"), 1, "min honored");
   assert.equal(resolvePreviewTokenTtlDays("100000"), 90, "clamped to max");
+
+  // Strict integer parsing: reject anything that is not a whole base-10 integer,
+  // instead of letting parseInt read a prefix.
+  assert.equal(resolvePreviewTokenTtlDays("9days"), 7, "trailing text → default (7), NOT the prefix 9");
+  assert.equal(resolvePreviewTokenTtlDays("1e2"), 7, "scientific notation → default, NOT 100 or 1");
+  assert.equal(resolvePreviewTokenTtlDays("1.5"), 7, "decimal → default, NOT 1");
+  assert.equal(resolvePreviewTokenTtlDays(" 14 "), 14, "surrounding whitespace is trimmed");
+  assert.equal(resolvePreviewTokenTtlDays("0x10"), 7, "hex → default");
 });
 
 test("createPreviewToken returns an opaque token and a future expiry", () => {

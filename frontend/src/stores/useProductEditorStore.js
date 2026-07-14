@@ -524,12 +524,18 @@ export const useProductEditorStore = create((set, get) => ({
     const state = get();
     if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
     const dispatchedRevision = state.editRevision;
+    const dispatchedProductId = state.productId;
     const dispatchedConfig = state.draftConfig;
     const baseRevision = state.draftRevision;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+    // The editor switched to a different product (init) while this save was in
+    // flight — this response belongs to a product we're no longer editing, so
+    // applying it would clobber the new product's state (false "saved", wrong
+    // draftRevision). Discard it entirely.
+    const superseded = () => get().productId !== dispatchedProductId;
     try {
-      const response = await fetch(`${apiBase}/api/admin/products/${state.productId}/draft`, {
+      const response = await fetch(`${apiBase}/api/admin/products/${dispatchedProductId}/draft`, {
         method: "PATCH",
         headers: buildAuthHeaders({
           method: "PATCH",
@@ -545,6 +551,7 @@ export const useProductEditorStore = create((set, get) => ({
           ...(typeof baseRevision === "number" ? { baseRevision } : {}),
         }),
       });
+      if (superseded()) return { ok: false, superseded: true };
       if (response.status === 409) {
         // Another client advanced the draft. Surface a conflict and stop —
         // never silently overwrite the newer server draft.
@@ -553,6 +560,7 @@ export const useProductEditorStore = create((set, get) => ({
       }
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
       const result = await response.json().catch(() => ({}));
+      if (superseded()) return { ok: false, superseded: true };
       const nextRevision = typeof result?.revision === "number" ? { draftRevision: result.revision } : {};
       const editedSinceDispatch = get().editRevision !== dispatchedRevision;
       if (editedSinceDispatch) {
@@ -565,6 +573,9 @@ export const useProductEditorStore = create((set, get) => ({
       get()._validateChecklist();
       return { ok: true };
     } catch {
+      // A failure for a product we've since navigated away from must not flip
+      // the new product into an error state either.
+      if (superseded()) return { ok: false, superseded: true };
       set({ autosaveStatus: "error" });
       return { ok: false };
     }

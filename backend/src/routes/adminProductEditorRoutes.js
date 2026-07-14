@@ -371,6 +371,9 @@ router.post(
       throw new ApiError(409, `Review is ${review.status.toLowerCase()}, not awaiting approval`);
     }
 
+    // Pre-flight hash check for the common case (fast STALE without opening a
+    // transaction). The authoritative check happens INSIDE the transaction
+    // below — this one alone would race a draft edit landing after it.
     const currentHash = computeDraftHash(product.draft?.configSnapshot ?? {});
     if (currentHash !== review.draftHash) {
       await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
@@ -382,24 +385,45 @@ router.post(
     // process dies mid-request, the claim rolls back — the review can never be
     // left SUBMITTED against an already-published product, and two concurrent
     // approvals cannot both publish (the second claim matches 0 rows → 409).
-    const updatedReview = await prisma.$transaction(async (tx) => {
-      const claim = await tx.publishReview.updateMany({
-        where: { id: review.id, status: "SUBMITTED" },
-        data: {
-          status: "PUBLISHED",
-          reviewedByUserId: req.actor.userId,
-          reviewedAt: new Date(),
-          publishedAt: new Date(),
-        },
-      });
-      if (claim.count !== 1) {
-        throw new ApiError(409, "Review is no longer awaiting approval");
-      }
-      await publishProductDraftWithin(tx, product.id, req.actor);
-      return tx.publishReview.findUnique({ where: { id: review.id } });
-    });
+    let staleDetected = false;
+    try {
+      const updatedReview = await prisma.$transaction(async (tx) => {
+        // Lock the draft row so a concurrent PATCH cannot modify it between our
+        // hash re-check and the publish. Then re-read + re-compare the hash
+        // INSIDE the transaction: this closes the race where the draft is
+        // edited after the pre-flight check but before publish reads it —
+        // otherwise a stale review could publish an unreviewed snapshot.
+        await tx.$queryRaw`SELECT id FROM "ProductDraft" WHERE "productId" = ${product.id} FOR UPDATE`;
+        const lockedDraft = await tx.productDraft.findUnique({ where: { productId: product.id } });
+        if (computeDraftHash(lockedDraft?.configSnapshot ?? {}) !== review.draftHash) {
+          staleDetected = true;
+          throw new ApiError(409, "The draft has changed since this review was submitted");
+        }
 
-    res.json(updatedReview);
+        const claim = await tx.publishReview.updateMany({
+          where: { id: review.id, status: "SUBMITTED" },
+          data: {
+            status: "PUBLISHED",
+            reviewedByUserId: req.actor.userId,
+            reviewedAt: new Date(),
+            publishedAt: new Date(),
+          },
+        });
+        if (claim.count !== 1) {
+          throw new ApiError(409, "Review is no longer awaiting approval");
+        }
+        await publishProductDraftWithin(tx, product.id, req.actor);
+        return tx.publishReview.findUnique({ where: { id: review.id } });
+      });
+      res.json(updatedReview);
+    } catch (error) {
+      // The STALE flip must persist, so it runs after the transaction rolled
+      // back (doing it inside would roll back with everything else).
+      if (staleDetected) {
+        await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
+      }
+      throw error;
+    }
   }),
 );
 

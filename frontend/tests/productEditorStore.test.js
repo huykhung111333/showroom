@@ -510,6 +510,45 @@ describe("useProductEditorStore", () => {
         clearTimeout(getState()._autosaveTimer);
       }
     });
+
+    it("discards a save response after the editor switched products (no cross-product clobber)", async () => {
+      // A save for product A is in flight; the editor loads product B before it
+      // resolves. A's response must NOT touch B's state (was: B marked saved,
+      // draftRevision overwritten by A's response).
+      let release;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH") {
+          return new Promise((resolve) => {
+            release = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a-edit" });
+        primeSave();
+        const savePromise = getState()._doAutosave(); // PATCH for prodA is pending
+
+        // Switch to a brand-new product B (fresh: not dirty, revision 5).
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        assert.equal(getState().productId, "prodB");
+        assert.equal(getState().draftRevision, 5);
+        assert.equal(getState().isDirty, false);
+
+        release();
+        const result = await savePromise;
+
+        assert.equal(result.superseded, true, "A's save reports superseded, applies nothing");
+        assert.equal(getState().productId, "prodB");
+        assert.equal(getState().draftRevision, 5, "B's revision is NOT overwritten by A's response");
+        assert.equal(getState().isDirty, false);
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
   });
 
   // --- T8: optimistic draft revision ----------------------------------------
