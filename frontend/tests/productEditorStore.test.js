@@ -642,6 +642,47 @@ describe("useProductEditorStore", () => {
         clearTimeout(getState()._autosaveTimer);
       }
     });
+
+    it("does not apply a stale checklist validation after the editor switches products", async () => {
+      // A validation request may still be pending after its save completed.
+      // Loading B starts a new editor session, so A's checklist response must
+      // not replace the checklist fetched for B.
+      let releaseValidation;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "POST" && url.includes("/products/prodA/validate")) {
+          return new Promise((resolve) => {
+            releaseValidation = () => resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ valid: true, errors: [{ code: "FROM_A" }], warnings: [] }),
+            });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, {
+          valid: false, errors: [{ code: "A_INITIAL" }], warnings: [],
+        });
+        const validation = getState()._validateChecklist();
+
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, {
+          valid: false, errors: [{ code: "B_INITIAL" }], warnings: [],
+        });
+        releaseValidation();
+        await validation;
+
+        assert.equal(getState().productId, "prodB");
+        assert.deepEqual(getState().checklist, {
+          valid: false, errors: [{ code: "B_INITIAL" }], warnings: [],
+        }, "A's late validation does not overwrite B's checklist");
+        assert.equal(getState().checklistValidating, false);
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
   });
 
   // --- T8: optimistic draft revision ----------------------------------------

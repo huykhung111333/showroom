@@ -606,6 +606,12 @@ export const useProductEditorStore = create((set, get) => ({
   async _validateChecklist() {
     const state = get();
     if (!state.productId) return;
+    const validationGeneration = state._editorGeneration;
+    // A save may start this request just before init() loads another product.
+    // Only the editor session that dispatched it may receive its result or have
+    // its loading indicator cleared; otherwise A's late validation can replace
+    // B's publish-readiness state.
+    const isCurrentSession = () => get()._editorGeneration === validationGeneration;
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     set({ checklistValidating: true });
     try {
@@ -620,12 +626,11 @@ export const useProductEditorStore = create((set, get) => ({
       });
       if (!res.ok) return;
       const result = await res.json();
-      set({ checklist: result, checklistValidating: false });
+      if (isCurrentSession()) set({ checklist: result });
     } catch {
-      set({ checklistValidating: false });
       // Silently ignore - checklist stays stale until next save or publish.
     } finally {
-      set({ checklistValidating: false });
+      if (isCurrentSession()) set({ checklistValidating: false });
     }
   },
 
