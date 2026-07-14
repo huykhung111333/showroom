@@ -817,21 +817,23 @@ npm run check:i18n
 
 **Công việc:**
 
-- [ ] Thay API-key secret mapping bằng `ADMIN_USERNAME`/`ADMIN_PASSWORD`.
-- [ ] Dùng smoke account permission tối thiểu.
-- [ ] Read smoke báo rõ passed/skipped/failed.
-- [ ] Release smoke fail nếu required authenticated check bị skip.
-- [ ] Staging write smoke cleanup resource sau chạy.
-- [ ] Không bật runtime `x-admin-api-key` ngoài test.
+- [x] Thay API-key secret mapping bằng `ADMIN_USERNAME`/`ADMIN_PASSWORD`. (ci.yml read smoke + smoke-write.yml)
+- [x] Dùng smoke account permission tối thiểu. (secret cho smoke account riêng; ghi trong docs/06)
+- [x] Read smoke báo rõ passed/skipped/failed. (đã có sẵn; giữ nguyên)
+- [x] Release smoke fail nếu required authenticated check bị skip. (`SMOKE_REQUIRE_ADMIN=1` → thiếu cred = exit 1)
+- [x] Staging write smoke cleanup resource sau chạy. (smoke-write.js đã có cleanup block; giữ nguyên)
+- [x] Không bật runtime `x-admin-api-key` ngoài test. (workflow không còn truyền API key cho smoke; test job `ADMIN_API_KEY` giữ cho NODE_ENV=test)
 
 **Acceptance criteria:**
 
-- [ ] Read smoke đăng nhập bằng session thành công khi secret được cấu hình.
-- [ ] Write smoke không từ chối vì thiếu credential mapping.
-- [ ] Log không lộ password/cookie/CSRF/token.
-- [ ] Fork/branch không có secret vẫn skip an toàn và minh bạch.
+- [x] Read smoke đăng nhập bằng session thành công khi secret được cấu hình. (env `ADMIN_SMOKE_USERNAME/PASSWORD`)
+- [x] Write smoke không từ chối vì thiếu credential mapping. (nhận `STAGING_ADMIN_SMOKE_USERNAME/PASSWORD`)
+- [x] Log không lộ password/cookie/CSRF/token. (script chỉ in `[set]`, không in giá trị)
+- [x] Fork/branch không có secret vẫn skip an toàn và minh bạch. (`if: env.BACKEND_URL != ''`; require-admin chỉ bật khi production smoke chạy)
 
 **Dependencies:** không phụ thuộc code auth mới nếu contract session không đổi.
+
+**Kết quả:** ci.yml/smoke-write.yml chuyển từ `ADMIN_API_KEY`/`STAGING_ADMIN_API_KEY` sang session creds (`ADMIN_SMOKE_USERNAME/PASSWORD`, `STAGING_ADMIN_SMOKE_USERNAME/PASSWORD`). `smoke-read.js` thêm `SMOKE_REQUIRE_ADMIN` (thiếu cred = fail-fast exit 1). Docs/06 ghi secret names + cảnh báo không bật x-admin-api-key ngoài test. **Bước external còn lại (ngoài repo):** tạo các GitHub secret trên; đã ghi rõ trong docs, không tự thực hiện được từ code.
 
 **Phạm vi:** S–M; external secret update là bước riêng cần xác nhận.
 
@@ -847,14 +849,16 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Liveness không phụ thuộc R2.
-- [ ] Readiness phản ánh database và dependency đã chốt.
-- [ ] Health detail không lộ credential/internal config.
-- [ ] Deployment probe dùng đúng endpoint.
+- [x] Liveness không phụ thuộc R2. (`/api/live` không gọi DB/storage; test giữ 200 khi DB down)
+- [x] Readiness phản ánh database và dependency đã chốt. (`/api/ready` gate theo DB; storage degraded-not-unready — test)
+- [x] Health detail không lộ credential/internal config. (test hiện có; `/api/health` giữ nguyên detail)
+- [x] Deployment probe dùng đúng endpoint. (docs/06 ghi probe → /api/live + /api/ready; **cấu hình probe trên Render là bước external**)
 
 **Dependencies:** cần xác minh Render/provider probe config trước khi đổi external state.
 
 **Phạm vi:** M.
+
+**Kết quả:** Thêm `/api/live` (process-only, không dep) và `/api/ready` (gate DB; storage không gate). `/api/health` giữ làm operator detail. Tests T14 (live 200 khi DB down, ready 503 khi DB down, ready 200 khi storage down). Docs/06 hướng probe. **External:** đổi Render liveness→/api/live, readiness→/api/ready.
 
 ## Checkpoint E — Vận hành
 

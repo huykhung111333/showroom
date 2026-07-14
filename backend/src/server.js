@@ -138,6 +138,32 @@ app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
+// Liveness — is the process up and its event loop responsive? Depends on NO
+// external service, so a transient database/storage blip can never make the
+// orchestrator kill and restart an otherwise-healthy instance.
+app.get("/api/live", (req, res) => {
+  res.status(200).json({ status: "live", uptimeSeconds: Math.round(process.uptime()) });
+});
+
+// Readiness — may this instance receive traffic? Gated on REQUIRED dependencies
+// only: the database. Storage (R2) degrades asset delivery but the API can still
+// serve metadata, auth, and catalog reads, so a storage blip is a degraded
+// capability (reported by /api/health) — not a reason to pull the instance out
+// of rotation.
+app.get("/api/ready", async (req, res) => {
+  const [dbCheck] = await Promise.allSettled([timedCheck(() => prisma.$queryRaw`SELECT 1`)]);
+  const dbOk = dbCheck.status === "fulfilled";
+  res.status(dbOk ? 200 : 503).json({
+    status: dbOk ? "ready" : "not-ready",
+    checks: {
+      database: { status: dbOk ? "ok" : "error", responseTimeMs: dbOk ? dbCheck.value.ms : null },
+    },
+  });
+});
+
+// Operator detail — full dependency snapshot (database + storage). Non-gating
+// for the orchestrator; deployment probes should target /api/live (liveness)
+// and /api/ready (readiness) instead.
 app.get("/api/health", async (req, res) => {
   const requestStart = Date.now();
   const [dbCheck, storageCheck] = await Promise.allSettled([

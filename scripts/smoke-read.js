@@ -24,6 +24,11 @@ const WORKER_URL = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
 const hasAdminCreds = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
+// Release/production smoke sets this so a MISSING admin credential is a failure,
+// not a silent skip — the pipeline must not go green having exercised only the
+// public surface. Fork/branch runs without the secret leave it unset and still
+// skip transparently.
+const REQUIRE_ADMIN = process.env.SMOKE_REQUIRE_ADMIN === "1" || process.argv.includes("--require-admin");
 const { adminFetch } = hasAdminCreds
   ? createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
   : { adminFetch: null };
@@ -241,6 +246,15 @@ async function main() {
   console.log(`  BACKEND_URL : ${BACKEND_URL}`);
   console.log(`  WORKER_URL  : ${WORKER_URL || "(not set — Worker checks skipped)"}`);
   console.log(`  ADMIN_USERNAME: ${ADMIN_USERNAME ? "[set]" : "(not set — admin checks skipped)"}`);
+  console.log(`  REQUIRE_ADMIN : ${REQUIRE_ADMIN ? "yes (admin checks are mandatory)" : "no"}`);
+
+  if (REQUIRE_ADMIN && !hasAdminCreds) {
+    console.error(
+      "\nFAIL: SMOKE_REQUIRE_ADMIN is set but ADMIN_USERNAME/ADMIN_PASSWORD are missing —" +
+        " authenticated checks would be skipped. Configure the smoke account secrets.",
+    );
+    process.exit(1);
+  }
 
   const healthOk = await checkHealth();
   if (!healthOk) {

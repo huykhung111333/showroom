@@ -8,7 +8,7 @@ Never commit real secrets. Use placeholders in docs and `.env.example` files.
 
 | Unit | Build | Run/deploy | Health |
 | --- | --- | --- | --- |
-| Backend API | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | `GET /api/health` |
+| Backend API | `npm ci && npm run prisma:generate` | `npm start` or hosting start command | Probes: `GET /api/live` (liveness), `GET /api/ready` (readiness); `GET /api/health` (operator detail) |
 | Preview Worker | `npm ci && npx playwright install chromium` | `npm run preview:worker` (separate process) | Heartbeat log every poll cycle |
 | Frontend | `npm ci && npm run build` | Publish `frontend/dist` | Public route smoke |
 | Asset Proxy Worker | `npm ci` | `npm run deploy` | `GET /healthz` |
@@ -122,6 +122,20 @@ $env:ADMIN_PASSWORD="<ADMIN_PASSWORD>"
 node scripts/smoke-read.js
 ```
 
+CI wiring (GitHub Actions): the production read smoke (`ci.yml`) and staging
+write smoke (`smoke-write.yml`) authenticate via session login, not the
+test-only `x-admin-api-key`. Configure these repository secrets for a
+least-privilege smoke account:
+
+- Read smoke: `ADMIN_SMOKE_USERNAME`, `ADMIN_SMOKE_PASSWORD` (plus `BACKEND_URL`,
+  `WORKER_URL`). The step sets `SMOKE_REQUIRE_ADMIN=1`, so a missing credential
+  is a hard failure — the pipeline cannot go green having skipped the
+  authenticated checks. Forks/branches without `BACKEND_URL` skip the step.
+- Write smoke: `STAGING_ADMIN_SMOKE_USERNAME`, `STAGING_ADMIN_SMOKE_PASSWORD`.
+  `smoke-write.js` refuses to run without them and cleans up resources it creates.
+
+Do not re-enable `x-admin-api-key` outside `NODE_ENV=test`.
+
 Write smoke is staging-only and refuses known production targets:
 
 ```powershell
@@ -147,7 +161,10 @@ node scripts/smoke-write.js --allow-staging-write
    a database that has no `User` rows — legacy env-based/JWT login has been
    removed from the runtime, so without this step nobody can log into Admin
    at all. Idempotent; safe to re-run on later deploys.
-5. Start backend and verify `GET /api/health`.
+5. Start backend and verify `GET /api/ready` (readiness) and `GET /api/health`
+   (detail). Configure the hosting platform's liveness probe to `GET /api/live`
+   and its readiness probe to `GET /api/ready` — liveness must NOT point at
+   `/api/health`, or a transient R2 blip will needlessly restart the instance.
 6. Start the preview worker (separate process or service — see below).
 7. Verify Admin login and read-only Admin routes with session cookie auth,
    from the actual deployed frontend origin against the actual deployed
