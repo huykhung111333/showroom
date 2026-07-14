@@ -1174,16 +1174,25 @@ Thứ tự ưu tiên thực tế:
 15. [x] T12 — Audit registry. (thêm publish_review.*/showroom.status.*; auditRegistry.test.js guard; 396/396)
 16. [x] T13 — Smoke workflow auth. (session creds + SMOKE_REQUIRE_ADMIN; **external: tạo GitHub secrets**)
 17. [x] T14 — Liveness/readiness. (`/api/live` + `/api/ready` + health detail; **external: Render probe config**)
-18. [x] T15 — Asset server pagination. (bounded envelope + search + sort; deferred: page-control UI)
+18. [x] T15 — Asset server pagination. (bounded envelope + search + sort; **deferred: page-control UI**)
 19. [x] T16 — Reference detail split. (list relational-only, detail full; delete guard giữ nguyên)
-20. [x] T18 — Lazy-load viewer. (React.lazy 2 viewer; three-vendor off landing graph — verified)
+20. [x] T18 — Lazy-load viewer. (React.lazy 2 viewer + error boundary/retry; three-vendor off landing graph — verified)
 21. [x] T19 — Material lifecycle. (`disposeVariantMaterials` + zoom scratch vector; unit test)
-22. [x] T17 — AssetUsage projection. (ADR 0002 Proposed; implementation gated on approval)
-23. [x] T20 — Scene complexity budget. (named `SCENE_BUDGET` provisional + benchmark runbook; **BLOCKED: threshold cần đo trên thiết bị mục tiêu**)
-24. [x] T21 — Incremental god-file split. (slice 1: 7 pure helper → `showroomEditorHelpers.js`; slice tiếp theo follow-up)
-25. [x] T22 — Snapshot/projection architecture. (ADR 0001 + roundtrip test; schemaVersion/normalizer là slice tiếp theo)
+22. [~] T17 — AssetUsage projection. (**CHỈ có ADR 0002 Proposed** — CHƯA có schema/backfill/write/read/reconciliation. Không tính là hoàn tất.)
+23. [~] T20 — Scene complexity budget. (warning infra + named `SCENE_BUDGET` provisional + runbook; **CHƯA benchmark thiết bị mục tiêu** → threshold chưa có bằng chứng. Không tính là hoàn tất.)
+24. [~] T21 — Incremental god-file split. (**chỉ slice 1**: 7 pure helper. Slice inspector/hook/controller/shell CHƯA làm.)
+25. [~] T22 — Snapshot/projection architecture. (ADR 0001 + roundtrip test Product. **CHƯA có `schemaVersion`/normalizer/backfill**, chưa hội tụ Showroom serializer.)
 
-Ghi chú hoàn tất (2026-07-14): Toàn bộ T0–T22 đã được xử lý. Các hạng mục còn "external" (GitHub secrets T13, Render probe T14) hoặc "blocked" (benchmark thiết bị T20) không thực hiện được từ môi trường code — đã document runbook đầy đủ. Các "program" task (T17 projection, T22 schemaVersion, T21 slice 2–5) có ADR/pattern và được gate theo kế hoạch cho các PR tiếp theo.
+Ghi chú trạng thái (cập nhật 2026-07-14 sau review — request changes):
+
+**KHÔNG tuyên bố "toàn bộ T0–T22 hoàn thành" và KHÔNG release-ready.** Trạng thái đúng:
+
+- **Hoàn tất & verified bằng test:** T0–T16, T18, T19 (gồm các fix review: T7 cross-product guard, T9 strict TTL, T10 in-tx hash re-check, T18 error boundary).
+- **Partial (không được tick hoàn tất):** T17 (chỉ ADR), T20 (chỉ infra, thiếu benchmark), T21 (chỉ slice 1), T22 (chỉ ADR + roundtrip, thiếu schemaVersion/normalizer/backfill).
+- **Phụ thuộc external chưa xác nhận (ngoài repo, không thực hiện từ code):** T13 GitHub smoke secrets; T14 Render liveness/readiness probe config.
+- **Chưa chạy:** full Playwright E2E; staging smoke bằng credential thật; browser GPU/CWV measurement; load test dataset lớn; threshold benchmark T20.
+
+Muốn coi là release-ready cần: hoàn tất các partial task theo ADR đã duyệt, xác nhận external config, và chạy E2E + staging smoke thật (xem "Ma trận release" bên dưới — các checkbox đó vẫn để trống có chủ đích).
 
 ## Ma trận release
 
