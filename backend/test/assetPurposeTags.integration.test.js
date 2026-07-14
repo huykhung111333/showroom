@@ -71,11 +71,11 @@ test("GET /admin/assets?tags= filters to assets carrying that purpose tag", asyn
   try {
     const result = await request("/admin/assets?tags=HOTSPOT_MEDIA");
     assert.equal(result.response.status, 200);
-    const ids = result.body.map((asset) => asset.id);
+    const ids = result.body.data.map((asset) => asset.id);
     assert.ok(ids.includes(hotspotAsset.id), "must include the HOTSPOT_MEDIA-tagged asset");
     assert.ok(!ids.includes(galleryAsset.id), "must not include an asset without the HOTSPOT_MEDIA tag");
 
-    const hotspotEntry = result.body.find((asset) => asset.id === hotspotAsset.id);
+    const hotspotEntry = result.body.data.find((asset) => asset.id === hotspotAsset.id);
     assert.deepEqual(hotspotEntry.tags, ["HOTSPOT_MEDIA"], "response must surface the flat tags array");
   } finally {
     await prisma.asset.deleteMany({ where: { id: { in: [hotspotAsset.id, galleryAsset.id] } } });
@@ -90,7 +90,7 @@ test("GET /admin/assets?tags=A,B is OR semantics across multiple tags", async ()
 
   try {
     const result = await request("/admin/assets?tags=HOTSPOT_MEDIA,CAPTURE");
-    const ids = result.body.map((asset) => asset.id);
+    const ids = result.body.data.map((asset) => asset.id);
     assert.ok(ids.includes(captureAsset.id));
     assert.ok(ids.includes(hotspotAsset.id));
     assert.ok(!ids.includes(untaggedAsset.id));
@@ -105,7 +105,7 @@ test("omitting tags leaves the asset list unaffected (regression)", async () => 
 
   try {
     const result = await request(`/admin/assets?kind=IMAGE`);
-    const listed = result.body.find((item) => item.id === asset.id);
+    const listed = result.body.data.find((item) => item.id === asset.id);
     assert.ok(listed, "an asset with tags must still appear when the caller does not filter by tags");
     assert.deepEqual(listed.tags, ["PRESET_THUMBNAIL"]);
   } finally {

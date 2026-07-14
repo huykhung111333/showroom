@@ -90,6 +90,12 @@ export const useProductEditorStore = create((set, get) => ({
   // baseRevision on save; a 409 means another client advanced it and this save
   // must not clobber theirs.
   draftRevision: null,
+  // Monotonic editor-session id, bumped on every init(). A save captures it at
+  // dispatch and only mutates state if it still matches — so an in-flight save
+  // from a previous session (a different product, OR the SAME product reloaded)
+  // can never apply its result to the current session. productId is not enough:
+  // navigating A -> B -> A returns to the same productId but a new session.
+  _editorGeneration: 0,
   // Monotonic edit counter, bumped whenever an edit schedules a save. A save
   // captures this value when it dispatches; if it has advanced by the time the
   // response lands, the operator edited mid-flight and the save must NOT mark
@@ -187,6 +193,9 @@ export const useProductEditorStore = create((set, get) => ({
       editRevision: 0,
       _savePromise: null,
       draftRevision: typeof draftRevision === "number" ? draftRevision : null,
+      // New editing session — any save still in flight from the previous one is
+      // now stale and must not apply its result (see _persistOnce).
+      _editorGeneration: (state._editorGeneration ?? 0) + 1,
       currentCameraState: null,
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
@@ -499,11 +508,18 @@ export const useProductEditorStore = create((set, get) => ({
   // persisted — concurrent callers await the same running chain.
   async _doAutosave() {
     if (get()._savePromise) return get()._savePromise;
+    // Bind this chain to the product it started on. init() (a product switch)
+    // resets _savePromise, so a save for the NEW product can start while this
+    // one is still resolving — this chain must stop persisting once the editor
+    // has moved on, and must not clear a guard it no longer owns.
+    const ownerGeneration = get()._editorGeneration;
     const promise = (async () => {
       let result = { ok: true, skipped: true };
       // Loop: an edit that landed while a save was in flight leaves isDirty
       // true, so we save again with the newer draft instead of clobbering it.
-      while (get().isDirty && get().productId) {
+      // Require a (truthy) productId — a null product would skip forever — and
+      // the same editor session we started on; stop once init() opened a new one.
+      while (get().isDirty && get().productId && get()._editorGeneration === ownerGeneration) {
         result = await get()._persistOnce();
         if (!result.ok) break;
       }
@@ -513,7 +529,11 @@ export const useProductEditorStore = create((set, get) => ({
     try {
       return await promise;
     } finally {
-      set({ _savePromise: null });
+      // Only release the single-flight guard if it is still OURS. After a
+      // product switch a newer save may now own _savePromise; clearing it here
+      // would let a second concurrent save start for that product (duplicate
+      // PATCH with the same baseRevision → false 409).
+      if (get()._savePromise === promise) set({ _savePromise: null });
     }
   },
 
@@ -524,12 +544,20 @@ export const useProductEditorStore = create((set, get) => ({
     const state = get();
     if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
     const dispatchedRevision = state.editRevision;
+    const dispatchedProductId = state.productId;
+    const dispatchedGeneration = state._editorGeneration;
     const dispatchedConfig = state.draftConfig;
     const baseRevision = state.draftRevision;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+    // init() opened a new editor session while this save was in flight — a
+    // different product OR the same product reloaded (A -> B -> A). Its result
+    // belongs to a session we've left, so applying it would clobber the current
+    // one (false "saved", wrong draftRevision). Discard it entirely. Keyed on
+    // the session generation, not productId, which repeats across A -> B -> A.
+    const superseded = () => get()._editorGeneration !== dispatchedGeneration;
     try {
-      const response = await fetch(`${apiBase}/api/admin/products/${state.productId}/draft`, {
+      const response = await fetch(`${apiBase}/api/admin/products/${dispatchedProductId}/draft`, {
         method: "PATCH",
         headers: buildAuthHeaders({
           method: "PATCH",
@@ -545,6 +573,7 @@ export const useProductEditorStore = create((set, get) => ({
           ...(typeof baseRevision === "number" ? { baseRevision } : {}),
         }),
       });
+      if (superseded()) return { ok: false, superseded: true };
       if (response.status === 409) {
         // Another client advanced the draft. Surface a conflict and stop —
         // never silently overwrite the newer server draft.
@@ -553,6 +582,7 @@ export const useProductEditorStore = create((set, get) => ({
       }
       if (!response.ok) throw new Error(`Autosave failed: ${response.status}`);
       const result = await response.json().catch(() => ({}));
+      if (superseded()) return { ok: false, superseded: true };
       const nextRevision = typeof result?.revision === "number" ? { draftRevision: result.revision } : {};
       const editedSinceDispatch = get().editRevision !== dispatchedRevision;
       if (editedSinceDispatch) {
@@ -565,6 +595,9 @@ export const useProductEditorStore = create((set, get) => ({
       get()._validateChecklist();
       return { ok: true };
     } catch {
+      // A failure for a product we've since navigated away from must not flip
+      // the new product into an error state either.
+      if (superseded()) return { ok: false, superseded: true };
       set({ autosaveStatus: "error" });
       return { ok: false };
     }
@@ -573,6 +606,12 @@ export const useProductEditorStore = create((set, get) => ({
   async _validateChecklist() {
     const state = get();
     if (!state.productId) return;
+    const validationGeneration = state._editorGeneration;
+    // A save may start this request just before init() loads another product.
+    // Only the editor session that dispatched it may receive its result or have
+    // its loading indicator cleared; otherwise A's late validation can replace
+    // B's publish-readiness state.
+    const isCurrentSession = () => get()._editorGeneration === validationGeneration;
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
     set({ checklistValidating: true });
     try {
@@ -587,12 +626,11 @@ export const useProductEditorStore = create((set, get) => ({
       });
       if (!res.ok) return;
       const result = await res.json();
-      set({ checklist: result, checklistValidating: false });
+      if (isCurrentSession()) set({ checklist: result });
     } catch {
-      set({ checklistValidating: false });
       // Silently ignore - checklist stays stale until next save or publish.
     } finally {
-      set({ checklistValidating: false });
+      if (isCurrentSession()) set({ checklistValidating: false });
     }
   },
 
@@ -705,6 +743,13 @@ export const useProductEditorStore = create((set, get) => ({
   reorderHotspots(fromIndex, toIndex) {
     const state = get();
     const before = state.draftConfig.hotspots;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= before.length ||
+      toIndex >= before.length
+    ) return;
     const hotspots = [...before];
     const [moved] = hotspots.splice(fromIndex, 1);
     hotspots.splice(toIndex, 0, moved);

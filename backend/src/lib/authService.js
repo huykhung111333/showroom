@@ -19,7 +19,7 @@ export function normalizeLoginIdentifier(identifier) {
 const userInclude = {
   systemRoles: true,
   memberships: {
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", organization: { status: "ACTIVE" } },
     include: { organization: true },
   },
 };
@@ -27,10 +27,20 @@ const userInclude = {
 export async function findUserForLogin(identifier, client = prisma) {
   const value = normalizeLoginIdentifier(identifier);
   if (!value) return null;
-  return client.user.findFirst({
+  const user = await client.user.findFirst({
     where: { OR: [{ email: value }, { username: value }] },
     include: userInclude,
   });
+  if (!user || user.systemRoles.length > 0 || user.memberships.length > 0) return user;
+
+  // A member-only account must not mint a new session after its last active
+  // organization was disabled. System users and users with another active org
+  // membership are allowed through by the checks above.
+  const disabledOrganizationMembership = await client.organizationMembership.findFirst({
+    where: { userId: user.id, status: "ACTIVE", organization: { status: "DISABLED" } },
+    select: { id: true },
+  });
+  return disabledOrganizationMembership ? null : user;
 }
 
 /** Verify a password, always doing bcrypt work to equalize timing. */

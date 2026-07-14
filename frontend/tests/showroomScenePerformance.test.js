@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
 const {
+  SCENE_BUDGET,
   classifySceneHealth,
   createDefaultEditorDisplay,
   groupPlacementsForRendering,
@@ -82,6 +83,13 @@ describe("showroom scene performance helpers", () => {
     assert.equal(classifySceneHealth({ placements: 10, drawCalls: 20 }).level, "normal");
     assert.equal(classifySceneHealth({ placements: 80, drawCalls: 20 }).level, "heavy");
     assert.equal(classifySceneHealth({ placements: 130, drawCalls: 20 }).level, "critical");
+  });
+
+  it("classification is driven by the named SCENE_BUDGET thresholds (any metric trips it)", () => {
+    // Each metric independently trips the level at its own budget boundary.
+    assert.equal(classifySceneHealth({ triangles: SCENE_BUDGET.heavy.triangles }).level, "heavy");
+    assert.equal(classifySceneHealth({ textures: SCENE_BUDGET.critical.textures }).level, "critical");
+    assert.equal(classifySceneHealth({ drawCalls: SCENE_BUDGET.heavy.drawCalls - 1 }).level, "normal");
   });
 
   it("normalizes editor display modes and helper visibility", () => {

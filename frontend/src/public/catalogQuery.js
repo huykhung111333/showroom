@@ -24,7 +24,11 @@ export function readCatalogState(searchParams, { showroom = false } = {}) {
 export function updateCatalogParams(previous, changes, { resetPage = true } = {}) {
   const next = new URLSearchParams(previous);
   for (const [key, value] of Object.entries(changes)) {
-    if (!value || value === "newest" || value === "grid" || (key === "page" && value === 1)) next.delete(key);
+    const isDefault =
+      (key === "sort" && value === "newest") ||
+      (key === "view" && value === "grid") ||
+      (key === "page" && value === 1);
+    if (!value || isDefault) next.delete(key);
     else next.set(key, String(value));
   }
   if (resetPage && !("page" in changes)) next.delete("page");

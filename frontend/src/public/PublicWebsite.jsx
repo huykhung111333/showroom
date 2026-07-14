@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
   Link,
@@ -29,8 +29,15 @@ import {
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
-import { ProductViewerExperience } from "../viewer/ProductViewerExperience";
-import { ShowroomV2Viewer } from "../showroom-v2/viewer/ShowroomV2Viewer";
+// Lazy-loaded so the landing/catalog routes don't pull the Three.js runtime
+// (three-vendor, ~400 KB gzip) into the initial bundle — it loads only when a
+// visitor actually opens a 3D product/showroom experience (T18).
+const ProductViewerExperience = lazy(() =>
+  import("../viewer/ProductViewerExperience").then((m) => ({ default: m.ProductViewerExperience })),
+);
+const ShowroomV2Viewer = lazy(() =>
+  import("../showroom-v2/viewer/ShowroomV2Viewer").then((m) => ({ default: m.ShowroomV2Viewer })),
+);
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
@@ -139,6 +146,7 @@ function ProductViewerRoute() {
 }
 
 function ShowroomViewerRoute() {
+  const { t } = useTranslation("public");
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const previewToken = searchParams.get("preview");
@@ -147,7 +155,11 @@ function ShowroomViewerRoute() {
   // none) - see its `.v2-back-link`, retargeted to the Detail page in T5.
   return (
     <ViewerShell>
-      <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />
+      <LazyViewerBoundary fallback={<ViewerLoadError />}>
+        <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingShowroom")}</ViewerStatus>}>
+          <ShowroomV2Viewer key={id} slugOrId={id} previewToken={previewToken} />
+        </Suspense>
+      </LazyViewerBoundary>
     </ViewerShell>
   );
 }
@@ -674,7 +686,13 @@ function PublicProductViewerPage({ productId, previewToken }) {
     return <ViewerStatus error>{t("viewerGate.productNotFound")}</ViewerStatus>;
   }
 
-  return <ProductViewerExperience sourceConfig={state.product} />;
+  return (
+    <LazyViewerBoundary fallback={<ViewerLoadError />}>
+      <Suspense fallback={<ViewerStatus>{t("viewerGate.loadingProduct")}</ViewerStatus>}>
+        <ProductViewerExperience sourceConfig={state.product} />
+      </Suspense>
+    </LazyViewerBoundary>
+  );
 }
 
 function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId }) {
@@ -784,13 +802,17 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
             </QuickViewStatus>
           )}
           {state.product && (
-            <ProductViewerExperience
-              key={`${productId}-${retryNonce}`}
-              mode="quick-view"
-              modelErrorActionLabel={t("products.retry")}
-              onModelErrorAction={retry}
-              sourceConfig={withModelRetryParam(state.product, retryNonce)}
-            />
+            <LazyViewerBoundary fallback={<QuickViewLoadError />}>
+              <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
+                <ProductViewerExperience
+                  key={`${productId}-${retryNonce}`}
+                  mode="quick-view"
+                  modelErrorActionLabel={t("products.retry")}
+                  onModelErrorAction={retry}
+                  sourceConfig={withModelRetryParam(state.product, retryNonce)}
+                />
+              </Suspense>
+            </LazyViewerBoundary>
           )}
         </div>
       </div>
@@ -812,6 +834,48 @@ function ViewerStatus({ children, error = false }) {
       <PublicStatus error={error}>{children}</PublicStatus>
     </section>
   );
+}
+
+// Suspense only handles the LOADING state of a lazily-imported viewer (T18). If
+// the dynamic import itself REJECTS — a stale-deploy chunk 404, a cache miss, an
+// offline blip — the subtree throws and, without a boundary, takes down the
+// page. React.lazy caches a rejected import, so an in-place "retry" can't
+// re-fetch; a full reload pulls fresh HTML + asset manifest and recovers.
+function ViewerLoadError() {
+  const { t } = useTranslation("public");
+  return (
+    <ViewerStatus error>
+      <span>{t("viewerGate.loadFailed")}</span>{" "}
+      <button type="button" className="public-status__retry" onClick={() => window.location.reload()}>
+        {t("viewerGate.retry")}
+      </button>
+    </ViewerStatus>
+  );
+}
+
+function QuickViewLoadError() {
+  const { t } = useTranslation("public");
+  return (
+    <QuickViewStatus error>
+      <span>{t("viewerGate.loadFailed")}</span>
+      <button type="button" onClick={() => window.location.reload()}>{t("viewerGate.retry")}</button>
+    </QuickViewStatus>
+  );
+}
+
+class LazyViewerBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
 }
 
 function ProductGridSkeleton() {

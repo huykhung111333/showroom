@@ -11,6 +11,14 @@ test("catalog updates preserve view and reset pagination", () => {
   assert.equal(next.toString(), "view=list&sort=name-asc&q=chair");
 });
 
+test("catalog search preserves terms that happen to equal sort or view defaults", () => {
+  for (const q of ["grid", "newest"]) {
+    const next = updateCatalogParams(new URLSearchParams("page=3"), { q });
+    assert.equal(next.get("q"), q);
+    assert.equal(next.has("page"), false);
+  }
+});
+
 test("catalog API batches use stable offsets and filters", () => {
   const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc", type: "BOUNDED_ROOM" }, 2);
   assert.equal(query.toString(), "limit=12&offset=24&q=chair&sort=name-desc&type=BOUNDED_ROOM");

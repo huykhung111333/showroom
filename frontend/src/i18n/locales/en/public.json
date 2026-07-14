@@ -142,6 +142,9 @@
     "backToProduct": "< Back to product",
     "backToProducts": "< Back to products",
     "loadingProduct": "Loading product...",
+    "loadingShowroom": "Loading showroom...",
+    "loadFailed": "The 3D experience failed to load.",
+    "retry": "Retry",
     "productNotFound": "Product not found."
   },
   "quickView": {

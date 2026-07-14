@@ -2,6 +2,14 @@
 
 Last consolidated: 2026-07-13.
 
+## Architecture Decision Records
+
+Larger architectural decisions live as standalone ADRs under `docs/adr/` and are
+linked here:
+
+- [ADR 0001 — Snapshot / projection contract](adr/0001-snapshot-projection-contract.md) (Proposed; plan T22)
+- [ADR 0002 — AssetUsage projection](adr/0002-asset-usage-projection.md) (Proposed; plan T17)
+
 ## 2026-07-13 - Source Audit Remediation Policies Are Locked
 
 Status: Accepted.

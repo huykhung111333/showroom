@@ -510,6 +510,179 @@ describe("useProductEditorStore", () => {
         clearTimeout(getState()._autosaveTimer);
       }
     });
+
+    it("discards a save response after the editor switched products (no cross-product clobber)", async () => {
+      // A save for product A is in flight; the editor loads product B before it
+      // resolves. A's response must NOT touch B's state (was: B marked saved,
+      // draftRevision overwritten by A's response).
+      let release;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH") {
+          return new Promise((resolve) => {
+            release = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a-edit" });
+        primeSave();
+        const savePromise = getState()._doAutosave(); // PATCH for prodA is pending
+
+        // Switch to a brand-new product B (fresh: not dirty, revision 5).
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        assert.equal(getState().productId, "prodB");
+        assert.equal(getState().draftRevision, 5);
+        assert.equal(getState().isDirty, false);
+
+        release();
+        const result = await savePromise;
+
+        assert.equal(result.superseded, true, "A's save reports superseded, applies nothing");
+        assert.equal(getState().productId, "prodB");
+        assert.equal(getState().draftRevision, 5, "B's revision is NOT overwritten by A's response");
+        assert.equal(getState().isDirty, false);
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+
+    it("an old product's save completing does not orphan the new product's single-flight guard", async () => {
+      // Repro of the A -> B -> edit-B chain: a save for A is in flight; the
+      // editor loads B and starts a save for B; A resolves and its finally must
+      // NOT clear B's guard, or the next B edit starts a SECOND concurrent B
+      // PATCH (duplicate baseRevision -> false 409).
+      const patchUrls = [];
+      const releasers = {};
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH") {
+          patchUrls.push(url);
+          const pid = url.match(/products\/([^/]+)\/draft/)?.[1];
+          if (pid && !(pid in releasers)) {
+            return new Promise((resolve) => {
+              releasers[pid] = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+            });
+          }
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      const patchCountFor = (pid) => patchUrls.filter((u) => u.includes(`/products/${pid}/draft`)).length;
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a" });
+        primeSave();
+        const pA = getState()._doAutosave(); // PATCH prodA pending
+
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        getState().updateConfig({ slug: "b1" });
+        primeSave();
+        const pB = getState()._doAutosave(); // PATCH prodB pending (owns _savePromise)
+        assert.equal(patchCountFor("prodB"), 1);
+
+        releasers["prodA"](); // A resolves (superseded); its finally must not clear B's guard
+        await pA;
+
+        // Edit B again and trigger a save — must reuse B's in-flight chain, not
+        // start a second concurrent PATCH.
+        getState().updateConfig({ slug: "b2" });
+        primeSave();
+        getState()._doAutosave();
+        assert.equal(patchCountFor("prodB"), 1, "no second concurrent PATCH for B while its save is in flight");
+
+        releasers["prodB"]();
+        await pB;
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+
+    it("a stale save does not apply after navigating away and back to the same product (A -> B -> A)", async () => {
+      // productId equality is not enough: A -> B -> A returns to the same
+      // productId but a NEW editor session. The stale session-1 save must not
+      // touch the freshly reloaded A (was: revision overwritten, status flipped).
+      let releaseA;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH" && url.includes("/products/prodA/draft") && !releaseA) {
+          return new Promise((resolve) => {
+            releaseA = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        // Session 1: product A at revision 1, edit, start a save (pending).
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a-edit" });
+        primeSave();
+        const pA = getState()._doAutosave();
+
+        // Navigate away to B, then BACK to A as a fresh session (revision 9).
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 9);
+        assert.equal(getState().productId, "prodA");
+        assert.equal(getState().draftRevision, 9);
+        assert.equal(getState().isDirty, false);
+        assert.equal(getState().autosaveStatus, "idle");
+
+        releaseA(); // session-1 save resolves; must be discarded
+        const result = await pA;
+
+        assert.equal(result.superseded, true, "stale session-1 save applies nothing");
+        assert.equal(getState().draftRevision, 9, "reloaded A's revision is NOT overwritten by the stale response");
+        assert.equal(getState().isDirty, false);
+        assert.equal(getState().autosaveStatus, "idle", "stale response did not flip status to saving/saved");
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
+
+    it("does not apply a stale checklist validation after the editor switches products", async () => {
+      // A validation request may still be pending after its save completed.
+      // Loading B starts a new editor session, so A's checklist response must
+      // not replace the checklist fetched for B.
+      let releaseValidation;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "POST" && url.includes("/products/prodA/validate")) {
+          return new Promise((resolve) => {
+            releaseValidation = () => resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ valid: true, errors: [{ code: "FROM_A" }], warnings: [] }),
+            });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, {
+          valid: false, errors: [{ code: "A_INITIAL" }], warnings: [],
+        });
+        const validation = getState()._validateChecklist();
+
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, {
+          valid: false, errors: [{ code: "B_INITIAL" }], warnings: [],
+        });
+        releaseValidation();
+        await validation;
+
+        assert.equal(getState().productId, "prodB");
+        assert.deepEqual(getState().checklist, {
+          valid: false, errors: [{ code: "B_INITIAL" }], warnings: [],
+        }, "A's late validation does not overwrite B's checklist");
+        assert.equal(getState().checklistValidating, false);
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
   });
 
   // --- T8: optimistic draft revision ----------------------------------------
@@ -644,6 +817,30 @@ describe("useProductEditorStore", () => {
       const hotspots = getState().draftConfig.hotspots;
       assert.equal(hotspots[0].localId, b);
       assert.equal(hotspots[1].localId, a);
+    });
+
+    it("reorderHotspots ignores out-of-range indices without corrupting the draft", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const before = getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder }));
+
+      getState().reorderHotspots(-1, 0);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        before,
+      );
+      assert.ok(getState().draftConfig.hotspots.every((hotspot) => hotspot && hotspot.localId));
+      assert.deepEqual(getState().draftConfig.hotspots.map((hotspot) => hotspot.localId), [a, b]);
+
+      getState().reorderHotspots(0, 2);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        before,
+      );
     });
 
     it("undoHotspot restores hotspot order after reorderHotspots", () => {

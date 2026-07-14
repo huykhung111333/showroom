@@ -162,6 +162,31 @@ test("org admin manages only its own org and cannot escalate", async () => {
   assert.equal((await orgApi(`/admin/users/${bUserId}`, { auth })).status, 404);
 });
 
+test("org admin cannot manage a system-role user who also belongs to its org", async () => {
+  const org = await makeOrg("uorg-system-target");
+  const auth = await orgAdmin(org.id);
+  const target = await prisma.user.create({
+    data: {
+      email: `system-target-${randomUUID()}@example.com`,
+      displayName: "System Target",
+      passwordHash: "hash",
+      systemRoles: { create: { role: "SYSTEM_ADMIN" } },
+      memberships: { create: { organizationId: org.id, role: "ORG_EDITOR" } },
+    },
+  });
+  track(target.id);
+  await prisma.session.create({ data: { userId: target.id, tokenHash: `system-target-${randomUUID()}`, expiresAt: new Date(Date.now() + 3_600_000) } });
+
+  assert.equal((await orgApi(`/admin/users/${target.id}`, { method: "PATCH", auth, body: { displayName: "Downgraded" } })).status, 403);
+  assert.equal((await orgApi(`/admin/users/${target.id}/disable`, { method: "POST", auth })).status, 403);
+  assert.equal((await orgApi(`/admin/users/${target.id}/logout-all`, { method: "POST", auth })).status, 403);
+
+  const unchanged = await prisma.user.findUniqueOrThrow({ where: { id: target.id }, include: { systemRoles: true } });
+  assert.equal(unchanged.displayName, "System Target");
+  assert.deepEqual(unchanged.systemRoles.map((assignment) => assignment.role), ["SYSTEM_ADMIN"]);
+  assert.equal(await prisma.session.count({ where: { userId: target.id, revokedAt: null } }), 1);
+});
+
 test("disable, enable, and logout-all work", async () => {
   const orgA = await makeOrg("uorgD");
   const created = await admin("/admin/users", {

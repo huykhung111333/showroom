@@ -20,12 +20,24 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * value is clamped to [MIN_TTL_DAYS, MAX_TTL_DAYS].
  */
 export function resolvePreviewTokenTtlDays(raw = process.env.PREVIEW_TOKEN_TTL_DAYS) {
-  if (raw == null || String(raw).trim() === "") return DEFAULT_TTL_DAYS;
-  const parsed = Number.parseInt(String(raw).trim(), 10);
-  if (!Number.isInteger(parsed) || parsed < MIN_TTL_DAYS) {
+  if (raw == null) return DEFAULT_TTL_DAYS;
+  const str = String(raw).trim();
+  if (str === "") return DEFAULT_TTL_DAYS;
+  // Strict: the WHOLE string must be a base-10 integer. Number.parseInt is too
+  // lenient — it would read "7days" as 7, "1.5" as 1, "1e2" as 1. Reject any
+  // non-integer input outright and fall back to the default.
+  if (!/^\d+$/.test(str)) {
     logger.warn(
-      { configured: String(raw), fallbackDays: DEFAULT_TTL_DAYS },
-      "Invalid PREVIEW_TOKEN_TTL_DAYS; falling back to default",
+      { configured: str, fallbackDays: DEFAULT_TTL_DAYS },
+      "Invalid PREVIEW_TOKEN_TTL_DAYS (not an integer); falling back to default",
+    );
+    return DEFAULT_TTL_DAYS;
+  }
+  const parsed = Number.parseInt(str, 10);
+  if (parsed < MIN_TTL_DAYS) {
+    logger.warn(
+      { configured: str, fallbackDays: DEFAULT_TTL_DAYS },
+      "Invalid PREVIEW_TOKEN_TTL_DAYS (below minimum); falling back to default",
     );
     return DEFAULT_TTL_DAYS;
   }

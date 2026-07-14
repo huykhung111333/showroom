@@ -120,14 +120,14 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
   const current = objectOrEmpty(draft.configSnapshot);
   const nextConfig = { ...current, ...patch };
   await assertShowroomDraftReferencesAccessible(actor, nextConfig, client);
-  const thumbnailIssue = await getShowroomThumbnailAssetIssue(nextConfig.thumbnailAssetId, client);
+  const thumbnailIssue = await getShowroomThumbnailAssetIssue(nextConfig.thumbnailAssetId, client, { requireReady: false });
   if (thumbnailIssue) {
     throw new ApiError(400, thumbnailIssue.message, {
       code: thumbnailIssue.code,
       field: thumbnailIssue.field,
     });
   }
-  const galleryIssues = await getShowroomGalleryIssues(nextConfig.gallery, client);
+  const galleryIssues = await getShowroomGalleryIssues(nextConfig.gallery, client, { requireReady: false });
   if (galleryIssues.length > 0) {
     const galleryIssue = galleryIssues[0];
     throw new ApiError(400, galleryIssue.message, {
@@ -495,7 +495,7 @@ async function resolveImageAssetPublicUrl(req, assetId, client = prisma) {
   return storageProvider.resolvePublicUrl(asset.key, req);
 }
 
-async function getShowroomThumbnailAssetIssue(assetId, client = prisma) {
+async function getShowroomThumbnailAssetIssue(assetId, client = prisma, { requireReady = true } = {}) {
   if (!assetId) return null;
   const thumbnailAsset = await client.asset.findUnique({ where: { id: assetId } });
   if (!thumbnailAsset) {
@@ -504,7 +504,7 @@ async function getShowroomThumbnailAssetIssue(assetId, client = prisma) {
   if (thumbnailAsset.kind !== "IMAGE") {
     return issue("THUMBNAIL_INVALID_KIND", "thumbnailAssetId", "Showroom thumbnail must reference an IMAGE asset");
   }
-  if (thumbnailAsset.status !== "READY" || (Array.isArray(thumbnailAsset.validationErrors) && thumbnailAsset.validationErrors.length > 0)) {
+  if (requireReady && (thumbnailAsset.status !== "READY" || (Array.isArray(thumbnailAsset.validationErrors) && thumbnailAsset.validationErrors.length > 0))) {
     return issue("THUMBNAIL_NOT_READY", "thumbnailAssetId", `Showroom thumbnail asset must be READY (currently ${thumbnailAsset.status})`);
   }
   return null;
@@ -532,7 +532,7 @@ async function serializeShowroomGallery(req, gallery, client = prisma) {
     .filter(Boolean);
 }
 
-async function getShowroomGalleryIssues(gallery, client = prisma) {
+async function getShowroomGalleryIssues(gallery, client = prisma, { requireReady = true } = {}) {
   const items = Array.isArray(gallery) ? gallery : [];
   if (items.length === 0) return [];
 
@@ -558,7 +558,7 @@ async function getShowroomGalleryIssues(gallery, client = prisma) {
       errors.push(issue("GALLERY_IMAGE_INVALID_KIND", field, "Showroom gallery items must reference IMAGE assets"));
       return;
     }
-    if (asset.status !== "READY" || (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0)) {
+    if (requireReady && (asset.status !== "READY" || (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0))) {
       errors.push(issue("GALLERY_IMAGE_NOT_READY", field, `Showroom gallery image asset must be READY (currently ${asset.status})`));
     }
   });

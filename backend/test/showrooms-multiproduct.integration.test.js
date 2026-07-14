@@ -636,7 +636,7 @@ test("showroom thumbnail asset publishes and is exposed on public list/detail", 
   assert.equal(detail.gallery[0].url, `http://cdn.example/storage/${thumbnail.key}`);
 });
 
-test("draft validation rejects a showroom thumbnail asset that is not a READY image", async () => {
+test("draft save accepts a pending showroom thumbnail but still rejects a non-image asset", async () => {
   const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
   const pendingImage = await prisma.asset.create({
     data: {
@@ -682,15 +682,14 @@ test("draft validation rejects a showroom thumbnail asset that is not a READY im
   }
 
   const pending = await patchThumbnail(pendingImage.id);
-  assert.equal(pending.response.status, 400);
-  assert.equal(pending.body.details?.code, "THUMBNAIL_NOT_READY");
+  assert.equal(pending.response.status, 200, "autosave must retain a thumbnail while server validation is processing");
 
   const wrongKind = await patchThumbnail(modelAsThumbnail.id);
   assert.equal(wrongKind.response.status, 400);
   assert.equal(wrongKind.body.details?.code, "THUMBNAIL_INVALID_KIND");
 });
 
-test("draft validation rejects showroom gallery assets that are not READY images", async () => {
+test("draft save accepts pending showroom gallery assets but still rejects non-image assets", async () => {
   const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
   const pendingImage = await prisma.asset.create({
     data: {
@@ -736,8 +735,7 @@ test("draft validation rejects showroom gallery assets that are not READY images
   }
 
   const pending = await patchGallery(pendingImage.id);
-  assert.equal(pending.response.status, 400);
-  assert.equal(pending.body.details?.code, "GALLERY_IMAGE_NOT_READY");
+  assert.equal(pending.response.status, 200, "autosave must retain gallery edits while server validation is processing");
 
   const wrongKind = await patchGallery(modelAsGalleryImage.id);
   assert.equal(wrongKind.response.status, 400);

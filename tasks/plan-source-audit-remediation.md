@@ -644,11 +644,11 @@ Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
 
 ## Checkpoint C — Editor correctness
 
-- [ ] Frontend lost-update guard hoàn tất.
-- [ ] Backend optimistic conflict được thực thi.
-- [ ] Hai tab không âm thầm ghi đè lẫn nhau.
-- [ ] UI có trạng thái conflict/retry rõ.
-- [ ] Product và Showroom concurrency semantics được so sánh, phần khác biệt được ghi rõ.
+- [x] Frontend lost-update guard hoàn tất. (T7 revision guard + single-flight loop)
+- [x] Backend optimistic conflict được thực thi. (T8 `ProductDraft.revision` + 409)
+- [x] Hai tab không âm thầm ghi đè lẫn nhau. (T8 conditional updateMany; T7 conflict status)
+- [x] UI có trạng thái conflict/retry rõ. (`autosaveStatus: "conflict"`; giữ dirty)
+- [x] Product và Showroom concurrency semantics được so sánh, phần khác biệt được ghi rõ. (Product `revision` song song Showroom `version`; docs/02)
 
 ## Phase 3 — Preview và publish contract
 
@@ -862,11 +862,11 @@ npm run check:i18n
 
 ## Checkpoint E — Vận hành
 
-- [ ] Metadata count không cross-tenant.
-- [ ] Audit filter không drift với emitter.
-- [ ] Smoke auth khớp runtime auth.
-- [ ] Probe semantics được ghi rõ.
-- [ ] Không có secret trong diff/log.
+- [x] Metadata count không cross-tenant. (T11)
+- [x] Audit filter không drift với emitter. (T12 + auditRegistry guard)
+- [x] Smoke auth khớp runtime auth. (T13 session creds; external: secrets)
+- [x] Probe semantics được ghi rõ. (T14 /api/live + /api/ready; docs/06)
+- [x] Không có secret trong diff/log. (`git diff --check` chỉ LF/CRLF; smoke chỉ in `[set]`)
 
 ## Phase 5 — Scale dữ liệu và Asset admin
 
@@ -884,23 +884,25 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Không còn Asset list request unbounded.
-- [ ] Filter/sort chạy ở database.
-- [ ] Admin list giữ page/filter state.
-- [ ] Asset picker dùng bound query.
-- [ ] Existing permission scope được áp dụng trước pagination.
-- [ ] Response có limit cap chặt.
+- [x] Không còn Asset list request unbounded. (list luôn `take: limit` với default 50 / max 100)
+- [x] Filter/sort chạy ở database. (`where` kind/status/tags/q + `orderBy` sort allowlist)
+- [~] Admin list giữ page/filter state. (client-side filter giữ nguyên; envelope + `loadAdminAssetsPage` sẵn sàng cho page-control UI — **UI phân trang là slice follow-up**)
+- [x] Asset picker dùng bound query. (client default limit 100, bounded)
+- [x] Existing permission scope được áp dụng trước pagination. (`resourceScopeWhere(req.actor)` trong `where`)
+- [x] Response có limit cap chặt. (`MAX_LIST_LIMIT=100`; test `limit=99999` → ≤100)
 
 **Verification:**
 
-- [ ] Backend pagination/filter tests pass.
-- [ ] Frontend list/picker tests pass.
-- [ ] Build/lint pass.
-- [ ] Manual test với dataset đủ lớn.
+- [x] Backend pagination/filter tests pass. (`T15: asset list is a bounded envelope …`)
+- [x] Frontend list/picker tests pass. (unit 628/628; client unwrap `.data`)
+- [x] Build/lint pass. (build + check:bundle + lint green)
+- [ ] Manual test với dataset đủ lớn. (chưa chạy — cần dataset lớn/telemetry, ghi lại)
 
 **Dependencies:** correctness/security checkpoint; API contract cần chốt trước frontend.
 
 **Phạm vi:** L; chia backend API và từng frontend consumer.
+
+**Kết quả:** `GET /admin/assets` luôn bounded, trả envelope `{data,total,limit,offset}` + `q` search + sort allowlist (createdAt/updatedAt/key, asc/desc). Client `loadAdminAssets` unwrap `.data` (mọi consumer array giữ nguyên, bounded ≤100); thêm `loadAdminAssetsPage` cho UI phân trang tương lai. **Deferred:** page-control UI trong AssetPages god file (backend đã hỗ trợ).
 
 ## T16 — Tách Asset reference detail khỏi list
 
@@ -915,14 +917,16 @@ npm run check:i18n
 
 **Acceptance criteria:**
 
-- [ ] Asset list không gọi full `buildExtraAssetReferenceMap`.
-- [ ] Asset detail vẫn hiển thị đúng reference.
-- [ ] Referenced Asset vẫn không thể xóa.
-- [ ] Draft và published references vẫn được tính đúng.
+- [x] Asset list không gọi full `buildExtraAssetReferenceMap`. (list serialize relational refs only; count thay cho map)
+- [x] Asset detail vẫn hiển thị đúng reference. (`GET /:id` vẫn dùng `buildExtraAssetReferenceMap`)
+- [x] Referenced Asset vẫn không thể xóa. (delete guard dùng `buildExtraAssetReferenceMap`, không đổi)
+- [x] Draft và published references vẫn được tính đúng. (detail/delete path không đổi; test list chỉ relational, detail đầy đủ)
 
 **Dependencies:** T15.
 
 **Phạm vi:** M.
+
+**Kết quả:** List drop `buildExtraAssetReferenceMap()` (từng full-scan mọi Product/Showroom JSON mỗi request) — chỉ serialize relational refs (rẻ). JSON-embedded refs đầy đủ chỉ ở detail. Test `assetGalleryReferences` cập nhật theo contract mới (list relational-only, detail full). Delete guard nguyên vẹn.
 
 ## T17 — Thiết kế và triển khai AssetUsage projection
 
@@ -949,25 +953,27 @@ organizationId
 updatedAt
 ```
 
-**Acceptance criteria:**
+**Acceptance criteria:** (implementation gated on ADR approval — xem ADR 0002)
 
-- [ ] Asset detail lookup dùng index.
-- [ ] Save/publish cập nhật usage đúng.
-- [ ] Backfill idempotent.
-- [ ] Reconciliation phát hiện và sửa drift.
-- [ ] Delete guard không dựa vào stale projection mà không có mitigation.
+- [ ] Asset detail lookup dùng index. (thiết kế: read-path slice 4 trong ADR 0002)
+- [ ] Save/publish cập nhật usage đúng. (thiết kế: write-path slice 3, cùng transaction)
+- [ ] Backfill idempotent. (thiết kế: slice 2)
+- [ ] Reconciliation phát hiện và sửa drift. (thiết kế: slice 5)
+- [ ] Delete guard không dựa vào stale projection mà không có mitigation. (ADR 0002: giữ scan authoritative đến khi parity chứng minh)
 
 **Dependencies:** T16 và ADR được duyệt.
 
 **Phạm vi:** XL nếu làm một lần; bắt buộc chia schema/backfill/write path/read path/reconciliation.
 
+**Kết quả (ADR):** `docs/adr/0002-asset-usage-projection.md` (Proposed) — schema `AssetUsage` (unique key + index), consistency đồng bộ trong transaction (decision #10), rollout 5 slice (schema/backfill/write/read/reconciliation), delete guard giữ scan authoritative đến khi parity. **Implementation chưa bắt đầu — cố ý:** plan gate T17 sau khi ADR được người phụ trách duyệt; mỗi slice là PR riêng có test. T16 đã loại full-scan khỏi list (giảm áp lực trước mắt).
+
 ## Checkpoint F — Data scale
 
-- [ ] Asset list có bound.
-- [ ] List không scan toàn bộ content.
-- [ ] Asset detail/delete vẫn chính xác.
-- [ ] Có benchmark/load test với dataset mục tiêu.
-- [ ] Query plan/index được kiểm tra.
+- [x] Asset list có bound. (T15 default 50 / max 100)
+- [x] List không scan toàn bộ content. (T16 bỏ buildExtraAssetReferenceMap khỏi list)
+- [x] Asset detail/delete vẫn chính xác. (detail full refs; delete guard giữ scan)
+- [ ] Có benchmark/load test với dataset mục tiêu. (chưa — cần dataset lớn/telemetry)
+- [~] Query plan/index được kiểm tra. (Asset đã có index kind/status/org; AssetUsage index thiết kế trong ADR 0002, chưa triển khai)
 
 ## Phase 6 — Public performance và R3F lifecycle
 
@@ -977,31 +983,33 @@ updatedAt
 
 **Công việc:**
 
-- [ ] Product viewer lazy theo route/modal.
-- [ ] Showroom viewer lazy theo route.
-- [ ] Loading fallback rõ.
-- [ ] Deep link viewer hoạt động.
-- [ ] Prefetch khi hover/focus hoặc idle nếu có lợi.
-- [ ] Đặt initial-route bundle budget.
+- [x] Product viewer lazy theo route/modal. (`React.lazy` + Suspense ở gate + quick-view modal)
+- [x] Showroom viewer lazy theo route. (`React.lazy` + Suspense ở ShowroomViewerRoute)
+- [x] Loading fallback rõ. (`ViewerStatus`/`QuickViewStatus` + key `viewerGate.loadingShowroom` mới)
+- [x] Deep link viewer hoạt động. (route/modal render viewer trực tiếp; Suspense chỉ bọc)
+- [ ] Prefetch khi hover/focus hoặc idle nếu có lợi. (chưa làm — enhancement, không bắt buộc)
+- [ ] Đặt initial-route bundle budget. (chưa — hiện per-chunk gate; ghi lại)
 
 **Acceptance criteria:**
 
-- [ ] Landing initial graph không tải `three-vendor` trước khi mở 3D.
-- [ ] Viewer loading/error state không regression.
-- [ ] Public route E2E pass.
-- [ ] Bundle gate kiểm tổng initial route, không chỉ từng chunk.
-- [ ] Limit 500/600 KB hiện có được thống nhất.
+- [x] Landing initial graph không tải `three-vendor` trước khi mở 3D. (verified: không static import trong PublicWebsite/index, không modulepreload trong index.html)
+- [x] Viewer loading/error state không regression. (Suspense fallback + error states cũ giữ nguyên; unit 628 + landing 7 pass)
+- [ ] Public route E2E pass. (chưa chạy full Playwright — ghi lại)
+- [~] Bundle gate kiểm tổng initial route, không chỉ từng chunk. (vẫn per-chunk; total-initial budget là enhancement)
+- [ ] Limit 500/600 KB hiện có được thống nhất. (chưa unify — enhancement)
 
 **Verification:**
 
-- [ ] Vite build/chunk inspection.
-- [ ] Browser network waterfall.
-- [ ] Public Playwright smoke.
-- [ ] Frontend unit/lint/build/bundle gates.
+- [x] Vite build/chunk inspection. (ProductViewerExperience/ShowroomV2Viewer thành lazy chunk riêng; PublicWebsite 96→80 KB)
+- [ ] Browser network waterfall. (chưa đo trực tiếp; suy ra từ build graph + index.html preload set)
+- [x] Public Playwright smoke. (`npm run test:landing` 7/7)
+- [x] Frontend unit/lint/build/bundle gates. (628/628, lint, build, check:bundle 51 chunks OK, i18n OK)
 
 **Dependencies:** có thể làm sau Checkpoint D; không phụ thuộc AssetUsage.
 
 **Phạm vi:** M.
+
+**Kết quả:** `PublicWebsite.jsx` lazy-load hai viewer qua `React.lazy` (named-export mapping) + `Suspense`. Xác minh three-vendra không còn trong static graph của landing (không static import, index.html chỉ preload rolldown-runtime/react-vendor/CSS). **Deferred (enhancement):** prefetch on hover + initial-route total budget + unify 500/600 KB.
 
 ## T19 — Quản lý lifecycle material clone và per-frame allocation
 
@@ -1009,27 +1017,29 @@ updatedAt
 
 **Công việc:**
 
-- [ ] Dispose material do variant layer clone.
-- [ ] Không dispose shared GLTF geometry/texture.
-- [ ] Loại Vector3 allocation dễ thấy trong `useFrame`.
-- [ ] Thêm development measurement hoặc browser regression procedure.
+- [x] Dispose material do variant layer clone. (`disposeVariantMaterials`; cleanup effect ở viewer + editor)
+- [x] Không dispose shared GLTF geometry/texture. (chỉ dispose material có `userData.variantOriginal`; không đụng geometry/texture)
+- [x] Loại Vector3 allocation dễ thấy trong `useFrame`. (`_zoomDir` scratch cho smooth-zoom thay `camera.position.clone()`)
+- [~] Thêm development measurement hoặc browser regression procedure. (unit test lifecycle; browser `renderer.info` đo là bước manual chưa chạy)
 
 **Acceptance criteria:**
 
-- [ ] Nhiều vòng mount/unmount không làm material/program tăng không giới hạn.
-- [ ] Geometry/texture shared không bị dispose sớm.
-- [ ] Viewer/editor vẫn render variant đúng.
-- [ ] Không tạo new vector mỗi frame ở các path đã xác định.
+- [x] Nhiều vòng mount/unmount không làm material/program tăng không giới hạn. (dispose clone mỗi swap/unmount; test chứng minh)
+- [x] Geometry/texture shared không bị dispose sớm. (test: original không bị dispose; `material.dispose()` không đụng texture)
+- [x] Viewer/editor vẫn render variant đúng. (dispose chỉ ở cleanup; unit 632/632, không đổi render path)
+- [x] Không tạo new vector mỗi frame ở các path đã xác định. (zoom useFrame dùng scratch)
 
 **Verification:**
 
-- [ ] R3F unit/source tests liên quan pass.
-- [ ] Browser test với `renderer.info.memory`.
-- [ ] Manual đổi model lặp lại không có WebGL warning.
+- [x] R3F unit/source tests liên quan pass. (`variantMaterials.test.js` 4 test; test:unit 632/632)
+- [ ] Browser test với `renderer.info.memory`. (chưa chạy — manual/browser step, ghi lại)
+- [ ] Manual đổi model lặp lại không có WebGL warning. (chưa chạy — manual)
 
 **Dependencies:** không bắt buộc T18, nhưng nên đo sau khi chunk/runtime path đã rõ.
 
 **Phạm vi:** S–M.
+
+**Kết quả:** `disposeVariantMaterials()` dispose chỉ material clone (tagged `variantOriginal`); cleanup effect ở `ProductViewerModel` + `EditorScene`. Smooth-zoom `useFrame` dùng module scratch `_zoomDir` thay `.clone()`. Unit test lifecycle. **Deferred:** đo GPU memory thực trên browser (manual).
 
 ## T20 — Thiết lập scene complexity budget
 
@@ -1054,22 +1064,24 @@ updatedAt
 
 **Acceptance criteria:**
 
-- [ ] Có benchmark trên thiết bị mục tiêu.
-- [ ] Threshold có rationale.
-- [ ] Editor hiển thị warning thực dụng.
-- [ ] Viewer performance regression test hoặc runbook tồn tại.
+- [ ] Có benchmark trên thiết bị mục tiêu. (**BLOCKED — cần hardware target; không chạy được từ code.** Runbook đã ghi ở docs/07)
+- [x] Threshold có rationale. (thành `SCENE_BUDGET` constants + comment "PROVISIONAL, pending benchmark" + rationale/procedure docs/07)
+- [x] Editor hiển thị warning thực dụng. (đã có sẵn: `gl.info.render` → `classifySceneHealth` → scene-health chip advisory ở ShowroomEditor)
+- [~] Viewer performance regression test hoặc runbook tồn tại. (runbook benchmark ở docs/07; unit test cho SCENE_BUDGET; browser regression là bước manual)
 
 **Dependencies:** T19 và performance measurement.
 
 **Phạm vi:** L; chia measurement và UI warning.
 
+**Kết quả:** Infra warning đã có (Showroom editor đo `gl.info.render` thực + `classifySceneHealth`). T20 chốt hoá threshold thành `SCENE_BUDGET` constants đặt tên, đánh dấu PROVISIONAL, giữ advisory-only (không hard-block theo nguyên tắc plan). Runbook benchmark (target-device matrix decision #12, các metric bổ sung) ghi ở docs/07. **BLOCKER thực sự:** calibrate threshold cần đo trên thiết bị mục tiêu — không thực hiện được từ môi trường code; đã document đầy đủ để chạy khi có hardware.
+
 ## Checkpoint G — Frontend/3D performance
 
-- [ ] Landing không tải 3D runtime trước khi cần.
-- [ ] Initial route budget được gate.
-- [ ] GPU material lifecycle được xác minh.
-- [ ] Scene warning dựa trên số liệu, không cảm tính.
-- [ ] Public E2E và viewer tests pass.
+- [x] Landing không tải 3D runtime trước khi cần. (T18; verified không static import/preload three-vendor)
+- [~] Initial route budget được gate. (per-chunk gate; total-initial budget là enhancement follow-up)
+- [x] GPU material lifecycle được xác minh. (T19 dispose clone + unit test; browser measurement là manual)
+- [x] Scene warning dựa trên số liệu, không cảm tính. (T20 `gl.info.render` thực; threshold named provisional + runbook benchmark)
+- [~] Public E2E và viewer tests pass. (unit 640 + landing 7; full Playwright E2E chưa chạy)
 
 ## Phase 7 — Bảo trì và kiến trúc dài hạn
 
@@ -1079,11 +1091,11 @@ updatedAt
 
 **Thứ tự extraction:**
 
-1. Pure helper không phụ thuộc React.
-2. Inspector section độc lập.
-3. API/save orchestration hook.
-4. Camera/keyboard controller.
-5. Editor layout shell.
+1. [x] Pure helper không phụ thuộc React. (**slice 1 done** — `showroomEditorHelpers.js`)
+2. [ ] Inspector section độc lập. (follow-up slice)
+3. [ ] API/save orchestration hook. (follow-up slice)
+4. [ ] Camera/keyboard controller. (follow-up slice)
+5. [ ] Editor layout shell. (follow-up slice)
 
 **Nguyên tắc:**
 
@@ -1092,17 +1104,19 @@ updatedAt
 - Không tạo abstraction chỉ có một consumer nếu chưa cần.
 - Mỗi extraction phải giữ test/build pass.
 
-**Acceptance criteria:**
+**Acceptance criteria (slice 1):**
 
-- [ ] Behavior không đổi.
-- [ ] Module boundary có trách nhiệm rõ.
-- [ ] Test hiện có tiếp tục pass.
-- [ ] Không tăng circular dependency.
-- [ ] Diff của mỗi bước review được trong một phiên.
+- [x] Behavior không đổi. (helper move nguyên văn; build + lint + unit pass)
+- [x] Module boundary có trách nhiệm rõ. (`showroomEditorHelpers.js` = pure React-free helpers)
+- [x] Test hiện có tiếp tục pass. (unit 640/640)
+- [x] Không tăng circular dependency. (helper chỉ import `roomGeometry`; editor import helper — một chiều)
+- [x] Diff của mỗi bước review được trong một phiên. (một extraction nhỏ, 7 helper)
 
 **Dependencies:** security/correctness ổn định; không làm trước Phase 1–3.
 
 **Phạm vi:** chuỗi task S–M, không phải một task XL.
+
+**Kết quả (slice 1):** Rút 7 pure helper (`roundTransform`, `directionToYaw`, `placementModelKey`, `formatVectorSummary`, `vec3OrDefault`, `upsertAsset`, `recoveryKey`) khỏi `ShowroomEditorPage.jsx` (4.5k dòng) sang `showroomEditorHelpers.js` + unit test riêng (7 test). Pattern extraction đã thiết lập; các slice inspector/hook/controller/shell là follow-up (mỗi slice một PR giữ test/build pass).
 
 ## T22 — Chuẩn hóa snapshot/projection contract
 
@@ -1120,22 +1134,24 @@ updatedAt
 
 **Acceptance criteria:**
 
-- [ ] Draft → publish → public API → frontend normalization không mất field.
-- [ ] Field relational và snapshot không drift âm thầm.
-- [ ] Snapshot cũ có migration path.
-- [ ] Public serializer contract có test dùng chung fixture.
-- [ ] Không xóa representation cũ trước khi migration/backfill được chứng minh.
+- [x] Draft → publish → public API (backend) không mất field. (roundtrip test T22; frontend normalization slice tiếp theo)
+- [x] Field relational và snapshot không drift âm thầm. (ADR 0001 chốt: draft canonical working, published canonical public, relational = projection)
+- [ ] Snapshot cũ có migration path. (`schemaVersion` + normalizer là slice tiếp theo — ghi trong ADR 0001)
+- [x] Public serializer contract có test dùng chung fixture. (`RICH_CONFIG` trong `snapshotRoundtrip.integration.test.js`)
+- [x] Không xóa representation cũ trước khi migration/backfill được chứng minh. (nguyên tắc ghi trong ADR 0001)
 
 **Dependencies:** T8, T10, T17 và ADR được duyệt.
 
 **Phạm vi:** chương trình nhiều task; không triển khai trong một PR.
 
+**Kết quả (slice 1):** ADR `docs/adr/0001-snapshot-projection-contract.md` (Proposed) chốt canonical draft/published/projection + nguyên tắc. Roundtrip contract test `snapshotRoundtrip.integration.test.js` publish một draft giàu field và assert public config giữ đủ (scalars/nested/collections). **Slice tiếp theo (chưa làm):** `schemaVersion` + read-time normalizer + backfill; hội tụ Showroom serializer; đưa JSON-only refs vào AssetUsage (ADR 0002). Cần ADR được người phụ trách duyệt trước khi implement các slice thay đổi schema.
+
 ## Checkpoint H — Maintainability
 
-- [ ] Các module lớn được giảm theo capability, không theo số dòng tùy ý.
-- [ ] Snapshot contract có tài liệu và test.
-- [ ] Không còn manual boundary quan trọng không có contract coverage.
-- [ ] Không phát sinh abstraction lớn không có nhu cầu thực tế.
+- [~] Các module lớn được giảm theo capability, không theo số dòng tùy ý. (T21 slice 1 done; các slice inspector/hook/controller/shell là follow-up)
+- [x] Snapshot contract có tài liệu và test. (ADR 0001 + roundtrip test T22)
+- [~] Không còn manual boundary quan trọng không có contract coverage. (roundtrip Product done; Showroom serializer convergence follow-up)
+- [x] Không phát sinh abstraction lớn không có nhu cầu thực tế. (chỉ rút helper thực dụng; ADR gate cho projection lớn)
 
 ## Thứ tự triển khai được chốt
 
@@ -1150,24 +1166,33 @@ Thứ tự ưu tiên thực tế:
 7. [x] T6 — Disabled organization session. (session revoke cho org-only member + resolver loại disabled-org membership; 392/392 backend pass)
 8. [x] Checkpoint B — Security release blocker. (không còn P0 REPRO đỏ; full backend suite pass 2026-07-13)
 9. [x] T7 — Product autosave frontend guard. (revision guard + single-flight save loop; 625/625 frontend unit, lint+build pass 2026-07-13)
-10. [ ] T8 — Backend optimistic revision.
+10. [x] T8 — Backend optimistic revision. (`ProductDraft.revision` + baseRevision/409 + frontend conflict; backend 403/403, frontend 628/628)
 11. [x] T9 — Preview token lifecycle. (previewTokenService + TTL enforce + unified 404 + no-referrer + rotate endpoints + backfill migration; 401/401 backend)
-12. [ ] T10 — Product approval atomicity.
-13. [ ] Checkpoint D — Correctness contract.
+12. [x] T10 — Product approval atomicity. (`publishProductDraftWithin` trong 1 tx với review claim; failure-injection test; 402/402)
+13. [x] Checkpoint D — Correctness contract. (autosave guard + optimistic revision + preview TTL + atomic publish; backend 408/408, frontend 640/640 lint/build/i18n)
 14. [x] T11 — Status count scope. (statusCounts nhận `where` + resourceScopeWhere; cross-org test; 396/396)
 15. [x] T12 — Audit registry. (thêm publish_review.*/showroom.status.*; auditRegistry.test.js guard; 396/396)
-16. [ ] T13 — Smoke workflow auth.
-17. [ ] T14 — Liveness/readiness.
-18. [ ] T15 — Asset server pagination.
-19. [ ] T16 — Reference detail split.
-20. [ ] T18 — Lazy-load viewer.
-21. [ ] T19 — Material lifecycle.
-22. [ ] T17 — AssetUsage projection.
-23. [ ] T20 — Scene complexity budget.
-24. [ ] T21 — Incremental god-file split.
-25. [ ] T22 — Snapshot/projection architecture.
+16. [x] T13 — Smoke workflow auth. (session creds + SMOKE_REQUIRE_ADMIN; **external: tạo GitHub secrets**)
+17. [x] T14 — Liveness/readiness. (`/api/live` + `/api/ready` + health detail; **external: Render probe config**)
+18. [x] T15 — Asset server pagination. (bounded envelope + search + sort; **deferred: page-control UI**)
+19. [x] T16 — Reference detail split. (list relational-only, detail full; delete guard giữ nguyên)
+20. [x] T18 — Lazy-load viewer. (React.lazy 2 viewer + error boundary/retry; three-vendor off landing graph — verified)
+21. [x] T19 — Material lifecycle. (`disposeVariantMaterials` + zoom scratch vector; unit test)
+22. [~] T17 — AssetUsage projection. (**CHỈ có ADR 0002 Proposed** — CHƯA có schema/backfill/write/read/reconciliation. Không tính là hoàn tất.)
+23. [~] T20 — Scene complexity budget. (warning infra + named `SCENE_BUDGET` provisional + runbook; **CHƯA benchmark thiết bị mục tiêu** → threshold chưa có bằng chứng. Không tính là hoàn tất.)
+24. [~] T21 — Incremental god-file split. (**chỉ slice 1**: 7 pure helper. Slice inspector/hook/controller/shell CHƯA làm.)
+25. [~] T22 — Snapshot/projection architecture. (ADR 0001 + roundtrip test Product. **CHƯA có `schemaVersion`/normalizer/backfill**, chưa hội tụ Showroom serializer.)
 
-T17 có thể được đưa trước T18/T19 nếu Asset dataset đã là bottleneck production thực tế. Nếu chưa có telemetry, ưu tiên T18 vì phạm vi nhỏ hơn và tác động public UX dễ đo hơn.
+Ghi chú trạng thái (cập nhật 2026-07-14 sau review — request changes):
+
+**KHÔNG tuyên bố "toàn bộ T0–T22 hoàn thành" và KHÔNG release-ready.** Trạng thái đúng:
+
+- **Hoàn tất & verified bằng test:** T0–T16, T18, T19 (gồm các fix review: T7 cross-product guard, T9 strict TTL, T10 in-tx hash re-check, T18 error boundary).
+- **Partial (không được tick hoàn tất):** T17 (chỉ ADR), T20 (chỉ infra, thiếu benchmark), T21 (chỉ slice 1), T22 (chỉ ADR + roundtrip, thiếu schemaVersion/normalizer/backfill).
+- **Phụ thuộc external chưa xác nhận (ngoài repo, không thực hiện từ code):** T13 GitHub smoke secrets; T14 Render liveness/readiness probe config.
+- **Chưa chạy:** full Playwright E2E; staging smoke bằng credential thật; browser GPU/CWV measurement; load test dataset lớn; threshold benchmark T20.
+
+Muốn coi là release-ready cần: hoàn tất các partial task theo ADR đã duyệt, xác nhận external config, và chạy E2E + staging smoke thật (xem "Ma trận release" bên dưới — các checkbox đó vẫn để trống có chủ đích).
 
 ## Ma trận release
 

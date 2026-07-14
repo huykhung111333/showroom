@@ -53,11 +53,14 @@ async function loadUser(id) {
   return user;
 }
 
-// Org managers may only act on users who belong to their own organization.
+// Org managers may only act on non-system users who belong to their own organization.
 function assertCanManage(actor, user) {
   if (isSystemManager(actor)) return;
   const inOrg = user.memberships?.some((m) => m.organizationId === actor.organizationId);
   if (!inOrg) throw new ApiError(404, "User not found");
+  if (user.systemRoles?.length > 0) {
+    throw new ApiError(403, "Organization managers cannot manage system-role users");
+  }
 }
 
 router.get(
@@ -164,7 +167,9 @@ router.patch(
         await tx.user.update({ where: { id: user.id }, data: { displayName } });
       }
       if (organizationRole !== undefined) {
-        const membership = user.memberships?.[0];
+        const membership = isSystemManager(req.actor)
+          ? user.memberships?.[0]
+          : user.memberships?.find((item) => item.organizationId === req.actor.organizationId);
         if (!membership) throw new ApiError(409, "User has no organization membership to update");
         await tx.organizationMembership.update({ where: { id: membership.id }, data: { role: organizationRole } });
       }

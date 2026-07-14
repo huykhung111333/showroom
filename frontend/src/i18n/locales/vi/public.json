@@ -140,6 +140,9 @@
     "backToProduct": "< Quay lại sản phẩm",
     "backToProducts": "< Quay lại danh mục",
     "loadingProduct": "Đang tải sản phẩm...",
+    "loadingShowroom": "Đang tải showroom...",
+    "loadFailed": "Không tải được trải nghiệm 3D.",
+    "retry": "Thử lại",
     "productNotFound": "Không tìm thấy sản phẩm."
   },
   "quickView": {
