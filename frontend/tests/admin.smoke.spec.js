@@ -510,7 +510,7 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
     },
   ];
 
-  await page.route("**/api/admin/assets", async (route) => {
+  await page.route(/\/api\/admin\/assets(?:\?.*)?$/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await route.fulfill({
       contentType: "application/json",

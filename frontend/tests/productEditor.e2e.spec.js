@@ -69,7 +69,7 @@ async function fetchReadyModelAssetId() {
   });
   if (!res.ok) throw new Error(`Fetch ready model assets failed: ${res.status}`);
   const body = await res.json();
-  const items = Array.isArray(body) ? body : body.items ?? body.assets ?? [];
+  const items = Array.isArray(body) ? body : body.data ?? body.items ?? body.assets ?? [];
   if (!items.length) throw new Error("No READY model assets found in the seeded database");
   return items[0].id;
 }
