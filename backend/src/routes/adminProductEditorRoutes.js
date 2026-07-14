@@ -6,6 +6,7 @@ import {
   upsertDraft,
   validateProductDraftForPublish,
   publishProductDraft,
+  publishProductDraftWithin,
   revertProductDraft,
   duplicateProduct,
   productEditorInclude,
@@ -21,6 +22,7 @@ import { storageProvider } from "../lib/storageProvider.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
+import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -33,7 +35,11 @@ const createProductSchema = z
   .strict();
 
 const patchDraftSchema = z
-  .object({ config: z.record(z.unknown()) })
+  .object({
+    config: z.record(z.unknown()),
+    // Optional optimistic-concurrency guard: the revision the client last saw.
+    baseRevision: z.number().int().min(1).optional(),
+  })
   .strict();
 
 const duplicateSchema = z
@@ -178,7 +184,7 @@ router.post(
               modelUrl: storageProvider.resolvePublicUrl(modelAsset.key, req),
             } : {}),
           },
-          previewToken: randomUUID(),
+          ...createPreviewToken(),
         },
       });
 
@@ -234,12 +240,32 @@ router.get(
             configSnapshot: draftSnapshot,
             previewToken: product.draft.previewToken,
             previewTokenExpiresAt: product.draft.previewTokenExpiresAt,
+            revision: product.draft.revision,
             updatedAt: product.draft.updatedAt,
           }
         : null,
       publishedConfig,
       checklist: { valid, errors, warnings },
       hotspotClickCounts: await getHotspotClickCounts(req.params.id),
+    });
+  }),
+);
+
+// Rotate the draft preview token: mint a new value + expiry so any previously
+// shared preview URL stops working. Write access required.
+router.post(
+  "/:id/preview/rotate",
+  asyncHandler(async (req, res) => {
+    await requireProductExists(req.params.id, req.actor, "write");
+    const draft = await prisma.productDraft.findUnique({
+      where: { productId: req.params.id },
+      select: { id: true },
+    });
+    if (!draft) throw new ApiError(404, "Product draft not found");
+    const rotated = await rotatePreviewToken(prisma.productDraft, { productId: req.params.id });
+    res.json({
+      previewToken: rotated.previewToken,
+      previewTokenExpiresAt: rotated.previewTokenExpiresAt,
     });
   }),
 );
@@ -251,9 +277,9 @@ router.patch(
     const body = req.validatedBody;
     await requireProductExists(req.params.id, req.actor, "write");
     await assertProductDraftReferencesAccessible(req.actor, body.config);
-    const draft = await upsertDraft(req.params.id, body.config);
+    const draft = await upsertDraft(req.params.id, body.config, { baseRevision: body.baseRevision });
     await markStaleIfDraftChanged("PRODUCT", req.params.id, computeDraftHash(draft.configSnapshot));
-    res.json({ updatedAt: draft.updatedAt });
+    res.json({ updatedAt: draft.updatedAt, revision: draft.revision });
   }),
 );
 
@@ -351,23 +377,26 @@ router.post(
       throw new ApiError(409, "The draft has changed since this review was submitted");
     }
 
-    // publishProductDraft opens its own internal transaction, so it cannot be
-    // handed an already-open transaction client (Prisma's interactive
-    // transactions do not support nesting). No intermediate APPROVED state —
-    // the review is marked PUBLISHED immediately after (docs/10 Decisions
-    // #5); the tiny gap between the two writes is not a business-meaningful
-    // inconsistency (worst case: a crash mid-request leaves a SUBMITTED
-    // review pointing at an already-published product, recoverable via
-    // override-publish).
-    await publishProductDraft(product.id, req.actor);
-    const updatedReview = await prisma.publishReview.update({
-      where: { id: review.id },
-      data: {
-        status: "PUBLISHED",
-        reviewedByUserId: req.actor.userId,
-        reviewedAt: new Date(),
-        publishedAt: new Date(),
-      },
+    // Atomic approval: claim the review (conditional flip on status=SUBMITTED)
+    // and publish the draft in ONE transaction. If the publish fails or the
+    // process dies mid-request, the claim rolls back — the review can never be
+    // left SUBMITTED against an already-published product, and two concurrent
+    // approvals cannot both publish (the second claim matches 0 rows → 409).
+    const updatedReview = await prisma.$transaction(async (tx) => {
+      const claim = await tx.publishReview.updateMany({
+        where: { id: review.id, status: "SUBMITTED" },
+        data: {
+          status: "PUBLISHED",
+          reviewedByUserId: req.actor.userId,
+          reviewedAt: new Date(),
+          publishedAt: new Date(),
+        },
+      });
+      if (claim.count !== 1) {
+        throw new ApiError(409, "Review is no longer awaiting approval");
+      }
+      await publishProductDraftWithin(tx, product.id, req.actor);
+      return tx.publishReview.findUnique({ where: { id: review.id } });
     });
 
     res.json(updatedReview);
@@ -431,16 +460,23 @@ router.post(
     // Force through regardless of draftHash/status — escalation path for a
     // stuck SUBMITTED/STALE/REJECTED review (docs/10 Workflow step 8).
     // Always publishes the current draft; PublishReview keeps no separate
-    // config snapshot to "replay" an older state.
-    await publishProductDraft(req.params.id, req.actor);
-    const updated = await prisma.publishReview.update({
-      where: { id: review.id },
-      data: {
-        status: "PUBLISHED",
-        reviewedByUserId: req.actor.userId,
-        reviewedAt: new Date(),
-        publishedAt: new Date(),
-      },
+    // config snapshot to "replay" an older state. Atomic like approve: claim
+    // (any non-terminal status) then publish in one transaction.
+    const updated = await prisma.$transaction(async (tx) => {
+      const claim = await tx.publishReview.updateMany({
+        where: { id: review.id, status: { notIn: ["PUBLISHED", "CANCELED"] } },
+        data: {
+          status: "PUBLISHED",
+          reviewedByUserId: req.actor.userId,
+          reviewedAt: new Date(),
+          publishedAt: new Date(),
+        },
+      });
+      if (claim.count !== 1) {
+        throw new ApiError(409, "Review is already published or canceled");
+      }
+      await publishProductDraftWithin(tx, req.params.id, req.actor);
+      return tx.publishReview.findUnique({ where: { id: review.id } });
     });
     res.json(updated);
   }),
@@ -460,7 +496,7 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "write");
     const draft = await revertProductDraft(req.params.id, req.actor);
-    res.json({ configSnapshot: draft.configSnapshot, updatedAt: draft.updatedAt });
+    res.json({ configSnapshot: draft.configSnapshot, revision: draft.revision, updatedAt: draft.updatedAt });
   }),
 );
 

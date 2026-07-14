@@ -11,6 +11,7 @@ import { serializeGalleryItems } from "../lib/productGallery.js";
 import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
+import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
   ApiError,
@@ -317,13 +318,18 @@ router.get(
         },
       });
 
+      // A wrong OR expired token is a 404 — indistinguishable from a missing
+      // resource, so the response never confirms a draft/token exists.
       if (!product?.draft || product.draft.previewToken !== String(req.query.preview)) {
         throw new ApiError(404, "Product not found");
       }
-      if (product.draft.previewTokenExpiresAt && product.draft.previewTokenExpiresAt < new Date()) {
+      if (isPreviewTokenExpired(product.draft.previewTokenExpiresAt)) {
         throw new ApiError(404, "Product not found");
       }
 
+      // Preview URLs are bearer credentials for an unpublished draft: never leak
+      // them to third parties via the Referer header.
+      res.set("Referrer-Policy", "no-referrer");
       res.json(await serializeDraftProductConfig(req, product));
       return;
     }

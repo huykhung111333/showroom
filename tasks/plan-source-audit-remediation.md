@@ -612,29 +612,31 @@ Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
 
 **Công việc:**
 
-- [ ] Chốt schema/API contract revision.
-- [ ] Viết migration nếu thêm field.
-- [ ] Backend conditional update/transaction.
-- [ ] Frontend gửi và lưu revision.
-- [ ] UI xử lý 409 thành conflict rõ ràng.
-- [ ] Cập nhật API/spec liên quan.
+- [x] Chốt schema/API contract revision. (`ProductDraft.revision Int @default(1)`; PATCH nhận `baseRevision`, trả `revision`; 409 `DRAFT_REVISION_CONFLICT`)
+- [x] Viết migration nếu thêm field. (`20260713130000_add_product_draft_revision`)
+- [x] Backend conditional update/transaction. (`upsertDraft` dùng `updateMany where revision=baseRevision`, count===0 → 409)
+- [x] Frontend gửi và lưu revision. (store `draftRevision`, seed từ init, gửi `baseRevision`, advance theo response)
+- [x] UI xử lý 409 thành conflict rõ ràng. (`autosaveStatus: "conflict"`, giữ `isDirty`, không overwrite)
+- [x] Cập nhật API/spec liên quan. (docs/02 draft-first workflow)
 
 **Acceptance criteria:**
 
-- [ ] Hai client sửa cùng revision: chỉ một save thành công.
-- [ ] Request stale trả 409 sanitized.
-- [ ] Frontend không âm thầm ghi đè draft mới.
-- [ ] Revision tăng đúng sau mỗi save thành công.
-- [ ] Existing draft được backfill an toàn.
+- [x] Hai client sửa cùng revision: chỉ một save thành công. (conditional updateMany; test 409)
+- [x] Request stale trả 409 sanitized. (ApiError 409 + details, không lộ internal)
+- [x] Frontend không âm thầm ghi đè draft mới. (conflict status, giữ dirty)
+- [x] Revision tăng đúng sau mỗi save thành công. (increment; test revision 1→2→3→4)
+- [x] Existing draft được backfill an toàn. (migration DEFAULT 1; legacy client bỏ `baseRevision` vẫn chạy)
 
 **Verification:**
 
-- [ ] Prisma validate/migration verification pass.
-- [ ] Backend concurrency integration test pass.
-- [ ] Frontend store/API tests pass.
-- [ ] Backend và frontend full gates pass tại checkpoint.
+- [x] Prisma validate/migration verification pass. (`prisma migrate deploy` áp trong test runner)
+- [x] Backend concurrency integration test pass. (`T8: optimistic revision …`)
+- [x] Frontend store/API tests pass. (`optimistic revision (T8)` 3 test)
+- [x] Backend và frontend full gates pass tại checkpoint. (backend 403/403; frontend unit 628/628, lint/build/i18n pass)
 
 **Files dự kiến:** hơn 5 file; phải tách thành schema/backend/frontend slices nếu cần.
+
+**Kết quả:** `ProductDraft.revision` optimistic concurrency (song song `ShowroomDraft.version`). `upsertDraft(id, cfg, { baseRevision })` conditional; PATCH trả revision; editor store seed/gửi/advance revision + conflict status trên 409. Backfill migration DEFAULT 1; backward-compatible (client cũ không gửi `baseRevision`).
 
 **Dependencies:** T7 và chốt API contract.
 
@@ -679,24 +681,27 @@ Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
 
 **Acceptance criteria:**
 
-- [ ] Draft mới luôn có token và expiry.
-- [ ] TTL env được parse chặt và có default/min/max.
-- [ ] Token expired không truy cập được.
-- [ ] Rotate làm token cũ mất hiệu lực.
-- [ ] Product/Showroom dùng semantics thống nhất.
-- [ ] Preview response có `Referrer-Policy: no-referrer`.
-- [ ] Audit/log không chứa raw token.
+- [x] Draft mới luôn có token và expiry. (mọi create site dùng `createPreviewToken()`; test showroom "newly created draft has a preview expiry")
+- [x] TTL env được parse chặt và có default/min/max. (`resolvePreviewTokenTtlDays`: default 7, clamp [1,90], ≤0/NaN → default; unit test)
+- [x] Token expired không truy cập được. (public route dùng `isPreviewTokenExpired`; test product+showroom expired → 404)
+- [x] Rotate làm token cũ mất hiệu lực. (`POST /:id/preview/rotate` cho Product+Showroom; test old→404, new→200)
+- [x] Product/Showroom dùng semantics thống nhất. (cả hai: invalid/expired → 404; Showroom bỏ 410)
+- [x] Preview response có `Referrer-Policy: no-referrer`. (set ở cả hai preview branch; test header)
+- [x] Audit/log không chứa raw token. (rotate audit chỉ ghi action+targetId; service comment cấm log token)
 
 **Verification:**
 
-- [ ] Token service unit tests pass.
-- [ ] Product/Showroom preview integration tests pass.
-- [ ] Migration/backfill test pass.
-- [ ] Header được xác minh bằng HTTP test.
+- [x] Token service unit tests pass. (`previewTokenService.test.js` 3 test)
+- [x] Product/Showroom preview integration tests pass. (productEditor + showroomScoping T9 tests)
+- [x] Migration/backfill test pass. (migration `20260713120000_rotate_null_preview_token_expiry` áp trong `prisma migrate deploy`; suite xanh sau migrate)
+- [x] Header được xác minh bằng HTTP test. (`referrer-policy: no-referrer` assert ở cả hai)
+- [x] Backend full test pass. (`npm test` 401/401 2026-07-13)
 
 **Dependencies:** Checkpoint B; có thể chạy song song T7 nếu không cùng file.
 
 **Phạm vi:** chia thành service, integration, migration slices.
+
+**Kết quả:** `previewTokenService.js` là single source: parse TTL chặt, `createPreviewToken()`, `isPreviewTokenExpired()` (fail-closed null), `rotatePreviewToken()`. 7 create site set expiry; public Product/Showroom enforce expiry + unified 404 + `Referrer-Policy: no-referrer`; rotate endpoint mỗi resource (audit `*.preview-rotate`, không log token). Migration rotate token null-expiry (fresh token + TTL 7 ngày) cho ProductDraft/ShowroomDraft. Docs 02/05/06 đồng bộ. `npm test` 401/401.
 
 ## T10 — Làm Product approval publish thực sự atomic
 
@@ -716,22 +721,24 @@ Integer revision được ưu tiên vì semantics rõ hơn timestamp comparison.
 
 **Acceptance criteria:**
 
-- [ ] Publish và review update commit/rollback cùng nhau.
-- [ ] Hash mismatch chuyển `STALE` đúng contract.
-- [ ] Retry không publish hai lần.
-- [ ] Audit chỉ tạo một logical approval event.
-- [ ] Failure injection giữa publish và review update rollback toàn bộ.
+- [x] Publish và review update commit/rollback cùng nhau. (`publishProductDraftWithin` chạy trong cùng `prisma.$transaction` với review flip)
+- [x] Hash mismatch chuyển `STALE` đúng contract. (giữ pre-flight ngoài tx)
+- [x] Retry không publish hai lần. (conditional `updateMany where status=SUBMITTED`, claim.count===1)
+- [x] Audit chỉ tạo một logical approval event. (audit middleware emit `publish_review.approve` một lần, không đổi)
+- [x] Failure injection giữa publish và review update rollback toàn bộ. (test T10: asset INVALID → publish 400 → review vẫn SUBMITTED, product chưa PUBLISHED)
 
 **Verification:**
 
-- [ ] PublishReview Product integration tests pass.
-- [ ] Failure-injection/rollback test pass.
-- [ ] Backend full test pass.
-- [ ] Spec không còn mô tả khác implementation.
+- [x] PublishReview Product integration tests pass.
+- [x] Failure-injection/rollback test pass.
+- [x] Backend full test pass. (`npm test` 402/402)
+- [x] Spec không còn mô tả khác implementation. (docs/10:100 và docs/08:626 đã yêu cầu atomic — nay code khớp)
 
 **Dependencies:** Checkpoint B; cần phối hợp nếu T8 thay đổi ProductDraft schema.
 
 **Phạm vi:** M.
+
+**Kết quả:** Tách `publishProductDraftWithin(tx, …)` (chỉ body, không mở tx) khỏi `publishProductDraft` (mở tx cho direct-publish). Approve/override-publish giờ claim review (conditional flip) + publish trong một transaction — crash/lỗi giữa chừng rollback cả hai; hai approve đồng thời chỉ một cái publish. `npm test` 402/402.
 
 ## Checkpoint D — Correctness contract
 
@@ -1140,7 +1147,7 @@ Thứ tự ưu tiên thực tế:
 8. [x] Checkpoint B — Security release blocker. (không còn P0 REPRO đỏ; full backend suite pass 2026-07-13)
 9. [x] T7 — Product autosave frontend guard. (revision guard + single-flight save loop; 625/625 frontend unit, lint+build pass 2026-07-13)
 10. [ ] T8 — Backend optimistic revision.
-11. [ ] T9 — Preview token lifecycle.
+11. [x] T9 — Preview token lifecycle. (previewTokenService + TTL enforce + unified 404 + no-referrer + rotate endpoints + backfill migration; 401/401 backend)
 12. [ ] T10 — Product approval atomicity.
 13. [ ] Checkpoint D — Correctness contract.
 14. [x] T11 — Status count scope. (statusCounts nhận `where` + resourceScopeWhere; cross-org test; 396/396)

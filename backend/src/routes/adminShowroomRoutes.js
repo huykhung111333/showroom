@@ -21,6 +21,7 @@ import { assertResourceAccess, requirePermission } from "../middleware/authz.js"
 import { hasPermission, resourceScopeWhere } from "../lib/authz.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
+import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
@@ -108,7 +109,7 @@ router.post(
         data: {
           id: randomUUID(),
           showroomId: created.id,
-          previewToken: randomUUID(),
+          ...createPreviewToken(),
           configSnapshot: createDefaultShowroomConfig(created),
         },
       });
@@ -166,6 +167,21 @@ router.post(
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "read");
     res.json(await validateShowroomDraftForPublish(req.params.id, req.actor));
+  }),
+);
+
+// Rotate the draft preview token: mint a new value + expiry so any previously
+// shared preview URL stops working. Write access required.
+router.post(
+  "/:id/preview/rotate",
+  asyncHandler(async (req, res) => {
+    const showroom = await requireShowroom(req.params.id, req.actor, "write");
+    if (!showroom.draft) throw new ApiError(404, "Showroom draft not found");
+    const rotated = await rotatePreviewToken(prisma.showroomDraft, { showroomId: showroom.id });
+    res.json({
+      previewToken: rotated.previewToken,
+      previewTokenExpiresAt: rotated.previewTokenExpiresAt,
+    });
   }),
 );
 
@@ -365,7 +381,7 @@ router.post(
         data: {
           id: randomUUID(),
           showroomId: created.id,
-          previewToken: randomUUID(),
+          ...createPreviewToken(),
           configSnapshot: { ...sourceConfig, name, slug: created.slug, status: "DRAFT" },
         },
       });

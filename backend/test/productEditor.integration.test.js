@@ -166,6 +166,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
       id: randomUUID(),
       productId,
       previewToken,
+      previewTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       configSnapshot: {
         name: "Draft Preview Name",
         slug: "draft-preview-name",
@@ -191,15 +192,64 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
 
+    // T9: preview responses must not leak the bearer token via Referer.
+    assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
+
     const bad = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=wrong-token`, {
       headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
     });
     assert.equal(bad.status, 404);
+
+    // T9: an expired token is a 404, indistinguishable from a wrong token.
+    await prisma.productDraft.update({
+      where: { productId },
+      data: { previewTokenExpiresAt: new Date(Date.now() - 1000) },
+    });
+    const expired = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=${previewToken}`, {
+      headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+    });
+    assert.equal(expired.status, 404);
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
     await prisma.asset.delete({ where: { id: asset.id } });
     await prisma.asset.delete({ where: { id: imageAsset.id } });
+  }
+});
+
+test("T9: rotating a product's preview token invalidates the old link", async () => {
+  const productId = `preview-rotate-${randomUUID().slice(0, 8)}`;
+  const asset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `products/${productId}/m.glb`, kind: "MODEL", status: "READY" },
+  });
+  await prisma.product.create({
+    data: { id: productId, name: "Rotate", modelUrl: asset.key, modelAssetId: asset.id, status: "DRAFT" },
+  });
+  const initial = await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      previewTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      configSnapshot: { name: "Rotate", slug: `rotate-${productId}`, modelAssetId: asset.id },
+    },
+  });
+  const previewUrl = (token) => `${apiBaseUrl}/products/${productId}/config?preview=${token}`;
+  try {
+    const oldToken = initial.previewToken;
+    assert.equal((await fetch(previewUrl(oldToken))).status, 200, "old token works before rotation");
+
+    const { response, body } = await adminRequest(`/${productId}/preview/rotate`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.ok(body.previewToken && body.previewToken !== oldToken, "returns a fresh token");
+    assert.ok(body.previewTokenExpiresAt, "returns an expiry");
+
+    assert.equal((await fetch(previewUrl(oldToken))).status, 404, "old token no longer resolves");
+    assert.equal((await fetch(previewUrl(body.previewToken))).status, 200, "new token resolves");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: asset.id } });
   }
 });
 
@@ -227,6 +277,42 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
     assert.equal(draft.configSnapshot.name, "New Name");
     assert.equal(draft.configSnapshot.slug, "new-slug");
     assert.deepEqual(draft.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("T8: optimistic revision rejects a stale baseRevision (409) and advances on success", async () => {
+  const productId = `revision-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Rev", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: { id: randomUUID(), productId, configSnapshot: { name: "Rev" }, revision: 1 },
+  });
+
+  const patch = (payload) => adminRequest(`/${productId}/draft`, { method: "PATCH", body: JSON.stringify(payload) });
+  try {
+    // Save at the current revision → success, revision advances to 2.
+    const first = await patch({ config: { name: "A" }, baseRevision: 1 });
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body.revision, 2);
+
+    // A second client still on revision 1 is stale → 409, draft unchanged.
+    const stale = await patch({ config: { name: "B" }, baseRevision: 1 });
+    assert.equal(stale.response.status, 409);
+    assert.equal(stale.body.details.code, "DRAFT_REVISION_CONFLICT");
+    assert.equal(stale.body.details.currentRevision, 2);
+    assert.equal((await prisma.productDraft.findUnique({ where: { productId } })).configSnapshot.name, "A");
+
+    // Re-syncing to the current revision succeeds.
+    const resync = await patch({ config: { name: "C" }, baseRevision: 2 });
+    assert.equal(resync.response.status, 200);
+    assert.equal(resync.body.revision, 3);
+
+    // A legacy client that omits baseRevision still works (no conflict check).
+    const legacy = await patch({ config: { name: "D" } });
+    assert.equal(legacy.response.status, 200);
+    assert.equal(legacy.body.revision, 4);
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });

@@ -85,6 +85,12 @@ layouts:
 Product editing uses a draft-first workflow:
 
 - `ProductDraft.config` stores the editable product snapshot.
+- `ProductDraft.revision` is a monotonic optimistic-concurrency counter
+  (mirrors `ShowroomDraft.version`). `PATCH /admin/products/:id/draft` may send
+  `baseRevision`; the write only lands if it still matches, otherwise `409`
+  `DRAFT_REVISION_CONFLICT` (with `details.currentRevision`). The editor store
+  seeds the revision on load, sends it on every autosave, and surfaces a
+  conflict instead of clobbering a newer draft.
 - The Zustand editor store autosaves draft changes after a debounce.
 - Publish validation checks model assets, variants, hotspots, tours, and visual
   configuration before live records are updated.
@@ -440,5 +446,12 @@ Public showroom behavior:
 - Direct ID can return `PUBLISHED` and `UNLISTED`.
 - Valid `?preview=<token>` returns working-copy snapshot before live-status
   access rules.
-- Expired preview token returns `410 Gone`.
+- Invalid or expired preview tokens both return `404` (Product and Showroom
+  alike), so a response never distinguishes a missing resource from a
+  wrong/expired token. Draft tokens are minted with a TTL
+  (`PREVIEW_TOKEN_TTL_DAYS`, default 7) and a null expiry is treated as
+  expired (fail-closed).
+- `POST /admin/{products,showrooms}/:id/preview/rotate` mints a fresh token +
+  expiry, invalidating any previously shared preview URL (audited, token never
+  logged).
 - Preview responses include `Referrer-Policy: no-referrer`.

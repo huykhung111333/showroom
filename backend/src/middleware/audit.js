@@ -151,6 +151,10 @@ function describeAuditedMutation(req) {
       },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/preview\/rotate$/))) {
+    // Record the fact of a rotation only — never the raw token value.
+    return simpleTargetAction("product.preview-rotate", "Product", result[1]);
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/reviews$/))) {
     return (body) => ({
       action: "publish_review.submit",
@@ -173,6 +177,9 @@ function describeAuditedMutation(req) {
       targetId: decode(result[1]),
       metadata: { reviewId: decode(result[2]), resultStatus: body?.status },
     });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/preview\/rotate$/))) {
+    return simpleTargetAction("showroom.preview-rotate", "Showroom", result[1]);
   }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews$/))) {
     return (body) => ({

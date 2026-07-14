@@ -5,6 +5,7 @@ import { normalizeGalleryItems, validateGalleryForPublish } from "./productGalle
 import { canAccessResource, isSystemActor } from "./authz.js";
 import { assertProductReferencesUsable } from "./referencedAssets.js";
 import { assertProductDraftReferencesAccessible } from "./productReferenceAccess.js";
+import { createPreviewToken } from "./previewTokenService.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -23,7 +24,17 @@ export const productEditorInclude = {
   publishedConfig: true,
 };
 
-export async function upsertDraft(productId, configPatch, client = prisma) {
+/**
+ * Upsert a product draft, merging `configPatch` over the stored snapshot and
+ * bumping the optimistic `revision`.
+ *
+ * @param {object} [options]
+ * @param {import("@prisma/client").PrismaClient} [options.client]
+ * @param {number} [options.baseRevision] When provided, the update only lands
+ *   if the stored revision still equals it; otherwise a 409 DRAFT_REVISION_CONFLICT
+ *   is thrown so a stale client cannot clobber a newer draft.
+ */
+export async function upsertDraft(productId, configPatch, { client = prisma, baseRevision } = {}) {
   const existing = await client.productDraft.findUnique({ where: { productId } });
 
   if (existing) {
@@ -33,9 +44,26 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
         : {}),
       ...(configPatch && typeof configPatch === "object" ? configPatch : {}),
     };
+
+    if (baseRevision != null) {
+      // Conditional write: a concurrent save that already advanced the revision
+      // makes this match 0 rows → the caller's edit is stale.
+      const result = await client.productDraft.updateMany({
+        where: { productId, revision: baseRevision },
+        data: { configSnapshot: merged, revision: { increment: 1 } },
+      });
+      if (result.count === 0) {
+        throw new ApiError(409, "Draft has changed since it was last loaded", {
+          code: "DRAFT_REVISION_CONFLICT",
+          currentRevision: existing.revision,
+        });
+      }
+      return client.productDraft.findUnique({ where: { productId } });
+    }
+
     return client.productDraft.update({
       where: { productId },
-      data: { configSnapshot: merged },
+      data: { configSnapshot: merged, revision: { increment: 1 } },
     });
   }
 
@@ -44,7 +72,8 @@ export async function upsertDraft(productId, configPatch, client = prisma) {
       id: randomUUID(),
       productId,
       configSnapshot: configPatch && typeof configPatch === "object" ? configPatch : {},
-      previewToken: randomUUID(),
+      revision: 1,
+      ...createPreviewToken(),
     },
   });
 }
@@ -390,13 +419,21 @@ function validateTargetMaterialNames(value, field, label, errors, options = {}) 
   }
 }
 
-export async function publishProductDraft(productId, actor, client = prisma) {
-  const { valid, errors } = await validateProductDraftForPublish(productId, actor, client);
+/**
+ * Publish body — validates and writes every published-projection change on the
+ * GIVEN interactive transaction client `tx`. It opens NO transaction of its
+ * own, so a caller (e.g. review approval) can wrap this together with its own
+ * writes (flipping PublishReview) in a single atomic transaction. Everything
+ * here — product row, published config, hotspots/tour, colors/materials —
+ * commits or rolls back as one unit with the caller's other work.
+ */
+export async function publishProductDraftWithin(tx, productId, actor) {
+  const { valid, errors } = await validateProductDraftForPublish(productId, actor, tx);
   if (!valid) {
     throw new ApiError(400, "Product cannot be published", { validationErrors: errors });
   }
 
-  const product = await client.product.findUnique({
+  const product = await tx.product.findUnique({
     where: { id: productId },
     include: { draft: true },
   });
@@ -407,43 +444,50 @@ export async function publishProductDraft(productId, actor, client = prisma) {
     ? product.draft.configSnapshot
     : {};
 
-  return client.$transaction(async (tx) => {
-    const liveFields = await extractLiveFields(config, product, tx);
+  const liveFields = await extractLiveFields(config, product, tx);
 
-    const updated = await tx.product.update({
-      where: { id: productId },
-      data: {
-        ...liveFields,
-        status: "PUBLISHED",
-        publishedAt: new Date(),
-      },
-      include: productEditorInclude,
-    });
-
-    const publishedSnapshot = {
-      ...(product.draft?.configSnapshot ?? {}),
-      gallery: normalizeGalleryItems(config.gallery),
-    };
-
-    await tx.productPublishedConfig.upsert({
-      where: { productId },
-      create: {
-        id: randomUUID(),
-        productId,
-        configSnapshot: publishedSnapshot,
-        publishedAt: new Date(),
-      },
-      update: {
-        configSnapshot: publishedSnapshot,
-        publishedAt: new Date(),
-      },
-    });
-
-    await syncHotspotsAndTourSteps(productId, config, tx);
-    await syncColorsAndMaterials(productId, config, tx);
-
-    return updated;
+  const updated = await tx.product.update({
+    where: { id: productId },
+    data: {
+      ...liveFields,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+    },
+    include: productEditorInclude,
   });
+
+  const publishedSnapshot = {
+    ...(product.draft?.configSnapshot ?? {}),
+    gallery: normalizeGalleryItems(config.gallery),
+  };
+
+  await tx.productPublishedConfig.upsert({
+    where: { productId },
+    create: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: publishedSnapshot,
+      publishedAt: new Date(),
+    },
+    update: {
+      configSnapshot: publishedSnapshot,
+      publishedAt: new Date(),
+    },
+  });
+
+  await syncHotspotsAndTourSteps(productId, config, tx);
+  await syncColorsAndMaterials(productId, config, tx);
+
+  return updated;
+}
+
+/**
+ * Standalone publish (direct-publish path, no review workflow): opens its own
+ * transaction around the body. `client` must be a non-transaction Prisma client
+ * — review approval uses publishProductDraftWithin instead so it can share a tx.
+ */
+export async function publishProductDraft(productId, actor, client = prisma) {
+  return client.$transaction((tx) => publishProductDraftWithin(tx, productId, actor));
 }
 
 async function syncHotspotsAndTourSteps(productId, config, tx) {
@@ -539,11 +583,11 @@ export async function revertProductDraft(productId, actor, client = prisma) {
     if (!product?.publishedAt) throw new ApiError(404, "No published version to revert to");
     const snapshot = buildConfigSnapshotFromProduct(product);
     await assertProductDraftReferencesAccessible(actor, snapshot, client);
-    return upsertDraft(productId, snapshot, client);
+    return upsertDraft(productId, snapshot, { client });
   }
 
   await assertProductDraftReferencesAccessible(actor, publishedConfig.configSnapshot, client);
-  return upsertDraft(productId, publishedConfig.configSnapshot, client);
+  return upsertDraft(productId, publishedConfig.configSnapshot, { client });
 }
 
 function buildConfigSnapshotFromProduct(product) {
@@ -682,7 +726,7 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
         id: randomUUID(),
         productId: newId,
         configSnapshot: newConfig,
-        previewToken: randomUUID(),
+        ...createPreviewToken(),
       },
     });
 

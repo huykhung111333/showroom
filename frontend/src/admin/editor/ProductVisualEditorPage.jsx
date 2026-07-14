@@ -193,6 +193,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         data.draft?.previewToken ?? null,
         adminApiKey,
         data.hotspotClickCounts ?? {},
+        data.draft?.revision ?? null,
       );
     } catch {
       // PublishButton already shows its own error; silently skip re-init on network failure
