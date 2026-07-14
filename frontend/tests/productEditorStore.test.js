@@ -600,6 +600,48 @@ describe("useProductEditorStore", () => {
         clearTimeout(getState()._autosaveTimer);
       }
     });
+
+    it("a stale save does not apply after navigating away and back to the same product (A -> B -> A)", async () => {
+      // productId equality is not enough: A -> B -> A returns to the same
+      // productId but a NEW editor session. The stale session-1 save must not
+      // touch the freshly reloaded A (was: revision overwritten, status flipped).
+      let releaseA;
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH" && url.includes("/products/prodA/draft") && !releaseA) {
+          return new Promise((resolve) => {
+            releaseA = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      try {
+        // Session 1: product A at revision 1, edit, start a save (pending).
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a-edit" });
+        primeSave();
+        const pA = getState()._doAutosave();
+
+        // Navigate away to B, then BACK to A as a fresh session (revision 9).
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 9);
+        assert.equal(getState().productId, "prodA");
+        assert.equal(getState().draftRevision, 9);
+        assert.equal(getState().isDirty, false);
+        assert.equal(getState().autosaveStatus, "idle");
+
+        releaseA(); // session-1 save resolves; must be discarded
+        const result = await pA;
+
+        assert.equal(result.superseded, true, "stale session-1 save applies nothing");
+        assert.equal(getState().draftRevision, 9, "reloaded A's revision is NOT overwritten by the stale response");
+        assert.equal(getState().isDirty, false);
+        assert.equal(getState().autosaveStatus, "idle", "stale response did not flip status to saving/saved");
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
   });
 
   // --- T8: optimistic draft revision ----------------------------------------

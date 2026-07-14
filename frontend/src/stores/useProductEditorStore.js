@@ -90,6 +90,12 @@ export const useProductEditorStore = create((set, get) => ({
   // baseRevision on save; a 409 means another client advanced it and this save
   // must not clobber theirs.
   draftRevision: null,
+  // Monotonic editor-session id, bumped on every init(). A save captures it at
+  // dispatch and only mutates state if it still matches — so an in-flight save
+  // from a previous session (a different product, OR the SAME product reloaded)
+  // can never apply its result to the current session. productId is not enough:
+  // navigating A -> B -> A returns to the same productId but a new session.
+  _editorGeneration: 0,
   // Monotonic edit counter, bumped whenever an edit schedules a save. A save
   // captures this value when it dispatches; if it has advanced by the time the
   // response lands, the operator edited mid-flight and the save must NOT mark
@@ -187,6 +193,9 @@ export const useProductEditorStore = create((set, get) => ({
       editRevision: 0,
       _savePromise: null,
       draftRevision: typeof draftRevision === "number" ? draftRevision : null,
+      // New editing session — any save still in flight from the previous one is
+      // now stale and must not apply its result (see _persistOnce).
+      _editorGeneration: (state._editorGeneration ?? 0) + 1,
       currentCameraState: null,
       selectedHotspotLocalId: null,
       selectedTourStepLocalId: null,
@@ -503,15 +512,14 @@ export const useProductEditorStore = create((set, get) => ({
     // resets _savePromise, so a save for the NEW product can start while this
     // one is still resolving — this chain must stop persisting once the editor
     // has moved on, and must not clear a guard it no longer owns.
-    const ownerProductId = get().productId;
+    const ownerGeneration = get()._editorGeneration;
     const promise = (async () => {
       let result = { ok: true, skipped: true };
       // Loop: an edit that landed while a save was in flight leaves isDirty
       // true, so we save again with the newer draft instead of clobbering it.
-      // Require a (truthy) productId that is still the one we started on — stop
-      // if there is no product (avoids an infinite skip loop) or the editor
-      // switched products (ownerProductId no longer current).
-      while (get().isDirty && get().productId && get().productId === ownerProductId) {
+      // Require a (truthy) productId — a null product would skip forever — and
+      // the same editor session we started on; stop once init() opened a new one.
+      while (get().isDirty && get().productId && get()._editorGeneration === ownerGeneration) {
         result = await get()._persistOnce();
         if (!result.ok) break;
       }
@@ -537,15 +545,17 @@ export const useProductEditorStore = create((set, get) => ({
     if (!state.isDirty || !state.productId) return { ok: true, skipped: true };
     const dispatchedRevision = state.editRevision;
     const dispatchedProductId = state.productId;
+    const dispatchedGeneration = state._editorGeneration;
     const dispatchedConfig = state.draftConfig;
     const baseRevision = state.draftRevision;
     set({ autosaveStatus: "saving", _autosaveTimer: null });
     const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
-    // The editor switched to a different product (init) while this save was in
-    // flight — this response belongs to a product we're no longer editing, so
-    // applying it would clobber the new product's state (false "saved", wrong
-    // draftRevision). Discard it entirely.
-    const superseded = () => get().productId !== dispatchedProductId;
+    // init() opened a new editor session while this save was in flight — a
+    // different product OR the same product reloaded (A -> B -> A). Its result
+    // belongs to a session we've left, so applying it would clobber the current
+    // one (false "saved", wrong draftRevision). Discard it entirely. Keyed on
+    // the session generation, not productId, which repeats across A -> B -> A.
+    const superseded = () => get()._editorGeneration !== dispatchedGeneration;
     try {
       const response = await fetch(`${apiBase}/api/admin/products/${dispatchedProductId}/draft`, {
         method: "PATCH",
