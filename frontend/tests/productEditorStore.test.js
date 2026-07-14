@@ -549,6 +549,57 @@ describe("useProductEditorStore", () => {
         clearTimeout(getState()._autosaveTimer);
       }
     });
+
+    it("an old product's save completing does not orphan the new product's single-flight guard", async () => {
+      // Repro of the A -> B -> edit-B chain: a save for A is in flight; the
+      // editor loads B and starts a save for B; A resolves and its finally must
+      // NOT clear B's guard, or the next B edit starts a SECOND concurrent B
+      // PATCH (duplicate baseRevision -> false 409).
+      const patchUrls = [];
+      const releasers = {};
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (options?.method === "PATCH") {
+          patchUrls.push(url);
+          const pid = url.match(/products\/([^/]+)\/draft/)?.[1];
+          if (pid && !(pid in releasers)) {
+            return new Promise((resolve) => {
+              releasers[pid] = () => resolve({ ok: true, status: 200, json: async () => ({ revision: 2 }) });
+            });
+          }
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+      const patchCountFor = (pid) => patchUrls.filter((u) => u.includes(`/products/${pid}/draft`)).length;
+      try {
+        getState().init("prodA", { name: "A", status: "DRAFT" }, { name: "A" }, null, null, null, null, "__session__", {}, 1);
+        getState().updateConfig({ slug: "a" });
+        primeSave();
+        const pA = getState()._doAutosave(); // PATCH prodA pending
+
+        getState().init("prodB", { name: "B", status: "DRAFT" }, { name: "B" }, null, null, null, null, "__session__", {}, 5);
+        getState().updateConfig({ slug: "b1" });
+        primeSave();
+        const pB = getState()._doAutosave(); // PATCH prodB pending (owns _savePromise)
+        assert.equal(patchCountFor("prodB"), 1);
+
+        releasers["prodA"](); // A resolves (superseded); its finally must not clear B's guard
+        await pA;
+
+        // Edit B again and trigger a save — must reuse B's in-flight chain, not
+        // start a second concurrent PATCH.
+        getState().updateConfig({ slug: "b2" });
+        primeSave();
+        getState()._doAutosave();
+        assert.equal(patchCountFor("prodB"), 1, "no second concurrent PATCH for B while its save is in flight");
+
+        releasers["prodB"]();
+        await pB;
+      } finally {
+        globalThis.fetch = original;
+        clearTimeout(getState()._autosaveTimer);
+      }
+    });
   });
 
   // --- T8: optimistic draft revision ----------------------------------------

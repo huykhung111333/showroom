@@ -499,11 +499,19 @@ export const useProductEditorStore = create((set, get) => ({
   // persisted — concurrent callers await the same running chain.
   async _doAutosave() {
     if (get()._savePromise) return get()._savePromise;
+    // Bind this chain to the product it started on. init() (a product switch)
+    // resets _savePromise, so a save for the NEW product can start while this
+    // one is still resolving — this chain must stop persisting once the editor
+    // has moved on, and must not clear a guard it no longer owns.
+    const ownerProductId = get().productId;
     const promise = (async () => {
       let result = { ok: true, skipped: true };
       // Loop: an edit that landed while a save was in flight leaves isDirty
       // true, so we save again with the newer draft instead of clobbering it.
-      while (get().isDirty && get().productId) {
+      // Require a (truthy) productId that is still the one we started on — stop
+      // if there is no product (avoids an infinite skip loop) or the editor
+      // switched products (ownerProductId no longer current).
+      while (get().isDirty && get().productId && get().productId === ownerProductId) {
         result = await get()._persistOnce();
         if (!result.ok) break;
       }
@@ -513,7 +521,11 @@ export const useProductEditorStore = create((set, get) => ({
     try {
       return await promise;
     } finally {
-      set({ _savePromise: null });
+      // Only release the single-flight guard if it is still OURS. After a
+      // product switch a newer save may now own _savePromise; clearing it here
+      // would let a second concurrent save start for that product (duplicate
+      // PATCH with the same baseRevision → false 409).
+      if (get()._savePromise === promise) set({ _savePromise: null });
     }
   },
 
