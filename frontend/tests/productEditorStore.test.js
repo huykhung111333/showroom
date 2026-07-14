@@ -819,6 +819,30 @@ describe("useProductEditorStore", () => {
       assert.equal(hotspots[1].localId, a);
     });
 
+    it("reorderHotspots ignores out-of-range indices without corrupting the draft", () => {
+      const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const b = getState().addHotspot({ x: 1, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      const before = getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder }));
+
+      getState().reorderHotspots(-1, 0);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        before,
+      );
+      assert.ok(getState().draftConfig.hotspots.every((hotspot) => hotspot && hotspot.localId));
+      assert.deepEqual(getState().draftConfig.hotspots.map((hotspot) => hotspot.localId), [a, b]);
+
+      getState().reorderHotspots(0, 2);
+      clearTimeout(getState()._autosaveTimer);
+      assert.deepEqual(
+        getState().draftConfig.hotspots.map(({ localId, displayOrder }) => ({ localId, displayOrder })),
+        before,
+      );
+    });
+
     it("undoHotspot restores hotspot order after reorderHotspots", () => {
       const a = getState().addHotspot({ x: 0, y: 0, z: 0 });
       clearTimeout(getState()._autosaveTimer);

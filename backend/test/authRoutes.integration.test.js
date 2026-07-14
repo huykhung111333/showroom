@@ -17,6 +17,7 @@ const PASSWORD = "correct-horse-battery";
 let server;
 let base;
 const userIds = [];
+const orgIds = [];
 
 async function makeUser({ status = "ACTIVE", system = true } = {}) {
   const user = await prisma.user.create({
@@ -71,7 +72,9 @@ before(async () => {
 after(async () => {
   await prisma.loginAttempt.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.organizationMembership.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   await shutdownServer(server);
 });
 
@@ -122,6 +125,19 @@ test("disabled users cannot log in", async () => {
   const user = await makeUser({ status: "DISABLED" });
   const res = await post("/login", { emailOrUsername: user.email, password: PASSWORD });
   assert.equal(res.status, 401);
+});
+
+test("an org-only user cannot log in after its organization is disabled", async () => {
+  const user = await makeUser({ system: false });
+  const org = await prisma.organization.create({
+    data: { name: `Disabled Login Org ${randomUUID()}`, slug: `disabled-login-${randomUUID()}`, status: "DISABLED" },
+  });
+  orgIds.push(org.id);
+  await prisma.organizationMembership.create({ data: { userId: user.id, organizationId: org.id, role: "ORG_EDITOR" } });
+
+  const res = await post("/login", { emailOrUsername: user.email, password: PASSWORD });
+  assert.equal(res.status, 401);
+  assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0, "must not mint a fresh session for disabled-org-only access");
 });
 
 test("logout revokes the current session", async () => {

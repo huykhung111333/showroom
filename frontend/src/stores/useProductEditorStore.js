@@ -743,6 +743,13 @@ export const useProductEditorStore = create((set, get) => ({
   reorderHotspots(fromIndex, toIndex) {
     const state = get();
     const before = state.draftConfig.hotspots;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= before.length ||
+      toIndex >= before.length
+    ) return;
     const hotspots = [...before];
     const [moved] = hotspots.splice(fromIndex, 1);
     hotspots.splice(toIndex, 0, moved);
