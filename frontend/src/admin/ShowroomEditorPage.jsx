@@ -4547,4 +4547,3 @@ function canvasToBlob(canvas, type, quality) {
 function waitForNextAnimationFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
-
