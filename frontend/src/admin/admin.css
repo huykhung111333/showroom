@@ -878,7 +878,7 @@
   border-radius: 10px;
   color: var(--adm-text);
   background:
-    linear-gradient(180deg, rgba(31, 41, 55, 0.58), rgba(24, 24, 27, 0.98)),
+    linear-gradient(180deg, rgba(var(--adm-glass-rgb), 0.58), rgba(var(--adm-glass-rgb), 0.98)),
     var(--adm-card);
   text-align: left;
   cursor: pointer;
@@ -887,7 +887,7 @@
 .admin-ops-summary-card:hover {
   border-color: rgba(148, 163, 184, 0.28);
   background:
-    linear-gradient(180deg, rgba(37, 47, 63, 0.7), rgba(24, 24, 27, 0.98)),
+    linear-gradient(180deg, rgba(var(--adm-glass-hover-rgb), 0.7), rgba(var(--adm-glass-rgb), 0.98)),
     var(--adm-card);
 }
 
