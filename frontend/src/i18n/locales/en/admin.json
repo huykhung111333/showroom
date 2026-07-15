@@ -1,6 +1,12 @@
 {
   "nav": {
     "ariaLabel": "Admin navigation",
+    "group": {
+      "work": "Work",
+      "content": "Content",
+      "library": "Library",
+      "admin": "Admin"
+    },
     "overview": "Overview",
     "products": "Products",
     "showrooms": "Showrooms",
@@ -11,6 +17,10 @@
     "organizations": "Organizations",
     "users": "Users",
     "logOut": "Log out"
+  },
+  "desktopGate": {
+    "title": "Desktop screen required",
+    "description": "The Admin Console is a desktop workspace. Please reopen it on a screen at least 1024px wide."
   },
   "accounts": {
     "organizationsTitle": "Organizations",
@@ -49,8 +59,12 @@
     "userEnabledToast": "User \"{{email}}\" enabled.",
     "userDisabledToast": "User \"{{email}}\" disabled.",
     "userUpdatedToast": "User \"{{email}}\" updated.",
+    "editUserDialogTitle": "Edit user \"{{email}}\"",
     "orgFiltersAriaLabel": "Organization filters",
-    "userFiltersAriaLabel": "User filters"
+    "userFiltersAriaLabel": "User filters",
+    "discardDialogTitle": "Discard unsaved changes?",
+    "discardDialogDesc": "Your changes to this user will be lost.",
+    "discardConfirm": "Discard"
   },
   "publishReviews": {
     "title": "Publish Reviews",
@@ -95,7 +109,10 @@
     "asset-create": "Create Asset",
     "asset-upload": "Assets",
     "asset-edit": "Assets",
-    "audit-events": "Audit Log"
+    "audit-events": "Audit Log",
+    "organizations-list": "Organizations",
+    "users-list": "Users",
+    "publish-reviews": "Publish Reviews"
   },
   "routeLoading": {
     "default": "Loading...",

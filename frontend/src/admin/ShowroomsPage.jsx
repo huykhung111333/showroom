@@ -19,6 +19,8 @@ import { useTranslation } from "react-i18next";
 import {
   AdminError,
   ConfirmDialog,
+  EmptyState,
+  Modal,
   StatusBadge,
   useToast,
 } from "./AdminCommon";
@@ -257,20 +259,21 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
       {loading && <p className="admin-muted">{t("showrooms.loading")}</p>}
 
       {isEmpty && (
-        <div className="admin-empty-state">
-          <Monitor size={40} aria-hidden="true" />
-          <p>{t("showrooms.emptyTitle")}</p>
-          <small>{t("showrooms.emptyDesc")}</small>
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            style={{ marginTop: "1rem" }}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            {t("showrooms.newShowroom")}
-          </button>
-        </div>
+        <EmptyState
+          icon={Monitor}
+          title={t("showrooms.emptyTitle")}
+          description={t("showrooms.emptyDesc")}
+          action={
+            <button
+              type="button"
+              className="admin-assets-button admin-assets-button--primary"
+              onClick={() => setShowCreateDialog(true)}
+            >
+              <Plus size={14} />
+              {t("showrooms.newShowroom")}
+            </button>
+          }
+        />
       )}
 
       {!isEmpty && (
@@ -480,34 +483,29 @@ function CreateShowroomDialog({ creating, error, onConfirm, onCancel }) {
   }
 
   return (
-    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("showrooms.createDialogTitle")} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="admin-dialog">
-        <div className="admin-dialog-inner">
-          <h3 className="admin-dialog-title">{t("showrooms.createDialogTitle")}</h3>
-          <p className="admin-dialog-desc">{t("showrooms.createDialogDesc")}</p>
-          <form onSubmit={handleSubmit}>
-            <label style={{ display: "block", marginBottom: "0.75rem" }}>
-              <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("showrooms.nameLabel")}</span>
-              <input
-                type="text"
-                value={name}
-                autoFocus
-                placeholder={t("showrooms.namePlaceholder")}
-                onChange={(e) => setName(e.target.value)}
-                style={{ width: "100%" }}
-              />
-            </label>
-            {error && <AdminError error={error} />}
-            <div className="admin-dialog-actions">
-              <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
-              <button type="submit" disabled={!trimmed || creating}>
-                {creating ? t("products.creating") : t("showrooms.createShowroom")}
-              </button>
-            </div>
-          </form>
+    <Modal title={t("showrooms.createDialogTitle")} size="sm" onClose={onCancel} dismissable={!creating}>
+      <p className="admin-dialog-desc">{t("showrooms.createDialogDesc")}</p>
+      <form onSubmit={handleSubmit}>
+        <label style={{ display: "block", marginBottom: "0.75rem" }}>
+          <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("showrooms.nameLabel")}</span>
+          <input
+            type="text"
+            value={name}
+            autoFocus
+            placeholder={t("showrooms.namePlaceholder")}
+            onChange={(e) => setName(e.target.value)}
+            style={{ width: "100%" }}
+          />
+        </label>
+        {error && <AdminError error={error} />}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
+          <button type="submit" disabled={!trimmed || creating}>
+            {creating ? t("products.creating") : t("showrooms.createShowroom")}
+          </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }
 

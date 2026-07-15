@@ -82,8 +82,18 @@ router.get(
       where.memberships = { some: { organizationId: req.actor.organizationId } };
     }
 
+    // Sort from an allowlist only — never interpolate arbitrary columns.
+    // organizationRole/organization name aren't sortable here: they live on the
+    // related membership/organization row, not a plain column on User.
+    const SORT_FIELDS = new Set(["email", "displayName", "status", "createdAt"]);
+    const sortField = SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "createdAt";
+    const sortOrder = req.query.order === "asc" ? "asc" : "desc";
+    // A single-column sort ties on repeated values (e.g. many users sharing a
+    // status), which reshuffles rows across offset pages. Break ties on the
+    // unique id so pagination stays stable regardless of sortField.
+    const orderBy = [{ [sortField]: sortOrder }, { id: "asc" }];
     const [items, total] = await Promise.all([
-      prisma.user.findMany({ where, include: userInclude, orderBy: { createdAt: "desc" }, take: limit, skip: offset }),
+      prisma.user.findMany({ where, include: userInclude, orderBy, take: limit, skip: offset }),
       prisma.user.count({ where }),
     ]);
     res.json({ data: items.map(serializeUser), total, limit, offset });

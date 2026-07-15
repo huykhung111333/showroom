@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowDown,
-  ArrowDownUp,
   ArrowUp,
   CheckCheck,
   Clock3,
@@ -22,9 +20,10 @@ import {
   AdminError,
   ConfirmDialog,
   FormSkeleton,
+  Modal,
   Pagination,
+  SortableHeader,
   StatusBadge,
-  useBodyScrollLock,
   useListControls,
   usePagination,
   useToast,
@@ -561,13 +560,13 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
               <table className="admin-table admin-assets-table">
                 <thead>
                   <tr>
-                    <SortableHeader label={t("assets.colImage")} column="image" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("products.colName")} column="name" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("assets.colType")} column="kind" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("assets.colImage")} column="image" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "image")} />
+                    <SortableHeader label={t("products.colName")} column="name" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "name")} />
+                    <SortableHeader label={t("assets.colType")} column="kind" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "kind")} />
                     <th>{t("products.colPreview")}</th>
-                    <SortableHeader label={t("assets.colFile")} column="size" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("assets.colLastValidated")} column="lastValidated" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("assets.colReferencedBy")} column="referencedBy" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("assets.colFile")} column="size" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "size")} />
+                    <SortableHeader label={t("assets.colLastValidated")} column="lastValidated" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "lastValidated")} />
+                    <SortableHeader label={t("assets.colReferencedBy")} column="referencedBy" sort={sort} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "referencedBy")} />
                     <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                   </tr>
                 </thead>
@@ -1265,32 +1264,9 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
   );
 }
 
-function SortableHeader({ label, column, sort, onToggle }) {
-  const { t } = useTranslation("admin");
-  const state = sort.key === column ? sort.direction : null;
-  const directionLabel = state ? formatSortDirection(t, column, state) : t("assets.notSorted");
-  const SortIcon = state === "asc" ? ArrowUp : state === "desc" ? ArrowDown : ArrowDownUp;
-
-  return (
-    <th aria-sort={state === "asc" ? "ascending" : state === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        className={`admin-table-sort${state ? " admin-table-sort--active" : ""}`}
-        aria-pressed={Boolean(state)}
-        title={`${label}: ${directionLabel}`}
-        onClick={() => onToggle(column)}
-      >
-        <span className="admin-table-sort__label">{label}</span>
-        <span className="admin-table-sort__state">
-          {state && <span className="admin-table-sort__direction">{directionLabel}</span>}
-          <SortIcon size={14} aria-hidden="true" />
-        </span>
-      </button>
-    </th>
-  );
-}
-
-function formatSortDirection(t, column, direction) {
+// Per-column asc/desc labels for the shared <SortableHeader> — asset columns
+// need domain-specific phrasing (e.g. "Oldest first") instead of generic A-Z/Z-A.
+function sortDirectionLabels(t, column) {
   const labels = {
     image: { asc: t("assets.sortImageAsc"), desc: t("assets.sortImageDesc") },
     name: { asc: t("assets.sortAZ"), desc: t("assets.sortZA") },
@@ -1299,7 +1275,7 @@ function formatSortDirection(t, column, direction) {
     lastValidated: { asc: t("assets.sortOldestFirst"), desc: t("assets.sortNewestFirst") },
     referencedBy: { asc: t("assets.sortFewest"), desc: t("assets.sortMost") },
   };
-  return labels[column]?.[direction] ?? (direction === "asc" ? t("assets.sortAscending") : t("assets.sortDescending"));
+  return labels[column] ?? { asc: t("assets.sortAscending"), desc: t("assets.sortDescending") };
 }
 
 function CharacterCounter({ value, max }) {
@@ -1309,48 +1285,25 @@ function CharacterCounter({ value, max }) {
 
 function AssetModalFrame({ title, description, status = null, dialogClassName = "", onClose, children }) {
   const { t } = useTranslation("common");
-  useBodyScrollLock(true);
-
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose?.();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose]);
-
-  function handleBackdropPointerDown(event) {
-    if (event.target === event.currentTarget) onClose?.();
-  }
 
   return (
-    <div
-      className="admin-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onMouseDown={handleBackdropPointerDown}
-    >
-      <div className={`admin-dialog admin-dialog--wide admin-asset-dialog ${dialogClassName}`.trim()}>
-        <div className="admin-dialog-inner admin-dialog-inner--modal">
-          <div className="admin-dialog-header admin-asset-dialog__header">
-            <div>
-              <h3 className="admin-dialog-title">{title}</h3>
-              <p className="admin-dialog-desc">{description}</p>
-            </div>
-            <div className="admin-asset-dialog__header-actions">
-              {status}
-              <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label={t("actions.close")} onClick={() => onClose?.()}>
-                <X size={16} />
-              </button>
-            </div>
+    <Modal layout="raw" size="wide" title={title} onClose={onClose} className={`admin-asset-dialog ${dialogClassName}`.trim()}>
+      <div className="admin-dialog-inner admin-dialog-inner--modal">
+        <div className="admin-dialog-header admin-asset-dialog__header">
+          <div>
+            <h3 className="admin-dialog-title">{title}</h3>
+            <p className="admin-dialog-desc">{description}</p>
           </div>
-          {children}
+          <div className="admin-asset-dialog__header-actions">
+            {status}
+            <button type="button" className="admin-dialog-close admin-dialog-close--bare" aria-label={t("actions.close")} onClick={() => onClose?.()}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
+        {children}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -1841,27 +1794,16 @@ function AssetImageState({ asset, size = "default" }) {
 
 function ImageLightbox({ url, onClose }) {
   const { t } = useTranslation("admin");
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   return (
-    <div
-      className="admin-lightbox-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("assets.imagePreviewAriaLabel")}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
+    <Modal variant="bare" title={t("assets.imagePreviewAriaLabel")} onClose={onClose} overlayClassName="admin-lightbox-overlay">
       <img
         className="admin-lightbox-image"
         src={url}
         alt=""
         onMouseDown={(e) => e.stopPropagation()}
       />
-    </div>
+    </Modal>
   );
 }
 

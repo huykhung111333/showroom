@@ -1,14 +1,26 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDown, ArrowDownUp, ArrowUp, ChevronLeft, ChevronRight, HelpCircle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { applyListControls, filterItems, paginateItems } from "./adminListControls.js";
+import { firstFieldWithError, getFieldError } from "./adminFieldErrors.js";
 import { Tooltip } from "../components/ui/Tooltip";
+
+// eslint-disable-next-line react-refresh/only-export-components
+export { getFieldError };
 
 // ── Error / Validation ─────────────────────────────────────────────────────
 
 export function AdminError({ error }) {
   const { t } = useTranslation("common");
+  // Two validation-error shapes coexist in the API: a flat `validationErrors`
+  // array (publish-gate checks in assetService/productLifecycle/etc.) and Zod's
+  // `.flatten()` shape from validateBody — `{ formErrors, fieldErrors }` — used
+  // by the account/organization create+update routes. formErrors are
+  // non-field-specific messages; fieldErrors are surfaced per-field via
+  // <FieldError>/getFieldError below rather than repeated here.
   const validationErrors = error.details?.validationErrors;
+  const formErrors = error.details?.formErrors;
   return (
     <div className="admin-error" role="alert">
       <div>{error.message}</div>
@@ -16,8 +28,24 @@ export function AdminError({ error }) {
       {Array.isArray(validationErrors) && validationErrors.length > 0 && (
         <ul>{validationErrors.map((message) => <li key={message}>{message}</li>)}</ul>
       )}
+      {Array.isArray(formErrors) && formErrors.length > 0 && (
+        <ul>{formErrors.map((message) => <li key={message}>{message}</li>)}</ul>
+      )}
     </div>
   );
+}
+
+// After a failed submit, move focus to the first field with a server-side
+// validation error so the user lands where they need to fix it. `fields` is
+// an ordered array of `{ field, ref }` matching the form's visual field order.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useFocusFirstFieldError(error, fields) {
+  useEffect(() => {
+    const target = firstFieldWithError(error, fields.map((f) => f.field));
+    if (!target) return;
+    fields.find((f) => f.field === target)?.ref.current?.focus();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fields is a fresh array of stable refs each render; only re-run when the error itself changes
+  }, [error]);
 }
 
 export function ValidationSummary({ errors }) {
@@ -36,60 +64,246 @@ export function FieldError({ error }) {
   return <p className="admin-field-error" role="alert" aria-live="polite">{error}</p>;
 }
 
+// Reference-counted so nested locks (e.g. a confirm modal opened from inside
+// another modal) don't restore scroll while an outer lock is still active.
+let scrollLockDepth = 0;
+let scrollLockRestore = null;
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function useBodyScrollLock(active = true) {
   useEffect(() => {
     if (!active) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    const previousPosition = document.body.style.position;
-    const previousTop = document.body.style.top;
-    const previousLeft = document.body.style.left;
-    const previousRight = document.body.style.right;
-    const previousWidth = document.body.style.width;
-    const previousPaddingRight = document.body.style.paddingRight;
-    const scrollY = window.scrollY;
-    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-
-    document.body.style.overflow = "hidden";
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.left = "0";
-    document.body.style.right = scrollbarWidth > 0 ? `${scrollbarWidth}px` : "0";
-    document.body.style.width = "auto";
+    if (scrollLockDepth === 0) {
+      const scrollY = window.scrollY;
+      const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+      const style = document.body.style;
+      scrollLockRestore = {
+        overflow: style.overflow,
+        position: style.position,
+        top: style.top,
+        left: style.left,
+        right: style.right,
+        width: style.width,
+        paddingRight: style.paddingRight,
+        scrollY,
+      };
+      style.overflow = "hidden";
+      style.position = "fixed";
+      style.top = `-${scrollY}px`;
+      style.left = "0";
+      style.right = scrollbarWidth > 0 ? `${scrollbarWidth}px` : "0";
+      style.width = "auto";
+    }
+    scrollLockDepth += 1;
 
     return () => {
-      document.body.style.overflow = previousOverflow;
-      document.body.style.position = previousPosition;
-      document.body.style.top = previousTop;
-      document.body.style.left = previousLeft;
-      document.body.style.right = previousRight;
-      document.body.style.width = previousWidth;
-      document.body.style.paddingRight = previousPaddingRight;
-      window.scrollTo(0, scrollY);
+      scrollLockDepth -= 1;
+      if (scrollLockDepth === 0 && scrollLockRestore) {
+        const style = document.body.style;
+        const saved = scrollLockRestore;
+        style.overflow = saved.overflow;
+        style.position = saved.position;
+        style.top = saved.top;
+        style.left = saved.left;
+        style.right = saved.right;
+        style.width = saved.width;
+        style.paddingRight = saved.paddingRight;
+        window.scrollTo(0, saved.scrollY);
+        scrollLockRestore = null;
+      }
     };
   }, [active]);
+}
+
+// ── Modal ──────────────────────────────────────────────────────────────────
+// The single admin modal primitive. Portals to <body> so the background can be
+// marked `inert`; traps focus, restores focus to the trigger on close, locks
+// body scroll, closes on Esc/backdrop, and labels itself via aria-labelledby.
+// All admin dialogs/popups (ConfirmDialog, create/edit modals) build on this.
+
+const MODAL_FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// Ref-counted so nested modals only un-inert the shell once the last closes.
+let modalInertDepth = 0;
+
+function getFocusable(root) {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll(MODAL_FOCUSABLE)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement,
+  );
+}
+
+export function Modal({
+  title,
+  size = "sm",
+  variant = "dialog",
+  layout = "managed",
+  onClose,
+  dismissable = true,
+  showCloseButton = true,
+  initialFocusRef,
+  headerActions,
+  footer,
+  className = "",
+  overlayClassName = "",
+  children,
+}) {
+  const { t } = useTranslation("common");
+  const dialogRef = useRef(null);
+  const previouslyFocused = useRef(null);
+  const titleId = useId();
+
+  useBodyScrollLock(true);
+
+  // Mark the app shell inert while a modal is open; restore focus on close.
+  useEffect(() => {
+    previouslyFocused.current = document.activeElement;
+    const shell = document.querySelector(".admin-shell");
+    if (shell && modalInertDepth === 0) shell.setAttribute("inert", "");
+    if (shell) modalInertDepth += 1;
+
+    return () => {
+      if (shell) {
+        modalInertDepth = Math.max(0, modalInertDepth - 1);
+        if (modalInertDepth === 0) shell.removeAttribute("inert");
+      }
+      const trigger = previouslyFocused.current;
+      if (trigger && typeof trigger.focus === "function") trigger.focus();
+    };
+  }, []);
+
+  // Initial focus — respect a child's autoFocus, then initialFocusRef, then the
+  // first focusable element.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+    const target = initialFocusRef?.current ?? getFocusable(dialog)[0] ?? dialog;
+    target?.focus?.();
+  }, [initialFocusRef]);
+
+  function handleKeyDown(event) {
+    if (event.key === "Escape") {
+      if (dismissable) {
+        event.stopPropagation();
+        onClose?.();
+      }
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusables = getFocusable(dialogRef.current);
+    if (focusables.length === 0) {
+      event.preventDefault();
+      dialogRef.current?.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !dialogRef.current.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !dialogRef.current.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function handleBackdropPointerDown(event) {
+    if (dismissable && event.target === event.currentTarget) onClose?.();
+  }
+
+  const showHeader = Boolean(title || headerActions || (dismissable && showCloseButton));
+
+  // "bare": no .admin-dialog box (border/bg/shadow) — used by overlays that own
+  // their entire look (image lightbox, the corner-anchored shortcut panel).
+  // Caller's overlayClassName supplies positioning/background/z-index; Modal
+  // still supplies portal + focus-trap + Esc + scroll-lock + inert + return-focus.
+  if (variant === "bare") {
+    return createPortal(
+      <div className={overlayClassName} onMouseDown={handleBackdropPointerDown} onKeyDown={handleKeyDown}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={className}>
+          {children}
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
+  return createPortal(
+    <div
+      className={`admin-modal-overlay${overlayClassName ? ` ${overlayClassName}` : ""}`}
+      onMouseDown={handleBackdropPointerDown}
+      onKeyDown={handleKeyDown}
+    >
+      <div
+        ref={dialogRef}
+        className={`admin-dialog admin-modal${size === "wide" ? " admin-dialog--wide" : ""}${className ? ` ${className}` : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={layout === "raw" ? title : undefined}
+        aria-labelledby={layout === "managed" && title ? titleId : undefined}
+        tabIndex={-1}
+      >
+        {layout === "raw" ? (
+          children
+        ) : (
+          <div className="admin-dialog-inner admin-modal-shell">
+            {showHeader && (
+              <div className="admin-dialog-header">
+                <div>{title && <h2 id={titleId} className="admin-dialog-title">{title}</h2>}</div>
+                {(headerActions || (dismissable && showCloseButton)) && (
+                  <div className="admin-asset-dialog__header-actions">
+                    {headerActions}
+                    {dismissable && showCloseButton && (
+                      <button
+                        type="button"
+                        className="admin-dialog-close admin-dialog-close--bare"
+                        aria-label={t("actions.close")}
+                        onClick={() => onClose?.()}
+                      >
+                        <X size={18} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="admin-modal-body">{children}</div>
+            {footer && <div className="admin-dialog-actions">{footer}</div>}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 // ── Confirm Dialog ─────────────────────────────────────────────────────────
 
 export function ConfirmDialog({ title, description, confirmLabel, confirmVariant = "default", onConfirm, onCancel, children }) {
   const { t } = useTranslation("common");
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} className="admin-dialog" onCancel={onCancel}>
-      <div className="admin-dialog-inner">
-        <h3 className="admin-dialog-title">{title}</h3>
-        {description && <p className="admin-dialog-desc">{description}</p>}
-        {children}
-        <div className="admin-dialog-actions">
+    <Modal
+      title={title}
+      size="sm"
+      onClose={onCancel}
+      showCloseButton={false}
+      footer={
+        <>
           <button type="button" onClick={onCancel}>{t("actions.cancel")}</button>
           <button type="button" className={confirmVariant === "danger" ? "admin-danger-button" : ""} onClick={onConfirm}>
             {confirmLabel ?? t("actions.confirm")}
           </button>
-        </div>
-      </div>
-    </dialog>
+        </>
+      }
+    >
+      {description && <p className="admin-dialog-desc">{description}</p>}
+      {children}
+    </Modal>
   );
 }
 
@@ -111,6 +325,8 @@ export function FormSkeleton({ rows = 4 }) {
 // ── Toast Notification ─────────────────────────────────────────────────────
 
 const ToastContext = createContext(null);
+const TOAST_DURATION_MS = 4000;
+const MAX_VISIBLE_TOASTS = 4;
 
 export function ToastProvider({ children }) {
   const { t } = useTranslation("common");
@@ -123,18 +339,39 @@ export function ToastProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const schedule = useCallback((id) => {
+    clearTimeout(timers.current[id]);
+    timers.current[id] = setTimeout(() => dismiss(id), TOAST_DURATION_MS);
+  }, [dismiss]);
+
   const addToast = useCallback((message, variant = "success") => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev, { id, message, variant }]);
-    timers.current[id] = setTimeout(() => dismiss(id), 4000);
-  }, [dismiss]);
+    setToasts((prev) => {
+      const next = [...prev, { id, message, variant }];
+      // Cap the stack so a burst of actions doesn't pile up unreadable toasts;
+      // drop the oldest (and its timer) to make room for the new one.
+      if (next.length > MAX_VISIBLE_TOASTS) {
+        const [oldest, ...rest] = next;
+        clearTimeout(timers.current[oldest.id]);
+        delete timers.current[oldest.id];
+        return rest;
+      }
+      return next;
+    });
+    schedule(id);
+  }, [schedule]);
 
   return (
     <ToastContext.Provider value={addToast}>
       {children}
       <div className="admin-toast-stack" role="log" aria-live="polite" aria-atomic="false">
         {toasts.map((toastItem) => (
-          <div key={toastItem.id} className={`admin-toast admin-toast--${toastItem.variant}`} role="status">
+          <div
+            key={toastItem.id}
+            className={`admin-toast admin-toast--${toastItem.variant}`}
+            onMouseEnter={() => clearTimeout(timers.current[toastItem.id])}
+            onMouseLeave={() => schedule(toastItem.id)}
+          >
             <span>{toastItem.message}</span>
             <button
               className="admin-toast-close"
@@ -289,6 +526,91 @@ export function Pagination({ page, pageCount, total, pageSize = 20, goTo }) {
   );
 }
 
+// A compact icon-only prev/next pair for toolbars where a search box already
+// sits next to it (Products, Audit) — distinct from <Pagination> above, which
+// is a labeled block placed under a table. Keeping both instead of forcing one
+// visual style avoids a blind layout change in a context with no browser to
+// verify against; this only removes the duplicate hand-rolled JSX between
+// ProductListPage and AuditPage.
+export function CompactPager({ hasPrev, hasNext, onPrev, onNext, disabled = false, previousLabel, nextLabel }) {
+  const { t } = useTranslation("common");
+  return (
+    <div className="admin-audit-pager">
+      <button
+        type="button"
+        className="admin-assets-button admin-assets-button--icon"
+        aria-label={previousLabel ?? t("pagination.previousPage")}
+        title={previousLabel ?? t("pagination.previousPage")}
+        disabled={disabled || !hasPrev}
+        onClick={onPrev}
+      >
+        <ChevronLeft size={15} />
+      </button>
+      <button
+        type="button"
+        className="admin-assets-button admin-assets-button--icon"
+        aria-label={nextLabel ?? t("pagination.nextPage")}
+        title={nextLabel ?? t("pagination.nextPage")}
+        disabled={disabled || !hasNext}
+        onClick={onNext}
+      >
+        <ChevronRight size={15} />
+      </button>
+    </div>
+  );
+}
+
+// ── SortableHeader ─────────────────────────────────────────────────────────
+// A single <th> sort toggle used by every admin list table. `directionLabels`
+// lets a caller show column-specific text (e.g. "Oldest first"/"Newest first"
+// for a date column) instead of the generic A-Z/Z-A default.
+
+export function SortableHeader({ label, column, sort, onToggle, directionLabels }) {
+  const { t } = useTranslation("common");
+  const active = sort.key === column;
+  const direction = active ? sort.direction : null;
+  const SortIcon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowDownUp;
+  const ascLabel = directionLabels?.asc ?? t("sortHeader.ascLabel");
+  const descLabel = directionLabels?.desc ?? t("sortHeader.descLabel");
+  const directionText = direction === "asc" ? ascLabel : direction === "desc" ? descLabel : null;
+  const title = active ? `${label}: ${directionText}` : t("sortHeader.noneTitle", { label });
+
+  return (
+    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
+      <button
+        type="button"
+        className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
+        aria-pressed={active}
+        title={title}
+        onClick={() => onToggle(column)}
+      >
+        <span className="admin-table-sort__label">{label}</span>
+        <span className="admin-table-sort__state">
+          {directionText && <span className="admin-table-sort__direction">{directionText}</span>}
+          <SortIcon size={14} aria-hidden="true" />
+        </span>
+      </button>
+    </th>
+  );
+}
+
+// ── EmptyState ─────────────────────────────────────────────────────────────
+// Full-page "you have nothing yet" state: icon + title + optional description
+// + optional call-to-action. For "no results match this filter" within an
+// otherwise non-empty list, a plain muted <p> remains the right call — this is
+// for the genuinely empty case where guiding the user to a first action matters.
+
+export function EmptyState({ icon: Icon, title, description, action }) {
+  return (
+    <div className="admin-empty-state">
+      {Icon && <Icon size={40} aria-hidden="true" />}
+      {title && <p>{title}</p>}
+      {description && <small>{description}</small>}
+      {action}
+    </div>
+  );
+}
+
 // ── CollapsibleSection ─────────────────────────────────────────────────────
 
 export function CollapsibleSection({ title, badge, defaultOpen = true, children }) {
@@ -394,6 +716,8 @@ export function ShortcutHelp({ shortcuts } = {}) {
   ];
   const [open, setOpen] = useState(false);
   useEffect(() => {
+    // Only the global '?' toggle lives here now — Escape-to-close is handled by
+    // <Modal> itself once the panel is open (see handleKeyDown in Modal above).
     const handler = (e) => {
       if (
         e.key === "?" && !e.ctrlKey && !e.metaKey &&
@@ -401,7 +725,6 @@ export function ShortcutHelp({ shortcuts } = {}) {
       ) {
         setOpen((o) => !o);
       }
-      if (e.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -415,19 +738,23 @@ export function ShortcutHelp({ shortcuts } = {}) {
         type="button"
       >?</button>
       {open && (
-        <div className="admin-shortcut-overlay" role="dialog" aria-label={t("shortcuts.trigger")}>
-          <div className="admin-shortcut-panel">
-            <div className="admin-shortcut-header">
-              <strong>{t("shortcuts.panelTitle")}</strong>
-              <button type="button" aria-label={t("actions.close")} onClick={() => setOpen(false)}>×</button>
-            </div>
-            <ul className="admin-shortcut-list">
-              {SHORTCUTS.map((s) => (
-                <li key={s.key}><kbd className="admin-kbd">{s.key}</kbd><span>{s.desc}</span></li>
-              ))}
-            </ul>
+        <Modal
+          variant="bare"
+          title={t("shortcuts.trigger")}
+          onClose={() => setOpen(false)}
+          overlayClassName="admin-shortcut-overlay"
+          className="admin-shortcut-panel"
+        >
+          <div className="admin-shortcut-header">
+            <strong>{t("shortcuts.panelTitle")}</strong>
+            <button type="button" aria-label={t("actions.close")} onClick={() => setOpen(false)}>×</button>
           </div>
-        </div>
+          <ul className="admin-shortcut-list">
+            {SHORTCUTS.map((s) => (
+              <li key={s.key}><kbd className="admin-kbd">{s.key}</kbd><span>{s.desc}</span></li>
+            ))}
+          </ul>
+        </Modal>
       )}
     </>
   );

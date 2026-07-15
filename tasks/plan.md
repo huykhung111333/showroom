@@ -49,23 +49,23 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P1a | Audit current `admin.css` for hard-coded colors/spacing to migrate to tokens (verification only, list recorded here) | — | 🔲 |
-| P1b | Create `theme.js`: `system\|light\|dark` resolution, `prefers-color-scheme` default, `localStorage` key (distinct from i18n's `showroom.language`), pre-paint `data-admin-theme` application | `frontend/src/admin/theme.js` | 🔲 |
-| P1c | Add dual-theme design tokens to `admin.css` (surface/text/border/status/focus/elevation/spacing/radius/icon/z-index/motion), `[data-admin-theme="light"\|"dark"]` | `frontend/src/admin/admin.css` | 🔲 |
-| P1d | Theme switcher control in topbar, wired to `theme.js` | `frontend/src/admin/AdminApp.jsx` | 🔲 |
-| P1e | Desktop-only gate (<1024px full-screen guidance), applied before the auth/login gate too | `frontend/src/admin/AdminApp.jsx` (or a new `DesktopGate.jsx`) | 🔲 |
-| P1f | Rebuild sidebar/topbar markup on new tokens with the four workflow groups (Công việc/Nội dung/Thư viện/Quản trị); keep `visibleNavItems`/`NAV_ITEMS` permission logic unchanged | `frontend/src/admin/AdminApp.jsx` | 🔲 |
-| P1g | Accessibility baseline: focus-ring token applied consistently, `prefers-reduced-motion` fallback, confirm/fix focus landing on route change | `frontend/src/admin/admin.css`, `AdminApp.jsx` | 🔲 |
-| P1h | Unit tests: theme resolution/override/storage/invalid-value fallback | `frontend/tests/adminTheme.test.js` + register in `test:unit` | 🔲 |
-| P1i | Update `admin.smoke.spec.js` selectors for the new shell; add a theme-switch + desktop-gate assertion | `frontend/tests/admin.smoke.spec.js` | 🔲 |
-| P1j | Add a dated entry to `docs/05_DECISIONS.md`: dual-theme supersedes the prior dark-only decision | `docs/05_DECISIONS.md` | 🔲 |
+| P1a | Audit current `admin.css` for hard-coded colors/spacing to migrate to tokens (verification only, list recorded here) | — | ✅ (~40 hex literals found; 15 were genuinely theme-breaking — plain light text/surface colors assuming a dark background — and fixed to `var(--adm-text)`/`var(--adm-muted)`/`var(--adm-blue)`/`var(--adm-card-2)`; the rest are self-contained colored badges/buttons (bg+fg paired, e.g. green button + white text) that work unchanged in both themes and are left for Phase 4's per-screen rebuild) |
+| P1b | Create `theme.js`: `system\|light\|dark` resolution, `prefers-color-scheme` default, `localStorage` key (distinct from i18n's `showroom.language`), pre-paint `data-admin-theme` application | `frontend/src/admin/theme.js` | ✅ |
+| P1c | Add dual-theme design tokens to `admin.css` (surface/text/border/status/focus/elevation/spacing/radius/icon/z-index/motion), `[data-admin-theme="light"\|"dark"]` | `frontend/src/admin/admin.css` | ✅ (tokens actually live in `index.css` under the admin design-system section, not `admin.css` itself — `admin.css` only *consumes* `--adm-*`; kept them there rather than relocating, to match where round-1 already put them) |
+| P1d | Theme switcher control in topbar, wired to `theme.js` | `frontend/src/admin/AdminApp.jsx` | ✅ (`ThemeSwitcher.jsx`, mirrors `LanguageSwitcher.jsx`'s pattern) |
+| P1e | Desktop-only gate (<1024px full-screen guidance), applied before the auth/login gate too | `frontend/src/admin/AdminApp.jsx` (or a new `DesktopGate.jsx`) | ✅ (`AdminDesktopGate`, checked before the auth/login early-returns) |
+| P1f | Rebuild sidebar/topbar markup on new tokens with the four workflow groups (Công việc/Nội dung/Thư viện/Quản trị); keep `visibleNavItems`/`NAV_ITEMS` permission logic unchanged | `frontend/src/admin/AdminApp.jsx` | ✅ |
+| P1g | Accessibility baseline: focus-ring token applied consistently, `prefers-reduced-motion` fallback, confirm/fix focus landing on route change | `frontend/src/admin/admin.css`, `AdminApp.jsx` | ✅ (reduced-motion: `--adm-motion`/`--adm-motion-fast` zeroed + the two remaining translate/opacity keyframe animations (`admin-toast-in`, plus the pre-existing modal one) explicitly disabled; focus landing: `<main>` gets `tabIndex=-1` + a ref-based `.focus()` on every `routeKey` change, outline suppressed since it's a programmatic, not keyboard, focus move) |
+| P1h | Unit tests: theme resolution/override/storage/invalid-value fallback | `frontend/tests/adminTheme.test.js` + register in `test:unit` | ✅ (19 tests) |
+| P1i | Update `admin.smoke.spec.js` selectors for the new shell; add a theme-switch + desktop-gate assertion | `frontend/tests/admin.smoke.spec.js` | ✅ (no existing selectors referenced sidebar/topbar structure, so nothing needed updating; added 2 new tests) |
+| P1j | Add a dated entry to `docs/05_DECISIONS.md`: dual-theme supersedes the prior dark-only decision | `docs/05_DECISIONS.md` | ✅ |
 
 ### Checkpoint: Phase 1
-- [ ] Theme switch persists across reload; reflects OS default when no override stored; each case covered by a P1h test.
-- [ ] <1024px shows the gate screen on every admin route, including the login screen.
-- [ ] axe reports no new critical/serious violations on the shell.
-- [ ] `npm run test:unit`, `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` pass; `admin.smoke.spec.js` passes against the new shell.
-- [ ] Self-review against `skills/frontend-review.md` (a11y/tokens/motion focus) with findings fixed.
+- [x] Theme switch persists across reload; reflects OS default when no override stored; each case covered by a P1h test.
+- [x] <1024px shows the gate screen on every admin route, including the login screen (verified: login form absent under the gate).
+- [~] Automated axe coverage is **deferred to Phase 4** (P4j), not added here — `@axe-core/playwright` isn't a dependency yet and adding it is a new-dependency decision (Boundaries: ask first); bundling that one ask with Phase 4's screen work (which needs it across every rebuilt screen anyway) beats a piecemeal Phase 1 install. Phase 1's accessibility acceptance is met via the token/focus/motion work above plus this self-review, not automated axe.
+- [x] `npm run test:unit` (691/691), `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` pass; `admin.smoke.spec.js` passes against the new shell (14/14, incl. the 2 new tests).
+- [x] Self-review against `skills/frontend-review.md` (a11y/tokens/motion focus) with findings fixed — see below.
 
 ---
 

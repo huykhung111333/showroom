@@ -11,7 +11,8 @@ import {
   rejectProductReview,
   rejectShowroomReview,
 } from "./adminApi";
-import { AdminError, ConfirmDialog, Pagination, StatusBadge, usePagination, useToast } from "./AdminCommon";
+import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
+import { AdminError, ConfirmDialog, Pagination, StatusBadge, useToast } from "./AdminCommon";
 
 const STATUS_OPTIONS = ["SUBMITTED", "STALE", "REJECTED", "CANCELED", "PUBLISHED"];
 const TARGET_TYPE_OPTIONS = ["PRODUCT", "SHOWROOM"];
@@ -25,35 +26,53 @@ const REVIEW_ACTIONS = {
   SHOWROOM: { approve: approveShowroomReview, reject: rejectShowroomReview, cancel: cancelShowroomReview, override: overrideShowroomReview },
 };
 
-export function PublishReviewsPage({ adminApiKey, me }) {
+export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
   const { t } = useTranslation("admin");
   const toast = useToast();
   const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [busyId, setBusyId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState("SUBMITTED");
-  const [targetTypeFilter, setTargetTypeFilter] = useState("");
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectComment, setRejectComment] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
-  const loading = !loaded;
+  const loading = loadedKey !== search;
   const canOverride = (me?.permissions ?? []).includes("system.publish.override");
-  const { page, pageCount, pageItems, goTo } = usePagination(items, PAGE_SIZE);
+
+  // Absent "status" defaults to SUBMITTED (the actionable queue), which is a
+  // different state from the user explicitly picking "All statuses" — so "all"
+  // needs its own sentinel rather than reusing "absent from the URL".
+  const { status: statusFilter, targetType: targetTypeFilter, offset } = parseListParams(search, { statusDefault: "SUBMITTED" });
+  const page = Math.floor(offset / PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  function navigateWith(updates) {
+    onNavigate(buildListUrl("/admin/publish-reviews", search, updates));
+  }
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     listPublishReviews(adminApiKey, {
-      status: statusFilter,
+      ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
       targetType: targetTypeFilter,
-      limit: 100,
+      limit: PAGE_SIZE,
+      offset,
+      signal: controller.signal,
     })
-      .then((res) => { if (active) { setItems(res.items ?? []); setError(null); } })
-      .catch((err) => { if (active) setError(err); })
-      .finally(() => { if (active) setLoaded(true); });
-    return () => { active = false; };
-  }, [adminApiKey, statusFilter, targetTypeFilter, reloadKey]);
+      .then((res) => {
+        setItems(res.items ?? []);
+        setTotal(res.pagination?.total ?? 0);
+        setLoadedKey(search);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") { setError(err); setLoadedKey(search); }
+      });
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- statusFilter/targetTypeFilter/offset are derived from search; search dep is authoritative
+  }, [adminApiKey, search, reloadKey]);
 
   function openReject(review) {
     setRejectComment("");
@@ -84,7 +103,7 @@ export function PublishReviewsPage({ adminApiKey, me }) {
 
   return (
     <section className="admin-card admin-assets-card admin-publish-reviews-card">
-      <h1>{t("publishReviews.title")}</h1>
+      <h2>{t("publishReviews.title")}</h2>
       {error && <AdminError error={error} />}
 
       {rejectTarget && (
@@ -111,8 +130,8 @@ export function PublishReviewsPage({ adminApiKey, me }) {
         <div className="admin-assets-filters__grid">
           <label className="admin-assets-filter-field">
             <span>{t("publishReviews.statusLabel")}</span>
-            <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="">{t("publishReviews.allStatuses")}</option>
+            <select className="admin-select" value={statusFilter} onChange={(e) => navigateWith({ status: e.target.value })}>
+              <option value="ALL">{t("publishReviews.allStatuses")}</option>
               {STATUS_OPTIONS.map((status) => (
                 <option key={status} value={status}>{status}</option>
               ))}
@@ -120,7 +139,7 @@ export function PublishReviewsPage({ adminApiKey, me }) {
           </label>
           <label className="admin-assets-filter-field">
             <span>{t("publishReviews.targetTypeLabel")}</span>
-            <select className="admin-select" value={targetTypeFilter} onChange={(e) => setTargetTypeFilter(e.target.value)}>
+            <select className="admin-select" value={targetTypeFilter} onChange={(e) => navigateWith({ targetType: e.target.value })}>
               <option value="">{t("publishReviews.allTargets")}</option>
               {TARGET_TYPE_OPTIONS.map((type) => (
                 <option key={type} value={type}>{type}</option>
@@ -146,7 +165,7 @@ export function PublishReviewsPage({ adminApiKey, me }) {
                 </tr>
               </thead>
               <tbody>
-                {pageItems.map((review) => (
+                {items.map((review) => (
                   <tr key={review.id}>
                     <td>{review.targetType}</td>
                     <td>{review.targetId}</td>
@@ -187,8 +206,8 @@ export function PublishReviewsPage({ adminApiKey, me }) {
               </tbody>
             </table>
           </div>
-          {items.length > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={items.length} pageSize={PAGE_SIZE} goTo={goTo} />
+          {total > 0 && (
+            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
           )}
         </>
       )}

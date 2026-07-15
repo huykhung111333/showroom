@@ -7,6 +7,7 @@ import {
   ChevronUp,
   CircleHelp,
   Filter,
+  Globe2,
   Pencil,
   Plus,
   Search,
@@ -16,10 +17,12 @@ import {
 import {
   AdminError,
   ConfirmDialog,
+  EmptyState,
   FormSkeleton,
+  Modal,
   Pagination,
+  SortableHeader,
   StatusBadge,
-  useBodyScrollLock,
   useListControls,
   usePagination,
   useToast,
@@ -419,7 +422,18 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
             </div>
           </div>
 
-          {state.items.length === 0 && <p className="admin-muted">{t("environments.emptyNoEnvironments")}</p>}
+          {state.items.length === 0 && (
+            <EmptyState
+              icon={Globe2}
+              title={t("environments.emptyNoEnvironments")}
+              action={
+                <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+                  <Plus size={14} />
+                  {t("environments.newEnvironment")}
+                </button>
+              }
+            />
+          )}
           {state.items.length > 0 && filtered.length === 0 && <p className="admin-muted">{t("environments.emptyNoMatch")}</p>}
           {filtered.length > 0 && (
             <div className="admin-table-wrapper">
@@ -506,7 +520,6 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, onSave, onUpdate }) {
   const { t } = useTranslation("admin");
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  useBodyScrollLock(open);
 
   const isDirty = Boolean(state.environment) &&
     JSON.stringify(state.form) !== JSON.stringify(formFromEnvironment(state.environment));
@@ -516,23 +529,7 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
     else onClose();
   }
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") requestClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, isDirty]);
-
   if (!open) return null;
-
-  function handleBackdropPointerDown(event) {
-    if (event.target === event.currentTarget) requestClose();
-  }
 
   const warnings = getEnvironmentWarnings(state.environment);
   const canSave = state.form.name.trim() && state.form.hdrUrl.trim() && !state.saving;
@@ -549,14 +546,13 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
         onCancel={() => setShowDiscardConfirm(false)}
       />
     )}
-    <div
-      className="admin-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("environments.editEnvironmentDialogTitle")}
-      onMouseDown={handleBackdropPointerDown}
+    <Modal
+      layout="raw"
+      size="wide"
+      title={t("environments.editEnvironmentDialogTitle")}
+      onClose={requestClose}
+      className="admin-asset-dialog admin-environment-dialog"
     >
-      <div className="admin-dialog admin-dialog--wide admin-asset-dialog admin-environment-dialog">
         <div className="admin-dialog-inner admin-dialog-inner--modal">
           <div className="admin-dialog-header admin-asset-dialog__header">
             <div>
@@ -699,8 +695,7 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
             </form>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
     </>
   );
 }
@@ -721,42 +716,37 @@ function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel })
   }
 
   return (
-    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("environments.createDialogTitle")} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="admin-dialog">
-        <div className="admin-dialog-inner">
-          <h3 className="admin-dialog-title">{t("environments.createDialogTitle")}</h3>
-          <p className="admin-dialog-desc">{t("environments.createDialogDesc")}</p>
-          <form onSubmit={handleSubmit}>
-            <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
-              <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.environmentIdLabel")} <span style={{ color: "var(--adm-muted)", fontWeight: 400 }}>{t("environments.environmentIdHint")}</span></span>
-                <input type="text" value={id} autoFocus placeholder="studio" onChange={(e) => setId(e.target.value)} />
-              </label>
-              <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.nameLabel")}</span>
-                <input type="text" value={name} placeholder="Studio" onChange={(e) => setName(e.target.value)} />
-              </label>
-              <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.hdrAssetLabel")}</span>
-                {assets.length === 0 ? (
-                  <p className="admin-muted">{t("environments.noReadyHdrAssetsShort")}</p>
-                ) : (
-                  <select value={hdrAssetId} onChange={(e) => setHdrAssetId(e.target.value)}>
-                    <option value="">{t("environments.selectReadyHdrAsset")}</option>
-                    {assets.map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}
-                  </select>
-                )}
-              </label>
-            </div>
-            {error && <AdminError error={error} />}
-            <div className="admin-dialog-actions">
-              <button type="button" onClick={onCancel} disabled={saving}>{t("actions.cancel", { ns: "common" })}</button>
-              <button type="submit" disabled={!canSubmit}>{saving ? t("products.creating") : t("environments.createEnvironment")}</button>
-            </div>
-          </form>
+    <Modal title={t("environments.createDialogTitle")} size="sm" onClose={onCancel} dismissable={!saving}>
+      <p className="admin-dialog-desc">{t("environments.createDialogDesc")}</p>
+      <form onSubmit={handleSubmit}>
+        <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.environmentIdLabel")} <span style={{ color: "var(--adm-muted)", fontWeight: 400 }}>{t("environments.environmentIdHint")}</span></span>
+            <input type="text" value={id} autoFocus placeholder="studio" onChange={(e) => setId(e.target.value)} />
+          </label>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.nameLabel")}</span>
+            <input type="text" value={name} placeholder="Studio" onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.hdrAssetLabel")}</span>
+            {assets.length === 0 ? (
+              <p className="admin-muted">{t("environments.noReadyHdrAssetsShort")}</p>
+            ) : (
+              <select value={hdrAssetId} onChange={(e) => setHdrAssetId(e.target.value)}>
+                <option value="">{t("environments.selectReadyHdrAsset")}</option>
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}
+              </select>
+            )}
+          </label>
         </div>
-      </div>
-    </div>
+        {error && <AdminError error={error} />}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel} disabled={saving}>{t("actions.cancel", { ns: "common" })}</button>
+          <button type="submit" disabled={!canSubmit}>{saving ? t("products.creating") : t("environments.createEnvironment")}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -773,28 +763,6 @@ function FilterSelect({ label, value, options, onChange }) {
   );
 }
 
-function SortableHeader({ label, column, sort, onToggle }) {
-  const { t } = useTranslation("admin");
-  const active = sort.key === column;
-  const direction = active ? sort.direction : null;
-  return (
-    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
-        aria-pressed={active}
-        title={active ? `${label}: ${direction}` : t("products.sortNoneTitle", { label })}
-        onClick={() => onToggle(column)}
-      >
-        <span className="admin-table-sort__label">{label}</span>
-        <span className="admin-table-sort__state">
-          {direction && <span className="admin-table-sort__direction">{direction === "asc" ? "A-Z" : "Z-A"}</span>}
-          {direction === "desc" ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
-        </span>
-      </button>
-    </th>
-  );
-}
 
 function EnvironmentPreview({ environment, large = false }) {
   const { t } = useTranslation("admin");

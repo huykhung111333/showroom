@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   createOrganization,
@@ -10,13 +10,17 @@ import {
   setUserEnabled,
   updateUser,
 } from "./adminApi";
+import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import {
   AdminError,
   ConfirmDialog,
+  FieldError,
+  getFieldError,
+  Modal,
   Pagination,
+  SortableHeader,
   StatusBadge,
-  usePagination,
-  useListControls,
+  useFocusFirstFieldError,
   useToast,
 } from "./AdminCommon";
 
@@ -46,29 +50,6 @@ function SystemRoleCheckboxes({ selected, onChange, label, showLegend = false })
   );
 }
 
-function SortableHeader({ label, column, sort, onToggle }) {
-  const { t } = useTranslation("admin");
-  const active = sort.key === column;
-  const direction = active ? sort.direction : null;
-  return (
-    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
-        aria-pressed={active}
-        title={active ? `${label}: ${direction}` : t("products.sortNoneTitle", { label })}
-        onClick={() => onToggle(column)}
-      >
-        <span className="admin-table-sort__label">{label}</span>
-        <span className="admin-table-sort__state">
-          {direction && <span className="admin-table-sort__direction">{direction === "asc" ? "A-Z" : "Z-A"}</span>}
-          {direction === "desc" ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
-        </span>
-      </button>
-    </th>
-  );
-}
-
 function FilterSelect({ label, value, options, onChange }) {
   return (
     <label className="admin-assets-filter-field">
@@ -82,63 +63,89 @@ function FilterSelect({ label, value, options, onChange }) {
   );
 }
 
-function useList(loader, adminApiKey) {
-  const [items, setItems] = useState([]);
-  const [error, setError] = useState(null);
-  const [loaded, setLoaded] = useState(false);
+// URL-driven server list: refetches whenever `params` (status/q/sort/order/
+// offset — all sourced from the URL search string) or an explicit refresh()
+// change. Mirrors ProductListPage/AuditPage's pagination architecture so
+// Organizations/Users share the same back-button and deep-link behavior.
+function useList(loader, adminApiKey, params) {
+  const [state, setState] = useState({ items: [], total: 0, loadedKey: null, error: null });
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  const paramsKey = JSON.stringify(params);
 
   useEffect(() => {
-    let active = true;
-    loader(adminApiKey, { limit: 200, offset: 0 })
-      .then((res) => { if (active) { setItems(res.data ?? []); setError(null); } })
-      .catch((err) => { if (active) setError(err); })
-      .finally(() => { if (active) setLoaded(true); });
-    return () => { active = false; };
-  }, [loader, adminApiKey, reloadKey]);
+    const controller = new AbortController();
+    loader(adminApiKey, { ...params, signal: controller.signal })
+      .then((res) => setState({ items: res.data ?? [], total: res.total ?? 0, loadedKey: paramsKey, error: null }))
+      .catch((err) => {
+        if (err.name !== "AbortError") setState((current) => ({ ...current, error: err, loadedKey: paramsKey }));
+      });
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- paramsKey (derived from params) is the real dependency; params itself is a fresh object every render
+  }, [adminApiKey, paramsKey, reloadKey]);
 
-  return { items, error, loading: !loaded, refresh, setError };
+  return {
+    items: state.items,
+    total: state.total,
+    error: state.error,
+    loading: state.loadedKey !== paramsKey,
+    refresh,
+    setError: (err) => setState((current) => ({ ...current, error: err })),
+  };
 }
 
-const ORG_LIST_OPTIONS = {
-  searchFields: ["name", "slug"],
-  initialFilters: { status: "ALL" },
-  initialSort: { key: "name", direction: "asc" },
-  filterDefs: {
-    name: { sortValue: (item) => item.name ?? "" },
-    slug: { sortValue: (item) => item.slug ?? "" },
-    status: {
-      filter: (item, value) => item.status === value,
-      sortValue: (item) => item.status ?? "",
-    },
-  },
-};
-
-export function OrganizationsPage({ adminApiKey }) {
+export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
   const { t } = useTranslation("admin");
   const toast = useToast();
-  const { items, error, loading, refresh, setError } = useList(loadOrganizations, adminApiKey);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [createError, setCreateError] = useState(null);
   const [disableTarget, setDisableTarget] = useState(null);
-  const { query, setQuery, filters, updateFilter, sort, toggleSort, filtered } = useListControls(items, ORG_LIST_OPTIONS);
-  const { page, pageCount, pageItems, goTo } = usePagination(filtered, PAGE_SIZE);
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const debounceRef = useRef(null);
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
 
-  useEffect(() => { goTo(0); }, [query, filters, sort, goTo]);
+  const { status: statusFilter, q, sort: sortKey, order: sortOrder, offset } = parseListParams(search, { statusDefault: "ALL" });
+  const [queryInput, setQueryInput] = useState(q);
 
-  async function handleCreate(event) {
-    event.preventDefault();
-    if (!name.trim() || busy) return;
+  const { items, total, error, loading, refresh, setError } = useList(loadOrganizations, adminApiKey, {
+    ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+    ...(q ? { q } : {}),
+    ...(sortKey ? { sort: sortKey, order: sortOrder } : {}),
+    limit: PAGE_SIZE,
+    offset,
+  });
+
+  const page = Math.floor(offset / PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  function navigateWith(updates) {
+    onNavigate(buildListUrl("/admin/organizations", search, updates));
+  }
+
+  function handleQueryChange(value) {
+    setQueryInput(value);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => navigateWith({ q: value }), 300);
+  }
+
+  function toggleSort(column) {
+    if (sortKey !== column) return navigateWith({ sort: column, order: "asc" });
+    if (sortOrder === "asc") return navigateWith({ sort: column, order: "desc" });
+    return navigateWith({ sort: "", order: "" });
+  }
+
+  const sortState = { key: sortKey || null, direction: sortOrder };
+
+  async function handleCreate(name) {
     setBusy(true);
-    setError(null);
+    setCreateError(null);
     try {
       await createOrganization({ name: name.trim() }, adminApiKey);
       toast?.(t("accounts.orgCreatedToast", { name: name.trim() }));
-      setName("");
+      setShowCreateDialog(false);
       await refresh();
     } catch (err) {
-      setError(err);
+      setCreateError(err);
     } finally {
       setBusy(false);
     }
@@ -164,7 +171,13 @@ export function OrganizationsPage({ adminApiKey }) {
 
   return (
     <section className="admin-card admin-assets-card admin-organizations-card">
-      <h1>{t("accounts.organizationsTitle")}</h1>
+      <div className="admin-card-header">
+        <h2>{t("accounts.organizationsTitle")}</h2>
+        <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+          <Plus size={14} />
+          {t("accounts.createOrg")}
+        </button>
+      </div>
       {error && <AdminError error={error} />}
 
       {disableTarget && (
@@ -178,18 +191,14 @@ export function OrganizationsPage({ adminApiKey }) {
         />
       )}
 
-      <form className="admin-inline-form" onSubmit={handleCreate}>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t("accounts.orgNamePlaceholder")}
-          aria-label={t("accounts.orgName")}
+      {showCreateDialog && (
+        <CreateOrganizationDialog
+          creating={busy}
+          error={createError}
+          onConfirm={handleCreate}
+          onCancel={() => setShowCreateDialog(false)}
         />
-        <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={busy || !name.trim()}>
-          {t("accounts.createOrg")}
-        </button>
-      </form>
+      )}
 
       {loading ? (
         <p className="admin-muted">{t("routeLoading.default")}</p>
@@ -202,19 +211,19 @@ export function OrganizationsPage({ adminApiKey }) {
                 <input
                   className="admin-list-search"
                   type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={queryInput}
+                  onChange={(e) => handleQueryChange(e.target.value)}
                 />
               </label>
               <FilterSelect
                 label={t("accounts.status")}
-                value={filters.status}
+                value={statusFilter}
                 options={[
                   { value: "ALL", label: t("publishReviews.allStatuses") },
                   { value: "ACTIVE", label: t("status.ACTIVE", { ns: "common" }) },
                   { value: "DISABLED", label: t("status.DISABLED", { ns: "common" }) },
                 ]}
-                onChange={(value) => updateFilter("status", value)}
+                onChange={(value) => navigateWith({ status: value === "ALL" ? "" : value })}
               />
             </div>
           </section>
@@ -225,14 +234,14 @@ export function OrganizationsPage({ adminApiKey }) {
               <table className="admin-table admin-assets-table">
                 <thead>
                   <tr>
-                    <SortableHeader label={t("accounts.orgName")} column="name" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.slug")} column="slug" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.status")} column="status" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.orgName")} column="name" sort={sortState} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.slug")} column="slug" sort={sortState} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
                     <th aria-label={t("accounts.actions")} />
                   </tr>
                 </thead>
                 <tbody>
-                  {pageItems.map((org) => (
+                  {items.map((org) => (
                     <tr key={org.id}>
                       <td>{org.name}</td>
                       <td>{org.slug}</td>
@@ -253,12 +262,50 @@ export function OrganizationsPage({ adminApiKey }) {
               </table>
             </div>
           )}
-          {filtered.length > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={filtered.length} pageSize={PAGE_SIZE} goTo={goTo} />
+          {total > 0 && (
+            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
           )}
         </>
       )}
     </section>
+  );
+}
+
+function CreateOrganizationDialog({ creating, error, onConfirm, onCancel }) {
+  const { t } = useTranslation("admin");
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+  const nameRef = useRef(null);
+  useFocusFirstFieldError(error, [{ field: "name", ref: nameRef }]);
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (!trimmed || creating) return;
+    onConfirm(trimmed);
+  }
+
+  return (
+    <Modal title={t("accounts.createOrg")} size="sm" onClose={onCancel} dismissable={!creating}>
+      <form onSubmit={handleSubmit}>
+        <label style={{ display: "grid", gap: "0.25rem", marginBottom: "0.75rem" }}>
+          <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.orgName")}</span>
+          <input
+            ref={nameRef}
+            type="text"
+            value={name}
+            autoFocus
+            placeholder={t("accounts.orgNamePlaceholder")}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <FieldError error={getFieldError(error, "name")} />
+        </label>
+        {error && <AdminError error={error} />}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
+          <button type="submit" disabled={!trimmed || creating}>{t("accounts.createOrg")}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -271,67 +318,71 @@ const EMPTY_USER = {
   systemRoles: [],
 };
 
-const USER_LIST_OPTIONS = {
-  searchFields: ["email", "displayName"],
-  initialFilters: { status: "ALL" },
-  initialSort: { key: "email", direction: "asc" },
-  filterDefs: {
-    email: { sortValue: (item) => item.email ?? "" },
-    displayName: { sortValue: (item) => item.displayName ?? "" },
-    status: {
-      filter: (item, value) => item.status === value,
-      sortValue: (item) => item.status ?? "",
-    },
-  },
-};
-
-export function UsersPage({ adminApiKey, me }) {
+export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   const { t } = useTranslation("admin");
   const toast = useToast();
-  const { items, error, loading, refresh, setError } = useList(loadUsers, adminApiKey);
   const [orgs, setOrgs] = useState([]);
-  const [form, setForm] = useState(EMPTY_USER);
   const [busy, setBusy] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState(null);
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState(null);
   const [disableTarget, setDisableTarget] = useState(null);
+  const debounceRef = useRef(null);
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
   const isSystemManager = (me?.permissions ?? []).includes("system.users.manage");
-  const { query, setQuery, filters, updateFilter, sort, toggleSort, filtered } = useListControls(items, USER_LIST_OPTIONS);
-  const { page, pageCount, pageItems, goTo } = usePagination(filtered, PAGE_SIZE);
 
-  useEffect(() => { goTo(0); }, [query, filters, sort, goTo]);
+  const { status: statusFilter, q, sort: sortKey, order: sortOrder, offset } = parseListParams(search, { statusDefault: "ALL" });
+  const [queryInput, setQueryInput] = useState(q);
+
+  const { items, total, error, loading, refresh, setError } = useList(loadUsers, adminApiKey, {
+    ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+    ...(q ? { q } : {}),
+    ...(sortKey ? { sort: sortKey, order: sortOrder } : {}),
+    limit: PAGE_SIZE,
+    offset,
+  });
+
+  const page = Math.floor(offset / PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  function navigateWith(updates) {
+    onNavigate(buildListUrl("/admin/users", search, updates));
+  }
+
+  function handleQueryChange(value) {
+    setQueryInput(value);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => navigateWith({ q: value }), 300);
+  }
+
+  function toggleSort(column) {
+    if (sortKey !== column) return navigateWith({ sort: column, order: "asc" });
+    if (sortOrder === "asc") return navigateWith({ sort: column, order: "desc" });
+    return navigateWith({ sort: "", order: "" });
+  }
+
+  const sortState = { key: sortKey || null, direction: sortOrder };
 
   useEffect(() => {
     if (!isSystemManager) return;
     loadOrganizations(adminApiKey, { limit: 200 }).then((res) => setOrgs(res.data ?? [])).catch(() => {});
   }, [adminApiKey, isSystemManager]);
 
-  function update(field, value) {
-    setForm((prev) => ({ ...prev, [field]: value }));
-  }
-
-  async function handleCreate(event) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError(null);
+  async function handleCreate(payload) {
+    setCreateBusy(true);
+    setCreateError(null);
     try {
-      const organizationId = isSystemManager ? form.organizationId : me.organization?.id;
-      const payload = {
-        email: form.email.trim(),
-        displayName: form.displayName.trim(),
-        temporaryPassword: form.temporaryPassword,
-        ...(organizationId ? { organizationId, organizationRole: form.organizationRole } : {}),
-        ...(isSystemManager && form.systemRoles.length ? { systemRoles: form.systemRoles } : {}),
-      };
       await createUser(payload, adminApiKey);
       toast?.(t("accounts.userCreatedToast", { email: payload.email }));
-      setForm(EMPTY_USER);
+      setShowCreateDialog(false);
       await refresh();
     } catch (err) {
-      setError(err);
+      setCreateError(err);
     } finally {
-      setBusy(false);
+      setCreateBusy(false);
     }
   }
 
@@ -353,41 +404,31 @@ export function UsersPage({ adminApiKey, me }) {
     else setDisableTarget(user);
   }
 
-  function startEdit(user) {
-    setEditingId(user.id);
-    setEditForm({
-      displayName: user.displayName,
-      organizationRole: user.organizationRole ?? "",
-      systemRoles: user.systemRoles ?? [],
-    });
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setEditForm(null);
-  }
-
-  async function saveEdit(user) {
-    setBusy(true);
-    setError(null);
+  async function saveEdit(payload) {
+    const user = editTarget;
+    setEditBusy(true);
+    setEditError(null);
     try {
-      const payload = { displayName: editForm.displayName.trim() };
-      if (user.organizationRole) payload.organizationRole = editForm.organizationRole;
-      if (isSystemManager) payload.systemRoles = editForm.systemRoles;
       await updateUser(user.id, payload, adminApiKey);
       toast?.(t("accounts.userUpdatedToast", { email: user.email }));
-      cancelEdit();
+      setEditTarget(null);
       await refresh();
     } catch (err) {
-      setError(err);
+      setEditError(err);
     } finally {
-      setBusy(false);
+      setEditBusy(false);
     }
   }
 
   return (
     <section className="admin-card admin-assets-card admin-users-card">
-      <h1>{t("accounts.usersTitle")}</h1>
+      <div className="admin-card-header">
+        <h2>{t("accounts.usersTitle")}</h2>
+        <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+          <Plus size={14} />
+          {t("accounts.createUser")}
+        </button>
+      </div>
       {error && <AdminError error={error} />}
 
       {disableTarget && (
@@ -401,29 +442,28 @@ export function UsersPage({ adminApiKey, me }) {
         />
       )}
 
-      <form className="admin-inline-form" onSubmit={handleCreate}>
-        <input type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder={t("accounts.email")} aria-label={t("accounts.email")} required />
-        <input type="text" value={form.displayName} onChange={(e) => update("displayName", e.target.value)} placeholder={t("accounts.displayName")} aria-label={t("accounts.displayName")} required />
-        <input type="password" value={form.temporaryPassword} onChange={(e) => update("temporaryPassword", e.target.value)} placeholder={t("accounts.tempPassword")} aria-label={t("accounts.tempPassword")} required />
-        {isSystemManager && (
-          <select className="admin-select" value={form.organizationId} onChange={(e) => update("organizationId", e.target.value)} aria-label={t("accounts.organization")}>
-            <option value="">{t("accounts.systemUser")}</option>
-            {orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>
-        )}
-        <select className="admin-select" value={form.organizationRole} onChange={(e) => update("organizationRole", e.target.value)} aria-label={t("accounts.role")}>
-          {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
-        </select>
-        {isSystemManager && (
-          <SystemRoleCheckboxes
-            selected={form.systemRoles}
-            onChange={(next) => update("systemRoles", next)}
-            label={t("accounts.systemRoles")}
-            showLegend
-          />
-        )}
-        <button type="submit" className="admin-assets-button admin-assets-button--primary" disabled={busy}>{t("accounts.createUser")}</button>
-      </form>
+      {showCreateDialog && (
+        <CreateUserDialog
+          isSystemManager={isSystemManager}
+          orgs={orgs}
+          me={me}
+          creating={createBusy}
+          error={createError}
+          onConfirm={handleCreate}
+          onCancel={() => setShowCreateDialog(false)}
+        />
+      )}
+
+      {editTarget && (
+        <EditUserDialog
+          user={editTarget}
+          isSystemManager={isSystemManager}
+          saving={editBusy}
+          error={editError}
+          onConfirm={saveEdit}
+          onCancel={() => setEditTarget(null)}
+        />
+      )}
 
       {loading ? (
         <p className="admin-muted">{t("routeLoading.default")}</p>
@@ -436,20 +476,20 @@ export function UsersPage({ adminApiKey, me }) {
                 <input
                   className="admin-list-search"
                   type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={queryInput}
+                  onChange={(e) => handleQueryChange(e.target.value)}
                 />
               </label>
               <FilterSelect
                 label={t("accounts.status")}
-                value={filters.status}
+                value={statusFilter}
                 options={[
                   { value: "ALL", label: t("publishReviews.allStatuses") },
                   { value: "ACTIVE", label: t("status.ACTIVE", { ns: "common" }) },
                   { value: "LOCKED", label: t("status.LOCKED", { ns: "common" }) },
                   { value: "DISABLED", label: t("status.DISABLED", { ns: "common" }) },
                 ]}
-                onChange={(value) => updateFilter("status", value)}
+                onChange={(value) => navigateWith({ status: value === "ALL" ? "" : value })}
               />
             </div>
           </section>
@@ -460,78 +500,33 @@ export function UsersPage({ adminApiKey, me }) {
               <table className="admin-table admin-assets-table">
                 <thead>
                   <tr>
-                    <SortableHeader label={t("accounts.email")} column="email" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.displayName")} column="displayName" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.email")} column="email" sort={sortState} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.displayName")} column="displayName" sort={sortState} onToggle={toggleSort} />
                     <th>{t("accounts.organization")}</th>
                     <th>{t("accounts.role")}</th>
-                    <SortableHeader label={t("accounts.status")} column="status" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
                     <th aria-label={t("accounts.actions")} />
                   </tr>
                 </thead>
                 <tbody>
-                  {pageItems.map((user) => {
-                    const isEditing = editingId === user.id;
+                  {items.map((user) => {
                     return (
                       <tr key={user.id}>
                         <td>{user.email}</td>
-                        <td>
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editForm.displayName}
-                              onChange={(e) => setEditForm((prev) => ({ ...prev, displayName: e.target.value }))}
-                              aria-label={t("accounts.displayName")}
-                            />
-                          ) : (
-                            user.displayName
-                          )}
-                        </td>
+                        <td>{user.displayName}</td>
                         <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
-                        <td>
-                          {isEditing ? (
-                            <>
-                              {user.organizationRole && (
-                                <select
-                                  className="admin-select"
-                                  value={editForm.organizationRole}
-                                  onChange={(e) => setEditForm((prev) => ({ ...prev, organizationRole: e.target.value }))}
-                                  aria-label={t("accounts.role")}
-                                >
-                                  {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
-                                </select>
-                              )}
-                              {isSystemManager && (
-                                <SystemRoleCheckboxes
-                                  selected={editForm.systemRoles}
-                                  onChange={(next) => setEditForm((prev) => ({ ...prev, systemRoles: next }))}
-                                  label={t("accounts.systemRoles")}
-                                />
-                              )}
-                            </>
-                          ) : (
-                            user.organizationRole ?? (user.systemRoles.join(", ") || "—")
-                          )}
-                        </td>
+                        <td>{user.organizationRole ?? (user.systemRoles.join(", ") || "—")}</td>
                         <td><StatusBadge status={user.status} /></td>
                         <td className="admin-row-actions">
-                          {isEditing ? (
-                            <>
-                              <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => saveEdit(user)} disabled={busy}>{t("accounts.save")}</button>
-                              <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={cancelEdit} disabled={busy}>{t("accounts.cancel")}</button>
-                            </>
-                          ) : (
-                            <>
-                              <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => startEdit(user)} disabled={busy}>{t("accounts.edit")}</button>
-                              <button
-                                type="button"
-                                className={`admin-assets-button ${user.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
-                                onClick={() => handleToggle(user)}
-                                disabled={busy}
-                              >
-                                {user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
-                              </button>
-                            </>
-                          )}
+                          <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => setEditTarget(user)} disabled={busy}>{t("accounts.edit")}</button>
+                          <button
+                            type="button"
+                            className={`admin-assets-button ${user.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
+                            onClick={() => handleToggle(user)}
+                            disabled={busy}
+                          >
+                            {user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
+                          </button>
                         </td>
                       </tr>
                     );
@@ -540,11 +535,181 @@ export function UsersPage({ adminApiKey, me }) {
               </table>
             </div>
           )}
-          {filtered.length > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={filtered.length} pageSize={PAGE_SIZE} goTo={goTo} />
+          {total > 0 && (
+            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
           )}
         </>
       )}
     </section>
+  );
+}
+
+function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfirm, onCancel }) {
+  const { t } = useTranslation("admin");
+  const [form, setForm] = useState(EMPTY_USER);
+  const emailRef = useRef(null);
+  const displayNameRef = useRef(null);
+  const passwordRef = useRef(null);
+  const organizationIdRef = useRef(null);
+  const organizationRoleRef = useRef(null);
+  useFocusFirstFieldError(error, [
+    { field: "email", ref: emailRef },
+    { field: "displayName", ref: displayNameRef },
+    { field: "temporaryPassword", ref: passwordRef },
+    { field: "organizationId", ref: organizationIdRef },
+    { field: "organizationRole", ref: organizationRoleRef },
+  ]);
+
+  function update(field, value) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (creating) return;
+    const organizationId = isSystemManager ? form.organizationId : me.organization?.id;
+    onConfirm({
+      email: form.email.trim(),
+      displayName: form.displayName.trim(),
+      temporaryPassword: form.temporaryPassword,
+      ...(organizationId ? { organizationId, organizationRole: form.organizationRole } : {}),
+      ...(isSystemManager && form.systemRoles.length ? { systemRoles: form.systemRoles } : {}),
+    });
+  }
+
+  return (
+    <Modal title={t("accounts.createUser")} size="sm" onClose={onCancel} dismissable={!creating}>
+      <form onSubmit={handleSubmit}>
+        <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.email")}</span>
+            <input ref={emailRef} type="email" value={form.email} autoFocus onChange={(e) => update("email", e.target.value)} required />
+            <FieldError error={getFieldError(error, "email")} />
+          </label>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.displayName")}</span>
+            <input ref={displayNameRef} type="text" value={form.displayName} onChange={(e) => update("displayName", e.target.value)} required />
+            <FieldError error={getFieldError(error, "displayName")} />
+          </label>
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.tempPassword")}</span>
+            <input ref={passwordRef} type="password" value={form.temporaryPassword} onChange={(e) => update("temporaryPassword", e.target.value)} required />
+            <FieldError error={getFieldError(error, "temporaryPassword")} />
+          </label>
+          {isSystemManager && (
+            <label style={{ display: "grid", gap: "0.25rem" }}>
+              <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.organization")}</span>
+              <select ref={organizationIdRef} className="admin-select" value={form.organizationId} onChange={(e) => update("organizationId", e.target.value)}>
+                <option value="">{t("accounts.systemUser")}</option>
+                {orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+              </select>
+              <FieldError error={getFieldError(error, "organizationId")} />
+            </label>
+          )}
+          <label style={{ display: "grid", gap: "0.25rem" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.role")}</span>
+            <select ref={organizationRoleRef} className="admin-select" value={form.organizationRole} onChange={(e) => update("organizationRole", e.target.value)}>
+              {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
+            </select>
+            <FieldError error={getFieldError(error, "organizationRole")} />
+          </label>
+          {isSystemManager && (
+            <div>
+              <SystemRoleCheckboxes
+                selected={form.systemRoles}
+                onChange={(next) => update("systemRoles", next)}
+                label={t("accounts.systemRoles")}
+                showLegend
+              />
+              <FieldError error={getFieldError(error, "systemRoles")} />
+            </div>
+          )}
+        </div>
+        {error && <AdminError error={error} />}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
+          <button type="submit" disabled={creating}>{creating ? t("products.creating") : t("accounts.createUser")}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditUserDialog({ user, isSystemManager, saving, error, onConfirm, onCancel }) {
+  const { t } = useTranslation("admin");
+  const [displayName, setDisplayName] = useState(user.displayName);
+  const [organizationRole, setOrganizationRole] = useState(user.organizationRole ?? "");
+  const [systemRoles, setSystemRoles] = useState(user.systemRoles ?? []);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const displayNameRef = useRef(null);
+  const organizationRoleRef = useRef(null);
+  useFocusFirstFieldError(error, [
+    { field: "displayName", ref: displayNameRef },
+    { field: "organizationRole", ref: organizationRoleRef },
+  ]);
+
+  const isDirty =
+    displayName !== user.displayName ||
+    organizationRole !== (user.organizationRole ?? "") ||
+    systemRoles.join(",") !== (user.systemRoles ?? []).join(",");
+
+  function requestClose() {
+    if (isDirty) setShowDiscardConfirm(true);
+    else onCancel();
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (saving) return;
+    const payload = { displayName: displayName.trim() };
+    if (user.organizationRole) payload.organizationRole = organizationRole;
+    if (isSystemManager) payload.systemRoles = systemRoles;
+    onConfirm(payload);
+  }
+
+  return (
+    <>
+      {showDiscardConfirm && (
+        <ConfirmDialog
+          title={t("accounts.discardDialogTitle")}
+          description={t("accounts.discardDialogDesc")}
+          confirmLabel={t("accounts.discardConfirm")}
+          confirmVariant="danger"
+          onConfirm={() => { setShowDiscardConfirm(false); onCancel(); }}
+          onCancel={() => setShowDiscardConfirm(false)}
+        />
+      )}
+      <Modal title={t("accounts.editUserDialogTitle", { email: user.email })} size="sm" onClose={requestClose} dismissable={!saving}>
+        <form onSubmit={handleSubmit}>
+          <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
+            <label style={{ display: "grid", gap: "0.25rem" }}>
+              <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.displayName")}</span>
+              <input ref={displayNameRef} type="text" value={displayName} autoFocus onChange={(e) => setDisplayName(e.target.value)} />
+              <FieldError error={getFieldError(error, "displayName")} />
+            </label>
+            {user.organizationRole && (
+              <label style={{ display: "grid", gap: "0.25rem" }}>
+                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.role")}</span>
+                <select ref={organizationRoleRef} className="admin-select" value={organizationRole} onChange={(e) => setOrganizationRole(e.target.value)}>
+                  {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
+                </select>
+                <FieldError error={getFieldError(error, "organizationRole")} />
+              </label>
+            )}
+            {isSystemManager && (
+              <div>
+                <SystemRoleCheckboxes selected={systemRoles} onChange={setSystemRoles} label={t("accounts.systemRoles")} showLegend />
+                <FieldError error={getFieldError(error, "systemRoles")} />
+              </div>
+            )}
+          </div>
+          {error && <AdminError error={error} />}
+          <div className="admin-dialog-actions">
+            <button type="button" onClick={requestClose} disabled={saving}>{t("actions.cancel", { ns: "common" })}</button>
+            <button type="submit" disabled={saving}>{saving ? t("assets.saving") : t("accounts.save")}</button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

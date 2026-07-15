@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Filter, Search } from "lucide-react";
+import { Filter, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { loadAuditEvents } from "./adminApi";
-import { AdminError, StatusBadge } from "./AdminCommon";
+import { AdminError, CompactPager, StatusBadge } from "./AdminCommon";
 
 const ACTIONS = [
   "auth.login",
@@ -38,6 +38,7 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
   const [organizationIdInput, setOrganizationIdInput] = useState(filters.organizationId);
   const [expandedMetadata, setExpandedMetadata] = useState({});
   const debounceRef = useRef(null);
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
   const loading = state.loadedKey !== requestKey;
   const activeFilterCount = countActiveFilters(filters);
 
@@ -106,28 +107,15 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
           <span>{rangeLabel}</span>
           <span>{t("audit.totalCount", { count: state.pagination?.total ?? 0 })}</span>
         </div>
-        <div className="admin-audit-pager">
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--icon"
-            aria-label={t("audit.previousPage")}
-            title={t("audit.previousPage")}
-            disabled={loading || !state.pagination || state.pagination.offset === 0}
-            onClick={() => page(Math.max(0, state.pagination.offset - PAGE_SIZE))}
-          >
-            <ChevronLeft size={15} />
-          </button>
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--icon"
-            aria-label={t("audit.nextPage")}
-            title={t("audit.nextPage")}
-            disabled={loading || state.pagination?.nextOffset == null}
-            onClick={() => page(state.pagination.nextOffset)}
-          >
-            <ChevronRight size={15} />
-          </button>
-        </div>
+        <CompactPager
+          hasPrev={Boolean(state.pagination) && state.pagination.offset > 0}
+          hasNext={state.pagination?.nextOffset != null}
+          disabled={loading}
+          previousLabel={t("audit.previousPage")}
+          nextLabel={t("audit.nextPage")}
+          onPrev={() => page(Math.max(0, state.pagination.offset - PAGE_SIZE))}
+          onNext={() => page(state.pagination.nextOffset)}
+        />
       </div>
 
       <div className="admin-assets-filters admin-audit-filters" aria-label={t("audit.filtersAriaLabel")}>

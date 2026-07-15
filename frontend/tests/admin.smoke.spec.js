@@ -640,6 +640,28 @@ test("publish validation explains non-ready model assets", async ({ page }) => {
   }
 });
 
+test("theme switcher persists the chosen theme across reload", async ({ page }) => {
+  await openAdmin(page, "/admin");
+  const html = page.locator("html");
+  // Default (no stored override) resolves against the OS preference; Playwright's
+  // default color-scheme emulation is "light", so the shell should start light.
+  await expect(html).toHaveAttribute("data-admin-theme", "light");
+
+  await page.getByTestId("theme-switcher").getByTitle("Dark").click();
+  await expect(html).toHaveAttribute("data-admin-theme", "dark");
+
+  await page.reload();
+  await expect(html).toHaveAttribute("data-admin-theme", "dark");
+});
+
+test("below 1024px every admin route shows the desktop-only gate instead of content", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  await page.goto("/admin");
+  await expect(page.getByText("Desktop screen required")).toBeVisible();
+  await expect(page.getByLabel("Username")).toHaveCount(0);
+});
+
 function createProductConfig(id, modelUrl) {
   const hotspotId = `${id}-hotspot`;
   return {

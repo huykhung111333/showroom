@@ -105,7 +105,7 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
       {state.errors.length > 0 && (
         <div className="admin-ops-alerts">
           {state.errors.map((entry) => (
-            <AdminError key={entry.area} error={new Error(`${entry.area}: ${entry.message}`)} />
+            <AdminError key={entry.area} error={{ message: `${entry.area}: ${entry.message}` }} />
           ))}
         </div>
       )}

@@ -1,17 +1,12 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./admin.css";
 import {
   Archive,
-  ArrowDown,
-  ArrowDownUp,
-  ArrowUp,
   Box,
-  ChevronLeft,
-  ChevronRight,
+  Building2,
   ClipboardList,
   EyeOff,
-  Building2,
   Filter,
   Globe2,
   LayoutDashboard,
@@ -27,8 +22,10 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { AdminError, ConfirmDialog, ShortcutHelp, StatusBadge, ToastProvider, useToast } from "./AdminCommon";
+import { AdminError, CompactPager, ConfirmDialog, EmptyState, Modal, ShortcutHelp, SortableHeader, StatusBadge, ToastProvider, useListControls, useToast } from "./AdminCommon";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
+import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
+import { initAdminTheme } from "./theme.js";
 import {
   archiveProduct,
   changePassword,
@@ -44,6 +41,12 @@ import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { visibleNavItems } from "./accountNav";
 
+// Applied synchronously on module evaluation (before AdminApp's first render),
+// mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
+// the wrong theme while still letting ThemeSwitcher's effect take over live
+// updates once mounted.
+initAdminTheme();
+
 const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
 const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
 const EnvironmentListPage = lazy(() => import("./EnvironmentPages").then((m) => ({ default: m.EnvironmentListPage })));
@@ -57,17 +60,38 @@ const OrganizationsPage = lazy(() => import("./AccountPages").then((m) => ({ def
 const UsersPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.UsersPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
 
+// Grouped by workflow per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell và
+// điều hướng: Công việc / Nội dung / Thư viện / Quản trị. Group order here is
+// render order; item order within a group is render order within that group.
+const NAV_GROUPS = ["work", "content", "library", "admin"];
+
 const NAV_ITEMS = [
-  { kinds: ["ops-overview"], labelKey: "overview", href: "/admin", icon: LayoutDashboard },
-  { kinds: ["products-list", "product-edit", "product-visual-editor"], labelKey: "products", href: "/admin/products", icon: Package },
-  { kinds: ["showrooms-list", "showroom-editor"], labelKey: "showrooms", href: "/admin/showrooms", icon: Monitor },
-  { kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
-  { kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
-  { kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
-  { kinds: ["publish-reviews"], labelKey: "publishReviews", href: "/admin/publish-reviews", icon: ListChecks, anyPermission: ["org.content.review_publish", "system.publish.review"] },
-  { kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
-  { kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
+  { group: "work", kinds: ["ops-overview"], labelKey: "overview", href: "/admin", icon: LayoutDashboard },
+  { group: "work", kinds: ["publish-reviews"], labelKey: "publishReviews", href: "/admin/publish-reviews", icon: ListChecks, anyPermission: ["org.content.review_publish", "system.publish.review"] },
+  { group: "content", kinds: ["products-list", "product-edit", "product-visual-editor"], labelKey: "products", href: "/admin/products", icon: Package },
+  { group: "content", kinds: ["showrooms-list", "showroom-editor"], labelKey: "showrooms", href: "/admin/showrooms", icon: Monitor },
+  { group: "content", kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
+  { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
+  { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
+  { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
+  { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
+
+// Admin is a desktop workspace (docs/14 § UX và visual direction) — below
+// this width every route (including login) renders AdminDesktopGate instead
+// of shell/content, rather than attempting a cramped mobile CRUD layout.
+const DESKTOP_MIN_WIDTH_QUERY = "(min-width: 1024px)";
+
+function AdminDesktopGate() {
+  const { t } = useTranslation("admin");
+  return (
+    <div className="admin-desktop-gate" role="status">
+      <Monitor size={40} aria-hidden="true" />
+      <h1>{t("desktopGate.title")}</h1>
+      <p>{t("desktopGate.description")}</p>
+    </div>
+  );
+}
 
 export function AdminApp({ onNavigate }) {
   const { t } = useTranslation("admin");
@@ -81,6 +105,10 @@ export function AdminApp({ onNavigate }) {
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
   const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
+  const mainRef = useRef(null);
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
+  );
 
   useEffect(() => {
     clearLegacyAdminTokens();
@@ -99,6 +127,26 @@ export function AdminApp({ onNavigate }) {
     window.addEventListener("popstate", handlePopState);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
   }, [onNavigate, route.kind]);
+
+  useEffect(() => {
+    const media = window.matchMedia(DESKTOP_MIN_WIDTH_QUERY);
+    const handleChange = (event) => setIsDesktopViewport(event.matches);
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  // Move focus to the main region on every route change so screen-reader/
+  // keyboard users land somewhere meaningful instead of staying on the stale
+  // previous-page nav link (main is not part of the visible tab order itself
+  // — tabIndex=-1 — this is a one-time programmatic focus move, not a new
+  // stop for Tab).
+  useEffect(() => {
+    mainRef.current?.focus();
+  }, [routeKey]);
+
+  if (!isDesktopViewport) {
+    return <AdminDesktopGate />;
+  }
 
   if (!authChecked) {
     return <AdminRouteLoading label={t("routeLoading.default", "Loading…")} />;
@@ -165,19 +213,28 @@ export function AdminApp({ onNavigate }) {
         </div>
 
         <nav className="admin-sidebar-nav" aria-label={t("nav.ariaLabel")}>
-          {visibleNavItems(NAV_ITEMS, me.permissions).map(({ kinds, labelKey, href, icon: Icon }) => {
-            const active = kinds.includes(route.kind);
+          {NAV_GROUPS.map((group) => {
+            const groupItems = visibleNavItems(NAV_ITEMS, me.permissions).filter((item) => item.group === group);
+            if (groupItems.length === 0) return null;
             return (
-              <button
-                key={href}
-                type="button"
-                className={`admin-sidebar-link${active ? " admin-sidebar-link--active" : ""}`}
-                onClick={() => handleNavLink(href)}
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon aria-hidden="true" />
-                <span>{t(`nav.${labelKey}`)}</span>
-              </button>
+              <div className="admin-sidebar-group" key={group}>
+                <span className="admin-sidebar-group-label">{t(`nav.group.${group}`)}</span>
+                {groupItems.map(({ kinds, labelKey, href, icon: Icon }) => {
+                  const active = kinds.includes(route.kind);
+                  return (
+                    <button
+                      key={href}
+                      type="button"
+                      className={`admin-sidebar-link${active ? " admin-sidebar-link--active" : ""}`}
+                      onClick={() => handleNavLink(href)}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <Icon aria-hidden="true" />
+                      <span>{t(`nav.${labelKey}`)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
@@ -203,10 +260,11 @@ export function AdminApp({ onNavigate }) {
           </button>
           <h1 className="admin-topbar-title">{t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
           <ShortcutHelp />
+          <ThemeSwitcher />
           <LanguageSwitcher />
         </header>
 
-        <main className="admin-main">
+        <main className="admin-main" tabIndex={-1} ref={mainRef}>
           <Suspense fallback={<AdminRouteLoading />}>
           {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
@@ -218,9 +276,9 @@ export function AdminApp({ onNavigate }) {
           {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
           {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "organizations-list" && <OrganizationsPage key={routeKey} adminApiKey={adminApiKey} />}
-          {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
-          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} />}
+          {route.kind === "organizations-list" && <OrganizationsPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
+          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>
@@ -242,6 +300,19 @@ function resolveProductModelState(product) {
 
 const PRODUCT_PAGE_SIZE = 20;
 
+const PRODUCT_LIST_OPTIONS = {
+  searchFields: ["name", "id"],
+  initialFilters: { model: "ALL" },
+  filterDefs: {
+    name: { sortValue: (item) => item.name ?? item.id ?? "" },
+    status: { sortValue: (item) => item.status ?? "" },
+    model: {
+      filter: (item, value) => resolveProductModelState(item) === value,
+      sortValue: (item) => resolveProductModelState(item),
+    },
+  },
+};
+
 function ProductListPage({ adminApiKey, search, onNavigate }) {
   const { t } = useTranslation("admin");
   const [items, setItems] = useState([]);
@@ -252,9 +323,8 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   const [productErrors, setProductErrors] = useState({});
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [query, setQuery] = useState("");
-  const [modelFilter, setModelFilter] = useState("ALL");
-  const [sort, setSort] = useState({ key: null, direction: "asc" });
+  const { query, setQuery, filters, setFilters, updateFilter, sort, toggleSort, filtered: displayed } =
+    useListControls(items, PRODUCT_LIST_OPTIONS);
   const toast = useToast();
 
   const urlParams = useMemo(() => new URLSearchParams(search), [search]);
@@ -284,30 +354,6 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- statusFilter/offset derived from search
   }, [adminApiKey, search]);
 
-  // Client-side search + model filter + sort within current page
-  const displayed = useMemo(() => {
-    let result = items;
-    if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      result = result.filter(
-        (p) => (p.name ?? "").toLowerCase().includes(q) || (p.id ?? "").toLowerCase().includes(q),
-      );
-    }
-    if (modelFilter !== "ALL") {
-      result = result.filter((p) => resolveProductModelState(p) === modelFilter);
-    }
-    if (!sort.key) return result;
-    const sortFns = {
-      name:   (p) => p.name ?? p.id ?? "",
-      status: (p) => p.status ?? "",
-      model:  (p) => resolveProductModelState(p),
-    };
-    const fn = sortFns[sort.key];
-    if (!fn) return result;
-    const dir = sort.direction === "desc" ? -1 : 1;
-    return [...result].sort((a, b) => String(fn(a)).localeCompare(String(fn(b)), undefined, { sensitivity: "base" }) * dir);
-  }, [items, query, modelFilter, sort]);
-
   function updateStatusFilter(value) {
     const next = new URLSearchParams(search);
     if (value) next.set("status", value); else next.delete("status");
@@ -322,23 +368,15 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
   }
 
   function clearFilters() {
-    setModelFilter("ALL");
+    setFilters(PRODUCT_LIST_OPTIONS.initialFilters);
     onNavigate("/admin/products");
-  }
-
-  function toggleSort(key) {
-    setSort((current) => {
-      if (current.key !== key) return { key, direction: "asc" };
-      if (current.direction === "asc") return { key, direction: "desc" };
-      return { key: null, direction: "asc" };
-    });
   }
 
   const hasPrev = offset > 0;
   const hasNext = offset + PRODUCT_PAGE_SIZE < total;
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(offset + items.length, total);
-  const activeFilterCount = [statusFilter, modelFilter !== "ALL" ? modelFilter : ""].filter(Boolean).length;
+  const activeFilterCount = [statusFilter, filters.model !== "ALL" ? filters.model : ""].filter(Boolean).length;
 
   async function lifecycle(product, action) {
     setActionId(product.id);
@@ -416,28 +454,12 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
-            <div className="admin-audit-pager">
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--icon"
-                aria-label={t("pagination.previousPage", { ns: "common" })}
-                title={t("pagination.previousPage", { ns: "common" })}
-                disabled={!hasPrev}
-                onClick={() => paginate(Math.max(0, offset - PRODUCT_PAGE_SIZE))}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--icon"
-                aria-label={t("pagination.nextPage", { ns: "common" })}
-                title={t("pagination.nextPage", { ns: "common" })}
-                disabled={!hasNext}
-                onClick={() => paginate(offset + PRODUCT_PAGE_SIZE)}
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
+            <CompactPager
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              onPrev={() => paginate(Math.max(0, offset - PRODUCT_PAGE_SIZE))}
+              onNext={() => paginate(offset + PRODUCT_PAGE_SIZE)}
+            />
             <div className="admin-assets-actions">
               <button
                 type="button"
@@ -476,7 +498,7 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
               </label>
               <label className="admin-assets-filter-field">
                 <span>{t("products.modelLabel")}</span>
-                <select className="admin-select" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)}>
+                <select className="admin-select" value={filters.model} onChange={(event) => updateFilter("model", event.target.value)}>
                   <option value="ALL">{t("products.allModels")}</option>
                   {PRODUCT_MODEL_STATE_VALUES.map((value) => (
                     <option key={value} value={value}>{t(`products.modelState.${value}`)}</option>
@@ -486,10 +508,25 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
             </div>
           </section>
 
-          {displayed.length === 0 && (
-            <p className="admin-muted">
-              {total === 0 ? t("products.emptyNoProducts") : t("products.emptyNoMatch")}
-            </p>
+          {displayed.length === 0 && total === 0 && (
+            <EmptyState
+              icon={Package}
+              title={t("products.emptyNoProducts")}
+              action={
+                <button
+                  type="button"
+                  className="admin-assets-button admin-assets-button--primary"
+                  disabled={actionId === "new"}
+                  onClick={() => setShowCreateDialog(true)}
+                >
+                  <Plus size={14} />
+                  {t("products.createProductDraft")}
+                </button>
+              }
+            />
+          )}
+          {displayed.length === 0 && total > 0 && (
+            <p className="admin-muted">{t("products.emptyNoMatch")}</p>
           )}
           {displayed.length > 0 && (
             <div className="admin-table-wrapper">
@@ -497,10 +534,10 @@ function ProductListPage({ adminApiKey, search, onNavigate }) {
                 <thead>
                   <tr>
                     <th>{t("products.colPreview")}</th>
-                    <ProductSortableHeader label={t("products.colName")} column="name" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("products.colName")} column="name" sort={sort} onToggle={toggleSort} />
                     <th>{t("products.colId")}</th>
-                    <ProductSortableHeader label={t("products.colStatus")} column="status" sort={sort} onToggle={toggleSort} />
-                    <ProductSortableHeader label={t("products.colModel")} column="model" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("products.colStatus")} column="status" sort={sort} onToggle={toggleSort} />
+                    <SortableHeader label={t("products.colModel")} column="model" sort={sort} onToggle={toggleSort} />
                     <th>{t("products.colShowroom")}</th>
                     <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                   </tr>
@@ -579,34 +616,6 @@ function ProductModelBadge({ product }) {
   return <span className="admin-muted">{t("products.unlinked")}</span>;
 }
 
-function ProductSortableHeader({ label, column, sort, onToggle }) {
-  const { t } = useTranslation("admin");
-  const active = sort.key === column;
-  const direction = active ? sort.direction : null;
-  const SortIcon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowDownUp;
-  const sortTitle = !active
-    ? t("products.sortNoneTitle", { label })
-    : direction === "asc"
-      ? t("products.sortAscTitle", { label })
-      : t("products.sortDescTitle", { label });
-  return (
-    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}
-        aria-pressed={active}
-        title={sortTitle}
-        onClick={() => onToggle(column)}
-      >
-        <span className="admin-table-sort__label">{label}</span>
-        <span className="admin-table-sort__state">
-          {direction && <span className="admin-table-sort__direction">{direction === "asc" ? t("products.sortAsc") : t("products.sortDesc")}</span>}
-          <SortIcon size={14} aria-hidden="true" />
-        </span>
-      </button>
-    </th>
-  );
-}
 
 function AdminLoginScreen({ onLogin }) {
   const { t } = useTranslation("admin");
@@ -820,33 +829,33 @@ function CreateProductDialog({ creating, error, onConfirm, onCancel }) {
   }
 
   return (
-    <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("products.createDraftDialogTitle")} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="admin-dialog">
-        <div className="admin-dialog-inner">
-          <h3 className="admin-dialog-title">{t("products.createDraftDialogTitle")}</h3>
-          <p className="admin-dialog-desc">{t("products.createDraftDialogDesc")}</p>
-          <form onSubmit={handleSubmit}>
-            <label style={{ display: "block", marginBottom: "0.75rem" }}>
-              <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("products.productNameLabel")}</span>
-              <input
-                type="text"
-                value={name}
-                autoFocus
-                placeholder={t("products.productNamePlaceholder")}
-                onChange={(e) => setName(e.target.value)}
-                style={{ width: "100%" }}
-              />
-            </label>
-            {error && <AdminError error={error} />}
-            <div className="admin-dialog-actions">
-              <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
-              <button type="submit" disabled={!trimmed || creating}>
-                {creating ? t("products.creating") : t("products.createDraft")}
-              </button>
-            </div>
-          </form>
+    <Modal
+      title={t("products.createDraftDialogTitle")}
+      size="sm"
+      onClose={onCancel}
+      dismissable={!creating}
+    >
+      <p className="admin-dialog-desc">{t("products.createDraftDialogDesc")}</p>
+      <form onSubmit={handleSubmit}>
+        <label style={{ display: "block", marginBottom: "0.75rem" }}>
+          <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("products.productNameLabel")}</span>
+          <input
+            type="text"
+            value={name}
+            autoFocus
+            placeholder={t("products.productNamePlaceholder")}
+            onChange={(e) => setName(e.target.value)}
+            style={{ width: "100%" }}
+          />
+        </label>
+        {error && <AdminError error={error} />}
+        <div className="admin-dialog-actions">
+          <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
+          <button type="submit" disabled={!trimmed || creating}>
+            {creating ? t("products.creating") : t("products.createDraft")}
+          </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

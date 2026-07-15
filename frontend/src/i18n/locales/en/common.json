@@ -2,6 +2,12 @@
   "language": {
     "select": "Language"
   },
+  "theme": {
+    "select": "Theme",
+    "system": "Match system",
+    "light": "Light",
+    "dark": "Dark"
+  },
   "actions": {
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -36,6 +42,11 @@
     "showingAll_one": "Showing all {{count}} item",
     "showingAll_other": "Showing all {{count}} items",
     "rangeOfTotal": "{{start}}–{{end}} of {{total}}"
+  },
+  "sortHeader": {
+    "ascLabel": "A-Z",
+    "descLabel": "Z-A",
+    "noneTitle": "{{label}}: not sorted"
   },
   "shortcuts": {
     "trigger": "Keyboard shortcuts",

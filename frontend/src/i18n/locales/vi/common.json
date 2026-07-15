@@ -2,6 +2,12 @@
   "language": {
     "select": "Ngôn ngữ"
   },
+  "theme": {
+    "select": "Giao diện",
+    "system": "Theo hệ thống",
+    "light": "Sáng",
+    "dark": "Tối"
+  },
   "actions": {
     "cancel": "Hủy",
     "confirm": "Xác nhận",
@@ -35,6 +41,11 @@
     "noItems": "Không có mục nào",
     "showingAll": "Đang hiển thị tất cả {{count}} mục",
     "rangeOfTotal": "{{start}}–{{end}} trong {{total}}"
+  },
+  "sortHeader": {
+    "ascLabel": "A-Z",
+    "descLabel": "Z-A",
+    "noneTitle": "{{label}}: chưa sắp xếp"
   },
   "shortcuts": {
     "trigger": "Phím tắt",

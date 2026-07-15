@@ -72,6 +72,26 @@
   gap: 1px;
 }
 
+.admin-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 14px;
+}
+
+.admin-sidebar-group:first-child {
+  margin-top: 0;
+}
+
+.admin-sidebar-group-label {
+  padding: 4px 10px 4px 20px;
+  color: var(--adm-faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .admin-sidebar-link {
   display: flex;
   align-items: center;
@@ -102,7 +122,7 @@
 
 .admin-sidebar-link:hover {
   color: var(--adm-text);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(148, 163, 184, 0.1);
 }
 
 .admin-sidebar-link--active {
@@ -163,7 +183,7 @@
   flex-shrink: 0;
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: var(--adm-z-sticky);
 }
 
 .admin-topbar-title {
@@ -341,6 +361,42 @@
   align-content: start;
 }
 
+/* Focus lands here programmatically on every route change (a11y baseline —
+   see AdminApp.jsx's routeKey effect); it is not a Tab stop, so suppress the
+   default outline instead of showing a ring for a focus the user didn't
+   trigger via keyboard. */
+.admin-main:focus {
+  outline: none;
+}
+
+.admin-desktop-gate {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.75rem;
+  min-height: 100svh;
+  padding: 2rem;
+  background: var(--adm-bg);
+  color: var(--adm-text);
+  text-align: center;
+}
+
+.admin-desktop-gate svg {
+  color: var(--adm-muted);
+}
+
+.admin-desktop-gate h1 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.admin-desktop-gate p {
+  margin: 0;
+  max-width: 28rem;
+  color: var(--adm-muted);
+  font-size: 0.9rem;
+}
+
 .admin-card {
   display: grid;
   gap: 0.85rem;
@@ -439,12 +495,14 @@
   letter-spacing: 0.1em;
 }
 
-.admin-card label {
+.admin-card label,
+.admin-dialog label {
   display: grid;
   gap: 0.25rem;
 }
 
-.admin-card label span {
+.admin-card label span,
+.admin-dialog label span {
   color: var(--adm-muted);
   font-size: 11.5px;
   font-weight: 600;
@@ -526,16 +584,29 @@
   white-space: nowrap;
 }
 
+/* .admin-dialog is the shared wrapper for every dialog/modal (sm and wide) —
+   see AdminCommon.jsx Modal, AssetModalFrame, EnvironmentEditorModal, and the
+   still-unmigrated CreateEnvironmentDialog/CreateShowroomDialog. Form controls
+   inside dialogs must look the same as inside a card, so every rule below is
+   duplicated onto .admin-dialog rather than relying on cascade from .admin-card
+   (dialogs render outside the .admin-card tree, some via a portal). */
+
 .admin-card input,
 .admin-card textarea,
 .admin-card button,
-.admin-card a {
+.admin-card a,
+.admin-dialog input,
+.admin-dialog textarea,
+.admin-dialog button,
+.admin-dialog a {
   font: inherit;
   font-size: 13px;
 }
 
 .admin-card input,
-.admin-card textarea {
+.admin-card textarea,
+.admin-dialog input,
+.admin-dialog textarea {
   width: 100%;
   padding: 0.46rem 0.62rem;
   box-sizing: border-box;
@@ -548,13 +619,17 @@
 }
 
 .admin-card input::placeholder,
-.admin-card textarea::placeholder {
+.admin-card textarea::placeholder,
+.admin-dialog input::placeholder,
+.admin-dialog textarea::placeholder {
   color: var(--adm-faint);
 }
 
-.admin-card select {
+.admin-card select,
+.admin-dialog select {
   width: 100%;
   padding: 0.46rem 0.62rem;
+  box-sizing: border-box;
   border: 1px solid var(--adm-border-2);
   border-radius: 6px;
   color: var(--adm-text);
@@ -568,13 +643,17 @@
 
 .admin-card input:focus,
 .admin-card textarea:focus,
-.admin-card select:focus {
+.admin-card select:focus,
+.admin-dialog input:focus,
+.admin-dialog textarea:focus,
+.admin-dialog select:focus {
   border-color: var(--adm-green);
   box-shadow: 0 0 0 2px var(--adm-green-bg);
   outline: none;
 }
 
-.admin-card textarea {
+.admin-card textarea,
+.admin-dialog textarea {
   resize: vertical;
   min-height: 5.25rem;
   font-family: var(--mono);
@@ -587,7 +666,9 @@
 }
 
 .admin-card button,
-.admin-card a {
+.admin-card a,
+.admin-dialog button,
+.admin-dialog a {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -606,31 +687,38 @@
 }
 
 .admin-card button:hover:not(:disabled),
-.admin-card a:hover {
+.admin-card a:hover,
+.admin-dialog button:hover:not(:disabled),
+.admin-dialog a:hover {
   color: var(--adm-text);
   background: rgba(255, 255, 255, 0.04);
   border-color: rgba(255, 255, 255, 0.18);
 }
 
-.admin-card button:disabled {
+.admin-card button:disabled,
+.admin-dialog button:disabled {
   opacity: 0.38;
   cursor: default;
 }
 
 .admin-card button:focus-visible,
-.admin-card a:focus-visible {
+.admin-card a:focus-visible,
+.admin-dialog button:focus-visible,
+.admin-dialog a:focus-visible {
   outline: 1px solid var(--adm-green);
   outline-offset: 2px;
 }
 
-.admin-form-actions button[type="submit"]:not(.admin-danger-button) {
+.admin-form-actions button[type="submit"]:not(.admin-danger-button),
+.admin-dialog-actions button[type="submit"]:not(.admin-danger-button) {
   color: #fff;
   background: var(--adm-green);
   border-color: var(--adm-green);
   font-weight: 600;
 }
 
-.admin-form-actions button[type="submit"]:not(.admin-danger-button):hover:not(:disabled) {
+.admin-form-actions button[type="submit"]:not(.admin-danger-button):hover:not(:disabled),
+.admin-dialog-actions button[type="submit"]:not(.admin-danger-button):hover:not(:disabled) {
   background: #0ea572;
   border-color: #0ea572;
   color: #fff;
@@ -686,7 +774,7 @@
 .admin-assets-button:hover:not(:disabled) {
   background: rgba(148, 163, 184, 0.18);
   border-color: rgba(148, 163, 184, 0.42);
-  color: #fff;
+  color: var(--adm-text);
 }
 
 .admin-assets-button:focus-visible {
@@ -728,9 +816,9 @@
 }
 
 .admin-assets-button--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12) !important;
-  border-color: rgba(255, 255, 255, 0.3) !important;
-  color: #fff !important;
+  background: rgba(148, 163, 184, 0.18) !important;
+  border-color: rgba(148, 163, 184, 0.42) !important;
+  color: var(--adm-text) !important;
 }
 
 .admin-assets-button--danger {
@@ -838,7 +926,7 @@
 }
 
 .admin-ops-summary-card strong {
-  color: #fff;
+  color: var(--adm-text);
   font-size: 1.45rem;
   line-height: 1.05;
   font-weight: 750;
@@ -876,6 +964,34 @@
 
 .admin-ops-panel--wide {
   min-height: 20rem;
+}
+
+.admin-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: var(--adm-muted);
+}
+
+.admin-empty-state svg {
+  color: var(--adm-faint);
+}
+
+.admin-empty-state p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--adm-text);
+}
+
+.admin-empty-state small {
+  font-size: 12px;
+  color: var(--adm-muted);
+  max-width: 28rem;
 }
 
 .admin-ops-empty {
@@ -953,7 +1069,7 @@
 }
 
 .admin-ops-health strong {
-  color: #fff;
+  color: var(--adm-text);
   font-size: 1.35rem;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -1025,7 +1141,7 @@
 
 .admin-ops-readiness-row strong {
   margin-left: auto;
-  color: #fff;
+  color: var(--adm-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1339,7 +1455,7 @@
 }
 
 .admin-assets-table thead th {
-  color: #e5eefb;
+  color: var(--adm-text);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1403,7 +1519,7 @@
 .admin-lightbox-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: var(--adm-z-lightbox);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1643,7 +1759,7 @@
   position: fixed;
   right: 1.25rem;
   bottom: 1.25rem;
-  z-index: 40;
+  z-index: var(--adm-z-sticky);
   width: 2.4rem;
   min-width: 2.4rem;
   height: 2.4rem;
@@ -1863,7 +1979,7 @@
 .admin-assets-topbar {
   position: sticky;
   top: var(--admin-assets-sticky-top);
-  z-index: 4;
+  z-index: var(--adm-z-raised);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2250,7 +2366,7 @@
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.2);
   background: rgba(148, 163, 184, 0.08);
-  color: #cbd5e1;
+  color: var(--adm-muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2327,7 +2443,7 @@
     left: calc(-1 * var(--adm-sidebar));
     top: 0;
     bottom: 0;
-    z-index: 100;
+    z-index: var(--adm-z-sidebar);
     height: 100%;
     transition: left 220ms cubic-bezier(0.4, 0, 0.2, 1);
   }
@@ -2340,8 +2456,8 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 99;
-    background: rgba(0, 0, 0, 0.6);
+    z-index: calc(var(--adm-z-sidebar) - 1);
+    background: var(--adm-scrim);
   }
 
   .admin-topbar-menu {
@@ -2565,11 +2681,11 @@
 .admin-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--adm-z-modal);
   display: grid;
   place-items: center;
   padding: 0.75rem;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--adm-scrim);
 }
 
 .admin-dialog-inner {
@@ -2587,6 +2703,58 @@
 .admin-dialog--wide {
   width: min(46rem, calc(100vw - 2rem));
   max-width: min(46rem, calc(100vw - 2rem));
+}
+
+/* ── Unified <Modal> primitive (AdminCommon.jsx) ─────────────────────────── */
+
+.admin-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88vh, 52rem);
+  animation: adm-modal-in var(--adm-motion) var(--adm-ease-out);
+}
+
+.admin-modal-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-modal-shell > .admin-dialog-header,
+.admin-modal-shell > .admin-dialog-actions {
+  flex: 0 0 auto;
+}
+
+.admin-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.7rem;
+  align-content: start;
+}
+
+.admin-modal-overlay {
+  animation: adm-overlay-in var(--adm-motion-fast) ease-out;
+}
+
+@keyframes adm-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes adm-modal-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-modal,
+  .admin-modal-overlay {
+    animation: none;
+  }
 }
 
 .admin-dialog-header {
@@ -2624,8 +2792,8 @@
 
 .admin-dialog-close:hover {
   border-color: rgba(148, 163, 184, 0.34);
-  background: rgba(255, 255, 255, 0.04);
-  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--adm-text);
 }
 
 .admin-dialog-close--bare {
@@ -2638,7 +2806,7 @@
 .admin-dialog-close--bare:hover {
   border-color: transparent !important;
   background: rgba(148, 163, 184, 0.1) !important;
-  color: #f8fafc;
+  color: var(--adm-text);
 }
 
 .admin-dialog-close:focus-visible {
@@ -2771,7 +2939,7 @@
   display: block;
   overflow: hidden;
   max-width: 24rem;
-  color: #bfdbfe;
+  color: var(--adm-blue);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2874,7 +3042,7 @@
 .admin-audit-table thead th {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: var(--adm-z-raised);
 }
 
 .admin-audit-table th,
@@ -2951,9 +3119,9 @@
 .admin-readonly-field input:disabled,
 .admin-readonly-field input[readonly],
 .admin-readonly-field select:disabled {
-  color: #cbd5e1;
+  color: var(--adm-muted);
   border-color: rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.78);
+  background: var(--adm-card-2);
   cursor: not-allowed;
 }
 
@@ -2988,7 +3156,7 @@
 
 .admin-field-help:hover,
 .admin-field-help:focus-visible {
-  color: #cbd5e1;
+  color: var(--adm-text);
 }
 
 .admin-field-help-icon {
@@ -3117,12 +3285,12 @@
 }
 
 .admin-number-stepper-controls button:hover {
-  color: #f8fafc;
+  color: var(--adm-text);
   background: rgba(148, 163, 184, 0.12);
 }
 
 .admin-number-stepper-controls button:focus-visible {
-  color: #f8fafc;
+  color: var(--adm-text);
   background: rgba(59, 130, 246, 0.18);
   outline: none;
 }
@@ -3241,7 +3409,7 @@
   position: fixed;
   bottom: 1.5rem;
   right: 1.5rem;
-  z-index: 200;
+  z-index: var(--adm-z-toast);
   display: grid;
   gap: 0.5rem;
   width: min(22rem, calc(100vw - 2rem));
@@ -3475,7 +3643,7 @@
 .admin-shortcut-overlay {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: var(--adm-z-modal);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;

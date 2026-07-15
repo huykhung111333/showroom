@@ -10,6 +10,29 @@ linked here:
 - [ADR 0001 — Snapshot / projection contract](adr/0001-snapshot-projection-contract.md) (Proposed; plan T22)
 - [ADR 0002 — AssetUsage projection](adr/0002-asset-usage-projection.md) (Proposed; plan T17)
 
+## 2026-07-15 - Admin Console Moves From Dark-Only To Dual-Theme
+
+Status: Accepted (Phase 1 of `docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md` /
+`SPEC.md`).
+
+The round-1 Admin redesign (`docs/13_ADMIN_UI_REDESIGN_PLAN.md`) shipped a
+single dark-neutral + emerald palette (`--adm-*` tokens in `index.css`,
+admin.css comment header "dark neutral + emerald design system"). The
+big-bang Admin Console redesign supersedes that: `--adm-*` tokens now branch
+on a `data-admin-theme="light"|"dark"` attribute (`frontend/src/admin/theme.js`
+resolves `system|light|dark` from `localStorage` + `prefers-color-scheme` and
+applies the attribute before first paint), with light values chosen for the
+same AA-contrast bar as the existing dark palette. This does **not** change
+the earlier "Public Site Stays Light-Only" decision below — that one governs
+`--public-*` tokens and is unaffected; Admin and Public remain separate token
+systems.
+
+Impact: any admin screen work must map colors through `--adm-*` tokens (never
+hard-coded hex) so it renders correctly in both themes; hard-coded literals
+that survived round-1 are being fixed opportunistically as each screen is
+touched (Phase 1 fixed the ones that would have rendered illegibly in light
+mode — see `SPEC.md` § 3.3/5.1 for the audit).
+
 ## 2026-07-13 - Source Audit Remediation Policies Are Locked
 
 Status: Accepted.

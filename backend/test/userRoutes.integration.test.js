@@ -187,6 +187,59 @@ test("org admin cannot manage a system-role user who also belongs to its org", a
   assert.equal(await prisma.session.count({ where: { userId: target.id, revokedAt: null } }), 1);
 });
 
+test("list sorts by an allowlisted column in either direction", async () => {
+  const suffix = randomUUID();
+  const names = [`Zeta-${suffix}`, `Alpha-${suffix}`, `Mike-${suffix}`];
+  for (const name of names) {
+    const res = await admin("/admin/users", {
+      method: "POST",
+      body: { email: `${name}@example.com`, displayName: name, temporaryPassword: PASSWORD },
+    });
+    track((await res.json()).id);
+  }
+
+  const asc = await admin(`/admin/users?q=${suffix}&sort=displayName&order=asc&limit=10`);
+  assert.deepEqual((await asc.json()).data.map((u) => u.displayName), [`Alpha-${suffix}`, `Mike-${suffix}`, `Zeta-${suffix}`]);
+
+  const desc = await admin(`/admin/users?q=${suffix}&sort=displayName&order=desc&limit=10`);
+  assert.deepEqual((await desc.json()).data.map((u) => u.displayName), [`Zeta-${suffix}`, `Mike-${suffix}`, `Alpha-${suffix}`]);
+});
+
+test("list pagination stays stable across offset pages when every row ties on the sort column", async () => {
+  const suffix = randomUUID();
+  const ids = [];
+  for (let i = 0; i < 5; i++) {
+    const res = await admin("/admin/users", {
+      method: "POST",
+      body: { email: `tie-${suffix}-${i}@example.com`, displayName: `Tie ${suffix} ${i}`, temporaryPassword: PASSWORD },
+    });
+    ids.push((await res.json()).id);
+  }
+  userIds.push(...ids);
+
+  // All 5 share status=PENDING_PASSWORD_CHANGE (fresh temp-password users), so
+  // sorting by status alone ties completely — without an id tie-breaker, offset
+  // pages could repeat or skip rows relative to a single full-order fetch.
+  const fullRes = await admin(`/admin/users?q=${suffix}&sort=status&order=asc&limit=100&offset=0`);
+  const full = (await fullRes.json()).data.map((u) => u.id);
+  assert.equal(full.length, 5);
+  assert.deepEqual(new Set(full), new Set(ids));
+
+  const page1 = (await (await admin(`/admin/users?q=${suffix}&sort=status&order=asc&limit=3&offset=0`)).json()).data.map((u) => u.id);
+  const page2 = (await (await admin(`/admin/users?q=${suffix}&sort=status&order=asc&limit=3&offset=3`)).json()).data.map((u) => u.id);
+  assert.deepEqual([...page1, ...page2], full, "offset pages must exactly partition the single full-order fetch");
+});
+
+test("create validation errors are field-keyed", async () => {
+  const res = await admin("/admin/users", {
+    method: "POST",
+    body: { email: `x-${randomUUID()}@e.com`, displayName: "C", temporaryPassword: "short" },
+  });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.ok(body.details?.fieldErrors?.temporaryPassword, "a too-short password must be reported under details.fieldErrors.temporaryPassword");
+});
+
 test("disable, enable, and logout-all work", async () => {
   const orgA = await makeOrg("uorgD");
   const created = await admin("/admin/users", {

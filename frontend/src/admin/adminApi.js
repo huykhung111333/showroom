@@ -46,11 +46,11 @@ export async function changePassword(currentPassword, newPassword) {
 
 export function loadOrganizations(adminApiKey, options = {}) {
   const params = new URLSearchParams();
-  for (const name of ["status", "q", "limit", "offset"]) {
+  for (const name of ["status", "q", "sort", "order", "limit", "offset"]) {
     if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
   }
   const query = params.size > 0 ? `?${params}` : "";
-  return fetchJson(`/admin/organizations${query}`, { adminApiKey });
+  return fetchJson(`/admin/organizations${query}`, { ...options, adminApiKey });
 }
 
 export function createOrganization(payload, adminApiKey) {
@@ -68,11 +68,11 @@ export function setOrganizationEnabled(id, enabled, adminApiKey) {
 
 export function loadUsers(adminApiKey, options = {}) {
   const params = new URLSearchParams();
-  for (const name of ["organizationId", "role", "status", "q", "limit", "offset"]) {
+  for (const name of ["organizationId", "role", "status", "q", "sort", "order", "limit", "offset"]) {
     if (options[name] !== undefined && options[name] !== "") params.set(name, options[name]);
   }
   const query = params.size > 0 ? `?${params}` : "";
-  return fetchJson(`/admin/users${query}`, { adminApiKey });
+  return fetchJson(`/admin/users${query}`, { ...options, adminApiKey });
 }
 
 export function createUser(payload, adminApiKey) {
@@ -564,7 +564,7 @@ export function listPublishReviews(adminApiKey, params = {}) {
     if (params[key] !== undefined && params[key] !== "") qs.set(key, params[key]);
   }
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return fetchJson(`/admin/publish-reviews${suffix}`, { adminApiKey });
+  return fetchJson(`/admin/publish-reviews${suffix}`, { ...params, adminApiKey });
 }
 
 export function revertProductDraft(productId, adminApiKey) {

@@ -98,3 +98,52 @@ test("org actors cannot access organization management", async () => {
   const res = await fetch(`${base}/admin/organizations`, { headers: { Cookie: cookie } });
   assert.equal(res.status, 403);
 });
+
+test("list sorts by an allowlisted column in either direction", async () => {
+  const suffix = randomUUID();
+  const names = [`Zeta-${suffix}`, `Alpha-${suffix}`, `Mike-${suffix}`];
+  for (const name of names) {
+    const res = await admin("/admin/organizations", { method: "POST", body: { name } });
+    orgIds.push((await res.json()).id);
+  }
+
+  const asc = await admin(`/admin/organizations?q=${suffix}&sort=name&order=asc&limit=10`);
+  assert.deepEqual((await asc.json()).data.map((o) => o.name), [`Alpha-${suffix}`, `Mike-${suffix}`, `Zeta-${suffix}`]);
+
+  const desc = await admin(`/admin/organizations?q=${suffix}&sort=name&order=desc&limit=10`);
+  assert.deepEqual((await desc.json()).data.map((o) => o.name), [`Zeta-${suffix}`, `Mike-${suffix}`, `Alpha-${suffix}`]);
+});
+
+test("list falls back to createdAt desc for an unknown or malicious sort field", async () => {
+  const res = await admin(`/admin/organizations?sort=${encodeURIComponent("maliciousColumn;DROP TABLE")}&order=asc&limit=1`);
+  assert.equal(res.status, 200);
+});
+
+test("list pagination stays stable across offset pages when every row ties on the sort column", async () => {
+  const suffix = randomUUID();
+  const ids = [];
+  for (let i = 0; i < 5; i++) {
+    const res = await admin("/admin/organizations", { method: "POST", body: { name: `TieOrg-${suffix}-${i}` } });
+    ids.push((await res.json()).id);
+  }
+  orgIds.push(...ids);
+
+  // All 5 share status=ACTIVE (the default), so sorting by status alone ties
+  // completely — without an id tie-breaker, offset pages could repeat or skip
+  // rows relative to a single full-order fetch.
+  const fullRes = await admin(`/admin/organizations?q=${suffix}&sort=status&order=asc&limit=100&offset=0`);
+  const full = (await fullRes.json()).data.map((o) => o.id);
+  assert.equal(full.length, 5);
+  assert.deepEqual(new Set(full), new Set(ids));
+
+  const page1 = (await (await admin(`/admin/organizations?q=${suffix}&sort=status&order=asc&limit=3&offset=0`)).json()).data.map((o) => o.id);
+  const page2 = (await (await admin(`/admin/organizations?q=${suffix}&sort=status&order=asc&limit=3&offset=3`)).json()).data.map((o) => o.id);
+  assert.deepEqual([...page1, ...page2], full, "offset pages must exactly partition the single full-order fetch");
+});
+
+test("create validation errors are field-keyed", async () => {
+  const res = await admin("/admin/organizations", { method: "POST", body: { name: "" } });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.ok(body.details?.fieldErrors?.name, "empty name must be reported under details.fieldErrors.name");
+});

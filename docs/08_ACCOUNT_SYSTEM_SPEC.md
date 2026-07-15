@@ -789,13 +789,17 @@ Status codes:
 ### Organizations
 
 ```txt
-GET    /api/admin/organizations?limit=&offset=&status=&q=
+GET    /api/admin/organizations?limit=&offset=&status=&q=&sort=&order=
 POST   /api/admin/organizations
 GET    /api/admin/organizations/:id
 PATCH  /api/admin/organizations/:id
 POST   /api/admin/organizations/:id/disable
 POST   /api/admin/organizations/:id/enable
 ```
+
+`sort` is an allowlist (`name`/`slug`/`status`/`createdAt`, default `createdAt`);
+`order` is `asc`/`desc` (default `desc`). Unknown values silently fall back to
+the default rather than erroring — same convention as `adminAssetRoutes.js`.
 
 Only `SYSTEM_ADMIN` can create/update/disable/enable organizations.
 
@@ -804,7 +808,7 @@ MVP avoids `DELETE /organizations/:id`; hard delete org is phase sau.
 ### Users
 
 ```txt
-GET   /api/admin/users?limit=&offset=&organizationId=&role=&status=&q=
+GET   /api/admin/users?limit=&offset=&organizationId=&role=&status=&q=&sort=&order=
 POST  /api/admin/users
 GET   /api/admin/users/:id
 PATCH /api/admin/users/:id
@@ -812,6 +816,11 @@ POST  /api/admin/users/:id/disable
 POST  /api/admin/users/:id/enable
 POST  /api/admin/users/:id/logout-all
 ```
+
+`sort` is an allowlist (`email`/`displayName`/`status`/`createdAt`, default
+`createdAt`); `order` is `asc`/`desc` (default `desc`). `organizationRole` and
+organization name are intentionally not sortable here — they live on the
+related membership/organization row, not a plain column on `User`.
 
 Scope:
 

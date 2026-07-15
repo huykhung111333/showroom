@@ -1,6 +1,12 @@
 {
   "nav": {
     "ariaLabel": "Điều hướng quản trị",
+    "group": {
+      "work": "Công việc",
+      "content": "Nội dung",
+      "library": "Thư viện",
+      "admin": "Quản trị"
+    },
     "overview": "Tổng quan",
     "products": "Sản phẩm",
     "showrooms": "Showroom",
@@ -11,6 +17,10 @@
     "organizations": "Tổ chức",
     "users": "Người dùng",
     "logOut": "Đăng xuất"
+  },
+  "desktopGate": {
+    "title": "Cần màn hình máy tính",
+    "description": "Admin Console là không gian làm việc cho desktop. Vui lòng mở lại trên màn hình rộng tối thiểu 1024px."
   },
   "accounts": {
     "organizationsTitle": "Tổ chức",
@@ -49,8 +59,12 @@
     "userEnabledToast": "Đã bật người dùng \"{{email}}\".",
     "userDisabledToast": "Đã vô hiệu hoá người dùng \"{{email}}\".",
     "userUpdatedToast": "Đã cập nhật người dùng \"{{email}}\".",
+    "editUserDialogTitle": "Sửa người dùng \"{{email}}\"",
     "orgFiltersAriaLabel": "Bộ lọc tổ chức",
-    "userFiltersAriaLabel": "Bộ lọc người dùng"
+    "userFiltersAriaLabel": "Bộ lọc người dùng",
+    "discardDialogTitle": "Hủy các thay đổi chưa lưu?",
+    "discardDialogDesc": "Các thay đổi cho người dùng này sẽ bị mất.",
+    "discardConfirm": "Hủy bỏ"
   },
   "publishReviews": {
     "title": "Duyệt xuất bản",
@@ -95,7 +109,10 @@
     "asset-create": "Tạo tài nguyên",
     "asset-upload": "Tài nguyên",
     "asset-edit": "Tài nguyên",
-    "audit-events": "Nhật ký hoạt động"
+    "audit-events": "Nhật ký hoạt động",
+    "organizations-list": "Tổ chức",
+    "users-list": "Người dùng",
+    "publish-reviews": "Duyệt xuất bản"
   },
   "routeLoading": {
     "default": "Đang tải...",
