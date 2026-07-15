@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Buffer } from "node:buffer";
 import process from "node:process";
+import { assertNoSeriousA11yViolations } from "./a11y.js";
 
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 
@@ -295,6 +296,7 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Environment saved.")).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/environments$/);
+  await assertNoSeriousA11yViolations(page);
 });
 
 test("admin displays backend request IDs", async ({ page }) => {
@@ -340,6 +342,7 @@ test("audit log is authenticated, read-only, and supports filters and pagination
   await expect(page).toHaveURL(/success=true/);
   await page.getByRole("button", { name: "Next audit page" }).click();
   await expect(page).toHaveURL(/offset=25/);
+  await assertNoSeriousA11yViolations(page);
 });
 
 test("organization admin: create, search by URL, sort, and disable/enable", async ({ page }) => {
@@ -381,6 +384,7 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
 
   await page.goto("/admin/organizations");
   await expect(page.getByPlaceholder("Organization name")).toHaveValue("");
+  await assertNoSeriousA11yViolations(page);
 });
 
 test("user admin: create, edit, and disable/enable via the action menu", async ({ page }) => {
@@ -418,6 +422,51 @@ test("user admin: create, edit, and disable/enable via the action menu", async (
   await row.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Enable" }).click();
   await expect(row).toContainText("Active");
+  await assertNoSeriousA11yViolations(page);
+});
+
+test("showroom admin: list search, sort, and the row action menu", async ({ page }) => {
+  const suffix = Date.now();
+  const nameA = `Zeta Showroom ${suffix}`;
+  const nameB = `Alpha Showroom ${suffix}`;
+  const headers = { "x-admin-api-key": "test-admin-key" };
+  const ids = [];
+
+  try {
+    for (const name of [nameA, nameB]) {
+      const res = await page.request.post(`${API_BASE_URL}/api/admin/showrooms`, { headers, data: { name } });
+      expect(res.ok()).toBe(true);
+      ids.push((await res.json()).id);
+    }
+
+    await openAdmin(page, "/admin/showrooms");
+    await page.getByPlaceholder("Search by name, slug, or ID...").fill(String(suffix));
+    await expect(page).toHaveURL(new RegExp(`q=${suffix}`));
+    await expect(page.getByRole("row", { name: nameA })).toBeVisible();
+    await expect(page.getByRole("row", { name: nameB })).toBeVisible();
+
+    await page.getByRole("button", { name: "Name" }).click();
+    await expect(page).toHaveURL(/sort=name&order=asc/);
+    await expect(page.locator("tbody tr").first()).toContainText(nameB);
+
+    // Deliberately does not click "Edit showroom" + browser-back here: doing
+    // so surfaced a real, separate app.jsx/AdminApp.jsx popstate-desync bug
+    // (see docs/07_KNOWN_ISSUES.md) where AdminApp's own popstate listener
+    // never fires for a back-navigation out of the showroom editor even
+    // though AppRoot's sibling listener does — leaving the editor mounted
+    // over the list's restored URL. That's out of scope for the Phase 4
+    // primitives rebuild this spec otherwise covers.
+    const rowA = page.locator("tr", { hasText: nameA });
+    await rowA.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Duplicate showroom" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await assertNoSeriousA11yViolations(page);
+  } finally {
+    for (const id of ids) {
+      await page.request.delete(`${API_BASE_URL}/api/admin/showrooms/${id}`, { headers }).catch(() => null);
+    }
+  }
 });
 
 test("asset admin create, validate, edit, list, and delete flow", async ({ page }) => {
@@ -695,6 +744,7 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(editDialog.locator('input[value="images/hero.png"]')).toBeVisible();
   await editDialog.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/assets$/);
+  await assertNoSeriousA11yViolations(page);
 });
 
 test("product and environment editors offer only correctly typed assets", async ({ page }) => {
@@ -760,6 +810,7 @@ test("publish validation explains non-ready model assets", async ({ page }) => {
     await row.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Publish product" }).click();
     await expect(page.getByRole("alert")).toContainText("currently MISSING");
+    await assertNoSeriousA11yViolations(page);
   } finally {
     await page.request.delete(`${API_BASE_URL}/api/products/${id}`, { headers });
     await page.request.delete(`${API_BASE_URL}/api/admin/assets/${createdProduct.modelAsset.id}`, { headers });
@@ -778,6 +829,25 @@ test("theme switcher persists the chosen theme across reload", async ({ page }) 
 
   await page.reload();
   await expect(html).toHaveAttribute("data-admin-theme", "dark");
+});
+
+test("rebuilt admin shell renders cleanly across themes and desktop breakpoints", async ({ page }) => {
+  // Organizations is the representative screen here: it has the fullest set
+  // of Phase 4 primitives (PageHeader, search, filters, SortableHeader,
+  // DataTable, EmptyState, dialogs) of any single rebuilt screen.
+  await openAdmin(page, "/admin/organizations");
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((value) => window.localStorage.setItem("showroom.adminTheme", value), theme);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-admin-theme", theme);
+
+    for (const width of [1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByRole("button", { name: "Create organization" }).first()).toBeVisible();
+      await assertNoSeriousA11yViolations(page);
+    }
+  }
 });
 
 test("below 1024px every admin route shows the desktop-only gate instead of content", async ({ page }) => {

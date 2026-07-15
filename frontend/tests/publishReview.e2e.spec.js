@@ -11,6 +11,7 @@
  */
 import { expect, test } from "@playwright/test";
 import process from "node:process";
+import { assertNoSeriousA11yViolations } from "./a11y.js";
 
 const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 const CSRF_COOKIE_NAME = "showroom_csrf";
@@ -151,6 +152,7 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   await page.goto("/admin/publish-reviews");
   const row = page.locator("tr", { hasText: product.id });
   await expect(row).toBeVisible({ timeout: 10_000 });
+  await assertNoSeriousA11yViolations(page);
   await row.getByRole("button", { name: "Approve" }).click();
   await expect(row).toBeHidden({ timeout: 10_000 });
 

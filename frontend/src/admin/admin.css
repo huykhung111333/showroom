@@ -40,7 +40,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--adm-green);
+  /* Fixed rather than var(--adm-green): that token is tuned to work as an
+     accent (borders, icons, large-text badges) in both themes, but at this
+     badge's small bold size neither theme's --adm-green clears 4.5:1 for
+     white text. #047857 does in both, so it doesn't need to vary by theme. */
+  background: #047857;
   border-radius: 7px;
   color: #fff;
   font-size: 10px;
@@ -58,7 +62,7 @@
 
 .admin-sidebar-sub {
   font-size: 10px;
-  color: var(--adm-faint);
+  color: var(--adm-muted);
   font-weight: 500;
   line-height: 1.3;
   margin-top: 1px;
@@ -85,7 +89,7 @@
 
 .admin-sidebar-group-label {
   padding: 4px 10px 4px 20px;
-  color: var(--adm-faint);
+  color: var(--adm-muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -151,7 +155,7 @@
 }
 
 .admin-sidebar-logout {
-  color: var(--adm-faint);
+  color: var(--adm-muted);
 }
 
 .admin-sidebar-logout:hover {
@@ -1461,7 +1465,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   background:
-    linear-gradient(180deg, rgba(20, 28, 42, 0.98), rgba(16, 22, 34, 0.96)),
+    linear-gradient(180deg, rgba(var(--adm-glass-rgb), 0.98), rgba(var(--adm-glass-rgb), 0.96)),
     radial-gradient(circle at top right, rgba(16, 185, 129, 0.09), transparent 32%);
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
@@ -1571,11 +1575,11 @@
 }
 
 .admin-assets-row td {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.2), rgba(15, 23, 42, 0.08));
+  background: linear-gradient(180deg, rgba(var(--adm-glass-rgb), 0.2), rgba(var(--adm-glass-rgb), 0.08));
 }
 
 .admin-assets-row:hover td {
-  background: linear-gradient(180deg, rgba(20, 33, 56, 0.6), rgba(20, 33, 56, 0.28));
+  background: linear-gradient(180deg, rgba(var(--adm-glass-hover-rgb), 0.6), rgba(var(--adm-glass-hover-rgb), 0.28));
 }
 
 .admin-assets-row--model td,
@@ -1988,7 +1992,7 @@
   padding: 0.35rem 0.5rem;
   border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: 12px;
-  background: rgba(17, 24, 39, 0.96);
+  background: rgba(var(--adm-glass-rgb), 0.96);
   backdrop-filter: blur(12px);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
 }
@@ -2006,13 +2010,13 @@
   padding: 0 0.58rem;
   border: 1px solid var(--adm-border-2);
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.35);
+  background: rgba(var(--adm-glass-rgb), 0.35);
   transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
 }
 
 .admin-assets-searchbox:hover {
   border-color: rgba(96, 165, 250, 0.28);
-  background: rgba(20, 31, 50, 0.52);
+  background: rgba(var(--adm-glass-hover-rgb), 0.52);
 }
 
 .admin-assets-searchbox svg {
@@ -2065,7 +2069,7 @@
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 14px;
   background:
-    linear-gradient(180deg, rgba(15, 23, 42, 0.42), rgba(15, 23, 42, 0.18)),
+    linear-gradient(180deg, rgba(var(--adm-glass-rgb), 0.42), rgba(var(--adm-glass-rgb), 0.18)),
     radial-gradient(circle at top right, rgba(16, 185, 129, 0.08), transparent 32%);
 }
 
