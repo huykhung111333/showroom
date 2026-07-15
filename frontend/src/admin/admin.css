@@ -2977,7 +2977,7 @@
   flex: 0 0 auto;
 }
 
-.admin-audit-card {
+.admin-audit-page {
   gap: 0.55rem;
   height: calc(100vh - 8rem);
   min-height: 0;

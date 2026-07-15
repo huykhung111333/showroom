@@ -3,6 +3,7 @@ import { Filter, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { loadAuditEvents } from "./adminApi";
 import { AdminError, CompactPager, StatusBadge } from "./AdminCommon";
+import { DataTable } from "./primitives/DataTable.jsx";
 
 const ACTIONS = [
   "auth.login",
@@ -89,7 +90,7 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
   const rangeLabel = formatRange(t, state.pagination, state.items.length);
 
   return (
-    <section className="admin-card admin-assets-card admin-audit-card">
+    <section className="admin-list-page admin-audit-page">
       <div className="admin-assets-topbar admin-audit-topbar">
         <label className="admin-assets-toolbar__search">
           <span className="admin-assets-searchbox">
@@ -164,39 +165,40 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
       {!loading && state.error && <AdminError error={state.error} />}
       {!loading && !state.error && state.items.length === 0 && <p className="admin-muted">{t("audit.empty")}</p>}
       {!loading && !state.error && state.items.length > 0 && (
-        <div className="admin-table-wrapper admin-audit-table-wrapper">
-          <table className="admin-table admin-assets-table admin-audit-table">
-            <thead>
-              <tr>
-                <th>{t("audit.colTime")}</th>
-                <th>{t("audit.colAction")}</th>
-                <th>{t("audit.colTarget")}</th>
-                <th>{t("audit.colActor")}</th>
-                <th>{t("audit.colResult")}</th>
-                <th>{t("audit.colRequest")}</th>
-                <th>{t("audit.colMetadata")}</th>
+        <DataTable
+          className="admin-audit-table-wrapper"
+          tableClassName="admin-assets-table admin-audit-table"
+        >
+          <thead>
+            <tr>
+              <th>{t("audit.colTime")}</th>
+              <th>{t("audit.colAction")}</th>
+              <th>{t("audit.colTarget")}</th>
+              <th>{t("audit.colActor")}</th>
+              <th>{t("audit.colResult")}</th>
+              <th>{t("audit.colRequest")}</th>
+              <th>{t("audit.colMetadata")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.items.map((event) => (
+              <tr key={event.id}>
+                <td className="admin-audit-time" title={formatFullDate(i18n.language, event.timestamp)}>{formatCompactDate(i18n.language, event.timestamp)}</td>
+                <td><code className="admin-audit-code">{event.action}</code></td>
+                <td className="admin-audit-target">
+                  <span>{event.targetType}</span>
+                  <code title={event.targetId ?? "-"}>{event.targetId ?? "-"}</code>
+                </td>
+                <td className="admin-audit-actor" title={event.actor}>{event.actor}</td>
+                <td><StatusBadge status={event.success ? "SUCCESS" : "FAILURE"} /></td>
+                <td><code className="admin-audit-request" title={event.requestId}>{event.requestId}</code></td>
+                <td className="admin-audit-metadata">
+                  <MetadataCell metadata={event.metadata} expanded={Boolean(expandedMetadata[event.id])} onToggle={() => setExpandedMetadata((current) => ({ ...current, [event.id]: !current[event.id] }))} />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {state.items.map((event) => (
-                <tr key={event.id}>
-                  <td className="admin-audit-time" title={formatFullDate(i18n.language, event.timestamp)}>{formatCompactDate(i18n.language, event.timestamp)}</td>
-                  <td><code className="admin-audit-code">{event.action}</code></td>
-                  <td className="admin-audit-target">
-                    <span>{event.targetType}</span>
-                    <code title={event.targetId ?? "-"}>{event.targetId ?? "-"}</code>
-                  </td>
-                  <td className="admin-audit-actor" title={event.actor}>{event.actor}</td>
-                  <td><StatusBadge status={event.success ? "SUCCESS" : "FAILURE"} /></td>
-                  <td><code className="admin-audit-request" title={event.requestId}>{event.requestId}</code></td>
-                  <td className="admin-audit-metadata">
-                    <MetadataCell metadata={event.metadata} expanded={Boolean(expandedMetadata[event.id])} onToggle={() => setExpandedMetadata((current) => ({ ...current, [event.id]: !current[event.id] }))} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </DataTable>
       )}
     </section>
   );
