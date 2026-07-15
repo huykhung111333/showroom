@@ -458,6 +458,25 @@ test("T15: asset list is a bounded envelope with server-side search, sort, and p
   }
 });
 
+test("asset list: q also matches mimeType and the friendly name at metadata.name", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const byMime = await prisma.asset.create({
+    data: { key: `images/mime-${suffix}.bin`, kind: "IMAGE", mimeType: `image/x-custom-${suffix}` },
+  });
+  const byName = await prisma.asset.create({
+    data: { key: `images/name-${suffix}.png`, kind: "IMAGE", metadata: { name: `Friendly Name ${suffix}` } },
+  });
+  try {
+    const mimeRes = await request(`/admin/assets?q=x-custom-${suffix}&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(mimeRes.body.data.map((a) => a.id), [byMime.id]);
+
+    const nameRes = await request(`/admin/assets?q=Friendly%20Name%20${suffix}&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(nameRes.body.data.map((a) => a.id), [byName.id]);
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: [byMime.id, byName.id] } } });
+  }
+});
+
 test("asset list sort is tie-broken by id so paging never drops or repeats a row", async () => {
   // All three assets share the same kind, so sorting by kind alone ties on
   // every row — without an id tie-breaker, offset pagination over a tied
@@ -483,5 +502,59 @@ test("asset list sort is tie-broken by id so paging never drops or repeats a row
     assert.deepEqual([...combinedIds].sort(), [...ids].sort(), "every asset appears exactly once across both pages");
   } finally {
     await prisma.asset.deleteMany({ where: { id: { in: ids } } });
+  }
+});
+
+test("asset list: sizeFilter narrows by sizeBytes range", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const small = await prisma.asset.create({ data: { key: `images/size-${suffix}-small.png`, kind: "IMAGE", sizeBytes: 500 } });
+  const large = await prisma.asset.create({ data: { key: `images/size-${suffix}-large.png`, kind: "IMAGE", sizeBytes: 5 * 1024 * 1024 } });
+  const unknown = await prisma.asset.create({ data: { key: `images/size-${suffix}-unknown.png`, kind: "IMAGE", sizeBytes: null } });
+  try {
+    const lt1mb = await request(`/admin/assets?q=size-${suffix}&sizeFilter=LT_1MB&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(lt1mb.body.data.map((a) => a.id), [small.id]);
+
+    const gte1mb = await request(`/admin/assets?q=size-${suffix}&sizeFilter=GTE_1MB&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(gte1mb.body.data.map((a) => a.id), [large.id]);
+
+    const empty = await request(`/admin/assets?q=size-${suffix}&sizeFilter=EMPTY&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(empty.body.data.map((a) => a.id), [unknown.id]);
+
+    const invalid = await request(`/admin/assets?sizeFilter=BOGUS&limit=1`, { headers: adminHeaders });
+    assert.equal(invalid.response.status, 400);
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: [small.id, large.id, unknown.id] } } });
+  }
+});
+
+test("asset list: validated filter narrows by lastValidatedAt", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const validated = await prisma.asset.create({ data: { key: `images/val-${suffix}-yes.png`, kind: "IMAGE", lastValidatedAt: new Date() } });
+  const never = await prisma.asset.create({ data: { key: `images/val-${suffix}-no.png`, kind: "IMAGE", lastValidatedAt: null } });
+  try {
+    const validatedRes = await request(`/admin/assets?q=val-${suffix}&validated=VALIDATED&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(validatedRes.body.data.map((a) => a.id), [validated.id]);
+
+    const neverRes = await request(`/admin/assets?q=val-${suffix}&validated=NEVER&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(neverRes.body.data.map((a) => a.id), [never.id]);
+
+    const invalid = await request(`/admin/assets?validated=BOGUS&limit=1`, { headers: adminHeaders });
+    assert.equal(invalid.response.status, 400);
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: [validated.id, never.id] } } });
+  }
+});
+
+test("asset list: sort also accepts sizeBytes and lastValidatedAt", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const a = await prisma.asset.create({ data: { key: `images/sort-${suffix}-a.png`, kind: "IMAGE", sizeBytes: 100 } });
+  const b = await prisma.asset.create({ data: { key: `images/sort-${suffix}-b.png`, kind: "IMAGE", sizeBytes: 200 } });
+  try {
+    const asc = await request(`/admin/assets?q=sort-${suffix}&sort=sizeBytes&order=asc&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(asc.body.data.map((x) => x.id), [a.id, b.id]);
+    const desc = await request(`/admin/assets?q=sort-${suffix}&sort=sizeBytes&order=desc&limit=10`, { headers: adminHeaders });
+    assert.deepEqual(desc.body.data.map((x) => x.id), [b.id, a.id]);
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: [a.id, b.id] } } });
   }
 });

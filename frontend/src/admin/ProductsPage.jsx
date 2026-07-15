@@ -230,7 +230,7 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
             />
           )}
           {items.length > 0 && (
-            <DataTable>
+            <DataTable tableClassName="admin-assets-table">
               <thead>
                 <tr>
                   <th>{t("products.colPreview")}</th>

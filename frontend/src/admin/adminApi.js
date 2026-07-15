@@ -137,6 +137,8 @@ export async function loadAdminAssetsPage(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.kind) params.set("kind", options.kind);
   if (options.status) params.set("status", options.status);
+  if (options.sizeFilter) params.set("sizeFilter", options.sizeFilter);
+  if (options.validated) params.set("validated", options.validated);
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.order) params.set("order", options.order);

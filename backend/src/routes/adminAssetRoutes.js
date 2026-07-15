@@ -53,10 +53,23 @@ router.get(
     if (tagList.some((tag) => !assetPurposeTag.options.includes(tag))) {
       throw new ApiError(400, "Invalid asset tag filter");
     }
+    if (req.query.sizeFilter && !["EMPTY", "LT_1MB", "GTE_1MB"].includes(req.query.sizeFilter)) {
+      throw new ApiError(400, "Invalid asset size filter");
+    }
+    if (req.query.validated && !["VALIDATED", "NEVER"].includes(req.query.validated)) {
+      throw new ApiError(400, "Invalid asset validated filter");
+    }
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const ONE_MB = 1024 * 1024;
     const where = {
       ...resourceScopeWhere(req.actor),
-      ...(req.query.kind ? { kind: req.query.kind } : {}),
+      // OTHER is a permissive catch-all kind (skips extension/content-type
+      // validation) with no admin catalog surface — the kind filter dropdown
+      // never offers it, and no picker has ever requested it implicitly. The
+      // admin list previously filtered it out client-side after fetching
+      // everything; this is that same exclusion, moved server-side. An
+      // explicit ?kind=OTHER still works for any caller that really wants it.
+      ...(req.query.kind ? { kind: req.query.kind } : { kind: { not: "OTHER" } }),
       ...(req.query.status ? { status: req.query.status } : {}),
       // Preview thumbnails are real Asset rows (see AssetPreviewJob.outputImageAsset)
       // so they're reachable for asset management, but callers picking an image
@@ -68,12 +81,26 @@ router.get(
       // hotspot image), so this narrows the pool without excluding anything
       // that doesn't have tags set at all when the caller omits this param.
       ...(tagList.length ? { tags: { some: { tag: { in: tagList } } } } : {}),
-      // Server-side search over the asset key (safe relative path). Runs in the
+      // Server-side search over the asset key (safe relative path), MIME type,
+      // and the friendly display name stored at metadata.name. Runs in the
       // database, not client-side over a full fetch.
-      ...(q ? { key: { contains: q, mode: "insensitive" } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { key: { contains: q, mode: "insensitive" } },
+              { mimeType: { contains: q, mode: "insensitive" } },
+              { metadata: { path: ["name"], string_contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+      ...(req.query.sizeFilter === "EMPTY" ? { sizeBytes: null } : {}),
+      ...(req.query.sizeFilter === "LT_1MB" ? { sizeBytes: { not: null, lt: ONE_MB } } : {}),
+      ...(req.query.sizeFilter === "GTE_1MB" ? { sizeBytes: { gte: ONE_MB } } : {}),
+      ...(req.query.validated === "VALIDATED" ? { lastValidatedAt: { not: null } } : {}),
+      ...(req.query.validated === "NEVER" ? { lastValidatedAt: null } : {}),
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
-    const SORT_FIELDS = new Set(["createdAt", "updatedAt", "key"]);
+    const SORT_FIELDS = new Set(["createdAt", "updatedAt", "key", "sizeBytes", "lastValidatedAt"]);
     const sortField = SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "createdAt";
     const sortOrder = req.query.order === "asc" ? "asc" : "desc";
     // T15: always bounded — a default limit and a hard max apply even when the

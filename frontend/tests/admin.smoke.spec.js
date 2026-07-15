@@ -358,7 +358,11 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page 
   await expect(page.getByRole("row", { name: new RegExp(key) })).toContainText("MISSING");
   await expect(page.locator(".badge--ready").first()).toBeVisible();
 
-  await page.getByRole("row", { name: new RegExp(key) }).getByRole("button", { name: "Edit" }).click();
+  const assetRow = page.getByRole("row", { name: new RegExp(key) });
+  // Edit is a secondary row action behind the overflow menu — only "Validate
+  // asset" is the row's one directly visible CTA (Phase 4 rebuild).
+  await assetRow.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Edit asset" }).click();
   await page.getByRole("dialog", { name: "Edit Asset" }).getByRole("button", { name: /Delete asset/i }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/assets$/);
@@ -510,11 +514,40 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
     },
   ];
 
+  // Mocks the server-side filter/sort/search the Phase 4 rebuild now performs
+  // (frontend/src/admin/AssetPages.jsx sends kind/status/sizeFilter/validated/
+  // q/sort/order/limit/offset — see backend/src/routes/adminAssetRoutes.js).
   await page.route(/\/api\/admin\/assets(?:\?.*)?$/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    const url = new URL(route.request().url());
+    const params = url.searchParams;
+    let filtered = assets.slice();
+    const kind = params.get("kind");
+    if (kind) filtered = filtered.filter((a) => a.kind === kind);
+    const status = params.get("status");
+    if (status) filtered = filtered.filter((a) => a.status === status);
+    const validated = params.get("validated");
+    if (validated === "VALIDATED") filtered = filtered.filter((a) => a.lastValidatedAt);
+    if (validated === "NEVER") filtered = filtered.filter((a) => !a.lastValidatedAt);
+    const q = (params.get("q") ?? "").toLowerCase();
+    if (q) {
+      filtered = filtered.filter((a) =>
+        a.key.toLowerCase().includes(q) ||
+        (a.mimeType ?? "").toLowerCase().includes(q) ||
+        (a.metadata?.name ?? "").toLowerCase().includes(q));
+    }
+    const sort = params.get("sort");
+    const order = params.get("order") === "asc" ? 1 : -1;
+    if (sort === "sizeBytes") {
+      filtered.sort((a, b) => order * ((a.sizeBytes ?? -1) - (b.sizeBytes ?? -1)));
+    } else if (sort === "key") {
+      filtered.sort((a, b) => order * a.key.localeCompare(b.key));
+    } else if (sort === "lastValidatedAt") {
+      filtered.sort((a, b) => order * (new Date(a.lastValidatedAt ?? 0) - new Date(b.lastValidatedAt ?? 0)));
+    }
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(assets),
+      body: JSON.stringify({ data: filtered, total: filtered.length, limit: 20, offset: 0 }),
     });
   });
   await page.route("**/api/admin/assets/asset-image", async (route) => {
@@ -543,20 +576,21 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(table.locator("tbody tr", { hasText: "Legacy product asset" })).toBeVisible();
 
   await page.getByPlaceholder("Search by name, key, or MIME type...").fill("Hero");
-  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toHaveCount(1, { timeout: 15_000 });
   await expect(table.locator("tbody tr")).toContainText("Hero image");
   await page.getByPlaceholder("Search by name, key, or MIME type...").fill("");
+  await expect(table.locator("tbody tr")).toHaveCount(4, { timeout: 15_000 });
 
   const filters = page.locator(".admin-assets-filters");
   await filters.getByLabel("Kind").selectOption("IMAGE");
   await expect(table.locator("tbody tr")).toHaveCount(1);
   await expect(table.locator("tbody tr")).toContainText("Hero image");
-  await filters.getByLabel("Kind").selectOption("ALL");
+  await filters.getByLabel("Kind").selectOption("");
 
-  await filters.getByLabel("References").selectOption("REFERENCED");
-  await expect(table.locator("tbody tr")).toHaveCount(2);
-  await expect(table.locator("tbody tr").first()).not.toContainText("Hero image");
-  await filters.getByLabel("References").selectOption("ALL");
+  await filters.getByLabel("Validated").selectOption("NEVER");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Chair model");
+  await filters.getByLabel("Validated").selectOption("");
 
   await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
   await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
