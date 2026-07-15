@@ -1,6 +1,6 @@
 # Current State
 
-Last consolidated: 2026-07-09.
+Last consolidated: 2026-07-15.
 
 ## Maturity Snapshot
 
@@ -13,6 +13,13 @@ The account system (`docs/08_ACCOUNT_SYSTEM_SPEC.md`) and the publish-approval
 workflow (`docs/10_PUBLISH_APPROVAL_SPEC.md`) are implemented, merged to
 `main`, and deployed to production as of 2026-07-09 (PR #8): legacy JWT/env
 admin auth no longer exists in the runtime.
+
+The Admin Console redesign (`docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md`) is
+implemented and gate-verified (`npm run release:verify` green) on this branch
+as of 2026-07-15, but **not yet merged to `main`** — per the plan's own
+big-bang strategy, it built up across six phases on one branch and cuts over
+in a single merge, which is the only step in the plan that changes what ships
+to users.
 
 Production readiness is still blocked mostly by external operations and asset
 quality: backup/restore ownership, monitoring, R2 state, asset optimization,
@@ -32,11 +39,24 @@ Core platform:
   12-item load-more batches, and consistent loading/error/empty states.
 - V1 product showroom with variants, HDR environments, hotspots, guided tour,
   screenshot, fullscreen, share URL, loading/error fallback.
-- Admin dashboard for products, environments, assets, uploads, audit events,
-  showrooms, and room templates.
-- Assets, environments, and audit events have dense desktop Admin catalog
-  screens with shared search/filter idioms, compact tables, modal editing, and
-  icon-first row actions.
+- Admin Console redesign (`docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md`) implemented
+  2026-07-15 (this branch, pending merge — see Maturity Snapshot): the shell
+  supports light/dark theme (persisted preference,
+  falls back to OS default) at a desktop-only breakpoint (<1024px shows a
+  gate screen everywhere, including login). Products, Assets, Environments,
+  Showrooms, Audit, Organizations, Users, and Publish Reviews are all rebuilt
+  on a shared primitive set (`PageHeader`, `ListPage`, `DataTable`,
+  `SortableHeader`, `ActionMenu`, `ConfirmDialog`, `FormField`, `EmptyState`)
+  under `frontend/src/admin/primitives/`: server-driven search/sort/filter/
+  pagination via a shared URL-state contract (`adminListUrlParams.js`), one
+  visible primary action per row with the rest behind an overflow
+  `ActionMenu`, and empty/error states with a recovery action everywhere.
+  Audit and Publish Reviews kept their existing response envelopes and
+  permission logic — only their presentation layer changed. The Operations
+  Overview (`/admin`) is a triage queue: every summary card, issue row,
+  health stat, and readiness row deep-links into the relevant list already
+  pre-filtered, or straight to the one affected record when there is no
+  cheap server-side bulk filter for it.
 - PostgreSQL schema and migrations via Prisma 7.
 - Asset table, local/R2 provider abstraction, validation lifecycle, and direct
   R2 upload pipeline.
@@ -267,3 +287,10 @@ canonical:
 - SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
   or edge rendering to see it.
 - Visual regression and full WebGL CI coverage remain limited.
+- Browser back-navigation anywhere in the Admin app can leave the previous
+  route's DOM mounted while the URL bar has already reverted — found
+  2026-07-15 during the Admin Console redesign's E2E work; `AppRoot.jsx`'s
+  `popstate` listener fires correctly but `AdminApp.jsx`'s sibling listener
+  does not, for a reason not yet isolated. Root cause and fix tracked in
+  `docs/07_KNOWN_ISSUES.md`; current E2E tests route around it with
+  `page.goto()` instead of `page.goBack()`.
