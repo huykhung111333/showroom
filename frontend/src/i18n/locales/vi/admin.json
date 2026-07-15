@@ -502,7 +502,7 @@
     "emptyTitle": "Chưa có showroom nào.",
     "emptyDesc": "Showroom là không gian nhóm nhiều sản phẩm lại với nhau.",
     "newShowroom": "Showroom Mới",
-    "searchPlaceholder": "Tìm theo tên, slug hoặc ID (trang hiện tại)...",
+    "searchPlaceholder": "Tìm theo tên, slug hoặc ID...",
     "filtersAriaLabel": "Bộ lọc showroom",
     "spaceTypeLabel": "Loại không gian",
     "allSpaceTypes": "Tất cả loại không gian",

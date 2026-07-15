@@ -68,7 +68,15 @@ router.get(
       ...resourceScopeWhere(req.actor),
       ...(req.query.status ? { status: req.query.status } : {}),
       ...(req.query.spaceType ? { spaceType: req.query.spaceType } : {}),
-      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { id: { contains: q, mode: "insensitive" } },
+              { slug: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
     const SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);

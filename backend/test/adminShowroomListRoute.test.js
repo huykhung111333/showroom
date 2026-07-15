@@ -36,12 +36,20 @@ async function createShowroom(name) {
   const res = await admin("/admin/showrooms", { method: "POST", body: JSON.stringify({ name }) });
   const body = await res.json();
   showroomIds.push(body.id);
-  return body.id;
+  return body;
 }
+
+test("admin showrooms list: q searches name, id, and slug", async () => {
+  const suffix = randomUUID();
+  const { id, slug } = await createShowroom(`Searchable-${suffix}`);
+
+  const bySlug = await (await admin(`/admin/showrooms?q=${slug}&limit=10`)).json();
+  assert.deepEqual(bySlug.data.map((s) => s.id), [id]);
+});
 
 test("admin showrooms list: q searches name and id", async () => {
   const suffix = randomUUID();
-  const id = await createShowroom(`Searchable-${suffix}`);
+  const { id } = await createShowroom(`Searchable-${suffix}`);
 
   const byName = await (await admin(`/admin/showrooms?q=${suffix}&limit=10`)).json();
   assert.deepEqual(byName.data.map((s) => s.id), [id]);
@@ -70,7 +78,7 @@ test("admin showrooms list: falls back to updatedAt desc for an unknown sort fie
 test("admin showrooms list: pagination stays stable across offset pages when every row ties on the sort column", async () => {
   const suffix = randomUUID();
   const ids = [];
-  for (let i = 0; i < 5; i++) ids.push(await createShowroom(`TieShowroom-${suffix}-${i}`));
+  for (let i = 0; i < 5; i++) ids.push((await createShowroom(`TieShowroom-${suffix}-${i}`)).id);
 
   // All 5 share status=DRAFT (the default), so sorting by status alone ties
   // completely — without an id tie-breaker, offset pages could repeat or skip

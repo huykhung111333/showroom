@@ -141,26 +141,32 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
     const row = page.locator("tr", { hasText: productId });
     await expect(row).toContainText("Draft");
 
+    // Publish/Unpublish/Archive are secondary row actions behind the
+    // overflow menu — only "Open visual editor" is the row's one directly
+    // visible CTA (Phase 4 rebuild, docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md).
     const publishResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "PATCH" &&
         response.url().endsWith(`/api/admin/products/${productId}/publish`),
     );
-    await row.getByRole("button", { name: "Publish" }).click();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Publish product" }).click();
     expect((await publishResponse).ok()).toBe(true);
     await expect(row).toContainText("Published");
-    await expect(row.getByRole("button", { name: "Unpublish" })).toBeVisible();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Unpublish product" })).toBeVisible();
 
     const unpublishResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "PATCH" &&
         response.url().endsWith(`/api/admin/products/${productId}/unpublish`),
     );
-    await row.getByRole("button", { name: "Unpublish" }).click();
+    await page.getByRole("menuitem", { name: "Unpublish product" }).click();
     expect((await unpublishResponse).ok()).toBe(true);
     await expect(row).toContainText("Draft");
 
-    await row.getByRole("button", { name: "Archive" }).click();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Archive product" }).click();
     const archiveDialog = page.getByRole("dialog");
     await expect(archiveDialog).toBeVisible();
     await expect(archiveDialog).toContainText("Archive Product");
@@ -172,7 +178,8 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
     await archiveDialog.getByRole("button", { name: "Archive" }).click();
     expect((await archiveResponse).ok()).toBe(true);
     await expect(row).toContainText("Archived");
-    await expect(row.getByRole("button", { name: "Publish" })).toBeVisible();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Publish product" })).toBeVisible();
   } finally {
     await page.request.delete(`${API_BASE_URL}/api/products/${productId}`, {
       headers: adminHeaders,

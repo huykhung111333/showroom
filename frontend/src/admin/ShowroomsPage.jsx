@@ -1,8 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Archive,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   EyeOff,
   Filter,
@@ -18,12 +16,19 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   AdminError,
+  CompactPager,
   ConfirmDialog,
   EmptyState,
   Modal,
+  SortableHeader,
   StatusBadge,
   useToast,
 } from "./AdminCommon";
+import { ActionMenu } from "./primitives/ActionMenu.jsx";
+import { DataTable } from "./primitives/DataTable.jsx";
+import { FormField } from "./primitives/FormField.jsx";
+import { PageHeader } from "./primitives/PageHeader.jsx";
+import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import { createShowroom, deleteShowroom, duplicateShowroom, loadAdminShowrooms, setShowroomStatus } from "./adminApi";
 
 // Lifecycle transitions offered per current status, mirroring the backend
@@ -58,6 +63,7 @@ function statusActions(status) {
 }
 
 const PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 300;
 
 const SHOWROOM_STATUS_VALUES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
 const SHOWROOM_SPACE_TYPE_VALUES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"];
@@ -65,6 +71,11 @@ const SHOWROOM_SPACE_TYPE_VALUES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE
 export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
   const { t } = useTranslation("admin");
   const formatDate = useFormatDate();
+  const { status: statusFilter, q, sort, order, offset } = parseListParams(search);
+  const searchParams = new URLSearchParams(search);
+  const spaceTypeFilter = searchParams.get("spaceType") ?? "";
+  const [queryInput, setQueryInput] = useState(q);
+  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loadedKey, setLoadedKey] = useState(null);
@@ -74,14 +85,22 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [statusTarget, setStatusTarget] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [query, setQuery] = useState("");
   const toast = useToast();
-
-  const params = useMemo(() => new URLSearchParams(search), [search]);
-  const statusFilter = params.get("status") ?? "";
-  const spaceTypeFilter = params.get("spaceType") ?? "";
-  const offset = Math.max(0, Number(params.get("offset") ?? 0));
   const loading = loadedKey !== search;
+
+  if (q !== queryInputSyncedTo) {
+    setQueryInputSyncedTo(q);
+    setQueryInput(q);
+  }
+
+  useEffect(() => {
+    if (queryInput === q) return undefined;
+    const timer = setTimeout(() => {
+      onNavigate(buildListUrl("/admin/showrooms", search, { q: queryInput }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
+  }, [queryInput, q]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,6 +109,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
       offset,
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(spaceTypeFilter ? { spaceType: spaceTypeFilter } : {}),
+      ...(q ? { q } : {}),
+      ...(sort ? { sort, order } : {}),
       signal: controller.signal,
     })
       .then((body) => {
@@ -106,32 +127,19 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
         }
       });
     return () => controller.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- offset/statusFilter/spaceTypeFilter are derived from search; search dep is authoritative
-  }, [adminApiKey, search]);
+  }, [adminApiKey, search, offset, statusFilter, spaceTypeFilter, q, sort, order]);
 
-  // Client-side search within current page; server always returns updatedAt desc.
-  const displayed = useMemo(() => {
-    if (!query.trim()) return items;
-    const q = query.trim().toLowerCase();
-    return items.filter(
-      (item) =>
-        (item.name ?? "").toLowerCase().includes(q) ||
-        (item.slug ?? "").toLowerCase().includes(q) ||
-        (item.id ?? "").toLowerCase().includes(q),
-    );
-  }, [items, query]);
+  function updateFilter(name, value) {
+    onNavigate(buildListUrl("/admin/showrooms", search, { [name]: value }));
+  }
 
-  function updateServerFilter(name, value) {
-    const next = new URLSearchParams(search);
-    if (value) next.set(name, value); else next.delete(name);
-    next.delete("offset");
-    onNavigate(`/admin/showrooms${next.size ? `?${next}` : ""}`);
+  function toggleSort(column) {
+    const next = sort !== column ? "asc" : order === "asc" ? "desc" : null;
+    onNavigate(buildListUrl("/admin/showrooms", search, next ? { sort: column, order: next } : { sort: "", order: "" }));
   }
 
   function paginate(newOffset) {
-    const next = new URLSearchParams(search);
-    if (newOffset > 0) next.set("offset", String(newOffset)); else next.delete("offset");
-    onNavigate(`/admin/showrooms${next.size ? `?${next}` : ""}`);
+    onNavigate(buildListUrl("/admin/showrooms", search, { offset: newOffset > 0 ? String(newOffset) : "" }));
   }
 
   const clearFilters = useCallback(() => {
@@ -143,6 +151,21 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
   const hasNext = offset + PAGE_SIZE < total;
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(offset + items.length, total);
+  const sortState = { key: sort || null, direction: order };
+
+  function reload() {
+    return loadAdminShowrooms(adminApiKey, {
+      limit: PAGE_SIZE,
+      offset,
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(spaceTypeFilter ? { spaceType: spaceTypeFilter } : {}),
+      ...(q ? { q } : {}),
+      ...(sort ? { sort, order } : {}),
+    }).then((body) => {
+      setItems(body.data ?? []);
+      setTotal(body.total ?? 0);
+    });
+  }
 
   async function createNew(name) {
     setActionId("new");
@@ -162,8 +185,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     try {
       await duplicateShowroom(item.id, `Copy of ${item.name}`, adminApiKey);
       // Reload to reflect server sort order rather than prepending optimistically.
-      const next = new URLSearchParams(search);
-      onNavigate(`/admin/showrooms${next.size ? `?${next}` : ""}`);
+      await reload();
       toast?.(t("showrooms.toastDuplicated", { name: item.name }));
     } catch (err) {
       setActionErrors((current) => ({ ...current, [item.id]: err }));
@@ -222,10 +244,10 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
     }
   }
 
-  const isEmpty = !loading && !error && total === 0 && !statusFilter && !spaceTypeFilter;
+  const isEmpty = !loading && !error && total === 0 && !statusFilter && !spaceTypeFilter && !q;
 
   return (
-    <section className="admin-card admin-assets-card">
+    <section className="admin-list-page">
       {deleteTarget && (
         <ConfirmDialog
           title={t("showrooms.deleteDialogTitle")}
@@ -254,6 +276,20 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
           onCancel={() => setShowCreateDialog(false)}
         />
       )}
+
+      <PageHeader
+        actions={
+          <button
+            type="button"
+            className="admin-assets-button admin-assets-button--primary"
+            disabled={actionId === "new"}
+            onClick={() => setShowCreateDialog(true)}
+          >
+            <Plus size={14} />
+            <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}</span>
+          </button>
+        }
+      />
 
       {error && actionId !== "new" && <AdminError error={error} />}
       {loading && <p className="admin-muted">{t("showrooms.loading")}</p>}
@@ -286,47 +322,21 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
                   placeholder={t("showrooms.searchPlaceholder")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
                 />
               </span>
             </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{loading ? "…" : t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
-            <div className="admin-audit-pager">
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--icon"
-                aria-label={t("pagination.previousPage", { ns: "common" })}
-                title={t("pagination.previousPage", { ns: "common" })}
-                disabled={loading || !hasPrev}
-                onClick={() => paginate(Math.max(0, offset - PAGE_SIZE))}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--icon"
-                aria-label={t("pagination.nextPage", { ns: "common" })}
-                title={t("pagination.nextPage", { ns: "common" })}
-                disabled={loading || !hasNext}
-                onClick={() => paginate(offset + PAGE_SIZE)}
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-            <div className="admin-assets-actions">
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--primary"
-                disabled={actionId === "new"}
-                onClick={() => setShowCreateDialog(true)}
-              >
-                <Plus size={14} />
-                <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}</span>
-              </button>
-            </div>
+            <CompactPager
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              disabled={loading}
+              onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
+              onNext={() => paginate(offset + PAGE_SIZE)}
+            />
           </div>
 
           <section className="admin-assets-filters" aria-label={t("showrooms.filtersAriaLabel")}>
@@ -345,7 +355,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
             <div className="admin-assets-filters__grid">
               <label className="admin-assets-filter-field">
                 <span>{t("products.statusLabel")}</span>
-                <select className="admin-select" value={statusFilter} onChange={(e) => updateServerFilter("status", e.target.value)}>
+                <select className="admin-select" value={statusFilter} onChange={(e) => updateFilter("status", e.target.value)}>
                   <option value="">{t("products.allStatuses")}</option>
                   {SHOWROOM_STATUS_VALUES.map((value) => (
                     <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
@@ -354,7 +364,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
               </label>
               <label className="admin-assets-filter-field">
                 <span>{t("showrooms.spaceTypeLabel")}</span>
-                <select className="admin-select" value={spaceTypeFilter} onChange={(e) => updateServerFilter("spaceType", e.target.value)}>
+                <select className="admin-select" value={spaceTypeFilter} onChange={(e) => updateFilter("spaceType", e.target.value)}>
                   <option value="">{t("showrooms.allSpaceTypes")}</option>
                   {SHOWROOM_SPACE_TYPE_VALUES.map((value) => (
                     <option key={value} value={value}>{t(`showrooms.spaceType.${value}`)}</option>
@@ -364,106 +374,97 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
             </div>
           </section>
 
-          {!loading && displayed.length === 0 && (
-            <p className="admin-muted">{query.trim() ? t("showrooms.emptySearchMatch") : t("showrooms.emptyFilterMatch")}</p>
+          {!loading && items.length === 0 && (
+            <p className="admin-muted">{q.trim() ? t("showrooms.emptySearchMatch") : t("showrooms.emptyFilterMatch")}</p>
           )}
-          {displayed.length > 0 && (
-            <div className="admin-table-wrapper">
-              <table className="admin-table admin-assets-table admin-showrooms-table">
-                <thead>
-                  <tr>
-                    <th>{t("showrooms.colName")}</th>
-                    <th>{t("showrooms.colSlug")}</th>
-                    <th>{t("products.statusLabel")}</th>
-                    <th>{t("showrooms.colSpaceType")}</th>
-                    <th>{t("showrooms.colPlacements")}</th>
-                    <th>{t("showrooms.colUpdated")}</th>
-                    <th>{t("showrooms.colPublic")}</th>
-                    <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayed.map((item) => {
-                    const canDelete = ["DRAFT", "ARCHIVED"].includes(item.status);
-                    return (
-                      <Fragment key={item.id}>
+          {items.length > 0 && (
+            <DataTable tableClassName="admin-assets-table admin-showrooms-table">
+              <thead>
+                <tr>
+                  <SortableHeader label={t("showrooms.colName")} column="name" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("showrooms.colSlug")}</th>
+                  <SortableHeader label={t("products.statusLabel")} column="status" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("showrooms.colSpaceType")}</th>
+                  <th>{t("showrooms.colPlacements")}</th>
+                  <SortableHeader label={t("showrooms.colUpdated")} column="updatedAt" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("showrooms.colPublic")}</th>
+                  <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => {
+                  const canDelete = ["DRAFT", "ARCHIVED"].includes(item.status);
+                  return (
+                    <Fragment key={item.id}>
+                      <tr className="admin-assets-row">
+                        <td className="admin-assets-name-cell">
+                          <div className="admin-assets-name-block">
+                            <strong>{item.name}</strong>
+                            <small>{item.id}</small>
+                          </div>
+                        </td>
+                        <td><code>{item.slug ?? <span className="admin-muted">—</span>}</code></td>
+                        <td><StatusBadge status={item.status} /></td>
+                        <td><span className="admin-assets-data-pill">{t(`showrooms.spaceType.${item.spaceType}`, { defaultValue: item.spaceType ?? "-" })}</span></td>
+                        <td>{item.placements?.length ?? 0}</td>
+                        <td><span className="admin-assets-data-pill">{formatDate(item.updatedAt)}</span></td>
+                        <td>
+                          {item.status === "PUBLISHED" ? (
+                            <a href={`/showrooms/${encodeURIComponent(item.slug || item.id)}`} target="_blank" rel="noreferrer">{t("showrooms.open")}</a>
+                          ) : (
+                            <span className="admin-muted">{t("showrooms.notPublic")}</span>
+                          )}
+                        </td>
+                        <td className="admin-row-actions admin-row-actions--icon">
+                          <button
+                            type="button"
+                            className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                            aria-label={t("showrooms.editShowroom")}
+                            title={t("showrooms.editShowroom")}
+                            onClick={() => onNavigate(`/admin/showrooms/${encodeURIComponent(item.id)}/edit`)}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <ActionMenu
+                            items={[
+                              {
+                                key: "duplicate",
+                                label: actionId === item.id ? t("showrooms.duplicatingShowroom") : t("showrooms.duplicateShowroom"),
+                                icon: Copy,
+                                disabled: actionId === item.id,
+                                onSelect: () => duplicate(item),
+                              },
+                              ...statusActions(item.status).map((action) => ({
+                                key: action.status,
+                                label: t(`showrooms.action.${action.key}.aria`),
+                                icon: action.Icon,
+                                disabled: actionId === item.id,
+                                onSelect: () => runLifecycle(item, action),
+                              })),
+                              {
+                                key: "delete",
+                                label: canDelete ? t("assets.deleteAsset") : t("showrooms.cannotDelete", { status: item.status }),
+                                icon: Trash2,
+                                danger: true,
+                                disabled: actionId === item.id || !canDelete,
+                                onSelect: () => setDeleteTarget(item),
+                              },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                      {actionErrors[item.id] && (
                         <tr className="admin-assets-row">
-                          <td className="admin-assets-name-cell">
-                            <div className="admin-assets-name-block">
-                              <strong>{item.name}</strong>
-                              <small>{item.id}</small>
-                            </div>
-                          </td>
-                          <td><code>{item.slug ?? <span className="admin-muted">—</span>}</code></td>
-                          <td><StatusBadge status={item.status} /></td>
-                          <td><span className="admin-assets-data-pill">{t(`showrooms.spaceType.${item.spaceType}`, { defaultValue: item.spaceType ?? "-" })}</span></td>
-                          <td>{item.placements?.length ?? 0}</td>
-                          <td><span className="admin-assets-data-pill">{formatDate(item.updatedAt)}</span></td>
-                          <td>
-                            {item.status === "PUBLISHED" ? (
-                              <a href={`/showrooms/${encodeURIComponent(item.slug || item.id)}`} target="_blank" rel="noreferrer">{t("showrooms.open")}</a>
-                            ) : (
-                              <span className="admin-muted">{t("showrooms.notPublic")}</span>
-                            )}
-                          </td>
-                          <td className="admin-row-actions admin-row-actions--icon">
-                            <button
-                              type="button"
-                              className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                              aria-label={t("showrooms.editShowroom")}
-                              title={t("showrooms.editShowroom")}
-                              onClick={() => onNavigate(`/admin/showrooms/${encodeURIComponent(item.id)}/edit`)}
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon"
-                              aria-label={actionId === item.id ? t("showrooms.duplicatingShowroom") : t("showrooms.duplicateShowroom")}
-                              title={actionId === item.id ? t("showrooms.duplicatingShowroom") : t("showrooms.duplicateShowroom")}
-                              disabled={actionId === item.id}
-                              onClick={() => duplicate(item)}
-                            >
-                              <Copy size={14} />
-                            </button>
-                            {statusActions(item.status).map((action) => (
-                              <button
-                                key={action.status}
-                                type="button"
-                                className="admin-assets-button admin-assets-button--icon"
-                                aria-label={t(`showrooms.action.${action.key}.aria`)}
-                                title={t(`showrooms.action.${action.key}.aria`)}
-                                disabled={actionId === item.id}
-                                onClick={() => runLifecycle(item, action)}
-                              >
-                                <action.Icon size={14} />
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"
-                              aria-label={canDelete ? t("assets.deleteAsset") : t("showrooms.cannotDelete", { status: item.status })}
-                              title={canDelete ? t("assets.deleteAsset") : t("showrooms.cannotDelete", { status: item.status })}
-                              disabled={actionId === item.id || !canDelete}
-                              onClick={() => setDeleteTarget(item)}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                          <td colSpan={8} style={{ padding: "0.25rem 0.75rem 0.5rem" }}>
+                            <AdminError error={actionErrors[item.id]} />
                           </td>
                         </tr>
-                        {actionErrors[item.id] && (
-                          <tr className="admin-assets-row">
-                            <td colSpan={8} style={{ padding: "0.25rem 0.75rem 0.5rem" }}>
-                              <AdminError error={actionErrors[item.id]} />
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </DataTable>
           )}
         </>
       )}
@@ -486,17 +487,15 @@ function CreateShowroomDialog({ creating, error, onConfirm, onCancel }) {
     <Modal title={t("showrooms.createDialogTitle")} size="sm" onClose={onCancel} dismissable={!creating}>
       <p className="admin-dialog-desc">{t("showrooms.createDialogDesc")}</p>
       <form onSubmit={handleSubmit}>
-        <label style={{ display: "block", marginBottom: "0.75rem" }}>
-          <span style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8125rem", fontWeight: 600 }}>{t("showrooms.nameLabel")}</span>
+        <FormField label={t("showrooms.nameLabel")}>
           <input
             type="text"
             value={name}
             autoFocus
             placeholder={t("showrooms.namePlaceholder")}
             onChange={(e) => setName(e.target.value)}
-            style={{ width: "100%" }}
           />
-        </label>
+        </FormField>
         {error && <AdminError error={error} />}
         <div className="admin-dialog-actions">
           <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>

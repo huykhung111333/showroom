@@ -508,7 +508,7 @@
     "emptyTitle": "No showrooms yet.",
     "emptyDesc": "A showroom is a space that groups multiple products together.",
     "newShowroom": "New Showroom",
-    "searchPlaceholder": "Search by name, slug, or ID (current page)...",
+    "searchPlaceholder": "Search by name, slug, or ID...",
     "filtersAriaLabel": "Showroom filters",
     "spaceTypeLabel": "Space type",
     "allSpaceTypes": "All space types",
