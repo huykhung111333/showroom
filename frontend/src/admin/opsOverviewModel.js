@@ -101,8 +101,8 @@ export function classifyAssetIssues(asset, now = new Date()) {
       area: "Asset",
       item: name,
       problemKey: "previewImageMissing",
-      actionKey: "openAssets",
-      href: "/admin/assets?image=EMPTY",
+      actionKey: "openAsset",
+      href: assetHref(asset),
       timestamp: asset.updatedAt ?? asset.createdAt,
     }));
   }

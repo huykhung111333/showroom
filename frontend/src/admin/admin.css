@@ -865,6 +865,12 @@
   font-size: 11px;
 }
 
+.admin-ops-header__updated {
+  color: var(--adm-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .admin-ops-alerts {
   display: grid;
   gap: 0.5rem;
@@ -1091,6 +1097,7 @@
 }
 
 .admin-ops-health-notes button,
+.admin-ops-health-note,
 .admin-ops-readiness-row,
 .admin-ops-activity,
 .admin-ops-large-assets button {

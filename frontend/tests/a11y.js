@@ -6,6 +6,11 @@ import AxeBuilder from "@axe-core/playwright";
 const SEVERE_IMPACTS = ["critical", "serious"];
 
 export async function assertNoSeriousA11yViolations(page, { exclude = [] } = {}) {
+  // Let CSS transitions/entrance animations (e.g. the ~180ms toast fade-in)
+  // settle first — axe reads live computed styles, so scanning mid-fade can
+  // catch a transient, partial-opacity color blend that isn't the color
+  // anyone actually reads once the UI is at rest.
+  await page.waitForTimeout(250);
   let builder = new AxeBuilder({ page });
   for (const selector of exclude) builder = builder.exclude(selector);
   const results = await builder.analyze();

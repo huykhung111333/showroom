@@ -53,6 +53,16 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
       referencedBy: [],
       updatedAt: "2026-07-01T10:00:00.000Z",
     },
+    {
+      id: "asset-no-preview",
+      key: "models/stool.glb",
+      kind: "MODEL",
+      status: "READY",
+      previewImage: null,
+      previewStatus: null,
+      referencedBy: [],
+      updatedAt: "2026-07-01T10:00:00.000Z",
+    },
   ];
 
   await page.route("**/api/admin/products**", async (route) => {
@@ -103,6 +113,27 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   await expect(page.getByText("Invalid asset is referenced")).toBeVisible();
   await page.getByRole("button", { name: /Asset issues/ }).click();
   await expect(page).toHaveURL(/\/admin\/assets\?status=INVALID/);
+
+  // Every triage row must be actionable: a "missing preview" issue links
+  // straight to that one asset (there is no bulk server-side filter for it
+  // — Phase 4b dropped the `image` filter — so the summary count next to
+  // it in Asset Health is plain text, not a dead link). Re-navigating via
+  // goto rather than page.goBack(): a real, separate app router bug
+  // (docs/07_KNOWN_ISSUES.md) leaves the previous route's DOM in place
+  // after a back-navigation here, independent of anything Phase 5 changed.
+  await page.goto("/admin");
+  const missingPreviewRow = page.locator("tr", { hasText: "models/stool.glb" });
+  await expect(missingPreviewRow).toBeVisible();
+  await missingPreviewRow.getByRole("button", { name: "Open asset" }).click();
+  await expect(page).toHaveURL(/\/admin\/assets\/asset-no-preview\/edit/);
+
+  await page.goto("/admin");
+  await expect(page.getByText("1 missing preview")).toBeVisible();
+  await expect(page.getByText("1 missing preview")).not.toHaveRole("button");
+
+  // A Publish Readiness row links into its own pre-filtered list too.
+  await page.getByRole("button", { name: /Product drafts/i }).click();
+  await expect(page).toHaveURL(/\/admin\/products\?status=DRAFT/);
 });
 
 test("structured product editors render and protect references and JSON state", async ({ page }) => {
@@ -351,7 +382,7 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
   const nameB = `Alpha Org ${suffix}`;
 
   await openAdmin(page, "/admin/organizations");
-  await expect(page.getByRole("button", { name: "Create organization" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create organization" }).first()).toBeVisible();
 
   for (const name of [nameA, nameB]) {
     await page.getByRole("button", { name: "Create organization" }).first().click();

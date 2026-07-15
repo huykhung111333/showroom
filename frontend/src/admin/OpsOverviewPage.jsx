@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AdminError, StatusBadge } from "./AdminCommon";
+import { DataTable } from "./primitives/DataTable.jsx";
+import { PageHeader } from "./primitives/PageHeader.jsx";
 import {
   loadAdminAssets,
   loadAdminProductsPage,
@@ -83,26 +85,26 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
 
   return (
     <section className="admin-ops">
-      <div className="admin-card admin-ops-header">
-        <div>
-          <h2>{t("opsOverview.heading")}</h2>
-          <p>{t("opsOverview.tagline")}</p>
-        </div>
-        <div className="admin-ops-header__actions">
-          <span>{t("opsOverview.updated", { time: formatRelativeTime(t, overview.generatedAt) })}</span>
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--ghost"
-            aria-label={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
-            title={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
-            onClick={() => load({ refreshing: true })}
-            disabled={state.refreshing}
-          >
-            <RefreshCcw size={14} />
-            <span className="admin-assets-button__label">{state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}</span>
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t("opsOverview.heading")}
+        description={t("opsOverview.tagline")}
+        actions={
+          <>
+            <span className="admin-ops-header__updated">{t("opsOverview.updated", { time: formatRelativeTime(t, overview.generatedAt) })}</span>
+            <button
+              type="button"
+              className="admin-assets-button admin-assets-button--ghost"
+              aria-label={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
+              title={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
+              onClick={() => load({ refreshing: true })}
+              disabled={state.refreshing}
+            >
+              <RefreshCcw size={14} />
+              <span className="admin-assets-button__label">{state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}</span>
+            </button>
+          </>
+        }
+      />
 
       {state.errors.length > 0 && (
         <div className="admin-ops-alerts">
@@ -223,25 +225,23 @@ function NeedsAttention({ issues, onNavigate }) {
           <span>{t("opsOverview.noBlockersFound")}</span>
         </div>
       ) : (
-        <div className="admin-table-wrapper">
-          <table className="admin-table admin-assets-table admin-ops-issues-table">
-            <thead>
-              <tr>
-                <th>{t("opsOverview.colSeverity")}</th>
-                <th>{t("opsOverview.colArea")}</th>
-                <th>{t("opsOverview.colItem")}</th>
-                <th>{t("opsOverview.colProblem")}</th>
-                <th>{t("opsOverview.colUpdated")}</th>
-                <th>{t("opsOverview.colAction")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((entry) => (
-                <IssueRow key={entry.id} entry={entry} onNavigate={onNavigate} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable tableClassName="admin-assets-table admin-ops-issues-table">
+          <thead>
+            <tr>
+              <th>{t("opsOverview.colSeverity")}</th>
+              <th>{t("opsOverview.colArea")}</th>
+              <th>{t("opsOverview.colItem")}</th>
+              <th>{t("opsOverview.colProblem")}</th>
+              <th>{t("opsOverview.colUpdated")}</th>
+              <th>{t("opsOverview.colAction")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((entry) => (
+              <IssueRow key={entry.id} entry={entry} onNavigate={onNavigate} />
+            ))}
+          </tbody>
+        </DataTable>
       )}
     </section>
   );
@@ -251,7 +251,7 @@ function IssueRow({ entry, onNavigate }) {
   const { t } = useTranslation("admin");
   const { area, problem, action } = useIssueText(entry);
   return (
-    <tr>
+    <tr className="admin-assets-row">
       <td><SeverityPill severity={entry.severity} /></td>
       <td>{area}</td>
       <td className="admin-ops-item-cell">{entry.item}</td>
@@ -292,15 +292,20 @@ function AssetHealth({ overview, onNavigate }) {
         <HealthButton labelKey="MISSING" value={status.missing} status="MISSING" href="/admin/assets?status=MISSING" onNavigate={onNavigate} />
       </div>
 
+      {/* Rollup counts only — no server-side filter exists for "missing
+          preview" or "preview failed" (Phase 4b dropped the image/preview
+          filters as having no cheap server equivalent), so these aren't
+          links. The affected assets are individually actionable above, in
+          Needs Attention, which links straight to each one. */}
       <div className="admin-ops-health-notes">
-        <button type="button" onClick={() => onNavigate("/admin/assets?image=EMPTY")}>
+        <span className="admin-ops-health-note">
           <Box size={14} />
           <span>{t("opsOverview.missingPreviews", { count: assetHealth.missingPreviews })}</span>
-        </button>
-        <button type="button" onClick={() => onNavigate("/admin/assets?status=FAILED")}>
+        </span>
+        <span className="admin-ops-health-note">
           <ShieldAlert size={14} />
           <span>{t("opsOverview.failedPreviews", { count: assetHealth.failedPreviews })}</span>
-        </button>
+        </span>
       </div>
 
       <div className="admin-ops-large-assets">
