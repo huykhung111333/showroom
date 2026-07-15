@@ -122,7 +122,7 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P4a | Rebuild Products list/detail on `ListPage`/`FormField`/new API contract | `frontend/src/admin/ProductEditors.jsx` (list portion) | 🔲 |
+| P4a | Rebuild Products list/detail on `ListPage`/`FormField`/new API contract | `frontend/src/admin/ProductsPage.jsx` (new — extracted out of `AdminApp.jsx`, which is now shell/routing only, matching every other screen's file layout) | ✅ Server-driven q/sort/status via `parseListParams`/`buildListUrl` (300ms-debounced search), `PageHeader` for the create action, `DataTable`, one visible row CTA ("Open visual editor") + rest in `ActionMenu`. **Dropped the client-side "Model" status filter** (READY/PENDING/INVALID/MISSING/LEGACY/UNLINKED) — it was a derived field with no server equivalent from Phase 3 and no deep links reference it; reintroducing it server-side would need real backend work for a niche filter, disclosed here rather than silently dropped. **Caught a real regression via e2e**: `admin.smoke.spec.js`'s "publish validation..." test clicked a directly-visible "Publish" button that no longer exists (it's now behind ActionMenu) — the test hung on Playwright's actionability retry until the 120s test timeout, misattributing the error to an unrelated `finally`-block line. Fixed by updating the test to open the menu first; full suite re-verified 14/14 green afterward. |
 | P4b | Rebuild Assets on `ListPage`/`FormField` | `frontend/src/admin/AssetPages.jsx` | 🔲 |
 | P4c | Rebuild Environments on `ListPage`/`FormField` | `frontend/src/admin/EnvironmentPages.jsx` | 🔲 |
 | P4d | Rebuild Showrooms on `ListPage`/`FormField` | `frontend/src/admin/ShowroomsPage.jsx` | 🔲 |

@@ -632,7 +632,11 @@ test("publish validation explains non-ready model assets", async ({ page }) => {
   try {
     await openAdmin(page, "/admin/products");
     const row = page.locator("tr", { hasText: id });
-    await row.getByRole("button", { name: "Publish" }).click();
+    // Publish is a secondary row action behind the overflow menu — only
+    // "Open visual editor" is the row's one directly visible CTA (Phase 4
+    // rebuild, docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Design system).
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Publish product" }).click();
     await expect(page.getByRole("alert")).toContainText("currently MISSING");
   } finally {
     await page.request.delete(`${API_BASE_URL}/api/products/${id}`, { headers });
