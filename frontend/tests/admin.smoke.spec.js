@@ -342,6 +342,84 @@ test("audit log is authenticated, read-only, and supports filters and pagination
   await expect(page).toHaveURL(/offset=25/);
 });
 
+test("organization admin: create, search by URL, sort, and disable/enable", async ({ page }) => {
+  const suffix = Date.now();
+  const nameA = `Zeta Org ${suffix}`;
+  const nameB = `Alpha Org ${suffix}`;
+
+  await openAdmin(page, "/admin/organizations");
+  await expect(page.getByRole("button", { name: "Create organization" })).toBeVisible();
+
+  for (const name of [nameA, nameB]) {
+    await page.getByRole("button", { name: "Create organization" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Organization name").fill(name);
+    await dialog.getByRole("button", { name: "Create organization" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  // Search is debounced and reflected in the URL, matching every other rebuilt list.
+  await page.getByPlaceholder("Organization name").fill(String(suffix));
+  await expect(page).toHaveURL(new RegExp(`q=${suffix}`));
+  await expect(page.getByRole("row", { name: nameA })).toBeVisible();
+  await expect(page.getByRole("row", { name: nameB })).toBeVisible();
+
+  // Sort by name ascending: Alpha before Zeta.
+  await page.getByRole("button", { name: "Organization name" }).click();
+  await expect(page).toHaveURL(/sort=name&order=asc/);
+  const rows = page.locator("tbody tr");
+  await expect(rows.first()).toContainText(nameB);
+
+  const rowA = page.locator("tr", { hasText: nameA });
+  await rowA.getByRole("button", { name: "Disable" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Disable organization");
+  await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
+  await expect(rowA).toContainText("Disabled");
+
+  await rowA.getByRole("button", { name: "Enable" }).click();
+  await expect(rowA).toContainText("Active");
+
+  await page.goto("/admin/organizations");
+  await expect(page.getByPlaceholder("Organization name")).toHaveValue("");
+});
+
+test("user admin: create, edit, and disable/enable via the action menu", async ({ page }) => {
+  const suffix = Date.now();
+  const email = `e2e-user-${suffix}@example.com`;
+
+  await openAdmin(page, "/admin/users");
+  await expect(page.getByRole("button", { name: "Create user" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Create user" }).click();
+  const createDialog = page.getByRole("dialog");
+  await createDialog.getByLabel("Email").fill(email);
+  await createDialog.getByLabel("Display name").fill("E2E Test User");
+  await createDialog.getByLabel("Temporary password").fill("TempPass123!");
+  await createDialog.getByRole("button", { name: "Create user" }).click();
+  await expect(createDialog).toHaveCount(0);
+
+  const row = page.locator("tr", { hasText: email });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("E2E Test User");
+
+  await row.getByRole("button", { name: "Edit" }).click();
+  const editDialog = page.getByRole("dialog");
+  await editDialog.getByLabel("Display name").fill("E2E Renamed User");
+  await editDialog.getByRole("button", { name: "Save" }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(row).toContainText("E2E Renamed User");
+
+  await row.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Disable" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Disable user");
+  await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
+  await expect(row).toContainText("Disabled");
+
+  await row.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Enable" }).click();
+  await expect(row).toContainText("Active");
+});
+
 test("asset admin create, validate, edit, list, and delete flow", async ({ page }) => {
   const key = `models/e2e-missing-${Date.now()}.glb`;
   await openAdmin(page, "/admin/assets/new");
