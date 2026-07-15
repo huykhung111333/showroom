@@ -1,13 +1,10 @@
-# i18n / Localization — Implementation Plan
+# Admin Console Big-Bang Redesign — Implementation Plan
 
-Generated from `docs/09_I18N_SPEC.md`. Created 2026-07-07.
+Generated from `SPEC.md` (which reframes `docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md`
+as an implementable spec). Created 2026-07-15.
 
-This is a detailed implementation record. Canonical project status and roadmap
-live in `docs/03_CURRENT_STATE.md` and `docs/04_ROADMAP.md`. Full design
-rationale, boundaries, and acceptance criteria live in `docs/09_I18N_SPEC.md`.
-
-> Supersedes the previous `tasks/plan.md` (Viewer Pages Rework, shipped
-> 2026-07-04, all checkpoints PASSED). That content is preserved in git
+> Supersedes the previous `tasks/plan.md` (i18n implementation, shipped
+> 2026-07-11, all checkpoints PASSED). That content is preserved in git
 > history (`git log -- tasks/plan.md`) and is not lost.
 
 Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
@@ -16,79 +13,35 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 ## Architecture Decisions
 
-- **No `i18next`/`react-i18next` installed yet.** Confirmed absent from
-  `frontend/package.json`. `react`/`react-dom` are `^19.2.6` — compatible with
-  current `react-i18next` majors, no React version bump needed.
-- **No Vitest in this project.** `frontend/package.json`'s `test:unit` script
-  runs Node's built-in `node --test` against an **explicit, hand-maintained
-  list of file paths** in the script string — it is not a glob. Likewise
-  `test:e2e:ci` is an explicit Playwright file list. **7 existing `.test.js`
-  files already sit unregistered/orphaned** in `frontend/tests/` (never run in
-  CI) — proof this is an easy step to forget. Every phase below that adds a
-  test file has an explicit "append to the `test:unit`/`test:e2e:ci` string"
-  task, and Phase 7 does a final diff against the Phase 0 snapshot to catch
-  anything missed.
-- **`release:verify` lives in the root `package.json`/`scripts/release-verify.js`**,
-  not in `frontend/package.json`. Phase 7's "wire `check:i18n` into release
-  verification" task touches the root script, not the frontend one.
-- **`frontend/src/main.jsx` renders `AppRoot` synchronously**, no top-level
-  await. Because the spec requires static (non-lazy) locale JSON imports,
-  i18next init can also be synchronous — a plain `import './i18n'` side-effect
-  line before `createRoot(...).render(...)` is sufficient. No `Suspense`/async
-  changes are needed in `AppRoot.jsx` itself.
-- **`frontend/scripts/check-i18n.js` should mirror the existing
-  `frontend/scripts/check-bundle.js` pattern**: plain ESM, `node:fs`/`node:path`/
-  `node:process`, no external deps, `FAIL` lines to `console.error`,
-  `process.exit(1)` on failure. It's the only existing script in that
-  directory and sets the house style.
-- **Product Visual Editor (`frontend/src/admin/editor/`, 25 files) is already
-  split into small files** — translate per-file. **Showroom V2 Editor's UI is
-  concentrated in one 3,793-line file** (`frontend/src/admin/ShowroomEditorPage.jsx`)
-  plus a thin 3-file subfolder (`admin/showroom-editor/`) and shared logic in
-  `frontend/src/showroom-v2/`. Phase 6 slices that one large file **by UI
-  section** (toolbar/shell, placement panel, room settings, lighting,
-  navigation/waypoints, save/publish) as separate tasks, not by file, so each
-  task stays reviewable.
-- **Both editor stores contain hardcoded user-facing strings inside
-  non-React modules**, which the spec's React Integration rule (translate at
-  render time, keep domain/store helpers technical) doesn't allow to be fixed
-  with a straight string swap:
-  - `useProductEditorStore.js`: default list-item labels `"New color"`
-    (`:769`), `"New material"` (`:824`); error strings (`:272`, `:336`).
-  - `useShowroomEditorStore.js`: undo/redo command labels — `"Update showroom"`
-    (`:128`), `"Update lighting"` (`:144`), `"Update environment"` (`:153`),
-    `"Add placement"` (`:183`), `"Remove placement"` (`:207`),
-    `"Duplicate placement"` (`:226`), and similar.
-  Both need a small refactor: the store keeps a stable technical key/value,
-  and whichever component renders the undo history / color-material list /
-  toast does the translation. Each is its own task (T5g, T6h).
-- ⚠️ **Discovered gap in the spec's Language Switcher placement list.**
-  `product-visual-editor` and `showroom-editor` are full-screen Admin routes
-  that bypass the shared `admin-topbar` shell entirely (`AdminApp.jsx:94-118`)
-  — each renders its own header (`EditorHeader.jsx` /
-  `ShowroomEditorPage.jsx`'s own header). The spec's placement list (Public
-  header, Admin top area, Admin login screen) doesn't cover these, so as
-  written, an admin who opens either full-screen editor has no way to change
-  language without leaving it. **Confirmed by user (2026-07-07): add a
-  `<LanguageSwitcher />` instance to `EditorHeader.jsx` and to
-  `ShowroomEditorPage.jsx`'s own header too.** T4.0/T5.0/T6.0 below implement
-  this; it is no longer an open decision.
-
----
-
-## Phase 0 — Baseline audit (no code changes)
-
-| # | Task | Files | Status |
-|---|---|---|---|
-| T0a | Run the full current gate (`test:unit`, `lint`, `build`, `check:bundle`) on `main` before any i18n change, to confirm a clean starting point | — (verification only) | 🔲 |
-| T0b | Snapshot the exact current `test:unit`/`test:e2e:ci` explicit file-list strings from `frontend/package.json` for later diffing | `frontend/package.json` | 🔲 |
-| T0c | Re-grep for hardcoded-locale `toLocaleString`/`toLocaleDateString` call sites across `frontend/src` and confirm the known set — found one new site not previously known: `ProductEditorPage.jsx:260` | — (verification only) | ✅ |
-
-### Checkpoint: Phase 0
-- [x] `cd frontend && npm run test:unit && npm run lint && npm run build && npm run check:bundle` all pass on the unmodified tree (341/341 unit tests, lint clean, build succeeds, all 42 chunks under the gzip limit).
-- [x] Snapshot of `test:unit`/`test:e2e:ci` strings recorded in `tasks/todo.md`.
-- [x] Full list of `toLocaleString`/`toLocaleDateString` call sites recorded in `tasks/todo.md`, including one newly discovered site (`ProductEditorPage.jsx:260`) added as a fix target to T4i below.
-- [x] No source files changed.
+- **Phase 2 primitive-adoption acceptance is verified at the end of Phase 4,
+  not Phase 2.** `SPEC.md` § 5.2 says "no screen still uses the pre-Phase-2
+  modal/confirm/toast markup." Migrating every screen's markup once for
+  primitives (Phase 2) and again for the new data contract (Phase 3/4) is
+  double work. Phase 2 builds and unit-tests the primitive library plus
+  migrates genuinely shared usage (e.g. any inline `confirm()`/`window.alert`
+  call sites, global toast triggers). Each screen's full primitive adoption
+  happens once, as part of its Phase 4 rebuild task. The grep-verification
+  ("zero old-markup references") runs at the end of Phase 4.
+- **Existing uncommitted working-tree changes are folded into Phase 1/2,
+  not committed separately first** (user decision, 2026-07-15). Before P1a,
+  the first task's commit will include whatever of the current diff is
+  relevant; unrelated hunks are re-checked with `git diff` before staging,
+  same discipline as the i18n plan's Phase 6 `git add -p` note.
+- **`adminListUrlParams.js` and `adminFieldErrors.js` (already on disk,
+  uncommitted) are reused, not rebuilt.** They already implement the parse/
+  build URL-state contract and the Zod field-error reader that Phase 3/2
+  need — confirmed by reading both files. Phase 3 extends
+  `adminListUrlParams.js` (add `targetType`/whatever new filters each
+  resource needs) rather than replacing it.
+- **Branch:** continue on the current branch (`fix/source-audit-remediation`)
+  unless the user says otherwise — this repo's convention (see i18n plan) is
+  to keep one long-lived feature branch per major doc-tracked effort, not to
+  cut a new one per phase.
+- **Environments' default sort order** (`[{isDefault:"desc"},{name:"asc"}]`)
+  is preserved as the *default* when Phase 3 adds `sort`/`order` params —
+  additive, not replacing. P3f includes a grep for other callers
+  (product/showroom editors' environment pickers) before assuming this is
+  safe to leave as default.
 
 ---
 
@@ -96,158 +49,137 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T1a | Add `i18next` + `react-i18next` dependencies | `frontend/package.json` | ✅ (`i18next@^26.3.4`, `react-i18next@^17.0.8`) |
-| T1b | Create `languages.js` (`DEFAULT_LANGUAGE`/`FALLBACK_LANGUAGE`/`SUPPORTED_LANGUAGES`/storage key + exact-match validation helper per spec) | `frontend/src/i18n/languages.js` | ✅ |
-| T1c | Create the 12 locale JSON skeletons (6 namespaces × `en`/`vi`), starting with at least `common.language.select` in both so `check-i18n` has something real to verify | `frontend/src/i18n/locales/en/*.json`, `frontend/src/i18n/locales/vi/*.json` | ✅ |
-| T1d | Create `i18n/index.js` (static imports, `initReactI18next`, `lng`/`fallbackLng`/`defaultNS`, sync `document.documentElement.lang` on init + change) | `frontend/src/i18n/index.js` | ✅ |
-| T1e | Wire `import './i18n'` into `main.jsx` before `createRoot(...).render(...)` | `frontend/src/main.jsx` | ✅ |
-| T1f | Create `LanguageSwitcher.jsx` (compact control; accessible name from `common.language.select`; updates i18next + `localStorage` + `<html lang>`; no reload/URL mutation/remount) | `frontend/src/i18n/LanguageSwitcher.jsx` | ✅ (not yet rendered anywhere — placement starts in Phase 2) |
-| T1g | Create `check-i18n.js` + `check-i18n.allowlist.json`, mirroring `check-bundle.js`'s style; implement the plural-equivalence default rule from spec exactly | `frontend/scripts/check-i18n.js`, `frontend/scripts/check-i18n.allowlist.json`, `frontend/scripts/i18nCheckLogic.js` | ✅ (logic extracted to a pure, unit-tested module) |
-| T1h | Add `"check:i18n": "node scripts/check-i18n.js"` script | `frontend/package.json` | ✅ |
-| T1i | Add unit tests for the `languages.js` validation/storage helper; **append the new file to the `test:unit` explicit string** | `frontend/tests/i18nLanguages.test.js`, `frontend/tests/i18nCheckLogic.test.js`, `frontend/package.json` | ✅ (370/370 total, up from 341) |
+| P1a | Audit current `admin.css` for hard-coded colors/spacing to migrate to tokens (verification only, list recorded here) | — | 🔲 |
+| P1b | Create `theme.js`: `system\|light\|dark` resolution, `prefers-color-scheme` default, `localStorage` key (distinct from i18n's `showroom.language`), pre-paint `data-admin-theme` application | `frontend/src/admin/theme.js` | 🔲 |
+| P1c | Add dual-theme design tokens to `admin.css` (surface/text/border/status/focus/elevation/spacing/radius/icon/z-index/motion), `[data-admin-theme="light"\|"dark"]` | `frontend/src/admin/admin.css` | 🔲 |
+| P1d | Theme switcher control in topbar, wired to `theme.js` | `frontend/src/admin/AdminApp.jsx` | 🔲 |
+| P1e | Desktop-only gate (<1024px full-screen guidance), applied before the auth/login gate too | `frontend/src/admin/AdminApp.jsx` (or a new `DesktopGate.jsx`) | 🔲 |
+| P1f | Rebuild sidebar/topbar markup on new tokens with the four workflow groups (Công việc/Nội dung/Thư viện/Quản trị); keep `visibleNavItems`/`NAV_ITEMS` permission logic unchanged | `frontend/src/admin/AdminApp.jsx` | 🔲 |
+| P1g | Accessibility baseline: focus-ring token applied consistently, `prefers-reduced-motion` fallback, confirm/fix focus landing on route change | `frontend/src/admin/admin.css`, `AdminApp.jsx` | 🔲 |
+| P1h | Unit tests: theme resolution/override/storage/invalid-value fallback | `frontend/tests/adminTheme.test.js` + register in `test:unit` | 🔲 |
+| P1i | Update `admin.smoke.spec.js` selectors for the new shell; add a theme-switch + desktop-gate assertion | `frontend/tests/admin.smoke.spec.js` | 🔲 |
+| P1j | Add a dated entry to `docs/05_DECISIONS.md`: dual-theme supersedes the prior dark-only decision | `docs/05_DECISIONS.md` | 🔲 |
 
 ### Checkpoint: Phase 1
-- [x] Invalid saved language (unknown code, case variant, regional variant, malformed value) falls back to `vi` — each case covered by a test in T1i.
-- [x] `document.documentElement.lang` sync logic wired (init + `languageChanged` listener); code-reviewed, not yet e2e-observable.
-- [x] `npm run test:unit` output shows the new test files actually ran (341 → 370 passing).
-- [x] `npm run check:i18n`, `npm run lint`, `npm run build`, `npm run check:bundle` all pass.
-- [x] "App boots in `vi` by default" / "switching to `en` updates visible sample UI" — closed in Phase 2 (T2g), see below.
+- [ ] Theme switch persists across reload; reflects OS default when no override stored; each case covered by a P1h test.
+- [ ] <1024px shows the gate screen on every admin route, including the login screen.
+- [ ] axe reports no new critical/serious violations on the shell.
+- [ ] `npm run test:unit`, `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` pass; `admin.smoke.spec.js` passes against the new shell.
+- [ ] Self-review against `skills/frontend-review.md` (a11y/tokens/motion focus) with findings fixed.
 
 ---
 
-## Phase 2 — Public UI
+## Phase 2 — Shared System
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T2a | Populate real `public.json`/`common.json` content for Public nav; translate `PublicHeader`'s brand/nav labels; slot `<LanguageSwitcher />` inside `<header className="public-header">`, after the `<nav>` block | `frontend/src/public/PublicWebsite.jsx` (`PublicHeader`, ~line 150-169) | ✅ |
-| T2b | Translate `ChromeLayout`'s footer and any other frontend-owned chrome text | `frontend/src/public/PublicWebsite.jsx` | ✅ |
-| T2c | Translate `ProductDetailPage.jsx` (labels/CTA/loading/error only — `Product.name`/`description` untouched) | `frontend/src/public/ProductDetailPage.jsx` | ✅ |
-| T2d | Translate `ShowroomDetailPage.jsx` likewise | `frontend/src/public/ShowroomDetailPage.jsx` | ✅ (also removed a duplicate local `SPACE_TYPE_LABELS` map) |
-| T2e | Translate `frontend/src/public/components/*` | `frontend/src/public/components/Breadcrumbs.jsx`, `frontend/src/public/components/ProductGalleryCarousel.jsx` | ✅ |
-| T2f | Translate `catalogFilters.js` display labels if it owns any (e.g. `spaceType` filter labels via `public.showroom.spaceType.*`) | `frontend/src/public/catalogFilters.js` | ✅ (owns none — pure predicate functions) |
-| T2g | Extend `public-routes.smoke.spec.js` (already registered in `test:e2e:ci`, no new registration needed) with a language-switch assertion | `frontend/tests/public-routes.smoke.spec.js` | ✅ (rewrote all 7 existing assertions to the new `vi`-default text + added an 8th language-switch test; added `data-testid="language-switcher"` to `LanguageSwitcher.jsx` for stable targeting) |
+| P2a | `PageHeader` primitive (title, breadcrumb slot, primary action slot) | `frontend/src/admin/primitives/PageHeader.jsx` | 🔲 |
+| P2b | `FormField` primitive wrapping `adminFieldErrors.js` (label, error text, help text) | `frontend/src/admin/primitives/FormField.jsx` | 🔲 |
+| P2c | `InlineNotice` primitive (info/warn/error/success banner) | `frontend/src/admin/primitives/InlineNotice.jsx` | 🔲 |
+| P2d | `ConfirmDialog` primitive built on the existing `Modal`; replace any inline `window.confirm`/ad hoc confirm markup repo-wide in `admin/` | `frontend/src/admin/primitives/ConfirmDialog.jsx` | 🔲 |
+| P2e | `ActionMenu` primitive (keyboard-navigable, one visible row CTA + overflow) | `frontend/src/admin/primitives/ActionMenu.jsx` | 🔲 |
+| P2f | `SortButton` primitive (column header sort toggle, ties into URL `sort`/`order`) | `frontend/src/admin/primitives/SortButton.jsx` | 🔲 |
+| P2g | `DataTable` primitive (header, `SortButton` slots, row actions, loading/empty rows) | `frontend/src/admin/primitives/DataTable.jsx` | 🔲 |
+| P2h | `FilterBar` primitive (search input w/ 300ms debounce, filter selects, clear-all) | `frontend/src/admin/primitives/FilterBar.jsx` | 🔲 |
+| P2i | `ListPage` primitive composing `PageHeader`+`FilterBar`+`DataTable`+`Pagination`+`EmptyState` | `frontend/src/admin/primitives/ListPage.jsx` | 🔲 |
+| P2j | Migrate `Modal`/`ToastProvider`/`Pagination`/`EmptyState`/`StatusBadge` in `AdminCommon.jsx` onto Phase 1 tokens (no markup/behavior change, token swap only) | `frontend/src/admin/AdminCommon.jsx` | 🔲 |
+| P2k | Unit tests: `ActionMenu` keyboard nav, `Modal`/`ConfirmDialog` focus trap + return-focus, `FilterBar` debounce | `frontend/tests/adminPrimitives.test.js` + register | 🔲 |
 
 ### Checkpoint: Phase 2
-- [x] Public routes render UI text in the selected language.
-- [x] Product/showroom names and descriptions remain unchanged.
-- [x] Search behavior is unchanged and still searches stored content.
-- [x] `npm run test:unit` (370/370), `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` all pass; `npx playwright test tests/public-routes.smoke.spec.js` — 8/8 pass.
+- [ ] Every new primitive has a unit test for its interactive behavior (not just render).
+- [ ] No inline `window.confirm`/`alert` remains in `admin/` (grep-verified).
+- [ ] `npm run test:unit`, `npm run lint`, `npm run build`, `npm run check:i18n` pass.
+- [ ] Self-review against `skills/frontend-review.md` with findings fixed.
+- [ ] Full per-screen "old markup gone" acceptance is deferred to the end of Phase 4 (see Architecture Decisions).
 
 ---
 
-## Phase 3 — Visitor Viewers
+## Phase 3 — Data Scale
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T3a | Translate viewer controls/overlays (not hotspot/tour/product content) | `frontend/src/viewer/ProductViewerExperience.jsx` | ✅ |
-| T3b | Translate viewer controls/overlays | `frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx` | ✅ |
-| T3c | Translate modal shell labels | `frontend/src/showroom-v2/viewer/ProductModalOverlay.jsx` | ✅ |
-| T3d | Translate UI-owned waypoint labels | `frontend/src/showroom-v2/viewer/WaypointNavigation.jsx` | ✅ (owns none — verified, not assumed) |
-| T3e | Manual review at `390x844` and `1440x900` for overlay overlap in both languages | — (verification only) | ✅ via e2e (11/11); full manual viewport pass deferred to Phase 7 |
+| P3a | Verify Users/Assets list routes actually match Organizations' target shape (sort allowlist + `id` tie-breaker) — confirm, don't assume; fix gaps found | `backend/src/routes/adminUserRoutes.js`, `adminAssetRoutes.js` | 🔲 |
+| P3b | Extend `adminProductRoutes.js` `GET /` with `q`/`sort`/`order` (allowlisted fields, `id` tie-breaker); preserve the existing unpaginated-array fallback for the editor asset-picker caller | `backend/src/routes/adminProductRoutes.js` | 🔲 |
+| P3c | Backend tests: Products list query validation, authorization scoping, page bound, stable sort | `backend/test/productRoutes*.test.js` | 🔲 |
+| P3d | Extend `adminShowroomRoutes.js` `GET /` with `q`/`sort`/`order` | `backend/src/routes/adminShowroomRoutes.js` | 🔲 |
+| P3e | Backend tests: Showrooms list | `backend/test/showroomRoutes*.test.js` | 🔲 |
+| P3f | Extend `adminEnvironmentRoutes.js` `GET /` to `{data,total,limit,offset}` + `q`/`sort`/`order`; grep all callers of the environments list endpoint first to confirm the plain-array response isn't relied on elsewhere before changing it | `backend/src/routes/adminEnvironmentRoutes.js` | 🔲 |
+| P3g | Backend tests: Environments list | `backend/test/environmentRoutes*.test.js` | 🔲 |
+| P3h | Extend `adminListUrlParams.js` into the shared URL-state hook used by every list screen (add any resource-specific filter keys found missing) | `frontend/src/admin/adminListUrlParams.js` | 🔲 |
+| P3i | Frontend unit tests: URL-state hook parse/build round-trip, offset reset on filter change, NaN-safe offset | `frontend/tests/adminListUrlParams.test.js` (extend existing) | 🔲 |
+| P3j | Update `adminApi.js` list functions (`loadProducts`/`loadShowrooms`/`loadEnvironments`) to send `q`/`sort`/`order` | `frontend/src/admin/adminApi.js` | 🔲 |
+| P3k | Remove client-side filter/pagination from Assets/Environments/Showrooms picker call sites (editor pickers), pointing them at bounded server pages | `frontend/src/admin/editor/AssetPanel.jsx` and equivalents (confirm exact files during implementation) | 🔲 |
 
 ### Checkpoint: Phase 3
-- [x] Overlay text does not obscure the 3D scene or overlap controls in `vi` or `en` (e2e-covered flows).
-- [x] `aria-label`s and tooltips are localized.
-- [x] Screenshot/share/fullscreen behavior is unchanged (also fixed 3 pre-existing hardcoded-English assertions in `showroom-v2-viewer.spec.js` that the `vi` default would otherwise break).
+- [ ] Every extended/verified list route has a passing test for query validation, authz, page bound, and stable sort.
+- [ ] URL-state hook has round-trip tests including the NaN-offset edge case.
+- [ ] `npm test` (backend), `npm run test:unit` (frontend), `npm run lint`, `npm run build` pass.
+- [ ] Self-review against `skills/backend-review.md` and `skills/security-review.md` (query injection/authorization scoping) with findings fixed.
 
 ---
 
-## Phase 4 — Admin Shell And Catalogs
+## Phase 4 — Screen Rebuild
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T4.0 | Editor-LanguageSwitcher-placement decision (see Architecture Decisions) | — (decision only) | ✅ Confirmed: add switchers to both editors |
-| T4a | Translate `AdminLoginScreen` (brand/tagline/form labels/submit button text); slot `<LanguageSwitcher />` after the brand block | `frontend/src/admin/AdminApp.jsx` (`AdminLoginScreen`, ~line 591-654) | ✅ |
-| T4b | Translate authenticated shell `admin-topbar` (`PAGE_TITLES` map, `ShortcutHelp` labels); slot `<LanguageSwitcher />` after `<ShortcutHelp />` | `frontend/src/admin/AdminApp.jsx` (~line 173-185) | ✅ |
-| T4c | Translate shared admin components | `frontend/src/admin/AdminCommon.jsx` | ✅ |
-| T4d | Translate UI strings; fix the two `toLocaleString()` call sites to pass `i18n.language` | `frontend/src/admin/AssetPages.jsx` (`:1779`, `:1783`) | ✅ |
-| T4e | Translate | `frontend/src/admin/EnvironmentPages.jsx` | ✅ |
-| T4f | Translate UI strings; fix `toLocaleDateString`/`toLocaleString` call sites | `frontend/src/admin/AuditPage.jsx` (`:255`, `:259`) | ✅ |
-| T4g | Translate | `frontend/src/admin/OpsOverviewPage.jsx` | ✅ (also refactored `opsOverviewModel.js` issue classifiers to emit technical keys instead of pre-formatted English) |
-| T4h | Translate UI strings; fix the `toLocaleString` call site | `frontend/src/admin/ShowroomsPage.jsx` (`:520`) | ✅ (also refactored `statusActions()` away from `.split(" ")[0]` label derivation) |
-| T4i | Translate (top-level admin files, not the `editor/` subfolder — that's Phase 5); also fix the `toLocaleTimeString()` call site found during Phase 0 (T0c) | `frontend/src/admin/ProductEditors.jsx`, `frontend/src/admin/ProductEditorPage.jsx` (`:260`) | ✅ |
-| T4j | Implement the backend freeform-message wrap pattern (`System error: {{message}}` / `Lỗi hệ thống: {{message}}`) wherever Admin pages surface raw API `message` text | Admin pages that render backend error `message` | ✅ (applied in `AdminLoginScreen`; other admin pages mostly render `AdminError`'s structured `error.message` object, not raw backend strings, so no further call sites needed this pattern) |
-| T4k | Extend `admin.smoke.spec.js` (already registered) with a language-switch assertion | `frontend/tests/admin.smoke.spec.js` | ✅ (see note below — pinned to `en` instead of a dedicated switch assertion) |
+| P4a | Rebuild Products list/detail on `ListPage`/`FormField`/new API contract | `frontend/src/admin/ProductEditors.jsx` (list portion) | 🔲 |
+| P4b | Rebuild Assets on `ListPage`/`FormField` | `frontend/src/admin/AssetPages.jsx` | 🔲 |
+| P4c | Rebuild Environments on `ListPage`/`FormField` | `frontend/src/admin/EnvironmentPages.jsx` | 🔲 |
+| P4d | Rebuild Showrooms on `ListPage`/`FormField` | `frontend/src/admin/ShowroomsPage.jsx` | 🔲 |
+| P4e | Rebuild Audit presentation on `ListPage` primitives only (envelope/permissions unchanged) | `frontend/src/admin/AuditPage.jsx` | 🔲 |
+| P4f | Rebuild Organizations on `ListPage`/`FormField` | `frontend/src/admin/OrganizationsPage.jsx` (confirm filename) | 🔲 |
+| P4g | Rebuild Users on `ListPage`/`FormField` | `frontend/src/admin/UsersPage.jsx` (confirm filename) | 🔲 |
+| P4h | Rebuild Publish Reviews presentation on `ListPage` primitives only (envelope/permissions unchanged) | `frontend/src/admin/PublishReviewsPage.jsx` | 🔲 |
+| P4i | Playwright: search/filter/sort/page/back + CRUD/modal + lifecycle confirm, per rebuilt screen | `frontend/tests/admin.smoke.spec.js` + new specs as needed | 🔲 |
+| P4j | Add axe checks to the above E2E specs; both themes at desktop breakpoints (1024/1280/1440) | same specs | 🔲 |
+| P4k | Grep-verify no screen references pre-Phase-2 modal/confirm/toast/list markup (closes the Phase 2 acceptance deferred here) | — (verification only) | 🔲 |
 
 ### Checkpoint: Phase 4
-- [x] Dense tables remain scannable.
-- [x] Destructive and lifecycle actions have clear localized confirmation text.
-- [x] Missing backend error-code localization does not block normal operation.
-- [x] Visible backend freeform messages, if any, are wrapped with localized frontend-owned context.
-- [x] All `toLocaleString`/`toLocaleDateString`/`toLocaleTimeString` fixes in this phase (`AssetPages.jsx` ×2, `ShowroomsPage.jsx`, `AuditPage.jsx` ×2, `ProductEditorPage.jsx`) verified to use `i18n.language`, not the browser/OS locale.
-
-**Note on T4k / e2e strategy:** `admin.smoke.spec.js`, `productEditor.e2e.spec.js`, and `showroom-v2-editor.spec.js` (plus the unregistered `showroom-editor-ux.spec.js`) each assert on dozens of hardcoded English strings across pages spanning Phases 4-6. Rewriting every assertion to Vietnamese was not practical; instead each file's shared login helper now calls `page.addInitScript(() => localStorage.setItem("showroom.language", "en"))` before `page.goto`, pinning the whole suite to English so existing assertions keep working unchanged. Dedicated vi-default-plus-switch coverage lives in `public-routes.smoke.spec.js` and `showroom-v2-viewer.spec.js` instead. Ran `admin.smoke.spec.js` + `productEditor.e2e.spec.js` after this fix: **19/19 pass.** `showroom-v2-editor.spec.js` has 4 failures (`Spawn Point` tree row, `Room Templates` heading, two backend timeout errors) — confirmed via `grep` that "Room Templates"/"Spawn Point" don't exist anywhere in the current `ShowroomEditorPage.jsx` at all (not a translation mismatch), and that file was already modified/uncommitted before this session started (unrelated in-progress "showroom editor hardening" work). Not fixed — out of scope for this i18n plan.
+- [ ] Every rebuilt screen: one hierarchy, one primary CTA, empty/no-result/error/no-permission states with a recovery action.
+- [ ] E2E: search/filter/sort/page/back state restores correctly on every rebuilt list; axe clean (no new critical/serious).
+- [ ] Both themes verified visually at 1024/1280/1440px for every rebuilt screen.
+- [ ] `npm run test:unit`, `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run test:e2e:ci` pass.
+- [ ] Self-review against `skills/frontend-review.md` with findings fixed.
 
 ---
 
-## Phase 5 — Product Visual Editor
+## Phase 5 — Operations Rebuild
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T5.0 | Add `<LanguageSwitcher />` to `EditorHeader.jsx` (T4.0 confirmed) | `frontend/src/admin/editor/EditorHeader.jsx` | ✅ |
-| T5a | Translate shell/toolbar/tab chrome | `EditorHeader.jsx`, `EditorLayout.jsx` (no strings), `EditorModeTabs.jsx`, `CanvasToolbar.jsx`, `EditorIconButton.jsx` (no strings), `ProductVisualEditorPage.jsx` (added — page shell not in original scope) | ✅ |
-| T5b | Translate form labels/placeholders/helper text (not the authored content itself) | `HotspotForm.jsx`, `TourStepForm.jsx`, `ProductInfoForm.jsx` | ✅ |
-| T5c | Translate panel titles/toolbar tooltips/preset labels | `AssetPanel.jsx`, `GalleryPanel.jsx`, `HotspotPanel.jsx`, `IntroPanel.jsx`, `TourPanel.jsx`, `VariantsPanel.jsx`, `SettingsPanel.jsx`, `RightPanel.jsx` (no strings) | ✅ |
-| T5d | Translate modal chrome + `editor.introPreset.*` enum labels | `PresetPickerModal.jsx`, `frontend/src/canvas/introPresets.js` (labelKey/descriptionKey) | ✅ |
-| T5e | Translate publish/autosave/version UI; fix `VersionPanel.jsx`'s `toLocaleDateString()` call site | `PublishButton.jsx`, `PublishChecklist.jsx`, `AutosaveIndicator.jsx`, `VersionPanel.jsx` (`:62`) | ✅ |
-| T5f | Check each for user-facing strings — mostly 3D/canvas logic, may have none; verify rather than assume | `HotspotMarker.jsx` (had 1 string), `HotspotPlacer.jsx` (none), `HotspotPreviewCamera.jsx` (none), `TourPreviewCamera.jsx` (none), `EditorScene.jsx` (none), `ProductEditorCanvas.jsx` (had several), `EditorPanelPrimitives.jsx` (none) | ✅ |
-| T5g | Refactor `label: "New color"` (`:769`)/`"New material"` (`:824`) and the two error strings (`:272`, `:336`) to stable technical values; translate at the component that renders them | `frontend/src/stores/useProductEditorStore.js` | ✅ |
+| P5a | Define the triage data sources (pending approvals, failed/invalid assets, not-ready content, recent activity) and how each maps to a Phase 4 filtered list URL | `frontend/src/admin/OpsOverviewPage.jsx`, `opsOverviewModel.js` | 🔲 |
+| P5b | Rebuild `OpsOverviewPage` UI on the new primitives with deep links | `frontend/src/admin/OpsOverviewPage.jsx` | 🔲 |
+| P5c | Playwright: each triage item navigates to the correct pre-filtered list/action | `frontend/tests/admin.smoke.spec.js` or new spec | 🔲 |
 
 ### Checkpoint: Phase 5
-- [x] Editor panels verified via `productEditor.e2e.spec.js` (7/7 pass) — no overflow observed in exercised flows.
-- [x] Publish/revert validation UI remains understandable (translated, code-reviewed + e2e-verified).
-- [x] Autosave and publish flows are unchanged (e2e-verified, including the dirty-editor-autosave-failure path).
-- [~] Switching language while editing preserves draft data/undo-redo/focus/unsaved changes — relies on generic i18next behavior (language switch never touches the Zustand store); not separately e2e-tested this phase. Flagged for the Phase 7 manual pass rather than silently assumed.
-- Regression caught and fixed during this phase: translating `ProductInfoForm.jsx`'s product-name field accidentally changed its `aria-label` from "Product name" to "Name", breaking `productEditor.e2e.spec.js`. Fixed after running the full e2e suite (not just unit/lint/build) before closing the phase — a reminder that per-file lint/build passing does not guarantee no e2e regression.
+- [ ] Every triage item is actionable (direct action or correctly filtered list link); no dead-end summaries.
+- [ ] E2E coverage for each triage-to-list link.
+- [ ] Full frontend gate passes.
+- [ ] Self-review against `skills/frontend-review.md` with findings fixed.
 
 ---
 
-## Phase 6 — Showroom V2 Editor
+## Phase 6 — Cutover
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| T6.0 | Add `<LanguageSwitcher />` to `ShowroomEditorPage.jsx`'s own header (T4.0 confirmed) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6a | Translate the toolbar/shell chrome section (header, mode tabs, canvas toolbar portion) | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6b | Translate the placement panel section | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6c | Translate the room settings section | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6d | Translate | `frontend/src/admin/showroom-editor/LightingPanel.jsx` | ✅ |
-| T6e | Translate the waypoint panel (component + the corresponding `ShowroomEditorPage.jsx` section) | `frontend/src/admin/showroom-editor/WaypointsPanel.jsx`, `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6f | Translate the save/publish/working-copy state section + validation/warning messages | `frontend/src/admin/ShowroomEditorPage.jsx` | ✅ |
-| T6g | Verify whether this file has any user-facing strings at all (likely pure logic) — confirm, don't assume | `frontend/src/admin/showroom-editor/cameraControls.jsx` | ✅ (confirmed: only `"Space"`/`"Alt"` keycode comparisons, no user-facing strings) |
-| T6h | Refactor undo/redo command labels (`"Update showroom"` `:128`, `"Update lighting"` `:144`, `"Update environment"` `:153`, `"Add placement"` `:183`, `"Remove placement"` `:207`, `"Duplicate placement"` `:226`, and similar) to stable technical values; translate at the component that renders undo history | `frontend/src/stores/useShowroomEditorStore.js` | ✅ |
+| P6a | Grep-verify zero references to pre-redesign admin CSS classes/components, then delete them | `frontend/src/admin/admin.css` and removed component files | 🔲 |
+| P6b | Final i18n sweep: `check:i18n`, hardcoded-string audit | — | 🔲 |
+| P6c | Full gate: `npm run lint`, `npm run test:unit`, backend `npm test`, `npm run build`, `npm run check:i18n`, `npm run check:bundle`, `npm run test:e2e:ci` (incl. axe), visual regression at 1024/1280/1440px × light/dark, Lighthouse accessibility desktop, then root `npm run release:verify` | — | 🔲 |
+| P6d | Update `docs/03_CURRENT_STATE.md` to reflect the shipped Admin Console redesign | `docs/03_CURRENT_STATE.md` | 🔲 |
+| P6e | Merge | — | 🔲 |
 
-### Checkpoint: Phase 6
-- [x] Canvas controls and side panels remain usable in both languages (code-reviewed; full render tree translated).
-- [x] Save/publish/working-copy behavior is unchanged — verified via `check:i18n`/lint/`test:unit`/build all passing, plus e2e regression check (same 7 pre-existing failures as baseline, none new).
-- [x] Waypoint and placement labels authored by users remain untouched (`waypoint.label`, `placement.instanceLabel` pass through raw everywhere).
-- [~] Switching language while editing preserves draft data, undo/redo history, focused form fields, and unsaved changes — relies on generic i18next behavior (language switch never touches the Zustand store); not separately e2e-tested, same caveat as Phase 5.
-
-Note: `ShowroomEditorPage.jsx`, `useShowroomEditorStore.js`, and the new `placementRole.js`/`placementRole.test.js` had unrelated in-progress "image placement" work already uncommitted before this session. Staged only the i18n-related hunks via `git add -p`, plus the handful of WIP hunks my translated code required for referential integrity (an import, a derived constant, one function) — verified by grepping the staged-only file for every symbol referenced. Left 3 purely-WIP hunks unstaged for that feature's owner to commit separately.
-
----
-
-## Phase 7 — Cleanup And Gates
-
-| # | Task | Files | Status |
-|---|---|---|---|
-| T7a | Run the `rg` hardcoded-string audit command from spec §Commands across `frontend/src`; fix or document each real hit | `AdminApp.jsx`, `PublicWebsite.jsx` (+ locale files) | ✅ (2 real gaps fixed, 10 remaining hits documented as technical/example placeholders) |
-| T7b | Final sweep for any remaining un-fixed `toLocaleString`/`toLocaleDateString` call sites beyond the 4 files already fixed in Phases 4/5 | — (verification only) | ✅ (10 call sites, all already locale-aware) |
-| T7c | Confirm every new `.test.js`/`.spec.js` file added across Phases 1-6 is present in `frontend/package.json`'s `test:unit`/`test:e2e:ci` explicit strings — diff against the Phase 0 snapshot | `frontend/package.json` | ✅ (both new i18n test files wired and passing; same 9 pre-existing orphans as baseline) |
-| T7d | Wire `check:i18n` into root release verification, gated on Phase 1-6 exit criteria per spec | `c:\Study\showroom\scripts\release-verify.js` | ✅ |
-| T7e | Full regression: `check:i18n`, `lint`, `test:unit`, `build`, `test:e2e:ci`, `check:bundle` in `frontend/`, then root `npm run release:verify` (documenting the known migration-readiness caveat if it still applies) | `frontend/tests/showroom.smoke.spec.js` (language pin added) | ✅ frontend gates all pass; `test:e2e:ci` is 14 failed/30 passed, all 14 traced to pre-existing stale tests (see todo.md); root `release:verify` not run to completion — pre-existing migration-readiness blocker per `docs/05_DECISIONS.md`, unrelated to i18n |
-| T7f | Manual UI review across the full viewport matrix in both `vi`/`en` | — (verification only) | ✅ public surfaces (mobile+desktop, vi+en) reviewed live; 1 pre-existing (non-i18n) responsive bug found and documented; admin/editor screens verified via code review + e2e only (no live-browser credentials available for the manually-started dev instance) |
-| T7g | Update `docs/09_I18N_SPEC.md` if any implementation decision differed (e.g. the editor-LanguageSwitcher-placement decision from T5.0/T6.0) | `docs/09_I18N_SPEC.md` | ✅ |
-
-### Checkpoint: Phase 7 (Final)
-- [x] Every bullet in `docs/09_I18N_SPEC.md` § Objective > Definition Of Done is verified true (see T7e/T7f evidence in todo.md).
-- [x] `docs/09_I18N_SPEC.md` § Testing Strategy verification matrix passes (with the pre-existing migration-readiness and mobile-controls-overlap caveats noted, both unrelated to i18n).
-- [x] Known residual untranslated strings are documented with rationale (T7a).
+### Checkpoint: Phase 6 (Final)
+- [ ] `npm run release:verify` green.
+- [ ] No dead CSS/components left (manual/grep audit).
+- [ ] Visual QA sign-off at all three breakpoints, both themes.
+- [ ] `docs/03_CURRENT_STATE.md` reflects the new Admin Console.
 
 ---
 
 ## Explicit Non-Goals
 
-See `docs/09_I18N_SPEC.md` § Boundaries for the full, authoritative list
-(Never Do, Never Translate, Ask First / Known Limitations, Future Work). Do
-not re-derive or duplicate that list here — if it needs to change, change it
-in the spec first.
+See `SPEC.md` § 1.4 / `docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md` § Ngoài phạm vi
+for the authoritative list (3D editors, viewer, schema, auth semantics, bulk
+actions, saved views, command palette). Do not re-derive or duplicate that
+list here — if it needs to change, change it in the spec first.
