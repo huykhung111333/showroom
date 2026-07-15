@@ -1,8 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronLeft, ChevronRight, HelpCircle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { applyListControls, filterItems, paginateItems } from "./adminListControls.js";
 import { firstFieldWithError, getFieldError } from "./adminFieldErrors.js";
 import { Tooltip } from "../components/ui/Tooltip";
 
@@ -415,80 +414,7 @@ export function useNavigationGuard(isDirty, onNavigate) {
   return { navigate, pendingPath, confirmLeave, cancelLeave };
 }
 
-// ── List Filter ────────────────────────────────────────────────────────────
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function useListFilter(items, { searchFields, filterField = null }) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("ALL");
-  const filtered = useMemo(() => {
-    return filterItems(items, { searchFields, filterField, query, filter });
-  }, [items, query, filter, searchFields, filterField]);
-  return { query, setQuery, filter, setFilter, filtered };
-}
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function useListControls(items, options) {
-  const [query, setQuery] = useState(options.initialQuery ?? "");
-  const [filters, setFilters] = useState(options.initialFilters ?? {});
-  const [sort, setSort] = useState(options.initialSort ?? { key: null, direction: "asc" });
-
-  const filtered = useMemo(
-    () => applyListControls(items, { ...options, query, filters, sort }),
-    [items, options, query, filters, sort],
-  );
-
-  const updateFilter = useCallback((key, value) => {
-    setFilters((current) => ({ ...current, [key]: value }));
-  }, []);
-
-  const toggleSort = useCallback((key) => {
-    setSort((current) => {
-      if (current.key !== key) return { key, direction: "asc" };
-      if (current.direction === "asc") return { key, direction: "desc" };
-      return { key: null, direction: "asc" };
-    });
-  }, []);
-
-  return { query, setQuery, filters, setFilters, updateFilter, sort, setSort, toggleSort, filtered };
-}
-
-export function ListToolbar({ query, onQuery, filter, onFilter, filterOptions, placeholder, children }) {
-  const { t } = useTranslation("common");
-  return (
-    <div className="admin-list-toolbar">
-      <input
-        className="admin-list-search"
-        type="search"
-        placeholder={placeholder ?? t("list.defaultSearchPlaceholder")}
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-      />
-      {filterOptions && (
-        <select className="admin-select" value={filter} onChange={(e) => onFilter(e.target.value)}>
-          <option value="ALL">{t("list.allOption")}</option>
-          {filterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      )}
-      {children}
-    </div>
-  );
-}
-
 // ── Pagination ─────────────────────────────────────────────────────────────
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function usePagination(items, pageSize = 20) {
-  const [page, setPage] = useState(0);
-  const { page: clampedPage, pageCount, pageItems } = useMemo(
-    () => paginateItems(items, pageSize, page),
-    [items, pageSize, page],
-  );
-  const goTo = useCallback((p) => {
-    setPage(Math.max(0, Math.min(p, pageCount - 1)));
-  }, [pageCount]);
-  return { page: clampedPage, pageCount, pageItems, goTo };
-}
 
 export function Pagination({ page, pageCount, total, pageSize = 20, goTo }) {
   const { t } = useTranslation("common");

@@ -29,10 +29,6 @@
   "messages": {
     "createdSuccessfully": "Created successfully."
   },
-  "list": {
-    "defaultSearchPlaceholder": "Search…",
-    "allOption": "All"
-  },
   "pagination": {
     "ariaLabel": "Pagination",
     "previousPage": "Previous page",

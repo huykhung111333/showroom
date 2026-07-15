@@ -29,10 +29,6 @@
   "messages": {
     "createdSuccessfully": "Đã tạo thành công."
   },
-  "list": {
-    "defaultSearchPlaceholder": "Tìm kiếm…",
-    "allOption": "Tất cả"
-  },
   "pagination": {
     "ariaLabel": "Phân trang",
     "previousPage": "Trang trước",

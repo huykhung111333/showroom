@@ -454,7 +454,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 <select className="admin-select" value={validatedFilter} onChange={(event) => updateFilter("validated", event.target.value)}>
                   {VALIDATED_FILTER_VALUES.map((value) => (
                     <option key={value} value={value === "ALL" ? "" : value}>
-                      {value === "ALL" ? t("assets.referenceFilter.references") : value === "NEVER" ? t("assets.validatedFilter.never") : t("assets.validatedFilter.validated")}
+                      {value === "ALL" ? t("products.allStatuses") : value === "NEVER" ? t("assets.validatedFilter.never") : t("assets.validatedFilter.validated")}
                     </option>
                   ))}
                 </select>
