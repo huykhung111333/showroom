@@ -93,6 +93,8 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
           <button
             type="button"
             className="admin-assets-button admin-assets-button--ghost"
+            aria-label={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
+            title={state.refreshing ? t("opsOverview.refreshing") : t("opsOverview.refresh")}
             onClick={() => load({ refreshing: true })}
             disabled={state.refreshing}
           >

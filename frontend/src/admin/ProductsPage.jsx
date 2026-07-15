@@ -164,6 +164,8 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
           <button
             type="button"
             className="admin-assets-button admin-assets-button--primary"
+            aria-label={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
+            title={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
             disabled={actionId === "new"}
             onClick={() => setShowCreateDialog(true)}
           >

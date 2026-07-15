@@ -355,7 +355,13 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 
       <PageHeader
         actions={
-          <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+          <button
+            type="button"
+            className="admin-assets-button admin-assets-button--primary"
+            aria-label={t("environments.newEnvironment")}
+            title={t("environments.newEnvironment")}
+            onClick={() => setShowCreateDialog(true)}
+          >
             <Plus size={14} />
             <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
           </button>

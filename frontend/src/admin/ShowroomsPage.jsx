@@ -282,6 +282,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
           <button
             type="button"
             className="admin-assets-button admin-assets-button--primary"
+            aria-label={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
+            title={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
             disabled={actionId === "new"}
             onClick={() => setShowCreateDialog(true)}
           >

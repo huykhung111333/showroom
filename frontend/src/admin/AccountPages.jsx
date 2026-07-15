@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Ban, Building2, CheckCircle2, Filter, Pencil, Plus, Search, Users as UsersIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   createOrganization,
@@ -13,20 +13,26 @@ import {
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import {
   AdminError,
+  CompactPager,
   ConfirmDialog,
+  EmptyState,
   FieldError,
   getFieldError,
   Modal,
-  Pagination,
   SortableHeader,
   StatusBadge,
   useFocusFirstFieldError,
   useToast,
 } from "./AdminCommon";
+import { ActionMenu } from "./primitives/ActionMenu.jsx";
+import { DataTable } from "./primitives/DataTable.jsx";
+import { FormField } from "./primitives/FormField.jsx";
+import { PageHeader } from "./primitives/PageHeader.jsx";
 
 const SYSTEM_ROLE_OPTIONS = ["SYSTEM_ADMIN", "SYSTEM_EDITOR"];
 const ORG_ROLE_OPTIONS = ["ORG_ADMIN", "ORG_EDITOR", "ORG_VIEWER"];
 const PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 300;
 
 function toggleInArray(list, value) {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
@@ -101,11 +107,15 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
   const [createError, setCreateError] = useState(null);
   const [disableTarget, setDisableTarget] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const debounceRef = useRef(null);
-  useEffect(() => () => clearTimeout(debounceRef.current), []);
 
   const { status: statusFilter, q, sort: sortKey, order: sortOrder, offset } = parseListParams(search, { statusDefault: "ALL" });
   const [queryInput, setQueryInput] = useState(q);
+  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
+
+  if (q !== queryInputSyncedTo) {
+    setQueryInputSyncedTo(q);
+    setQueryInput(q);
+  }
 
   const { items, total, error, loading, refresh, setError } = useList(loadOrganizations, adminApiKey, {
     ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
@@ -115,18 +125,16 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
     offset,
   });
 
-  const page = Math.floor(offset / PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   function navigateWith(updates) {
     onNavigate(buildListUrl("/admin/organizations", search, updates));
   }
 
-  function handleQueryChange(value) {
-    setQueryInput(value);
-    clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => navigateWith({ q: value }), 300);
-  }
+  useEffect(() => {
+    if (queryInput === q) return undefined;
+    const timer = setTimeout(() => navigateWith({ q: queryInput }), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
+  }, [queryInput, q]);
 
   function toggleSort(column) {
     if (sortKey !== column) return navigateWith({ sort: column, order: "asc" });
@@ -134,7 +142,20 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
     return navigateWith({ sort: "", order: "" });
   }
 
+  function paginate(newOffset) {
+    navigateWith({ offset: newOffset > 0 ? String(newOffset) : "" });
+  }
+
   const sortState = { key: sortKey || null, direction: sortOrder };
+  const hasPrev = offset > 0;
+  const hasNext = offset + PAGE_SIZE < total;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + items.length, total);
+  const activeFilterCount = statusFilter !== "ALL" ? 1 : 0;
+
+  function clearFilters() {
+    onNavigate("/admin/organizations");
+  }
 
   async function handleCreate(name) {
     setBusy(true);
@@ -169,17 +190,10 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
     else setDisableTarget(org);
   }
 
-  return (
-    <section className="admin-card admin-assets-card admin-organizations-card">
-      <div className="admin-card-header">
-        <h2>{t("accounts.organizationsTitle")}</h2>
-        <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
-          <Plus size={14} />
-          {t("accounts.createOrg")}
-        </button>
-      </div>
-      {error && <AdminError error={error} />}
+  const isEmpty = !loading && !error && total === 0 && activeFilterCount === 0 && !q;
 
+  return (
+    <section className="admin-list-page">
       {disableTarget && (
         <ConfirmDialog
           title={t("accounts.disableOrgTitle")}
@@ -200,21 +214,73 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
         />
       )}
 
-      {loading ? (
-        <p className="admin-muted">{t("routeLoading.default")}</p>
-      ) : (
+      <PageHeader
+        actions={
+          <button
+            type="button"
+            className="admin-assets-button admin-assets-button--primary"
+            aria-label={t("accounts.createOrg")}
+            title={t("accounts.createOrg")}
+            onClick={() => setShowCreateDialog(true)}
+          >
+            <Plus size={14} />
+            <span className="admin-assets-button__label">{t("accounts.createOrg")}</span>
+          </button>
+        }
+      />
+
+      {error && <AdminError error={error} />}
+      {loading && <p className="admin-muted">{t("routeLoading.default")}</p>}
+
+      {isEmpty && (
+        <EmptyState
+          icon={Building2}
+          title={t("accounts.emptyOrganizations")}
+          action={
+            <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+              <Plus size={14} />
+              {t("accounts.createOrg")}
+            </button>
+          }
+        />
+      )}
+
+      {!isEmpty && (
         <>
-          <section className="admin-assets-filters" aria-label={t("accounts.orgFiltersAriaLabel")}>
-            <div className="admin-assets-filters__grid">
-              <label className="admin-assets-filter-field">
-                <span>{t("accounts.orgName")}</span>
+          <div className="admin-assets-topbar">
+            <label className="admin-assets-toolbar__search">
+              <span className="admin-assets-searchbox">
+                <Search size={15} />
                 <input
-                  className="admin-list-search"
+                  className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
+                  placeholder={t("accounts.orgName")}
                   value={queryInput}
-                  onChange={(e) => handleQueryChange(e.target.value)}
+                  onChange={(e) => setQueryInput(e.target.value)}
                 />
-              </label>
+              </span>
+            </label>
+            <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
+              <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
+            </div>
+            <CompactPager
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              disabled={loading}
+              onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
+              onNext={() => paginate(offset + PAGE_SIZE)}
+            />
+          </div>
+
+          <section className="admin-assets-filters" aria-label={t("accounts.orgFiltersAriaLabel")}>
+            <div className="admin-assets-filters__header">
+              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
+              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
+              <button type="button" className="admin-assets-filters__clear" disabled={activeFilterCount === 0} onClick={clearFilters}>
+                {t("products.clearFilters")}
+              </button>
+            </div>
+            <div className="admin-assets-filters__grid">
               <FilterSelect
                 label={t("accounts.status")}
                 value={statusFilter}
@@ -230,40 +296,35 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
 
           {items.length === 0 && <p className="admin-muted">{t("accounts.emptyOrganizations")}</p>}
           {items.length > 0 && (
-            <div className="admin-table-wrapper">
-              <table className="admin-table admin-assets-table">
-                <thead>
-                  <tr>
-                    <SortableHeader label={t("accounts.orgName")} column="name" sort={sortState} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.slug")} column="slug" sort={sortState} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
-                    <th aria-label={t("accounts.actions")} />
+            <DataTable tableClassName="admin-assets-table admin-organizations-table">
+              <thead>
+                <tr>
+                  <SortableHeader label={t("accounts.orgName")} column="name" sort={sortState} onToggle={toggleSort} />
+                  <SortableHeader label={t("accounts.slug")} column="slug" sort={sortState} onToggle={toggleSort} />
+                  <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
+                  <th aria-label={t("accounts.actions")} />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((org) => (
+                  <tr key={org.id} className="admin-assets-row">
+                    <td>{org.name}</td>
+                    <td>{org.slug}</td>
+                    <td><StatusBadge status={org.status} /></td>
+                    <td className="admin-row-actions">
+                      <button
+                        type="button"
+                        className={`admin-assets-button ${org.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
+                        onClick={() => handleToggle(org)}
+                        disabled={busy}
+                      >
+                        {org.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {items.map((org) => (
-                    <tr key={org.id}>
-                      <td>{org.name}</td>
-                      <td>{org.slug}</td>
-                      <td><StatusBadge status={org.status} /></td>
-                      <td className="admin-row-actions">
-                        <button
-                          type="button"
-                          className={`admin-assets-button ${org.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
-                          onClick={() => handleToggle(org)}
-                          disabled={busy}
-                        >
-                          {org.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {total > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
+                ))}
+              </tbody>
+            </DataTable>
           )}
         </>
       )}
@@ -287,8 +348,7 @@ function CreateOrganizationDialog({ creating, error, onConfirm, onCancel }) {
   return (
     <Modal title={t("accounts.createOrg")} size="sm" onClose={onCancel} dismissable={!creating}>
       <form onSubmit={handleSubmit}>
-        <label style={{ display: "grid", gap: "0.25rem", marginBottom: "0.75rem" }}>
-          <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.orgName")}</span>
+        <FormField label={t("accounts.orgName")} error={getFieldError(error, "name")}>
           <input
             ref={nameRef}
             type="text"
@@ -297,8 +357,7 @@ function CreateOrganizationDialog({ creating, error, onConfirm, onCancel }) {
             placeholder={t("accounts.orgNamePlaceholder")}
             onChange={(e) => setName(e.target.value)}
           />
-          <FieldError error={getFieldError(error, "name")} />
-        </label>
+        </FormField>
         {error && <AdminError error={error} />}
         <div className="admin-dialog-actions">
           <button type="button" onClick={onCancel} disabled={creating}>{t("actions.cancel", { ns: "common" })}</button>
@@ -330,12 +389,16 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState(null);
   const [disableTarget, setDisableTarget] = useState(null);
-  const debounceRef = useRef(null);
-  useEffect(() => () => clearTimeout(debounceRef.current), []);
   const isSystemManager = (me?.permissions ?? []).includes("system.users.manage");
 
   const { status: statusFilter, q, sort: sortKey, order: sortOrder, offset } = parseListParams(search, { statusDefault: "ALL" });
   const [queryInput, setQueryInput] = useState(q);
+  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
+
+  if (q !== queryInputSyncedTo) {
+    setQueryInputSyncedTo(q);
+    setQueryInput(q);
+  }
 
   const { items, total, error, loading, refresh, setError } = useList(loadUsers, adminApiKey, {
     ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
@@ -345,18 +408,16 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
     offset,
   });
 
-  const page = Math.floor(offset / PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   function navigateWith(updates) {
     onNavigate(buildListUrl("/admin/users", search, updates));
   }
 
-  function handleQueryChange(value) {
-    setQueryInput(value);
-    clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => navigateWith({ q: value }), 300);
-  }
+  useEffect(() => {
+    if (queryInput === q) return undefined;
+    const timer = setTimeout(() => navigateWith({ q: queryInput }), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
+  }, [queryInput, q]);
 
   function toggleSort(column) {
     if (sortKey !== column) return navigateWith({ sort: column, order: "asc" });
@@ -364,7 +425,20 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
     return navigateWith({ sort: "", order: "" });
   }
 
+  function paginate(newOffset) {
+    navigateWith({ offset: newOffset > 0 ? String(newOffset) : "" });
+  }
+
   const sortState = { key: sortKey || null, direction: sortOrder };
+  const hasPrev = offset > 0;
+  const hasNext = offset + PAGE_SIZE < total;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + items.length, total);
+  const activeFilterCount = statusFilter !== "ALL" ? 1 : 0;
+
+  function clearFilters() {
+    onNavigate("/admin/users");
+  }
 
   useEffect(() => {
     if (!isSystemManager) return;
@@ -420,17 +494,10 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
     }
   }
 
-  return (
-    <section className="admin-card admin-assets-card admin-users-card">
-      <div className="admin-card-header">
-        <h2>{t("accounts.usersTitle")}</h2>
-        <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
-          <Plus size={14} />
-          {t("accounts.createUser")}
-        </button>
-      </div>
-      {error && <AdminError error={error} />}
+  const isEmpty = !loading && !error && total === 0 && activeFilterCount === 0 && !q;
 
+  return (
+    <section className="admin-list-page">
       {disableTarget && (
         <ConfirmDialog
           title={t("accounts.disableUserTitle")}
@@ -465,21 +532,73 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
         />
       )}
 
-      {loading ? (
-        <p className="admin-muted">{t("routeLoading.default")}</p>
-      ) : (
+      <PageHeader
+        actions={
+          <button
+            type="button"
+            className="admin-assets-button admin-assets-button--primary"
+            aria-label={t("accounts.createUser")}
+            title={t("accounts.createUser")}
+            onClick={() => setShowCreateDialog(true)}
+          >
+            <Plus size={14} />
+            <span className="admin-assets-button__label">{t("accounts.createUser")}</span>
+          </button>
+        }
+      />
+
+      {error && <AdminError error={error} />}
+      {loading && <p className="admin-muted">{t("routeLoading.default")}</p>}
+
+      {isEmpty && (
+        <EmptyState
+          icon={UsersIcon}
+          title={t("accounts.emptyUsers")}
+          action={
+            <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+              <Plus size={14} />
+              {t("accounts.createUser")}
+            </button>
+          }
+        />
+      )}
+
+      {!isEmpty && (
         <>
-          <section className="admin-assets-filters" aria-label={t("accounts.userFiltersAriaLabel")}>
-            <div className="admin-assets-filters__grid">
-              <label className="admin-assets-filter-field">
-                <span>{t("accounts.email")}</span>
+          <div className="admin-assets-topbar">
+            <label className="admin-assets-toolbar__search">
+              <span className="admin-assets-searchbox">
+                <Search size={15} />
                 <input
-                  className="admin-list-search"
+                  className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
+                  placeholder={t("accounts.email")}
                   value={queryInput}
-                  onChange={(e) => handleQueryChange(e.target.value)}
+                  onChange={(e) => setQueryInput(e.target.value)}
                 />
-              </label>
+              </span>
+            </label>
+            <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
+              <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
+            </div>
+            <CompactPager
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              disabled={loading}
+              onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
+              onNext={() => paginate(offset + PAGE_SIZE)}
+            />
+          </div>
+
+          <section className="admin-assets-filters" aria-label={t("accounts.userFiltersAriaLabel")}>
+            <div className="admin-assets-filters__header">
+              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
+              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
+              <button type="button" className="admin-assets-filters__clear" disabled={activeFilterCount === 0} onClick={clearFilters}>
+                {t("products.clearFilters")}
+              </button>
+            </div>
+            <div className="admin-assets-filters__grid">
               <FilterSelect
                 label={t("accounts.status")}
                 value={statusFilter}
@@ -496,47 +615,53 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
 
           {items.length === 0 && <p className="admin-muted">{t("accounts.emptyUsers")}</p>}
           {items.length > 0 && (
-            <div className="admin-table-wrapper">
-              <table className="admin-table admin-assets-table">
-                <thead>
-                  <tr>
-                    <SortableHeader label={t("accounts.email")} column="email" sort={sortState} onToggle={toggleSort} />
-                    <SortableHeader label={t("accounts.displayName")} column="displayName" sort={sortState} onToggle={toggleSort} />
-                    <th>{t("accounts.organization")}</th>
-                    <th>{t("accounts.role")}</th>
-                    <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
-                    <th aria-label={t("accounts.actions")} />
+            <DataTable tableClassName="admin-assets-table admin-users-table">
+              <thead>
+                <tr>
+                  <SortableHeader label={t("accounts.email")} column="email" sort={sortState} onToggle={toggleSort} />
+                  <SortableHeader label={t("accounts.displayName")} column="displayName" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("accounts.organization")}</th>
+                  <th>{t("accounts.role")}</th>
+                  <SortableHeader label={t("accounts.status")} column="status" sort={sortState} onToggle={toggleSort} />
+                  <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((user) => (
+                  <tr key={user.id} className="admin-assets-row">
+                    <td>{user.email}</td>
+                    <td>{user.displayName}</td>
+                    <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
+                    <td>{user.organizationRole ?? (user.systemRoles.join(", ") || "—")}</td>
+                    <td><StatusBadge status={user.status} /></td>
+                    <td className="admin-row-actions admin-row-actions--icon">
+                      <button
+                        type="button"
+                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                        aria-label={t("accounts.edit")}
+                        title={t("accounts.edit")}
+                        onClick={() => setEditTarget(user)}
+                        disabled={busy}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <ActionMenu
+                        items={[
+                          {
+                            key: "toggle-status",
+                            label: user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable"),
+                            icon: user.status === "DISABLED" ? CheckCircle2 : Ban,
+                            danger: user.status !== "DISABLED",
+                            disabled: busy,
+                            onSelect: () => handleToggle(user),
+                          },
+                        ]}
+                      />
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {items.map((user) => {
-                    return (
-                      <tr key={user.id}>
-                        <td>{user.email}</td>
-                        <td>{user.displayName}</td>
-                        <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
-                        <td>{user.organizationRole ?? (user.systemRoles.join(", ") || "—")}</td>
-                        <td><StatusBadge status={user.status} /></td>
-                        <td className="admin-row-actions">
-                          <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => setEditTarget(user)} disabled={busy}>{t("accounts.edit")}</button>
-                          <button
-                            type="button"
-                            className={`admin-assets-button ${user.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
-                            onClick={() => handleToggle(user)}
-                            disabled={busy}
-                          >
-                            {user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {total > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
+                ))}
+              </tbody>
+            </DataTable>
           )}
         </>
       )}
@@ -581,38 +706,28 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
     <Modal title={t("accounts.createUser")} size="sm" onClose={onCancel} dismissable={!creating}>
       <form onSubmit={handleSubmit}>
         <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.email")}</span>
+          <FormField label={t("accounts.email")} error={getFieldError(error, "email")}>
             <input ref={emailRef} type="email" value={form.email} autoFocus onChange={(e) => update("email", e.target.value)} required />
-            <FieldError error={getFieldError(error, "email")} />
-          </label>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.displayName")}</span>
+          </FormField>
+          <FormField label={t("accounts.displayName")} error={getFieldError(error, "displayName")}>
             <input ref={displayNameRef} type="text" value={form.displayName} onChange={(e) => update("displayName", e.target.value)} required />
-            <FieldError error={getFieldError(error, "displayName")} />
-          </label>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.tempPassword")}</span>
+          </FormField>
+          <FormField label={t("accounts.tempPassword")} error={getFieldError(error, "temporaryPassword")}>
             <input ref={passwordRef} type="password" value={form.temporaryPassword} onChange={(e) => update("temporaryPassword", e.target.value)} required />
-            <FieldError error={getFieldError(error, "temporaryPassword")} />
-          </label>
+          </FormField>
           {isSystemManager && (
-            <label style={{ display: "grid", gap: "0.25rem" }}>
-              <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.organization")}</span>
+            <FormField label={t("accounts.organization")} error={getFieldError(error, "organizationId")}>
               <select ref={organizationIdRef} className="admin-select" value={form.organizationId} onChange={(e) => update("organizationId", e.target.value)}>
                 <option value="">{t("accounts.systemUser")}</option>
                 {orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
               </select>
-              <FieldError error={getFieldError(error, "organizationId")} />
-            </label>
+            </FormField>
           )}
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.role")}</span>
+          <FormField label={t("accounts.role")} error={getFieldError(error, "organizationRole")}>
             <select ref={organizationRoleRef} className="admin-select" value={form.organizationRole} onChange={(e) => update("organizationRole", e.target.value)}>
               {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
             </select>
-            <FieldError error={getFieldError(error, "organizationRole")} />
-          </label>
+          </FormField>
           {isSystemManager && (
             <div>
               <SystemRoleCheckboxes
@@ -682,19 +797,15 @@ function EditUserDialog({ user, isSystemManager, saving, error, onConfirm, onCan
       <Modal title={t("accounts.editUserDialogTitle", { email: user.email })} size="sm" onClose={requestClose} dismissable={!saving}>
         <form onSubmit={handleSubmit}>
           <div style={{ display: "grid", gap: "0.75rem", marginBottom: "0.75rem" }}>
-            <label style={{ display: "grid", gap: "0.25rem" }}>
-              <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.displayName")}</span>
+            <FormField label={t("accounts.displayName")} error={getFieldError(error, "displayName")}>
               <input ref={displayNameRef} type="text" value={displayName} autoFocus onChange={(e) => setDisplayName(e.target.value)} />
-              <FieldError error={getFieldError(error, "displayName")} />
-            </label>
+            </FormField>
             {user.organizationRole && (
-              <label style={{ display: "grid", gap: "0.25rem" }}>
-                <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("accounts.role")}</span>
+              <FormField label={t("accounts.role")} error={getFieldError(error, "organizationRole")}>
                 <select ref={organizationRoleRef} className="admin-select" value={organizationRole} onChange={(e) => setOrganizationRole(e.target.value)}>
                   {ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
                 </select>
-                <FieldError error={getFieldError(error, "organizationRole")} />
-              </label>
+              </FormField>
             )}
             {isSystemManager && (
               <div>
