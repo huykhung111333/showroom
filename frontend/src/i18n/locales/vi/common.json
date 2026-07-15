@@ -13,7 +13,8 @@
     "confirm": "Xác nhận",
     "dismiss": "Đóng",
     "close": "Đóng",
-    "actionsColumnLabel": "Thao tác"
+    "actionsColumnLabel": "Thao tác",
+    "moreActions": "Thêm thao tác"
   },
   "validation": {
     "fixIssues": "Khắc phục các lỗi sau trước khi lưu:"

@@ -13,7 +13,8 @@
     "confirm": "Confirm",
     "dismiss": "Dismiss",
     "close": "Close",
-    "actionsColumnLabel": "Actions"
+    "actionsColumnLabel": "Actions",
+    "moreActions": "More actions"
   },
   "validation": {
     "fixIssues": "Fix these issues before saving:"

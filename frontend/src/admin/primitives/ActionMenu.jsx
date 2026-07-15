@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { MoreVertical } from "lucide-react";
+import { nextMenuItemIndex } from "./actionMenuNavigation.js";
+
+// Row overflow menu — per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md, each row
+// shows at most one primary CTA; secondary actions live here. `items` is
+// `{ key?, label, icon?, danger?, disabled?, onSelect }[]`.
+export function ActionMenu({ label, items }) {
+  const { t } = useTranslation("common");
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const itemRefs = useRef([]);
+  // Tracks whether the previous render was open, so the focus-management
+  // effect below can tell "just closed" (return focus to the trigger) apart
+  // from "mounted already closed" (do nothing — mounting must never steal
+  // focus just because an ActionMenu exists on the page).
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function handlePointerDown(event) {
+      if (!containerRef.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      itemRefs.current[0]?.focus();
+    } else if (wasOpenRef.current) {
+      triggerRef.current?.focus();
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
+  function handleTriggerKeyDown(event) {
+    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      setOpen(true);
+    }
+  }
+
+  function handleMenuKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const currentIndex = itemRefs.current.findIndex((el) => el === document.activeElement);
+    const next = nextMenuItemIndex(currentIndex, event.key, items.length);
+    itemRefs.current[next]?.focus();
+  }
+
+  return (
+    <div className="admin-action-menu" ref={containerRef}>
+      <button
+        type="button"
+        ref={triggerRef}
+        className="admin-action-menu__trigger"
+        aria-label={label ?? t("actions.moreActions")}
+        title={label ?? t("actions.moreActions")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <MoreVertical size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="admin-action-menu__popover" role="menu" onKeyDown={handleMenuKeyDown}>
+          {items.map((item, index) => (
+            <button
+              key={item.key ?? item.label}
+              ref={(el) => { itemRefs.current[index] = el; }}
+              type="button"
+              role="menuitem"
+              className={`admin-action-menu__item${item.danger ? " admin-action-menu__item--danger" : ""}`}
+              disabled={item.disabled}
+              onClick={() => { setOpen(false); item.onSelect?.(); }}
+            >
+              {item.icon && <item.icon size={14} aria-hidden="true" />}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

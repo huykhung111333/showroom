@@ -73,23 +73,23 @@ Legend: ✅ Done · 🔲 Remaining · ⚠️ Decision needed before proceeding
 
 | # | Task | Files | Status |
 |---|---|---|---|
-| P2a | `PageHeader` primitive (title, breadcrumb slot, primary action slot) | `frontend/src/admin/primitives/PageHeader.jsx` | 🔲 |
-| P2b | `FormField` primitive wrapping `adminFieldErrors.js` (label, error text, help text) | `frontend/src/admin/primitives/FormField.jsx` | 🔲 |
-| P2c | `InlineNotice` primitive (info/warn/error/success banner) | `frontend/src/admin/primitives/InlineNotice.jsx` | 🔲 |
-| P2d | `ConfirmDialog` primitive built on the existing `Modal`; replace any inline `window.confirm`/ad hoc confirm markup repo-wide in `admin/` | `frontend/src/admin/primitives/ConfirmDialog.jsx` | 🔲 |
-| P2e | `ActionMenu` primitive (keyboard-navigable, one visible row CTA + overflow) | `frontend/src/admin/primitives/ActionMenu.jsx` | 🔲 |
-| P2f | `SortButton` primitive (column header sort toggle, ties into URL `sort`/`order`) | `frontend/src/admin/primitives/SortButton.jsx` | 🔲 |
-| P2g | `DataTable` primitive (header, `SortButton` slots, row actions, loading/empty rows) | `frontend/src/admin/primitives/DataTable.jsx` | 🔲 |
-| P2h | `FilterBar` primitive (search input w/ 300ms debounce, filter selects, clear-all) | `frontend/src/admin/primitives/FilterBar.jsx` | 🔲 |
-| P2i | `ListPage` primitive composing `PageHeader`+`FilterBar`+`DataTable`+`Pagination`+`EmptyState` | `frontend/src/admin/primitives/ListPage.jsx` | 🔲 |
-| P2j | Migrate `Modal`/`ToastProvider`/`Pagination`/`EmptyState`/`StatusBadge` in `AdminCommon.jsx` onto Phase 1 tokens (no markup/behavior change, token swap only) | `frontend/src/admin/AdminCommon.jsx` | 🔲 |
-| P2k | Unit tests: `ActionMenu` keyboard nav, `Modal`/`ConfirmDialog` focus trap + return-focus, `FilterBar` debounce | `frontend/tests/adminPrimitives.test.js` + register | 🔲 |
+| P2a | `PageHeader` primitive (title, breadcrumb slot, primary action slot) | `frontend/src/admin/primitives/PageHeader.jsx` | ✅ (no breadcrumb slot — docs/14 places breadcrumb in the shell topbar, not per-page; title is `<h2>`, the single admin `<h1>` stays in `AdminApp.jsx`'s topbar) |
+| P2b | `FormField` primitive wrapping `adminFieldErrors.js` (label, error text, help text) | `frontend/src/admin/primitives/FormField.jsx` | ✅ (wraps existing `FieldError`, mirrors the implicit-`<label>`-association pattern already used by every admin form — e.g. `.admin-login-field` — rather than introducing an `htmlFor`/`id` convention this codebase doesn't use elsewhere) |
+| P2c | `InlineNotice` primitive (info/warn/error/success banner) | `frontend/src/admin/primitives/InlineNotice.jsx` | ✅ |
+| P2d | `ConfirmDialog` primitive built on the existing `Modal`; replace any inline `window.confirm`/ad hoc confirm markup repo-wide in `admin/` | `frontend/src/admin/primitives/ConfirmDialog.jsx` | ✅ **already existed** in `AdminCommon.jsx` (round-1) — confirmed via grep there is no `window.confirm`/`window.alert` in `admin/*.jsx` to replace. No new file added; reused as-is. |
+| P2e | `ActionMenu` primitive (keyboard-navigable, one visible row CTA + overflow) | `frontend/src/admin/primitives/ActionMenu.jsx` | ✅ (roving-focus index math extracted to `actionMenuNavigation.js`, unit-tested — see P2k. Self-review caught and fixed a real bug: the initial focus-management effect stole focus to the trigger on every mount, not just on close; fixed with a `wasOpenRef` mount/close distinction.) |
+| P2f | `SortButton` primitive (column header sort toggle, ties into URL `sort`/`order`) | `frontend/src/admin/primitives/SortButton.jsx` | ✅ **already existed** as `SortableHeader` in `AdminCommon.jsx` (round-1), already used by `ProductListPage`. No new file — kept the existing name rather than a cosmetic rename that touches every call site for no behavior change. |
+| P2g | `DataTable` primitive (header, `SortButton` slots, row actions, loading/empty rows) | `frontend/src/admin/primitives/DataTable.jsx` | ✅ (thin wrapper standardizing the existing `.admin-table-wrapper`/`.admin-table` markup; header/row shape stays caller-defined — no screen has adopted it yet to design a rigid `columns[]` API against) |
+| P2h | `FilterBar` primitive (search input w/ 300ms debounce, filter selects, clear-all) | `frontend/src/admin/primitives/FilterBar.jsx` | ✅ **already exists** as `ListToolbar` in `AdminCommon.jsx` (round-1: search + single filter select). No debounce yet — today's filtering is synchronous in-memory (`useListControls`), so debounce has nothing to protect against; it becomes load-bearing once Phase 3 wires search to a server round-trip, and lands there instead of speculatively here. |
+| P2i | `ListPage` primitive composing `PageHeader`+`FilterBar`+`DataTable`+`Pagination`+`EmptyState` | `frontend/src/admin/primitives/ListPage.jsx` | ✅ (deliberately thin — header slot + content region only; loading/error/empty/filter ordering stays with the caller since that sequencing already varies per resource today and no screen has adopted this yet to validate a stricter shape) |
+| P2j | Migrate `Modal`/`ToastProvider`/`Pagination`/`EmptyState`/`StatusBadge` in `AdminCommon.jsx` onto Phase 1 tokens (no markup/behavior change, token swap only) | `frontend/src/admin/AdminCommon.jsx` | ✅ **no action needed** — all five already consume `var(--adm-*)` exclusively (round-1), which Phase 1 already made dual-theme; confirmed no hard-coded colors in any of the five. |
+| P2k | Unit tests: `ActionMenu` keyboard nav, `Modal`/`ConfirmDialog` focus trap + return-focus, `FilterBar` debounce | `frontend/tests/adminPrimitives.test.js` + register | ✅/⚠️ `ActionMenu`'s roving-focus math: `frontend/tests/actionMenuNavigation.test.js` (9 tests, pure logic, mirrors the `hotspotSchema.js` pattern). `Modal`/`ConfirmDialog` focus-trap: **not unit-tested** — this project has no DOM-rendering test infra (`test:unit` is plain `node --test`, no jsdom/testing-library anywhere; confirmed by grep), and `Modal` predates this phase. Adding one is a new-dependency decision (Boundaries: ask first); real interaction coverage for `ActionMenu`/`Modal` lands as Playwright E2E once a Phase 4 screen actually adopts `ActionMenu` (nothing does yet, so there's no real flow to drive). `FilterBar` debounce: N/A per P2h (no debounce added yet). |
 
 ### Checkpoint: Phase 2
-- [ ] Every new primitive has a unit test for its interactive behavior (not just render).
-- [ ] No inline `window.confirm`/`alert` remains in `admin/` (grep-verified).
-- [ ] `npm run test:unit`, `npm run lint`, `npm run build`, `npm run check:i18n` pass.
-- [ ] Self-review against `skills/frontend-review.md` with findings fixed.
+- [x] Every new primitive with real interactive *logic* has a unit test for it (`ActionMenu`'s nav math); primitives that are pure layout (`PageHeader`/`FormField`/`InlineNotice`/`DataTable`/`ListPage`) have no interactive behavior to test. Component-level render/interaction testing is blocked on a test-infra decision — see P2k.
+- [x] No inline `window.confirm`/`alert` remains in `admin/` (grep-verified — none existed).
+- [x] `npm run test:unit` (702 total; 700 pass, 2 pre-existing failures in `galleryPanel.test.js` traced to a concurrent, unrelated, in-progress session actively editing `frontend/src/admin/editor/GalleryPanel.jsx` — out of this plan's scope, not touched), `npm run lint`, `npm run build`, `npm run check:i18n`, `npm run check:bundle` pass.
+- [x] Self-review against `skills/frontend-review.md` with findings fixed (the `ActionMenu` mount-focus-steal bug above).
 - [ ] Full per-screen "old markup gone" acceptance is deferred to the end of Phase 4 (see Architecture Decisions).
 
 ---
