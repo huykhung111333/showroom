@@ -227,13 +227,21 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
       body: JSON.stringify([readyHdr, pendingHdr, modelAsset]),
     });
   });
-  await page.route("**/api/admin/environments", async (route) => {
+  await page.route("**/api/admin/environments**", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    let data = environments.map((environment) => (
+      savedEnvironment && environment.id === savedEnvironment.id ? savedEnvironment : environment
+    ));
+    const q = (new URL(route.request().url()).searchParams.get("q") ?? "").toLowerCase();
+    if (q) {
+      data = data.filter((e) =>
+        e.name.toLowerCase().includes(q) ||
+        e.id.toLowerCase().includes(q) ||
+        (e.hdrUrl ?? "").toLowerCase().includes(q));
+    }
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(environments.map((environment) => (
-        savedEnvironment && environment.id === savedEnvironment.id ? savedEnvironment : environment
-      ))),
+      body: JSON.stringify({ data, total: data.length, limit: 20, offset: 0 }),
     });
   });
   await page.route("**/api/admin/environments/studio", async (route) => {
@@ -262,19 +270,21 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
   await expect(table.locator("tbody tr")).toHaveCount(2);
   await expect(table.locator("tbody tr", { hasText: "Studio" }).locator("img")).toHaveCount(1);
   await expect(table.locator("tbody tr", { hasText: "Legacy Warning" })).toContainText("Unlinked");
-  await expect(table.locator("tbody tr", { hasText: "Studio" }).getByRole("button", { name: /default environment cannot be archived/i })).toBeDisabled();
+
+  // Archive is a secondary row action behind the overflow menu — only "Edit
+  // environment" is the row's one directly visible CTA (Phase 4 rebuild).
+  const studioRow = table.locator("tbody tr", { hasText: "Studio" });
+  await studioRow.getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: /default environment cannot be archived/i })).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   await page.getByPlaceholder("Search by name, ID, or HDR key...").fill("legacy");
-  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toHaveCount(1, { timeout: 15_000 });
   await expect(table.locator("tbody tr")).toContainText("Legacy Warning");
   await page.getByPlaceholder("Search by name, ID, or HDR key...").fill("");
+  await expect(table.locator("tbody tr")).toHaveCount(2, { timeout: 15_000 });
 
-  await page.getByLabel("Environment filters").getByLabel("HDR state").selectOption("UNLINKED");
-  await expect(table.locator("tbody tr")).toHaveCount(1);
-  await expect(table.locator("tbody tr")).toContainText("Legacy Warning");
-  await page.getByLabel("Environment filters").getByLabel("HDR state").selectOption("ALL");
-
-  await table.locator("tbody tr", { hasText: "Studio" }).getByRole("button", { name: "Edit environment" }).click();
+  await studioRow.getByRole("button", { name: "Edit environment" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit Environment" });
   await expect(dialog).toBeVisible();
   const hdrSelect = dialog.getByRole("combobox").first();

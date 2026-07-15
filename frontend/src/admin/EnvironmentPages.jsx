@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Archive,
@@ -23,10 +23,12 @@ import {
   Pagination,
   SortableHeader,
   StatusBadge,
-  useListControls,
-  usePagination,
   useToast,
 } from "./AdminCommon";
+import { ActionMenu } from "./primitives/ActionMenu.jsx";
+import { DataTable } from "./primitives/DataTable.jsx";
+import { PageHeader } from "./primitives/PageHeader.jsx";
+import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import { Tooltip } from "../components/ui/Tooltip";
 import {
   createEnvironment,
@@ -50,9 +52,8 @@ const emptyForm = {
 };
 
 const ENVIRONMENT_FILTER_VALUES = {
-  status: ["ALL", "PUBLIC", "DRAFT", "ARCHIVED"],
-  hdrState: ["ALL", "READY", "WARNING", "UNLINKED"],
-  defaultState: ["ALL", "DEFAULT", "NON_DEFAULT"],
+  status: ["", "PUBLIC", "DRAFT", "ARCHIVED"],
+  defaultState: ["", "DEFAULT", "NON_DEFAULT"],
 };
 
 function useEnvironmentFilterOptions() {
@@ -60,78 +61,31 @@ function useEnvironmentFilterOptions() {
   return {
     status: ENVIRONMENT_FILTER_VALUES.status.map((value) => ({
       value,
-      label: value === "ALL" ? t("environments.filterStatusLabel") : t(`status.${value}`, { ns: "common" }),
-    })),
-    hdrState: ENVIRONMENT_FILTER_VALUES.hdrState.map((value) => ({
-      value,
-      label: value === "ALL"
-        ? t("environments.filterHdrStateLabel")
-        : value === "READY"
-          ? t("environments.hdrStateReady")
-          : value === "WARNING"
-            ? t("environments.hdrStateWarning")
-            : t("environments.hdrStateUnlinked"),
+      label: value === "" ? t("environments.filterStatusLabel") : t(`status.${value}`, { ns: "common" }),
     })),
     defaultState: ENVIRONMENT_FILTER_VALUES.defaultState.map((value) => ({
       value,
-      label: value === "ALL" || value === "DEFAULT" ? t("environments.defaultOnly") : t("environments.nonDefault"),
+      label: value === "" ? t("environments.filterDefaultLabel") : value === "DEFAULT" ? t("environments.defaultOnly") : t("environments.nonDefault"),
     })),
   };
 }
 
-const ENVIRONMENT_LIST_OPTIONS = {
-  searchFields: ["_searchName", "_searchId", "_searchHdr"],
-  initialFilters: {
-    status: "ALL",
-    hdrState: "ALL",
-    defaultState: "ALL",
-  },
-  initialSort: { key: "name", direction: "asc" },
-  filterDefs: {
-    name: {
-      sortValue(item) {
-        return item.name ?? item.id ?? "";
-      },
-    },
-    status: {
-      filter(item, value) {
-        return item.status === value;
-      },
-      sortValue(item) {
-        return item.status ?? "";
-      },
-    },
-    hdrState: {
-      filter(item, value) {
-        if (value === "READY") return item._hdrState === "READY";
-        if (value === "WARNING") return item._hdrState === "WARNING";
-        if (value === "UNLINKED") return item._hdrState === "UNLINKED";
-        return true;
-      },
-      sortValue(item) {
-        return item._hdrState ?? "";
-      },
-    },
-    defaultState: {
-      filter(item, value) {
-        return value === "DEFAULT" ? Boolean(item.isDefault) : !item.isDefault;
-      },
-      sortValue(item) {
-        return item.isDefault ? 0 : 1;
-      },
-    },
-    lighting: {
-      sortValue(item) {
-        return Number(item.environmentIntensity ?? 0);
-      },
-    },
-  },
-};
+const ENVIRONMENT_PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   const { t } = useTranslation("admin");
   const filterOptions = useEnvironmentFilterOptions();
-  const [state, setState] = useState({ items: [], loading: true, error: null });
+  const { status: statusFilter, q, sort, order, offset } = parseListParams(search);
+  const searchParams = new URLSearchParams(search);
+  const defaultStateFilter = searchParams.get("defaultState") ?? "";
+  const editEnvironmentId = searchParams.get("edit");
+  const [queryInput, setQueryInput] = useState(q);
+  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(null);
+  const [error, setError] = useState(null);
   const [assets, setAssets] = useState([]);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archivingId, setArchivingId] = useState(null);
@@ -148,31 +102,55 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     environment: null,
   });
   const toast = useToast();
-  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
-  const editEnvironmentId = searchParams.get("edit");
+  const loading = loadedKey !== search;
 
-  const refreshEnvironments = useCallback(async (signal) => {
-    const items = await loadAdminEnvironments(adminApiKey, { signal });
-    setState({ items: items.map(withEnvironmentDisplayState), loading: false, error: null });
-  }, [adminApiKey]);
+  if (q !== queryInputSyncedTo) {
+    setQueryInputSyncedTo(q);
+    setQueryInput(q);
+  }
+
+  useEffect(() => {
+    if (queryInput === q) return undefined;
+    const timer = setTimeout(() => {
+      onNavigate(buildListUrl("/admin/environments", search, { q: queryInput }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
+  }, [queryInput, q]);
+
+  const refreshEnvironments = useCallback((options = {}) => loadAdminEnvironments(adminApiKey, options).then((res) => {
+    setItems(res.data.map(withEnvironmentDisplayState));
+    setTotal(res.total);
+    setLoadedKey(search);
+    setError(null);
+  }).catch((err) => {
+    if (err.name === "AbortError") return;
+    setLoadedKey(search);
+    setError(err);
+  }), [adminApiKey, search]);
 
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      refreshEnvironments(controller.signal),
+      refreshEnvironments({
+        limit: ENVIRONMENT_PAGE_SIZE,
+        offset,
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
+        ...(q ? { q } : {}),
+        ...(sort ? { sort, order } : {}),
+        signal: controller.signal,
+      }),
       loadAdminAssets(adminApiKey, { kind: "HDR", signal: controller.signal }),
     ])
       .then(([, loadedAssets]) => {
         setAssets(loadedAssets.filter(isReadyHdrAsset));
       })
       .catch((error) => {
-        if (error.name !== "AbortError") {
-          setState({ items: [], loading: false, error });
-          setAssets([]);
-        }
+        if (error.name !== "AbortError") setAssets([]);
       });
     return () => controller.abort();
-  }, [adminApiKey, refreshEnvironments]);
+  }, [adminApiKey, refreshEnvironments, offset, statusFilter, defaultStateFilter, q, sort, order]);
 
   useEffect(() => {
     if (!editEnvironmentId) {
@@ -234,36 +212,44 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     return () => controller.abort();
   }, [adminApiKey, editEnvironmentId]);
 
-  const {
-    query,
-    setQuery,
-    filters,
-    setFilters,
-    updateFilter,
-    sort,
-    toggleSort,
-    filtered,
-  } = useListControls(state.items, ENVIRONMENT_LIST_OPTIONS);
-  const { page, pageCount, pageItems, goTo } = usePagination(filtered, 20);
-  const activeFilterCount = Object.values(filters).filter((value) => value !== "ALL" && value !== "").length;
-
-  useEffect(() => {
-    goTo(0);
-  }, [query, filters, sort, goTo]);
-
   const selectedAsset = resolveSelectedHdrAsset(editor.form, assets);
+  const activeFilterCount = [statusFilter, defaultStateFilter].filter(Boolean).length;
+  const sortState = { key: sort || null, direction: order };
+
+  function updateFilter(key, value) {
+    onNavigate(buildListUrl("/admin/environments", search, { [key]: value }));
+  }
+
+  function clearFilters() {
+    onNavigate("/admin/environments");
+  }
+
+  function toggleSort(column) {
+    const next = sort !== column ? "asc" : order === "asc" ? "desc" : null;
+    onNavigate(buildListUrl("/admin/environments", search, next ? { sort: column, order: next } : { sort: "", order: "" }));
+  }
+
+  function paginate(newOffset) {
+    onNavigate(buildListUrl("/admin/environments", search, { offset: newOffset > 0 ? String(newOffset) : "" }));
+  }
+
+  function reload() {
+    return refreshEnvironments({
+      limit: ENVIRONMENT_PAGE_SIZE,
+      offset,
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
+      ...(q ? { q } : {}),
+      ...(sort ? { sort, order } : {}),
+    });
+  }
 
   function openEditor(environmentId) {
-    const next = new URLSearchParams(searchParams);
-    next.set("edit", environmentId);
-    onNavigate(`/admin/environments?${next.toString()}`);
+    onNavigate(buildListUrl("/admin/environments", search, { edit: environmentId }));
   }
 
   function closeEditor() {
-    const next = new URLSearchParams(searchParams);
-    next.delete("edit");
-    const queryString = next.toString();
-    onNavigate(queryString ? `/admin/environments?${queryString}` : "/admin/environments");
+    onNavigate(buildListUrl("/admin/environments", search, { edit: "" }));
   }
 
   async function confirmArchive() {
@@ -271,11 +257,11 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     setArchivingId(archiveTarget.id);
     try {
       await updateEnvironment(archiveTarget.id, { status: "ARCHIVED" }, adminApiKey);
-      await refreshEnvironments();
+      await reload();
       toast?.(t("environments.toastArchived", { name: archiveTarget.name }));
       setArchiveTarget(null);
     } catch (error) {
-      setState((current) => ({ ...current, error }));
+      setError(error);
     } finally {
       setArchivingId(null);
     }
@@ -296,7 +282,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     setCreateState({ saving: true, error: null });
     try {
       await createEnvironment({ id, name, hdrUrl }, adminApiKey);
-      await refreshEnvironments();
+      await reload();
       setShowCreateDialog(false);
       setCreateState({ saving: false, error: null });
       toast?.(t("environments.toastCreated"));
@@ -326,7 +312,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
         adminApiKey,
       );
 
-      await refreshEnvironments();
+      await reload();
       setEditor((current) => ({ ...current, saving: false }));
       toast?.(t("environments.toastSaved"));
       closeEditor();
@@ -336,7 +322,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   }
 
   return (
-    <section className="admin-card admin-assets-card admin-environments-card">
+    <section className="admin-list-page">
       {archiveTarget && (
         <ConfirmDialog
           title={t("environments.archiveDialogTitle")}
@@ -367,11 +353,20 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
         />
       )}
 
-      {searchParams.get("message") && <p className="admin-success">{searchParams.get("message")}</p>}
-      {state.loading && <p className="admin-muted">{t("environments.loading")}</p>}
-      {state.error && <AdminError error={state.error} />}
+      <PageHeader
+        actions={
+          <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => setShowCreateDialog(true)}>
+            <Plus size={14} />
+            <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
+          </button>
+        }
+      />
 
-      {!state.loading && !state.error && (
+      {searchParams.get("message") && <p className="admin-success">{searchParams.get("message")}</p>}
+      {loading && <p className="admin-muted">{t("environments.loading")}</p>}
+      {!loading && error && <AdminError error={error} />}
+
+      {!loading && !error && (
         <>
           <div className="admin-assets-topbar">
             <label className="admin-assets-toolbar__search">
@@ -381,24 +376,13 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
                   placeholder={t("environments.searchPlaceholder")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
                 />
               </span>
             </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("environments.searchResultsSummaryAriaLabel")}>
-              <span>{t("assets.resultsCount", { count: filtered.length })}</span>
-              <span>{t("assets.totalCount", { count: state.items.length })}</span>
-            </div>
-            <div className="admin-assets-actions">
-              <button
-                type="button"
-                className="admin-assets-button admin-assets-button--primary"
-                onClick={() => setShowCreateDialog(true)}
-              >
-                <Plus size={14} />
-                <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
-              </button>
+              <span>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</span>
             </div>
           </div>
 
@@ -410,19 +394,18 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 type="button"
                 className="admin-assets-filters__clear"
                 disabled={activeFilterCount === 0}
-                onClick={() => setFilters(ENVIRONMENT_LIST_OPTIONS.initialFilters)}
+                onClick={clearFilters}
               >
                 {t("products.clearFilters")}
               </button>
             </div>
             <div className="admin-assets-filters__grid">
-              <FilterSelect label={t("environments.filterStatusLabel")} value={filters.status} options={filterOptions.status} onChange={(value) => updateFilter("status", value)} />
-              <FilterSelect label={t("environments.filterHdrStateLabel")} value={filters.hdrState} options={filterOptions.hdrState} onChange={(value) => updateFilter("hdrState", value)} />
-              <FilterSelect label={t("environments.filterDefaultLabel")} value={filters.defaultState} options={filterOptions.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
+              <FilterSelect label={t("environments.filterStatusLabel")} value={statusFilter} options={filterOptions.status} onChange={(value) => updateFilter("status", value)} />
+              <FilterSelect label={t("environments.filterDefaultLabel")} value={defaultStateFilter} options={filterOptions.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
             </div>
           </div>
 
-          {state.items.length === 0 && (
+          {items.length === 0 && total === 0 && (
             <EmptyState
               icon={Globe2}
               title={t("environments.emptyNoEnvironments")}
@@ -434,82 +417,89 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
               }
             />
           )}
-          {state.items.length > 0 && filtered.length === 0 && <p className="admin-muted">{t("environments.emptyNoMatch")}</p>}
-          {filtered.length > 0 && (
-            <div className="admin-table-wrapper">
-              <table className="admin-table admin-assets-table admin-environments-table">
-                <thead>
-                  <tr>
-                    <th>{t("environments.colPreview")}</th>
-                    <SortableHeader label={t("environments.colEnvironment")} column="name" sort={sort} onToggle={toggleSort} />
-                    <th>{t("environments.colHdrSource")}</th>
-                    <SortableHeader label={t("products.statusLabel")} column="status" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("environments.colLighting")} column="lighting" sort={sort} onToggle={toggleSort} />
-                    <SortableHeader label={t("environments.colHdrState")} column="hdrState" sort={sort} onToggle={toggleSort} />
-                    <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
+          {items.length > 0 && (
+            <DataTable tableClassName="admin-assets-table admin-environments-table">
+              <thead>
+                <tr>
+                  <th>{t("environments.colPreview")}</th>
+                  <SortableHeader label={t("environments.colEnvironment")} column="name" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("environments.colHdrSource")}</th>
+                  <SortableHeader label={t("products.statusLabel")} column="status" sort={sortState} onToggle={toggleSort} />
+                  <SortableHeader label={t("environments.colLighting")} column="environmentIntensity" sort={sortState} onToggle={toggleSort} />
+                  <th>{t("environments.colHdrState")}</th>
+                  <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((environment) => (
+                  <tr key={environment.id} className="admin-assets-row">
+                    <td className="admin-assets-image-cell">
+                      <EnvironmentPreview environment={environment} />
+                    </td>
+                    <td className="admin-assets-name-cell">
+                      <div className="admin-assets-name-block">
+                        <strong>{environment.name}</strong>
+                        <small>{environment.id}</small>
+                      </div>
+                    </td>
+                    <td className="admin-environments-source-cell">
+                      <code>{environment.hdrAsset?.key ?? environment.hdrUrl}</code>
+                      {environment.hdrPublicUrl && <small>{environment.hdrPublicUrl}</small>}
+                    </td>
+                    <td>
+                      <div className="admin-assets-type-stack">
+                        <StatusBadge status={environment.status ?? "PUBLIC"} />
+                        {environment.isDefault && <span className="admin-badge badge--ready">{t("environments.defaultBadge")}</span>}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="admin-environments-lighting">
+                        {formatLightingSummary(environment).map((item) => (
+                          <span key={item.label} className="admin-assets-data-pill">
+                            {item.label}: {item.value}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <EnvironmentWarningState environment={environment} />
+                    </td>
+                    <td className="admin-row-actions admin-row-actions--icon">
+                      <button
+                        type="button"
+                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                        aria-label={t("environments.editEnvironment")}
+                        title={t("environments.editEnvironment")}
+                        onClick={() => openEditor(environment.id)}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <ActionMenu
+                        items={[
+                          {
+                            key: "archive",
+                            label: archiveButtonLabel(t, environment, archivingId),
+                            icon: Archive,
+                            danger: true,
+                            disabled: environment.isDefault || environment.status === "ARCHIVED" || archivingId === environment.id,
+                            onSelect: () => setArchiveTarget(environment),
+                          },
+                        ]}
+                      />
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {pageItems.map((environment) => (
-                    <tr key={environment.id} className="admin-assets-row">
-                      <td className="admin-assets-image-cell">
-                        <EnvironmentPreview environment={environment} />
-                      </td>
-                      <td className="admin-assets-name-cell">
-                        <div className="admin-assets-name-block">
-                          <strong>{environment.name}</strong>
-                          <small>{environment.id}</small>
-                        </div>
-                      </td>
-                      <td className="admin-environments-source-cell">
-                        <code>{environment.hdrAsset?.key ?? environment.hdrUrl}</code>
-                        {environment.hdrPublicUrl && <small>{environment.hdrPublicUrl}</small>}
-                      </td>
-                      <td>
-                        <div className="admin-assets-type-stack">
-                          <StatusBadge status={environment.status ?? "PUBLIC"} />
-                          {environment.isDefault && <span className="admin-badge badge--ready">{t("environments.defaultBadge")}</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="admin-environments-lighting">
-                          {formatLightingSummary(environment).map((item) => (
-                            <span key={item.label} className="admin-assets-data-pill">
-                              {item.label}: {item.value}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <EnvironmentWarningState environment={environment} />
-                      </td>
-                      <td className="admin-row-actions admin-row-actions--icon">
-                        <button
-                          type="button"
-                          className="admin-assets-button admin-assets-button--ghost admin-assets-button--icon"
-                          aria-label={t("environments.editEnvironment")}
-                          title={t("environments.editEnvironment")}
-                          onClick={() => openEditor(environment.id)}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-assets-button admin-assets-button--danger admin-assets-button--icon"
-                          aria-label={archiveButtonLabel(t, environment, archivingId)}
-                          title={archiveButtonLabel(t, environment, archivingId)}
-                          disabled={environment.isDefault || environment.status === "ARCHIVED" || archivingId === environment.id}
-                          onClick={() => setArchiveTarget(environment)}
-                        >
-                          <Archive size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <Pagination page={page} pageCount={pageCount} total={filtered.length} pageSize={20} goTo={goTo} />
-            </div>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+          {items.length > 0 && (
+            <Pagination
+              page={Math.floor(offset / ENVIRONMENT_PAGE_SIZE)}
+              pageCount={Math.max(1, Math.ceil(total / ENVIRONMENT_PAGE_SIZE))}
+              total={total}
+              pageSize={ENVIRONMENT_PAGE_SIZE}
+              goTo={(nextPage) => paginate(nextPage * ENVIRONMENT_PAGE_SIZE)}
+            />
           )}
         </>
       )}

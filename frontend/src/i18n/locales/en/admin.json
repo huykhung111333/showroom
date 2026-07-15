@@ -636,10 +636,7 @@
   },
   "environments": {
     "filterStatusLabel": "Status",
-    "filterHdrStateLabel": "HDR state",
     "filterDefaultLabel": "Default",
-    "hdrStateReady": "Ready",
-    "hdrStateWarning": "Warning",
     "hdrStateUnlinked": "Unlinked",
     "defaultOnly": "Default",
     "nonDefault": "Non-default",

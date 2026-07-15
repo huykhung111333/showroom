@@ -54,7 +54,7 @@ test("admin environments list: with limit/offset returns the { data, total, limi
   assert.equal(body.offset, 0);
 });
 
-test("admin environments list: q searches name and id", async () => {
+test("admin environments list: q searches name, id, and hdrUrl", async () => {
   const suffix = randomUUID();
   const id = await createEnvironment(`Searchable-${suffix}`);
 
@@ -63,6 +63,13 @@ test("admin environments list: q searches name and id", async () => {
 
   const byId = await (await admin(`/admin/environments?q=${id}&limit=10`)).json();
   assert.deepEqual(byId.data.map((e) => e.id), [id]);
+
+  // createEnvironment() derives hdrUrl from the environment's own id, so
+  // searching by id already covers hdrUrl matching here too — assert the
+  // hdrUrl OR-branch specifically finds it via a substring that only lives
+  // in the key path, not the name/id fields.
+  const byHdrUrl = await (await admin(`/admin/environments?q=environments%2F${id}.hdr&limit=10`)).json();
+  assert.deepEqual(byHdrUrl.data.map((e) => e.id), [id]);
 });
 
 test("admin environments list: sorts by an allowlisted column in either direction", async () => {
@@ -98,6 +105,30 @@ test("admin environments list: pagination stays stable across offset pages when 
   const page1 = (await (await admin(`/admin/environments?q=${suffix}&sort=status&order=asc&limit=3&offset=0`)).json()).data.map((e) => e.id);
   const page2 = (await (await admin(`/admin/environments?q=${suffix}&sort=status&order=asc&limit=3&offset=3`)).json()).data.map((e) => e.id);
   assert.deepEqual([...page1, ...page2], full, "offset pages must exactly partition the single full-order fetch");
+});
+
+test("admin environments list: isDefault filters to the single default environment", async () => {
+  const res = await admin("/admin/environments?isDefault=true&limit=10");
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.ok(body.data.every((e) => e.isDefault === true));
+  assert.ok(body.data.length >= 1, "there is always exactly one seeded default environment");
+});
+
+test("admin environments list: isDefault rejects a non-boolean value", async () => {
+  const res = await admin("/admin/environments?isDefault=maybe&limit=1");
+  assert.equal(res.status, 400);
+});
+
+test("admin environments list: sort also accepts environmentIntensity", async () => {
+  const suffix = randomUUID();
+  const dim = await createEnvironment(`Dim-${suffix}`);
+  const bright = await createEnvironment(`Bright-${suffix}`);
+  await prisma.environment.update({ where: { id: dim }, data: { environmentIntensity: 0.2 } });
+  await prisma.environment.update({ where: { id: bright }, data: { environmentIntensity: 2 } });
+
+  const asc = await (await admin(`/admin/environments?q=${suffix}&sort=environmentIntensity&order=asc&limit=10`)).json();
+  assert.deepEqual(asc.data.map((e) => e.id), [dim, bright]);
 });
 
 test("admin environments list requires an admin key", async () => {

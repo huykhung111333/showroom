@@ -630,10 +630,7 @@
   },
   "environments": {
     "filterStatusLabel": "Trạng thái",
-    "filterHdrStateLabel": "Trạng thái HDR",
     "filterDefaultLabel": "Mặc định",
-    "hdrStateReady": "Sẵn sàng",
-    "hdrStateWarning": "Cảnh báo",
     "hdrStateUnlinked": "Chưa liên kết",
     "defaultOnly": "Mặc định",
     "nonDefault": "Không mặc định",

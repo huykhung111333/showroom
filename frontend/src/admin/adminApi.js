@@ -287,6 +287,7 @@ export function deleteInvalidAssets(adminApiKey) {
 export function loadAdminEnvironments(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
+  if (options.isDefault !== undefined) params.set("isDefault", String(options.isDefault));
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.order) params.set("order", options.order);

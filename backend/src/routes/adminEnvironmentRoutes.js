@@ -14,7 +14,7 @@ router.use(requireSystemManageForMutations);
 
 const environmentInclude = { hdrAsset: true };
 const ENVIRONMENT_STATUSES = new Set(["DRAFT", "PUBLIC", "ARCHIVED"]);
-const ENVIRONMENT_SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);
+const ENVIRONMENT_SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt", "environmentIntensity"]);
 // Default order preserved exactly for the unpaginated (backward-compat) path
 // below — ShowroomEditorPage.jsx's environment-preset picker calls this
 // endpoint with no limit/offset and expects the default surfaced first.
@@ -40,11 +40,23 @@ router.get(
       return;
     }
 
+    if (req.query.isDefault && !["true", "false"].includes(req.query.isDefault)) {
+      throw new ApiError(400, "Invalid isDefault filter");
+    }
     const { limit, offset } = parsePagination(req.query);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const where = {
       ...(req.query.status ? { status: req.query.status } : {}),
-      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] } : {}),
+      ...(req.query.isDefault ? { isDefault: req.query.isDefault === "true" } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { id: { contains: q, mode: "insensitive" } },
+              { hdrUrl: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
     const sortField = ENVIRONMENT_SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "name";
