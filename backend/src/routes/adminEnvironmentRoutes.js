@@ -3,6 +3,7 @@ import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { requireSystemManageForMutations } from "../middleware/authz.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 import prisma from "../lib/prisma.js";
+import { parsePagination } from "../lib/pagination.js";
 import { serializeAsset } from "../lib/assetService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "../lib/environmentAssets.js";
 import { storageProvider } from "../lib/storageProvider.js";
@@ -13,16 +14,50 @@ router.use(requireSystemManageForMutations);
 
 const environmentInclude = { hdrAsset: true };
 const ENVIRONMENT_STATUSES = new Set(["DRAFT", "PUBLIC", "ARCHIVED"]);
+const ENVIRONMENT_SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);
+// Default order preserved exactly for the unpaginated (backward-compat) path
+// below — ShowroomEditorPage.jsx's environment-preset picker calls this
+// endpoint with no limit/offset and expects the default surfaced first.
+const DEFAULT_ORDER_BY = [{ isDefault: "desc" }, { name: "asc" }];
 
 router.get(
   "/",
   asyncHandler(async (req, res) => {
     await ensureDefaultEnvironment();
-    const environments = await prisma.environment.findMany({
-      include: environmentInclude,
-      orderBy: [{ isDefault: "desc" }, { name: "asc" }],
-    });
-    res.json(environments.map((environment) => serializeEnvironment(req, environment)));
+    // When the caller explicitly provides pagination params, return a page
+    // object { data, total, limit, offset } with server-side q/sort/order so
+    // the admin list screen can display a correct total and navigate pages.
+    // Without explicit params the response stays a plain array in the
+    // existing default-first order, for the showroom/product editors'
+    // environment-preset pickers (out of this plan's scope — see SPEC.md § 3.3).
+    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
+    if (!paginate) {
+      const environments = await prisma.environment.findMany({
+        include: environmentInclude,
+        orderBy: DEFAULT_ORDER_BY,
+      });
+      res.json(environments.map((environment) => serializeEnvironment(req, environment)));
+      return;
+    }
+
+    const { limit, offset } = parsePagination(req.query);
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const where = {
+      ...(req.query.status ? { status: req.query.status } : {}),
+      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] } : {}),
+    };
+    // Sort from an allowlist only — never interpolate arbitrary columns.
+    const sortField = ENVIRONMENT_SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "name";
+    const sortOrder = req.query.order === "asc" ? "asc" : "desc";
+    // A single-column sort ties on repeated values, which reshuffles rows
+    // across offset pages. Break ties on the unique id so pagination stays
+    // stable regardless of sortField — same convention as the other admin lists.
+    const orderBy = [{ [sortField]: sortOrder }, { id: "asc" }];
+    const [environments, total] = await Promise.all([
+      prisma.environment.findMany({ where, include: environmentInclude, orderBy, take: limit, skip: offset }),
+      prisma.environment.count({ where }),
+    ]);
+    res.json({ data: environments.map((environment) => serializeEnvironment(req, environment)), total, limit, offset });
   }),
 );
 

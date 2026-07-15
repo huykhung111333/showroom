@@ -35,17 +35,32 @@ router.get(
     // correct total count and navigate pages. Without explicit params the
     // response stays as a plain array for backward-compat callers (editor).
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const where = {
       ...resourceScopeWhere(req.actor),
       ...(req.query.status ? { status: req.query.status } : {}),
       ...(req.query.assetId ? { modelAssetId: req.query.assetId } : {}),
+      // Matches the admin-side search fields already exposed client-side
+      // (name, id) before this endpoint took over search server-side.
+      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] } : {}),
     };
+    // Sort from an allowlist only — never interpolate arbitrary columns.
+    const SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);
+    const sortField = SORT_FIELDS.has(String(req.query.sort)) ? String(req.query.sort) : "createdAt";
+    const sortOrder = req.query.order === "asc" ? "asc" : "desc";
+    // A single-column sort ties on repeated values (e.g. many products sharing
+    // a status), which reshuffles rows across offset pages. Break ties on the
+    // unique id so pagination stays stable regardless of sortField — same
+    // convention as Organizations/Users/Assets. The unpaginated (editor
+    // asset-picker) fallback keeps its original fixed order since it has no
+    // sort/order UI to drive it.
+    const orderBy = paginate ? [{ [sortField]: sortOrder }, { id: "asc" }] : { createdAt: "desc" };
 
     if (paginate) {
       const [products, total] = await Promise.all([
         prisma.product.findMany({
           where,
-          orderBy: { createdAt: "desc" },
+          orderBy,
           take: limit,
           skip: offset,
           include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },
@@ -56,7 +71,7 @@ router.get(
     } else {
       const products = await prisma.product.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy,
         take: limit,
         skip: offset,
         include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },

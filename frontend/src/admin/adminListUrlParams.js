@@ -12,6 +12,9 @@ export function parseListParams(search, { statusDefault = "" } = {}) {
     sort: params.get("sort") ?? "",
     order: params.get("order") === "desc" ? "desc" : "asc",
     targetType: params.get("targetType") ?? "",
+    // Showrooms-only filter; harmless unused field for other resources
+    // (same pattern as targetType, which is publish-reviews/audit-only).
+    spaceType: params.get("spaceType") ?? "",
     // Math.max(0, NaN) is NaN, not 0 — an unparsable offset (bad deep link,
     // stray query param) must fall back to the first page instead of poisoning
     // every downstream limit/offset calculation with NaN.

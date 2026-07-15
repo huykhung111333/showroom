@@ -12,12 +12,17 @@ describe("parseListParams", () => {
     assert.equal(parseListParams("?status=DISABLED", { statusDefault: "ALL" }).status, "DISABLED");
   });
 
-  it("defaults q/sort/targetType to empty string and order to asc", () => {
+  it("defaults q/sort/targetType/spaceType to empty string and order to asc", () => {
     const result = parseListParams("");
     assert.equal(result.q, "");
     assert.equal(result.sort, "");
     assert.equal(result.targetType, "");
+    assert.equal(result.spaceType, "");
     assert.equal(result.order, "asc");
+  });
+
+  it("reads an explicit spaceType from the URL (Showrooms-only filter)", () => {
+    assert.equal(parseListParams("?spaceType=BOUNDED_ROOM").spaceType, "BOUNDED_ROOM");
   });
 
   it("reads order=desc explicitly but treats anything else as asc", () => {
@@ -38,7 +43,7 @@ describe("parseListParams", () => {
 
   it("parses every field together from a realistic URL", () => {
     const result = parseListParams("?status=ACTIVE&q=acme&sort=name&order=desc&offset=20", { statusDefault: "ALL" });
-    assert.deepEqual(result, { status: "ACTIVE", q: "acme", sort: "name", order: "desc", targetType: "", offset: 20 });
+    assert.deepEqual(result, { status: "ACTIVE", q: "acme", sort: "name", order: "desc", targetType: "", spaceType: "", offset: 20 });
   });
 });
 

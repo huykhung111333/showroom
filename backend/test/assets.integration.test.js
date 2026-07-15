@@ -457,3 +457,31 @@ test("T15: asset list is a bounded envelope with server-side search, sort, and p
     await prisma.asset.deleteMany({ where: { id: { in: ids } } });
   }
 });
+
+test("asset list sort is tie-broken by id so paging never drops or repeats a row", async () => {
+  // All three assets share the same kind, so sorting by kind alone ties on
+  // every row — without an id tie-breaker, offset pagination over a tied
+  // sort key can reshuffle rows between page 1 and page 2 (same underlying
+  // risk the Organizations/Users list routes already guard against).
+  const suffix = randomUUID().slice(0, 8);
+  const keys = [`images/tie-${suffix}-a.png`, `images/tie-${suffix}-b.png`, `images/tie-${suffix}-c.png`];
+  const ids = [];
+  try {
+    for (const key of keys) {
+      const r = await request("/admin/assets", {
+        method: "POST", headers: adminHeaders, body: JSON.stringify({ key, kind: "IMAGE" }),
+      });
+      ids.push(r.body.id);
+    }
+
+    const page1 = await request(`/admin/assets?q=tie-${suffix}&limit=2&sort=kind&order=asc`, { headers: adminHeaders });
+    const page2 = await request(`/admin/assets?q=tie-${suffix}&limit=2&offset=2&sort=kind&order=asc`, { headers: adminHeaders });
+    const combinedIds = [...page1.body.data.map((a) => a.id), ...page2.body.data.map((a) => a.id)];
+
+    assert.equal(page1.body.data.length, 2);
+    assert.equal(page2.body.data.length, 1);
+    assert.deepEqual([...combinedIds].sort(), [...ids].sort(), "every asset appears exactly once across both pages");
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: ids } } });
+  }
+});

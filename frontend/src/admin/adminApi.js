@@ -110,6 +110,9 @@ export async function loadAdminProductsPage(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
   if (options.assetId) params.set("assetId", options.assetId);
+  if (options.q) params.set("q", options.q);
+  if (options.sort) params.set("sort", options.sort);
+  if (options.order) params.set("order", options.order);
   if (options.limit !== undefined) params.set("limit", String(options.limit));
   if (options.offset !== undefined) params.set("offset", String(options.offset));
   const query = params.size > 0 ? `?${params}` : "";
@@ -280,7 +283,19 @@ export function deleteInvalidAssets(adminApiKey) {
 }
 
 export function loadAdminEnvironments(adminApiKey, options = {}) {
-  return fetchJson("/admin/environments", { ...options, adminApiKey });
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  if (options.q) params.set("q", options.q);
+  if (options.sort) params.set("sort", options.sort);
+  if (options.order) params.set("order", options.order);
+  // Omitting limit/offset keeps the existing unpaginated plain-array response
+  // (ShowroomEditorPage.jsx's environment-preset picker relies on this — see
+  // adminEnvironmentRoutes.js). Only pass them when a caller actually wants
+  // the paginated { data, total, limit, offset } envelope.
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  const query = params.size > 0 ? `?${params}` : "";
+  return fetchJson(`/admin/environments${query}`, { ...options, adminApiKey });
 }
 
 export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
@@ -305,6 +320,9 @@ export function loadAdminShowrooms(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
   if (options.spaceType) params.set("spaceType", options.spaceType);
+  if (options.q) params.set("q", options.q);
+  if (options.sort) params.set("sort", options.sort);
+  if (options.order) params.set("order", options.order);
   if (options.limit) params.set("limit", options.limit);
   if (options.offset) params.set("offset", String(options.offset));
   const query = params.size > 0 ? `?${params}` : "";

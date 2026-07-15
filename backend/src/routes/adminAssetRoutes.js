@@ -83,10 +83,15 @@ router.get(
     // assetReferenceInclude). It no longer runs buildExtraAssetReferenceMap(),
     // which full-scanned every Product/Showroom JSON snapshot on every request;
     // the complete referencedBy (incl. JSON-embedded refs) loads on GET /:id.
+    // A single-column sort ties on repeated values (e.g. many assets sharing a
+    // createdAt second), which reshuffles rows across offset pages. Break ties
+    // on the unique id so pagination stays stable regardless of sortField —
+    // same convention as Organizations/Users (adminOrganizationRoutes.js).
+    const orderBy = [{ [sortField]: sortOrder }, { id: "asc" }];
     const [assets, total] = await Promise.all([
       prisma.asset.findMany({
         where,
-        orderBy: { [sortField]: sortOrder },
+        orderBy,
         take: limit,
         skip: offset,
         include: assetReferenceInclude,
