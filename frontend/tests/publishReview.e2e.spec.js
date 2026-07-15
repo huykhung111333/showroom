@@ -188,7 +188,8 @@ test("ORG_ADMIN rejects with a comment from the queue — the comment reaches th
   const row = page.locator("tr", { hasText: product.id });
   await expect(row).toBeVisible({ timeout: 10_000 });
 
-  await row.getByRole("button", { name: "Reject" }).click();
+  await row.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Reject" }).click();
   const rejectDialog = page.locator(".admin-dialog");
   await rejectDialog.getByRole("textbox").fill("needs more polish");
   await rejectDialog.getByRole("button", { name: "Reject review" }).click();
@@ -228,7 +229,8 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await page.goto("/admin/publish-reviews");
   const submittedRow = page.locator("tr", { hasText: product.id });
   await expect(submittedRow).toBeVisible({ timeout: 10_000 });
-  await submittedRow.getByRole("button", { name: "Reject" }).click();
+  await submittedRow.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Reject" }).click();
   await page.locator(".admin-dialog").getByRole("button", { name: "Reject review" }).click();
   await expect(submittedRow).toBeHidden({ timeout: 10_000 });
 
@@ -241,7 +243,8 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await expect(rejectedRow).toBeVisible({ timeout: 10_000 });
   // A plain reviewer can't act on a REJECTED row; only Override is offered.
   await expect(rejectedRow.getByRole("button", { name: "Approve" })).toHaveCount(0);
-  await rejectedRow.getByRole("button", { name: "Override publish" }).click();
+  await rejectedRow.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Override publish" }).click();
   await expect(rejectedRow).toBeHidden({ timeout: 10_000 });
 
   const configRes = await page.request.get(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/config`);

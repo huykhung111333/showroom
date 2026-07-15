@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Ban, CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   approveProductReview,
@@ -12,7 +13,9 @@ import {
   rejectShowroomReview,
 } from "./adminApi";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
-import { AdminError, ConfirmDialog, Pagination, StatusBadge, useToast } from "./AdminCommon";
+import { AdminError, CompactPager, ConfirmDialog, StatusBadge, useToast } from "./AdminCommon";
+import { ActionMenu } from "./primitives/ActionMenu.jsx";
+import { DataTable } from "./primitives/DataTable.jsx";
 
 const STATUS_OPTIONS = ["SUBMITTED", "STALE", "REJECTED", "CANCELED", "PUBLISHED"];
 const TARGET_TYPE_OPTIONS = ["PRODUCT", "SHOWROOM"];
@@ -45,11 +48,17 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
   // different state from the user explicitly picking "All statuses" — so "all"
   // needs its own sentinel rather than reusing "absent from the URL".
   const { status: statusFilter, targetType: targetTypeFilter, offset } = parseListParams(search, { statusDefault: "SUBMITTED" });
-  const page = Math.floor(offset / PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasPrev = offset > 0;
+  const hasNext = offset + PAGE_SIZE < total;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + items.length, total);
 
   function navigateWith(updates) {
     onNavigate(buildListUrl("/admin/publish-reviews", search, updates));
+  }
+
+  function paginate(newOffset) {
+    navigateWith({ offset: newOffset > 0 ? String(newOffset) : "" });
   }
 
   useEffect(() => {
@@ -102,8 +111,7 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
   }
 
   return (
-    <section className="admin-card admin-assets-card admin-publish-reviews-card">
-      <h2>{t("publishReviews.title")}</h2>
+    <section className="admin-list-page admin-publish-reviews-page">
       {error && <AdminError error={error} />}
 
       {rejectTarget && (
@@ -125,6 +133,19 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
           </label>
         </ConfirmDialog>
       )}
+
+      <div className="admin-assets-topbar">
+        <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
+          <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
+        </div>
+        <CompactPager
+          hasPrev={hasPrev}
+          hasNext={hasNext}
+          disabled={loading}
+          onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
+          onNext={() => paginate(offset + PAGE_SIZE)}
+        />
+      </div>
 
       <section className="admin-assets-filters" aria-label={t("publishReviews.filtersAriaLabel")}>
         <div className="admin-assets-filters__grid">
@@ -149,67 +170,85 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
         </div>
       </section>
 
-      {loading ? (
-        <p className="admin-muted">{t("routeLoading.default")}</p>
-      ) : (
-        <>
-          <div className="admin-table-wrapper">
-            <table className="admin-table admin-assets-table">
-              <thead>
-                <tr>
-                  <th>{t("publishReviews.targetTypeLabel")}</th>
-                  <th>{t("publishReviews.targetIdLabel")}</th>
-                  <th>{t("publishReviews.statusLabel")}</th>
-                  <th>{t("publishReviews.submittedAtLabel")}</th>
-                  <th aria-label={t("accounts.actions")} />
+      {loading && <p className="admin-muted">{t("routeLoading.default")}</p>}
+      {!loading && items.length === 0 && <p className="admin-muted">{t("publishReviews.empty")}</p>}
+      {!loading && items.length > 0 && (
+        <DataTable tableClassName="admin-assets-table admin-publish-reviews-table">
+          <thead>
+            <tr>
+              <th>{t("publishReviews.targetTypeLabel")}</th>
+              <th>{t("publishReviews.targetIdLabel")}</th>
+              <th>{t("publishReviews.statusLabel")}</th>
+              <th>{t("publishReviews.submittedAtLabel")}</th>
+              <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((review) => {
+              const isSubmitted = review.status === "SUBMITTED";
+              const canShowOverride = canOverride && ["SUBMITTED", "STALE", "REJECTED"].includes(review.status);
+              const menuItems = [
+                ...(isSubmitted
+                  ? [
+                      {
+                        key: "reject",
+                        label: t("publishReviews.reject"),
+                        icon: XCircle,
+                        danger: true,
+                        disabled: busyId === review.id,
+                        onSelect: () => openReject(review),
+                      },
+                      {
+                        key: "cancel",
+                        label: t("publishReviews.cancel"),
+                        icon: Ban,
+                        disabled: busyId === review.id,
+                        onSelect: () => act(review, "cancel"),
+                      },
+                    ]
+                  : []),
+                // approve/reject/cancel only succeed while SUBMITTED (backend 409s
+                // otherwise); override is the only action that still works for STALE/REJECTED.
+                ...(canShowOverride
+                  ? [{
+                      key: "override",
+                      label: t("publishReviews.override"),
+                      icon: ShieldAlert,
+                      disabled: busyId === review.id,
+                      onSelect: () => act(review, "override"),
+                    }]
+                  : []),
+              ];
+
+              return (
+                <tr key={review.id} className="admin-assets-row">
+                  <td>{review.targetType}</td>
+                  <td>{review.targetId}</td>
+                  <td><StatusBadge status={review.status} /></td>
+                  <td>{new Date(review.createdAt).toLocaleString()}</td>
+                  <td className="admin-row-actions admin-row-actions--icon">
+                    {isSubmitted && (
+                      <button
+                        type="button"
+                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                        aria-label={t("publishReviews.approve")}
+                        title={t("publishReviews.approve")}
+                        onClick={() => act(review, "approve")}
+                        disabled={busyId === review.id}
+                      >
+                        <CheckCircle2 size={14} />
+                      </button>
+                    )}
+                    {menuItems.length > 0 && <ActionMenu items={menuItems} />}
+                    {!canOverride && review.status === "STALE" && (
+                      <span className="admin-muted">{t("publishReviews.staleNote")}</span>
+                    )}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {items.map((review) => (
-                  <tr key={review.id}>
-                    <td>{review.targetType}</td>
-                    <td>{review.targetId}</td>
-                    <td><StatusBadge status={review.status} /></td>
-                    <td>{new Date(review.createdAt).toLocaleString()}</td>
-                    <td className="admin-row-actions">
-                      {review.status === "SUBMITTED" && (
-                        <>
-                          <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={() => act(review, "approve")} disabled={busyId === review.id}>
-                            {t("publishReviews.approve")}
-                          </button>
-                          <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={() => openReject(review)} disabled={busyId === review.id}>
-                            {t("publishReviews.reject")}
-                          </button>
-                          <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => act(review, "cancel")} disabled={busyId === review.id}>
-                            {t("publishReviews.cancel")}
-                          </button>
-                        </>
-                      )}
-                      {/* approve/reject/cancel only succeed while SUBMITTED (backend 409s otherwise);
-                          override is the only action that still works for STALE/REJECTED. */}
-                      {canOverride && ["SUBMITTED", "STALE", "REJECTED"].includes(review.status) && (
-                        <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => act(review, "override")} disabled={busyId === review.id}>
-                          {t("publishReviews.override")}
-                        </button>
-                      )}
-                      {!canOverride && review.status === "STALE" && (
-                        <span className="admin-muted">{t("publishReviews.staleNote")}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {items.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="admin-muted">{t("publishReviews.empty")}</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {total > 0 && (
-            <Pagination page={page} pageCount={pageCount} total={total} pageSize={PAGE_SIZE} goTo={(p) => navigateWith({ offset: p > 0 ? String(p * PAGE_SIZE) : "" })} />
-          )}
-        </>
+              );
+            })}
+          </tbody>
+        </DataTable>
       )}
     </section>
   );
