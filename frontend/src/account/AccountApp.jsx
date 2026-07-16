@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/ui/Button";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { AccountAuthPage } from "./AccountAuthPages.jsx";
+import { ProfilePage } from "./ProfilePage.jsx";
 import { accountApi } from "./accountApi.js";
 import { navigateAccount, parseAccountRoute } from "./accountRoutes.js";
+import { applyProfilePreferences } from "./profilePreferences.js";
 import "./account.css";
 
 export default function AccountApp({ pathname }) {
-  const { t } = useTranslation("account");
+  const { t, i18n } = useTranslation("account");
   const route = parseAccountRoute(pathname) ?? { kind: "not-found" };
   const [boot, setBoot] = useState({ status: "loading", capabilities: null, me: null, error: null });
   const [loggingOut, setLoggingOut] = useState(false);
@@ -17,14 +19,15 @@ export default function AccountApp({ pathname }) {
   useEffect(() => {
     let active = true;
     accountApi.boot()
-      .then(({ capabilities, me }) => {
+      .then(async ({ capabilities, me }) => {
+        if (me?.profile) await applyProfilePreferences(me.profile, { i18n });
         if (active) setBoot({ status: "ready", capabilities, me, error: null });
       })
       .catch((error) => {
         if (active) setBoot({ status: "error", capabilities: null, me: null, error });
       });
     return () => { active = false; };
-  }, []);
+  }, [i18n]);
 
   function handleAuthenticated(me) {
     setBoot((current) => ({ ...current, status: "ready", me, error: null }));
@@ -42,6 +45,15 @@ export default function AccountApp({ pathname }) {
     }
   }
 
+  const handleSessionExpired = useCallback(function handleSessionExpired() {
+    setBoot((current) => ({ ...current, me: null }));
+    navigateAccount("/account/login", { replace: true });
+  }, []);
+
+  const handleProfileUpdated = useCallback(function handleProfileUpdated(payload) {
+    setBoot((current) => ({ ...current, me: payload }));
+  }, []);
+
   let content;
   if (boot.status === "loading") {
     content = <AccountStatus>{t("shell.loading")}</AccountStatus>;
@@ -53,8 +65,12 @@ export default function AccountApp({ pathname }) {
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "login" && !boot.me) {
     content = <AccountAuthPage api={accountApi} mode="login" onAuthenticated={handleAuthenticated} />;
+  } else if (route.kind === "profile" && boot.me && boot.capabilities?.accountProfileEnabled) {
+    content = <ProfilePage initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
+  } else if (route.kind === "profile" && !boot.me) {
+    content = <AccountUnavailable title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
   } else if (boot.me) {
-    content = <SignedInHome loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
+    content = <SignedInHome capabilities={boot.capabilities} loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
   } else if (route.kind === "not-found") {
     content = <AccountUnavailable title={t("notFound.title")} description={t("notFound.description")} />;
   } else {
@@ -87,7 +103,7 @@ function SignedOutHome({ canRegister, t }) {
   );
 }
 
-function SignedInHome({ loggingOut, me, onLogout, route, t }) {
+function SignedInHome({ capabilities, loggingOut, me, onLogout, route, t }) {
   const displayName = me.user?.displayName || me.profile?.displayName || me.user?.email || t("signedIn.customer");
   const isHome = ["home", "login", "register"].includes(route.kind);
   return (
@@ -96,6 +112,7 @@ function SignedInHome({ loggingOut, me, onLogout, route, t }) {
       <h1>{isHome ? t("signedIn.welcome", { name: displayName }) : t("signedIn.featureTitle")}</h1>
       <p>{isHome ? t("signedIn.description") : t("signedIn.featureDescription")}</p>
       <div className="account-actions">
+        {isHome && capabilities?.accountProfileEnabled && <AccountLink className="ui-button ui-button--primary ui-button--lg" href="/account/profile">{t("profile.open")}</AccountLink>}
         {!isHome && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account">{t("signedIn.back")}</AccountLink>}
         <Button disabled={loggingOut} onClick={onLogout} size="lg" variant="secondary">
           {t(loggingOut ? "signedIn.loggingOut" : "signedIn.logout")}

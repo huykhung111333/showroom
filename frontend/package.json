@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test:account": "node --test tests/accountRoutes.test.js tests/accountAuthPages.test.js",
+    "test:profile": "node --test tests/profileApi.test.js tests/profilePreferences.test.js tests/accountProfile.test.js",
     "test:editor-modes": "node --test tests/productEditorModes.test.js",
     "test:landing": "node --test tests/landingPage.test.js tests/catalogQuery.test.js",
     "build": "vite build",
