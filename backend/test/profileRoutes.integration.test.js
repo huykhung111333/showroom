@@ -6,7 +6,7 @@ import cookieParser from "cookie-parser";
 import express from "express";
 
 import { parseAccountFeatureConfig } from "../src/lib/accountFeatureConfig.js";
-import { updateProfile } from "../src/lib/profileService.js";
+import { getProfilePayload, updateProfile } from "../src/lib/profileService.js";
 import { errorHandler, notFoundHandler } from "../src/middleware/errors.js";
 import { createProfileRouter } from "../src/routes/profileRoutes.js";
 import { profileUpdateSchema } from "../src/validation/profileSchemas.js";
@@ -73,6 +73,7 @@ test("history opt-out and profile writes share one owner-scoped transaction", as
           systemRoles: [],
           memberships: [],
           profile: {
+            avatarKey: null,
             locale: "vi",
             theme: "system",
             timezone: "Asia/Ho_Chi_Minh",
@@ -104,8 +105,32 @@ test("history opt-out and profile writes share one owner-scoped transaction", as
     calls.filter(([name]) => name.endsWith("delete")).map(([, args]) => args),
     [{ where: { userId: "owner-1" } }, { where: { userId: "owner-1" } }],
   );
-  assert.equal(JSON.stringify(calls.find(([name]) => name === "user.findUnique")[1]).includes("avatarKey"), false);
+  assert.equal(JSON.stringify(calls.find(([name]) => name === "user.findUnique")[1]).includes("avatarKey"), true);
   assert.equal(JSON.stringify(payload).includes("passwordHash"), false);
+  assert.equal(JSON.stringify(payload).includes("avatarKey"), false);
+});
+
+test("profile resolves private avatar URLs without exposing the stored key and degrades to initials", async () => {
+  const avatarKey = "user-content/avatars/owner/private.webp";
+  const client = {
+    user: { findUnique: async () => ({
+      id: "owner-1", email: "owner@example.com", displayName: "Owner", accountType: "CUSTOMER",
+      status: "ACTIVE", createdAt: new Date(), lastLoginAt: null, systemRoles: [], memberships: [],
+      profile: { avatarKey, locale: "vi", theme: "system", timezone: "Asia/Ho_Chi_Minh", isHistoryEnabled: true },
+    }) },
+  };
+  const signed = await getProfilePayload("owner-1", client, {
+    capabilities: { signedRead: true },
+    createPresignedRead: async (key) => ({ url: `https://private.example/read?for=${encodeURIComponent(key)}` }),
+  });
+  assert.match(signed.user.avatarUrl, /^https:\/\/private\.example\/read/);
+  assert.equal(JSON.stringify(signed).includes(avatarKey), false);
+
+  const degraded = await getProfilePayload("owner-1", client, {
+    capabilities: { signedRead: true },
+    createPresignedRead: async () => { throw new Error("provider unavailable"); },
+  });
+  assert.equal(degraded.user.avatarUrl, null);
 });
 
 test(
@@ -188,7 +213,7 @@ test(
     assert.equal(getResponse.status, 200);
     const getBody = await getResponse.json();
     assert.equal(getBody.user.id, owner.id);
-    assert.equal(getBody.user.avatarUrl, null);
+    assert.equal(getBody.user.avatarUrl, "/api/profile/avatar-content");
     assert.equal(getBody.profile.locale, "vi");
     assert.equal("avatarKey" in getBody.profile, false);
     assert.equal("passwordHash" in getBody.user, false);
