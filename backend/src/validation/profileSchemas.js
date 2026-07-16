@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { passwordSchema } from "./authSchemas.js";
 
 function isIanaTimezone(value) {
   try {
@@ -19,3 +20,10 @@ export const profileUpdateSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, "At least one profile field is required");
+
+export const profilePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1),
+    newPassword: passwordSchema,
+  })
+  .strict();
