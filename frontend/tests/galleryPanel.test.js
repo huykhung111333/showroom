@@ -25,6 +25,72 @@ describe("GalleryPanel asset purpose tags", () => {
   });
 });
 
+describe("GalleryPanel media overview", () => {
+  it("shows a disabled current-view capture preview action in the panel", () => {
+    assert.ok(panelSource.includes('data-testid="gallery-capture-preview"'));
+    assert.ok(panelSource.includes("disabled"));
+  });
+
+  it("separates catalog-cover and gallery management into dedicated dialogs", () => {
+    assert.ok(panelSource.includes("coverManagerOpen"));
+    assert.ok(panelSource.includes("galleryManagerOpen"));
+    assert.ok(panelSource.includes("pe-cover-manager"));
+    assert.ok(panelSource.includes("pe-gallery-manager"));
+  });
+
+  it("keeps both the panel summary and gallery manager in a vertical list", () => {
+    assert.ok(panelSource.includes("pe-media-summary-list"));
+    assert.ok(panelSource.includes("pe-gallery-list"));
+    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    assert.ok(cssSource.includes(".pe-media-summary-list { display: grid; grid-template-columns: 1fr;"));
+    assert.ok(cssSource.includes(".pe-gallery-manager .pe-gallery-list { grid-template-columns: 1fr;"));
+  });
+
+  it("does not leave the other manager's sections in the dialog layout", () => {
+    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    assert.ok(cssSource.includes(".pe-media-manager .pe-editor-section.is-hidden { display: none; }"));
+  });
+
+  it("caps the gallery at ten images and preserves drag reorder affordance", () => {
+    assert.ok(panelSource.includes("MAX_GALLERY_IMAGES = 10"));
+    assert.ok(panelSource.includes("galleryAtCapacity"));
+    assert.ok(panelSource.includes("draggable"));
+  });
+
+  it("uses stable cover and split gallery manager layouts", () => {
+    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    assert.ok(cssSource.includes(".pe-media-manager__surface {"));
+    assert.ok(cssSource.includes("height: min(680px, calc(100vh - 48px));"));
+    assert.ok(cssSource.includes(".pe-gallery-manager__surface { grid-template-columns:"));
+  });
+
+  it("uses the same two-pane manager model for the catalog cover", () => {
+    assert.ok(panelSource.includes("pe-cover-selected-pane"));
+    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    assert.ok(cssSource.includes(".pe-cover-manager__surface { grid-template-columns:"));
+    assert.ok(cssSource.includes(".pe-cover-manager .pe-thumbnail-card__media"));
+  });
+
+  it("shares the gallery library and upload pane with the catalog-cover manager", () => {
+    assert.ok(
+      panelSource.includes('coverManagerOpen ? "pe-cover-manager__surface" : "pe-gallery-manager__surface"'),
+      "the rendered surface must opt into the active manager's two-pane layout",
+    );
+    assert.ok(
+      panelSource.includes('const uploadTarget = coverManagerOpen ? "cover" : "gallery"'),
+      "file selection must remember which manager owns the upload",
+    );
+    assert.ok(
+      panelSource.includes('setThumbnailAsset(completed.id)'),
+      "a READY cover upload must immediately become the catalog cover",
+    );
+    assert.ok(
+      !panelSource.includes('pe-gallery-library-pane${coverManagerOpen ? " is-hidden" : ""}'),
+      "the shared library/upload pane must remain visible in the cover manager",
+    );
+  });
+});
+
 describe("adminApi loadAdminAssets tags param", () => {
   it("serializes an optional tags array into the query string", () => {
     assert.ok(apiSource.includes("options.tags"), "loadAdminAssets must forward options.tags");

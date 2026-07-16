@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ShortcutHelp, ToastProvider } from "./AdminCommon";
+import { ListLoadingState, ShortcutHelp, ToastProvider } from "./AdminCommon";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
 import { initAdminTheme } from "./theme.js";
@@ -23,6 +23,7 @@ import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { visibleNavItems } from "./accountNav";
+import { OrganizationsPage, UsersPage } from "./AccountPages.jsx";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
 // mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
@@ -40,8 +41,6 @@ const ShowroomEditorPage = lazy(() => import("./ShowroomEditorPage").then((m) =>
 const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => ({ default: m.ProductEditorPage })));
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
-const OrganizationsPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.OrganizationsPage })));
-const UsersPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.UsersPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
 
 // Grouped by workflow per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell và
@@ -77,9 +76,8 @@ function AdminDesktopGate() {
   );
 }
 
-export function AdminApp({ onNavigate }) {
+export function AdminApp({ location, navigate }) {
   const { t } = useTranslation("admin");
-  const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
   const [me, setMe] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -88,7 +86,6 @@ export function AdminApp({ onNavigate }) {
   const adminApiKey = SESSION_SENTINEL;
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
-  const navigate = (path, replace = false) => navigateTo(path, { onNavigate, setLocation, replace });
   const mainRef = useRef(null);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
@@ -105,12 +102,18 @@ export function AdminApp({ onNavigate }) {
   }, []);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = ["product-visual-editor", "showroom-editor"].includes(route.kind) ? "hidden" : "auto";
-    const handlePopState = () => { setLocation({ pathname: window.location.pathname, search: window.location.search }); onNavigate(); };
-    window.addEventListener("popstate", handlePopState);
-    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("popstate", handlePopState); };
-  }, [onNavigate, route.kind]);
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    const previousRootScrollbarGutter = document.documentElement.style.scrollbarGutter;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.scrollbarGutter = "auto";
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+      document.documentElement.style.scrollbarGutter = previousRootScrollbarGutter;
+    };
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia(DESKTOP_MIN_WIDTH_QUERY);
@@ -251,24 +254,65 @@ export function AdminApp({ onNavigate }) {
         <main className="admin-main" tabIndex={-1} ref={mainRef}>
           <Suspense fallback={<AdminRouteLoading />}>
           {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "products-list" && <ProductListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
-          {route.kind === "showrooms-list" && <ShowroomsPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environments-list" && <EnvironmentListPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showrooms-list" && <ShowroomsPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "assets-list" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-create" && <AssetCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
-          {route.kind === "audit-events" && <AuditPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "organizations-list" && <OrganizationsPage key={routeKey} adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
-          {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
+          {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {["organizations-list", "users-list"].includes(route.kind) && (
+            <AccountRoutePages
+              routeKind={route.kind}
+              adminApiKey={adminApiKey}
+              me={me}
+              search={location.search}
+              onNavigate={navigate}
+            />
+          )}
+          {route.kind === "publish-reviews" && <PublishReviewsPage adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>
       </div>
     </div>
     </ToastProvider>
+  );
+}
+
+function AccountRoutePages({ routeKind, adminApiKey, me, search, onNavigate }) {
+  const permissions = new Set(me.permissions ?? []);
+  const organizationActive = routeKind === "organizations-list";
+  const userActive = routeKind === "users-list";
+  const mountOrganizations = organizationActive || permissions.has("system.organizations.manage");
+  const mountUsers = userActive
+    || permissions.has("system.users.manage")
+    || permissions.has("org.users.manage");
+
+  return (
+    <>
+      {mountOrganizations && (
+        <div className="admin-account-route-panel" hidden={!organizationActive}>
+          <OrganizationsPage
+            adminApiKey={adminApiKey}
+            search={organizationActive ? search : ""}
+            onNavigate={onNavigate}
+          />
+        </div>
+      )}
+      {mountUsers && (
+        <div className="admin-account-route-panel" hidden={!userActive}>
+          <UsersPage
+            adminApiKey={adminApiKey}
+            me={me}
+            search={userActive ? search : ""}
+            onNavigate={onNavigate}
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -462,12 +506,9 @@ function parseAdminRoute(pathname) {
 
 function AdminRouteLoading({ label }) {
   const { t } = useTranslation("admin");
-  return <p className="admin-muted">{label ?? t("routeLoading.default")}</p>;
-}
-
-function navigateTo(path, { onNavigate, setLocation, replace = false }) {
-  const url = new URL(path, window.location.origin);
-  window.history[replace ? "replaceState" : "pushState"](null, "", url);
-  setLocation({ pathname: url.pathname, search: url.search });
-  onNavigate();
+  return (
+    <div className="admin-route-loading">
+      <ListLoadingState label={label ?? t("routeLoading.default")} />
+    </div>
+  );
 }

@@ -33,17 +33,22 @@ export const productEditorInclude = {
  * @param {number} [options.baseRevision] When provided, the update only lands
  *   if the stored revision still equals it; otherwise a 409 DRAFT_REVISION_CONFLICT
  *   is thrown so a stale client cannot clobber a newer draft.
+ * @param {boolean} [options.replace] Replace the complete snapshot instead of
+ *   applying a partial patch. Reserved for explicit recovery operations.
  */
-export async function upsertDraft(productId, configPatch, { client = prisma, baseRevision } = {}) {
+export async function upsertDraft(productId, configPatch, { client = prisma, baseRevision, replace = false } = {}) {
   const existing = await client.productDraft.findUnique({ where: { productId } });
 
   if (existing) {
-    const merged = {
-      ...(existing.configSnapshot && typeof existing.configSnapshot === "object"
-        ? existing.configSnapshot
-        : {}),
-      ...(configPatch && typeof configPatch === "object" ? configPatch : {}),
-    };
+    const nextConfig = configPatch && typeof configPatch === "object" ? configPatch : {};
+    const merged = replace
+      ? nextConfig
+      : {
+          ...(existing.configSnapshot && typeof existing.configSnapshot === "object"
+            ? existing.configSnapshot
+            : {}),
+          ...nextConfig,
+        };
 
     if (baseRevision != null) {
       // Conditional write: a concurrent save that already advanced the revision
@@ -78,7 +83,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
   });
 }
 
-export async function validateProductDraftForPublish(productId, actor, client = prisma) {
+export async function validateProductDraftForPublish(productId, actor, client = prisma, options = {}) {
   const product = await client.product.findUnique({
     where: { id: productId },
     include: { modelAsset: true, draft: true },
@@ -98,6 +103,7 @@ export async function validateProductDraftForPublish(productId, actor, client = 
       thumbnailAssetId: config.thumbnailAssetId ?? product.thumbnailAssetId,
     },
     client,
+    options,
   );
 
   const errors = [];
@@ -583,11 +589,11 @@ export async function revertProductDraft(productId, actor, client = prisma) {
     if (!product?.publishedAt) throw new ApiError(404, "No published version to revert to");
     const snapshot = buildConfigSnapshotFromProduct(product);
     await assertProductDraftReferencesAccessible(actor, snapshot, client);
-    return upsertDraft(productId, snapshot, { client });
+    return upsertDraft(productId, snapshot, { client, replace: true });
   }
 
   await assertProductDraftReferencesAccessible(actor, publishedConfig.configSnapshot, client);
-  return upsertDraft(productId, publishedConfig.configSnapshot, { client });
+  return upsertDraft(productId, publishedConfig.configSnapshot, { client, replace: true });
 }
 
 function buildConfigSnapshotFromProduct(product) {

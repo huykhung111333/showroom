@@ -2,6 +2,9 @@ import {
   Box,
   Grid3X3,
   MapPin,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
   Palette,
   Play,
   Redo2,
@@ -20,21 +23,32 @@ export function CanvasToolbar() {
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const undoDraft = useProductEditorStore((s) => s.undoDraft);
   const redoDraft = useProductEditorStore((s) => s.redoDraft);
-  const canUndo = useProductEditorStore((s) => s._draftUndoStack.length > 0);
-  const canRedo = useProductEditorStore((s) => s._draftRedoStack.length > 0);
+  const undoEntry = useProductEditorStore((s) => s._draftUndoStack.at(-1));
+  const redoEntry = useProductEditorStore((s) => s._draftRedoStack[0]);
+  const canUndo = Boolean(undoEntry);
+  const canRedo = Boolean(redoEntry);
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
-  const undoHotspot = useProductEditorStore((s) => s.undoHotspot);
-  const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
-  const canUndoHotspot = useProductEditorStore((s) => s._undoStack.length > 0);
-  const canRedoHotspot = useProductEditorStore((s) => s._redoStack.length > 0);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
+  const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
   const replayIntro = useProductEditorStore((s) => s.replayIntro);
   const resetVariantPreview = useProductEditorStore((s) => s.resetVariantPreview);
+  const canvasFocusMode = useProductEditorStore((s) => s.canvasFocusMode);
+  const toggleCanvasFocusMode = useProductEditorStore((s) => s.toggleCanvasFocusMode);
 
   const introEnabled = draftConfig.introConfig?.enabled === true;
   const hasVariantPreview = Boolean(draftConfig.colors?.length || draftConfig.materials?.length);
   const hotspotLimitReached = hotspots.length >= 50;
+  const undoTitle = t("canvasToolbar.undoAction", { action: t(undoEntry?.label ?? "history.editProduct") });
+  const redoTitle = t("canvasToolbar.redoAction", { action: t(redoEntry?.label ?? "history.editProduct") });
+  const activeToolInstruction = movingHotspotLocalId
+    ? t("canvasToolbar.moveAnnotationInstruction")
+    : placementMode === "surface"
+      ? t("canvasToolbar.surfaceInstruction")
+      : placementMode === "floor"
+        ? t("canvasToolbar.floorInstruction")
+        : null;
 
   function toggleGrid() {
     updateConfig({
@@ -45,13 +59,19 @@ export function CanvasToolbar() {
     });
   }
 
+  function selectTool() {
+    setHotspotPlacementMode("idle");
+    stopMovingHotspot();
+  }
+
   return (
+    <>
     <div className="pe-canvas-toolbar" role="toolbar" aria-label={t("canvasToolbar.ariaLabel")}>
       <button
         type="button"
         className="pe-canvas-tool"
-        aria-label={t("canvasToolbar.undo")}
-        title={t("canvasToolbar.undo")}
+        aria-label={undoTitle}
+        title={undoTitle}
         disabled={!canUndo}
         onClick={undoDraft}
       >
@@ -60,8 +80,8 @@ export function CanvasToolbar() {
       <button
         type="button"
         className="pe-canvas-tool"
-        aria-label={t("canvasToolbar.redo")}
-        title={t("canvasToolbar.redo")}
+        aria-label={redoTitle}
+        title={redoTitle}
         disabled={!canRedo}
         onClick={redoDraft}
       >
@@ -90,9 +110,28 @@ export function CanvasToolbar() {
         <RotateCcw size={14} strokeWidth={1.75} />
       </button>
 
+      <button
+        type="button"
+        className={`pe-canvas-tool${canvasFocusMode ? " pe-canvas-tool--active" : ""}`}
+        aria-label={canvasFocusMode ? t("canvasToolbar.exitFocusCanvas") : t("canvasToolbar.focusCanvas")}
+        title={canvasFocusMode ? t("canvasToolbar.exitFocusCanvas") : t("canvasToolbar.focusCanvas")}
+        onClick={toggleCanvasFocusMode}
+      >
+        {canvasFocusMode ? <Minimize2 size={14} strokeWidth={1.75} /> : <Maximize2 size={14} strokeWidth={1.75} />}
+      </button>
+
       {editorMode === "hotspot" && (
         <>
           <div className="pe-canvas-tool-sep" />
+          <button
+            type="button"
+            className={`pe-canvas-tool${placementMode === "idle" && !movingHotspotLocalId ? " pe-canvas-tool--active" : ""}`}
+            aria-label={t("canvasToolbar.selectTool")}
+            title={t("canvasToolbar.selectTool")}
+            onClick={selectTool}
+          >
+            <MousePointer2 size={14} strokeWidth={1.75} />
+          </button>
           <button
             type="button"
             className={`pe-canvas-tool${placementMode === "surface" ? " pe-canvas-tool--active" : ""}`}
@@ -124,26 +163,6 @@ export function CanvasToolbar() {
               <X size={14} strokeWidth={1.75} />
             </button>
           )}
-          <button
-            type="button"
-            className="pe-canvas-tool"
-            aria-label={t("canvasToolbar.undoHotspot")}
-            title={t("canvasToolbar.undoHotspot")}
-            disabled={!canUndoHotspot}
-            onClick={undoHotspot}
-          >
-            <Undo2 size={14} strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            className="pe-canvas-tool"
-            aria-label={t("canvasToolbar.redoHotspot")}
-            title={t("canvasToolbar.redoHotspot")}
-            disabled={!canRedoHotspot}
-            onClick={redoHotspot}
-          >
-            <Redo2 size={14} strokeWidth={1.75} />
-          </button>
         </>
       )}
 
@@ -179,5 +198,12 @@ export function CanvasToolbar() {
         </>
       )}
     </div>
+    {editorMode === "hotspot" && activeToolInstruction && (
+      <div className="pe-active-tool-context" role="status">
+        <span>{activeToolInstruction}</span>
+        <button type="button" onClick={selectTool}>{t("canvasToolbar.cancelTool")}</button>
+      </div>
+    )}
+    </>
   );
 }

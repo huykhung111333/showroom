@@ -42,6 +42,18 @@ describe("HotspotPanel list actions", () => {
     assert.ok(panelSource.includes("GripVertical"), "must render a drag-handle icon");
   });
 
+  it("keeps annotation placement and history in the canvas tool strip only", () => {
+    assert.ok(!panelSource.includes("undoHotspot"));
+    assert.ok(!panelSource.includes("redoHotspot"));
+    assert.ok(!panelSource.includes("setHotspotPlacementMode"));
+    assert.ok(!panelSource.includes("hotspotPanel.place"));
+  });
+
+  it("provides explicit keyboard reorder actions", () => {
+    assert.ok(panelSource.includes("moveHotspotUp"));
+    assert.ok(panelSource.includes("moveHotspotDown"));
+  });
+
   it("wires move-mode (re-anchor) actions", () => {
     assert.ok(panelSource.includes("startMovingHotspot"), "must start move-mode");
     assert.ok(panelSource.includes("stopMovingHotspot"), "must be able to cancel move-mode");

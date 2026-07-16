@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminError } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
@@ -14,6 +14,7 @@ import { HotspotPanel } from "./HotspotPanel";
 import { VariantsPanel } from "./VariantsPanel";
 import { IntroPanel } from "./IntroPanel";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { EditorUndoToast } from "./EditorUndoToast";
 import { ProductViewerExperience } from "../../viewer/ProductViewerExperience";
 
 const ProductEditorCanvas = lazy(() =>
@@ -66,6 +67,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const { t } = useTranslation("editor");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [navigationSaveError, setNavigationSaveError] = useState(null);
   const init = useProductEditorStore((s) => s.init);
   const isDirty = useProductEditorStore((s) => s.isDirty);
@@ -75,8 +77,15 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const storeProductId = useProductEditorStore((s) => s.productId);
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const triggerSave  = useProductEditorStore((s) => s._triggerImmediateSave);
+  const undoDraft = useProductEditorStore((s) => s.undoDraft);
+  const redoDraft = useProductEditorStore((s) => s.redoDraft);
+  const hotspotPlacementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
+  const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
+  const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
+  const editorFocusRequest = useProductEditorStore((s) => s.editorFocusRequest);
+  const clearEditorFocusRequest = useProductEditorStore((s) => s.clearEditorFocusRequest);
   const replayIntro  = useProductEditorStore((s) => s.replayIntro);
-  const draftPreviewToken = useProductEditorStore((s) => s.draftPreviewToken);
   const previewMode = editorMode === "preview";
   const previewModelUrl = draftConfig.modelUrl ?? productMeta?.modelUrl ?? null;
   const previewProductMeta = useMemo(() => ({
@@ -84,19 +93,6 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     name: productMeta?.name,
     modelUrl: productMeta?.modelUrl ?? null,
   }), [productMeta?.modelUrl, productMeta?.name, storeProductId]);
-
-  const previewUrl = useMemo(() => {
-    if (!storeProductId) return null;
-    const query = draftPreviewToken ? `?preview=${encodeURIComponent(draftPreviewToken)}` : "";
-    // /products/:id is now the lightweight public Detail page, not the 3D
-    // viewer - point straight at /view so "open preview" still lands
-    // directly in the live 3D preview like before.
-    return `/products/${encodeURIComponent(storeProductId)}/view${query}`;
-  }, [draftPreviewToken, storeProductId]);
-
-  const openPreviewTab = useCallback(function openPreviewTab() {
-    if (previewUrl) window.open(previewUrl, "_blank", "noopener,noreferrer");
-  }, [previewUrl]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,7 +119,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     }
     load();
     return () => controller.abort();
-  }, [productId, adminApiKey, init]);
+  }, [productId, adminApiKey, init, loadAttempt]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -147,6 +143,17 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
       if (tag === "input" || tag === "textarea" || tag === "select") return;
 
       const isMeta = e.metaKey || e.ctrlKey;
+      if (isMeta && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redoDraft();
+        else undoDraft();
+        return;
+      }
+      if (isMeta && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redoDraft();
+        return;
+      }
       if (isMeta && e.key === "s") {
         e.preventDefault();
         triggerSave();
@@ -154,14 +161,29 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
       }
       if (!isMeta) {
         if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
-        if (e.key === "p" || e.key === "P") { openPreviewTab(); return; }
+        if (e.key === "p" || e.key === "P") { setEditorMode("preview"); return; }
         if (e.key === "v" || e.key === "V") { setEditorMode("variants"); return; }
-        if (e.key === "Escape") { setEditorMode("settings"); return; }
+        if (e.key === "Escape" && (hotspotPlacementMode !== "idle" || movingHotspotLocalId)) {
+          setHotspotPlacementMode("idle");
+          stopMovingHotspot();
+        }
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openPreviewTab, triggerSave, setEditorMode]);
+  }, [hotspotPlacementMode, movingHotspotLocalId, redoDraft, setEditorMode, setHotspotPlacementMode, stopMovingHotspot, triggerSave, undoDraft]);
+
+  useEffect(() => {
+    if (!editorFocusRequest?.target) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const selector = `[data-editor-focus="${CSS.escape(editorFocusRequest.target)}"]`;
+      const target = document.querySelector(`.pe-shell ${selector}`);
+      target?.focus({ preventScroll: false });
+      target?.scrollIntoView({ block: "nearest" });
+      clearEditorFocusRequest();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [clearEditorFocusRequest, editorFocusRequest]);
 
   async function handleNavigateAway(path) {
     if (isDirty) {
@@ -208,6 +230,18 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     return (
       <div className="pe-loading">
         <AdminError error={loadError} />
+        <button
+          type="button"
+          className="pe-btn pe-btn--primary"
+          data-testid="product-editor-retry"
+          onClick={() => {
+            setLoading(true);
+            setLoadError(null);
+            setLoadAttempt((attempt) => attempt + 1);
+          }}
+        >
+          {t("retry")}
+        </button>
         <button type="button" onClick={() => onNavigate("/admin/products")}>{t("backToProducts")}</button>
       </div>
     );
@@ -216,7 +250,13 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const leftSidebar = (
     <div className="pe-left-sidebar">
       <EditorModeTabs />
-      <div className="pe-left-panels">
+      <div
+        className="pe-left-panels"
+        id="product-editor-workspace-panel"
+        role="tabpanel"
+        tabIndex={-1}
+        data-editor-focus={EDITOR_MODE_FOCUS_TARGETS[editorMode]}
+      >
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
         {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
         {editorMode === "gallery" && <GalleryPanel adminApiKey={adminApiKey} />}
@@ -224,9 +264,11 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         {editorMode === "intro" && <IntroPanel />}
         {editorMode === "hotspot" && <HotspotPanel />}
         {previewMode && (
-          <div className="pe-panel pe-panel--placeholder">
+          <div className="pe-panel pe-panel--preview-workspace">
+            <span className="pe-draft-badge">{t("draftBadge")}</span>
             <h3 className="pe-panel-title">{t("previewPanelTitle")}</h3>
             <p className="pe-muted">{t("previewModeHint")}</p>
+            <button type="button" className="pe-btn" onClick={() => setEditorMode("settings")}>{t("exitPreview")}</button>
           </div>
         )}
       </div>
@@ -255,6 +297,7 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
         </Suspense>
       </CanvasErrorBoundary>
       <CanvasToolbar />
+      <EditorUndoToast />
     </>
   );
 
@@ -275,3 +318,12 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     />
   );
 }
+
+const EDITOR_MODE_FOCUS_TARGETS = {
+  asset: "model",
+  settings: "appearance",
+  gallery: "media",
+  variants: "variants",
+  hotspot: "annotations",
+  intro: "presentation",
+};

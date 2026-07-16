@@ -6,7 +6,6 @@ import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-t
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { HotspotPreviewCamera } from "./HotspotPreviewCamera";
-import { FpsCounter } from "../../canvas/FpsCounter";
 import { IntroAnimController } from "../../canvas/IntroAnimController";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
@@ -433,7 +432,6 @@ export function ProductEditorCanvas() {
           </GizmoHelper>
         </Suspense>
         </Canvas>
-        <FpsCounter />
         {showAssetLoading && (
           <CanvasAssetLoadingOverlay
             errors={resourceProgress.errors}

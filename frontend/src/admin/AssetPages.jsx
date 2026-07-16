@@ -137,20 +137,28 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setError(err);
   }), [adminApiKey, search]);
 
+  // The full set of current list params, matching the URL — every refresh
+  // (initial load, poll, or a post-action reload after validate/delete/
+  // backfill) must query with this whole set, not a hand-picked subset, or
+  // the table silently shows results for a different query than the URL
+  // (and `loading = loadedKey !== search` never notices, since load() always
+  // stamps loadedKey with the current `search` regardless of what was asked for).
+  const listParams = {
+    limit: ASSET_PAGE_SIZE,
+    offset,
+    ...(kindFilter ? { kind: kindFilter } : {}),
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(sizeFilter ? { sizeFilter } : {}),
+    ...(validatedFilter ? { validated: validatedFilter } : {}),
+    ...(q ? { q } : {}),
+    ...(sort ? { sort, order } : {}),
+  };
+
   useEffect(() => {
     const controller = new AbortController();
-    load({
-      limit: ASSET_PAGE_SIZE,
-      offset,
-      ...(kindFilter ? { kind: kindFilter } : {}),
-      ...(statusFilter ? { status: statusFilter } : {}),
-      ...(sizeFilter ? { sizeFilter } : {}),
-      ...(validatedFilter ? { validated: validatedFilter } : {}),
-      ...(q ? { q } : {}),
-      ...(sort ? { sort, order } : {}),
-      signal: controller.signal,
-    });
+    load({ ...listParams, signal: controller.signal });
     return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listParams is derived fresh from these same deps every render
   }, [load, offset, kindFilter, statusFilter, sizeFilter, validatedFilter, q, sort, order]);
 
   const previewPollRef = useRef(null);
@@ -168,7 +176,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     let attempts = 0;
     previewPollRef.current = setInterval(() => {
       attempts += 1;
-      load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+      load(listParams);
       if (attempts >= 5) {
         clearInterval(previewPollRef.current);
         previewPollRef.current = null;
@@ -229,7 +237,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setError(null);
     try {
       const result = await validateAllAssets(adminApiKey);
-      await load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+      await load(listParams);
       toast?.(t("assets.toastValidatedAll", { count: result.validated.length }));
     } catch (err) {
       setActionId(null);
@@ -243,7 +251,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setError(null);
     try {
       const result = await deleteInvalidAssets(adminApiKey);
-      await load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+      await load(listParams);
       const message = result.skipped > 0
         ? t("assets.toastDeletedInvalidWithSkipped", { deleted: result.deleted, skipped: result.skipped })
         : t("assets.toastDeletedInvalid", { deleted: result.deleted });
@@ -259,7 +267,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setError(null);
     try {
       const result = await backfillAssetPreviews({ onlyMissing: true, limit: 50 }, adminApiKey);
-      await load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+      await load(listParams);
       pollAfterPreviewQueued();
       toast?.(t("assets.toastQueuedPreviewJobs", { count: result.queued }));
     } catch (err) {
@@ -273,7 +281,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setError(null);
     try {
       await regenerateAssetPreview(asset.id, adminApiKey);
-      await load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+      await load(listParams);
       pollAfterPreviewQueued();
       toast?.(t("assets.toastQueuedPreviewRegen", { key: asset.key }));
     } catch (err) {
@@ -283,7 +291,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
   }
 
   function closeModal() {
-    void load({ limit: ASSET_PAGE_SIZE, offset, ...(kindFilter ? { kind: kindFilter } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+    void load(listParams);
     onNavigate("/admin/assets");
   }
 

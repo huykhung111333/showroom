@@ -112,8 +112,10 @@ export function IntroPanel() {
         </div>
       </EditorSection>
 
+      <details className="pe-editor-advanced">
+        <summary>{t("introPanel.advancedControls", { preset: t(selectedPreset.labelKey) })}</summary>
       <EditorSection>
-        <EditorSectionHeader meta={t(selectedPreset.labelKey)}>{t("introPanel.controls")}</EditorSectionHeader>
+        <EditorSectionHeader>{t("introPanel.controls")}</EditorSectionHeader>
         <div className="pe-intro-control-grid">
         <RangeField
           label={t("introPanel.duration")}
@@ -182,6 +184,7 @@ export function IntroPanel() {
           />
         )}
       </EditorSection>
+      </details>
       </>
       )}
     </div>

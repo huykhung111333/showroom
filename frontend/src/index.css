@@ -287,6 +287,10 @@
   }
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   width: 100%;
@@ -5715,6 +5719,7 @@ code {
 
 :root {
   --adm-sidebar:   240px;
+  --adm-topbar-height: 52px;
 
   /* Z-index scale — single source of layering; replaces ad-hoc values in
      admin.css. Keep every admin z-index referencing one of these tokens. */

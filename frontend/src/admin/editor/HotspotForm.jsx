@@ -297,7 +297,9 @@ export function HotspotForm({ localId }) {
         </HotspotGroup>
       )}
 
-      <HotspotGroup title={t("hotspotForm.visibility")}>
+      <details className="pe-hotspot-advanced">
+        <summary>{t("hotspotForm.advanced")}</summary>
+        <HotspotGroup title={t("hotspotForm.visibility")}>
         <HotspotRow label={t("hotspotForm.visibilityMode")}>
           <select value={visibilityRule.mode} onChange={(e) => updateVisibilityRule({ mode: e.target.value })}>
             {VISIBILITY_MODES.map((mode) => <option key={mode.value} value={mode.value}>{t(mode.labelKey)}</option>)}
@@ -347,9 +349,9 @@ export function HotspotForm({ localId }) {
             <p className="pe-hotspot-inline-hint">{t("hotspotForm.visibilityDistanceHint")}</p>
           </>
         )}
-      </HotspotGroup>
+        </HotspotGroup>
 
-      <HotspotGroup
+        <HotspotGroup
         title={t("hotspotForm.focus")}
         action={
           <EditorIconButton aria-label={t("hotspotForm.previewFocus")} tooltip={t("hotspotForm.previewFocus")} onClick={() => previewHotspot(localId, "focus")}>
@@ -367,7 +369,7 @@ export function HotspotForm({ localId }) {
             </button>
           </p>
         )}
-      </HotspotGroup>
+        </HotspotGroup>
 
       {focus.enabled !== false && (
         <HotspotGroup title={t("hotspotForm.cameraTransition")}>
@@ -385,19 +387,19 @@ export function HotspotForm({ localId }) {
         </HotspotGroup>
       )}
 
-      <details className="pe-hotspot-advanced">
-        <summary>{t("hotspotForm.anchor")}</summary>
-        <div className="pe-hotspot-placement-data">
-          <span>{getAnchorLabel(hotspot, anchorStatus)}</span>
-          {anchorStatus?.resolved === false && (
-            <small className="pe-hotspot-anchor-warning">
-              {t("hotspotForm.anchorFallbackWarning")}
-            </small>
-          )}
-          <code>[{marker.position.map((v) => Number(v).toFixed(2)).join(", ")}]</code>
-          {marker.objectName && <small>{t("hotspotForm.object", { name: marker.objectName })}</small>}
-          {marker.materialName && <small>{t("hotspotForm.materialName", { name: marker.materialName })}</small>}
-        </div>
+        <HotspotGroup title={t("hotspotForm.anchor")}>
+          <div className="pe-hotspot-placement-data">
+            <span>{getAnchorLabel(hotspot, anchorStatus)}</span>
+            {anchorStatus?.resolved === false && (
+              <small className="pe-hotspot-anchor-warning">
+                {t("hotspotForm.anchorFallbackWarning")}
+              </small>
+            )}
+            <code>[{marker.position.map((v) => Number(v).toFixed(2)).join(", ")}]</code>
+            {marker.objectName && <small>{t("hotspotForm.object", { name: marker.objectName })}</small>}
+            {marker.materialName && <small>{t("hotspotForm.materialName", { name: marker.materialName })}</small>}
+          </div>
+        </HotspotGroup>
       </details>
     </div>
   );

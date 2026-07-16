@@ -88,6 +88,8 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   const autosave = page.locator(".pe-autosave");
   await expect(autosave).toBeVisible();
 
+  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+
   // Version panel shows "Last published" (chair is published)
   await expect(page.locator(".pe-panel--version")).toContainText("Last published");
 
@@ -105,6 +107,33 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   });
 });
 
+test("catalog cover and gallery managers share the same two-pane modal layout", async ({ page }, testInfo) => {
+  await openEditor(page, "chair");
+  await page.getByRole("tab", { name: "Media" }).click();
+
+  await page.getByRole("button", { name: "Manage catalog cover" }).click();
+  const coverDialog = page.getByRole("dialog", { name: "Choose catalog cover" });
+  const coverSurface = coverDialog.locator(".pe-media-manager__surface");
+  await expect(coverSurface).toHaveClass(/pe-cover-manager__surface/);
+  await expect(coverDialog.locator(".pe-gallery-library-pane")).toBeVisible();
+  await expect(coverDialog.getByText("Drop image or click to upload")).toBeVisible();
+  const coverColumns = await coverSurface.evaluate((element) => getComputedStyle(element).gridTemplateColumns);
+  expect(coverColumns.split(" ")).toHaveLength(2);
+
+  await page.screenshot({ path: testInfo.outputPath("catalog-cover-manager.png"), fullPage: false });
+  await coverDialog.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Manage image gallery" }).click();
+  const galleryDialog = page.getByRole("dialog", { name: "Gallery" });
+  const gallerySurface = galleryDialog.locator(".pe-media-manager__surface");
+  await expect(gallerySurface).toHaveClass(/pe-gallery-manager__surface/);
+  await expect(galleryDialog.getByText("Images", { exact: true })).toBeVisible();
+  await expect(galleryDialog.locator(".pe-gallery-library-pane")).toBeVisible();
+  await expect(galleryDialog.getByText("Drop image or click to upload")).toBeVisible();
+  const galleryColumns = await gallerySurface.evaluate((element) => getComputedStyle(element).gridTemplateColumns);
+  expect(galleryColumns.split(" ")).toHaveLength(2);
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Test 2: Validation error — new draft with no model blocks publish
 // ─────────────────────────────────────────────────────────────────────────────
@@ -116,6 +145,8 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
   // Publish button must be disabled
   const publishBtn = page.locator(".pe-publish-btn");
   await expect(publishBtn).toBeDisabled();
+
+  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
 
   // Checklist must list at least one error
   const errorItems = page.locator(".pe-checklist-item--error");
@@ -134,8 +165,8 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
 test("revert to published restores a changed setting", async ({ page }) => {
   await openEditor(page, "chair");
 
-  // Switch to View mode if not already there
-  const settingsTab = page.locator(".pe-mode-tab", { hasText: /view/i });
+  // Switch to Appearance mode if not already there
+  const settingsTab = page.locator(".pe-mode-tab", { hasText: /appearance/i });
   if (await settingsTab.count()) {
     await settingsTab.click();
   }
@@ -159,9 +190,14 @@ test("revert to published restores a changed setting", async ({ page }) => {
   // Wait for autosave to complete (indicator goes to "Saved")
   await page.locator(".pe-autosave").filter({ hasText: /saved/i }).waitFor({ timeout: 10_000 }).catch(() => {});
 
-  // Click Revert to published, accept the confirm dialog
-  page.once("dialog", async (dialog) => dialog.accept());
+  // Click Revert to published and confirm in the accessible app dialog.
+  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
   await page.locator(".pe-panel--version").getByRole("button", { name: /revert/i }).click();
+  const revertResponsePromise = page.waitForResponse((response) => response.url().endsWith("/api/admin/products/chair/revert") && response.request().method() === "POST");
+  await page.getByRole("dialog", { name: /revert the product draft/i }).getByRole("button", { name: /revert draft/i }).click();
+  const revertResponse = await revertResponsePromise;
+  expect(revertResponse.ok()).toBe(true);
+  const revertedBody = await revertResponse.json();
 
   // After revert, the editor should reload without the custom color
   await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
@@ -171,9 +207,9 @@ test("revert to published restores a changed setting", async ({ page }) => {
   await expect(page.locator(".pe-panel--version").getByRole("button", { name: /revert/i })).toBeEnabled();
 
   // The floor color input should return to the published value.
-  const revertedColor = await floorColorInput.evaluate((el) => el.value.toLowerCase()).catch(() => null);
-  if (originalColor && revertedColor) {
-    expect(revertedColor).toBe(originalColor);
+  if (originalColor) {
+    expect((revertedBody.configSnapshot?.floorConfig?.color ?? "#0f1117").toLowerCase()).toBe(originalColor);
+    await expect(floorColorInput).toHaveValue(originalColor);
   }
 });
 
@@ -199,6 +235,7 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
     // Publish button shows its transient success state, then the version panel
     // reflects the new published timestamp.
     await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
+    await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
     await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
   } finally {
     // This test publishes a real product; other e2e specs (e.g. public-routes.smoke.spec.js)
@@ -223,7 +260,7 @@ test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
   await page.keyboard.press("h");
 
   // The hotspot mode tab should become active
-  await expect(page.locator(".pe-mode-tab--active")).toContainText(/hotspot/i);
+  await expect(page.locator(".pe-mode-tab--active")).toContainText(/annotations/i);
 });
 
 test("dirty editor stays open when immediate autosave fails before navigation", async ({ page }) => {
@@ -247,7 +284,7 @@ test("dirty editor stays open when immediate autosave fails before navigation", 
 test("settings preset browser opens and shows empty state when no presets are configured", async ({ page }) => {
   await openEditor(page, "chair");
 
-  await page.locator(".pe-mode-tab").filter({ hasText: "View" }).click();
+  await page.locator(".pe-mode-tab").filter({ hasText: "Appearance" }).click();
   await expect(page.getByText("Public view mode")).toBeVisible();
   await page.getByRole("button", { name: /Browse floor presets/i }).click();
 
@@ -255,28 +292,24 @@ test("settings preset browser opens and shows empty state when no presets are co
   await expect(page.getByText(/No presets available/i)).toBeVisible();
 });
 
-test("editor header opens preview and canvas toolbar exposes contextual tools", async ({ page, context }) => {
+test("editor header opens the draft preview workspace and canvas toolbar exposes contextual tools", async ({ page }) => {
   await openEditor(page, "chair");
 
-  await expect(page.locator(".pe-mode-tab").first()).toHaveAttribute("aria-label", "Assets", { timeout: 10_000 });
-  await expect(page.locator(".pe-mode-tab").nth(1)).toHaveAttribute("aria-label", "View");
+  const workspaceTabs = page.getByRole("tablist", { name: "Editor modes" });
+  await expect(workspaceTabs.getByRole("tab", { name: "Product" })).toBeVisible();
+  await expect(workspaceTabs.getByRole("tab", { name: "Appearance" })).toBeVisible();
 
   const toolbar = page.locator(".pe-canvas-toolbar");
   await expect(toolbar.getByRole("button", { name: "Reset view" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Open preview" })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "Fullscreen" })).toHaveCount(0);
 
-  const popupPromise = context.waitForEvent("page");
-  await page.locator(".pe-topbar").getByRole("button", { name: /Preview/i }).click();
-  const popup = await popupPromise;
-  await popup.waitForLoadState("domcontentloaded");
-  // Only asserts the /view destination (the part this test owns) - whether
-  // a `?preview=` draft token is appended depends on draftPreviewToken
-  // timing in useProductEditorStore, which is unrelated to this route.
-  expect(popup.url()).toContain("/products/chair/view");
-  await popup.close();
+  await page.locator(".pe-topbar").getByRole("button", { name: /Preview draft/i }).click();
+  await expect(page.getByText("Current draft")).toBeVisible();
+  await expect(page.locator(".pe-topbar").getByRole("button", { name: /Exit preview/i })).toBeVisible();
+  await page.locator(".pe-topbar").getByRole("button", { name: /Exit preview/i }).click();
 
-  await page.getByLabel("Hotspots").click();
+  await workspaceTabs.getByRole("tab", { name: "Annotations" }).click();
   await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
   const navigationToggle = page.getByText("Enable Previous / Next navigation").locator("..").getByRole("checkbox");
@@ -289,12 +322,43 @@ test("editor header opens preview and canvas toolbar exposes contextual tools", 
     await expect(navigationToggle).not.toBeChecked();
   }
 
-  await expect(page.getByLabel("Tour")).toHaveCount(0);
+  await expect(workspaceTabs.getByRole("tab", { name: "Tour" })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toHaveCount(0);
 
-  await page.getByLabel("Intro").click();
+  await workspaceTabs.getByRole("tab", { name: "Presentation" }).click();
   await expect(toolbar.getByRole("button", { name: "Play intro preview" })).toBeVisible();
 
-  await page.getByLabel("Variants").click();
+  await workspaceTabs.getByRole("tab", { name: "Variants" }).click();
   await expect(toolbar.getByRole("button", { name: "Reset variant preview" })).toBeVisible();
+});
+
+test("editor exposes persistent inspector, resizable panels, focus canvas, and command palette", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  const inspectorTabs = page.getByRole("tablist", { name: "Inspector" });
+  await expect(inspectorTabs).toBeVisible();
+  await expect(inspectorTabs.getByRole("tab", { name: "Product" })).toBeVisible();
+  await expect(inspectorTabs.getByRole("tab", { name: "Publish" })).toBeVisible();
+  await expect(page.getByRole("separator", { name: "Resize workspace panel" })).toBeVisible();
+  await expect(page.getByRole("separator", { name: "Resize inspector panel" })).toBeVisible();
+  const leftSeparator = page.getByRole("separator", { name: "Resize workspace panel" });
+  const widthBefore = Number(await leftSeparator.getAttribute("aria-valuenow"));
+  await leftSeparator.press("ArrowRight");
+  expect(Number(await leftSeparator.getAttribute("aria-valuenow"))).toBeGreaterThan(widthBefore);
+
+  await page.getByRole("button", { name: "Focus canvas" }).click();
+  await expect(page.locator(".pe-sidebar-left")).toHaveCount(0);
+  await expect(page.locator(".pe-sidebar-right")).toHaveCount(0);
+  await page.getByRole("button", { name: "Exit focus canvas" }).click();
+
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Editor commands" });
+  await expect(palette).toBeVisible();
+  await palette.getByRole("searchbox").fill("media");
+  await palette.getByRole("option", { name: "Open Media" }).click();
+  await expect(page.getByRole("tab", { name: "Media" })).toHaveAttribute("aria-selected", "true");
+
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await expect(page.locator(".pe-center")).toBeVisible();
+  expect(await page.locator(".pe-shell").evaluate((shell) => shell.scrollWidth <= shell.clientWidth)).toBe(true);
 });

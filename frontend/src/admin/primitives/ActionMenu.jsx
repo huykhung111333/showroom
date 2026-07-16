@@ -17,6 +17,7 @@ export function ActionMenu({ label, items }) {
   // from "mounted already closed" (do nothing — mounting must never steal
   // focus just because an ActionMenu exists on the page).
   const wasOpenRef = useRef(false);
+  const disabledFlags = items.map((item) => Boolean(item.disabled));
 
   useEffect(() => {
     if (!open) return undefined;
@@ -29,11 +30,16 @@ export function ActionMenu({ label, items }) {
 
   useEffect(() => {
     if (open) {
-      itemRefs.current[0]?.focus();
+      // A disabled button is never focusable — a menu whose first item (or
+      // every item) is disabled must not try to move focus onto it, or focus
+      // silently stays on the trigger with no way to tell why.
+      const firstEnabledIndex = disabledFlags.findIndex((disabled) => !disabled);
+      if (firstEnabledIndex >= 0) itemRefs.current[firstEnabledIndex]?.focus();
     } else if (wasOpenRef.current) {
       triggerRef.current?.focus();
     }
     wasOpenRef.current = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- disabledFlags is derived fresh from items every render; only `open` transitions matter here
   }, [open]);
 
   function handleTriggerKeyDown(event) {
@@ -43,7 +49,11 @@ export function ActionMenu({ label, items }) {
     }
   }
 
+  // Bound on the container (not just the popover) so Escape/Arrow/Home/End
+  // still work when every item is disabled and focus therefore never left
+  // the trigger button after opening.
   function handleMenuKeyDown(event) {
+    if (!open) return;
     if (event.key === "Escape") {
       event.preventDefault();
       setOpen(false);
@@ -52,12 +62,12 @@ export function ActionMenu({ label, items }) {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const currentIndex = itemRefs.current.findIndex((el) => el === document.activeElement);
-    const next = nextMenuItemIndex(currentIndex, event.key, items.length);
-    itemRefs.current[next]?.focus();
+    const next = nextMenuItemIndex(currentIndex, event.key, items.length, disabledFlags);
+    if (next >= 0) itemRefs.current[next]?.focus();
   }
 
   return (
-    <div className="admin-action-menu" ref={containerRef}>
+    <div className="admin-action-menu" ref={containerRef} onKeyDown={handleMenuKeyDown}>
       <button
         type="button"
         ref={triggerRef}
@@ -72,7 +82,7 @@ export function ActionMenu({ label, items }) {
         <MoreVertical size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div className="admin-action-menu__popover" role="menu" onKeyDown={handleMenuKeyDown}>
+        <div className="admin-action-menu__popover" role="menu">
           {items.map((item, index) => (
             <button
               key={item.key ?? item.label}

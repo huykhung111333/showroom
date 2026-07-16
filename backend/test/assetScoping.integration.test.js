@@ -170,6 +170,71 @@ test("duplicate scan reports truncation and respects a capped limit", async () =
   assert.equal(body.truncated, true);
 });
 
+// Regression: the list `where` used to spread resourceScopeWhere()'s own OR
+// (org-scoping) and the q-search OR into the same object literal — the
+// later `OR` key silently overwrote the tenant-scoping one, so a searching
+// org actor saw every org's matching assets, not just its own/shared ones.
+test("searching by key never leaks another org's asset to a searching org actor", async () => {
+  const orgA = await makeOrg("assetSearchA");
+  const orgB = await makeOrg("assetSearchB");
+  const authA = await makeOrgUser(orgA.id);
+  const term = `uniqueterm${randomUUID().slice(0, 8)}`;
+  const asset = await prisma.asset.create({
+    data: { key: `models/${term}.glb`, kind: "MODEL", organizationId: orgB.id, visibility: "ORGANIZATION" },
+  });
+  assetIds.push(asset.id);
+
+  const res = await api(`/admin/assets?q=${term}`, { auth: authA });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.length, 0, "org A must not see org B's asset even when it matches the search term");
+});
+
+test("asset status-counts are scoped to the actor's org, not global", async () => {
+  const orgA = await makeOrg("assetCountA");
+  const orgB = await makeOrg("assetCountB");
+  const authA = await makeOrgUser(orgA.id);
+  const authB = await makeOrgUser(orgB.id);
+
+  const beforeA = await (await api("/admin/assets/status-counts", { auth: authA })).json();
+  await makeAsset({ organizationId: orgB.id });
+  const afterA = await (await api("/admin/assets/status-counts", { auth: authA })).json();
+  const afterB = await (await api("/admin/assets/status-counts", { auth: authB })).json();
+
+  assert.equal(afterA.total, beforeA.total, "org A's counts must NOT include org B's asset");
+  assert.ok(afterB.total >= 1, "org B sees its own asset reflected in its own counts");
+});
+
+// Regression: the largeAssets triage bucket spread resourceScopeWhere()'s OR
+// alongside its own size-filter OR in the same where object — the same
+// key-collision bug as the search leak above, just without needing a query
+// param to trigger it (this bucket always runs).
+test("asset triage buckets are tenant-scoped", async () => {
+  const orgA = await makeOrg("triageA");
+  const orgB = await makeOrg("triageB");
+  const authA = await makeOrgUser(orgA.id);
+  const authB = await makeOrgUser(orgB.id);
+  const big = await prisma.asset.create({
+    data: {
+      key: `models/triage-large-${randomUUID()}.glb`,
+      kind: "MODEL",
+      status: "READY",
+      sizeBytes: 20 * 1024 * 1024,
+      organizationId: orgB.id,
+      visibility: "ORGANIZATION",
+    },
+  });
+  assetIds.push(big.id);
+
+  const triageA = await (await api("/admin/assets/triage", { auth: authA })).json();
+  const triageB = await (await api("/admin/assets/triage", { auth: authB })).json();
+
+  const idsA = triageA.largeAssets.items.map((a) => a.id);
+  const idsB = triageB.largeAssets.items.map((a) => a.id);
+  assert.ok(!idsA.includes(big.id), "org A must not see org B's oversized asset");
+  assert.ok(idsB.includes(big.id), "org B sees its own oversized asset");
+});
+
 test("bulk system asset ops require system.shared.manage", async () => {
   const orgA = await makeOrg("asA3");
   const authA = await makeOrgUser(orgA.id);

@@ -139,6 +139,57 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
   }
 });
 
+test("GET /:id/editor lets a system operator repair stale gallery asset references", async () => {
+  const productId = `editor-ready-${randomUUID().slice(0, 8)}`;
+  const modelAsset = await prisma.asset.create({
+    data: {
+      id: randomUUID(),
+      key: `products/${productId}/model.glb`,
+      kind: "MODEL",
+      status: "READY",
+    },
+  });
+  const staleGalleryAssetId = randomUUID();
+
+  await prisma.product.create({
+    data: {
+      id: productId,
+      name: "Repairable Editor Product",
+      slug: `repairable-${randomUUID().slice(0, 8)}`,
+      modelUrl: modelAsset.key,
+      modelAssetId: modelAsset.id,
+    },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      previewToken: randomUUID(),
+      configSnapshot: {
+        name: "Repairable Editor Product",
+        slug: `repairable-${randomUUID().slice(0, 8)}`,
+        modelAssetId: modelAsset.id,
+        gallery: [{ id: "stale-gallery-item", assetId: staleGalleryAssetId, altText: "Stale image" }],
+      },
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/editor`);
+
+    assert.equal(response.status, 200);
+    assert.equal(body.product.modelAsset.status, "READY");
+    assert.ok(body.draft, "the repairable draft must still load");
+    assert.ok(
+      body.checklist.errors.some((error) => error.code === "GALLERY_IMAGE_NOT_FOUND"),
+      "the stale reference must be exposed as an actionable publish blocker",
+    );
+  } finally {
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: modelAsset.id } });
+  }
+});
+
 test("GET /api/products/:id/config supports draft preview token", async () => {
   const productId = `preview-product-${randomUUID().slice(0, 8)}`;
   const previewToken = randomUUID();
@@ -679,7 +730,7 @@ test("POST /:id/revert restores draft from published config", async () => {
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: { name: "Edited After Publish" },
+      configSnapshot: { name: "Edited After Publish", floorConfig: { color: "#ff0000" } },
       previewToken: randomUUID(),
     },
   });
@@ -698,6 +749,7 @@ test("POST /:id/revert restores draft from published config", async () => {
     const draft = await prisma.productDraft.findUnique({ where: { productId } });
     assert.equal(draft.configSnapshot.name, "Revert Me");
     assert.equal(draft.configSnapshot.slug, "revert-me");
+    assert.equal(draft.configSnapshot.floorConfig, undefined);
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
     await prisma.productDraft.deleteMany({ where: { productId } });

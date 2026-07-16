@@ -65,6 +65,13 @@ describe("useProductEditorStore", () => {
       assert.deepEqual(getState().publishedConfigSnapshot, snapshot);
     });
 
+    it("preserves the inspector tab when the same product is re-initialized", () => {
+      getState().init("product-a", { name: "A" }, {}, null, null, null);
+      getState().setInspectorTab("publish");
+      getState().init("product-a", { name: "A" }, {}, null, null, null);
+      assert.equal(getState().inspectorTab, "publish");
+    });
+
     it("resets isDirty and autosaveStatus to initial state", () => {
       getState().updateConfig({ name: "dirty" });
       getState().init("p4", { name: "Y", status: "DRAFT" }, null, null, null);
@@ -341,6 +348,14 @@ describe("useProductEditorStore", () => {
   });
 
   describe("autosave (_doAutosave)", () => {
+    it("prepareForDraftReset cancels a queued autosave", async () => {
+      getState().updateConfig({ name: "discard me" });
+      assert.ok(getState()._autosaveTimer);
+      await getState().prepareForDraftReset();
+      assert.equal(getState()._autosaveTimer, null);
+      assert.equal(_fetchCalls.length, 0);
+    });
+
     it("does not autosave when isDirty is false", async () => {
       assert.equal(getState().isDirty, false);
       await getState()._doAutosave();
@@ -775,6 +790,7 @@ describe("useProductEditorStore", () => {
       const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
       getState().removeHotspot(id);
       assert.equal(getState().draftConfig.hotspots.length, 0);
+      assert.equal(getState().undoToast?.labelKey, "undoToast.annotationDeleted");
     });
 
     it("undoHotspot restores previous hotspot list", () => {
@@ -805,6 +821,19 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       const hs = getState().draftConfig.hotspots.find((h) => h.localId === id);
       assert.equal(hs.title, "New Hotspot");
+    });
+
+    it("global undo history includes hotspot edits with an action label", () => {
+      const id = getState().addHotspot({ x: 0, y: 0, z: 0 });
+      clearTimeout(getState()._autosaveTimer);
+      getState().updateHotspot(id, { title: "Detail A" });
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(getState()._draftUndoStack.at(-1).label, "history.editAnnotation");
+      getState().undoDraft();
+      clearTimeout(getState()._autosaveTimer);
+
+      assert.equal(getState().draftConfig.hotspots.find((hotspot) => hotspot.localId === id).title, "New Hotspot");
     });
 
     it("reorderHotspots moves hotspots correctly", () => {
@@ -1347,6 +1376,7 @@ describe("useProductEditorStore", () => {
       clearTimeout(getState()._autosaveTimer);
       assert.equal(getState().draftConfig.colors.length, 1);
       assert.equal(getState().draftConfig.colors[0].id, "original");
+      assert.equal(getState().undoToast?.labelKey, "undoToast.variantDeleted");
     });
 
     it("removeColor clears defaultColorId when it matches", () => {
@@ -1411,6 +1441,7 @@ describe("useProductEditorStore", () => {
       getState().removeMaterial(id);
       clearTimeout(getState()._autosaveTimer);
       assert.equal(getState().draftConfig.materials.length, 0);
+      assert.equal(getState().undoToast?.labelKey, "undoToast.variantDeleted");
     });
 
     it("removeMaterial clears defaultMaterialId when it matches", () => {

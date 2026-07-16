@@ -5,20 +5,25 @@ import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { ShortcutHelp } from "../AdminCommon.jsx";
 import { AutosaveIndicator } from "./AutosaveIndicator";
 import { PublishButton } from "./PublishButton";
+import { EditorCommandPalette } from "./EditorCommandPalette";
 
 export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
   const { t } = useTranslation("editor");
   const editorShortcuts = [
     { key: "Ctrl/Cmd+S", desc: t("shortcuts.save") },
+    { key: "Ctrl/Cmd+Z", desc: t("shortcuts.undo") },
+    { key: "Ctrl/Cmd+Shift+Z", desc: t("shortcuts.redo") },
     { key: "H", desc: t("shortcuts.hotspotMode") },
     { key: "V", desc: t("shortcuts.variantsMode") },
     { key: "P", desc: t("shortcuts.openPreview") },
-    { key: "Escape", desc: t("shortcuts.backToSettings") },
+    { key: "Ctrl/Cmd+K", desc: t("shortcuts.commandPalette") },
+    { key: "Escape", desc: t("shortcuts.cancelTool") },
   ];
   const productId = useProductEditorStore((s) => s.productId);
   const productMeta = useProductEditorStore((s) => s.productMeta);
   const draftName = useProductEditorStore((s) => s.draftConfig.name);
-  const draftPreviewToken = useProductEditorStore((s) => s.draftPreviewToken);
+  const editorMode = useProductEditorStore((s) => s.editorMode);
+  const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const modelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
   const checklist = useProductEditorStore((s) => s.checklist);
   const triggerSave = useProductEditorStore((s) => s._triggerImmediateSave);
@@ -31,13 +36,9 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
     if (!result?.ok) setSaveError(t("saveFailed"));
   }
 
-  function openPreview() {
+  function openPublishedViewer() {
     if (!productId) return;
-    const query = draftPreviewToken ? `?preview=${encodeURIComponent(draftPreviewToken)}` : "";
-    // /products/:id is the lightweight public Detail page, not the 3D
-    // viewer - point at /view so this still opens directly into the live
-    // 3D preview.
-    window.open(`/products/${encodeURIComponent(productId)}/view${query}`, "_blank", "noopener,noreferrer");
+    window.open(`/products/${encodeURIComponent(productId)}/view`, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -68,13 +69,19 @@ export function EditorHeader({ adminApiKey, onNavigate, onPublished, me }) {
           </span>
         </div>
         {saveError && <span className="pe-publish-error" role="alert">{saveError}</span>}
-        <button type="button" className="pe-header-btn" onClick={openPreview}>
-          <ExternalLink size={14} /> {t("preview")}
+        <button type="button" className="pe-header-btn" onClick={() => setEditorMode(editorMode === "preview" ? "settings" : "preview")}>
+          {editorMode === "preview" ? t("exitPreview") : t("previewDraft")}
         </button>
+        {productMeta?.publishedAt && (
+          <button type="button" className="pe-header-btn pe-header-btn--secondary" onClick={openPublishedViewer}>
+            <ExternalLink size={14} /> {t("openPublishedViewer")}
+          </button>
+        )}
         <button type="button" className="pe-header-btn" onClick={handleSave}>
           <Save size={14} /> {t("save")}
         </button>
         <PublishButton adminApiKey={adminApiKey} onPublished={onPublished} me={me} />
+        <EditorCommandPalette />
         <ShortcutHelp shortcuts={editorShortcuts} />
       </div>
     </header>

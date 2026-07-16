@@ -321,6 +321,22 @@ export function FormSkeleton({ rows = 4 }) {
   );
 }
 
+// Keeps list controls in place while server data is loading. The placeholder
+// occupies the table region instead of inserting a transient message above the
+// toolbar, preventing route changes and refetches from shifting the controls.
+export function ListLoadingState({ label, rows = 10 }) {
+  return (
+    <div className="admin-list-loading" role="status" aria-live="polite" aria-label={label}>
+      <span className="admin-list-loading__label">{label}</span>
+      <div className="admin-list-loading__rows" aria-hidden="true">
+        {Array.from({ length: rows }, (_, index) => (
+          <div className="admin-list-loading__row skeleton" key={index} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ── Toast Notification ─────────────────────────────────────────────────────
 
 const ToastContext = createContext(null);

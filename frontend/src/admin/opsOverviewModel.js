@@ -15,12 +15,19 @@ export function buildOpsOverview(input = {}, options = {}) {
   const showrooms = input.showrooms ?? [];
   const assets = input.assets ?? [];
   const auditEvents = input.auditEvents ?? [];
+  const assetTriage = input.assetTriage ?? null;
 
+  // Client-computed issues only see the first page of assets; triage issues
+  // are computed server-side over the whole tenant-scoped catalog. Client
+  // issues are listed first so dedupeIssues (first-seen wins) prefers the
+  // richer client classification (e.g. referencedBy-aware severity) whenever
+  // the same asset appears in both.
   const issues = [
     ...assets.flatMap((asset) => classifyAssetIssues(asset, now)),
     ...products.flatMap((product) => classifyProductIssues(product, now)),
     ...showrooms.flatMap((showroom) => classifyShowroomIssues(showroom, now)),
     ...auditEvents.flatMap(classifyAuditIssues),
+    ...classifyAssetTriageIssues(assetTriage, now),
   ];
 
   return {
@@ -35,7 +42,7 @@ export function buildOpsOverview(input = {}, options = {}) {
         recentTotal: auditEvents.length,
       },
     },
-    assetHealth: buildAssetHealth(assets),
+    assetHealth: buildAssetHealth(assets, assetTriage),
     issues: sortIssuesBySeverityAndDate(dedupeIssues(issues)),
     recentActivity: auditEvents,
   };
@@ -280,25 +287,106 @@ export function classifyAuditIssues(event) {
   })];
 }
 
-export function buildAssetHealth(assets = []) {
+// `assetTriage` (optional) is the server's /admin/assets/triage response —
+// { missingPreviews, failedPreviews, largeAssets }, each { total, items } —
+// computed over the actor's whole catalog. When present it replaces the
+// client-computed counts/lists below, which only ever saw the first page of
+// assets and silently understated these numbers once a tenant passed one
+// list page's worth of assets.
+export function buildAssetHealth(assets = [], assetTriage = null) {
   return {
     byStatus: countStatuses(assets, ["READY", "PENDING", "INVALID", "MISSING"]),
     byKind: countKinds(assets),
-    largeAssets: assets
+    largeAssets: assetTriage?.largeAssets?.items ?? assets
       .filter((asset) => (
         (asset.kind === "MODEL" && Number(asset.sizeBytes ?? 0) > MODEL_SIZE_WARNING_BYTES) ||
         (asset.kind === "HDR" && Number(asset.sizeBytes ?? 0) > HDR_SIZE_WARNING_BYTES)
       ))
       .sort((a, b) => Number(b.sizeBytes ?? 0) - Number(a.sizeBytes ?? 0))
       .slice(0, 8),
-    missingPreviews: assets.filter((asset) => (
+    missingPreviews: assetTriage?.missingPreviews?.total ?? assets.filter((asset) => (
       (asset.kind === "MODEL" || asset.kind === "HDR") &&
       asset.status === "READY" &&
       !asset.previewImage?.publicUrl &&
       !asset.previewImageAssetId
     )).length,
-    failedPreviews: assets.filter((asset) => asset.previewStatus === "FAILED" || asset.previewError).length,
+    failedPreviews: assetTriage?.failedPreviews?.total ?? assets.filter((asset) => asset.previewStatus === "FAILED" || asset.previewError).length,
   };
+}
+
+// Supplemental issue rows sourced from server-side triage, covering assets
+// beyond the first list page that classifyAssetIssues (client-side, page-1
+// only) can never see. Severity here is simpler than classifyAssetIssues'
+// (no referencedBy distinction — that needs a relational query per asset,
+// disproportionate for a bounded dashboard widget) so dedupeIssues is relied
+// on to prefer the richer client-computed version for any asset both see.
+export function classifyAssetTriageIssues(assetTriage, now = new Date()) {
+  if (!assetTriage) return [];
+  const issues = [];
+
+  for (const asset of assetTriage.invalidOrMissing?.items ?? []) {
+    const name = assetDisplayName(asset);
+    issues.push(asset.status === "MISSING"
+      ? issue({ id: `asset-missing:${asset.id}`, severity: "critical", area: "Asset", item: name, problemKey: "missingAssetFile", actionKey: "openAsset", href: assetHref(asset), timestamp: asset.updatedAt })
+      : issue({ id: `asset-invalid:${asset.id}`, severity: "warning", area: "Asset", item: name, problemKey: "invalidAsset", actionKey: "openAsset", href: assetHref(asset), timestamp: asset.updatedAt }));
+  }
+
+  for (const asset of assetTriage.stalePending?.items ?? []) {
+    issues.push(issue({
+      id: `asset-pending:${asset.id}`,
+      severity: "warning",
+      area: "Asset",
+      item: assetDisplayName(asset),
+      problemKey: "pendingForMinutes",
+      problemParams: { minutes: Math.floor(minutesSince(asset.updatedAt, now)) },
+      actionKey: "openAsset",
+      href: assetHref(asset),
+      timestamp: asset.updatedAt,
+    }));
+  }
+
+  for (const asset of assetTriage.missingPreviews?.items ?? []) {
+    issues.push(issue({
+      id: `asset-preview-missing:${asset.id}`,
+      severity: "info",
+      area: "Asset",
+      item: assetDisplayName(asset),
+      problemKey: "previewImageMissing",
+      actionKey: "openAsset",
+      href: assetHref(asset),
+      timestamp: asset.updatedAt,
+    }));
+  }
+
+  for (const asset of assetTriage.failedPreviews?.items ?? []) {
+    issues.push(issue({
+      id: `asset-preview-failed:${asset.id}`,
+      severity: "warning",
+      area: "Asset",
+      item: assetDisplayName(asset),
+      problemKey: "previewGenerationFailed",
+      actionKey: "openAsset",
+      href: assetHref(asset),
+      timestamp: asset.updatedAt,
+    }));
+  }
+
+  for (const asset of assetTriage.largeAssets?.items ?? []) {
+    const isHdr = asset.kind === "HDR";
+    issues.push(issue({
+      id: isHdr ? `asset-large-hdr:${asset.id}` : `asset-large-model:${asset.id}`,
+      severity: "warning",
+      area: "Asset",
+      item: assetDisplayName(asset),
+      problemKey: isHdr ? "hdrSize" : "modelSize",
+      problemParams: { sizeBytes: Number(asset.sizeBytes ?? 0) },
+      actionKey: "openAsset",
+      href: assetHref(asset),
+      timestamp: asset.updatedAt,
+    }));
+  }
+
+  return issues;
 }
 
 export function sortIssuesBySeverityAndDate(issues = []) {

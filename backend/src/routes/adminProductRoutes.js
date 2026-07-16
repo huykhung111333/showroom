@@ -36,13 +36,19 @@ router.get(
     // response stays as a plain array for backward-compat callers (editor).
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    // Combined via AND (not a flat spread) because resourceScopeWhere() and the
+    // q-search condition below each need their own OR clause — spreading both
+    // into one object literal would have the later `OR` key silently overwrite
+    // the tenant-scoping one, leaking cross-org results to a searching org actor.
     const where = {
-      ...resourceScopeWhere(req.actor),
-      ...(req.query.status ? { status: req.query.status } : {}),
-      ...(req.query.assetId ? { modelAssetId: req.query.assetId } : {}),
-      // Matches the admin-side search fields already exposed client-side
-      // (name, id) before this endpoint took over search server-side.
-      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] } : {}),
+      AND: [
+        resourceScopeWhere(req.actor),
+        ...(req.query.status ? [{ status: req.query.status }] : []),
+        ...(req.query.assetId ? [{ modelAssetId: req.query.assetId }] : []),
+        // Matches the admin-side search fields already exposed client-side
+        // (name, id) before this endpoint took over search server-side.
+        ...(q ? [{ OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] }] : []),
+      ],
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
     const SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);

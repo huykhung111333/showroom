@@ -58,6 +58,7 @@ export function ProductInfoForm() {
       <label className="pe-label">
         <span>{t("productInfoForm.name")}</span>
         <input
+          data-editor-focus="name"
           value={draftConfig.name ?? ""}
           onChange={(e) => updateConfig({ name: e.target.value })}
           placeholder={t("productInfoForm.namePlaceholder")}
@@ -73,6 +74,7 @@ export function ProductInfoForm() {
           </button>
         </div>
         <input
+          data-editor-focus="slug"
           className="pe-input pe-slug-input"
           value={slugValue}
           onChange={(e) => updateConfig({ slug: e.target.value })}

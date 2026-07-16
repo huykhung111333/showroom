@@ -17,8 +17,8 @@ export function EditorModeTabs() {
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
 
   return (
-    <nav className="pe-mode-tabs" aria-label={t("modeTabs.ariaLabel")}>
-      {TABS.map(({ mode, labelKey, Icon }) => {
+    <div className="pe-mode-tabs" role="tablist" aria-label={t("modeTabs.ariaLabel")}>
+      {TABS.map(({ mode, labelKey, Icon }, index) => {
         const label = t(labelKey);
         return (
           <button
@@ -26,15 +26,30 @@ export function EditorModeTabs() {
             type="button"
             className={`pe-mode-tab${editorMode === mode ? " pe-mode-tab--active" : ""}`}
             onClick={() => setEditorMode(mode)}
-            aria-label={label}
             title={label}
-            aria-current={editorMode === mode ? "page" : undefined}
+            role="tab"
+            aria-selected={editorMode === mode}
+            aria-controls="product-editor-workspace-panel"
+            tabIndex={editorMode === mode ? 0 : -1}
+            onKeyDown={(event) => handleTabKeyDown(event, index)}
           >
             <Icon size={15} strokeWidth={1.75} />
-            <span className="sr-only">{label}</span>
+            <span className="pe-mode-tab-label">{label}</span>
           </button>
         );
       })}
-    </nav>
+    </div>
   );
+
+  function handleTabKeyDown(event, index) {
+    let nextIndex = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % TABS.length;
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (index - 1 + TABS.length) % TABS.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = TABS.length - 1;
+    if (nextIndex == null) return;
+    event.preventDefault();
+    setEditorMode(TABS[nextIndex].mode);
+    event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[nextIndex]?.focus();
+  }
 }

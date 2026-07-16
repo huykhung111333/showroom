@@ -47,4 +47,34 @@ describe("nextMenuItemIndex", () => {
     assert.equal(nextMenuItemIndex(0, "ArrowDown", 1), 0);
     assert.equal(nextMenuItemIndex(0, "ArrowUp", 1), 0);
   });
+
+  it("a single disabled item has no valid target on any key", () => {
+    assert.equal(nextMenuItemIndex(-1, "ArrowDown", 1, [true]), -1);
+    assert.equal(nextMenuItemIndex(-1, "ArrowUp", 1, [true]), -1);
+    assert.equal(nextMenuItemIndex(-1, "Home", 1, [true]), -1);
+    assert.equal(nextMenuItemIndex(-1, "End", 1, [true]), -1);
+  });
+
+  it("ArrowDown/ArrowUp from no selection skip a disabled first/last item", () => {
+    assert.equal(nextMenuItemIndex(-1, "ArrowDown", 3, [true, false, false]), 1);
+    assert.equal(nextMenuItemIndex(-1, "ArrowUp", 3, [false, false, true]), 1);
+  });
+
+  it("ArrowDown skips over a disabled item in the middle", () => {
+    assert.equal(nextMenuItemIndex(0, "ArrowDown", 3, [false, true, false]), 2);
+  });
+
+  it("ArrowUp skips over a disabled item in the middle", () => {
+    assert.equal(nextMenuItemIndex(2, "ArrowUp", 3, [false, true, false]), 0);
+  });
+
+  it("Home/End land on the first/last enabled item, not index 0/length-1", () => {
+    assert.equal(nextMenuItemIndex(1, "Home", 3, [true, false, false]), 1);
+    assert.equal(nextMenuItemIndex(0, "End", 3, [false, false, true]), 1);
+  });
+
+  it("wrapping ArrowDown/ArrowUp only cycles through enabled items", () => {
+    assert.equal(nextMenuItemIndex(2, "ArrowDown", 3, [false, true, false]), 0);
+    assert.equal(nextMenuItemIndex(0, "ArrowUp", 3, [false, true, false]), 2);
+  });
 });

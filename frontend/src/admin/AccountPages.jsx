@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, Building2, CheckCircle2, Filter, Pencil, Plus, Search, Users as UsersIcon } from "lucide-react";
+import { Ban, Building2, CheckCircle2, Pencil, Plus, Search, Users as UsersIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   createOrganization,
@@ -18,6 +18,7 @@ import {
   EmptyState,
   FieldError,
   getFieldError,
+  ListLoadingState,
   Modal,
   SortableHeader,
   StatusBadge,
@@ -27,7 +28,7 @@ import {
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
 import { FormField } from "./primitives/FormField.jsx";
-import { PageHeader } from "./primitives/PageHeader.jsx";
+import { RemoteSearchSelect } from "./primitives/RemoteSearchSelect.jsx";
 
 const SYSTEM_ROLE_OPTIONS = ["SYSTEM_ADMIN", "SYSTEM_EDITOR"];
 const ORG_ROLE_OPTIONS = ["ORG_ADMIN", "ORG_EDITOR", "ORG_VIEWER"];
@@ -53,19 +54,6 @@ function SystemRoleCheckboxes({ selected, onChange, label, showLegend = false })
         </label>
       ))}
     </fieldset>
-  );
-}
-
-function FilterSelect({ label, value, options, onChange }) {
-  return (
-    <label className="admin-assets-filter-field">
-      <span>{label}</span>
-      <select className="admin-select" value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>{option.label}</option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -153,10 +141,6 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
   const rangeEnd = Math.min(offset + items.length, total);
   const activeFilterCount = statusFilter !== "ALL" ? 1 : 0;
 
-  function clearFilters() {
-    onNavigate("/admin/organizations");
-  }
-
   async function handleCreate(name) {
     setBusy(true);
     setCreateError(null);
@@ -193,7 +177,7 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
   const isEmpty = !loading && !error && total === 0 && activeFilterCount === 0 && !q;
 
   return (
-    <section className="admin-list-page">
+    <section className="admin-list-page" aria-busy={loading}>
       {disableTarget && (
         <ConfirmDialog
           title={t("accounts.disableOrgTitle")}
@@ -214,24 +198,7 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
         />
       )}
 
-      <PageHeader
-        actions={
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            aria-label={t("accounts.createOrg")}
-            title={t("accounts.createOrg")}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            <span className="admin-assets-button__label">{t("accounts.createOrg")}</span>
-          </button>
-        }
-      />
-
       {error && <AdminError error={error} />}
-      {loading && <p className="admin-muted">{t("routeLoading.default")}</p>}
-
       {isEmpty && (
         <EmptyState
           icon={Building2}
@@ -260,6 +227,18 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
                 />
               </span>
             </label>
+            <label className="admin-account-toolbar__status">
+              <span>{t("accounts.status")}</span>
+              <select
+                className="admin-select"
+                value={statusFilter}
+                onChange={(event) => navigateWith({ status: event.target.value === "ALL" ? "" : event.target.value })}
+              >
+                <option value="ALL">{t("publishReviews.allStatuses")}</option>
+                <option value="ACTIVE">{t("status.ACTIVE", { ns: "common" })}</option>
+                <option value="DISABLED">{t("status.DISABLED", { ns: "common" })}</option>
+              </select>
+            </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
@@ -270,31 +249,20 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
               onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
               onNext={() => paginate(offset + PAGE_SIZE)}
             />
+            <button
+              type="button"
+              className="admin-assets-button admin-assets-button--primary admin-account-toolbar__create"
+              aria-label={t("accounts.createOrg")}
+              title={t("accounts.createOrg")}
+              onClick={() => setShowCreateDialog(true)}
+            >
+              <Plus size={14} />
+              <span className="admin-assets-button__label">{t("accounts.createOrg")}</span>
+            </button>
           </div>
 
-          <section className="admin-assets-filters" aria-label={t("accounts.orgFiltersAriaLabel")}>
-            <div className="admin-assets-filters__header">
-              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
-              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
-              <button type="button" className="admin-assets-filters__clear" disabled={activeFilterCount === 0} onClick={clearFilters}>
-                {t("products.clearFilters")}
-              </button>
-            </div>
-            <div className="admin-assets-filters__grid">
-              <FilterSelect
-                label={t("accounts.status")}
-                value={statusFilter}
-                options={[
-                  { value: "ALL", label: t("publishReviews.allStatuses") },
-                  { value: "ACTIVE", label: t("status.ACTIVE", { ns: "common" }) },
-                  { value: "DISABLED", label: t("status.DISABLED", { ns: "common" }) },
-                ]}
-                onChange={(value) => navigateWith({ status: value === "ALL" ? "" : value })}
-              />
-            </div>
-          </section>
-
-          {items.length === 0 && <p className="admin-muted">{t("accounts.emptyOrganizations")}</p>}
+          {loading && items.length === 0 && <ListLoadingState label={t("routeLoading.default")} rows={20} />}
+          {!loading && !error && items.length === 0 && <p className="admin-muted">{t("accounts.emptyOrganizations")}</p>}
           {items.length > 0 && (
             <DataTable tableClassName="admin-assets-table admin-organizations-table">
               <thead>
@@ -311,15 +279,17 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
                     <td>{org.name}</td>
                     <td>{org.slug}</td>
                     <td><StatusBadge status={org.status} /></td>
-                    <td className="admin-row-actions">
-                      <button
-                        type="button"
-                        className={`admin-assets-button ${org.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
-                        onClick={() => handleToggle(org)}
-                        disabled={busy}
-                      >
-                        {org.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
-                      </button>
+                    <td className="admin-account-row-actions-cell">
+                      <div className="admin-row-actions admin-row-actions--icon">
+                        <button
+                          type="button"
+                          className={`admin-assets-button ${org.status === "DISABLED" ? "admin-assets-button--primary" : "admin-assets-button--danger"}`}
+                          onClick={() => handleToggle(org)}
+                          disabled={busy}
+                        >
+                          {org.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable")}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -380,7 +350,6 @@ const EMPTY_USER = {
 export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   const { t } = useTranslation("admin");
   const toast = useToast();
-  const [orgs, setOrgs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
@@ -436,15 +405,6 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   const rangeEnd = Math.min(offset + items.length, total);
   const activeFilterCount = statusFilter !== "ALL" ? 1 : 0;
 
-  function clearFilters() {
-    onNavigate("/admin/users");
-  }
-
-  useEffect(() => {
-    if (!isSystemManager) return;
-    loadOrganizations(adminApiKey, { limit: 200 }).then((res) => setOrgs(res.data ?? [])).catch(() => {});
-  }, [adminApiKey, isSystemManager]);
-
   async function handleCreate(payload) {
     setCreateBusy(true);
     setCreateError(null);
@@ -497,7 +457,7 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   const isEmpty = !loading && !error && total === 0 && activeFilterCount === 0 && !q;
 
   return (
-    <section className="admin-list-page">
+    <section className="admin-list-page" aria-busy={loading}>
       {disableTarget && (
         <ConfirmDialog
           title={t("accounts.disableUserTitle")}
@@ -512,7 +472,7 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
       {showCreateDialog && (
         <CreateUserDialog
           isSystemManager={isSystemManager}
-          orgs={orgs}
+          adminApiKey={adminApiKey}
           me={me}
           creating={createBusy}
           error={createError}
@@ -532,24 +492,7 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
         />
       )}
 
-      <PageHeader
-        actions={
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            aria-label={t("accounts.createUser")}
-            title={t("accounts.createUser")}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            <span className="admin-assets-button__label">{t("accounts.createUser")}</span>
-          </button>
-        }
-      />
-
       {error && <AdminError error={error} />}
-      {loading && <p className="admin-muted">{t("routeLoading.default")}</p>}
-
       {isEmpty && (
         <EmptyState
           icon={UsersIcon}
@@ -578,6 +521,19 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
                 />
               </span>
             </label>
+            <label className="admin-account-toolbar__status">
+              <span>{t("accounts.status")}</span>
+              <select
+                className="admin-select"
+                value={statusFilter}
+                onChange={(event) => navigateWith({ status: event.target.value === "ALL" ? "" : event.target.value })}
+              >
+                <option value="ALL">{t("publishReviews.allStatuses")}</option>
+                <option value="ACTIVE">{t("status.ACTIVE", { ns: "common" })}</option>
+                <option value="LOCKED">{t("status.LOCKED", { ns: "common" })}</option>
+                <option value="DISABLED">{t("status.DISABLED", { ns: "common" })}</option>
+              </select>
+            </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
@@ -588,32 +544,20 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
               onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
               onNext={() => paginate(offset + PAGE_SIZE)}
             />
+            <button
+              type="button"
+              className="admin-assets-button admin-assets-button--primary admin-account-toolbar__create"
+              aria-label={t("accounts.createUser")}
+              title={t("accounts.createUser")}
+              onClick={() => setShowCreateDialog(true)}
+            >
+              <Plus size={14} />
+              <span className="admin-assets-button__label">{t("accounts.createUser")}</span>
+            </button>
           </div>
 
-          <section className="admin-assets-filters" aria-label={t("accounts.userFiltersAriaLabel")}>
-            <div className="admin-assets-filters__header">
-              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
-              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
-              <button type="button" className="admin-assets-filters__clear" disabled={activeFilterCount === 0} onClick={clearFilters}>
-                {t("products.clearFilters")}
-              </button>
-            </div>
-            <div className="admin-assets-filters__grid">
-              <FilterSelect
-                label={t("accounts.status")}
-                value={statusFilter}
-                options={[
-                  { value: "ALL", label: t("publishReviews.allStatuses") },
-                  { value: "ACTIVE", label: t("status.ACTIVE", { ns: "common" }) },
-                  { value: "LOCKED", label: t("status.LOCKED", { ns: "common" }) },
-                  { value: "DISABLED", label: t("status.DISABLED", { ns: "common" }) },
-                ]}
-                onChange={(value) => navigateWith({ status: value === "ALL" ? "" : value })}
-              />
-            </div>
-          </section>
-
-          {items.length === 0 && <p className="admin-muted">{t("accounts.emptyUsers")}</p>}
+          {loading && items.length === 0 && <ListLoadingState label={t("routeLoading.default")} rows={20} />}
+          {!loading && !error && items.length === 0 && <p className="admin-muted">{t("accounts.emptyUsers")}</p>}
           {items.length > 0 && (
             <DataTable tableClassName="admin-assets-table admin-users-table">
               <thead>
@@ -634,29 +578,31 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
                     <td>{user.organization?.name ?? (user.systemRoles.length ? t("accounts.systemUser") : "—")}</td>
                     <td>{user.organizationRole ?? (user.systemRoles.join(", ") || "—")}</td>
                     <td><StatusBadge status={user.status} /></td>
-                    <td className="admin-row-actions admin-row-actions--icon">
-                      <button
-                        type="button"
-                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                        aria-label={t("accounts.edit")}
-                        title={t("accounts.edit")}
-                        onClick={() => setEditTarget(user)}
-                        disabled={busy}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <ActionMenu
-                        items={[
-                          {
-                            key: "toggle-status",
-                            label: user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable"),
-                            icon: user.status === "DISABLED" ? CheckCircle2 : Ban,
-                            danger: user.status !== "DISABLED",
-                            disabled: busy,
-                            onSelect: () => handleToggle(user),
-                          },
-                        ]}
-                      />
+                    <td className="admin-account-row-actions-cell">
+                      <div className="admin-row-actions admin-row-actions--icon">
+                        <button
+                          type="button"
+                          className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                          aria-label={t("accounts.edit")}
+                          title={t("accounts.edit")}
+                          onClick={() => setEditTarget(user)}
+                          disabled={busy}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <ActionMenu
+                          items={[
+                            {
+                              key: "toggle-status",
+                              label: user.status === "DISABLED" ? t("accounts.enable") : t("accounts.disable"),
+                              icon: user.status === "DISABLED" ? CheckCircle2 : Ban,
+                              danger: user.status !== "DISABLED",
+                              disabled: busy,
+                              onSelect: () => handleToggle(user),
+                            },
+                          ]}
+                        />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -669,7 +615,7 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
   );
 }
 
-function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfirm, onCancel }) {
+function CreateUserDialog({ isSystemManager, adminApiKey, me, creating, error, onConfirm, onCancel }) {
   const { t } = useTranslation("admin");
   const [form, setForm] = useState(EMPTY_USER);
   const emailRef = useRef(null);
@@ -677,6 +623,10 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
   const passwordRef = useRef(null);
   const organizationIdRef = useRef(null);
   const organizationRoleRef = useRef(null);
+  const fetchOrgOptions = useCallback((query) => loadOrganizations(adminApiKey, { q: query, limit: 50 }).then((res) => ({
+    options: (res.data ?? []).map((org) => ({ value: org.id, label: org.name })),
+    total: res.total ?? 0,
+  })), [adminApiKey]);
   useFocusFirstFieldError(error, [
     { field: "email", ref: emailRef },
     { field: "displayName", ref: displayNameRef },
@@ -717,10 +667,16 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
           </FormField>
           {isSystemManager && (
             <FormField label={t("accounts.organization")} error={getFieldError(error, "organizationId")}>
-              <select ref={organizationIdRef} className="admin-select" value={form.organizationId} onChange={(e) => update("organizationId", e.target.value)}>
-                <option value="">{t("accounts.systemUser")}</option>
-                {orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-              </select>
+              <RemoteSearchSelect
+                selectRef={organizationIdRef}
+                value={form.organizationId}
+                onChange={(value) => update("organizationId", value)}
+                fetchOptions={fetchOrgOptions}
+                emptyOptionLabel={t("accounts.systemUser")}
+                searchLabel={t("accounts.organizationSearchLabel")}
+                selectLabel={t("accounts.organization")}
+                helpText={(shown, total) => t("accounts.organizationSearchHint", { shown, total })}
+              />
             </FormField>
           )}
           <FormField label={t("accounts.role")} error={getFieldError(error, "organizationRole")}>

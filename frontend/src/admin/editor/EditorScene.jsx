@@ -51,6 +51,7 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const addHotspot = useProductEditorStore((s) => s.addHotspot);
   const repositionHotspot = useProductEditorStore((s) => s.repositionHotspot);
+  const setSelectedMaterialTarget = useProductEditorStore((s) => s.setSelectedMaterialTarget);
   const cloned = useMemo(() => {
     const next = scene.clone(true);
     prepareVariantMaterials(next);
@@ -68,6 +69,17 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
   }, [cloned, activeColor, activeMaterial, selectedMaterialTargetName]);
 
   function handleSurfaceClick(event) {
+    if (editorMode === "variants") {
+      const materials = Array.isArray(event.object?.material)
+        ? event.object.material
+        : [event.object?.material].filter(Boolean);
+      const materialName = materials.find((material) => material?.name)?.name ?? null;
+      if (materialName) {
+        event.stopPropagation();
+        setSelectedMaterialTarget(materialName);
+      }
+      return;
+    }
     if (editorMode !== "hotspot") return;
     const isMoving = Boolean(movingHotspotLocalId);
     const isPlacing = placementMode === "surface";

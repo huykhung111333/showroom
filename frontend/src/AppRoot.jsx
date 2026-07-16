@@ -1,35 +1,36 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 
 const PublicWebsite = lazy(() => import("./public/PublicWebsite"));
 const AdminApp = lazy(() =>
   import("./admin/AdminApp").then((module) => ({ default: module.AdminApp })),
 );
 
+// Single source of truth for the URL: both the admin and public trees read
+// `location` and call `navigate` from here rather than each keeping their own
+// popstate listener, so a browser back/forward always lands on state that
+// matches what actually reverted in the address bar.
 export function AppRoot() {
   const [location, setLocation] = useState(() => getLocation());
   const route = parseRoute(location.pathname);
 
   useEffect(() => {
-    const handleLocationChange = () => setLocation(getLocation());
-    window.addEventListener("popstate", handleLocationChange);
-    window.addEventListener("app:navigate", handleLocationChange);
+    const handlePopState = () => setLocation(getLocation());
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
-    return () => {
-      window.removeEventListener("popstate", handleLocationChange);
-      window.removeEventListener("app:navigate", handleLocationChange);
-    };
+  const navigate = useCallback((path, { replace = false } = {}) => {
+    const url = new URL(path, window.location.origin);
+    window.history[replace ? "replaceState" : "pushState"](null, "", url);
+    setLocation({ pathname: url.pathname, search: url.search });
   }, []);
 
   return (
     <Suspense fallback={<RouteLoading label="Loading page..." />}>
-      {route.kind === "admin" && <AdminApp onNavigate={setPathname} />}
+      {route.kind === "admin" && <AdminApp location={location} navigate={navigate} />}
       {route.kind === "public" && <PublicWebsite />}
     </Suspense>
   );
-
-  function setPathname() {
-    setLocation(getLocation());
-  }
 }
 
 function getLocation() {

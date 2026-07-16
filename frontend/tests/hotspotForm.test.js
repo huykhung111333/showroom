@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 // assert on its source plus the i18n keys it now depends on. The previous form
 // buried the camera-transition settings (preset + duration) under a mislabeled
 // "Anchor" <details>; they must live in their own "Camera transition" group and
-// gain an easing control, while "Anchor" keeps only read-only anchor data.
+// gain an easing control. The UX audit now places that group and the read-only
+// Anchor group together under one clearly labelled Advanced disclosure.
 const formSource = readFileSync(new URL("../src/admin/editor/HotspotForm.jsx", import.meta.url), "utf8");
 const en = JSON.parse(readFileSync(new URL("../src/i18n/locales/en/editor.json", import.meta.url), "utf8"));
 const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/editor.json", import.meta.url), "utf8"));
@@ -14,12 +15,11 @@ const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/editor.json",
 describe("HotspotForm camera-transition grouping", () => {
   it("has a dedicated Camera transition group, separate from Anchor", () => {
     assert.ok(formSource.includes("hotspotForm.cameraTransition"), "must render a Camera transition group title");
-    // The preset + duration controls must no longer sit inside the anchor
-    // <details>; the transition group owns them now.
-    const anchorIdx = formSource.indexOf('summary>{t("hotspotForm.anchor")}');
+    assert.ok(formSource.includes('summary>{t("hotspotForm.advanced")}'), "advanced disclosure must be explicit");
+    const anchorIdx = formSource.indexOf('HotspotGroup title={t("hotspotForm.anchor")}');
     const moveIdx = formSource.indexOf('t("hotspotForm.move")');
     assert.ok(moveIdx !== -1 && anchorIdx !== -1, "both markers exist");
-    assert.ok(moveIdx < anchorIdx, "transition preset must appear before (outside) the Anchor details");
+    assert.ok(moveIdx < anchorIdx, "transition preset must remain in its own group before Anchor data");
   });
 
   it("adds an easing control wired to focus.easingId", () => {

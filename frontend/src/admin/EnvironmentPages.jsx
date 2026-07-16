@@ -32,11 +32,12 @@ import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import { Tooltip } from "../components/ui/Tooltip";
 import {
   createEnvironment,
-  loadAdminAssets,
+  loadAdminAssetsPage,
   loadAdminEnvironment,
   loadAdminEnvironments,
   updateEnvironment,
 } from "./adminApi";
+import { RemoteSearchSelect } from "./primitives/RemoteSearchSelect.jsx";
 
 const emptyForm = {
   id: "",
@@ -86,7 +87,6 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   const [total, setTotal] = useState(0);
   const [loadedKey, setLoadedKey] = useState(null);
   const [error, setError] = useState(null);
-  const [assets, setAssets] = useState([]);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archivingId, setArchivingId] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -131,24 +131,15 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
-      refreshEnvironments({
-        limit: ENVIRONMENT_PAGE_SIZE,
-        offset,
-        ...(statusFilter ? { status: statusFilter } : {}),
-        ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
-        ...(q ? { q } : {}),
-        ...(sort ? { sort, order } : {}),
-        signal: controller.signal,
-      }),
-      loadAdminAssets(adminApiKey, { kind: "HDR", signal: controller.signal }),
-    ])
-      .then(([, loadedAssets]) => {
-        setAssets(loadedAssets.filter(isReadyHdrAsset));
-      })
-      .catch((error) => {
-        if (error.name !== "AbortError") setAssets([]);
-      });
+    refreshEnvironments({
+      limit: ENVIRONMENT_PAGE_SIZE,
+      offset,
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
+      ...(q ? { q } : {}),
+      ...(sort ? { sort, order } : {}),
+      signal: controller.signal,
+    });
     return () => controller.abort();
   }, [adminApiKey, refreshEnvironments, offset, statusFilter, defaultStateFilter, q, sort, order]);
 
@@ -212,7 +203,11 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     return () => controller.abort();
   }, [adminApiKey, editEnvironmentId]);
 
-  const selectedAsset = resolveSelectedHdrAsset(editor.form, assets);
+  // The environment's own linked asset (from its GET response), independent
+  // of whatever the HDR picker's search box currently shows — so the "current
+  // source" preview and the picker's initial value never depend on the
+  // picker's live search results including this exact asset.
+  const selectedAsset = editor.environment?.hdrAsset ?? null;
   const activeFilterCount = [statusFilter, defaultStateFilter].filter(Boolean).length;
   const sortState = { key: sort || null, direction: order };
 
@@ -336,7 +331,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       <EnvironmentEditorModal
         open={editor.open}
         state={editor}
-        assets={assets}
+        adminApiKey={adminApiKey}
         selectedAsset={selectedAsset}
         onClose={closeEditor}
         onSave={save}
@@ -345,7 +340,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
 
       {showCreateDialog && (
         <CreateEnvironmentDialog
-          assets={assets}
+          adminApiKey={adminApiKey}
           saving={createState.saving}
           error={createState.error}
           onConfirm={handleCreate}
@@ -513,9 +508,10 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   );
 }
 
-function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, onSave, onUpdate }) {
+function EnvironmentEditorModal({ open, state, adminApiKey, selectedAsset, onClose, onSave, onUpdate }) {
   const { t } = useTranslation("admin");
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const fetchHdrOptions = useCallback((query) => fetchHdrAssetOptions(adminApiKey, query), [adminApiKey]);
 
   const isDirty = Boolean(state.environment) &&
     JSON.stringify(state.form) !== JSON.stringify(formFromEnvironment(state.environment));
@@ -581,25 +577,19 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
 
                   <div className="admin-environment-grid admin-environment-grid--asset">
                     <FieldBlock label={t("environments.hdrSourceAssetLabel")}>
-                      <select
-                        aria-label={t("environments.hdrSourceAssetLabel")}
+                      <RemoteSearchSelect
                         value={selectedAsset?.id ?? ""}
-                        onChange={(event) => {
-                          const asset = assets.find((item) => item.id === event.target.value);
-                          onUpdate("hdrAssetId", asset?.id ?? "");
-                          onUpdate("hdrUrl", asset?.key ?? state.form.hdrUrl);
+                        onChange={(_value, option) => {
+                          onUpdate("hdrAssetId", option?.value ?? "");
+                          onUpdate("hdrUrl", option?.label ?? state.form.hdrUrl);
                         }}
-                      >
-                        <option value="">{t("environments.selectHdrAsset")}</option>
-                        {assets.map((asset) => (
-                          <option key={asset.id} value={asset.id}>{asset.key}</option>
-                        ))}
-                      </select>
-                      {assets.length === 0 && (
-                        <p className="admin-muted" style={{ marginTop: "0.35rem" }}>
-                          {t("environments.noReadyHdrAssets")}
-                        </p>
-                      )}
+                        fetchOptions={fetchHdrOptions}
+                        selectedOption={selectedAsset ? { value: selectedAsset.id, label: selectedAsset.key } : null}
+                        emptyOptionLabel={t("environments.selectHdrAsset")}
+                        searchLabel={t("environments.hdrSearchLabel")}
+                        selectLabel={t("environments.hdrSourceAssetLabel")}
+                        helpText={(shown, total) => t("environments.hdrSearchHint", { shown, total })}
+                      />
                     </FieldBlock>
                     <FieldBlock className="admin-readonly-field" label={t("environments.resolvedHdrKeyLabel")}>
                       <input aria-label={t("environments.resolvedHdrKeyLabel")} value={state.form.hdrUrl} disabled readOnly />
@@ -696,19 +686,19 @@ function EnvironmentEditorModal({ open, state, assets, selectedAsset, onClose, o
   );
 }
 
-function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel }) {
+function CreateEnvironmentDialog({ adminApiKey, saving, error, onConfirm, onCancel }) {
   const { t } = useTranslation("admin");
   const [id, setId] = useState("");
   const [name, setName] = useState("");
-  const [hdrAssetId, setHdrAssetId] = useState("");
+  const [selectedAsset, setSelectedAsset] = useState(null);
+  const fetchHdrOptions = useCallback((query) => fetchHdrAssetOptions(adminApiKey, query), [adminApiKey]);
 
-  const selectedAsset = assets.find((a) => a.id === hdrAssetId) ?? null;
   const canSubmit = id.trim() && name.trim() && selectedAsset && !saving;
 
   function handleSubmit(event) {
     event.preventDefault();
     if (!canSubmit) return;
-    onConfirm({ id: id.trim(), name: name.trim(), hdrUrl: selectedAsset.key });
+    onConfirm({ id: id.trim(), name: name.trim(), hdrUrl: selectedAsset.label });
   }
 
   return (
@@ -724,17 +714,19 @@ function CreateEnvironmentDialog({ assets, saving, error, onConfirm, onCancel })
             <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.nameLabel")}</span>
             <input type="text" value={name} placeholder="Studio" onChange={(e) => setName(e.target.value)} />
           </label>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+          <div style={{ display: "grid", gap: "0.25rem" }}>
             <span style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{t("environments.hdrAssetLabel")}</span>
-            {assets.length === 0 ? (
-              <p className="admin-muted">{t("environments.noReadyHdrAssetsShort")}</p>
-            ) : (
-              <select value={hdrAssetId} onChange={(e) => setHdrAssetId(e.target.value)}>
-                <option value="">{t("environments.selectReadyHdrAsset")}</option>
-                {assets.map((a) => <option key={a.id} value={a.id}>{a.key}</option>)}
-              </select>
-            )}
-          </label>
+            <RemoteSearchSelect
+              value={selectedAsset?.value ?? ""}
+              onChange={(_value, option) => setSelectedAsset(option)}
+              fetchOptions={fetchHdrOptions}
+              selectedOption={selectedAsset}
+              emptyOptionLabel={t("environments.selectReadyHdrAsset")}
+              searchLabel={t("environments.hdrSearchLabel")}
+              selectLabel={t("environments.hdrAssetLabel")}
+              helpText={(shown, total) => t("environments.hdrSearchHint", { shown, total })}
+            />
+          </div>
         </div>
         {error && <AdminError error={error} />}
         <div className="admin-dialog-actions">
@@ -883,16 +875,15 @@ function withEnvironmentDisplayState(environment) {
   };
 }
 
-function isReadyHdrAsset(asset) {
-  return asset?.kind === "HDR" && asset.status === "READY";
-}
-
-function resolveSelectedHdrAsset(form, assets) {
-  return (
-    assets.find((asset) => asset.id === form.hdrAssetId) ??
-    assets.find((asset) => normalizeKey(asset.key) === normalizeKey(form.hdrUrl)) ??
-    null
-  );
+// Shared by EnvironmentEditorModal and CreateEnvironmentDialog's HDR pickers
+// — searches server-side (kind=HDR, status=READY, q) instead of fetching one
+// capped page and filtering client-side, so a catalog with more READY HDR
+// assets than a single page still lets every one of them be found.
+function fetchHdrAssetOptions(adminApiKey, query) {
+  return loadAdminAssetsPage(adminApiKey, { kind: "HDR", status: "READY", q: query, limit: 50 }).then((res) => ({
+    options: (res.data ?? []).map((asset) => ({ value: asset.id, label: asset.key })),
+    total: res.total ?? 0,
+  }));
 }
 
 function getEnvironmentWarnings(environment) {
@@ -917,10 +908,6 @@ function archiveButtonLabel(t, environment, archivingId) {
   if (environment.status === "ARCHIVED") return t("environments.archiveAlreadyArchived");
   if (archivingId === environment.id) return t("environments.archivingEnvironment");
   return t("environments.archiveEnvironment");
-}
-
-function normalizeKey(value) {
-  return String(value ?? "").replace(/^\/+/, "").trim();
 }
 
 function formatNumber(value) {

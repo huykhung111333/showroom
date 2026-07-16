@@ -87,6 +87,46 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   });
   await page.route("**/api/admin/assets**", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    // Distinguish the list GET from the single-asset GET and the two
+    // Ops-Overview-only catalog-wide endpoints (status-counts/triage) — a
+    // single catch-all body previously fed the list's own array into a
+    // single-asset fetch too, corrupting AssetEditorPage's form once a real
+    // SPA back-navigation (not a full reload) reached it.
+    const segments = new URL(route.request().url()).pathname.split("/").filter(Boolean);
+    const sub = segments[segments.indexOf("assets") + 1];
+    if (sub === "status-counts") {
+      const counts = { ready: 0, pending: 0, invalid: 0, missing: 0 };
+      for (const asset of assets) counts[asset.status.toLowerCase()] += 1;
+      counts.total = assets.length;
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(counts) });
+      return;
+    }
+    if (sub === "triage") {
+      // Mirrors the real /admin/assets/triage buckets over the fixture data
+      // instead of stubbing empty buckets — an empty {total: 0} would win
+      // over the correct client-computed count via buildAssetHealth's `??`
+      // (0 is not nullish), silently zeroing out "missing preview" etc.
+      const bucket = (items) => ({ total: items.length, items });
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          missingPreviews: bucket(assets.filter((a) =>
+            ["MODEL", "HDR"].includes(a.kind) && a.status === "READY" && !a.previewImage?.publicUrl)),
+          failedPreviews: bucket(assets.filter((a) => a.previewStatus === "FAILED" || a.previewError)),
+          largeAssets: bucket(assets.filter((a) =>
+            (a.kind === "MODEL" && (a.sizeBytes ?? 0) > 10 * 1024 * 1024) ||
+            (a.kind === "HDR" && (a.sizeBytes ?? 0) > 8 * 1024 * 1024))),
+          invalidOrMissing: bucket(assets.filter((a) => ["INVALID", "MISSING"].includes(a.status))),
+          stalePending: bucket([]),
+        }),
+      });
+      return;
+    }
+    if (sub) {
+      const asset = assets.find((a) => a.id === sub) ?? null;
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(asset) });
+      return;
+    }
     await route.fulfill({ contentType: "application/json", body: JSON.stringify(assets) });
   });
   await page.route("**/api/admin/audit-events**", async (route) => {
@@ -117,17 +157,16 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   // Every triage row must be actionable: a "missing preview" issue links
   // straight to that one asset (there is no bulk server-side filter for it
   // — Phase 4b dropped the `image` filter — so the summary count next to
-  // it in Asset Health is plain text, not a dead link). Re-navigating via
-  // goto rather than page.goBack(): a real, separate app router bug
-  // (docs/07_KNOWN_ISSUES.md) leaves the previous route's DOM in place
-  // after a back-navigation here, independent of anything Phase 5 changed.
-  await page.goto("/admin");
+  // it in Asset Health is plain text, not a dead link).
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin$/);
   const missingPreviewRow = page.locator("tr", { hasText: "models/stool.glb" });
   await expect(missingPreviewRow).toBeVisible();
   await missingPreviewRow.getByRole("button", { name: "Open asset" }).click();
   await expect(page).toHaveURL(/\/admin\/assets\/asset-no-preview\/edit/);
 
-  await page.goto("/admin");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByText("1 missing preview")).toBeVisible();
   await expect(page.getByText("1 missing preview")).not.toHaveRole("button");
 
@@ -254,9 +293,18 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
 
   await page.route("**/api/admin/assets**", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    // The HDR picker now filters kind/status server-side (RemoteSearchSelect
+    // queries the real endpoint's contract) instead of fetching everything
+    // and filtering client-side, so this mock must actually honor those
+    // query params or the picker would show PENDING/MODEL assets it shouldn't.
+    const url = new URL(route.request().url());
+    const kind = url.searchParams.get("kind");
+    const status = url.searchParams.get("status");
+    const data = [readyHdr, pendingHdr, modelAsset].filter((asset) =>
+      (!kind || asset.kind === kind) && (!status || asset.status === status));
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify([readyHdr, pendingHdr, modelAsset]),
+      body: JSON.stringify({ data, total: data.length, limit: 50, offset: 0 }),
     });
   });
   await page.route("**/api/admin/environments**", async (route) => {
@@ -418,6 +466,86 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
   await assertNoSeriousA11yViolations(page);
 });
 
+test("account navigation keeps the sticky toolbar fixed while the next list loads", async ({ page }) => {
+  const organizations = Array.from({ length: 20 }, (_, index) => ({
+    id: `layout-org-${index}`,
+    name: `Layout Organization ${index}`,
+    slug: `layout-organization-${index}`,
+    status: "ACTIVE",
+  }));
+  const users = Array.from({ length: 20 }, (_, index) => ({
+    id: `layout-user-${index}`,
+    email: `layout-user-${index}@example.com`,
+    displayName: `Layout User ${index}`,
+    status: "ACTIVE",
+    organization: null,
+    organizationRole: null,
+    systemRoles: [],
+  }));
+  let releaseUsers;
+  let usersRequestCount = 0;
+  const usersCanLoad = new Promise((resolve) => { releaseUsers = resolve; });
+
+  await page.route("**/api/admin/organizations**", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ data: organizations, total: organizations.length, limit: 20, offset: 0 }),
+  }));
+  await page.route("**/api/admin/users**", async (route) => {
+    usersRequestCount += 1;
+    await usersCanLoad;
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: users, total: users.length, limit: 20, offset: 0 }),
+    });
+  });
+
+  await openAdmin(page, "/admin/organizations");
+  await expect(page.locator(".admin-organizations-table tbody tr")).toHaveCount(20);
+  await expect.poll(() => usersRequestCount).toBeGreaterThan(0);
+  const preloadedUsersRequestCount = usersRequestCount;
+  await page.getByRole("button", { name: "Users", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
+  await expect.poll(() => usersRequestCount).toBe(preloadedUsersRequestCount);
+
+  const toolbar = page.locator(".admin-account-route-panel:not([hidden]) .admin-assets-topbar");
+  const main = page.locator(".admin-main");
+  await expect(toolbar).toBeVisible();
+  const loadingY = (await toolbar.boundingBox()).y;
+  const loadingHeight = await main.evaluate((element) => element.scrollHeight);
+  releaseUsers();
+  await expect(page.locator(".admin-users-table tbody tr")).toHaveCount(20);
+  const loadedY = (await toolbar.boundingBox()).y;
+  const loadedHeight = await main.evaluate((element) => element.scrollHeight);
+
+  const scrollLayout = await page.evaluate(() => {
+    const adminMain = document.querySelector(".admin-main");
+    return {
+      documentHeight: document.documentElement.scrollHeight,
+      viewportHeight: document.documentElement.clientHeight,
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.clientWidth,
+      bodyHeight: document.body.scrollHeight,
+      bodyViewportHeight: document.body.clientHeight,
+      mainOverflowY: getComputedStyle(adminMain).overflowY,
+      mainScrollbarWidth: getComputedStyle(adminMain).scrollbarWidth,
+      mainScrollHeight: adminMain.scrollHeight,
+      mainClientHeight: adminMain.clientHeight,
+    };
+  });
+
+  expect(Math.abs(loadedY - loadingY)).toBeLessThan(1);
+  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThan(80);
+  expect(scrollLayout.documentHeight).toBe(scrollLayout.viewportHeight);
+  expect(scrollLayout.documentWidth).toBe(scrollLayout.viewportWidth);
+  expect(scrollLayout.bodyHeight).toBe(scrollLayout.bodyViewportHeight);
+  expect(scrollLayout.mainOverflowY).toBe("auto");
+  expect(scrollLayout.mainScrollbarWidth).toBe("none");
+  expect(scrollLayout.mainScrollHeight).toBeGreaterThan(scrollLayout.mainClientHeight);
+
+  await main.evaluate((element) => { element.scrollTop = 200; });
+  await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+});
+
 test("user admin: create, edit, and disable/enable via the action menu", async ({ page }) => {
   const suffix = Date.now();
   const email = `e2e-user-${suffix}@example.com`;
@@ -480,17 +608,27 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
     await expect(page).toHaveURL(/sort=name&order=asc/);
     await expect(page.locator("tbody tr").first()).toContainText(nameB);
 
-    // Deliberately does not click "Edit showroom" + browser-back here: doing
-    // so surfaced a real, separate app.jsx/AdminApp.jsx popstate-desync bug
-    // (see docs/07_KNOWN_ISSUES.md) where AdminApp's own popstate listener
-    // never fires for a back-navigation out of the showroom editor even
-    // though AppRoot's sibling listener does — leaving the editor mounted
-    // over the list's restored URL. That's out of scope for the Phase 4
-    // primitives rebuild this spec otherwise covers.
     const rowA = page.locator("tr", { hasText: nameA });
     await rowA.getByRole("button", { name: "More actions" }).click();
     await expect(page.getByRole("menuitem", { name: "Duplicate showroom" })).toBeVisible();
     await page.keyboard.press("Escape");
+
+    // Regression test for the AppRoot/AdminApp popstate-desync bug (docs/07_KNOWN_ISSUES.md):
+    // a real browser back/forward must unmount the editor exactly when the URL reverts.
+    const listUrl = page.url();
+    await rowA.getByRole("button", { name: "Edit showroom" }).click();
+    await expect(page).toHaveURL(/\/admin\/showrooms\/.+\/edit/);
+    await expect(page.locator(".v2-editor-shell")).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(listUrl);
+    await expect(page.locator(".v2-editor-shell")).toHaveCount(0);
+    await expect(page.getByRole("row", { name: nameA })).toBeVisible();
+
+    await page.goForward();
+    await expect(page.locator(".v2-editor-shell")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(listUrl);
 
     await assertNoSeriousA11yViolations(page);
   } finally {

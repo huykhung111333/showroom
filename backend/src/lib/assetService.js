@@ -389,7 +389,7 @@ function validationError(code, message) {
   return { code, message };
 }
 
-function serializeBigInt(value) {
+export function serializeBigInt(value) {
   if (value == null) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : value.toString();

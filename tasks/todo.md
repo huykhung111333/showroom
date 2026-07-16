@@ -1,5 +1,8 @@
 # i18n / Localization — Todo
 
+> **Todo follow-up đang hoạt động (2026-07-16):** xem
+> [`todo-production-launch-remediation.md`](todo-production-launch-remediation.md).
+
 Last updated: 2026-07-07
 
 This is a detailed working list. Canonical project status and roadmap live in

@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, GripVertical, MapPin, Move, Play, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Move, Play, Trash2 } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
@@ -10,24 +10,17 @@ export function HotspotPanel() {
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
   const hotspotNavigation = useProductEditorStore((s) => s.draftConfig.hotspotNavigation ?? { enabled: false, showNumbers: true });
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
-  const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
-  const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const removeHotspot = useProductEditorStore((s) => s.removeHotspot);
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const startMovingHotspot = useProductEditorStore((s) => s.startMovingHotspot);
   const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
   const previewHotspot = useProductEditorStore((s) => s.previewHotspot);
   const reorderHotspots = useProductEditorStore((s) => s.reorderHotspots);
-  const undoHotspot = useProductEditorStore((s) => s.undoHotspot);
-  const redoHotspot = useProductEditorStore((s) => s.redoHotspot);
-  const undoStack = useProductEditorStore((s) => s._undoStack);
-  const redoStack = useProductEditorStore((s) => s._redoStack);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
   const anchorStatus = useProductEditorStore((s) => s.hotspotAnchorStatus ?? {});
   const clickCounts = useProductEditorStore((s) => s.hotspotClickCounts ?? {});
-  const isPlacing = placementMode !== "idle";
   const dragIndexRef = useRef(null);
 
   function handleDragStart(index) {
@@ -48,14 +41,6 @@ export function HotspotPanel() {
         <div>
           <h3 className="pe-panel-title">{t("hotspotPanel.title")}</h3>
           <span>{hotspots.length}/50</span>
-        </div>
-        <div className="pe-hotspot-head__actions">
-          <EditorIconButton aria-label={t("hotspotPanel.undo")} tooltip={t("hotspotPanel.undo")} disabled={undoStack.length === 0} onClick={undoHotspot}>
-            <Undo2 size={14} strokeWidth={2} />
-          </EditorIconButton>
-          <EditorIconButton aria-label={t("hotspotPanel.redo")} tooltip={t("hotspotPanel.redo")} disabled={redoStack.length === 0} onClick={redoHotspot}>
-            <Redo2 size={14} strokeWidth={2} />
-          </EditorIconButton>
         </div>
       </div>
 
@@ -93,42 +78,6 @@ export function HotspotPanel() {
 
       <section className="pe-hotspot-group">
         <div className="pe-hotspot-group__header">
-          <h3 className="pe-panel-title">{t("hotspotPanel.place")}</h3>
-        </div>
-        <div className="pe-hotspot-place-card">
-          <button
-            type="button"
-            className={placementMode === "surface" ? "is-active" : ""}
-            disabled={hotspots.length >= 50}
-            onClick={() => setHotspotPlacementMode("surface")}
-          >
-            <MapPin size={14} strokeWidth={2} />
-            <span>{t("hotspotPanel.model")}</span>
-          </button>
-          <button
-            type="button"
-            className={placementMode === "floor" ? "is-active" : ""}
-            disabled={hotspots.length >= 50}
-            onClick={() => setHotspotPlacementMode("floor")}
-          >
-            <Box size={14} strokeWidth={2} />
-            <span>{t("hotspotPanel.floor")}</span>
-          </button>
-          {isPlacing && (
-            <EditorIconButton aria-label={t("hotspotPanel.cancelPlacement")} tooltip={t("hotspotPanel.cancelPlacement")} onClick={() => setHotspotPlacementMode("idle")}>
-              <X size={14} strokeWidth={2} />
-            </EditorIconButton>
-          )}
-        </div>
-        {isPlacing && (
-          <p className="pe-hotspot-inline-hint">
-            {placementMode === "surface" ? t("hotspotPanel.clickModelToCreate") : t("hotspotPanel.clickFloorToCreate")}
-          </p>
-        )}
-      </section>
-
-      <section className="pe-hotspot-group">
-        <div className="pe-hotspot-group__header">
           <h3 className="pe-panel-title">{t("hotspotPanel.items")}</h3>
           <span>{hotspots.length}</span>
         </div>
@@ -142,9 +91,11 @@ export function HotspotPanel() {
                 clickCount={clickCounts[hotspot.localId ?? hotspot.id] ?? 0}
                 hotspot={hotspot}
                 index={index}
+                itemCount={hotspots.length}
                 key={hotspot.localId ?? hotspot.id}
                 onDragStart={handleDragStart}
                 onDrop={handleDrop}
+                onMove={reorderHotspots}
                 previewHotspot={previewHotspot}
                 removeHotspot={removeHotspot}
                 selectHotspot={selectHotspot}
@@ -161,7 +112,7 @@ export function HotspotPanel() {
   );
 }
 
-function HotspotListItem({ anchorStatus, clickCount, hotspot, index, onDragStart, onDrop, previewHotspot, removeHotspot, selectHotspot, startMovingHotspot, stopMovingHotspot, moving, selected }) {
+function HotspotListItem({ anchorStatus, clickCount, hotspot, index, itemCount, onDragStart, onDrop, onMove, previewHotspot, removeHotspot, selectHotspot, startMovingHotspot, stopMovingHotspot, moving, selected }) {
   const { t } = useTranslation("editor");
   const anchorLabel = getAnchorLabel(hotspot, anchorStatus);
   const hotspotId = hotspot.localId ?? hotspot.id;
@@ -211,6 +162,28 @@ function HotspotListItem({ anchorStatus, clickCount, hotspot, index, onDragStart
         )}
       </button>
       <div className="pe-hotspot-card-actions">
+        <EditorIconButton
+          aria-label={t("hotspotPanel.moveHotspotUp", { title })}
+          disabled={index === 0}
+          tooltip={t("hotspotPanel.moveHotspotUp", { title })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMove(index, index - 1);
+          }}
+        >
+          <ArrowUp size={14} strokeWidth={2} />
+        </EditorIconButton>
+        <EditorIconButton
+          aria-label={t("hotspotPanel.moveHotspotDown", { title })}
+          disabled={index === itemCount - 1}
+          tooltip={t("hotspotPanel.moveHotspotDown", { title })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMove(index, index + 1);
+          }}
+        >
+          <ArrowDown size={14} strokeWidth={2} />
+        </EditorIconButton>
         <EditorIconButton
           className={moving ? "is-active" : ""}
           aria-label={moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot")}

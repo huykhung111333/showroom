@@ -209,7 +209,15 @@ router.get(
     });
     assertResourceAccess(req.actor, product, "read", "Product");
 
-    const { valid, errors, warnings } = await validateProductDraftForPublish(req.params.id, req.actor);
+    // A system operator must be able to open a draft whose gallery references
+    // an asset that was removed, then use the checklist to repair it. Publish
+    // and org-scoped reads keep the strict reference guard.
+    const { valid, errors, warnings } = await validateProductDraftForPublish(
+      req.params.id,
+      req.actor,
+      prisma,
+      { allowMissingForSystem: true },
+    );
 
     const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
       ? {

@@ -74,7 +74,7 @@ export function SettingsPanel({ adminApiKey }) {
   }
 
   return (
-    <div className="pe-view-panel">
+    <div className="pe-view-panel" data-editor-focus="appearance" tabIndex={-1}>
       {presetModal && (
         <PresetPickerModal
           category={presetModal}
@@ -82,6 +82,8 @@ export function SettingsPanel({ adminApiKey }) {
           onClose={() => setPresetModal(null)}
         />
       )}
+
+      <h2 className="pe-workspace-heading">{t("settingsPanel.appearance")}</h2>
 
       <ViewGroup title={t("settingsPanel.environment")}>
         <ControlRow label={t("settingsPanel.hdr")}>
@@ -110,25 +112,6 @@ export function SettingsPanel({ adminApiKey }) {
           valueLabel={`${Math.round(hdrBlur * 100)}%`}
           onChange={(value) => updateSection("environmentConfig", { backgroundBlurriness: clamp(value, 0, 1) })}
         />
-      </ViewGroup>
-
-      <ViewGroup title={t("settingsPanel.publicViewMode")}>
-        <div className="pe-view-segment" role="radiogroup" aria-label={t("settingsPanel.publicViewMode")}>
-          {VIEW_MODES.map((mode) => {
-            const active = (draftConfig.viewMode ?? "orbit") === mode.value;
-            return (
-              <button
-                key={mode.value}
-                type="button"
-                className={active ? "is-active" : ""}
-                aria-pressed={active}
-                onClick={() => updateConfig({ viewMode: mode.value })}
-              >
-                {t(mode.labelKey)}
-              </button>
-            );
-          })}
-        </div>
       </ViewGroup>
 
       <ViewGroup
@@ -190,6 +173,27 @@ export function SettingsPanel({ adminApiKey }) {
           label={t("settingsPanel.shadows")}
           onChange={(checked) => updateSection("lightingConfig", { shadowEnabled: checked })}
         />
+      </ViewGroup>
+
+      <h2 className="pe-workspace-heading" data-editor-focus="experience" tabIndex={-1}>{t("settingsPanel.experience")}</h2>
+
+      <ViewGroup title={t("settingsPanel.publicViewMode")}>
+        <div className="pe-view-segment" role="radiogroup" aria-label={t("settingsPanel.publicViewMode")}>
+          {VIEW_MODES.map((mode) => {
+            const active = (draftConfig.viewMode ?? "orbit") === mode.value;
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                className={active ? "is-active" : ""}
+                aria-pressed={active}
+                onClick={() => updateConfig({ viewMode: mode.value })}
+              >
+                {t(mode.labelKey)}
+              </button>
+            );
+          })}
+        </div>
       </ViewGroup>
 
       <ViewGroup

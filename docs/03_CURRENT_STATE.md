@@ -287,10 +287,3 @@ canonical:
 - SPA-generated social metadata requires JavaScript; non-JS crawlers need SSR
   or edge rendering to see it.
 - Visual regression and full WebGL CI coverage remain limited.
-- Browser back-navigation anywhere in the Admin app can leave the previous
-  route's DOM mounted while the URL bar has already reverted — found
-  2026-07-15 during the Admin Console redesign's E2E work; `AppRoot.jsx`'s
-  `popstate` listener fires correctly but `AdminApp.jsx`'s sibling listener
-  does not, for a reason not yet isolated. Root cause and fix tracked in
-  `docs/07_KNOWN_ISSUES.md`; current E2E tests route around it with
-  `page.goto()` instead of `page.goBack()`.

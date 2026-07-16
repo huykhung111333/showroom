@@ -4,7 +4,10 @@
 
 .admin-shell {
   display: flex;
-  min-height: 100svh;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   background: var(--adm-bg);
   color: var(--adm-text);
   font-size: 13px;
@@ -21,7 +24,7 @@
   border-right: 1px solid var(--adm-border);
   position: sticky;
   top: 0;
-  height: 100svh;
+  height: 100%;
   overflow-y: auto;
 }
 
@@ -170,8 +173,11 @@
 .admin-content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--adm-bg);
 }
 
@@ -180,8 +186,8 @@
   align-items: center;
   gap: 12px;
   padding: 0 24px;
-  height: 52px;
-  min-height: 52px;
+  height: var(--adm-topbar-height);
+  min-height: var(--adm-topbar-height);
   background: var(--adm-panel);
   border-bottom: 1px solid var(--adm-border);
   flex-shrink: 0;
@@ -226,7 +232,11 @@
 .admin-password-change-screen {
   display: grid;
   place-items: center;
-  min-height: 100svh;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 2rem;
   background: var(--adm-bg);
   color: var(--adm-text);
@@ -359,10 +369,21 @@
 }
 
 .admin-main {
+  flex: 1;
+  min-height: 0;
   display: grid;
   gap: 0.9rem;
   padding: 1.25rem 1.4rem;
   align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.admin-main::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Focus lands here programmatically on every route change (a11y baseline —
@@ -378,7 +399,11 @@
   justify-items: center;
   align-content: center;
   gap: 0.75rem;
-  min-height: 100svh;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 2rem;
   background: var(--adm-bg);
   color: var(--adm-text);
@@ -630,7 +655,8 @@
 }
 
 .admin-card select,
-.admin-dialog select {
+.admin-dialog select,
+.admin-select {
   width: 100%;
   padding: 0.46rem 0.62rem;
   box-sizing: border-box;
@@ -650,10 +676,24 @@
 .admin-card select:focus,
 .admin-dialog input:focus,
 .admin-dialog textarea:focus,
-.admin-dialog select:focus {
+.admin-dialog select:focus,
+.admin-select:focus {
   border-color: var(--adm-green);
   box-shadow: 0 0 0 2px var(--adm-green-bg);
   outline: none;
+}
+
+:root[data-admin-theme="dark"] .admin-select {
+  color-scheme: dark;
+}
+
+:root[data-admin-theme="light"] .admin-select {
+  color-scheme: light;
+}
+
+.admin-select option {
+  color: var(--adm-text);
+  background: var(--adm-bg);
 }
 
 .admin-card textarea,
@@ -1957,7 +1997,7 @@
 
 .admin-assets-topbar {
   position: sticky;
-  top: 0;
+  top: 0.5rem;
   z-index: var(--adm-z-raised);
   display: flex;
   align-items: center;
@@ -2034,6 +2074,53 @@
   color: var(--adm-muted);
   font-size: 10px;
   font-weight: 600;
+}
+
+.admin-account-toolbar__status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.admin-account-toolbar__status > span {
+  color: var(--adm-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-account-toolbar__status select {
+  min-height: 1.95rem;
+  max-width: 9.5rem;
+}
+
+.admin-account-toolbar__create {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.admin-account-row-actions-cell {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.admin-account-row-actions-cell .admin-row-actions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.admin-users-table th:last-child,
+.admin-users-table .admin-account-row-actions-cell {
+  width: 5.25rem;
+  min-width: 5.25rem;
+}
+
+.admin-organizations-table th:last-child,
+.admin-organizations-table .admin-account-row-actions-cell {
+  width: 7.25rem;
+  min-width: 7.25rem;
 }
 
 .admin-assets-filters {
@@ -2641,6 +2728,35 @@
 .admin-form-skeleton {
   display: grid;
   gap: 1rem;
+}
+
+.admin-list-loading {
+  display: grid;
+  min-height: min(36rem, calc(100dvh - var(--adm-topbar-height) - 8rem));
+  align-content: start;
+  gap: 0.65rem;
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.admin-list-loading__label {
+  min-height: 1.125rem;
+  line-height: 1.5;
+}
+
+.admin-list-loading__rows {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  background: var(--adm-border);
+}
+
+.admin-list-loading__row {
+  height: 2.75rem;
+  border-radius: 0;
+  background-color: var(--adm-card);
 }
 
 .admin-dialog {
@@ -3466,6 +3582,20 @@
   color: var(--adm-muted);
 }
 
+.admin-remote-select {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.admin-remote-select__search {
+  width: 100%;
+}
+
+.admin-remote-select__hint {
+  font-size: 0.75rem;
+  margin: 0;
+}
+
 .admin-pagination {
   display: flex;
   align-items: center;
@@ -3704,6 +3834,14 @@
 .admin-list-page {
   display: grid;
   gap: 0.9rem;
+}
+
+.admin-list-page:not(.admin-audit-page) {
+  min-height: calc(100dvh - var(--adm-topbar-height) - 2.5rem);
+}
+
+.admin-route-loading {
+  min-height: calc(100dvh - var(--adm-topbar-height) - 2.5rem);
 }
 
 /* ── FormField ───────────────────────────────────────────────────────────── */

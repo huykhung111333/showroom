@@ -1,5 +1,10 @@
 # Admin Console Big-Bang Redesign — Implementation Plan
 
+> **Kế hoạch follow-up đang hoạt động (2026-07-16):** xem
+> [`plan-production-launch-remediation.md`](plan-production-launch-remediation.md).
+> Kế hoạch này xử lý các release blocker phát hiện sau runtime/UI audit và
+> không ghi đè lịch sử triển khai bên dưới.
+
 Generated from `SPEC.md` (which reframes `docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md`
 as an implementable spec). Created 2026-07-15.
 

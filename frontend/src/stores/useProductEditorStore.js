@@ -13,7 +13,6 @@ import {
 
 const AUTOSAVE_DELAY_MS = 1500;
 const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"];
-const HOTSPOT_UNDO_LIMIT = 100;
 export const ORIGINAL_COLOR_ID = "original";
 const ORIGINAL_COLOR = {
   id: ORIGINAL_COLOR_ID,
@@ -62,6 +61,9 @@ export const useProductEditorStore = create((set, get) => ({
 
   // UI state
   editorMode: "asset",
+  inspectorTab: "product",
+  editorFocusRequest: null,
+  canvasFocusMode: false,
   selectedHotspotLocalId: null,
   selectedTourStepLocalId: null,
   hotspotPlacementMode: "idle", // idle | surface | floor
@@ -80,6 +82,7 @@ export const useProductEditorStore = create((set, get) => ({
   selectedMaterialTargetName: null,
   previewColorId: null,
   previewMaterialId: null,
+  undoToast: null,
 
   // Autosave
   isDirty: false,
@@ -113,9 +116,7 @@ export const useProductEditorStore = create((set, get) => ({
   // Per-hotspot click analytics (T4.3), count-only. Keyed by hotspot localId/id.
   hotspotClickCounts: {},
 
-  // Undo stack for hotspot edits (session only)
-  _undoStack: [],
-  _redoStack: [],
+  // One session-only command history for every persisted draft mutation.
   _draftUndoStack: [],
   _draftRedoStack: [],
 
@@ -174,6 +175,7 @@ export const useProductEditorStore = create((set, get) => ({
     const newMode = isFirstLoad
       ? (hasModel ? "settings" : "asset")
       : state.editorMode;
+    const newInspectorTab = isFirstLoad ? "product" : state.inspectorTab;
 
     set({
       productId,
@@ -186,6 +188,9 @@ export const useProductEditorStore = create((set, get) => ({
       checklistValidating: false,
       hotspotClickCounts: hotspotClickCounts && typeof hotspotClickCounts === "object" ? hotspotClickCounts : {},
       editorMode: newMode,
+      inspectorTab: newInspectorTab,
+      editorFocusRequest: null,
+      canvasFocusMode: false,
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
@@ -214,8 +219,7 @@ export const useProductEditorStore = create((set, get) => ({
       selectedMaterialTargetName: null,
       previewColorId: base.defaultColorId ?? null,
       previewMaterialId: base.defaultMaterialId ?? null,
-      _undoStack: [],
-      _redoStack: [],
+      undoToast: null,
       _draftUndoStack: [],
       _draftRedoStack: [],
     });
@@ -223,6 +227,39 @@ export const useProductEditorStore = create((set, get) => ({
 
   setEditorMode(mode) {
     if (EDITOR_MODES.includes(mode)) set({ editorMode: mode });
+  },
+
+  setInspectorTab(tab) {
+    if (["selection", "product", "publish"].includes(tab)) set({ inspectorTab: tab });
+  },
+
+  requestEditorFocus(target) {
+    if (!target) return;
+    set({ editorFocusRequest: { target, nonce: Date.now() } });
+  },
+
+  clearEditorFocusRequest() {
+    set({ editorFocusRequest: null });
+  },
+
+  async prepareForDraftReset() {
+    const state = get();
+    if (state._autosaveTimer) clearTimeout(state._autosaveTimer);
+    set({ _autosaveTimer: null });
+    // If a save already reached the server, let it settle before the reset
+    // request. The reset then becomes the final ordered write and cannot be
+    // overwritten by an older autosave completing afterward.
+    if (state._savePromise) {
+      try {
+        await state._savePromise;
+      } catch {
+        // Revert remains a recovery path even when the preceding save failed.
+      }
+    }
+  },
+
+  toggleCanvasFocusMode() {
+    set((state) => ({ canvasFocusMode: !state.canvasFocusMode }));
   },
 
   updateConfig(partial) {
@@ -237,26 +274,32 @@ export const useProductEditorStore = create((set, get) => ({
 
   undoDraft() {
     const state = get();
-    const previous = state._draftUndoStack.at(-1);
-    if (!previous) return;
+    const entry = state._draftUndoStack.at(-1);
+    if (!entry) return;
+    const previous = entry.config ?? entry;
+    const label = entry.label ?? "history.editProduct";
     set({
       draftConfig: previous,
       isDirty: true,
       _draftUndoStack: state._draftUndoStack.slice(0, -1),
-      _draftRedoStack: [state.draftConfig, ...state._draftRedoStack].slice(0, 50),
+      _draftRedoStack: [{ config: state.draftConfig, label }, ...state._draftRedoStack].slice(0, 50),
+      undoToast: null,
     });
     get()._scheduleAutosave();
   },
 
   redoDraft() {
     const state = get();
-    const next = state._draftRedoStack[0];
-    if (!next) return;
+    const entry = state._draftRedoStack[0];
+    if (!entry) return;
+    const next = entry.config ?? entry;
+    const label = entry.label ?? "history.editProduct";
     set({
       draftConfig: next,
       isDirty: true,
-      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
+      _draftUndoStack: pushDraftUndo(state._draftUndoStack, state.draftConfig, label),
       _draftRedoStack: state._draftRedoStack.slice(1),
+      undoToast: null,
     });
     get()._scheduleAutosave();
   },
@@ -431,6 +474,7 @@ export const useProductEditorStore = create((set, get) => ({
         isDirty: true,
         _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
         _draftRedoStack: [],
+        undoToast: { labelKey: "undoToast.mediaDeleted", nonce: Date.now() },
       };
     });
     get()._scheduleAutosave();
@@ -686,23 +730,20 @@ export const useProductEditorStore = create((set, get) => ({
       actionType: "show_panel",
       visibilityRule: "always",
     };
-    const state = get();
-    const before = state.draftConfig.hotspots;
     set((s) => ({
       draftConfig: { ...s.draftConfig, hotspots: [...s.draftConfig.hotspots, newHotspot] },
       selectedHotspotLocalId: localId,
       hotspotPlacementMode: "idle",
       movingHotspotLocalId: null,
       isDirty: true,
-      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(s._draftUndoStack, s.draftConfig, "history.addAnnotation"),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
     return localId;
   },
 
   updateHotspot(localId, patch, options = {}) {
-    const before = get().draftConfig.hotspots;
     const trackUndo = options.undo !== false;
     const silent = options.silent === true;
     set((state) => ({
@@ -713,17 +754,15 @@ export const useProductEditorStore = create((set, get) => ({
         ),
       },
       isDirty: silent ? state.isDirty : true,
-      _undoStack: trackUndo
-        ? pushHotspotUndo(state._undoStack, { type: "hotspot_update", before, localId })
-        : state._undoStack,
-      _redoStack: trackUndo ? [] : state._redoStack,
+      _draftUndoStack: trackUndo
+        ? pushDraftUndo(state._draftUndoStack, state.draftConfig, "history.editAnnotation")
+        : state._draftUndoStack,
+      _draftRedoStack: trackUndo ? [] : state._draftRedoStack,
     }));
     if (!silent) get()._scheduleAutosave();
   },
 
   removeHotspot(localId) {
-    const state = get();
-    const before = state.draftConfig.hotspots;
     set((s) => ({
       draftConfig: {
         ...s.draftConfig,
@@ -734,8 +773,9 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId:
         s.selectedHotspotLocalId === localId ? null : s.selectedHotspotLocalId,
       isDirty: true,
-      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_remove", before, localId }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(s._draftUndoStack, s.draftConfig, "history.deleteAnnotation"),
+      _draftRedoStack: [],
+      undoToast: { labelKey: "undoToast.annotationDeleted", nonce: Date.now() },
     }));
     get()._scheduleAutosave();
   },
@@ -757,8 +797,8 @@ export const useProductEditorStore = create((set, get) => ({
     set((s) => ({
       draftConfig: { ...s.draftConfig, hotspots: orderedHotspots },
       isDirty: true,
-      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_reorder", before, localId: null }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(s._draftUndoStack, s.draftConfig, "history.reorderAnnotations"),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -780,15 +820,20 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId: newLocalId,
       hotspotPlacementMode: "idle",
       isDirty: true,
-      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_add", before, localId: newLocalId }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(s._draftUndoStack, s.draftConfig, "history.duplicateAnnotation"),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
     return newLocalId;
   },
 
   selectHotspot(localId) {
-    set({ selectedHotspotLocalId: localId, hotspotPlacementMode: "idle", movingHotspotLocalId: null });
+    set({
+      selectedHotspotLocalId: localId,
+      hotspotPlacementMode: "idle",
+      movingHotspotLocalId: null,
+      ...(localId ? { inspectorTab: "selection" } : {}),
+    });
   },
 
   setHotspotPlacementMode(mode) {
@@ -849,8 +894,8 @@ export const useProductEditorStore = create((set, get) => ({
       selectedHotspotLocalId: localId,
       movingHotspotLocalId: null,
       isDirty: true,
-      _undoStack: pushHotspotUndo(s._undoStack, { type: "hotspot_update", before, localId }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(s._draftUndoStack, s.draftConfig, "history.moveAnnotation"),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
   },
@@ -893,8 +938,8 @@ export const useProductEditorStore = create((set, get) => ({
     set((state) => ({
       draftConfig: { ...state.draftConfig, hotspots: nextHotspots },
       isDirty: true,
-      _undoStack: pushHotspotUndo(state._undoStack, { type: "hotspot_update", before, localId }),
-      _redoStack: [],
+      _draftUndoStack: pushDraftUndo(state._draftUndoStack, state.draftConfig, "history.setAnnotationCamera"),
+      _draftRedoStack: [],
     }));
     get()._scheduleAutosave();
     return true;
@@ -921,29 +966,11 @@ export const useProductEditorStore = create((set, get) => ({
   },
 
   undoHotspot() {
-    const state = get();
-    const last = state._undoStack.at(-1);
-    if (!last) return;
-    set((s) => ({
-      draftConfig: { ...s.draftConfig, hotspots: last.before },
-      _undoStack: s._undoStack.slice(0, -1),
-      _redoStack: [{ ...last, current: s.draftConfig.hotspots }, ...s._redoStack],
-      isDirty: true,
-    }));
-    get()._scheduleAutosave();
+    get().undoDraft();
   },
 
   redoHotspot() {
-    const state = get();
-    const next = state._redoStack[0];
-    if (!next) return;
-    set((s) => ({
-      draftConfig: { ...s.draftConfig, hotspots: next.current ?? s.draftConfig.hotspots },
-      _undoStack: [...s._undoStack, next],
-      _redoStack: s._redoStack.slice(1),
-      isDirty: true,
-    }));
-    get()._scheduleAutosave();
+    get().redoDraft();
   },
 
   // Tour actions
@@ -1093,6 +1120,7 @@ export const useProductEditorStore = create((set, get) => ({
       isDirty: true,
       _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
       _draftRedoStack: [],
+      undoToast: { labelKey: "undoToast.variantDeleted", nonce: Date.now() },
     }));
     get()._scheduleAutosave();
   },
@@ -1146,6 +1174,7 @@ export const useProductEditorStore = create((set, get) => ({
       isDirty: true,
       _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
       _draftRedoStack: [],
+      undoToast: { labelKey: "undoToast.variantDeleted", nonce: Date.now() },
     }));
     get()._scheduleAutosave();
   },
@@ -1177,6 +1206,10 @@ export const useProductEditorStore = create((set, get) => ({
     });
   },
 
+  dismissUndoToast() {
+    set({ undoToast: null });
+  },
+
   triggerValidate() {
     return get()._validateChecklist();
   },
@@ -1200,8 +1233,8 @@ function normalizeColors(colors) {
   return [createOriginalColor(), ...withoutOriginal];
 }
 
-function pushHotspotUndo(stack, entry) {
-  return [...(stack ?? []), entry].slice(-HOTSPOT_UNDO_LIMIT);
+function pushDraftUndo(stack, config, label) {
+  return [...(stack ?? []), { config, label }].slice(-50);
 }
 
 function getHotspotIdentity(hotspot) {

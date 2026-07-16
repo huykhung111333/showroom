@@ -1,0 +1,684 @@
+# Task Checklist: User Profile And Customer Account System
+
+Source: docs/16_USER_PROFILE_SYSTEM_SPEC.md
+Plan: tasks/plan-user-profile-system.md
+Status: Autonomy-hardened; no implementation has started.
+
+Each task targets at most five files. If discovery expands a task beyond that, split it before editing.
+
+Autonomous execution rules:
+
+- Spec sections 19-26 are normative for decisions, preconditions, flags, rate limits, authorization, retries, rollback, evidence, and completion.
+- Start each behavior task with a narrow failing test and finish it with phase evidence.
+- Stop after three materially identical failed fix cycles.
+- The current dirty worktree is not an implementation target until a clean dedicated worktree/branch or explicit ownership map exists.
+
+## Phase 0 - Preflight
+
+### P0.1 Audit effective roles
+
+Description: Add a read-only audit for existing User, system-role, and organization-membership combinations.
+
+Acceptance:
+
+- [ ] Report counts and non-secret user ids for every invalid combination.
+- [ ] Do not mutate users, roles, memberships, or sessions.
+- [ ] Record required manual resolutions.
+
+Verify: cd backend && node scripts/auditAccountTypes.js --dry-run
+
+Dependencies: None.
+
+Likely files: backend/scripts/auditAccountTypes.js, backend/test/accountTypeAudit.test.js, this spec.
+
+Scope: Medium, 3 files.
+
+### P0.2 Lock STAFF auth regressions
+
+Description: Extend tests for current login, me, password change, session revocation, cookie/CSRF, disabled, and pending-password behavior.
+
+Acceptance:
+
+- [ ] Current STAFF behavior is captured before refactoring.
+- [ ] Representative Admin authorization remains covered.
+- [ ] Production behavior does not change.
+
+Verify: cd backend && node --test test/authRoutes.integration.test.js test/sessionAuth.integration.test.js
+
+Dependencies: None.
+
+Likely files: backend/test/authRoutes.integration.test.js, backend/test/sessionAuth.integration.test.js.
+
+Scope: Small, 2 files.
+
+### P0.3 Verify locked avatar contract
+
+Description: Verify sharp, private-R2 presigned GetObject, authenticated local read, and public-read-only disable behavior.
+
+Acceptance:
+
+- [ ] Target-environment capabilities are evidenced without trusting dashboard state.
+- [ ] Private R2 sign/read/write primitives are confirmed by tests.
+- [ ] Local authenticated read and public-read-only disable behavior are testable.
+- [ ] No provider state is changed.
+
+Verify: read-only capability check and documented approval.
+
+Dependencies: None.
+
+Likely files: backend/test/profileMediaStorage.test.js, tasks/evidence/user-profile/phase-0-preflight.md.
+
+Scope: Small, 2 files.
+
+## Phase 1 - Identity and customer auth
+
+### P1.1 Add account/profile schema
+
+Description: Add AccountType, UserProfile, relations, and STAFF backfill without removing avatarUrl.
+
+Acceptance:
+
+- [ ] Existing users become STAFF.
+- [ ] Existing roles, memberships, and sessions are unchanged.
+- [ ] Migration and Prisma generation pass.
+
+Verify: cd backend && npm run prisma:generate && npm test
+
+Dependencies: P0.1.
+
+Likely files: backend/prisma/schema.prisma, backend/prisma/migrations/20260716120000_add_account_type_and_profile/migration.sql, backend/test/accountSchema.test.js.
+
+Scope: Medium, 3 files.
+
+### P1.2 Introduce account-type guards
+
+Description: Include accountType in resolved actors and add requireSession, requireStaff, requireCustomer.
+
+Acceptance:
+
+- [ ] STAFF permission derivation is unchanged.
+- [ ] CUSTOMER fails before Admin handlers run.
+- [ ] Revoked/expired/disabled sessions remain rejected.
+
+Verify: focused session/admin auth tests.
+
+Dependencies: P1.1, P0.2.
+
+Likely files: backend/src/lib/sessionService.js, backend/src/middleware/auth.js, backend/src/lib/authService.js, backend/test/sessionAuth.integration.test.js, backend/test/adminAuth.test.js.
+
+Scope: Medium, 5 files.
+
+### P1.3 Enforce staff invariants
+
+Description: Prevent new system-role + organization-role mixing and multiple effective roles.
+
+Acceptance:
+
+- [ ] Admin create/update rejects invalid combinations.
+- [ ] Existing valid user management remains compatible.
+- [ ] Errors keep message/details/requestId shape.
+
+Verify: userRoutes.integration.test.js and accountSchema.test.js.
+
+Dependencies: P1.2.
+
+Likely files: backend/src/routes/adminUserRoutes.js, backend/src/validation/userSchemas.js, backend/src/lib/accountService.js, backend/test/userRoutes.integration.test.js, backend/test/accountSchema.test.js.
+
+Scope: Medium, 5 files.
+
+### P1.4 Add feature/rate configuration and capabilities
+
+Description: Parse the five false-by-default flags and bounded rate-limit overrides; expose anonymous GET /api/account/capabilities.
+
+Acceptance:
+
+- [ ] Invalid flag dependency combinations fail configuration parsing.
+- [ ] Capability response contains booleans only and never grants authorization.
+- [ ] Defaults and bounds exactly match spec sections 20-21.
+
+Verify: cd backend && node --test test/accountFeatureConfig.test.js
+
+Dependencies: P1.1.
+
+Likely files: backend/src/lib/accountFeatureConfig.js, backend/src/routes/accountCapabilitiesRoutes.js, backend/src/server.js, backend/.env.example, backend/test/accountFeatureConfig.test.js.
+
+Scope: Medium, 5 files.
+
+### P1.5 Implement CUSTOMER auth backend
+
+Description: Add register/login/logout/me using existing password, throttle, session, CSRF, and login-attempt primitives.
+
+Acceptance:
+
+- [ ] Register accepts only email/password/displayName and creates CUSTOMER.
+- [ ] Account login rejects STAFF; Admin login rejects CUSTOMER.
+- [ ] Duplicate email, throttling, and safe errors are tested.
+
+Verify: cd backend && node --test test/accountAuth.integration.test.js
+
+Dependencies: P1.2, P1.3, P1.4.
+
+Likely files: backend/src/routes/accountAuthRoutes.js, backend/src/validation/accountSchemas.js, backend/src/lib/accountService.js, backend/src/server.js, backend/test/accountAuth.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P1.6 Build account shell and API client
+
+Description: Add lazy account route resolution, capability/session boot, shell, and account API client without page copy.
+
+Acceptance:
+
+- [ ] Account pages do not import Admin/editor/R3F bundles.
+- [ ] CUSTOMER capability/session boot and logout paths work.
+- [ ] STAFF and expired-session states are safe.
+
+Verify: cd frontend && node --test tests/accountRoutes.test.js && npm run lint && npm run build && npm run check:bundle
+
+Dependencies: P1.5.
+
+Likely files: frontend/src/AppRoot.jsx, frontend/src/account/AccountApp.jsx, frontend/src/account/accountApi.js, frontend/src/account/accountRoutes.js, frontend/tests/accountRoutes.test.js.
+
+Scope: Medium, 5 files.
+
+### P1.7 Build bilingual account auth pages
+
+Description: Build registration/login forms and vi/en copy against the locked P1.5 contract.
+
+Acceptance:
+
+- [ ] Register/login validation and all async states are accessible.
+- [ ] No role, organization, or accountType field is accepted or rendered.
+- [ ] vi/en keys match and login/register E2E passes.
+
+Verify: cd frontend && node --test tests/accountAuthPages.test.js && npm run check:i18n && npm run lint && npm run build
+
+Dependencies: P1.5, P1.6.
+
+Likely files: frontend/src/account/AccountAuthPages.jsx, frontend/src/i18n/index.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountAuthPages.test.js.
+
+Scope: Medium, 4 files.
+
+## Phase 2 - Profile
+
+### P2.1 Implement profile API
+
+Description: Add owner-scoped GET/PATCH and additive profile serializer.
+
+Acceptance:
+
+- [ ] Only allowlisted fields are writable.
+- [ ] Locale/theme/timezone/history values validate.
+- [ ] Sensitive fields and avatarKey never leave serializer.
+
+Verify: cd backend && node --test test/profileRoutes.integration.test.js
+
+Dependencies: P1.2, P1.5.
+
+Likely files: backend/src/routes/profileRoutes.js, backend/src/lib/profileService.js, backend/src/validation/profileSchemas.js, backend/src/server.js, backend/test/profileRoutes.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P2.2 Add frontend profile client
+
+Description: Add credential/CSRF profile helpers and signed-in preference hydration outside R3F stores.
+
+Acceptance:
+
+- [ ] Server is source of truth for signed-in preferences.
+- [ ] Anonymous theme/language behavior remains unchanged.
+- [ ] Timeout/session-expiry errors match current conventions.
+
+Verify: focused profile/theme/i18n unit tests.
+
+Dependencies: P2.1.
+
+Likely files: frontend/src/account/profileApi.js, frontend/src/account/profilePreferences.js, frontend/tests/profileApi.test.js, frontend/tests/profilePreferences.test.js.
+
+Scope: Medium, 4 files.
+
+### P2.3 Build customer profile page
+
+Description: Add editable identity/preferences form with all async and validation states.
+
+Acceptance:
+
+- [ ] Allowed fields persist; email/type are read-only.
+- [ ] Dirty/save/error handling is accessible.
+- [ ] Responsive and keyboard behavior passes review.
+
+Verify: frontend unit, lint, i18n, build.
+
+Dependencies: P2.2.
+
+Likely files: frontend/src/account/ProfilePage.jsx, frontend/src/account/account.css, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountProfile.test.js.
+
+Scope: Medium, 5 files.
+
+### P2.4 Build staff profile page
+
+Description: Add Admin profile route using the same API with read-only role/org context.
+
+Acceptance:
+
+- [ ] Admin navigation remains permission-safe.
+- [ ] Only common fields are editable.
+- [ ] Pending-password and session expiry behavior remains intact.
+
+Verify: accountNav/adminProfile tests, lint, build.
+
+Dependencies: P2.2.
+
+Likely files: frontend/src/admin/AdminApp.jsx, frontend/src/admin/ProfilePage.jsx, frontend/src/i18n/locales/vi/admin.json, frontend/src/i18n/locales/en/admin.json, frontend/tests/adminProfile.test.js.
+
+Scope: Medium, 5 files.
+
+## Phase 3 - Avatar
+
+### P3.0 Add avatar-upload state model
+
+Description: Add ProfileAvatarUpload, state enum, indexes, ownership relation, 15-minute expiry, and terminal-state contract.
+
+Acceptance:
+
+- [ ] Schema and migration match spec section 6 exactly.
+- [ ] Existing profile/user data is unchanged.
+- [ ] Transition helper tests reject every illegal transition.
+
+Verify: cd backend && npm run prisma:generate && node --test test/profileAvatarUploadState.test.js
+
+Dependencies: P1.1.
+
+Likely files: backend/prisma/schema.prisma, backend/prisma/migrations/20260716130000_add_profile_avatar_upload/migration.sql, backend/src/lib/profileAvatarUploadState.js, backend/test/profileAvatarUploadState.test.js.
+
+Scope: Medium, 4 files.
+
+### P3.1 Extend profile-media storage
+
+Description: Add staging, promotion, 300-second private-R2 presigned read, authenticated local read, and cleanup helpers.
+
+Acceptance:
+
+- [ ] Safe server-generated keys work locally and on R2.
+- [ ] R2_PUBLIC_READ_ONLY reports avatar mutation unavailable and never returns a public avatar URL.
+- [ ] Asset service/permissions are not reused.
+
+Verify: focused provider tests; Worker tests if Worker changes.
+
+Dependencies: P0.3, P2.1.
+
+Likely files: backend/src/lib/storageProvider.js, backend/src/lib/storageProviders/r2StorageProvider.js, backend/src/lib/storageProviders/localStorageProvider.js, backend/src/lib/profileMediaStorage.js, backend/test/profileMediaStorage.test.js.
+
+Scope: Medium.
+
+### P3.2 Implement avatar lifecycle
+
+Description: Add initiate/complete/delete with ownership, expiry, inspection, atomic profile update, and cleanup.
+
+Acceptance:
+
+- [ ] Client cannot choose a key or complete another user's upload.
+- [ ] Replacement activates only after successful promotion/update.
+- [ ] No Asset/preview/dedup row or job is created.
+
+Verify: avatarRoutes.integration.test.js.
+
+Dependencies: P3.0, P3.1.
+
+Likely files: backend/src/routes/profileAvatarRoutes.js, backend/src/lib/avatarService.js, backend/src/validation/avatarSchemas.js, backend/src/server.js, backend/test/avatarRoutes.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P3.3 Normalize avatar images
+
+Description: Install/review sharp, then decode, strip metadata, normalize orientation, resize, and encode WebP.
+
+Acceptance:
+
+- [ ] JPEG/PNG/WebP only, maximum 5 MiB input and 512x512 output.
+- [ ] Spoofed/corrupt/decompression-limit cases fail.
+- [ ] Output contains no source metadata.
+
+Verify: avatar image unit tests and npm audit triage.
+
+Dependencies: P0.3, P3.2.
+
+Likely files: backend/package.json, backend/package-lock.json, backend/src/lib/avatarImage.js, backend/test/avatarImage.test.js, backend/test/fixtures/avatar/.
+
+Scope: Medium, 4 files plus fixtures.
+
+### P3.4 Build avatar UI
+
+Description: Add upload/progress/preview/replace/delete and initials fallback to both profile surfaces.
+
+Acceptance:
+
+- [ ] Object URLs are revoked on replace/unmount.
+- [ ] Failed replacement preserves the current avatar.
+- [ ] Controls are keyboard accessible and retryable.
+
+Verify: unit/lint/build and focused customer/Admin Playwright tests.
+
+Dependencies: P3.2, P3.3.
+
+Likely files: frontend/src/account/AvatarEditor.jsx, frontend/src/account/profileApi.js, frontend/src/account/ProfilePage.jsx, frontend/src/admin/ProfilePage.jsx, frontend/tests/avatarEditor.test.js.
+
+Scope: Medium, 5 files.
+
+### P3.5 Add cleanup observability
+
+Description: Make old/staged cleanup failures redacted, visible, and idempotently retryable.
+
+Acceptance:
+
+- [ ] Cleanup failure does not undo an activated avatar.
+- [ ] Logs contain correlation but no signed URL/secret.
+- [ ] Maintenance path is idempotent.
+
+Verify: failure-injection and log-redaction tests.
+
+Dependencies: P3.2.
+
+Likely files: backend/src/lib/avatarService.js, backend/scripts/cleanupProfileAvatarUploads.js, backend/test/avatarCleanup.test.js.
+
+Scope: Medium, 3 files.
+
+## Phase 4 - Security center
+
+### P4.1 Implement self-session management
+
+Description: Add paginated session list and idempotent own/other-session revocation.
+
+Acceptance:
+
+- [ ] Current session is identified without token/hash.
+- [ ] Cross-user ids return 404.
+- [ ] Revoking current session clears cookie safely.
+
+Verify: profileSessions.integration.test.js.
+
+Dependencies: P1.2, P2.1.
+
+Likely files: backend/src/routes/profileSessionRoutes.js, backend/src/lib/profileSessionService.js, backend/src/lib/profileSessionSerializer.js, backend/src/server.js, backend/test/profileSessions.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P4.2 Unify password change
+
+Description: Reuse one service for /api/profile/password and the backward-compatible Admin wrapper.
+
+Acceptance:
+
+- [ ] Password policy/current-password behavior is unchanged.
+- [ ] Other sessions revoke atomically.
+- [ ] Existing Admin response remains compatible.
+
+Verify: existing auth tests plus profile password tests.
+
+Dependencies: P4.1.
+
+Likely files: backend/src/lib/passwordService.js, backend/src/routes/profileRoutes.js, backend/src/routes/adminAuthRoutes.js, backend/test/profilePassword.integration.test.js, backend/test/authRoutes.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P4.3 Build security pages
+
+Description: Add session/device lists, revoke actions, and password forms for both shells.
+
+Acceptance:
+
+- [ ] Current session is distinct; destructive actions confirm.
+- [ ] Current-session revoke redirects correctly.
+- [ ] Keyboard/focus/toast behavior follows current primitives.
+
+Verify: frontend unit/lint/build and focused E2E.
+
+Dependencies: P4.1, P4.2.
+
+Likely files: frontend/src/account/SecurityPage.jsx, frontend/src/account/AccountApp.jsx, frontend/src/admin/AdminApp.jsx, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json.
+
+Scope: Medium, 5 files.
+
+### P4.4 Add security-page tests
+
+Description: Add deterministic unit and Playwright coverage for customer/staff password and session-management UI.
+
+Acceptance:
+
+- [ ] Current/other-session rendering and confirmations are covered.
+- [ ] Current-session revoke redirects and expired-session behavior are covered.
+- [ ] CUSTOMER and STAFF variants both pass keyboard/focus assertions.
+
+Verify: cd frontend && node --test tests/accountSecurity.test.js && npx playwright test tests/account-security.e2e.spec.js
+
+Dependencies: P4.3.
+
+Likely files: frontend/tests/accountSecurity.test.js, frontend/tests/account-security.e2e.spec.js.
+
+Scope: Small, 2 files.
+
+### P4.5 Add security audit events
+
+Description: Register sanitized profile/session/password/avatar/history audit actions.
+
+Acceptance:
+
+- [ ] Actor/request/IP/UA attribution is present.
+- [ ] Password, cookie, token/hash, avatar key, signed URL are absent.
+- [ ] Failure metadata is bounded and non-enumerating.
+
+Verify: audit.integration.test.js and auditRegistry.test.js.
+
+Dependencies: P4.2, P3.2.
+
+Likely files: backend/src/lib/audit.js, backend/src/middleware/audit.js, backend/test/audit.integration.test.js, backend/test/auditRegistry.test.js.
+
+Scope: Medium, 4 files.
+
+## Phase 5 - Personal library
+
+### P5.1 Add library schema
+
+Description: Add explicit favorite/history models, indexes, relations, and delete/archive behavior.
+
+Acceptance:
+
+- [ ] Schema matches uniqueness/index contracts.
+- [ ] Existing catalog data is not rewritten.
+- [ ] Prisma generation/migration tests pass.
+
+Verify: prisma generate and accountLibrarySchema.test.js.
+
+Dependencies: P1.1.
+
+Likely files: backend/prisma/schema.prisma, backend/prisma/migrations/20260716140000_add_customer_library/migration.sql, backend/test/accountLibrarySchema.test.js.
+
+Scope: Medium, 3 files.
+
+### P5.2 Implement favorites API
+
+Description: Add CUSTOMER-only idempotent favorite routes, public-target checks, list serialization, and pagination.
+
+Acceptance:
+
+- [ ] PUT/DELETE are idempotent and owner-scoped.
+- [ ] Unpublished/unavailable targets are handled as specified.
+- [ ] Stable pagination works for product/showroom.
+
+Verify: accountFavorites.integration.test.js.
+
+Dependencies: P5.1, P1.2.
+
+Likely files: backend/src/routes/accountLibraryRoutes.js, backend/src/lib/accountLibraryService.js, backend/src/validation/accountLibrarySchemas.js, backend/src/server.js, backend/test/accountFavorites.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P5.3 Implement recently viewed
+
+Description: Add recency upsert/list/clear, rate limit, and atomic history opt-out.
+
+Acceptance:
+
+- [ ] Repeated PUT updates recency/count without duplicates.
+- [ ] Disabled history stores nothing.
+- [ ] Opt-out deletes both history tables transactionally.
+
+Verify: accountHistory.integration.test.js.
+
+Dependencies: P5.1, P2.1.
+
+Likely files: backend/src/routes/accountLibraryRoutes.js, backend/src/lib/accountLibraryService.js, backend/src/lib/accountFeatureConfig.js, backend/src/validation/accountLibrarySchemas.js, backend/test/accountHistory.integration.test.js.
+
+Scope: Medium, 5 files.
+
+### P5.4 Integrate public actions
+
+Description: Add signed-in favorite controls and recent upsert after successful product/showroom view.
+
+Acceptance:
+
+- [ ] Anonymous browsing is unchanged.
+- [ ] Library write failure never breaks 3D loading.
+- [ ] No Three.js/Object URL lifecycle regression.
+
+Verify: focused unit tests and public/viewer Playwright smoke.
+
+Dependencies: P5.2, P5.3.
+
+Likely files: frontend/src/public/PublicWebsite.jsx, frontend/src/viewer/ProductViewerExperience.jsx, frontend/src/account/accountLibraryApi.js, frontend/tests/accountFavoriteActions.test.js, frontend/tests/accountRecentView.test.js.
+
+Scope: Medium, 5 files.
+
+### P5.5 Build library pages
+
+Description: Add mixed product/showroom favorites and recent pages with filters and removal/clear actions.
+
+Acceptance:
+
+- [ ] Both target types and stable pagination render.
+- [ ] Empty/loading/error/remove states are accessible.
+- [ ] Unavailable targets do not produce broken links.
+
+Verify: unit/lint/i18n/build/bundle and focused account E2E.
+
+Dependencies: P5.2, P5.3.
+
+Likely files: frontend/src/account/PersonalLibraryPage.jsx, frontend/src/account/accountLibraryApi.js, frontend/src/account/account.css, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json.
+
+Scope: Medium, 5 files.
+
+### P5.6 Add personal-library page tests
+
+Description: Cover favorites/recent pages, pagination, unavailable targets, clear/remove actions, and bundle isolation.
+
+Acceptance:
+
+- [ ] Empty/loading/error/populated states are deterministic.
+- [ ] Remove/clear actions and focus updates are covered.
+- [ ] Account E2E proves no Admin/editor bundle is required.
+
+Verify: cd frontend && node --test tests/personalLibrary.test.js && npx playwright test tests/account-library.e2e.spec.js && npm run check:bundle
+
+Dependencies: P5.5.
+
+Likely files: frontend/tests/personalLibrary.test.js, frontend/tests/account-library.e2e.spec.js.
+
+Scope: Small, 2 files.
+
+## Phase 6 - Privacy and release
+
+### P6.1 Complete current privacy center
+
+Description: Explain stored history and implement disable/clear controls without implying export/closure already exists.
+
+Acceptance:
+
+- [ ] User can understand, disable, and clear current behavioral data.
+- [ ] Future controls are clearly labeled as unavailable.
+- [ ] Confirmation and backend behavior are tested.
+
+Verify: focused history/profile backend and account E2E.
+
+Dependencies: P5.3, P5.6.
+
+Likely files: frontend/src/account/PrivacyPage.jsx, frontend/src/account/profileApi.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountPrivacy.test.js.
+
+Scope: Medium, 5 files.
+
+### P6.2 Specify export/closure and future auth
+
+Description: Write separate specs before export/deletion/email/reset/OAuth/MFA implementation.
+
+Acceptance:
+
+- [ ] Retention, reauthentication, provider linking, rollback are explicit.
+- [ ] No destructive deletion/provider integration is implemented.
+- [ ] Human review gates are recorded.
+
+Verify: documentation review.
+
+Dependencies: P6.1.
+
+Likely files: docs/17_ACCOUNT_EXPORT_AND_CLOSURE_SPEC.md, docs/18_FUTURE_AUTH_SPEC.md.
+
+Scope: Documentation.
+
+### P6.3 Add rollout and staging smoke
+
+Description: Finalize feature-flag env documentation, real cookie/CSRF staging smoke, and rollback checks for flags introduced in P1.4.
+
+Acceptance:
+
+- [ ] Surfaces disable independently with safe defaults.
+- [ ] No secret is committed.
+- [ ] STAFF and CUSTOMER staging smoke pass.
+
+Verify: approved staging smoke and local config tests.
+
+Dependencies: implemented P1-P6 slices.
+
+Likely files: backend/.env.example, backend/src/lib/accountFeatureConfig.js, scripts/smoke-account-system.js, docs/06_DEPLOYMENT.md, frontend/tests/account-capabilities.e2e.spec.js.
+
+Scope: Medium, 5 files.
+
+### P6.4 Update canonical docs
+
+Description: Reconcile architecture, current state, decisions, deployment, and account docs.
+
+Acceptance:
+
+- [ ] No doc incorrectly keeps public accounts as a current non-goal.
+- [ ] Auth/storage/API/rollback descriptions match code.
+- [ ] Limitations and future work are explicit.
+
+Verify: cross-reference review and rg for stale statements.
+
+Dependencies: P6.3.
+
+Likely files: docs/02_ARCHITECTURE.md, docs/03_CURRENT_STATE.md, docs/05_DECISIONS.md, docs/06_DEPLOYMENT.md, docs/08_ACCOUNT_SYSTEM_SPEC.md.
+
+Scope: Medium, 5 files.
+
+### P6.5 Final release/security gate
+
+Description: Execute full tests, dependency/security review, accessibility QA, storage cleanup checks, and rollback rehearsal.
+
+Acceptance:
+
+- [ ] Every spec criterion has automated or recorded manual evidence.
+- [ ] No reachable critical/high vulnerability remains.
+- [ ] Human approves rollout from staging evidence.
+
+Verify:
+
+- [ ] cd backend && npm test
+- [ ] cd backend && npm audit --omit=dev, with reachability/mitigation recorded for any finding
+- [ ] cd frontend && npm run test:unit && npm run lint && npm run check:i18n && npm run build && npm run check:bundle && npm run test:e2e:ci
+- [ ] cd frontend && npm audit, with reachability/mitigation recorded for any finding
+- [ ] cd workers/asset-proxy && npm test, if changed
+- [ ] npm run release:verify
+
+Dependencies: All prior tasks.
+
+Likely files: tasks/evidence/user-profile/phase-6-release.md. Any code finding becomes a new separately scoped task before modification.
+
+Scope: Checkpoint.

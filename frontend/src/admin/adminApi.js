@@ -167,6 +167,17 @@ export function loadAdminAsset(assetId, adminApiKey, options = {}) {
   });
 }
 
+export function loadAssetStatusCounts(adminApiKey, options = {}) {
+  return fetchJson("/admin/assets/status-counts", { ...options, adminApiKey });
+}
+
+// Catalog-wide triage (missing previews, failed previews, oversized assets),
+// each as { total, items } — total covers every matching asset, not just
+// the current list page; items is a bounded preview list for the dashboard.
+export function loadAssetTriage(adminApiKey, options = {}) {
+  return fetchJson("/admin/assets/triage", { ...options, adminApiKey });
+}
+
 export function loadUploadCapabilities(adminApiKey, options = {}) {
   return fetchJson("/admin/uploads/capabilities", { ...options, adminApiKey });
 }

@@ -7,6 +7,7 @@ import {
   deleteInvalidAssets,
   isAssetReferenced,
   serializeAsset,
+  serializeBigInt,
   validateAllAssets,
   validateAsset,
 } from "../lib/assetService.js";
@@ -15,6 +16,8 @@ import {
   assertPreviewableSourceAsset,
   backfillPrimaryPreviewJobs,
   enqueuePrimaryPreviewJob,
+  PREVIEWABLE_ASSET_KINDS,
+  PRIMARY_PREVIEW_PURPOSE,
 } from "../lib/assetPreviewService.js";
 import { clampInteger, parsePagination } from "../lib/pagination.js";
 import {
@@ -22,6 +25,7 @@ import {
   DUPLICATE_SCAN_MAX_LIMIT,
   scanDuplicateAssets,
 } from "../lib/assetDedup.js";
+import { statusCounts } from "../lib/statusCounts.js";
 import prisma from "../lib/prisma.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
@@ -36,6 +40,15 @@ import {
   assetPurposeTag,
   assetUpdateSchema,
 } from "../validation/assetSchemas.js";
+
+const ASSET_STATUSES = ["PENDING", "READY", "INVALID", "MISSING"];
+const TRIAGE_PREVIEW_LIMIT = 8;
+// Must stay in sync with frontend/src/admin/opsOverviewModel.js's
+// MODEL_SIZE_WARNING_BYTES/HDR_SIZE_WARNING_BYTES/STALE_PENDING_MINUTES —
+// duplicated here because triage has to run as DB predicates, not client-side filters.
+const MODEL_SIZE_WARNING_BYTES = 10 * 1024 * 1024;
+const HDR_SIZE_WARNING_BYTES = 8 * 1024 * 1024;
+const STALE_PENDING_MINUTES = 30;
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -61,43 +74,49 @@ router.get(
     }
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const ONE_MB = 1024 * 1024;
+    // Combined via AND (not a flat spread) because resourceScopeWhere() and the
+    // q-search condition below each need their own OR clause — spreading both
+    // into one object literal would have the later `OR` key silently overwrite
+    // the tenant-scoping one, leaking cross-org results to a searching org actor.
     const where = {
-      ...resourceScopeWhere(req.actor),
-      // OTHER is a permissive catch-all kind (skips extension/content-type
-      // validation) with no admin catalog surface — the kind filter dropdown
-      // never offers it, and no picker has ever requested it implicitly. The
-      // admin list previously filtered it out client-side after fetching
-      // everything; this is that same exclusion, moved server-side. An
-      // explicit ?kind=OTHER still works for any caller that really wants it.
-      ...(req.query.kind ? { kind: req.query.kind } : { kind: { not: "OTHER" } }),
-      ...(req.query.status ? { status: req.query.status } : {}),
-      // Preview thumbnails are real Asset rows (see AssetPreviewJob.outputImageAsset)
-      // so they're reachable for asset management, but callers picking an image
-      // for a placement/thumbnail don't want auto-generated previews mixed in
-      // with real uploads.
-      ...(req.query.excludePreviewOutputs === "true" ? { previewOutputJobs: { none: {} } } : {}),
-      // Purpose tags are OR-matched and purely additive: an asset can carry
-      // several (e.g. a screenshot reused as both a gallery photo and a
-      // hotspot image), so this narrows the pool without excluding anything
-      // that doesn't have tags set at all when the caller omits this param.
-      ...(tagList.length ? { tags: { some: { tag: { in: tagList } } } } : {}),
-      // Server-side search over the asset key (safe relative path), MIME type,
-      // and the friendly display name stored at metadata.name. Runs in the
-      // database, not client-side over a full fetch.
-      ...(q
-        ? {
-            OR: [
-              { key: { contains: q, mode: "insensitive" } },
-              { mimeType: { contains: q, mode: "insensitive" } },
-              { metadata: { path: ["name"], string_contains: q, mode: "insensitive" } },
-            ],
-          }
-        : {}),
-      ...(req.query.sizeFilter === "EMPTY" ? { sizeBytes: null } : {}),
-      ...(req.query.sizeFilter === "LT_1MB" ? { sizeBytes: { not: null, lt: ONE_MB } } : {}),
-      ...(req.query.sizeFilter === "GTE_1MB" ? { sizeBytes: { gte: ONE_MB } } : {}),
-      ...(req.query.validated === "VALIDATED" ? { lastValidatedAt: { not: null } } : {}),
-      ...(req.query.validated === "NEVER" ? { lastValidatedAt: null } : {}),
+      AND: [
+        resourceScopeWhere(req.actor),
+        // OTHER is a permissive catch-all kind (skips extension/content-type
+        // validation) with no admin catalog surface — the kind filter dropdown
+        // never offers it, and no picker has ever requested it implicitly. The
+        // admin list previously filtered it out client-side after fetching
+        // everything; this is that same exclusion, moved server-side. An
+        // explicit ?kind=OTHER still works for any caller that really wants it.
+        req.query.kind ? { kind: req.query.kind } : { kind: { not: "OTHER" } },
+        ...(req.query.status ? [{ status: req.query.status }] : []),
+        // Preview thumbnails are real Asset rows (see AssetPreviewJob.outputImageAsset)
+        // so they're reachable for asset management, but callers picking an image
+        // for a placement/thumbnail don't want auto-generated previews mixed in
+        // with real uploads.
+        ...(req.query.excludePreviewOutputs === "true" ? [{ previewOutputJobs: { none: {} } }] : []),
+        // Purpose tags are OR-matched and purely additive: an asset can carry
+        // several (e.g. a screenshot reused as both a gallery photo and a
+        // hotspot image), so this narrows the pool without excluding anything
+        // that doesn't have tags set at all when the caller omits this param.
+        ...(tagList.length ? [{ tags: { some: { tag: { in: tagList } } } }] : []),
+        // Server-side search over the asset key (safe relative path), MIME type,
+        // and the friendly display name stored at metadata.name. Runs in the
+        // database, not client-side over a full fetch.
+        ...(q
+          ? [{
+              OR: [
+                { key: { contains: q, mode: "insensitive" } },
+                { mimeType: { contains: q, mode: "insensitive" } },
+                { metadata: { path: ["name"], string_contains: q, mode: "insensitive" } },
+              ],
+            }]
+          : []),
+        ...(req.query.sizeFilter === "EMPTY" ? [{ sizeBytes: null }] : []),
+        ...(req.query.sizeFilter === "LT_1MB" ? [{ sizeBytes: { not: null, lt: ONE_MB } }] : []),
+        ...(req.query.sizeFilter === "GTE_1MB" ? [{ sizeBytes: { gte: ONE_MB } }] : []),
+        ...(req.query.validated === "VALIDATED" ? [{ lastValidatedAt: { not: null } }] : []),
+        ...(req.query.validated === "NEVER" ? [{ lastValidatedAt: null }] : []),
+      ],
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
     const SORT_FIELDS = new Set(["createdAt", "updatedAt", "key", "sizeBytes", "lastValidatedAt"]);
@@ -179,6 +198,92 @@ router.get(
       limit,
     });
     res.json(result);
+  }),
+);
+
+// Same "count per status, tenant-scoped" contract as
+// /admin/products/status-counts and /admin/showrooms/status-counts — the Ops
+// Overview dashboard needs a true catalog-wide total, not just the count
+// within whatever page of assets it happened to fetch. Registered before
+// "/:id" so "status-counts" is not captured as an asset id.
+router.get(
+  "/status-counts",
+  asyncHandler(async (req, res) => {
+    res.json(await statusCounts(prisma.asset, ASSET_STATUSES, resourceScopeWhere(req.actor)));
+  }),
+);
+
+// Server-side triage for the Ops Overview "Needs attention" panel: unlike the
+// paginated list, this scans the actor's whole catalog (not just the first
+// page) so counts and example rows stay correct once a tenant has more assets
+// than a single list page. Each bucket returns a true total plus a bounded
+// preview list — mirrors the "count + top N" shape assetHealth already
+// rendered client-side, just computed over the full table instead of one page.
+router.get(
+  "/triage",
+  asyncHandler(async (req, res) => {
+    const scope = resourceScopeWhere(req.actor);
+    const previewableKinds = [...PREVIEWABLE_ASSET_KINDS];
+    const buckets = {
+      missingPreviews: {
+        where: {
+          ...scope,
+          kind: { in: previewableKinds },
+          status: "READY",
+          previewSourceJobs: { none: { purpose: PRIMARY_PREVIEW_PURPOSE, outputImageAssetId: { not: null } } },
+        },
+        orderBy: { updatedAt: "desc" },
+      },
+      failedPreviews: {
+        where: { ...scope, previewSourceJobs: { some: { purpose: PRIMARY_PREVIEW_PURPOSE, status: "FAILED" } } },
+        orderBy: { updatedAt: "desc" },
+      },
+      largeAssets: {
+        // AND, not a flat spread — scope's own OR (org actors) and this
+        // bucket's kind/size OR would otherwise collide on the same `OR`
+        // key and the tenant scope would be silently discarded.
+        where: {
+          AND: [
+            scope,
+            { OR: [
+                { kind: "MODEL", sizeBytes: { gt: MODEL_SIZE_WARNING_BYTES } },
+                { kind: "HDR", sizeBytes: { gt: HDR_SIZE_WARNING_BYTES } },
+              ] },
+          ],
+        },
+        orderBy: { sizeBytes: "desc" },
+      },
+      invalidOrMissing: {
+        where: { ...scope, status: { in: ["INVALID", "MISSING"] } },
+        orderBy: { updatedAt: "desc" },
+      },
+      stalePending: {
+        where: { ...scope, status: "PENDING", updatedAt: { lte: new Date(Date.now() - STALE_PENDING_MINUTES * 60_000) } },
+        orderBy: { updatedAt: "asc" },
+      },
+    };
+    const triageSelect = { id: true, key: true, kind: true, status: true, sizeBytes: true, metadata: true, updatedAt: true };
+    const bucketNames = Object.keys(buckets);
+
+    const results = await Promise.all(
+      bucketNames.flatMap((name) => [
+        prisma.asset.count({ where: buckets[name].where }),
+        prisma.asset.findMany({
+          where: buckets[name].where,
+          select: triageSelect,
+          orderBy: buckets[name].orderBy,
+          take: TRIAGE_PREVIEW_LIMIT,
+        }),
+      ]),
+    );
+
+    const serializeTriageAsset = (asset) => ({ ...asset, sizeBytes: serializeBigInt(asset.sizeBytes) });
+    const response = {};
+    bucketNames.forEach((name, index) => {
+      const [total, items] = [results[index * 2], results[index * 2 + 1]];
+      response[name] = { total, items: items.map(serializeTriageAsset) };
+    });
+    res.json(response);
   }),
 );
 

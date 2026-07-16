@@ -64,19 +64,25 @@ router.get(
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    // Combined via AND (not a flat spread) because resourceScopeWhere() and the
+    // q-search condition below each need their own OR clause — spreading both
+    // into one object literal would have the later `OR` key silently overwrite
+    // the tenant-scoping one, leaking cross-org results to a searching org actor.
     const where = {
-      ...resourceScopeWhere(req.actor),
-      ...(req.query.status ? { status: req.query.status } : {}),
-      ...(req.query.spaceType ? { spaceType: req.query.spaceType } : {}),
-      ...(q
-        ? {
-            OR: [
-              { name: { contains: q, mode: "insensitive" } },
-              { id: { contains: q, mode: "insensitive" } },
-              { slug: { contains: q, mode: "insensitive" } },
-            ],
-          }
-        : {}),
+      AND: [
+        resourceScopeWhere(req.actor),
+        ...(req.query.status ? [{ status: req.query.status }] : []),
+        ...(req.query.spaceType ? [{ spaceType: req.query.spaceType }] : []),
+        ...(q
+          ? [{
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { id: { contains: q, mode: "insensitive" } },
+                { slug: { contains: q, mode: "insensitive" } },
+              ],
+            }]
+          : []),
+      ],
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
     const SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt"]);

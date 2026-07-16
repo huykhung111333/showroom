@@ -22,6 +22,8 @@ import {
   loadAdminAssets,
   loadAdminProductsPage,
   loadAdminShowrooms,
+  loadAssetStatusCounts,
+  loadAssetTriage,
   loadAuditEvents,
   loadProductStatusCounts,
   loadShowroomStatusCounts,
@@ -45,6 +47,8 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
     showrooms: [],
     showroomTotals: null,
     assets: [],
+    assetTotals: null,
+    assetTriage: null,
     auditEvents: [],
   });
 
@@ -76,8 +80,10 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
     showrooms: state.showrooms,
     showroomTotals: state.showroomTotals,
     assets: state.assets,
+    assetTotals: state.assetTotals,
+    assetTriage: state.assetTriage,
     auditEvents: state.auditEvents,
-  }), [state.products, state.productTotals, state.showrooms, state.showroomTotals, state.assets, state.auditEvents]);
+  }), [state.products, state.productTotals, state.showrooms, state.showroomTotals, state.assets, state.assetTotals, state.assetTriage, state.auditEvents]);
 
   if (state.loading) {
     return <OpsOverviewSkeleton />;
@@ -465,16 +471,36 @@ function OpsOverviewSkeleton() {
 }
 
 async function fetchOpsOverviewSources(adminApiKey) {
-  const [productsResult, productTotalsResult, showroomsResult, showroomTotalsResult, assetsResult, auditResult] = await Promise.allSettled([
+  const [
+    productsResult,
+    productTotalsResult,
+    showroomsResult,
+    showroomTotalsResult,
+    assetsResult,
+    assetTotalsResult,
+    assetTriageResult,
+    auditResult,
+  ] = await Promise.allSettled([
     loadAdminProductsPage(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
     loadProductStatusCounts(adminApiKey),
     loadAdminShowrooms(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
     loadShowroomStatusCounts(adminApiKey),
     loadAdminAssets(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
+    loadAssetStatusCounts(adminApiKey),
+    loadAssetTriage(adminApiKey),
     loadAuditEvents(adminApiKey, { limit: 20, offset: 0 }),
   ]);
 
-  return { productsResult, productTotalsResult, showroomsResult, showroomTotalsResult, assetsResult, auditResult };
+  return {
+    productsResult,
+    productTotalsResult,
+    showroomsResult,
+    showroomTotalsResult,
+    assetsResult,
+    assetTotalsResult,
+    assetTriageResult,
+    auditResult,
+  };
 }
 
 function mergeOverviewState(current, result) {
@@ -484,6 +510,8 @@ function mergeOverviewState(current, result) {
     showroomsResult,
     showroomTotalsResult,
     assetsResult,
+    assetTotalsResult,
+    assetTriageResult,
     auditResult,
   } = result;
   const errors = collectErrors([
@@ -492,6 +520,8 @@ function mergeOverviewState(current, result) {
     ["Showrooms", showroomsResult],
     ["Showroom totals", showroomTotalsResult],
     ["Assets", assetsResult],
+    ["Asset totals", assetTotalsResult],
+    ["Asset triage", assetTriageResult],
     ["Audit", auditResult],
   ]);
 
@@ -505,6 +535,8 @@ function mergeOverviewState(current, result) {
     showrooms: valueOr(showroomsResult, current.showrooms, (value) => value.data ?? []),
     showroomTotals: valueOr(showroomTotalsResult, current.showroomTotals),
     assets: valueOr(assetsResult, current.assets),
+    assetTotals: valueOr(assetTotalsResult, current.assetTotals),
+    assetTriage: valueOr(assetTriageResult, current.assetTriage),
     auditEvents: valueOr(auditResult, current.auditEvents, (value) => value.items ?? []),
   };
 }

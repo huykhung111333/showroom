@@ -111,6 +111,26 @@ test("org actor lists own-org + shared showrooms only", async () => {
   assert.ok(!ids.includes(ownB), "must not see another org's showroom");
 });
 
+// Regression: the list `where` used to spread resourceScopeWhere()'s own OR
+// (org-scoping) and the q-search OR into the same object literal — the
+// later `OR` key silently overwrote the tenant-scoping one, so a searching
+// org actor saw every org's matching showrooms, not just its own/shared ones.
+test("searching by name never leaks another org's showroom to a searching org actor", async () => {
+  const orgA = await makeOrg("srSearchA");
+  const orgB = await makeOrg("srSearchB");
+  const authA = await makeOrgUser(orgA.id);
+  const term = `UniqueTerm${randomUUID().slice(0, 8)}`;
+  const showroom = await prisma.showroom.create({
+    data: { name: `${term} Org B Showroom`, organizationId: orgB.id },
+  });
+  showroomIds.push(showroom.id);
+
+  const res = await api(`/admin/showrooms?q=${term}&limit=100&offset=0`, { auth: authA });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.length, 0, "org A must not see org B's showroom even when it matches the search term");
+});
+
 test("cross-org showroom detail is 404 and publish is blocked", async () => {
   const orgA = await makeOrg("srA2");
   const orgB = await makeOrg("srB2");

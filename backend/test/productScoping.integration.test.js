@@ -70,10 +70,10 @@ async function makeOrgUser(orgId, role = "ORG_ADMIN") {
   };
 }
 
-async function makeProduct({ organizationId = null, modelAssetId = null, draftConfig = null } = {}) {
+async function makeProduct({ organizationId = null, modelAssetId = null, draftConfig = null, name = "Scoped" } = {}) {
   const id = `scoped-${randomUUID()}`;
   await prisma.product.create({
-    data: { id, name: "Scoped", modelUrl: "models/product.glb", organizationId, modelAssetId },
+    data: { id, name, modelUrl: "models/product.glb", organizationId, modelAssetId },
   });
   if (draftConfig) {
     await prisma.productDraft.create({
@@ -144,6 +144,23 @@ test("T11: product status-counts are scoped to the actor's org, not global", asy
   assert.equal(afterA.total, beforeA.total, "org A's counts must NOT include org B's product");
   assert.equal(afterA.draft, beforeA.draft, "org A's per-status counts stay tenant-scoped");
   assert.ok(afterB.total >= 1, "org B sees its own product reflected in its own counts");
+});
+
+// Regression: the list `where` used to spread resourceScopeWhere()'s own OR
+// (org-scoping) and the q-search OR into the same object literal — the
+// later `OR` key silently overwrote the tenant-scoping one, so a searching
+// org actor saw every org's matching products, not just its own/shared ones.
+test("searching by name never leaks another org's product to a searching org actor", async () => {
+  const orgA = await makeOrg("searchA");
+  const orgB = await makeOrg("searchB");
+  const authA = await makeOrgUser(orgA.id);
+  const term = `UniqueTerm${randomUUID().slice(0, 8)}`;
+  await makeProduct({ organizationId: orgB.id, name: `${term} Org B Product` });
+
+  const res = await api(`/admin/products?q=${term}&limit=100&offset=0`, { auth: authA });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.length, 0, "org A must not see org B's product even when it matches the search term");
 });
 
 test("cross-org detail is 404 and cross-org mutation is blocked", async () => {
