@@ -1,0 +1,64 @@
+import { AccountApiError, accountApi } from "./accountApi.js";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function createAccountLibraryApi({
+  baseUrl = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, ""),
+  fetchImpl = globalThis.fetch?.bind(globalThis),
+  authApi = accountApi,
+} = {}) {
+  async function request(path, options = {}) {
+    if (!baseUrl) throw new AccountApiError("VITE_API_BASE_URL is not configured.");
+    const method = options.method ?? "GET";
+    const headers = {};
+    const csrf = authApi.getCsrfToken?.();
+    if (!SAFE_METHODS.has(method) && csrf) headers["X-CSRF-Token"] = csrf;
+    const response = await fetchImpl(`${baseUrl}/api/account${path}`, {
+      method,
+      headers,
+      credentials: "include",
+      signal: options.signal,
+    });
+    const body = response.status === 204 ? null : await readJson(response);
+    if (!response.ok) {
+      throw new AccountApiError(body?.message ?? `Request failed with status ${response.status}`, {
+        status: response.status,
+        details: body?.details,
+        requestId: body?.requestId,
+      });
+    }
+    return body;
+  }
+
+  async function loadFavoriteState(targetType, targetId, options = {}) {
+    const capabilities = await authApi.loadCapabilities();
+    if (!capabilities.accountLibraryEnabled) return { available: false, favorite: false };
+    const me = await authApi.fetchMe();
+    if (!me) return { available: false, favorite: false };
+    let offset = 0;
+    do {
+      const page = await request(`/favorites?targetType=${targetType}&limit=100&offset=${offset}`, options);
+      if (page.data.some((item) => item.targetId === targetId)) return { available: true, favorite: true };
+      offset += page.pagination.limit;
+      if (offset >= page.pagination.total || offset > 10_000) break;
+    } while (!options.signal?.aborted);
+    return { available: true, favorite: false };
+  }
+
+  return {
+    loadFavoriteState,
+    setFavorite(targetType, targetId, favorite, options = {}) {
+      const collection = targetType === "PRODUCT" ? "products" : "showrooms";
+      return request(`/favorites/${collection}/${encodeURIComponent(targetId)}`, {
+        ...options,
+        method: favorite ? "PUT" : "DELETE",
+      });
+    },
+  };
+}
+
+async function readJson(response) {
+  try { return await response.json(); } catch { return null; }
+}
+
+export const accountLibraryApi = createAccountLibraryApi();

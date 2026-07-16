@@ -6,6 +6,7 @@ import { Badge } from "../components/ui/Badge";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
 import { PublicStatus } from "./components/PublicStatus";
+import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedProduct } from "./publicApi";
 
 // Route element stays a thin wrapper so the `key={id}` forces a full remount
@@ -78,6 +79,7 @@ function ProductDetailPageContent({ productId }) {
           <Badge className="public-content-badge" variant="info">{t("productDetail.badge")}</Badge>
           <h1>{product.name}</h1>
           <p>{product.description || t("productDetail.fallbackDescription")}</p>
+          <FavoriteAction targetType="PRODUCT" targetId={product.id} t={t} />
           <Link className="pd-cta" to={`/products/${encodeURIComponent(product.id)}/view`}>
             {t("productDetail.viewIn3D")}
             <ArrowRight aria-hidden="true" />
