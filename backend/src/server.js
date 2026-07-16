@@ -31,11 +31,12 @@ import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
 import { createAccountAuthRouter } from "./routes/accountAuthRoutes.js";
+import { createAccountLibraryRouter } from "./routes/accountLibraryRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
-import { requireSession } from "./middleware/auth.js";
+import { requireCustomer, requireSession } from "./middleware/auth.js";
 import { buildCsrfCookieOptions, CSRF_COOKIE_NAME, csrfProtection } from "./lib/csrf.js";
 import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "./lib/sessionCookie.js";
 import { createProfileRouter } from "./routes/profileRoutes.js";
@@ -134,6 +135,14 @@ app.use(
   createAccountCapabilitiesRouter(accountFeatureConfig),
 );
 app.use("/api/account/auth", csrfProtection, createAccountAuthRouter(accountFeatureConfig));
+app.use(
+  "/api/account",
+  createAccountLibraryRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireCustomerMiddleware: requireCustomer,
+  }),
+);
 app.use(
   "/api/profile",
   createProfileRouter(accountFeatureConfig, {
