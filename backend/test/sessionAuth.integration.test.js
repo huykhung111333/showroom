@@ -152,6 +152,23 @@ test("CUSTOMER sessions cannot cross either admin route boundary", async () => {
   assert.equal(legacyMutation.status, 403);
 });
 
+test("legacy STAFF product mutations reject a missing CSRF token", async () => {
+  const user = await makeUser();
+  const token = await makeSession(user.id);
+
+  const response = await fetch(`${apiBaseUrl}/products`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: `${SESSION_COOKIE_NAME}=${token}`,
+    },
+    body: JSON.stringify({ name: "Must not be created" }),
+  });
+
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).message, "Invalid or missing CSRF token");
+});
+
 test("SYSTEM_ADMIN STAFF retains read access across every mounted Admin router class", async () => {
   const user = await makeUser();
   const token = await makeSession(user.id);
