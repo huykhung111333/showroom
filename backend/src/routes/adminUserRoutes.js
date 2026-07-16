@@ -7,6 +7,7 @@ import { hasPermission } from "../lib/authz.js";
 import { PERMISSIONS } from "../lib/permissions.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { userCreateSchema, userUpdateSchema } from "../validation/userSchemas.js";
+import { assertSingleStaffRole, assertStaffRoleUpdate } from "../lib/accountService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -118,6 +119,8 @@ router.post(
       if (!organizationRole) throw new ApiError(400, "organizationRole is required");
     }
 
+    assertSingleStaffRole({ systemRoles, organizationId, organizationRole });
+
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       throw new ApiError(409, "A user with this email already exists");
     }
@@ -171,6 +174,7 @@ router.patch(
     if (systemRoles !== undefined && !isSystemManager(req.actor)) {
       throw new ApiError(403, "You cannot assign system roles");
     }
+    assertStaffRoleUpdate(user, { systemRoles, organizationRole });
 
     await prisma.$transaction(async (tx) => {
       if (displayName !== undefined) {
