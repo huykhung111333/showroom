@@ -84,6 +84,15 @@ enum AccountType {
   CUSTOMER
 }
 
+enum ProfileAvatarUploadState {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  EXPIRED
+  CANCELED
+}
+
 enum OrganizationStatus {
   ACTIVE
   DISABLED
@@ -533,6 +542,7 @@ model User {
   sessions         Session[]
   loginAttempts    LoginAttempt[]
   profile          UserProfile?
+  avatarUploads    ProfileAvatarUpload[]
   submittedPublishReviews PublishReview[] @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[] @relation("PublishReviewReviewer")
   createdAt        DateTime   @default(now())
@@ -553,6 +563,24 @@ model UserProfile {
   isHistoryEnabled Boolean  @default(true)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+}
+
+model ProfileAvatarUpload {
+  id                String                   @id @default(cuid())
+  userId            String
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stagingKey        String
+  finalKey          String                   @unique
+  contentType       String
+  declaredSizeBytes BigInt
+  state             ProfileAvatarUploadState @default(PENDING)
+  expiresAt         DateTime
+  failureCode       String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  completedAt       DateTime?
+
+  @@index([userId, state, createdAt])
 }
 
 model Organization {
