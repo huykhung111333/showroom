@@ -196,7 +196,7 @@ Dependencies: P1.5, P1.6.
 
 Likely files: frontend/src/account/AccountAuthPages.jsx, frontend/src/i18n/index.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountAuthPages.test.js.
 
-Scope: Medium, 4 files.
+Scope: Medium, 5 files.
 
 ## Phase 2 - Profile
 
@@ -328,9 +328,27 @@ Likely files: backend/src/routes/profileAvatarRoutes.js, backend/src/lib/avatarS
 
 Scope: Medium, 5 files.
 
-### P3.3 Normalize avatar images
+### P3.3a Review and install sharp
 
-Description: Install/review sharp, then decode, strip metadata, normalize orientation, resize, and encode WebP.
+Description: Install the locked sharp dependency and record its lockfile, install-script, license, and npm-audit supply-chain review before image processing code is added.
+
+Acceptance:
+
+- [ ] The selected sharp version and lockfile diff are explicitly reviewed.
+- [ ] Install scripts, license, and npm-audit findings are recorded without secrets.
+- [ ] No unrelated runtime dependency is added.
+
+Verify: cd backend && npm audit --omit=dev, with reachability/mitigation recorded for any finding.
+
+Dependencies: P0.3.
+
+Likely files: backend/package.json, backend/package-lock.json, tasks/evidence/user-profile/phase-3-avatar.md.
+
+Scope: Small, 3 files.
+
+### P3.3b Normalize avatar images
+
+Description: Decode, strip metadata, normalize orientation, resize, and encode WebP using the reviewed sharp dependency.
 
 Acceptance:
 
@@ -338,17 +356,17 @@ Acceptance:
 - [ ] Spoofed/corrupt/decompression-limit cases fail.
 - [ ] Output contains no source metadata.
 
-Verify: avatar image unit tests and npm audit triage.
+Verify: cd backend && node --test test/avatarImage.test.js
 
-Dependencies: P0.3, P3.2.
+Dependencies: P3.2, P3.3a.
 
-Likely files: backend/package.json, backend/package-lock.json, backend/src/lib/avatarImage.js, backend/test/avatarImage.test.js, backend/test/fixtures/avatar/.
+Likely files: backend/src/lib/avatarImage.js, backend/test/avatarImage.test.js, backend/test/fixtures/avatar/.
 
-Scope: Medium, 4 files plus fixtures.
+Scope: Medium, 2 files plus one fixture directory; split again before editing if fixture discovery would make the task exceed five files.
 
-### P3.4 Build avatar UI
+### P3.4a Build avatar UI
 
-Description: Add upload/progress/preview/replace/delete and initials fallback to both profile surfaces.
+Description: Add upload/progress/preview/replace/delete and initials fallback to both profile surfaces without adding E2E files in this slice.
 
 Acceptance:
 
@@ -356,13 +374,31 @@ Acceptance:
 - [ ] Failed replacement preserves the current avatar.
 - [ ] Controls are keyboard accessible and retryable.
 
-Verify: unit/lint/build and focused customer/Admin Playwright tests.
+Verify: cd frontend && npm run lint && npm run build
 
-Dependencies: P3.2, P3.3.
+Dependencies: P3.2, P3.3b.
 
-Likely files: frontend/src/account/AvatarEditor.jsx, frontend/src/account/profileApi.js, frontend/src/account/ProfilePage.jsx, frontend/src/admin/ProfilePage.jsx, frontend/tests/avatarEditor.test.js.
+Likely files: frontend/src/account/AvatarEditor.jsx, frontend/src/account/profileApi.js, frontend/src/account/ProfilePage.jsx, frontend/src/admin/ProfilePage.jsx.
 
-Scope: Medium, 5 files.
+Scope: Medium, 4 files.
+
+### P3.4b Add avatar UI tests
+
+Description: Add deterministic unit and focused customer/Admin Playwright coverage after the shared avatar UI is stable.
+
+Acceptance:
+
+- [ ] Object URL cleanup, failed replacement, and initials fallback are covered.
+- [ ] Customer and Admin upload/replace/delete flows are covered.
+- [ ] Keyboard, retry, and expired-session behavior are asserted.
+
+Verify: cd frontend && node --test tests/avatarEditor.test.js && npx playwright test tests/account-avatar.e2e.spec.js
+
+Dependencies: P3.4a.
+
+Likely files: frontend/tests/avatarEditor.test.js, frontend/tests/account-avatar.e2e.spec.js.
+
+Scope: Small, 2 files.
 
 ### P3.5 Add cleanup observability
 
@@ -530,23 +566,41 @@ Likely files: backend/src/routes/accountLibraryRoutes.js, backend/src/lib/accoun
 
 Scope: Medium, 5 files.
 
-### P5.4 Integrate public actions
+### P5.4a Integrate public favorite actions
 
-Description: Add signed-in favorite controls and recent upsert after successful product/showroom view.
+Description: Add signed-in favorite controls to public product/showroom detail UI without coupling the action to 3D viewer lifecycle.
 
 Acceptance:
 
 - [ ] Anonymous browsing is unchanged.
+- [ ] Product/showroom favorite state and idempotent add/remove work.
+- [ ] Favorite write failure does not break detail rendering.
+
+Verify: cd frontend && node --test tests/accountFavoriteActions.test.js
+
+Dependencies: P5.2.
+
+Likely files: frontend/src/public/PublicWebsite.jsx, frontend/src/account/accountLibraryApi.js, frontend/tests/accountFavoriteActions.test.js.
+
+Scope: Medium, 3 files.
+
+### P5.4b Integrate viewer recency and E2E
+
+Description: Upsert recent history only after a successful product/showroom view and prove favorite/recency behavior with focused public/viewer smoke coverage.
+
+Acceptance:
+
+- [ ] Successful product/showroom views upsert recency; failed loads do not.
 - [ ] Library write failure never breaks 3D loading.
-- [ ] No Three.js/Object URL lifecycle regression.
+- [ ] No Three.js/Object URL lifecycle regression and anonymous browsing remains unchanged.
 
-Verify: focused unit tests and public/viewer Playwright smoke.
+Verify: cd frontend && node --test tests/accountRecentView.test.js && npx playwright test tests/public-account-actions.e2e.spec.js
 
-Dependencies: P5.2, P5.3.
+Dependencies: P5.3, P5.4a.
 
-Likely files: frontend/src/public/PublicWebsite.jsx, frontend/src/viewer/ProductViewerExperience.jsx, frontend/src/account/accountLibraryApi.js, frontend/tests/accountFavoriteActions.test.js, frontend/tests/accountRecentView.test.js.
+Likely files: frontend/src/viewer/ProductViewerExperience.jsx, frontend/tests/accountRecentView.test.js, frontend/tests/public-account-actions.e2e.spec.js.
 
-Scope: Medium, 5 files.
+Scope: Medium, 3 files.
 
 ### P5.5 Build library pages
 
@@ -586,23 +640,41 @@ Scope: Small, 2 files.
 
 ## Phase 6 - Privacy and release
 
-### P6.1 Complete current privacy center
+### P6.1a Complete current privacy center UI
 
-Description: Explain stored history and implement disable/clear controls without implying export/closure already exists.
+Description: Explain stored history and implement disable/clear controls without implying export/closure already exists; backend and E2E regression files remain in P6.1b.
 
 Acceptance:
 
 - [ ] User can understand, disable, and clear current behavioral data.
 - [ ] Future controls are clearly labeled as unavailable.
-- [ ] Confirmation and backend behavior are tested.
+- [ ] Confirmation and API error/success states are accessible and unit-tested.
 
-Verify: focused history/profile backend and account E2E.
+Verify: cd frontend && node --test tests/accountPrivacy.test.js && npm run check:i18n && npm run lint && npm run build
 
 Dependencies: P5.3, P5.6.
 
 Likely files: frontend/src/account/PrivacyPage.jsx, frontend/src/account/profileApi.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountPrivacy.test.js.
 
 Scope: Medium, 5 files.
+
+### P6.1b Verify privacy behavior end to end
+
+Description: Add focused backend regression and account E2E evidence for history disable/clear behavior after the privacy UI is complete.
+
+Acceptance:
+
+- [ ] Disabling history deletes both history tables transactionally and blocks new writes.
+- [ ] Clear/disable confirmation, success, failure, and expired-session behavior are covered.
+- [ ] Re-enabling history does not restore deleted rows.
+
+Verify: cd backend && node --test test/accountHistory.integration.test.js; cd ../frontend && npx playwright test tests/account-privacy.e2e.spec.js
+
+Dependencies: P5.3, P6.1a.
+
+Likely files: backend/test/accountHistory.integration.test.js, frontend/tests/account-privacy.e2e.spec.js.
+
+Scope: Small, 2 files.
 
 ### P6.2 Specify export/closure and future auth
 
@@ -616,7 +688,7 @@ Acceptance:
 
 Verify: documentation review.
 
-Dependencies: P6.1.
+Dependencies: P6.1b.
 
 Likely files: docs/17_ACCOUNT_EXPORT_AND_CLOSURE_SPEC.md, docs/18_FUTURE_AUTH_SPEC.md.
 
@@ -634,7 +706,7 @@ Acceptance:
 
 Verify: approved staging smoke and local config tests.
 
-Dependencies: implemented P1-P6 slices.
+Dependencies: P1.7, P2.4, P3.4b, P3.5, P4.4, P4.5, P5.4b, P5.6, P6.1b.
 
 Likely files: backend/.env.example, backend/src/lib/accountFeatureConfig.js, scripts/smoke-account-system.js, docs/06_DEPLOYMENT.md, frontend/tests/account-capabilities.e2e.spec.js.
 
