@@ -79,6 +79,11 @@ enum UserStatus {
   PENDING_PASSWORD_CHANGE
 }
 
+enum AccountType {
+  STAFF
+  CUSTOMER
+}
+
 enum OrganizationStatus {
   ACTIVE
   DISABLED
@@ -516,6 +521,7 @@ model User {
   username         String?    @unique
   displayName      String
   avatarUrl        String?
+  accountType      AccountType @default(STAFF)
   passwordHash     String
   status           UserStatus @default(ACTIVE)
   emailVerifiedAt  DateTime?
@@ -526,12 +532,27 @@ model User {
   systemRoles      SystemRoleAssignment[]
   sessions         Session[]
   loginAttempts    LoginAttempt[]
+  profile          UserProfile?
   submittedPublishReviews PublishReview[] @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[] @relation("PublishReviewReviewer")
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
   @@index([status])
+  @@index([accountType])
+}
+
+model UserProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatarKey        String?
+  locale           String   @default("vi")
+  theme            String   @default("system")
+  timezone         String   @default("Asia/Ho_Chi_Minh")
+  isHistoryEnabled Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }
 
 model Organization {
