@@ -36,9 +36,11 @@ import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
 import { requireSession } from "./middleware/auth.js";
-import { csrfProtection } from "./lib/csrf.js";
+import { buildCsrfCookieOptions, CSRF_COOKIE_NAME, csrfProtection } from "./lib/csrf.js";
+import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "./lib/sessionCookie.js";
 import { createProfileRouter } from "./routes/profileRoutes.js";
 import { createProfileAvatarRouter } from "./routes/profileAvatarRoutes.js";
+import { createProfileSessionRouter } from "./routes/profileSessionRoutes.js";
 import { profileMediaStorage } from "./lib/profileMediaStorage.js";
 
 dotenv.config();
@@ -138,6 +140,18 @@ app.use(
     client: prisma,
     csrfMiddleware: csrfProtection,
     requireSessionMiddleware: requireSession,
+  }),
+);
+app.use(
+  "/api/profile",
+  createProfileSessionRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+    sessionCookieName: SESSION_COOKIE_NAME,
+    csrfCookieName: CSRF_COOKIE_NAME,
+    sessionCookieOptions: buildSessionCookieOptions,
+    csrfCookieOptions: buildCsrfCookieOptions,
   }),
 );
 app.use(
