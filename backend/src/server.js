@@ -38,6 +38,8 @@ import { auditAdminMutation } from "./middleware/audit.js";
 import { requireSession } from "./middleware/auth.js";
 import { csrfProtection } from "./lib/csrf.js";
 import { createProfileRouter } from "./routes/profileRoutes.js";
+import { createProfileAvatarRouter } from "./routes/profileAvatarRoutes.js";
+import { profileMediaStorage } from "./lib/profileMediaStorage.js";
 
 dotenv.config();
 initBackendMonitoring();
@@ -134,6 +136,15 @@ app.use(
   "/api/profile",
   createProfileRouter(accountFeatureConfig, {
     client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+  }),
+);
+app.use(
+  "/api/profile",
+  createProfileAvatarRouter(accountFeatureConfig, {
+    client: prisma,
+    storage: profileMediaStorage,
     csrfMiddleware: csrfProtection,
     requireSessionMiddleware: requireSession,
   }),
