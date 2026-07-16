@@ -180,21 +180,39 @@ Likely files: frontend/src/AppRoot.jsx, frontend/src/account/AccountApp.jsx, fro
 
 Scope: Medium, 5 files.
 
-### P1.7 Build bilingual account auth pages
+### P1.7a Build account auth page logic
 
-Description: Build registration/login forms and vi/en copy against the locked P1.5 contract.
+Description: Build registration/login form logic and focused component tests against the locked P1.5 contract without changing locale tooling or shared account styles in this slice.
 
 Acceptance:
 
 - [ ] Register/login validation and all async states are accessible.
 - [ ] No role, organization, or accountType field is accepted or rendered.
-- [ ] vi/en keys match and login/register E2E passes.
+- [ ] Component tests cover success, validation, conflict, throttle, and expired-session behavior.
 
-Verify: cd frontend && node --test tests/accountAuthPages.test.js && npm run check:i18n && npm run lint && npm run build
+Verify: cd frontend && node --test tests/accountAuthPages.test.js
 
 Dependencies: P1.5, P1.6.
 
-Likely files: frontend/src/account/AccountAuthPages.jsx, frontend/src/i18n/index.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountAuthPages.test.js.
+Likely files: frontend/src/account/AccountAuthPages.jsx, frontend/tests/accountAuthPages.test.js.
+
+Scope: Small, 2 files.
+
+### P1.7b Integrate auth locale, tooling, and styles
+
+Description: Add matched vi/en account-auth copy, register the account locale namespace, and integrate practical responsive auth-page styles after form behavior is stable.
+
+Acceptance:
+
+- [ ] vi/en keys match and all auth states have user-facing copy.
+- [ ] Account auth pages use the existing i18n/tooling conventions without loading Admin or R3F bundles.
+- [ ] Responsive, keyboard/focus, lint, i18n, build, and login/register E2E gates pass.
+
+Verify: cd frontend && npm run check:i18n && npm run lint && npm run build && npm run check:bundle && npx playwright test tests/account-auth.e2e.spec.js
+
+Dependencies: P1.7a.
+
+Likely files: frontend/src/i18n/index.js, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/src/account/account.css, frontend/tests/account-auth.e2e.spec.js.
 
 Scope: Medium, 5 files.
 
@@ -248,7 +266,7 @@ Acceptance:
 
 Verify: frontend unit, lint, i18n, build.
 
-Dependencies: P2.2.
+Dependencies: P2.2, P1.7b.
 
 Likely files: frontend/src/account/ProfilePage.jsx, frontend/src/account/account.css, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json, frontend/tests/accountProfile.test.js.
 
@@ -706,7 +724,7 @@ Acceptance:
 
 Verify: approved staging smoke and local config tests.
 
-Dependencies: P1.7, P2.4, P3.4b, P3.5, P4.4, P4.5, P5.4b, P5.6, P6.1b.
+Dependencies: P1.7b, P2.3, P2.4, P3.4b, P3.5, P4.4, P4.5, P5.4b, P5.6, P6.1b.
 
 Likely files: backend/.env.example, backend/src/lib/accountFeatureConfig.js, scripts/smoke-account-system.js, docs/06_DEPLOYMENT.md, frontend/tests/account-capabilities.e2e.spec.js.
 

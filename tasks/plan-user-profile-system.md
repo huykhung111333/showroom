@@ -83,7 +83,8 @@ Checkpoint:
 - P1.4 Add bounded feature/rate configuration and anonymous account-capabilities endpoint.
 - P1.5 Implement CUSTOMER register/login/logout/me backend behind flags and limiters.
 - P1.6 Build lazy account shell, route resolution, and account API client from backend capabilities.
-- P1.7 Build bilingual /account/register and /account/login pages.
+- P1.7a Build /account/register and /account/login form logic with focused tests.
+- P1.7b Integrate bilingual locale, i18n tooling, and account auth styles.
 
 Checkpoint:
 
