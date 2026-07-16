@@ -11,7 +11,8 @@ import {
   initBackendMonitoring,
 } from "./lib/monitoring.js";
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
-import { storageConfig } from "./lib/storageProvider.js";
+import { storageConfig, storageProvider } from "./lib/storageProvider.js";
+import { parseAccountFeatureConfig } from "./lib/accountFeatureConfig.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
@@ -28,6 +29,7 @@ import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
 import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
+import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
@@ -38,6 +40,10 @@ dotenv.config();
 initBackendMonitoring();
 
 export const app = express();
+const accountFeatureConfig = parseAccountFeatureConfig(
+  process.env,
+  storageProvider.capabilities,
+);
 const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
 let shutdownState = null;
 
@@ -116,6 +122,10 @@ const adminLimiter = rateLimit({
 });
 
 app.use("/api/", apiLimiter);
+app.use(
+  "/api/account/capabilities",
+  createAccountCapabilitiesRouter(accountFeatureConfig),
+);
 app.use("/api/admin", adminLimiter);
 app.use("/api/admin", csrfProtection);
 app.use("/api/admin/auth", adminAuthRoutes);
