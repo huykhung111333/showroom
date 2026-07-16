@@ -1,4 +1,6 @@
 import { ApiError } from "../middleware/errors.js";
+import bcrypt from "bcryptjs";
+import prisma from "./prisma.js";
 
 export function assertSingleStaffRole({ systemRoles = [], organizationId = null, organizationRole = null }) {
   const uniqueSystemRoles = new Set(systemRoles);
@@ -30,4 +32,50 @@ export function assertStaffRoleUpdate(user, { systemRoles, organizationRole }) {
     organizationId: membership?.organizationId ?? null,
     organizationRole: organizationRole ?? membership?.role ?? null,
   });
+}
+
+export async function registerCustomer({ email, password, displayName }, client = prisma) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (await client.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } })) {
+    throw new ApiError(409, "An account with this email already exists");
+  }
+  return client.user.create({
+    data: {
+      email: normalizedEmail,
+      displayName: displayName.trim(),
+      passwordHash: bcrypt.hashSync(password, 12),
+      accountType: "CUSTOMER",
+      status: "ACTIVE",
+      profile: { create: {} },
+    },
+    include: { profile: true },
+  });
+}
+
+export async function buildCustomerAccountPayload(userId, client = prisma) {
+  const user = await client.user.findUnique({
+    where: { id: userId },
+    include: { profile: true },
+  });
+  if (!user || user.accountType !== "CUSTOMER") return null;
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      accountType: user.accountType,
+      status: user.status,
+      avatarUrl: null,
+      createdAt: user.createdAt,
+      lastLoginAt: user.lastLoginAt,
+    },
+    profile: user.profile
+      ? {
+          locale: user.profile.locale,
+          theme: user.profile.theme,
+          timezone: user.profile.timezone,
+          isHistoryEnabled: user.profile.isHistoryEnabled,
+        }
+      : null,
+  };
 }
