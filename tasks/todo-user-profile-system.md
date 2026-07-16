@@ -700,9 +700,9 @@ Description: Write separate specs before export/deletion/email/reset/OAuth/MFA i
 
 Acceptance:
 
-- [ ] Retention, reauthentication, provider linking, rollback are explicit.
-- [ ] No destructive deletion/provider integration is implemented.
-- [ ] Human review gates are recorded.
+- [x] Retention, reauthentication, provider linking, rollback are explicit.
+- [x] No destructive deletion/provider integration is implemented.
+- [x] Human review gates are recorded.
 
 Verify: documentation review.
 
