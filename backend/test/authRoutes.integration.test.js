@@ -100,6 +100,34 @@ test("login succeeds, sets an httpOnly cookie, and never returns a token", async
   assert.equal((await me.json()).user.email, user.email);
 });
 
+test("organization STAFF login and /me preserve role, scope, permissions, and CSRF contract", async () => {
+  const user = await makeUser({ system: false });
+  const org = await prisma.organization.create({
+    data: { name: `Login Org ${randomUUID()}`, slug: `login-org-${randomUUID()}` },
+  });
+  orgIds.push(org.id);
+  await prisma.organizationMembership.create({
+    data: { userId: user.id, organizationId: org.id, role: "ORG_EDITOR" },
+  });
+
+  const login = await post("/login", { emailOrUsername: user.email, password: PASSWORD });
+  assert.equal(login.status, 200);
+  const loginBody = await login.json();
+  assert.equal(loginBody.organization.id, org.id);
+  assert.equal(loginBody.organizationRole, "ORG_EDITOR");
+  assert.deepEqual(loginBody.systemRoles, []);
+  assert.ok(loginBody.permissions.includes("org.content.write"));
+  assert.ok(loginBody.csrfToken);
+
+  const auth = authFrom(login);
+  const me = await fetch(`${base}/me`, { headers: { Cookie: auth.cookieHeader } });
+  assert.equal(me.status, 200);
+  const meBody = await me.json();
+  assert.equal(meBody.organization.id, org.id);
+  assert.equal(meBody.organizationRole, "ORG_EDITOR");
+  assert.ok(meBody.csrfToken, "/me must re-arm CSRF for the cross-site Admin SPA");
+});
+
 test("wrong password and unknown user both return a generic 401", async () => {
   const user = await makeUser();
   const wrong = await post("/login", { emailOrUsername: user.email, password: "wrong-password-x" });

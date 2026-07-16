@@ -71,8 +71,9 @@ router.post(
 
     const passwordOk = await verifyPassword(password, user);
     const disabled = user?.status === "DISABLED";
+    const wrongAccountType = user?.accountType !== "STAFF";
 
-    if (!user || !passwordOk || disabled) {
+    if (!user || !passwordOk || disabled || wrongAccountType) {
       // Only count password failures against the lockout; disabled/unknown do not.
       if (user && !disabled) await registerFailedLogin(user);
       await recordLoginAttempt({
@@ -82,7 +83,7 @@ router.post(
         ipAddress,
         userAgent,
         success: false,
-        failureReason: !user ? "unknown-user" : disabled ? "disabled" : "bad-password",
+        failureReason: !user ? "unknown-user" : disabled ? "disabled" : wrongAccountType ? "wrong-account-type" : "bad-password",
       });
       await recordAuditEvent({
         action: "auth.login",
