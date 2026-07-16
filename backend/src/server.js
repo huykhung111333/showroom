@@ -35,7 +35,7 @@ import { createAccountLibraryRouter } from "./routes/accountLibraryRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
-import { auditAdminMutation } from "./middleware/audit.js";
+import { auditAdminMutation, auditSelfServiceMutation } from "./middleware/audit.js";
 import { requireCustomer, requireSession } from "./middleware/auth.js";
 import { buildCsrfCookieOptions, CSRF_COOKIE_NAME, csrfProtection } from "./lib/csrf.js";
 import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "./lib/sessionCookie.js";
@@ -143,6 +143,7 @@ app.use(
     requireCustomerMiddleware: requireCustomer,
   }),
 );
+app.use("/api/profile", auditSelfServiceMutation);
 app.use(
   "/api/profile",
   createProfileRouter(accountFeatureConfig, {
