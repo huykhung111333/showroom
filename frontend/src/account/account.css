@@ -1,0 +1,42 @@
+.account-page {
+  --account-paper: #f3f1ea;
+  --account-surface: #fffefa;
+  --account-ink: #171717;
+  --account-muted: #62605a;
+  --account-line: #d8d4ca;
+  --account-accent: #b53d1d;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: var(--account-ink);
+  background: linear-gradient(90deg, rgba(23, 23, 23, .035) 1px, transparent 1px), linear-gradient(rgba(23, 23, 23, .035) 1px, transparent 1px), var(--account-paper);
+  background-size: 32px 32px;
+  font: 16px/1.5 var(--sans);
+}
+.account-header, .account-footer { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 clamp(1rem, 4vw, 4rem); border-bottom: 1px solid var(--account-line); background: color-mix(in srgb, var(--account-paper) 92%, transparent); }
+.account-brand { color: var(--account-ink); font: 800 .82rem/1 var(--mono); letter-spacing: .12em; text-decoration: none; }
+.account-language, .account-language button { color: var(--account-ink); }
+.account-main { width: min(100% - 2rem, 72rem); display: grid; align-items: center; margin: 0 auto; padding: clamp(2rem, 7vw, 6rem) 0; box-sizing: border-box; }
+.account-home, .account-auth-card, .account-status { width: min(100%, 36rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 3rem); border: 1px solid var(--account-line); border-radius: var(--ui-radius-md); background: var(--account-surface); box-shadow: 0 1rem 3rem rgba(23, 23, 23, .08); box-sizing: border-box; }
+.account-home h1, .account-auth-card h1 { margin: 0; color: var(--account-ink); font-size: clamp(2rem, 7vw, 3.75rem); line-height: 1; letter-spacing: -.045em; }
+.account-home > p:not(.account-eyebrow), .account-auth-card header > p:not(.account-eyebrow) { margin: 1rem 0 0; color: var(--account-muted); }
+.account-eyebrow { margin: 0 0 1rem; color: var(--account-accent); font: 800 .72rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.account-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+.account-actions a { text-decoration: none; }
+.account-auth-card form { display: grid; gap: 1rem; margin-top: 2rem; }
+.account-field { display: grid; gap: .4rem; color: var(--account-ink); font-size: .86rem; font-weight: 700; }
+.account-field input { width: 100%; min-height: 46px; padding: 0 .8rem; border: 1px solid var(--account-line); border-radius: var(--ui-radius-sm); color: var(--account-ink); background: #fff; font: 400 1rem/1.2 var(--sans); box-sizing: border-box; }
+.account-field input:focus-visible, .account-checkbox input:focus-visible, .account-page a:focus-visible { outline: 3px solid color-mix(in srgb, var(--account-accent) 65%, white); outline-offset: 2px; }
+.account-field input[aria-invalid="true"] { border-color: var(--ui-danger); }
+.account-field small { color: var(--account-muted); font-weight: 400; }
+.account-field .account-field-error, .account-form-error, .account-status--error { color: var(--ui-danger); }
+.account-checkbox { display: inline-flex; width: fit-content; gap: .6rem; align-items: center; color: var(--account-muted); cursor: pointer; }
+.account-checkbox input { width: 1rem; height: 1rem; }
+.account-form-error { margin: 0; font-size: .9rem; }
+.account-submit { width: 100%; min-height: 48px; margin-top: .25rem; }
+.account-auth-switch { margin: 1.25rem 0 0; color: var(--account-muted); font-size: .9rem; text-align: center; }
+.account-auth-switch a { color: var(--account-accent); font-weight: 700; }
+.account-footer { min-height: 52px; justify-content: center; border-top: 1px solid var(--account-line); border-bottom: 0; color: var(--account-muted); font-size: .78rem; }
+@media (max-width: 480px) { .account-main { width: min(100% - 1rem, 72rem); padding: 1rem 0; } .account-home, .account-auth-card, .account-status { padding: 1.25rem; } .account-actions { display: grid; } }
+@media (prefers-color-scheme: dark) { .account-page { --account-paper: #191816; --account-surface: #23221f; --account-ink: #f6f3eb; --account-muted: #b6b0a4; --account-line: #45413a; --account-accent: #f28a68; } .account-field input { background: #191816; } }
+@media (prefers-reduced-motion: reduce) { .account-page *, .account-page *::before, .account-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }

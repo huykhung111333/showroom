@@ -4,6 +4,7 @@ const PublicWebsite = lazy(() => import("./public/PublicWebsite"));
 const AdminApp = lazy(() =>
   import("./admin/AdminApp").then((module) => ({ default: module.AdminApp })),
 );
+const AccountApp = lazy(() => import("./account/AccountApp"));
 
 export function AppRoot() {
   const [location, setLocation] = useState(() => getLocation());
@@ -23,6 +24,7 @@ export function AppRoot() {
   return (
     <Suspense fallback={<RouteLoading label="Loading page..." />}>
       {route.kind === "admin" && <AdminApp onNavigate={setPathname} />}
+      {route.kind === "account" && <AccountApp pathname={location.pathname} />}
       {route.kind === "public" && <PublicWebsite />}
     </Suspense>
   );
@@ -42,6 +44,10 @@ function getLocation() {
 function parseRoute(pathname) {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return { kind: "admin" };
+  }
+
+  if (pathname === "/account" || pathname.startsWith("/account/")) {
+    return { kind: "account" };
   }
 
   return { kind: "public" };

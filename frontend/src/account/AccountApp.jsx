@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "../components/ui/Button";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
+import { AccountAuthPage } from "./AccountAuthPages.jsx";
+import { accountApi } from "./accountApi.js";
+import { navigateAccount, parseAccountRoute } from "./accountRoutes.js";
+import "./account.css";
+
+export default function AccountApp({ pathname }) {
+  const { t } = useTranslation("account");
+  const route = parseAccountRoute(pathname) ?? { kind: "not-found" };
+  const [boot, setBoot] = useState({ status: "loading", capabilities: null, me: null, error: null });
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    accountApi.boot()
+      .then(({ capabilities, me }) => {
+        if (active) setBoot({ status: "ready", capabilities, me, error: null });
+      })
+      .catch((error) => {
+        if (active) setBoot({ status: "error", capabilities: null, me: null, error });
+      });
+    return () => { active = false; };
+  }, []);
+
+  function handleAuthenticated(me) {
+    setBoot((current) => ({ ...current, status: "ready", me, error: null }));
+    navigateAccount("/account", { replace: true });
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await accountApi.logout();
+    } finally {
+      setBoot((current) => ({ ...current, me: null }));
+      setLoggingOut(false);
+      navigateAccount("/account/login", { replace: true });
+    }
+  }
+
+  let content;
+  if (boot.status === "loading") {
+    content = <AccountStatus>{t("shell.loading")}</AccountStatus>;
+  } else if (boot.status === "error") {
+    content = <AccountStatus error>{t(boot.error?.status === 403 ? "shell.staffSession" : "shell.loadError")}</AccountStatus>;
+  } else if (route.kind === "register" && !boot.me) {
+    content = boot.capabilities?.customerRegistrationEnabled
+      ? <AccountAuthPage api={accountApi} mode="register" onAuthenticated={handleAuthenticated} />
+      : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
+  } else if (route.kind === "login" && !boot.me) {
+    content = <AccountAuthPage api={accountApi} mode="login" onAuthenticated={handleAuthenticated} />;
+  } else if (boot.me) {
+    content = <SignedInHome loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
+  } else if (route.kind === "not-found") {
+    content = <AccountUnavailable title={t("notFound.title")} description={t("notFound.description")} />;
+  } else {
+    content = <SignedOutHome canRegister={Boolean(boot.capabilities?.customerRegistrationEnabled)} t={t} />;
+  }
+
+  return (
+    <div className="account-page">
+      <header className="account-header">
+        <AccountLink className="account-brand" href="/">SHOWROOM / 3D</AccountLink>
+        <LanguageSwitcher className="account-language" />
+      </header>
+      <main className="account-main" id="account-main">{content}</main>
+      <footer className="account-footer">{t("shell.footer")}</footer>
+    </div>
+  );
+}
+
+function SignedOutHome({ canRegister, t }) {
+  return (
+    <section className="account-home">
+      <p className="account-eyebrow">{t("home.eyebrow")}</p>
+      <h1>{t("home.title")}</h1>
+      <p>{t("home.description")}</p>
+      <div className="account-actions">
+        <AccountLink className="ui-button ui-button--primary ui-button--lg" href="/account/login">{t("home.login")}</AccountLink>
+        {canRegister && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/register">{t("home.register")}</AccountLink>}
+      </div>
+    </section>
+  );
+}
+
+function SignedInHome({ loggingOut, me, onLogout, route, t }) {
+  const displayName = me.user?.displayName || me.profile?.displayName || me.user?.email || t("signedIn.customer");
+  const isHome = ["home", "login", "register"].includes(route.kind);
+  return (
+    <section className="account-home">
+      <p className="account-eyebrow">{t("signedIn.eyebrow")}</p>
+      <h1>{isHome ? t("signedIn.welcome", { name: displayName }) : t("signedIn.featureTitle")}</h1>
+      <p>{isHome ? t("signedIn.description") : t("signedIn.featureDescription")}</p>
+      <div className="account-actions">
+        {!isHome && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account">{t("signedIn.back")}</AccountLink>}
+        <Button disabled={loggingOut} onClick={onLogout} size="lg" variant="secondary">
+          {t(loggingOut ? "signedIn.loggingOut" : "signedIn.logout")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function AccountUnavailable({ title, description }) {
+  const { t } = useTranslation("account");
+  return (
+    <section className="account-home">
+      <h1>{title}</h1>
+      <p>{description}</p>
+      <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/login">{t("notFound.signIn")}</AccountLink>
+    </section>
+  );
+}
+
+function AccountStatus({ children, error = false }) {
+  return <div className={`account-status${error ? " account-status--error" : ""}`} role={error ? "alert" : "status"}>{children}</div>;
+}
+
+function AccountLink({ href, onClick, ...props }) {
+  function handleClick(event) {
+    onClick?.(event);
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!href.startsWith("/account")) return;
+    event.preventDefault();
+    navigateAccount(href);
+  }
+  return <a {...props} href={href} onClick={handleClick} />;
+}
