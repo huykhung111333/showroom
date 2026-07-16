@@ -21,9 +21,9 @@ Description: Add a read-only audit for existing User, system-role, and organizat
 
 Acceptance:
 
-- [ ] Report counts and non-secret user ids for every invalid combination.
-- [ ] Do not mutate users, roles, memberships, or sessions.
-- [ ] Record required manual resolutions.
+- [x] Report counts and non-secret user ids for every invalid combination.
+- [x] Do not mutate users, roles, memberships, or sessions.
+- [x] Record required manual resolutions.
 
 Verify: cd backend && node scripts/auditAccountTypes.js --dry-run
 
@@ -39,9 +39,9 @@ Description: Extend tests for current login, me, password change, session revoca
 
 Acceptance:
 
-- [ ] Current STAFF behavior is captured before refactoring.
-- [ ] Representative Admin authorization remains covered.
-- [ ] Production behavior does not change.
+- [x] Current STAFF behavior is captured before refactoring.
+- [x] Representative Admin authorization remains covered.
+- [x] Production behavior does not change.
 
 Verify: cd backend && node --test test/authRoutes.integration.test.js test/sessionAuth.integration.test.js
 
@@ -78,9 +78,9 @@ Description: Add AccountType, UserProfile, relations, and STAFF backfill without
 
 Acceptance:
 
-- [ ] Existing users become STAFF.
-- [ ] Existing roles, memberships, and sessions are unchanged.
-- [ ] Migration and Prisma generation pass.
+- [x] Existing users become STAFF.
+- [x] Existing roles, memberships, and sessions are unchanged.
+- [x] Migration and Prisma generation pass.
 
 Verify: cd backend && npm run prisma:generate && npm test
 
@@ -96,9 +96,9 @@ Description: Include accountType in resolved actors and add requireSession, requ
 
 Acceptance:
 
-- [ ] STAFF permission derivation is unchanged.
-- [ ] CUSTOMER fails before Admin handlers run.
-- [ ] Revoked/expired/disabled sessions remain rejected.
+- [x] STAFF permission derivation is unchanged.
+- [x] CUSTOMER fails before Admin handlers run.
+- [x] Revoked/expired/disabled sessions remain rejected.
 
 Verify: focused session/admin auth tests.
 
@@ -114,9 +114,9 @@ Description: Prevent new system-role + organization-role mixing and multiple eff
 
 Acceptance:
 
-- [ ] Admin create/update rejects invalid combinations.
-- [ ] Existing valid user management remains compatible.
-- [ ] Errors keep message/details/requestId shape.
+- [x] Admin create/update rejects invalid combinations.
+- [x] Existing valid user management remains compatible.
+- [x] Errors keep message/details/requestId shape.
 
 Verify: userRoutes.integration.test.js and accountSchema.test.js.
 
@@ -132,9 +132,9 @@ Description: Parse the five false-by-default flags and bounded rate-limit overri
 
 Acceptance:
 
-- [ ] Invalid flag dependency combinations fail configuration parsing.
-- [ ] Capability response contains booleans only and never grants authorization.
-- [ ] Defaults and bounds exactly match spec sections 20-21.
+- [x] Invalid flag dependency combinations fail configuration parsing.
+- [x] Capability response contains booleans only and never grants authorization.
+- [x] Defaults and bounds exactly match spec sections 20-21.
 
 Verify: cd backend && node --test test/accountFeatureConfig.test.js
 
@@ -150,9 +150,9 @@ Description: Add register/login/logout/me using existing password, throttle, ses
 
 Acceptance:
 
-- [ ] Register accepts only email/password/displayName and creates CUSTOMER.
-- [ ] Account login rejects STAFF; Admin login rejects CUSTOMER.
-- [ ] Duplicate email, throttling, and safe errors are tested.
+- [x] Register accepts only email/password/displayName and creates CUSTOMER.
+- [x] Account login rejects STAFF; Admin login rejects CUSTOMER.
+- [x] Duplicate email, throttling, and safe errors are tested.
 
 Verify: cd backend && node --test test/accountAuth.integration.test.js
 
@@ -168,9 +168,9 @@ Description: Add lazy account route resolution, capability/session boot, shell, 
 
 Acceptance:
 
-- [ ] Account pages do not import Admin/editor/R3F bundles.
-- [ ] CUSTOMER capability/session boot and logout paths work.
-- [ ] STAFF and expired-session states are safe.
+- [x] Account pages do not import Admin/editor/R3F bundles.
+- [x] CUSTOMER capability/session boot and logout paths work.
+- [x] STAFF and expired-session states are safe.
 
 Verify: cd frontend && node --test tests/accountRoutes.test.js && npm run lint && npm run build && npm run check:bundle
 
@@ -186,9 +186,9 @@ Description: Build registration/login form logic and focused component tests aga
 
 Acceptance:
 
-- [ ] Register/login validation and all async states are accessible.
-- [ ] No role, organization, or accountType field is accepted or rendered.
-- [ ] Component tests cover success, validation, conflict, throttle, and expired-session behavior.
+- [x] Register/login validation and all async states are accessible.
+- [x] No role, organization, or accountType field is accepted or rendered.
+- [x] Component tests cover success, validation, conflict, throttle, and expired-session behavior.
 
 Verify: cd frontend && node --test tests/accountAuthPages.test.js
 
@@ -204,8 +204,8 @@ Description: Add matched vi/en account-auth copy, register the account locale na
 
 Acceptance:
 
-- [ ] vi/en keys match and all auth states have user-facing copy.
-- [ ] Account auth pages use the existing i18n/tooling conventions without loading Admin or R3F bundles.
+- [x] vi/en keys match and all auth states have user-facing copy.
+- [x] Account auth pages use the existing i18n/tooling conventions without loading Admin or R3F bundles.
 - [ ] Responsive, keyboard/focus, lint, i18n, build, and login/register E2E gates pass.
 
 Verify: cd frontend && npm run check:i18n && npm run lint && npm run build && npm run check:bundle && npx playwright test tests/account-auth.e2e.spec.js
@@ -224,9 +224,9 @@ Description: Add owner-scoped GET/PATCH and additive profile serializer.
 
 Acceptance:
 
-- [ ] Only allowlisted fields are writable.
-- [ ] Locale/theme/timezone/history values validate.
-- [ ] Sensitive fields and avatarKey never leave serializer.
+- [x] Only allowlisted fields are writable.
+- [x] Locale/theme/timezone/history values validate.
+- [x] Sensitive fields and avatarKey never leave serializer.
 
 Verify: cd backend && node --test test/profileRoutes.integration.test.js
 
@@ -242,9 +242,9 @@ Description: Add credential/CSRF profile helpers and signed-in preference hydrat
 
 Acceptance:
 
-- [ ] Server is source of truth for signed-in preferences.
-- [ ] Anonymous theme/language behavior remains unchanged.
-- [ ] Timeout/session-expiry errors match current conventions.
+- [x] Server is source of truth for signed-in preferences.
+- [x] Anonymous theme/language behavior remains unchanged.
+- [x] Timeout/session-expiry errors match current conventions.
 
 Verify: focused profile/theme/i18n unit tests.
 
@@ -260,9 +260,9 @@ Description: Add editable identity/preferences form with all async and validatio
 
 Acceptance:
 
-- [ ] Allowed fields persist; email/type are read-only.
-- [ ] Dirty/save/error handling is accessible.
-- [ ] Responsive and keyboard behavior passes review.
+- [x] Allowed fields persist; email/type are read-only.
+- [x] Dirty/save/error handling is accessible.
+- [x] Responsive and keyboard behavior passes review.
 
 Verify: frontend unit, lint, i18n, build.
 
@@ -278,9 +278,9 @@ Description: Add Admin profile route using the same API with read-only role/org 
 
 Acceptance:
 
-- [ ] Admin navigation remains permission-safe.
-- [ ] Only common fields are editable.
-- [ ] Pending-password and session expiry behavior remains intact.
+- [x] Admin navigation remains permission-safe.
+- [x] Only common fields are editable.
+- [x] Pending-password and session expiry behavior remains intact.
 
 Verify: accountNav/adminProfile tests, lint, build.
 
@@ -298,9 +298,9 @@ Description: Add ProfileAvatarUpload, state enum, indexes, ownership relation, 1
 
 Acceptance:
 
-- [ ] Schema and migration match spec section 6 exactly.
-- [ ] Existing profile/user data is unchanged.
-- [ ] Transition helper tests reject every illegal transition.
+- [x] Schema and migration match spec section 6 exactly.
+- [x] Existing profile/user data is unchanged.
+- [x] Transition helper tests reject every illegal transition.
 
 Verify: cd backend && npm run prisma:generate && node --test test/profileAvatarUploadState.test.js
 
@@ -316,9 +316,9 @@ Description: Add staging, promotion, 300-second private-R2 presigned read, authe
 
 Acceptance:
 
-- [ ] Safe server-generated keys work locally and on R2.
-- [ ] R2_PUBLIC_READ_ONLY reports avatar mutation unavailable and never returns a public avatar URL.
-- [ ] Asset service/permissions are not reused.
+- [x] Safe server-generated keys work locally and on R2.
+- [x] R2_PUBLIC_READ_ONLY reports avatar mutation unavailable and never returns a public avatar URL.
+- [x] Asset service/permissions are not reused.
 
 Verify: focused provider tests; Worker tests if Worker changes.
 
@@ -334,9 +334,9 @@ Description: Add initiate/complete/delete with ownership, expiry, inspection, at
 
 Acceptance:
 
-- [ ] Client cannot choose a key or complete another user's upload.
-- [ ] Replacement activates only after successful promotion/update.
-- [ ] No Asset/preview/dedup row or job is created.
+- [x] Client cannot choose a key or complete another user's upload.
+- [x] Replacement activates only after successful promotion/update.
+- [x] No Asset/preview/dedup row or job is created.
 
 Verify: avatarRoutes.integration.test.js.
 
@@ -352,9 +352,9 @@ Description: Install the locked sharp dependency and record its lockfile, instal
 
 Acceptance:
 
-- [ ] The selected sharp version and lockfile diff are explicitly reviewed.
-- [ ] Install scripts, license, and npm-audit findings are recorded without secrets.
-- [ ] No unrelated runtime dependency is added.
+- [x] The selected sharp version and lockfile diff are explicitly reviewed.
+- [x] Install scripts, license, and npm-audit findings are recorded without secrets.
+- [x] No unrelated runtime dependency is added.
 
 Verify: cd backend && npm audit --omit=dev, with reachability/mitigation recorded for any finding.
 
@@ -370,9 +370,9 @@ Description: Decode, strip metadata, normalize orientation, resize, and encode W
 
 Acceptance:
 
-- [ ] JPEG/PNG/WebP only, maximum 5 MiB input and 512x512 output.
-- [ ] Spoofed/corrupt/decompression-limit cases fail.
-- [ ] Output contains no source metadata.
+- [x] JPEG/PNG/WebP only, maximum 5 MiB input and 512x512 output.
+- [x] Spoofed/corrupt/decompression-limit cases fail.
+- [x] Output contains no source metadata.
 
 Verify: cd backend && node --test test/avatarImage.test.js
 
@@ -388,9 +388,9 @@ Description: Add upload/progress/preview/replace/delete and initials fallback to
 
 Acceptance:
 
-- [ ] Object URLs are revoked on replace/unmount.
-- [ ] Failed replacement preserves the current avatar.
-- [ ] Controls are keyboard accessible and retryable.
+- [x] Object URLs are revoked on replace/unmount.
+- [x] Failed replacement preserves the current avatar.
+- [x] Controls are keyboard accessible and retryable.
 
 Verify: cd frontend && npm run lint && npm run build
 
@@ -424,9 +424,9 @@ Description: Make old/staged cleanup failures redacted, visible, and idempotentl
 
 Acceptance:
 
-- [ ] Cleanup failure does not undo an activated avatar.
-- [ ] Logs contain correlation but no signed URL/secret.
-- [ ] Maintenance path is idempotent.
+- [x] Cleanup failure does not undo an activated avatar.
+- [x] Logs contain correlation but no signed URL/secret.
+- [x] Maintenance path is idempotent.
 
 Verify: failure-injection and log-redaction tests.
 
@@ -444,9 +444,9 @@ Description: Add paginated session list and idempotent own/other-session revocat
 
 Acceptance:
 
-- [ ] Current session is identified without token/hash.
-- [ ] Cross-user ids return 404.
-- [ ] Revoking current session clears cookie safely.
+- [x] Current session is identified without token/hash.
+- [x] Cross-user ids return 404.
+- [x] Revoking current session clears cookie safely.
 
 Verify: profileSessions.integration.test.js.
 
@@ -462,9 +462,9 @@ Description: Reuse one service for /api/profile/password and the backward-compat
 
 Acceptance:
 
-- [ ] Password policy/current-password behavior is unchanged.
-- [ ] Other sessions revoke atomically.
-- [ ] Existing Admin response remains compatible.
+- [x] Password policy/current-password behavior is unchanged.
+- [x] Other sessions revoke atomically.
+- [x] Existing Admin response remains compatible.
 
 Verify: existing auth tests plus profile password tests.
 
@@ -536,9 +536,9 @@ Description: Add explicit favorite/history models, indexes, relations, and delet
 
 Acceptance:
 
-- [ ] Schema matches uniqueness/index contracts.
-- [ ] Existing catalog data is not rewritten.
-- [ ] Prisma generation/migration tests pass.
+- [x] Schema matches uniqueness/index contracts.
+- [x] Existing catalog data is not rewritten.
+- [x] Prisma generation/migration tests pass.
 
 Verify: prisma generate and accountLibrarySchema.test.js.
 
@@ -554,9 +554,9 @@ Description: Add CUSTOMER-only idempotent favorite routes, public-target checks,
 
 Acceptance:
 
-- [ ] PUT/DELETE are idempotent and owner-scoped.
-- [ ] Unpublished/unavailable targets are handled as specified.
-- [ ] Stable pagination works for product/showroom.
+- [x] PUT/DELETE are idempotent and owner-scoped.
+- [x] Unpublished/unavailable targets are handled as specified.
+- [x] Stable pagination works for product/showroom.
 
 Verify: accountFavorites.integration.test.js.
 
