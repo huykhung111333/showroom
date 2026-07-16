@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/ui/Button";
+import { AvatarEditor } from "./AvatarPicture.jsx";
 import { profileApi } from "./profileApi.js";
 import {
   applyProfilePreferences,
@@ -45,6 +46,12 @@ export function ProfilePage({ initialMe, onProfileUpdated, onSessionExpired }) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
     setSaved(false);
+  }
+
+  function updateAvatar(avatarUrl) {
+    const payload = { ...state.payload, user: { ...state.payload?.user, avatarUrl } };
+    setState((current) => ({ ...current, payload }));
+    onProfileUpdated?.(payload);
   }
 
   async function save(event) {
@@ -93,6 +100,14 @@ export function ProfilePage({ initialMe, onProfileUpdated, onSessionExpired }) {
       </header>
 
       <form onSubmit={save} ref={formRef} noValidate>
+        <AvatarEditor
+          api={profileApi}
+          avatarUrl={state.payload?.user?.avatarUrl}
+          displayName={draft.displayName || state.payload?.user?.email}
+          onAvatarChanged={updateAvatar}
+          onSessionExpired={onSessionExpired}
+          t={t}
+        />
         <ProfileField error={errors.displayName} label={t("fields.displayName")} name="displayName" t={t}>
           <input name="displayName" id="profile-displayName" maxLength={200} value={draft.displayName} aria-invalid={Boolean(errors.displayName)} aria-describedby={errors.displayName ? "profile-displayName-error" : undefined} onChange={(event) => updateField("displayName", event.target.value)} />
         </ProfileField>

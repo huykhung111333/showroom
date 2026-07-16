@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../components/ui/Button";
 import { writeStoredLanguage } from "../i18n/languages.js";
 import { createProfileApi } from "../account/profileApi.js";
+import { AvatarEditor } from "../account/AvatarPicture.jsx";
 import { buildProfileDraft, normalizeProfileDraft, serverFieldErrors, validateProfileDraft } from "../account/profilePreferences.js";
 import { getCsrfToken } from "./csrfToken.js";
 import { applyEffectiveTheme, resolveEffectiveTheme, writeStoredThemePreference } from "./theme.js";
@@ -44,6 +45,12 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
     setSaved(false);
+  }
+
+  function updateAvatar(avatarUrl) {
+    const payload = { ...state.payload, user: { ...state.payload?.user, avatarUrl } };
+    setState((current) => ({ ...current, payload }));
+    onProfileUpdated?.(payload);
   }
 
   async function save(event) {
@@ -101,6 +108,15 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
         </div>
       </div>
       <form onSubmit={save} ref={formRef} noValidate>
+        <AvatarEditor
+          api={staffProfileApi}
+          avatarUrl={payload.user?.avatarUrl}
+          displayName={draft.displayName || payload.user?.email}
+          onAvatarChanged={updateAvatar}
+          onSessionExpired={onSessionExpired}
+          t={t}
+          variant="admin"
+        />
         <fieldset className="admin-fieldset admin-asset-form-grid">
           <legend>{t("profile.identity")}</legend>
           <StaffField error={errors.displayName} label={t("profile.displayName")} name="displayName" t={t}>
