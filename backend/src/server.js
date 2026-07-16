@@ -35,7 +35,9 @@ import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation } from "./middleware/audit.js";
+import { requireSession } from "./middleware/auth.js";
 import { csrfProtection } from "./lib/csrf.js";
+import { createProfileRouter } from "./routes/profileRoutes.js";
 
 dotenv.config();
 initBackendMonitoring();
@@ -128,6 +130,14 @@ app.use(
   createAccountCapabilitiesRouter(accountFeatureConfig),
 );
 app.use("/api/account/auth", csrfProtection, createAccountAuthRouter(accountFeatureConfig));
+app.use(
+  "/api/profile",
+  createProfileRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+  }),
+);
 app.use("/api/admin", adminLimiter);
 app.use("/api/admin", csrfProtection);
 app.use("/api/admin/auth", adminAuthRoutes);
