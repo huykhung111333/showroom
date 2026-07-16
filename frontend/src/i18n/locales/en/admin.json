@@ -1,5 +1,6 @@
 {
   "nav": {
+    "profile": "My Profile",
     "ariaLabel": "Admin navigation",
     "group": {
       "work": "Work",
@@ -94,6 +95,7 @@
     "fallbackTitle": "Admin"
   },
   "pageTitles": {
+    "profile": "My Profile",
     "ops-overview": "Overview",
     "products-list": "Products",
     "product-edit": "Edit Product",
@@ -116,6 +118,40 @@
     "showroomEditor": "Loading showroom editor..."
   },
   "notFound": "Route not found",
+  "profile": {
+    "title": "My Profile",
+    "description": "Update your shared identity and preferences. Access, roles, and organization membership are managed separately.",
+    "loading": "Loading your profile...",
+    "identity": "Identity and access context",
+    "preferences": "Preferences",
+    "displayName": "Display name",
+    "email": "Email",
+    "accountType": "Account type",
+    "role": "Role",
+    "organization": "Organization",
+    "systemScope": "System scope",
+    "noRole": "No active role",
+    "locale": "Language",
+    "theme": "Theme",
+    "themes": { "system": "System", "light": "Light", "dark": "Dark" },
+    "timezone": "Timezone",
+    "readOnly": "Read-only",
+    "save": "Save changes",
+    "saving": "Saving...",
+    "saved": "Profile saved.",
+    "validation": {
+      "displayNameRequired": "Enter a display name.",
+      "displayNameLength": "Display name must be 200 characters or fewer.",
+      "localeInvalid": "Choose a supported language.",
+      "themeInvalid": "Choose a supported theme.",
+      "timezoneRequired": "Enter an IANA timezone."
+    },
+    "errors": {
+      "load": "We could not load your profile. Try again later.",
+      "save": "We could not save your profile. Try again later.",
+      "timeout": "Saving took too long. Check your connection and try again."
+    }
+  },
   "login": {
     "title": "Admin Dashboard",
     "tagline": "Sign in to manage your showroom content.",
