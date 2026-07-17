@@ -7,6 +7,7 @@ import { AccountAuthPage } from "./AccountAuthPages.jsx";
 import { ProfilePage } from "./ProfilePage.jsx";
 import { SecurityPage } from "./SecurityPage.jsx";
 import { PersonalLibraryPage } from "./PersonalLibraryPage.jsx";
+import { PrivacyPage } from "./PrivacyPage.jsx";
 import { accountApi } from "./accountApi.js";
 import { navigateAccount, parseAccountRoute } from "./accountRoutes.js";
 import { applyProfilePreferences } from "./profilePreferences.js";
@@ -79,6 +80,10 @@ export default function AccountApp({ pathname }) {
     content = <PersonalLibraryPage mode={route.kind} onSessionExpired={handleSessionExpired} />;
   } else if (["favorites", "recently-viewed"].includes(route.kind) && !boot.me) {
     content = <AccountUnavailable title={t("library.sessionRequiredTitle")} description={t("library.sessionRequiredDescription")} />;
+  } else if (route.kind === "privacy" && boot.me && boot.capabilities?.accountProfileEnabled && boot.capabilities?.accountHistoryEnabled) {
+    content = <PrivacyPage csrfTokenProvider={accountApi.getCsrfToken} initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
+  } else if (route.kind === "privacy" && !boot.me) {
+    content = <AccountUnavailable title={t("privacy.sessionRequiredTitle")} description={t("privacy.sessionRequiredDescription")} />;
   } else if (boot.me) {
     content = <SignedInHome capabilities={boot.capabilities} loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
   } else if (route.kind === "not-found") {
@@ -126,6 +131,7 @@ function SignedInHome({ capabilities, loggingOut, me, onLogout, route, t }) {
         {isHome && capabilities?.accountProfileEnabled && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/security">{t("security.nav")}</AccountLink>}
         {isHome && capabilities?.accountLibraryEnabled && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/favorites">{t("library.favoritesNav")}</AccountLink>}
         {isHome && capabilities?.accountHistoryEnabled && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/recently-viewed">{t("library.recentNav")}</AccountLink>}
+        {isHome && capabilities?.accountProfileEnabled && capabilities?.accountHistoryEnabled && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/privacy">{t("privacy.nav")}</AccountLink>}
         {!isHome && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account">{t("signedIn.back")}</AccountLink>}
         <Button disabled={loggingOut} onClick={onLogout} size="lg" variant="secondary">
           {t(loggingOut ? "signedIn.loggingOut" : "signedIn.logout")}
