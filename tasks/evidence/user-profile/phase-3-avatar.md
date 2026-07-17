@@ -1,7 +1,7 @@
 # Phase 3 - Avatar Evidence
 
-Status: IN_PROGRESS
-Updated: 2026-07-16
+Status: EXTERNAL_PENDING
+Updated: 2026-07-18
 Spec: docs/16_USER_PROFILE_SYSTEM_SPEC.md
 Plan: tasks/plan-user-profile-system.md
 
@@ -11,7 +11,7 @@ Plan: tasks/plan-user-profile-system.md
 - Worktree: C:\Study\showroom-user-profile
 - Base commit: 40c15fea
 - Relevant commits/diff: 1f80bc4, bf4f61b, 72f856c, 93efed0, 3ec29a16, cb77796
-- Implemented tasks: P3.0, P3.1, P3.2, P3.3a, P3.3b, P3.4a, P3.5; focused browser E2E remains in progress.
+- Implemented tasks: P3.0-P3.5 local implementation and Customer/Staff browser lifecycle complete.
 
 ## Changes
 
@@ -36,6 +36,7 @@ Plan: tasks/plan-user-profile-system.md
 | `npx prisma migrate deploy && npx prisma generate` on isolated PostgreSQL | 0 | 41 migrations applied; client generated |
 | `node --test tests/avatarEditor.test.js tests/profileApi.test.js tests/accountProfile.test.js tests/adminProfile.test.js` | 0 | 13 passed |
 | `npm run check:i18n && npm run lint && npm run build` | 0 | passed; only the existing large Three.js chunk warning remains |
+| `npx playwright test tests/account-system.e2e.spec.js` | 0 | 2 passed; Customer and Staff upload/replace/delete covered |
 
 ## Security and authorization evidence
 
@@ -55,10 +56,10 @@ Plan: tasks/plan-user-profile-system.md
 
 - Real private R2 signed GET/upload and provider permissions require staging credentials.
 - Real private-R2 upload/read/delete and scheduled cleanup execution remain staging-only checks.
-- Focused Customer/Admin avatar Playwright coverage remains incomplete at this checkpoint.
+- No local avatar criterion remains unverified; the real private-R2 capability/smoke is external.
 
 ## Remaining risk and next allowed task
 
 - Remaining risk: private provider is not end-to-end verified with real R2 credentials; image paths are covered locally with generated hostile/corrupt cases.
-- Next task: P3.4a/P3.4b and staging provider smoke.
-- Human decision required: none for local work; staging enablement remains external.
+- Next task: approved staging provider smoke.
+- Human decision required: staging credentials and enablement.

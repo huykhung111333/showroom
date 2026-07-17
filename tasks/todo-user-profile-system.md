@@ -2,7 +2,7 @@
 
 Source: docs/16_USER_PROFILE_SYSTEM_SPEC.md
 Plan: tasks/plan-user-profile-system.md
-Status: Autonomy-hardened; no implementation has started.
+Status: Local implementation complete; external staging capability/smoke and human rollout approval remain pending.
 
 Browser-test note: the P1.7b, P3.4b, P4.4, P5.4b, P5.6, and P6.1b customer journeys are implemented in one serial lifecycle spec, `frontend/tests/account-system.e2e.spec.js`, while each task keeps its focused unit/integration gate.
 
@@ -60,9 +60,9 @@ Description: Verify sharp, private-R2 presigned GetObject, authenticated local r
 Acceptance:
 
 - [ ] Target-environment capabilities are evidenced without trusting dashboard state.
-- [ ] Private R2 sign/read/write primitives are confirmed by tests.
-- [ ] Local authenticated read and public-read-only disable behavior are testable.
-- [ ] No provider state is changed.
+- [x] Private R2 sign/read/write primitives are confirmed by tests.
+- [x] Local authenticated read and public-read-only disable behavior are testable.
+- [x] No provider state is changed.
 
 Verify: read-only capability check and documented approval.
 
@@ -208,7 +208,7 @@ Acceptance:
 
 - [x] vi/en keys match and all auth states have user-facing copy.
 - [x] Account auth pages use the existing i18n/tooling conventions without loading Admin or R3F bundles.
-- [ ] Responsive, keyboard/focus, lint, i18n, build, and login/register E2E gates pass.
+- [x] Responsive, keyboard/focus, lint, i18n, build, and login/register E2E gates pass.
 
 Verify: cd frontend && npm run check:i18n && npm run lint && npm run build && npm run check:bundle && npx playwright test tests/account-auth.e2e.spec.js
 
@@ -408,9 +408,9 @@ Description: Add deterministic unit and focused customer/Admin Playwright covera
 
 Acceptance:
 
-- [ ] Object URL cleanup, failed replacement, and initials fallback are covered.
-- [ ] Customer and Admin upload/replace/delete flows are covered.
-- [ ] Keyboard, retry, and expired-session behavior are asserted.
+- [x] Object URL cleanup, failed replacement, and initials fallback are covered.
+- [x] Customer and Admin upload/replace/delete flows are covered.
+- [x] Keyboard, retry, and expired-session behavior are asserted.
 
 Verify: cd frontend && node --test tests/avatarEditor.test.js && npx playwright test tests/account-avatar.e2e.spec.js
 
@@ -482,9 +482,9 @@ Description: Add session inventory/revocation and common password operations to 
 
 Acceptance:
 
-- [ ] Unsafe methods echo the current shell's CSRF token.
-- [ ] Session-expiry, validation, timeout, and sanitized API errors preserve the shared client contract.
-- [ ] The client exposes no session token/hash or password value.
+- [x] Unsafe methods echo the current shell's CSRF token.
+- [x] Session-expiry, validation, timeout, and sanitized API errors preserve the shared client contract.
+- [x] The client exposes no session token/hash or password value.
 
 Verify: cd frontend && node --test tests/profileApi.test.js
 
@@ -500,9 +500,9 @@ Description: Add the customer session/device list, accessible revoke confirmatio
 
 Acceptance:
 
-- [ ] Current session is distinct; destructive actions confirm without native `window.confirm`.
-- [ ] Current-session revoke redirects correctly.
-- [ ] Keyboard/focus/status behavior follows current account primitives.
+- [x] Current session is distinct; destructive actions confirm without native `window.confirm`.
+- [x] Current-session revoke redirects correctly.
+- [x] Keyboard/focus/status behavior follows current account primitives.
 
 Verify: frontend unit/lint/build and focused E2E.
 
@@ -518,9 +518,9 @@ Description: Reuse the security page in Admin at the locked `/admin/profile/secu
 
 Acceptance:
 
-- [ ] Every authenticated STAFF actor can reach the route without a new permission.
-- [ ] Existing Admin authentication, pending-password, CSRF, and profile behavior remain intact.
-- [ ] CUSTOMER cannot reach the route because the server Admin boundary remains authoritative.
+- [x] Every authenticated STAFF actor can reach the route without a new permission.
+- [x] Existing Admin authentication, pending-password, CSRF, and profile behavior remain intact.
+- [x] CUSTOMER cannot reach the route because the server Admin boundary remains authoritative.
 
 Verify: frontend unit/lint/build and focused E2E.
 
@@ -536,9 +536,9 @@ Description: Add deterministic unit and Playwright coverage for customer/staff p
 
 Acceptance:
 
-- [ ] Current/other-session rendering and confirmations are covered.
-- [ ] Current-session revoke redirects and expired-session behavior are covered.
-- [ ] CUSTOMER and STAFF variants both pass keyboard/focus assertions.
+- [x] Current/other-session rendering and confirmations are covered.
+- [x] Current-session revoke redirects and expired-session behavior are covered.
+- [x] CUSTOMER and STAFF variants both pass keyboard/focus assertions.
 
 Verify: cd frontend && node --test tests/accountSecurity.test.js && npx playwright test tests/account-security.e2e.spec.js
 
@@ -554,9 +554,9 @@ Description: Register sanitized profile/session/password/avatar/history audit ac
 
 Acceptance:
 
-- [ ] Actor/request/IP/UA attribution is present.
-- [ ] Password, cookie, token/hash, avatar key, signed URL are absent.
-- [ ] Failure metadata is bounded and non-enumerating.
+- [x] Actor/request/IP/UA attribution is present.
+- [x] Password, cookie, token/hash, avatar key, signed URL are absent.
+- [x] Failure metadata is bounded and non-enumerating.
 
 Verify: audit.integration.test.js and auditRegistry.test.js.
 
@@ -610,9 +610,9 @@ Description: Add recency upsert/list/clear, rate limit, and atomic history opt-o
 
 Acceptance:
 
-- [ ] Repeated PUT updates recency/count without duplicates.
-- [ ] Disabled history stores nothing.
-- [ ] Opt-out deletes both history tables transactionally.
+- [x] Repeated PUT updates recency/count without duplicates.
+- [x] Disabled history stores nothing.
+- [x] Opt-out deletes both history tables transactionally.
 
 Verify: accountHistory.integration.test.js.
 
@@ -628,9 +628,9 @@ Description: Add signed-in favorite controls to public product/showroom detail U
 
 Acceptance:
 
-- [ ] Anonymous browsing is unchanged.
-- [ ] Product/showroom favorite state and idempotent add/remove work.
-- [ ] Favorite write failure does not break detail rendering.
+- [x] Anonymous browsing is unchanged.
+- [x] Product/showroom favorite state and idempotent add/remove work.
+- [x] Favorite write failure does not break detail rendering.
 
 Verify: cd frontend && node --test tests/accountFavoriteActions.test.js
 
@@ -646,9 +646,9 @@ Description: Upsert recent history only after a successful product/showroom view
 
 Acceptance:
 
-- [ ] Successful product/showroom views upsert recency; failed loads do not.
-- [ ] Library write failure never breaks 3D loading.
-- [ ] No Three.js/Object URL lifecycle regression and anonymous browsing remains unchanged.
+- [x] Successful product/showroom views upsert recency; failed loads do not.
+- [x] Library write failure never breaks 3D loading.
+- [x] No Three.js/Object URL lifecycle regression and anonymous browsing remains unchanged.
 
 Verify: cd frontend && node --test tests/accountRecentView.test.js && npx playwright test tests/public-account-actions.e2e.spec.js
 
@@ -664,9 +664,9 @@ Description: Add mixed product/showroom favorites and recent pages with filters 
 
 Acceptance:
 
-- [ ] Both target types and stable pagination render.
-- [ ] Empty/loading/error/remove states are accessible.
-- [ ] Unavailable targets do not produce broken links.
+- [x] Both target types and stable pagination render.
+- [x] Empty/loading/error/remove states are accessible.
+- [x] Unavailable targets do not produce broken links.
 
 Verify: unit/lint/i18n/build/bundle and focused account E2E.
 
@@ -682,9 +682,9 @@ Description: Cover favorites/recent pages, pagination, unavailable targets, clea
 
 Acceptance:
 
-- [ ] Empty/loading/error/populated states are deterministic.
-- [ ] Remove/clear actions and focus updates are covered.
-- [ ] Account E2E proves no Admin/editor bundle is required.
+- [x] Empty/loading/error/populated states are deterministic.
+- [x] Remove/clear actions and focus updates are covered.
+- [x] Account E2E proves no Admin/editor bundle is required.
 
 Verify: cd frontend && node --test tests/personalLibrary.test.js && npx playwright test tests/account-library.e2e.spec.js && npm run check:bundle
 
@@ -702,9 +702,9 @@ Description: Explain stored history and implement disable/clear controls without
 
 Acceptance:
 
-- [ ] User can understand, disable, and clear current behavioral data.
-- [ ] Future controls are clearly labeled as unavailable.
-- [ ] Confirmation and API error/success states are accessible and unit-tested.
+- [x] User can understand, disable, and clear current behavioral data.
+- [x] Future controls are clearly labeled as unavailable.
+- [x] Confirmation and API error/success states are accessible and unit-tested.
 
 Verify: cd frontend && node --test tests/accountPrivacy.test.js && npm run check:i18n && npm run lint && npm run build
 
@@ -720,9 +720,9 @@ Description: Add focused backend regression and account E2E evidence for history
 
 Acceptance:
 
-- [ ] Disabling history deletes both history tables transactionally and blocks new writes.
-- [ ] Clear/disable confirmation, success, failure, and expired-session behavior are covered.
-- [ ] Re-enabling history does not restore deleted rows.
+- [x] Disabling history deletes both history tables transactionally and blocks new writes.
+- [x] Clear/disable confirmation, success, failure, and expired-session behavior are covered.
+- [x] Re-enabling history does not restore deleted rows.
 
 Verify: cd backend && node --test test/accountHistory.integration.test.js; cd ../frontend && npx playwright test tests/account-privacy.e2e.spec.js
 
@@ -756,8 +756,8 @@ Description: Finalize feature-flag env documentation, real cookie/CSRF staging s
 
 Acceptance:
 
-- [ ] Surfaces disable independently with safe defaults.
-- [ ] No secret is committed.
+- [x] Surfaces disable independently with safe defaults.
+- [x] No secret is committed.
 - [ ] STAFF and CUSTOMER staging smoke pass.
 
 Verify: approved staging smoke and local config tests.
@@ -774,9 +774,9 @@ Description: Reconcile architecture, current state, decisions, deployment, and a
 
 Acceptance:
 
-- [ ] No doc incorrectly keeps public accounts as a current non-goal.
-- [ ] Auth/storage/API/rollback descriptions match code.
-- [ ] Limitations and future work are explicit.
+- [x] No doc incorrectly keeps public accounts as a current non-goal.
+- [x] Auth/storage/API/rollback descriptions match code.
+- [x] Limitations and future work are explicit.
 
 Verify: cross-reference review and rg for stale statements.
 
@@ -792,8 +792,8 @@ Description: Execute full tests, dependency/security review, accessibility QA, s
 
 Acceptance:
 
-- [ ] Every spec criterion has automated or recorded manual evidence.
-- [ ] No reachable critical/high vulnerability remains.
+- [x] Every locally executable spec criterion has automated or recorded evidence; external criteria are explicitly deferred below.
+- [x] No reachable critical/high vulnerability remains.
 - [ ] Human approves rollout from staging evidence.
 
 Verify:
