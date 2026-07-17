@@ -45,8 +45,26 @@
 .account-profile-history small { color: var(--account-muted); }
 .account-profile-actions { display: flex; justify-content: flex-end; padding-top: .5rem; }
 .account-save-success { margin: 0; color: var(--ui-success); font-size: .9rem; }
+.account-security { display: grid; gap: 2rem; }
+.account-security-section { display: grid; gap: .75rem; padding-top: 1.5rem; border-top: 1px solid var(--account-line); }
+.account-security-section h2, .account-security-section h3, .account-security-section p { margin: 0; }
+.account-security-section > p, .account-session-item p { color: var(--account-muted); }
+.account-session-list { display: grid; gap: .75rem; margin: .25rem 0 0; padding: 0; list-style: none; }
+.account-session-item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid var(--account-line); border-radius: var(--ui-radius-sm); }
+.account-session-item > div { min-width: 0; }
+.account-session-item h3 { overflow-wrap: anywhere; font-size: 1rem; }
+.account-session-item p { margin-top: .25rem; font-size: .82rem; }
+.account-security-form { display: grid; gap: 1rem; }
+.account-security-field { display: grid; gap: .4rem; font-weight: 700; }
+.account-security-field input { min-height: 42px; padding: 0 .75rem; border: 1px solid var(--adm-border); border-radius: var(--ui-radius-sm); color: var(--adm-text); background: var(--adm-surface-2); }
+.account-security-field small { color: var(--adm-red); }
+.account-confirm-overlay { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .56); }
+.account-confirm-dialog { width: min(100%, 28rem); padding: 1.5rem; border: 1px solid var(--account-line, var(--adm-border)); border-radius: var(--ui-radius-md); color: var(--account-ink, var(--adm-text)); background: var(--account-surface, var(--adm-surface)); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, .24); }
+.account-confirm-dialog h2, .account-confirm-dialog p { margin: 0; }
+.account-confirm-dialog p { margin-top: .75rem; color: var(--account-muted, var(--adm-muted)); }
+.account-confirm-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }
 .account-footer { min-height: 52px; justify-content: center; border-top: 1px solid var(--account-line); border-bottom: 0; color: var(--account-muted); font-size: .78rem; }
-@media (max-width: 480px) { .account-main { width: min(100% - 1rem, 72rem); padding: 1rem 0; } .account-home, .account-auth-card, .account-profile, .account-status { padding: 1.25rem; } .account-actions, .account-profile-grid { display: grid; grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .account-main { width: min(100% - 1rem, 72rem); padding: 1rem 0; } .account-home, .account-auth-card, .account-profile, .account-status { padding: 1.25rem; } .account-actions, .account-profile-grid { display: grid; grid-template-columns: 1fr; } .account-session-item { align-items: stretch; flex-direction: column; } .account-session-item .ui-button { width: 100%; } .account-confirm-actions { display: grid; grid-template-columns: 1fr; } }
 [data-account-theme="dark"] .account-page { --account-paper: #191816; --account-surface: #23221f; --account-ink: #f6f3eb; --account-muted: #b6b0a4; --account-line: #45413a; --account-accent: #f28a68; }
 [data-account-theme="dark"] .account-field input, [data-account-theme="dark"] .account-field select { background: #191816; }
 @media (prefers-color-scheme: dark) { :root:not([data-account-theme]) .account-page { --account-paper: #191816; --account-surface: #23221f; --account-ink: #f6f3eb; --account-muted: #b6b0a4; --account-line: #45413a; --account-accent: #f28a68; } :root:not([data-account-theme]) .account-field input, :root:not([data-account-theme]) .account-field select { background: #191816; } }

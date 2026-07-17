@@ -5,6 +5,7 @@ import { Button } from "../components/ui/Button";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { AccountAuthPage } from "./AccountAuthPages.jsx";
 import { ProfilePage } from "./ProfilePage.jsx";
+import { SecurityPage } from "./SecurityPage.jsx";
 import { accountApi } from "./accountApi.js";
 import { navigateAccount, parseAccountRoute } from "./accountRoutes.js";
 import { applyProfilePreferences } from "./profilePreferences.js";
@@ -69,6 +70,10 @@ export default function AccountApp({ pathname }) {
     content = <ProfilePage initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "profile" && !boot.me) {
     content = <AccountUnavailable title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
+  } else if (route.kind === "security" && boot.me && boot.capabilities?.accountProfileEnabled) {
+    content = <SecurityPage csrfTokenProvider={accountApi.getCsrfToken} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
+  } else if (route.kind === "security" && !boot.me) {
+    content = <AccountUnavailable title={t("security.sessionRequiredTitle")} description={t("security.sessionRequiredDescription")} />;
   } else if (boot.me) {
     content = <SignedInHome capabilities={boot.capabilities} loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
   } else if (route.kind === "not-found") {
@@ -113,6 +118,7 @@ function SignedInHome({ capabilities, loggingOut, me, onLogout, route, t }) {
       <p>{isHome ? t("signedIn.description") : t("signedIn.featureDescription")}</p>
       <div className="account-actions">
         {isHome && capabilities?.accountProfileEnabled && <AccountLink className="ui-button ui-button--primary ui-button--lg" href="/account/profile">{t("profile.open")}</AccountLink>}
+        {isHome && capabilities?.accountProfileEnabled && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/security">{t("security.nav")}</AccountLink>}
         {!isHome && <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account">{t("signedIn.back")}</AccountLink>}
         <Button disabled={loggingOut} onClick={onLogout} size="lg" variant="secondary">
           {t(loggingOut ? "signedIn.loggingOut" : "signedIn.logout")}
