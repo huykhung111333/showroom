@@ -45,8 +45,22 @@ export function createAccountLibraryApi({
     return { available: true, favorite: false };
   }
 
+  async function recordRecentView(targetType, targetId, options = {}) {
+    const capabilities = await authApi.loadCapabilities();
+    if (!capabilities.accountHistoryEnabled) return false;
+    const me = await authApi.fetchMe();
+    if (me?.user?.accountType !== "CUSTOMER") return false;
+    const collection = targetType === "PRODUCT" ? "products" : "showrooms";
+    await request(`/recently-viewed/${collection}/${encodeURIComponent(targetId)}`, {
+      ...options,
+      method: "PUT",
+    });
+    return true;
+  }
+
   return {
     loadFavoriteState,
+    recordRecentView,
     setFavorite(targetType, targetId, favorite, options = {}) {
       const collection = targetType === "PRODUCT" ? "products" : "showrooms";
       return request(`/favorites/${collection}/${encodeURIComponent(targetId)}`, {

@@ -39,6 +39,37 @@ describe("public favorite account client", () => {
     assert.deepEqual(calls.slice(-2).map(({ options }) => options.method), ["PUT", "DELETE"]);
     assert.ok(calls.slice(-2).every(({ options }) => options.headers["X-CSRF-Token"] === "csrf-library"));
   });
+
+  it("records recent views only for signed-in customers when history is enabled", async () => {
+    const calls = [];
+    const api = createAccountLibraryApi({
+      baseUrl: "https://api.example",
+      authApi: {
+        loadCapabilities: async () => ({ accountHistoryEnabled: true }),
+        fetchMe: async () => ({ user: { accountType: "CUSTOMER" } }),
+        getCsrfToken: () => "csrf-history",
+      },
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    assert.equal(await api.recordRecentView("PRODUCT", "product/1"), true);
+    assert.equal(calls[0].url, "https://api.example/api/account/recently-viewed/products/product%2F1");
+    assert.equal(calls[0].options.method, "PUT");
+    assert.equal(calls[0].options.headers["X-CSRF-Token"], "csrf-history");
+
+    const unavailable = createAccountLibraryApi({
+      baseUrl: "https://api.example",
+      authApi: {
+        loadCapabilities: async () => ({ accountHistoryEnabled: false }),
+        getCsrfToken: () => null,
+      },
+      fetchImpl: async () => { throw new Error("must not write history"); },
+    });
+    assert.equal(await unavailable.recordRecentView("SHOWROOM", "showroom-1"), false);
+  });
 });
 
 it("integrates a failure-isolated favorite control into both public details", () => {
@@ -49,6 +80,15 @@ it("integrates a failure-isolated favorite control into both public details", ()
   assert.match(action, /role="alert"/);
   assert.match(product, /targetType="PRODUCT"/);
   assert.match(showroom, /targetType="SHOWROOM"/);
+});
+
+it("records product and showroom history only after their public views load", () => {
+  const productViewer = readFileSync(new URL("../src/viewer/ProductViewerExperience.jsx", import.meta.url), "utf8");
+  const showroomViewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
+  assert.match(productViewer, /modelReady[\s\S]*recordRecentView\("PRODUCT"/);
+  assert.match(productViewer, /modelLoadError/);
+  assert.match(showroomViewer, /loadState\.error[\s\S]*recordRecentView\("SHOWROOM"/);
+  assert.match(showroomViewer, /\.catch\(\(\) => \{\}\)/);
 });
 
 function jsonResponse(body) {
