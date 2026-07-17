@@ -112,6 +112,21 @@ npm test
 
 ## Staging Smoke
 
+Account-system smoke uses real CUSTOMER and STAFF session cookies, echoes the returned CSRF token only for logout, reads only owner-scoped routes enabled by capabilities, and revokes only the two sessions it creates. It never logs credentials, cookies, or tokens:
+
+```powershell
+$env:BACKEND_URL="<STAGING_BACKEND_ORIGIN>"
+$env:CUSTOMER_EMAIL="<CUSTOMER_SMOKE_EMAIL>"
+$env:CUSTOMER_PASSWORD="<CUSTOMER_SMOKE_PASSWORD>"
+$env:STAFF_USERNAME="<LEAST_PRIVILEGE_STAFF_USERNAME>"
+$env:STAFF_PASSWORD="<LEAST_PRIVILEGE_STAFF_PASSWORD>"
+npm run staging:account
+```
+
+For an unauthenticated capability-contract check only, run `node scripts/smoke-account-system.js --capabilities-only`. This is not a substitute for the credentialed staging gate.
+
+Roll back account surfaces by setting the five account flags to `false`, starting with registration and avatar/history mutations, then library/profile if needed. Redeploy backend before frontend so `/api/account/capabilities` hides navigation. Do not drop additive profile/library tables or delete customer data during rollback.
+
 Read smoke:
 
 ```powershell
