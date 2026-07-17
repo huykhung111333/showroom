@@ -12,6 +12,15 @@ describe("staff self-service profile route", () => {
     assert.match(appSource, /pathname === "\/admin\/profile"/);
   });
 
+  it("mounts the shared security center at the locked staff profile route", () => {
+    assert.match(appSource, /href: "\/admin\/profile\/security"/);
+    assert.match(appSource, /pathname === "\/admin\/profile\/security"/);
+    const securityNav = appSource.match(/\{ group: "admin", kinds: \["security"\][^\n]+/)[0];
+    assert.doesNotMatch(securityNav, /anyPermission/);
+    assert.match(appSource, /<SecurityPage[^>]+variant="admin"/);
+    assert.doesNotMatch(appSource, /href: "\/admin\/security"/);
+  });
+
   it("keeps the pending-password gate ahead of profile rendering", () => {
     const pendingGateIndex = appSource.indexOf('me.user.status === "PENDING_PASSWORD_CHANGE"');
     const profileRenderIndex = appSource.indexOf('{route.kind === "profile" && <StaffProfilePage');

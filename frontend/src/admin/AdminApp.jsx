@@ -12,6 +12,7 @@ import {
   Menu,
   Monitor,
   Package,
+  ShieldCheck,
   Users,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
+import { getCsrfToken } from "./csrfToken.js";
 import { visibleNavItems } from "./accountNav";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
@@ -44,6 +46,7 @@ const OrganizationsPage = lazy(() => import("./AccountPages").then((m) => ({ def
 const UsersPage = lazy(() => import("./AccountPages").then((m) => ({ default: m.UsersPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
 const StaffProfilePage = lazy(() => import("./ProfilePage").then((m) => ({ default: m.StaffProfilePage })));
+const SecurityPage = lazy(() => import("../account/SecurityPage.jsx").then((m) => ({ default: m.SecurityPage })));
 
 // Grouped by workflow per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell và
 // điều hướng: Công việc / Nội dung / Thư viện / Quản trị. Group order here is
@@ -59,6 +62,7 @@ const NAV_ITEMS = [
   { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
   { group: "admin", kinds: ["profile"], labelKey: "profile", href: "/admin/profile", icon: Users },
+  { group: "admin", kinds: ["security"], labelKey: "security", labelNamespace: "account", href: "/admin/profile/security", icon: ShieldCheck },
   { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
   { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
@@ -81,6 +85,7 @@ function AdminDesktopGate() {
 
 export function AdminApp({ onNavigate }) {
   const { t } = useTranslation("admin");
+  const { t: tAccount } = useTranslation("account");
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, search: window.location.search }));
   const [me, setMe] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -209,7 +214,7 @@ export function AdminApp({ onNavigate }) {
             return (
               <div className="admin-sidebar-group" key={group}>
                 <span className="admin-sidebar-group-label">{t(`nav.group.${group}`)}</span>
-                {groupItems.map(({ kinds, labelKey, href, icon: Icon }) => {
+                {groupItems.map(({ kinds, labelKey, labelNamespace, href, icon: Icon }) => {
                   const active = kinds.includes(route.kind);
                   return (
                     <button
@@ -220,7 +225,7 @@ export function AdminApp({ onNavigate }) {
                       aria-current={active ? "page" : undefined}
                     >
                       <Icon aria-hidden="true" />
-                      <span>{t(`nav.${labelKey}`)}</span>
+                      <span>{labelNamespace === "account" ? tAccount(`security.nav`) : t(`nav.${labelKey}`)}</span>
                     </button>
                   );
                 })}
@@ -248,7 +253,7 @@ export function AdminApp({ onNavigate }) {
           >
             {sidebarOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
-          <h1 className="admin-topbar-title">{t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
+          <h1 className="admin-topbar-title">{route.kind === "security" ? tAccount("security.title") : t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
           <ShortcutHelp />
           <ThemeSwitcher key={me.profile?.theme ?? "local"} />
           <LanguageSwitcher />
@@ -270,6 +275,7 @@ export function AdminApp({ onNavigate }) {
           {route.kind === "users-list" && <UsersPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
           {route.kind === "publish-reviews" && <PublishReviewsPage key={routeKey} adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
           {route.kind === "profile" && <StaffProfilePage key={routeKey} me={me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleProfileSessionExpired} />}
+          {route.kind === "security" && <SecurityPage key={routeKey} csrfTokenProvider={getCsrfToken} onProfileUpdated={handleProfileUpdated} onSignedOut={handleProfileSessionExpired} variant="admin" />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>
@@ -459,6 +465,7 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/users") return { kind: "users-list" };
   if (pathname === "/admin/publish-reviews") return { kind: "publish-reviews" };
   if (pathname === "/admin/profile") return { kind: "profile" };
+  if (pathname === "/admin/profile/security") return { kind: "security" };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
   const productEditor = pathname.match(/^\/admin\/products\/([^/]+)\/editor$/);
