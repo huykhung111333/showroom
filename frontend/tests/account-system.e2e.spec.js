@@ -36,6 +36,19 @@ test("customer profile, avatar, security, library and privacy lifecycle", async 
   await page.getByRole("button", { name: "Save avatar" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Avatar updated." })).toBeVisible();
 
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "replacement.png",
+    mimeType: "image/png",
+    buffer: avatarBuffer,
+  });
+  await page.getByRole("button", { name: "Save avatar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Avatar updated." })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Remove avatar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Avatar updated." })).toBeVisible();
+
   await page.goto("/products/chair");
   const favoriteButton = page.getByRole("button", { name: "Add to favorites" });
   await expect(favoriteButton).toBeVisible();
@@ -96,6 +109,31 @@ test("staff session cannot enter the customer account surface", async ({ page })
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden" });
+
+  await page.goto("/admin/profile");
+  const staffAvatar = page.locator(".admin-avatar-editor");
+  await expect(staffAvatar).toBeVisible();
+  const avatarBuffer = await page.screenshot({ type: "png" });
+  await staffAvatar.locator('input[type="file"]').setInputFiles({
+    name: "staff-avatar.png",
+    mimeType: "image/png",
+    buffer: avatarBuffer,
+  });
+  await staffAvatar.getByRole("button", { name: "Save avatar" }).click();
+  await expect(staffAvatar.getByRole("status")).toContainText("Avatar updated.");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await staffAvatar.locator('input[type="file"]').setInputFiles({
+    name: "staff-replacement.png",
+    mimeType: "image/png",
+    buffer: avatarBuffer,
+  });
+  await staffAvatar.getByRole("button", { name: "Save avatar" }).click();
+  await expect(staffAvatar.getByRole("status")).toContainText("Avatar updated.");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await staffAvatar.getByRole("button", { name: "Remove avatar" }).click();
+  await expect(staffAvatar.getByRole("status")).toContainText("Avatar updated.");
 
   await page.goto("/account");
   await expect(page.getByText("This sign-in belongs to a staff account.")).toBeVisible();
