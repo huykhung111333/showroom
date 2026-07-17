@@ -1,7 +1,7 @@
 # Future Customer Authentication — Specification Boundary
 
-Status: FUTURE / NOT IMPLEMENTED  
-Owner: Product, Security, Identity, Operations  
+Status: FUTURE / NOT IMPLEMENTED
+Owner: Product, Security, Identity, Operations
 Depends on: `16_USER_PROFILE_SYSTEM_SPEC.md`
 
 ## Purpose and non-goals

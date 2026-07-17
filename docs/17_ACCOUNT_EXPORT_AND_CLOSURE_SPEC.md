@@ -1,7 +1,7 @@
 # Account Export and Closure — Future Specification
 
-Status: FUTURE / NOT IMPLEMENTED  
-Owner: Product, Security, Privacy, Operations  
+Status: FUTURE / NOT IMPLEMENTED
+Owner: Product, Security, Privacy, Operations
 Depends on: `16_USER_PROFILE_SYSTEM_SPEC.md`
 
 ## Purpose and boundary
