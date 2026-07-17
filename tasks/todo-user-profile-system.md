@@ -798,12 +798,12 @@ Acceptance:
 
 Verify:
 
-- [ ] cd backend && npm test
-- [ ] cd backend && npm audit --omit=dev, with reachability/mitigation recorded for any finding
-- [ ] cd frontend && npm run test:unit && npm run lint && npm run check:i18n && npm run build && npm run check:bundle && npm run test:e2e:ci
-- [ ] cd frontend && npm audit, with reachability/mitigation recorded for any finding
-- [ ] cd workers/asset-proxy && npm test, if changed
-- [ ] npm run release:verify
+- [x] cd backend && npm test
+- [x] cd backend && npm audit --omit=dev, with reachability/mitigation recorded for any finding
+- [x] cd frontend && npm run test:unit && npm run lint && npm run check:i18n && npm run build && npm run check:bundle && npm run test:e2e:ci
+- [x] cd frontend && npm audit, with reachability/mitigation recorded for any finding
+- [x] cd workers/asset-proxy && npm test, if changed
+- [x] npm run release:verify
 
 Dependencies: All prior tasks.
 

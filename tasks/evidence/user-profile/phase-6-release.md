@@ -22,7 +22,7 @@ Plan: tasks/plan-user-profile-system.md
 | `cd workers/asset-proxy && npm test` | 0 | 12 passed |
 | frontend and Worker `npm audit` | 0 | 0 vulnerabilities |
 | backend `npm audit --omit=dev` | 1 | 3 moderate entries in one Prisma CLI tooling chain; 0 high/critical |
-| `npm run release:verify` | pending | final clean-worktree gate runs after this evidence commit |
+| `npm run release:verify` | 0 | complete release verification passed; disposable database dropped |
 
 ## Security, dependency, and rollback evidence
 
