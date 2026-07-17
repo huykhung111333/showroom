@@ -130,7 +130,9 @@ Checkpoint:
 
 - P4.1 Implement paginated owner-scoped session inventory/revocation.
 - P4.2 Reuse common password service while preserving Admin wrapper contract.
-- P4.3 Build customer and staff security pages.
+- P4.3a Extend the shared profile client with session and password operations.
+- P4.3b Build the customer security page with accessible confirmations.
+- P4.3c Integrate the same security page at /admin/profile/security for STAFF.
 - P4.4 Add security-page unit and E2E coverage.
 - P4.5 Add security audit actions and redaction tests.
 

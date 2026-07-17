@@ -474,23 +474,59 @@ Likely files: backend/src/lib/passwordService.js, backend/src/routes/profileRout
 
 Scope: Medium, 5 files.
 
-### P4.3 Build security pages
+### P4.3a Extend the shared security client
 
-Description: Add session/device lists, revoke actions, and password forms for both shells.
+Description: Add session inventory/revocation and common password operations to the existing credentialed profile client instead of creating a second request stack inside the page.
 
 Acceptance:
 
-- [ ] Current session is distinct; destructive actions confirm.
-- [ ] Current-session revoke redirects correctly.
-- [ ] Keyboard/focus/toast behavior follows current primitives.
+- [ ] Unsafe methods echo the current shell's CSRF token.
+- [ ] Session-expiry, validation, timeout, and sanitized API errors preserve the shared client contract.
+- [ ] The client exposes no session token/hash or password value.
 
-Verify: frontend unit/lint/build and focused E2E.
+Verify: cd frontend && node --test tests/profileApi.test.js
 
 Dependencies: P4.1, P4.2.
 
-Likely files: frontend/src/account/SecurityPage.jsx, frontend/src/account/AccountApp.jsx, frontend/src/admin/AdminApp.jsx, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json.
+Likely files: frontend/src/account/profileApi.js, frontend/tests/profileApi.test.js.
+
+Scope: Small, 2 files.
+
+### P4.3b Build customer security page
+
+Description: Add the customer session/device list, accessible revoke confirmations, and password form using the shared profile client.
+
+Acceptance:
+
+- [ ] Current session is distinct; destructive actions confirm without native `window.confirm`.
+- [ ] Current-session revoke redirects correctly.
+- [ ] Keyboard/focus/status behavior follows current account primitives.
+
+Verify: frontend unit/lint/build and focused E2E.
+
+Dependencies: P4.3a.
+
+Likely files: frontend/src/account/SecurityPage.jsx, frontend/src/account/AccountApp.jsx, frontend/src/account/account.css, frontend/src/i18n/locales/vi/account.json, frontend/src/i18n/locales/en/account.json.
 
 Scope: Medium, 5 files.
+
+### P4.3c Integrate STAFF security route
+
+Description: Reuse the security page in Admin at the locked `/admin/profile/security` route without changing STAFF permissions or pending-password gates.
+
+Acceptance:
+
+- [ ] Every authenticated STAFF actor can reach the route without a new permission.
+- [ ] Existing Admin authentication, pending-password, CSRF, and profile behavior remain intact.
+- [ ] CUSTOMER cannot reach the route because the server Admin boundary remains authoritative.
+
+Verify: frontend unit/lint/build and focused E2E.
+
+Dependencies: P4.3b.
+
+Likely files: frontend/src/admin/AdminApp.jsx, frontend/tests/adminProfile.test.js.
+
+Scope: Small, 2 files.
 
 ### P4.4 Add security-page tests
 
@@ -504,7 +540,7 @@ Acceptance:
 
 Verify: cd frontend && node --test tests/accountSecurity.test.js && npx playwright test tests/account-security.e2e.spec.js
 
-Dependencies: P4.3.
+Dependencies: P4.3c.
 
 Likely files: frontend/tests/accountSecurity.test.js, frontend/tests/account-security.e2e.spec.js.
 
