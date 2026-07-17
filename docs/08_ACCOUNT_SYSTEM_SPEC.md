@@ -1,6 +1,14 @@
 # Account System Spec
 
-Last revised: 2026-07-08.
+Last revised: 2026-07-18.
+
+> Current status: the STAFF account system described here is implemented. Its
+> original MVP exclusion of public/customer accounts was historical scope, not a
+> current product non-goal. The approved additive CUSTOMER profile/avatar/library
+> extension is specified in `docs/16_USER_PROFILE_SYSTEM_SPEC.md` and implemented
+> behind default-off feature flags. Future email/OAuth/MFA work is in
+> `docs/18_FUTURE_AUTH_SPEC.md`; export/closure is in
+> `docs/17_ACCOUNT_EXPORT_AND_CLOSURE_SPEC.md`.
 
 ## Review Verdict
 
@@ -60,13 +68,13 @@ Phase đầu chỉ làm các phần bắt buộc để có account system an to�
 8. Audit event ghi actor user/org/IP/User-Agent.
 9. Cập nhật smoke/deploy docs/scripts cho auth mới.
 
-MVP không làm public user account, SSO, MFA, email invite/reset, billing,
+MVP STAFF ban đầu không làm public user account, SSO, MFA, email invite/reset, billing,
 public URL migration, publish approval queue, hard delete thật cho org resource,
 hoặc advanced audit permissions.
 
 ## Non-Goals Phase Đầu
 
-- Không làm public user lưu favorite/history.
+- Không làm public user lưu favorite/history trong MVP STAFF ban đầu; quyết định này đã được spec 16 thay thế.
 - Không làm SSO Google/Microsoft.
 - Không làm MFA.
 - Không làm email reset password.

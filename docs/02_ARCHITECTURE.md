@@ -1,12 +1,13 @@
 # Architecture
 
-Last consolidated: 2026-07-09.
+Last consolidated: 2026-07-18.
 
 ## System Topology
 
 ```mermaid
 flowchart LR
   Visitor --> Frontend
+  Customer --> Frontend
   Operator --> Frontend
   Frontend -->|Public and Admin JSON API| Backend
   Backend --> PostgreSQL
@@ -42,6 +43,10 @@ Routes:
 - `/showrooms/:id/enter`: public V2 FPS/guided-waypoints viewer.
 - `/admin/showrooms/:id/edit`: full-screen V2 editor shell.
 - `/admin/*`: Admin dashboard.
+- `/account/*`: capability-gated CUSTOMER registration/login, profile/avatar,
+  security/session management, favorites, recently viewed, and privacy controls.
+  STAFF profile/security remain under `/admin/profile` and
+  `/admin/profile/security`; the two auth surfaces reject the other account type.
 - Legacy `/?product=<id>` rewrites client-side to `/products/<id>`,
   preserving any other query params.
 
@@ -214,7 +219,7 @@ Cross-cutting backend behavior:
 
 ## Authentication And Authorization
 
-Current Admin auth:
+Current STAFF and CUSTOMER auth:
 
 1. Operator submits username/password to `POST /api/admin/auth/login`.
 2. Backend verifies the account password with bcrypt and applies login
@@ -225,6 +230,13 @@ Current Admin auth:
    `X-CSRF-Token`.
 5. `GET /api/admin/auth/me` is the source of truth for roles, organization,
    permissions, and refreshed CSRF token.
+
+CUSTOMER uses the same opaque hashed `Session` and cookie/CSRF primitives through
+`/api/account/auth/*`, but never receives Admin permissions. Strict middleware
+boundaries return 403 for STAFF on CUSTOMER auth/library routes and for CUSTOMER
+on every Admin router. `/api/profile/*` is the shared owner-only profile,
+avatar, password, and session surface. Anonymous `/api/account/capabilities`
+returns only five booleans and never grants authorization.
 
 Legacy `x-admin-api-key` is test-only. It is accepted only when
 `NODE_ENV=test`, and only to keep tests and migration verification simple.
@@ -251,6 +263,11 @@ Primary models:
   `LoginAttempt` — account/auth model, see `docs/08_ACCOUNT_SYSTEM_SPEC.md`
 - `PublishReview` — org publish-approval workflow, see
   `docs/10_PUBLISH_APPROVAL_SPEC.md`
+
+The additive customer models are `UserProfile`, `ProfileAvatarUpload`,
+`ProductFavorite`, `ShowroomFavorite`, `ProductViewHistory`, and
+`ShowroomViewHistory`; all are owner-scoped (see
+`docs/16_USER_PROFILE_SYSTEM_SPEC.md`).
 
 Important enums:
 
@@ -311,6 +328,12 @@ Allowed public/upload prefixes are:
 The Worker serves only safe keys under those prefixes. It accepts only
 `GET`, `HEAD`, and `OPTIONS`, supports Range/ETag/CORS headers, never lists the
 bucket, and returns 404 for unknown or disallowed prefixes.
+
+Profile avatars are a separate private user-content lifecycle. PostgreSQL stores
+only `user-content/...` relative keys, never public or signed URLs. R2 mode uses
+private presigned reads; local mode uses authenticated
+`/api/profile/avatar-content`. Avatars are validated and re-encoded to WebP,
+are not `Asset` rows, and are never exposed through the public Worker.
 
 Direct upload flow:
 
