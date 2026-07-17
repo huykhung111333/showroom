@@ -71,6 +71,58 @@ describe("profile API", () => {
       return true;
     });
   });
+
+  it("lists and revokes owner sessions through the shared credentialed client", async () => {
+    const requests = [];
+    const api = createProfileApi({
+      baseUrl: "https://api.example",
+      csrfTokenProvider: () => "csrf-security",
+      fetchImpl: async (url, options) => {
+        requests.push({ url, options });
+        return url.includes("?limit=")
+          ? jsonResponse({ data: [{ id: "session-current", isCurrent: true }], pagination: { limit: 20, offset: 0, total: 1 } })
+          : { ok: true, status: 204, json: async () => null };
+      },
+    });
+
+    const result = await api.listSessions({ limit: 20, offset: 0 });
+    await api.revokeSession("session/other");
+    await api.revokeOtherSessions();
+
+    assert.equal(result.data[0].isCurrent, true);
+    assert.equal(requests[0].url, "https://api.example/api/profile/sessions?limit=20&offset=0");
+    assert.equal(requests[1].url, "https://api.example/api/profile/sessions/session%2Fother");
+    assert.equal(requests[1].options.method, "DELETE");
+    assert.equal(requests[1].options.headers["X-CSRF-Token"], "csrf-security");
+    assert.equal(requests[2].url, "https://api.example/api/profile/sessions/others");
+  });
+
+  it("changes the owner password without retaining it in client state", async () => {
+    let request;
+    const api = createProfileApi({
+      baseUrl: "https://api.example",
+      csrfTokenProvider: () => "csrf-password",
+      fetchImpl: async (url, options) => {
+        request = { url, options };
+        return jsonResponse({ user: { id: "user-1" }, profile: { locale: "vi" } });
+      },
+    });
+
+    const result = await api.changePassword({
+      currentPassword: "current-password-123",
+      newPassword: "replacement-password-456",
+    });
+
+    assert.equal(result.user.id, "user-1");
+    assert.equal(request.url, "https://api.example/api/profile/password");
+    assert.equal(request.options.method, "PATCH");
+    assert.equal(request.options.headers["X-CSRF-Token"], "csrf-password");
+    assert.deepEqual(JSON.parse(request.options.body), {
+      currentPassword: "current-password-123",
+      newPassword: "replacement-password-456",
+    });
+    assert.equal(Object.hasOwn(api, "currentPassword"), false);
+  });
 });
 
 function jsonResponse(body, status = 200) {

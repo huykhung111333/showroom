@@ -69,6 +69,26 @@ export function createProfileApi({
       method: "PATCH",
       body: JSON.stringify(pickProfileFields(values)),
     }),
+    listSessions: ({ limit = 20, offset = 0, ...options } = {}) => {
+      const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+      return request(`/api/profile/sessions?${query}`, options);
+    },
+    revokeSession: (sessionId, options = {}) => request(
+      `/api/profile/sessions/${encodeURIComponent(sessionId)}`,
+      { ...options, method: "DELETE" },
+    ),
+    revokeOtherSessions: (options = {}) => request("/api/profile/sessions/others", {
+      ...options,
+      method: "DELETE",
+    }),
+    changePassword: (values, options = {}) => request("/api/profile/password", {
+      ...options,
+      method: "PATCH",
+      body: JSON.stringify({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      }),
+    }),
     initiateAvatarUpload: (file, options = {}) => request("/api/profile/avatar-uploads", {
       ...options,
       method: "POST",
