@@ -22,4 +22,6 @@ export const favoritesQuerySchema = z.object({
   offset: query.offset ?? 0,
 }));
 
+export const recentlyViewedQuerySchema = favoritesQuerySchema;
+
 export const favoriteTargetIdSchema = z.string().trim().min(1).max(200);
