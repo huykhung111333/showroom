@@ -48,6 +48,9 @@ export function createAccountLibraryApi({
   async function recordRecentView(targetType, targetId, options = {}) {
     const capabilities = await authApi.loadCapabilities();
     if (!capabilities.accountHistoryEnabled) return false;
+    // This hint only suppresses an anonymous probe. The cookie-backed endpoint
+    // remains authoritative for authentication and authorization.
+    if (authApi.hasCustomerSessionHint?.() === false) return false;
     const me = await authApi.fetchMe();
     if (me?.user?.accountType !== "CUSTOMER") return false;
     const collection = targetType === "PRODUCT" ? "products" : "showrooms";

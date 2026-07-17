@@ -78,6 +78,29 @@ describe("account API", () => {
     assert.equal(api.getCsrfToken(), null);
   });
 
+  it("keeps only a non-sensitive customer-session hint and clears it on logout", async () => {
+    const values = new Map();
+    const storage = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: (key) => values.delete(key),
+    };
+    const api = createAccountApi({
+      baseUrl: "https://api.example",
+      storage,
+      fetchImpl: async (url) => url.endsWith("/login")
+        ? jsonResponse({ user: { accountType: "CUSTOMER" }, csrfToken: "secret-csrf" })
+        : emptyResponse(204),
+    });
+
+    assert.equal(api.hasCustomerSessionHint(), false);
+    await api.login({ email: "person@example.com", password: "correct horse" });
+    assert.equal(api.hasCustomerSessionHint(), true);
+    assert.deepEqual([...values.values()], ["1"]);
+    await api.logout();
+    assert.equal(api.hasCustomerSessionHint(), false);
+  });
+
   it("rejects STAFF payloads returned by the customer auth surface", async () => {
     const api = createAccountApi({
       baseUrl: "https://api.example",

@@ -71,6 +71,23 @@ describe("public favorite account client", () => {
     assert.equal(await unavailable.recordRecentView("SHOWROOM", "showroom-1"), false);
   });
 
+  it("does not probe customer auth while recording an anonymous public view", async () => {
+    let authReads = 0;
+    const api = createAccountLibraryApi({
+      baseUrl: "https://api.example",
+      authApi: {
+        loadCapabilities: async () => ({ accountHistoryEnabled: true }),
+        hasCustomerSessionHint: () => false,
+        fetchMe: async () => { authReads += 1; return null; },
+        getCsrfToken: () => null,
+      },
+      fetchImpl: async () => { throw new Error("must not access account history"); },
+    });
+
+    assert.equal(await api.recordRecentView("PRODUCT", "product-1"), false);
+    assert.equal(authReads, 0);
+  });
+
   it("lists filtered library pages and clears history with CSRF", async () => {
     const calls = [];
     const api = createAccountLibraryApi({

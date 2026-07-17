@@ -1,4 +1,5 @@
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const CUSTOMER_SESSION_HINT_KEY = "showroom.customerSession";
 
 export class AccountApiError extends Error {
   constructor(message, { status, details, requestId } = {}) {
@@ -13,6 +14,7 @@ export class AccountApiError extends Error {
 export function createAccountApi({
   baseUrl = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, ""),
   fetchImpl = globalThis.fetch?.bind(globalThis),
+  storage = globalThis.localStorage,
 } = {}) {
   let csrfToken = null;
 
@@ -76,7 +78,25 @@ export function createAccountApi({
       throw new AccountApiError("The customer account endpoint returned an invalid customer account.");
     }
     csrfToken = payload.csrfToken ?? csrfToken;
+    setCustomerSessionHint(true);
     return payload;
+  }
+
+  function setCustomerSessionHint(active) {
+    try {
+      if (active) storage?.setItem(CUSTOMER_SESSION_HINT_KEY, "1");
+      else storage?.removeItem(CUSTOMER_SESSION_HINT_KEY);
+    } catch {
+      // Storage may be unavailable in private browsing; backend auth remains authoritative.
+    }
+  }
+
+  function hasCustomerSessionHint() {
+    try {
+      return storage?.getItem(CUSTOMER_SESSION_HINT_KEY) === "1";
+    } catch {
+      return false;
+    }
   }
 
   async function fetchMe() {
@@ -86,6 +106,7 @@ export function createAccountApi({
     } catch (error) {
       if (error?.status === 401) {
         csrfToken = null;
+        setCustomerSessionHint(false);
         return null;
       }
       throw error;
@@ -113,9 +134,11 @@ export function createAccountApi({
         await request("/account/auth/logout", { method: "POST" });
       } finally {
         csrfToken = null;
+        setCustomerSessionHint(false);
       }
     },
     getCsrfToken: () => csrfToken,
+    hasCustomerSessionHint,
   };
 }
 

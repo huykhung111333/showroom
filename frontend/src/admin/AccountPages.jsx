@@ -374,7 +374,7 @@ const EMPTY_USER = {
   temporaryPassword: "",
   organizationId: "",
   organizationRole: "ORG_EDITOR",
-  systemRoles: [],
+  systemRoles: ["SYSTEM_EDITOR"],
 };
 
 export function UsersPage({ adminApiKey, me, search, onNavigate }) {
@@ -689,6 +689,22 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
+  function updateOrganization(nextOrganizationId) {
+    setForm((prev) => ({
+      ...prev,
+      organizationId: nextOrganizationId,
+      systemRoles: nextOrganizationId ? [] : ["SYSTEM_EDITOR"],
+    }));
+  }
+
+  function updateSystemRoles(nextRoles) {
+    setForm((prev) => ({
+      ...prev,
+      systemRoles: nextRoles,
+      organizationId: nextRoles.length ? "" : prev.organizationId,
+    }));
+  }
+
   function handleSubmit(event) {
     event.preventDefault();
     if (creating) return;
@@ -717,7 +733,7 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
           </FormField>
           {isSystemManager && (
             <FormField label={t("accounts.organization")} error={getFieldError(error, "organizationId")}>
-              <select ref={organizationIdRef} className="admin-select" value={form.organizationId} onChange={(e) => update("organizationId", e.target.value)}>
+              <select ref={organizationIdRef} className="admin-select" value={form.organizationId} onChange={(e) => updateOrganization(e.target.value)}>
                 <option value="">{t("accounts.systemUser")}</option>
                 {orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
               </select>
@@ -732,7 +748,7 @@ function CreateUserDialog({ isSystemManager, orgs, me, creating, error, onConfir
             <div>
               <SystemRoleCheckboxes
                 selected={form.systemRoles}
-                onChange={(next) => update("systemRoles", next)}
+                onChange={updateSystemRoles}
                 label={t("accounts.systemRoles")}
                 showLegend
               />
