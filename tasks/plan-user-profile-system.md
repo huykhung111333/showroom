@@ -162,6 +162,8 @@ Checkpoint:
 
 ## Phase 6 - Privacy, rollout, and docs
 
+Cross-phase browser verification is consolidated in `frontend/tests/account-system.e2e.spec.js` so registration, profile/avatar, session security, public favorite/recency, library, and privacy behavior share one real customer lifecycle without duplicating slow Playwright provisioning.
+
 - P6.1a Finish current privacy UI: explain storage, opt out, and clear history.
 - P6.1b Add backend regression and account E2E verification for privacy behavior.
 - P6.2 Write separate export/closure and email/OAuth/MFA specs.

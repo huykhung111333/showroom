@@ -4,6 +4,8 @@ Source: docs/16_USER_PROFILE_SYSTEM_SPEC.md
 Plan: tasks/plan-user-profile-system.md
 Status: Autonomy-hardened; no implementation has started.
 
+Browser-test note: the P1.7b, P3.4b, P4.4, P5.4b, P5.6, and P6.1b customer journeys are implemented in one serial lifecycle spec, `frontend/tests/account-system.e2e.spec.js`, while each task keeps its focused unit/integration gate.
+
 Each task targets at most five files. If discovery expands a task beyond that, split it before editing.
 
 Autonomous execution rules:
