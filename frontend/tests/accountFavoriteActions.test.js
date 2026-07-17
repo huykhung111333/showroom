@@ -70,6 +70,29 @@ describe("public favorite account client", () => {
     });
     assert.equal(await unavailable.recordRecentView("SHOWROOM", "showroom-1"), false);
   });
+
+  it("lists filtered library pages and clears history with CSRF", async () => {
+    const calls = [];
+    const api = createAccountLibraryApi({
+      baseUrl: "https://api.example",
+      authApi: { getCsrfToken: () => "csrf-library" },
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return options.method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : jsonResponse({ data: [], pagination: { limit: 12, offset: 12, total: 24 } });
+      },
+    });
+
+    await api.listFavorites({ targetType: "PRODUCT", limit: 12, offset: 12 });
+    await api.listRecentlyViewed({ targetType: "SHOWROOM", limit: 12, offset: 0 });
+    await api.clearRecentlyViewed();
+
+    assert.equal(calls[0].url, "https://api.example/api/account/favorites?targetType=PRODUCT&limit=12&offset=12");
+    assert.equal(calls[1].url, "https://api.example/api/account/recently-viewed?targetType=SHOWROOM&limit=12&offset=0");
+    assert.equal(calls[2].options.method, "DELETE");
+    assert.equal(calls[2].options.headers["X-CSRF-Token"], "csrf-library");
+  });
 });
 
 it("integrates a failure-isolated favorite control into both public details", () => {

@@ -58,9 +58,26 @@ export function createAccountLibraryApi({
     return true;
   }
 
+  function listCollection(path, { targetType, limit = 12, offset = 0, signal } = {}) {
+    const query = new URLSearchParams();
+    if (targetType) query.set("targetType", targetType);
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    return request(`${path}?${query}`, { signal });
+  }
+
   return {
     loadFavoriteState,
     recordRecentView,
+    listFavorites(options) {
+      return listCollection("/favorites", options);
+    },
+    listRecentlyViewed(options) {
+      return listCollection("/recently-viewed", options);
+    },
+    clearRecentlyViewed(options = {}) {
+      return request("/recently-viewed", { ...options, method: "DELETE" });
+    },
     setFavorite(targetType, targetId, favorite, options = {}) {
       const collection = targetType === "PRODUCT" ? "products" : "showrooms";
       return request(`/favorites/${collection}/${encodeURIComponent(targetId)}`, {
