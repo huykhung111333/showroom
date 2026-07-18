@@ -15,4 +15,3 @@ Expected phase files:
 Copy TEMPLATE.md when a phase starts. Update it after every task. Evidence must be concise and reproducible.
 
 Never include secrets, cookies, session tokens/hashes, passwords, presigned URLs, raw emails, full IP addresses, provider credentials, or private object keys.
-

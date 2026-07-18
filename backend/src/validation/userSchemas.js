@@ -11,7 +11,7 @@ export const userCreateSchema = z
     temporaryPassword: passwordSchema,
     organizationId: z.string().min(1).optional(),
     organizationRole: orgRole.optional(),
-    systemRoles: z.array(systemRole).max(2).optional(),
+    systemRoles: z.array(systemRole).max(1).optional(),
   })
   .strict();
 
@@ -19,6 +19,6 @@ export const userUpdateSchema = z
   .object({
     displayName: z.string().trim().min(1).max(200).optional(),
     organizationRole: orgRole.optional(),
-    systemRoles: z.array(systemRole).max(2).optional(),
+    systemRoles: z.array(systemRole).max(1).optional(),
   })
   .strict();

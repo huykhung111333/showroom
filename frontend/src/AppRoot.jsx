@@ -4,6 +4,7 @@ const PublicWebsite = lazy(() => import("./public/PublicWebsite"));
 const AdminApp = lazy(() =>
   import("./admin/AdminApp").then((module) => ({ default: module.AdminApp })),
 );
+const AccountApp = lazy(() => import("./account/AccountApp"));
 
 // Single source of truth for the URL: both the admin and public trees read
 // `location` and call `navigate` from here rather than each keeping their own
@@ -15,8 +16,13 @@ export function AppRoot() {
 
   useEffect(() => {
     const handlePopState = () => setLocation(getLocation());
+    const handleAppNavigate = () => setLocation(getLocation());
     window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
+    window.addEventListener("app:navigate", handleAppNavigate);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      window.removeEventListener("app:navigate", handleAppNavigate);
+    };
   }, []);
 
   const navigate = useCallback((path, { replace = false } = {}) => {
@@ -28,6 +34,7 @@ export function AppRoot() {
   return (
     <Suspense fallback={<RouteLoading label="Loading page..." />}>
       {route.kind === "admin" && <AdminApp location={location} navigate={navigate} />}
+      {route.kind === "account" && <AccountApp pathname={location.pathname} />}
       {route.kind === "public" && <PublicWebsite />}
     </Suspense>
   );
@@ -43,6 +50,10 @@ function getLocation() {
 function parseRoute(pathname) {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return { kind: "admin" };
+  }
+
+  if (pathname === "/account" || pathname.startsWith("/account/")) {
+    return { kind: "account" };
   }
 
   return { kind: "public" };

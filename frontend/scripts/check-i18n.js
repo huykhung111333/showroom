@@ -16,7 +16,7 @@ const LOCALES_DIR = join(__dirname, "..", "src", "i18n", "locales");
 const ALLOWLIST_PATH = join(__dirname, "check-i18n.allowlist.json");
 
 const LOCALES = ["vi", "en"];
-const NAMESPACES = ["common", "public", "viewer", "admin", "editor", "showroomEditor"];
+const NAMESPACES = ["common", "public", "viewer", "admin", "editor", "showroomEditor", "account"];
 
 function loadAllowlist() {
   if (!existsSync(ALLOWLIST_PATH)) return new Set();

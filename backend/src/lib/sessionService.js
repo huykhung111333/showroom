@@ -56,6 +56,7 @@ export async function resolveSessionActor(token, client = prisma) {
   return {
     userId: user.id,
     email: user.email,
+    accountType: user.accountType,
     status: user.status,
     systemRoles,
     organizationId: membership?.organizationId ?? null,

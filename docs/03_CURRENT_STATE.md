@@ -1,6 +1,6 @@
 # Current State
 
-Last consolidated: 2026-07-15.
+Last consolidated: 2026-07-18.
 
 ## Maturity Snapshot
 
@@ -13,6 +13,12 @@ The account system (`docs/08_ACCOUNT_SYSTEM_SPEC.md`) and the publish-approval
 workflow (`docs/10_PUBLISH_APPROVAL_SPEC.md`) are implemented, merged to
 `main`, and deployed to production as of 2026-07-09 (PR #8): legacy JWT/env
 admin auth no longer exists in the runtime.
+
+The additive User Profile and Customer Account extension
+(`docs/16_USER_PROFILE_SYSTEM_SPEC.md`) is implemented and locally gate-verified
+on `codex/user-profile-system`; it is not deployed by this work. All account
+feature flags remain false by default, so merging code alone does not expose the
+new CUSTOMER surfaces.
 
 The Admin Console redesign (`docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md`) is
 implemented and gate-verified (`npm run release:verify` green) on this branch
@@ -80,6 +86,16 @@ Core platform:
   `SYSTEM_ADMIN` retain direct publish plus an override-publish escape hatch.
   Shared/system content and `DIRECT`-policy orgs are unaffected.
 - API and Admin rate limiting.
+- Separate CUSTOMER registration/login with strict STAFF/CUSTOMER isolation;
+  shared owner-only profile/preferences, private avatar upload/read/delete,
+  active-session revoke, and password change for both account types.
+- Capability-gated `/account` UI for favorites and private recent history across
+  published products/showrooms. Successful signed-in viewer loads upsert history;
+  anonymous browsing is unchanged. Privacy controls clear history or atomically
+  disable recording and delete existing rows while preserving favorites.
+- Five account flags default false and are dependency-validated at startup.
+  Rollback hides traffic with flags and retains additive tables/data. A staging
+  smoke script verifies real CUSTOMER/STAFF cookies and CSRF without logging them.
 - Preview token expiry and rotation.
 - Frontend route/vendor chunk splitting and gzip chunk-size gate.
 

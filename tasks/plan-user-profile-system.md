@@ -54,10 +54,12 @@ The repository is currently dirty with unrelated Admin/backend changes. Therefor
           -> common profile
              -> customer/staff profile UI
              -> avatar lifecycle
+                -> sharp review -> image pipeline -> avatar UI -> avatar E2E
              -> security center
           -> library schema/service
-             -> public integration and library UI
-                -> privacy and rollout
+             -> public favorite actions -> viewer recency/E2E
+             -> library UI -> privacy UI -> privacy verification
+                -> rollout
 
 Audit, migration, and actor guards are sequential. After profile contracts are stable, staff UI, customer UI, avatar work, and library work can proceed in independent coordinated sessions.
 
@@ -81,7 +83,8 @@ Checkpoint:
 - P1.4 Add bounded feature/rate configuration and anonymous account-capabilities endpoint.
 - P1.5 Implement CUSTOMER register/login/logout/me backend behind flags and limiters.
 - P1.6 Build lazy account shell, route resolution, and account API client from backend capabilities.
-- P1.7 Build bilingual /account/register and /account/login pages.
+- P1.7a Build /account/register and /account/login form logic with focused tests.
+- P1.7b Integrate bilingual locale, i18n tooling, and account auth styles.
 
 Checkpoint:
 
@@ -109,8 +112,10 @@ Checkpoint:
 - P3.0 Add ProfileAvatarUpload schema/state/index migration and tests.
 - P3.1 Extend storage capabilities for staging, promotion, 300-second private-R2 signed read, authenticated local read, and cleanup.
 - P3.2 Implement avatar initiate/complete/delete routes and service over the persisted upload state machine.
-- P3.3 Add sharp image validation, metadata removal, orientation, resize, and WebP normalization.
-- P3.4 Build shared customer/staff avatar UI.
+- P3.3a Review and install the locked sharp dependency with supply-chain evidence.
+- P3.3b Add sharp image validation, metadata removal, orientation, resize, and WebP normalization.
+- P3.4a Build shared customer/staff avatar UI.
+- P3.4b Add customer/staff avatar unit and E2E coverage.
 - P3.5 Add redacted cleanup observability and orphan maintenance.
 
 Checkpoint:
@@ -125,7 +130,9 @@ Checkpoint:
 
 - P4.1 Implement paginated owner-scoped session inventory/revocation.
 - P4.2 Reuse common password service while preserving Admin wrapper contract.
-- P4.3 Build customer and staff security pages.
+- P4.3a Extend the shared profile client with session and password operations.
+- P4.3b Build the customer security page with accessible confirmations.
+- P4.3c Integrate the same security page at /admin/profile/security for STAFF.
 - P4.4 Add security-page unit and E2E coverage.
 - P4.5 Add security audit actions and redaction tests.
 
@@ -141,7 +148,8 @@ Checkpoint:
 - P5.1 Add favorite/history models, relations, indexes, and delete policy.
 - P5.2 Implement idempotent favorites API, visibility checks, pagination.
 - P5.3 Implement recently-viewed upsert/list/clear and history opt-out.
-- P5.4 Integrate favorite/recent actions into public product/showroom UI.
+- P5.4a Integrate signed-in favorite actions into public product/showroom detail UI.
+- P5.4b Integrate viewer recency writes and add public/viewer E2E coverage.
 - P5.5 Build favorites and recently-viewed account pages.
 - P5.6 Add personal-library page unit and E2E coverage.
 
@@ -154,7 +162,10 @@ Checkpoint:
 
 ## Phase 6 - Privacy, rollout, and docs
 
-- P6.1 Finish current privacy controls: explain storage, opt out, clear history.
+Cross-phase browser verification is consolidated in `frontend/tests/account-system.e2e.spec.js` so registration, profile/avatar, session security, public favorite/recency, library, and privacy behavior share one real customer lifecycle without duplicating slow Playwright provisioning.
+
+- P6.1a Finish current privacy UI: explain storage, opt out, and clear history.
+- P6.1b Add backend regression and account E2E verification for privacy behavior.
 - P6.2 Write separate export/closure and email/OAuth/MFA specs.
 - P6.3 Finalize feature-flag env documentation, staging smoke, and rollback checks.
 - P6.4 Update architecture/current-state/decisions/deployment/account docs.
@@ -260,15 +271,15 @@ Safe after Phase 1 contracts:
 
 - Customer profile UI and backend profile tests.
 - Staff profile UI and library backend.
-- Avatar UI after response shapes are locked.
+- Avatar UI after response shapes are locked; avatar E2E follows the UI slice.
 - Documentation/E2E after corresponding slices exist.
 
 Sequential:
 
 - Audit -> migration -> actor guards -> signup.
-- Avatar capability decision -> provider extension -> service -> UI.
-- Library schema -> API -> public integration -> account pages.
-- Privacy behavior -> rollout docs -> release gate.
+- Avatar capability decision -> provider extension -> service -> sharp dependency review -> image pipeline -> UI -> E2E.
+- Library schema -> API -> public favorite actions -> viewer recency/E2E; account pages follow the API contract independently.
+- Privacy UI -> backend/E2E verification -> rollout docs -> release gate.
 
 ## Evidence outputs
 

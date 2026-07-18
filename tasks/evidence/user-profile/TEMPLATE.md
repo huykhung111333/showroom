@@ -82,4 +82,3 @@ Plan: tasks/plan-user-profile-system.md
 - Remaining risk:
 - Next task:
 - Human decision required:
-

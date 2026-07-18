@@ -1,5 +1,4 @@
 import express from "express";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import prisma from "../lib/prisma.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
@@ -8,7 +7,8 @@ import { recordAuditEvent } from "../lib/audit.js";
 import { SESSION_COOKIE_NAME } from "../lib/sessionService.js";
 import { buildSessionCookieOptions, sessionCookieMaxAgeMs } from "../lib/sessionCookie.js";
 import { CSRF_COOKIE_NAME, buildCsrfCookieOptions, generateCsrfToken } from "../lib/csrf.js";
-import { passwordSchema } from "../validation/authSchemas.js";
+import { changeOwnPassword } from "../lib/passwordService.js";
+import { profilePasswordSchema } from "../validation/profileSchemas.js";
 import {
   buildMePayload,
   countRecentIpFailures,
@@ -29,13 +29,6 @@ const loginSchema = z
     emailOrUsername: z.string().trim().min(1),
     password: z.string().min(1),
     rememberMe: z.boolean().optional(),
-  })
-  .strict();
-
-const changePasswordSchema = z
-  .object({
-    currentPassword: z.string().min(1),
-    newPassword: passwordSchema,
   })
   .strict();
 
@@ -71,8 +64,9 @@ router.post(
 
     const passwordOk = await verifyPassword(password, user);
     const disabled = user?.status === "DISABLED";
+    const wrongAccountType = user?.accountType !== "STAFF";
 
-    if (!user || !passwordOk || disabled) {
+    if (!user || !passwordOk || disabled || wrongAccountType) {
       // Only count password failures against the lockout; disabled/unknown do not.
       if (user && !disabled) await registerFailedLogin(user);
       await recordLoginAttempt({
@@ -82,7 +76,7 @@ router.post(
         ipAddress,
         userAgent,
         success: false,
-        failureReason: !user ? "unknown-user" : disabled ? "disabled" : "bad-password",
+        failureReason: !user ? "unknown-user" : disabled ? "disabled" : wrongAccountType ? "wrong-account-type" : "bad-password",
       });
       await recordAuditEvent({
         action: "auth.login",
@@ -183,37 +177,22 @@ router.get(
 router.post(
   "/change-password",
   requireAdminApiKeyForAllMethods,
-  validateBody(changePasswordSchema),
+  validateBody(profilePasswordSchema),
   asyncHandler(async (req, res) => {
     if (!req.actor?.userId) throw new ApiError(401, "Unauthorized");
-    const { currentPassword, newPassword } = req.validatedBody;
-
-    const user = await prisma.user.findUnique({ where: { id: req.actor.userId } });
-    if (!user || !(await verifyPassword(currentPassword, user))) {
-      throw new ApiError(401, "Current password is incorrect");
-    }
-
-    const passwordHash = bcrypt.hashSync(newPassword, 10);
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash,
-          status: user.status === "PENDING_PASSWORD_CHANGE" ? "ACTIVE" : user.status,
-        },
-      }),
-      // A changed password invalidates every other session; the current one
-      // (the one making this request) is left alone so the user isn't logged out.
-      prisma.session.updateMany({
-        where: { userId: user.id, revokedAt: null, id: { not: req.actor.sessionId ?? undefined } },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+    const userId = await changeOwnPassword(
+      {
+        userId: req.actor.userId,
+        currentSessionId: req.actor.sessionId,
+        ...req.validatedBody,
+      },
+      prisma,
+    );
 
     await recordAuditEvent({
       action: "auth.change_password",
       targetType: "User",
-      targetId: user.id,
+      targetId: userId,
       actor: req.actor,
       success: true,
       requestId: req.requestId,
@@ -223,7 +202,7 @@ router.post(
 
     const csrfToken = generateCsrfToken();
     res.cookie(CSRF_COOKIE_NAME, csrfToken, buildCsrfCookieOptions({ maxAgeMs: sessionCookieMaxAgeMs(false) }));
-    res.status(200).json({ ...(await buildMePayload(user.id)), csrfToken });
+    res.status(200).json({ ...(await buildMePayload(userId)), csrfToken });
   }),
 );
 

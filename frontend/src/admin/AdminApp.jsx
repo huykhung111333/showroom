@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./admin.css";
 import {
@@ -12,6 +12,7 @@ import {
   Menu,
   Monitor,
   Package,
+  ShieldCheck,
   Users,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
+import { getCsrfToken } from "./csrfToken.js";
 import { visibleNavItems } from "./accountNav";
 import { OrganizationsPage, UsersPage } from "./AccountPages.jsx";
 
@@ -42,6 +44,8 @@ const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => (
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
+const StaffProfilePage = lazy(() => import("./ProfilePage").then((m) => ({ default: m.StaffProfilePage })));
+const SecurityPage = lazy(() => import("../account/SecurityPage.jsx").then((m) => ({ default: m.SecurityPage })));
 
 // Grouped by workflow per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell và
 // điều hướng: Công việc / Nội dung / Thư viện / Quản trị. Group order here is
@@ -56,6 +60,8 @@ const NAV_ITEMS = [
   { group: "content", kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
   { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
+  { group: "admin", kinds: ["profile"], labelKey: "profile", href: "/admin/profile", icon: Users },
+  { group: "admin", kinds: ["security"], labelKey: "security", labelNamespace: "account", href: "/admin/profile/security", icon: ShieldCheck },
   { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
   { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
@@ -78,6 +84,7 @@ function AdminDesktopGate() {
 
 export function AdminApp({ location, navigate }) {
   const { t } = useTranslation("admin");
+  const { t: tAccount } = useTranslation("account");
   const [me, setMe] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -87,6 +94,10 @@ export function AdminApp({ location, navigate }) {
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
   const mainRef = useRef(null);
+  const handleProfileUpdated = useCallback((payload) => {
+    setMe((current) => current ? { ...current, ...payload, user: { ...current.user, ...payload.user } } : current);
+  }, []);
+  const handleProfileSessionExpired = useCallback(() => setMe(null), []);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
   );
@@ -206,7 +217,7 @@ export function AdminApp({ location, navigate }) {
             return (
               <div className="admin-sidebar-group" key={group}>
                 <span className="admin-sidebar-group-label">{t(`nav.group.${group}`)}</span>
-                {groupItems.map(({ kinds, labelKey, href, icon: Icon }) => {
+                {groupItems.map(({ kinds, labelKey, labelNamespace, href, icon: Icon }) => {
                   const active = kinds.includes(route.kind);
                   return (
                     <button
@@ -217,7 +228,7 @@ export function AdminApp({ location, navigate }) {
                       aria-current={active ? "page" : undefined}
                     >
                       <Icon aria-hidden="true" />
-                      <span>{t(`nav.${labelKey}`)}</span>
+                      <span>{labelNamespace === "account" ? tAccount("security.nav") : t(`nav.${labelKey}`)}</span>
                     </button>
                   );
                 })}
@@ -245,7 +256,7 @@ export function AdminApp({ location, navigate }) {
           >
             {sidebarOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
-          <h1 className="admin-topbar-title">{t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
+          <h1 className="admin-topbar-title">{route.kind === "security" ? tAccount("security.title") : t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
           <ShortcutHelp />
           <ThemeSwitcher />
           <LanguageSwitcher />
@@ -273,6 +284,8 @@ export function AdminApp({ location, navigate }) {
             />
           )}
           {route.kind === "publish-reviews" && <PublishReviewsPage adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
+          {route.kind === "profile" && <StaffProfilePage key={routeKey} me={me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleProfileSessionExpired} />}
+          {route.kind === "security" && <SecurityPage key={routeKey} csrfTokenProvider={getCsrfToken} onProfileUpdated={handleProfileUpdated} onSignedOut={handleProfileSessionExpired} variant="admin" />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>
@@ -495,6 +508,8 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/organizations") return { kind: "organizations-list" };
   if (pathname === "/admin/users") return { kind: "users-list" };
   if (pathname === "/admin/publish-reviews") return { kind: "publish-reviews" };
+  if (pathname === "/admin/profile") return { kind: "profile" };
+  if (pathname === "/admin/profile/security") return { kind: "security" };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);
   if (product) return { kind: "product-edit", id: decodeURIComponent(product[1]) };
   const productEditor = pathname.match(/^\/admin\/products\/([^/]+)\/editor$/);

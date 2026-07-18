@@ -20,6 +20,18 @@ export function requireAdminApiKeyForAllMethods(req, res, next) {
   return verifyAdminAuth(req, res, next);
 }
 
+export function requireSession(req, res, next) {
+  return verifySessionAuth(req, next);
+}
+
+export function requireStaff(req, res, next) {
+  return verifySessionAuth(req, next, "STAFF");
+}
+
+export function requireCustomer(req, res, next) {
+  return verifySessionAuth(req, next, "CUSTOMER");
+}
+
 async function verifyAdminAuth(req, res, next) {
   // Session cookie is the runtime admin auth path.
   const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
@@ -27,6 +39,9 @@ async function verifyAdminAuth(req, res, next) {
     try {
       const actor = await resolveSessionActor(sessionToken);
       if (actor) {
+        if (actor.accountType !== "STAFF") {
+          return next(new ApiError(403, "Forbidden"));
+        }
         // A user with a temporary password must change it before touching any
         // other admin API. /api/admin/auth/* (me/logout/change-password) stays
         // reachable so the frontend can detect the status and let them out.
@@ -53,4 +68,21 @@ async function verifyAdminAuth(req, res, next) {
   }
 
   return next(new ApiError(401, "Unauthorized"));
+}
+
+async function verifySessionAuth(req, next, requiredAccountType = null) {
+  const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (!sessionToken) return next(new ApiError(401, "Unauthorized"));
+
+  try {
+    const actor = await resolveSessionActor(sessionToken);
+    if (!actor) return next(new ApiError(401, "Unauthorized"));
+    if (requiredAccountType && actor.accountType !== requiredAccountType) {
+      return next(new ApiError(403, "Forbidden"));
+    }
+    req.actor = actor;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }

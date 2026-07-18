@@ -30,7 +30,12 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
 
   return {
     name: "r2",
-    capabilities: { directUpload: true },
+    capabilities: {
+      directUpload: true,
+      profileMediaWrite: true,
+      signedRead: true,
+      authenticatedRead: false,
+    },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {
       return `${config.publicBaseUrl}/${validateStorageKey(key)}`;
@@ -105,6 +110,46 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       } catch (error) {
         throw sanitizeError("presign", error);
       }
+    },
+    async createPresignedRead({ key, expiresIn = 300 }) {
+      const normalizedKey = validateStorageKey(key);
+      try {
+        return {
+          url: await getSignedUrl(
+            r2Client,
+            new GetObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+            { expiresIn },
+          ),
+          method: "GET",
+          headers: {},
+          expiresIn,
+        };
+      } catch (error) {
+        throw sanitizeError("presign private read", error);
+      }
+    },
+    async readObject(key, { maxBytes = 5 * 1024 * 1024 } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      const boundedMaxBytes = normalizeProfileMediaReadLimit(maxBytes);
+      const metadata = await send(
+        "HEAD bounded read",
+        new HeadObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+      );
+      const declaredSize = Number(metadata.ContentLength ?? 0);
+      if (!Number.isFinite(declaredSize) || declaredSize < 0 || declaredSize > boundedMaxBytes) {
+        throw new StorageOperationError("bounded read");
+      }
+      const response = await send(
+        "bounded GET",
+        new GetObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+      );
+      const body = await readBoundedBody(response.Body, boundedMaxBytes);
+      return {
+        key: normalizedKey,
+        body,
+        contentType: metadata.ContentType ?? "application/octet-stream",
+        sizeBytes: body.length,
+      };
     },
     async putObject(key, body, contentType = "application/octet-stream") {
       const normalizedKey = validateStorageKey(key);
@@ -197,4 +242,41 @@ function isMissing(error) {
 
 function sanitizeError(operation) {
   return new StorageOperationError(operation);
+}
+
+function normalizeProfileMediaReadLimit(maxBytes) {
+  const parsed = Number(maxBytes);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new StorageOperationError("bounded read");
+  }
+  return Math.min(parsed, 5 * 1024 * 1024);
+}
+
+async function readBoundedBody(body, maxBytes) {
+  if (!body) throw new StorageOperationError("bounded read");
+
+  if (body[Symbol.asyncIterator]) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of body) {
+      const buffer = Buffer.from(chunk);
+      size += buffer.length;
+      if (size > maxBytes) {
+        body.destroy?.();
+        throw new StorageOperationError("bounded read");
+      }
+      chunks.push(buffer);
+    }
+    return Buffer.concat(chunks, size);
+  }
+
+  if (typeof body.transformToByteArray !== "function") {
+    throw new StorageOperationError("bounded read");
+  }
+  const buffer = Buffer.from(await body.transformToByteArray());
+  if (buffer.length > maxBytes) {
+    body.destroy?.();
+    throw new StorageOperationError("bounded read");
+  }
+  return buffer;
 }

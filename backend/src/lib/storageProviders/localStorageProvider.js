@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { access, mkdir, open, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
+  StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
 
@@ -26,13 +27,21 @@ const MIME_TYPES = {
 
 export const localStorageProvider = {
   name: "local",
-  capabilities: { directUpload: false },
+  capabilities: {
+    directUpload: false,
+    profileMediaWrite: true,
+    signedRead: false,
+    authenticatedRead: true,
+  },
   validateKey,
   resolvePublicUrl,
   exists,
   inspect,
   readHeader,
+  readObject,
   putObject,
+  promoteObject,
+  deleteObject,
   ensureReady,
   listObjects() { return []; },
 };
@@ -122,6 +131,64 @@ async function putObject(key, body, contentType = null) {
     contentType: contentType ?? MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
     sizeBytes: Buffer.byteLength(body),
   };
+}
+
+async function readObject(key, { maxBytes = 5 * 1024 * 1024 } = {}) {
+  const normalizedKey = validateKey(key);
+  const boundedMaxBytes = normalizeProfileMediaReadLimit(maxBytes);
+  let handle;
+  try {
+    handle = await open(resolvePath(normalizedKey), "r");
+    const details = await handle.stat();
+    if (!details.isFile() || details.size > boundedMaxBytes) {
+      throw new StorageOperationError("bounded read");
+    }
+    const buffer = Buffer.alloc(boundedMaxBytes + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > boundedMaxBytes) throw new StorageOperationError("bounded read");
+    const body = buffer.subarray(0, bytesRead);
+    return {
+      key: normalizedKey,
+      body,
+      contentType: MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
+      sizeBytes: body.length,
+    };
+  } catch (error) {
+    if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function promoteObject(sourceKey, destinationKey) {
+  const normalizedSourceKey = validateKey(sourceKey);
+  const normalizedDestinationKey = validateKey(destinationKey);
+  const destinationPath = resolvePath(normalizedDestinationKey);
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  try {
+    await rename(resolvePath(normalizedSourceKey), destinationPath);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedSourceKey);
+    throw error;
+  }
+}
+
+async function deleteObject(key) {
+  const normalizedKey = validateKey(key);
+  try {
+    await unlink(resolvePath(normalizedKey));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
+function normalizeProfileMediaReadLimit(maxBytes) {
+  const parsed = Number(maxBytes);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new StorageOperationError("bounded read");
+  }
+  return Math.min(parsed, 5 * 1024 * 1024);
 }
 
 function resolvePath(key) {

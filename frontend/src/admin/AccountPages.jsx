@@ -344,7 +344,7 @@ const EMPTY_USER = {
   temporaryPassword: "",
   organizationId: "",
   organizationRole: "ORG_EDITOR",
-  systemRoles: [],
+  systemRoles: ["SYSTEM_EDITOR"],
 };
 
 export function UsersPage({ adminApiKey, me, search, onNavigate }) {
@@ -639,6 +639,22 @@ function CreateUserDialog({ isSystemManager, adminApiKey, me, creating, error, o
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
+  function updateOrganization(nextOrganizationId) {
+    setForm((prev) => ({
+      ...prev,
+      organizationId: nextOrganizationId,
+      systemRoles: nextOrganizationId ? [] : ["SYSTEM_EDITOR"],
+    }));
+  }
+
+  function updateSystemRoles(nextRoles) {
+    setForm((prev) => ({
+      ...prev,
+      systemRoles: nextRoles,
+      organizationId: nextRoles.length ? "" : prev.organizationId,
+    }));
+  }
+
   function handleSubmit(event) {
     event.preventDefault();
     if (creating) return;
@@ -670,7 +686,7 @@ function CreateUserDialog({ isSystemManager, adminApiKey, me, creating, error, o
               <RemoteSearchSelect
                 selectRef={organizationIdRef}
                 value={form.organizationId}
-                onChange={(value) => update("organizationId", value)}
+                onChange={updateOrganization}
                 fetchOptions={fetchOrgOptions}
                 emptyOptionLabel={t("accounts.systemUser")}
                 searchLabel={t("accounts.organizationSearchLabel")}
@@ -688,7 +704,7 @@ function CreateUserDialog({ isSystemManager, adminApiKey, me, creating, error, o
             <div>
               <SystemRoleCheckboxes
                 selected={form.systemRoles}
-                onChange={(next) => update("systemRoles", next)}
+                onChange={updateSystemRoles}
                 label={t("accounts.systemRoles")}
                 showLegend
               />

@@ -1,6 +1,6 @@
 # Decisions
 
-Last consolidated: 2026-07-13.
+Last consolidated: 2026-07-18.
 
 ## Architecture Decision Records
 
@@ -9,6 +9,26 @@ linked here:
 
 - [ADR 0001 — Snapshot / projection contract](adr/0001-snapshot-projection-contract.md) (Proposed; plan T22)
 - [ADR 0002 — AssetUsage projection](adr/0002-asset-usage-projection.md) (Proposed; plan T17)
+
+## 2026-07-18 - CUSTOMER Accounts Extend, But Do Not Dilute, STAFF Identity
+
+Status: Accepted (`docs/16_USER_PROFILE_SYSTEM_SPEC.md`).
+
+`User.accountType` is the immutable STAFF/CUSTOMER boundary. Both account types
+reuse hashed server-side sessions and owner-only profile/avatar/security APIs,
+while CUSTOMER auth and library routes reject STAFF and every Admin router rejects
+CUSTOMER before its handler. Frontend route guards are convenience only.
+
+CUSTOMER favorites and recent history store target IDs, not public URLs, and list
+only currently published targets. History is private, opt-in, and its disable
+operation locks the profile row so concurrent viewer writes cannot recreate rows
+after deletion. Avatars store safe private relative keys, are re-encoded, and do
+not enter the public Asset/Worker lifecycle.
+
+Impact: the five account feature flags default false and are the rollback lever;
+flag disable hides routes/navigation but never deletes customer data. Email
+verification/reset, OAuth, MFA, export, closure, and account-type conversion remain
+separate reviewed programs.
 
 ## 2026-07-15 - Admin Console Moves From Dark-Only To Dual-Theme
 
