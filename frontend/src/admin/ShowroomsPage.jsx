@@ -27,7 +27,6 @@ import {
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
 import { FormField } from "./primitives/FormField.jsx";
-import { PageHeader } from "./primitives/PageHeader.jsx";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import { createShowroom, deleteShowroom, duplicateShowroom, loadAdminShowrooms, setShowroomStatus } from "./adminApi";
 
@@ -277,22 +276,6 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
         />
       )}
 
-      <PageHeader
-        actions={
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            aria-label={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
-            title={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
-            disabled={actionId === "new"}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}</span>
-          </button>
-        }
-      />
-
       {error && actionId !== "new" && <AdminError error={error} />}
       {loading && <p className="admin-muted">{t("showrooms.loading")}</p>}
 
@@ -329,6 +312,15 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                 />
               </span>
             </label>
+            <label className="admin-assets-toolbar__status">
+              <span>{t("products.statusLabel")}</span>
+              <select className="admin-select" value={statusFilter} onChange={(e) => updateFilter("status", e.target.value)}>
+                <option value="">{t("products.allStatuses")}</option>
+                {SHOWROOM_STATUS_VALUES.map((value) => (
+                  <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
+                ))}
+              </select>
+            </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{loading ? "…" : t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
@@ -339,6 +331,19 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
               onPrev={() => paginate(Math.max(0, offset - PAGE_SIZE))}
               onNext={() => paginate(offset + PAGE_SIZE)}
             />
+            <div className="admin-assets-actions">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--primary"
+                aria-label={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
+                title={actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}
+                disabled={actionId === "new"}
+                onClick={() => setShowCreateDialog(true)}
+              >
+                <Plus size={14} />
+                <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("showrooms.newShowroom")}</span>
+              </button>
+            </div>
           </div>
 
           <section className="admin-assets-filters" aria-label={t("showrooms.filtersAriaLabel")}>
@@ -355,15 +360,6 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
               <span>{t("products.activeFiltersCount", { count: activeFilterCount })}</span>
             </div>
             <div className="admin-assets-filters__grid">
-              <label className="admin-assets-filter-field">
-                <span>{t("products.statusLabel")}</span>
-                <select className="admin-select" value={statusFilter} onChange={(e) => updateFilter("status", e.target.value)}>
-                  <option value="">{t("products.allStatuses")}</option>
-                  {SHOWROOM_STATUS_VALUES.map((value) => (
-                    <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
-                  ))}
-                </select>
-              </label>
               <label className="admin-assets-filter-field">
                 <span>{t("showrooms.spaceTypeLabel")}</span>
                 <select className="admin-select" value={spaceTypeFilter} onChange={(e) => updateFilter("spaceType", e.target.value)}>
@@ -417,7 +413,8 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                             <span className="admin-muted">{t("showrooms.notPublic")}</span>
                           )}
                         </td>
-                        <td className="admin-row-actions admin-row-actions--icon">
+                        <td className="admin-row-actions--icon">
+                          <div className="admin-row-actions admin-row-actions--icon">
                           <button
                             type="button"
                             className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
@@ -453,6 +450,7 @@ export function ShowroomsPage({ adminApiKey, onNavigate, search }) {
                               },
                             ]}
                           />
+                          </div>
                         </td>
                       </tr>
                       {actionErrors[item.id] && (

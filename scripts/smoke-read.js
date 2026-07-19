@@ -18,6 +18,7 @@
  */
 
 import { createAdminClient } from "./lib/adminClient.js";
+import { getAssetItems } from "./lib/assetResponse.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
 const WORKER_URL = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
@@ -149,7 +150,7 @@ async function loadReadyAssets() {
 
   if (res.status !== 200) { fail("GET /api/admin/assets?status=READY → 200", `got ${res.status}`); return null; }
 
-  const items = res.body;
+  const items = getAssetItems(res.body);
   if (!Array.isArray(items)) { fail("admin assets response is array", typeof items); return null; }
 
   const models = items.filter((a) => a.kind === "MODEL");

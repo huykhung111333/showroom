@@ -132,6 +132,47 @@ test("rejects deletion of referenced model assets", async () => {
   assert.equal(result.response.status, 409);
 });
 
+test("rejects deletion of an asset still referenced by a product's hotspot media", async () => {
+  const productId = `hotspot-media-guard-${randomUUID()}`;
+  const modelAsset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const mediaAsset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `images/${productId}-detail.jpg`, kind: "IMAGE", status: "READY" },
+  });
+
+  try {
+    await prisma.product.create({
+      data: { id: productId, name: "Hotspot media guard", modelUrl: modelAsset.key, modelAssetId: modelAsset.id },
+    });
+    await prisma.productDraft.create({
+      data: {
+        id: randomUUID(),
+        productId,
+        configSnapshot: {
+          name: "Hotspot media guard",
+          hotspots: [
+            {
+              localId: "hs-1",
+              action: { type: "show_panel", media: { type: "image", assetKey: mediaAsset.key } },
+            },
+          ],
+        },
+      },
+    });
+
+    const result = await request(`/admin/assets/${mediaAsset.id}`, {
+      method: "DELETE",
+      headers: adminHeaders,
+    });
+    assert.equal(result.response.status, 409, "an asset referenced only via draft hotspot media must still block deletion");
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({ where: { id: { in: [modelAsset.id, mediaAsset.id] } } });
+  }
+});
+
 test("publish requires a READY model asset", async () => {
   const productId = `missing-asset-${randomUUID()}`;
   try {

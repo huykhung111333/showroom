@@ -732,7 +732,7 @@ model LoginAttempt {
   @@index([userId, createdAt])
 }
 
-// Phase 7 Publish Approval (docs/10_PUBLISH_APPROVAL_SPEC.md). Only exists for
+// Publish approval (docs/PROJECT.md). Only exists for
 // organization-owned content whose org has publishPolicy=REQUIRE_APPROVAL;
 // system/shared content and DIRECT-policy orgs never create a row here.
 // Append-only: rows are never deleted, only new rows are added per submission.

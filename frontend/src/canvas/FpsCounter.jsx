@@ -1,15 +1,15 @@
 import { useEffect, useRef } from "react";
 
-export function FpsCounter({ fps = null }) {
+export function FpsCounter({ fps = null, measureWhenMissing = true }) {
   const counterRef = useRef(null);
 
   useEffect(() => {
-    if (fps == null || !counterRef.current) return;
-    counterRef.current.textContent = `${Math.round(fps)} FPS`;
+    if (!counterRef.current) return;
+    counterRef.current.textContent = fps == null ? "-- FPS" : `${Math.round(fps)} FPS`;
   }, [fps]);
 
   useEffect(() => {
-    if (fps != null) return undefined;
+    if (fps != null || !measureWhenMissing) return undefined;
     let frame = 0;
     let animationFrameId = 0;
     let lastSampleAt = performance.now();
@@ -31,7 +31,7 @@ export function FpsCounter({ fps = null }) {
 
     animationFrameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [fps]);
+  }, [fps, measureWhenMissing]);
 
   return (
     <div className="fps-counter" ref={counterRef} aria-label="FPS">

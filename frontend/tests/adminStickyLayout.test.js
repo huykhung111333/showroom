@@ -27,8 +27,23 @@ describe("admin list sticky controls", () => {
     assert.match(listToolbar, /position:\s*sticky/, "list toolbar must remain available while the admin content scrolls");
     assert.match(
       listToolbar,
-      /top:\s*0\.5rem/,
-      "list toolbar must use the main scrollport's coordinates instead of adding the app topbar twice",
+      /top:\s*0[;\s]/,
+      "list toolbar sticks flush to the app topbar (top: 0 in the main scrollport's own coordinates, not the app topbar's height added again)",
+    );
+  });
+
+  it("removes .admin-main's top padding so the sticky toolbar can reach top: 0, and restores that space as margin for routes without one", () => {
+    const main = ruleBlock(adminCss, ".admin-main");
+
+    assert.match(
+      main,
+      /padding:\s*0\s+1\.4rem\s+1\.25rem/,
+      "main must carry no top padding — position: sticky cannot cross a scrolling ancestor's own padding even with negative offsets, so the only way for .admin-assets-topbar to sit flush against the app topbar is for that padding to not exist",
+    );
+    assert.match(
+      adminCss,
+      /\.admin-main\s*>\s*\.admin-card,\s*\.admin-main\s*>\s*\.admin-ops,\s*\.admin-main\s*>\s*\.admin-route-loading\s*\{[^}]*margin-top:\s*1\.25rem/,
+      "routes without their own sticky topbar (.admin-card, .admin-ops, .admin-route-loading) must restore the removed top padding as margin so they don't render flush against the app topbar too",
     );
   });
 

@@ -36,7 +36,7 @@ export function resourceScopeWhere(actor) {
  *   org actors only within their own org and with org.content.write.
  * - "publish" checks org.content.publish instead of org.content.write — the
  *   two diverge for ORG_EDITOR once its org's publishPolicy is
- *   REQUIRE_APPROVAL (docs/10_PUBLISH_APPROVAL_SPEC.md Decisions #2, #7):
+ *   REQUIRE_APPROVAL (docs/DECISIONS.md):
  *   that actor can still write/save a draft but can no longer publish it
  *   directly, and must submit it for review instead.
  */

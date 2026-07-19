@@ -1,5 +1,46 @@
 export const INSTANCING_MIN_PLACEMENTS = 3;
 export const EDITOR_VIEW_MODES = ["Studio", "Technical", "Preview"];
+export const ACTIVE_RENDER_MAX_GAP_MS = 250;
+export const ACTIVE_RENDER_WINDOW_MS = 500;
+
+export function createActiveRenderSample() {
+  return { startedAt: null, lastFrameAt: null, intervals: [] };
+}
+
+export function updateActiveRenderSample(
+  sample,
+  frameAt,
+  { maxGapMs = ACTIVE_RENDER_MAX_GAP_MS, windowMs = ACTIVE_RENDER_WINDOW_MS } = {},
+) {
+  const current = sample ?? createActiveRenderSample();
+  const now = Number(frameAt);
+  if (!Number.isFinite(now)) return { sample: createActiveRenderSample(), metrics: null };
+
+  const gap = current.lastFrameAt == null ? null : now - current.lastFrameAt;
+  if (gap == null || gap <= 0 || gap > maxGapMs) {
+    return {
+      sample: { startedAt: now, lastFrameAt: now, intervals: [] },
+      metrics: null,
+    };
+  }
+
+  const intervals = [...current.intervals, gap];
+  const startedAt = current.startedAt ?? now;
+  if (now - startedAt < windowMs) {
+    return { sample: { startedAt, lastFrameAt: now, intervals }, metrics: null };
+  }
+
+  const sorted = intervals.toSorted((a, b) => a - b);
+  const p95Index = Math.max(0, Math.ceil(sorted.length * 0.95) - 1);
+  const total = intervals.reduce((sum, interval) => sum + interval, 0);
+  return {
+    sample: createActiveRenderSample(),
+    metrics: {
+      fps: Math.round((intervals.length * 1000) / total),
+      p95FrameTimeMs: Math.round(sorted[p95Index] * 10) / 10,
+    },
+  };
+}
 
 export function placementModelUrl(placement) {
   return placement?.modelUrl || placement?.asset?.publicUrl || null;
@@ -98,7 +139,7 @@ export function groupPlacementsForRendering(placements, { selectedPlacementId = 
 // GPU, 1920×1080) before any value here is treated as authoritative. Until
 // then this drives an ADVISORY warning only — it never hard-blocks publish,
 // per the plan's rule "don't block content on a single metric without evidence".
-// See docs/07_KNOWN_ISSUES.md → "Scene complexity budget" for the benchmark
+// See docs/ROADMAP.md for the scene-budget benchmark
 // procedure that turns these into evidence-backed limits.
 export const SCENE_BUDGET = {
   heavy: { placements: 60, drawCalls: 320, triangles: 750_000, textures: 90 },

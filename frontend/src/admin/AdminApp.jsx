@@ -12,7 +12,8 @@ import {
   Menu,
   Monitor,
   Package,
-  ShieldCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   Users,
   X,
 } from "lucide-react";
@@ -25,7 +26,10 @@ import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { getCsrfToken } from "./csrfToken.js";
 import { visibleNavItems } from "./accountNav";
+import { AdminProfileMenu } from "./AdminProfileMenu.jsx";
 import { OrganizationsPage, UsersPage } from "./AccountPages.jsx";
+import { ADMIN_SIDEBAR_MODES, readAdminSidebarMode, writeAdminSidebarMode } from "./sidebarPreference.js";
+import { SHOWROOM_EDITOR_VIEWPORT_QUERY } from "./showroomEditorViewport.js";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
 // mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
@@ -47,8 +51,8 @@ const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) =>
 const StaffProfilePage = lazy(() => import("./ProfilePage").then((m) => ({ default: m.StaffProfilePage })));
 const SecurityPage = lazy(() => import("../account/SecurityPage.jsx").then((m) => ({ default: m.SecurityPage })));
 
-// Grouped by workflow per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell và
-// điều hướng: Công việc / Nội dung / Thư viện / Quản trị. Group order here is
+// Grouped by workflow per docs/DECISIONS.md: Work, Content, Library and Admin.
+// Group order here is
 // render order; item order within a group is render order within that group.
 const NAV_GROUPS = ["work", "content", "library", "admin"];
 
@@ -60,13 +64,11 @@ const NAV_ITEMS = [
   { group: "content", kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
   { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
-  { group: "admin", kinds: ["profile"], labelKey: "profile", href: "/admin/profile", icon: Users },
-  { group: "admin", kinds: ["security"], labelKey: "security", labelNamespace: "account", href: "/admin/profile/security", icon: ShieldCheck },
   { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
   { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
 
-// Admin is a desktop workspace (docs/14 § UX và visual direction) — below
+// Admin is a desktop workspace (docs/DECISIONS.md) — below
 // this width every route (including login) renders AdminDesktopGate instead
 // of shell/content, rather than attempting a cramped mobile CRUD layout.
 const DESKTOP_MIN_WIDTH_QUERY = "(min-width: 1024px)";
@@ -82,12 +84,26 @@ function AdminDesktopGate() {
   );
 }
 
+function ShowroomEditorViewportGate() {
+  const { t } = useTranslation("showroomEditor");
+  return (
+    <div className="admin-desktop-gate" role="status" aria-live="polite">
+      <Monitor size={40} aria-hidden="true" />
+      <h1>{t("viewportGate.title")}</h1>
+      <p>{t("viewportGate.description")}</p>
+    </div>
+  );
+}
+
 export function AdminApp({ location, navigate }) {
   const { t } = useTranslation("admin");
   const { t: tAccount } = useTranslation("account");
   const [me, setMe] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarMode, setSidebarMode] = useState(readAdminSidebarMode);
+  const [isSidebarHovered, setIsSidebarHovered] = useState(false);
+  const [isSidebarFocusWithin, setIsSidebarFocusWithin] = useState(false);
   // Auth is cookie-based; children still receive a truthy adminApiKey so their
   // prop threading and truthiness guards keep working, but it carries no token.
   const adminApiKey = SESSION_SENTINEL;
@@ -100,6 +116,9 @@ export function AdminApp({ location, navigate }) {
   const handleProfileSessionExpired = useCallback(() => setMe(null), []);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
+  );
+  const [isShowroomEditorViewport, setIsShowroomEditorViewport] = useState(() =>
+    typeof window === "undefined" ? true : window.matchMedia(SHOWROOM_EDITOR_VIEWPORT_QUERY).matches,
   );
 
   useEffect(() => {
@@ -133,6 +152,13 @@ export function AdminApp({ location, navigate }) {
     return () => media.removeEventListener("change", handleChange);
   }, []);
 
+  useEffect(() => {
+    const media = window.matchMedia(SHOWROOM_EDITOR_VIEWPORT_QUERY);
+    const handleChange = (event) => setIsShowroomEditorViewport(event.matches);
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
   // Move focus to the main region on every route change so screen-reader/
   // keyboard users land somewhere meaningful instead of staying on the stale
   // previous-page nav link (main is not part of the visible tab order itself
@@ -144,6 +170,10 @@ export function AdminApp({ location, navigate }) {
 
   if (!isDesktopViewport) {
     return <AdminDesktopGate />;
+  }
+
+  if (route.kind === "showroom-editor" && !isShowroomEditorViewport) {
+    return <ShowroomEditorViewportGate />;
   }
 
   if (!authChecked) {
@@ -194,14 +224,39 @@ export function AdminApp({ location, navigate }) {
     setSidebarOpen(false);
   }
 
+  const isSidebarRail = sidebarMode === ADMIN_SIDEBAR_MODES.RAIL;
+  const isSidebarPeekOpen = isSidebarRail && (isSidebarHovered || isSidebarFocusWithin);
+
+  function toggleSidebarMode() {
+    const nextMode = isSidebarRail ? ADMIN_SIDEBAR_MODES.EXPANDED : ADMIN_SIDEBAR_MODES.RAIL;
+    setSidebarMode(nextMode);
+    writeAdminSidebarMode(nextMode);
+    if (nextMode === ADMIN_SIDEBAR_MODES.EXPANDED) {
+      setIsSidebarHovered(false);
+      setIsSidebarFocusWithin(false);
+    }
+  }
+
   return (
     <ToastProvider>
-    <div className="admin-shell">
+    <a className="admin-skip-link" href="#admin-main">{t("topbar.skipToContent")}</a>
+    <div className="admin-shell" data-sidebar-mode={sidebarMode}>
       {sidebarOpen && (
         <div className="admin-sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
       )}
 
-      <aside className={`admin-sidebar${sidebarOpen ? " admin-sidebar--open" : ""}`}>
+      <div
+        className={`admin-sidebar-slot${isSidebarRail ? " admin-sidebar-slot--rail" : ""}${isSidebarPeekOpen ? " admin-sidebar-slot--peek" : ""}`}
+        onMouseEnter={() => isSidebarRail && setIsSidebarHovered(true)}
+        onMouseLeave={() => isSidebarRail && setIsSidebarHovered(false)}
+        onFocusCapture={() => isSidebarRail && setIsSidebarFocusWithin(true)}
+        onBlurCapture={(event) => {
+          if (isSidebarRail && !event.currentTarget.contains(event.relatedTarget)) {
+            setIsSidebarFocusWithin(false);
+          }
+        }}
+      >
+      <aside className={`admin-sidebar${sidebarOpen ? " admin-sidebar--open" : ""}${isSidebarRail ? " admin-sidebar--rail" : ""}${isSidebarPeekOpen ? " admin-sidebar--peek" : ""}`}>
         <div className="admin-sidebar-brand">
           <div className="admin-sidebar-logo" aria-hidden="true">SW</div>
           <div>
@@ -219,6 +274,7 @@ export function AdminApp({ location, navigate }) {
                 <span className="admin-sidebar-group-label">{t(`nav.group.${group}`)}</span>
                 {groupItems.map(({ kinds, labelKey, labelNamespace, href, icon: Icon }) => {
                   const active = kinds.includes(route.kind);
+                  const label = labelNamespace === "account" ? tAccount("security.nav") : t(`nav.${labelKey}`);
                   return (
                     <button
                       key={href}
@@ -226,9 +282,11 @@ export function AdminApp({ location, navigate }) {
                       className={`admin-sidebar-link${active ? " admin-sidebar-link--active" : ""}`}
                       onClick={() => handleNavLink(href)}
                       aria-current={active ? "page" : undefined}
+                      aria-label={label}
+                      title={isSidebarRail ? label : undefined}
                     >
                       <Icon aria-hidden="true" />
-                      <span>{labelNamespace === "account" ? tAccount("security.nav") : t(`nav.${labelKey}`)}</span>
+                      <span>{label}</span>
                     </button>
                   );
                 })}
@@ -238,12 +296,31 @@ export function AdminApp({ location, navigate }) {
         </nav>
 
         <div className="admin-sidebar-footer">
-          <button type="button" className="admin-sidebar-link admin-sidebar-logout" onClick={logout}>
-            <LogOut aria-hidden="true" />
-            <span>{t("nav.logOut")}</span>
-          </button>
+          <AdminProfileMenu
+            currentRoute={route.kind}
+            onNavigate={handleNavLink}
+            profileLabel={t("nav.profile")}
+            securityLabel={tAccount("security.nav")}
+            user={me.user}
+          />
+          <div className="admin-sidebar-footer__actions">
+            <button type="button" className="admin-sidebar-link admin-sidebar-logout" onClick={logout} aria-label={t("nav.logOut")} title={isSidebarRail ? t("nav.logOut") : undefined}>
+              <LogOut aria-hidden="true" />
+              <span>{t("nav.logOut")}</span>
+            </button>
+            <button
+              type="button"
+              className="admin-sidebar-mode-toggle"
+              onClick={toggleSidebarMode}
+              aria-label={isSidebarRail ? t("sidebar.expand") : t("sidebar.collapse")}
+              title={isSidebarRail ? t("sidebar.expand") : t("sidebar.collapse")}
+            >
+              {isSidebarRail ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            </button>
+          </div>
         </div>
       </aside>
+      </div>
 
       <div className="admin-content">
         <header className="admin-topbar">
@@ -262,7 +339,7 @@ export function AdminApp({ location, navigate }) {
           <LanguageSwitcher />
         </header>
 
-        <main className="admin-main" tabIndex={-1} ref={mainRef}>
+        <main className="admin-main" id="admin-main" tabIndex={-1} ref={mainRef}>
           <Suspense fallback={<AdminRouteLoading />}>
           {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}

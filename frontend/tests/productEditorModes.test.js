@@ -101,6 +101,13 @@ describe("Product Editor modes", () => {
     assert.ok(canvasToolbarSource.includes("toggleCanvasFocusMode"));
   });
 
+  it("tears down the panel-resize window listeners on unmount, not only on pointerup", () => {
+    assert.ok(
+      /useEffect\(\(\) => \{\s*return \(\) => activeDragCleanupRef\.current\?\.\(\);/.test(editorLayoutSource),
+      "EditorLayout must clean up an in-progress resize drag if it unmounts before pointerup fires",
+    );
+  });
+
   it("uses one in-editor draft preview with a separate published viewer", () => {
     assert.ok(editorHeaderSource.includes('setEditorMode(editorMode === "preview"'));
     assert.ok(editorHeaderSource.includes("openPublishedViewer"));
@@ -129,10 +136,25 @@ describe("Product Editor modes", () => {
 
   it("keeps secondary editor text and accent above WCAG AA contrast", () => {
     const surface = readColorToken(editorCssSource, "pe-surface");
+    const surface2 = readColorToken(editorCssSource, "pe-surface2");
+    const secondaryText = readColorToken(editorCssSource, "pe-text2");
     const tertiaryText = readColorToken(editorCssSource, "pe-text3");
     const accent = readColorToken(editorCssSource, "pe-indigo");
     assert.ok(contrastRatio(tertiaryText, surface) >= 4.5);
     assert.ok(contrastRatio(accent, surface) >= 4.5);
+    // --pe-text2 is the workhorse secondary-text color used across most panel
+    // labels, and --pe-surface2 (not --pe-surface) is the background most of
+    // those labels actually render on (sidebar/panel chrome).
+    assert.ok(contrastRatio(secondaryText, surface2) >= 4.5);
+  });
+
+  it("keeps the Publish button's white label above WCAG AA contrast on its indigo background", () => {
+    const publishBtnCss = editorCssSource.match(/\.pe-publish-btn\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const mixMatch = publishBtnCss.match(/color-mix\(in srgb, var\(--pe-indigo\) (\d+)%, (#[0-9a-f]{6})\)/i);
+    assert.ok(mixMatch, "expected .pe-publish-btn background to be a color-mix of --pe-indigo");
+    const indigo = readColorToken(editorCssSource, "pe-indigo");
+    const background = mixHex(indigo, mixMatch[2].slice(1), Number(mixMatch[1]) / 100);
+    assert.ok(contrastRatio("ffffff", background) >= 4.5);
   });
 });
 
@@ -183,4 +205,11 @@ function luminance(hex) {
   const channels = hex.match(/../g).map((value) => parseInt(value, 16) / 255);
   const linear = channels.map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
   return (0.2126 * linear[0]) + (0.7152 * linear[1]) + (0.0722 * linear[2]);
+}
+
+function mixHex(hexA, hexB, fractionA) {
+  const a = hexA.match(/../g).map((value) => parseInt(value, 16));
+  const b = hexB.match(/../g).map((value) => parseInt(value, 16));
+  return a.map((value, index) => Math.round(value * fractionA + b[index] * (1 - fractionA)))
+    .map((value) => value.toString(16).padStart(2, "0")).join("");
 }

@@ -424,7 +424,14 @@
     "savedRelative": "Đã lưu {{time}}",
     "justNow": "vừa xong",
     "secondsAgo": "{{count}} giây trước",
-    "minutesAgo": "{{count}} phút trước"
+    "minutesAgo": "{{count}} phút trước",
+    "conflict": "Xung đột phiên bản — chưa lưu"
+  },
+  "conflictBanner": {
+    "title": "Sản phẩm này đã thay đổi ở nơi khác",
+    "description": "Ai đó (hoặc một tab khác) đã lưu một phiên bản mới hơn. Tải lại phiên bản mới nhất và bỏ các thay đổi chưa lưu ở đây, hoặc ghi đè bằng thay đổi hiện tại của bạn.",
+    "reloadLatest": "Tải lại phiên bản mới nhất",
+    "keepMyChanges": "Giữ thay đổi của tôi"
   },
   "publishChecklist": {
     "validating": "Đang xác thực...",

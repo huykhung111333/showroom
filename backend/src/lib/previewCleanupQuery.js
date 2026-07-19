@@ -1,0 +1,39 @@
+export function previewCleanupAssetQuery() {
+  return {
+    where: {
+      kind: "IMAGE",
+      key: { startsWith: "public/previews/" },
+      previewOutputJobs: { none: {} },
+      productThumbnails: { none: {} },
+      showroomThumbnails: { none: {} },
+      showroomTemplateThumbnails: { none: {} },
+    },
+    include: {
+      previewOutputJobs: { select: { id: true } },
+      productThumbnails: { select: { id: true } },
+      showroomThumbnails: { select: { id: true } },
+      showroomTemplateThumbnails: { select: { id: true } },
+    },
+  };
+}
+
+export async function runPreviewCleanup({ prisma, storageProvider, dryRun = false }) {
+  const candidates = await prisma.asset.findMany(previewCleanupAssetQuery());
+  const candidateAssetIds = candidates.map((asset) => asset.id);
+  const candidateKeys = candidates.map((asset) => asset.key);
+
+  if (dryRun) {
+    return { candidateAssetIds, candidateKeys, deleted: 0 };
+  }
+
+  let deleted = 0;
+  for (const asset of candidates) {
+    if (typeof storageProvider.deleteObject === "function") {
+      await storageProvider.deleteObject(asset.key).catch(() => {});
+    }
+    await prisma.asset.delete({ where: { id: asset.id } });
+    deleted += 1;
+  }
+
+  return { candidateAssetIds, candidateKeys, deleted };
+}

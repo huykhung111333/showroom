@@ -6,6 +6,7 @@ import { canAccessResource, isSystemActor } from "./authz.js";
 import { assertProductReferencesUsable } from "./referencedAssets.js";
 import { assertProductDraftReferencesAccessible } from "./productReferenceAccess.js";
 import { createPreviewToken } from "./previewTokenService.js";
+import { storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -496,6 +497,49 @@ export async function publishProductDraft(productId, actor, client = prisma) {
   return client.$transaction((tx) => publishProductDraftWithin(tx, productId, actor));
 }
 
+// Shared "editor projection" shape for a product row loaded with
+// `productEditorInclude` — used by both the editor's draft/publish endpoints
+// (adminProductEditorRoutes.js) and the legacy quick-publish endpoint
+// (adminProductRoutes.js) so they return identical response shapes.
+export function serializeProductForEditor(req, product) {
+  const modelKey = product.modelAsset?.key ?? product.modelUrl ?? null;
+  const base = {
+    id: product.id,
+    name: product.name,
+    slug: product.slug ?? null,
+    description: product.description ?? null,
+    status: product.status,
+    publishedAt: product.publishedAt ?? null,
+    modelAssetId: product.modelAssetId ?? null,
+    modelKey,
+    modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
+    modelAsset: product.modelAsset
+      ? {
+          id: product.modelAsset.id,
+          key: product.modelAsset.key,
+          kind: product.modelAsset.kind,
+          status: product.modelAsset.status,
+          sizeBytes: product.modelAsset.sizeBytes != null ? Number(product.modelAsset.sizeBytes) : null,
+          validationErrors: product.modelAsset.validationErrors,
+        }
+      : null,
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
+  };
+  return {
+    ...base,
+    thumbnailAssetId: product.thumbnailAssetId ?? null,
+    thumbnailUrl: product.thumbnailAsset
+      ? storageProvider.resolvePublicUrl(product.thumbnailAsset.key, req)
+      : null,
+    environmentConfig: product.environmentConfig ?? null,
+    floorConfig: product.floorConfig ?? null,
+    lightingConfig: product.lightingConfig ?? null,
+    cameraConfig: product.cameraConfig ?? null,
+    introConfig: product.introConfig ?? null,
+  };
+}
+
 async function syncHotspotsAndTourSteps(productId, config, tx) {
   await tx.tourStep.deleteMany({ where: { productId } });
   await tx.hotspot.deleteMany({ where: { productId } });
@@ -659,7 +703,7 @@ function buildConfigSnapshotFromProduct(product) {
 
 /**
  * Duplicate a product the actor is allowed to read into a product the actor
- * owns. Enforces tenant isolation end to end (see docs/05_DECISIONS.md
+ * owns. Enforces tenant isolation end to end (see docs/DECISIONS.md
  * "Source Audit Remediation Policies", plan T2):
  *
  * - A missing or out-of-scope source is indistinguishable from not-found (404).

@@ -100,6 +100,24 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   // Checklist panel is present
   await expect(page.locator(".pe-checklist")).toBeVisible();
 
+  // Topbar title and the action-button row must not overlap at the minimum
+  // supported 1280px width, even for a published product (which adds an
+  // extra "Open published viewer" button to the row).
+  const topbarLayout = await page.evaluate(() => ({
+    titleRight: document.querySelector(".pe-topbar-title").getBoundingClientRect().right,
+    actionsLeft: document.querySelector(".pe-topbar-right").getBoundingClientRect().left,
+  }));
+  expect(topbarLayout.titleRight).toBeLessThanOrEqual(topbarLayout.actionsLeft);
+
+  // Same check at the other E1-required viewport (1440x900), where the
+  // workspace-status badges have room to reappear.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const topbarLayoutWide = await page.evaluate(() => ({
+    titleRight: document.querySelector(".pe-topbar-title").getBoundingClientRect().right,
+    actionsLeft: document.querySelector(".pe-topbar-right").getBoundingClientRect().left,
+  }));
+  expect(topbarLayoutWide.titleRight).toBeLessThanOrEqual(topbarLayoutWide.actionsLeft);
+
   // Capture a debug screenshot without mutating tracked snapshot fixtures.
   await page.screenshot({
     path: testInfo.outputPath("editor-shell.png"),

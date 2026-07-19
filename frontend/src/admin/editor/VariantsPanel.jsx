@@ -505,7 +505,10 @@ export function VariantsPanel() {
   useEffect(() => {
     const reconciled = reconcileVariantTargets({ colors, materials, modelMaterialOptions });
     if (!reconciled.changed) return;
-    updateConfig({ colors: reconciled.colors, materials: reconciled.materials });
+    // Synthetic fix-up, not a user-initiated edit — keep it out of undo
+    // history so pressing Undo can't land on/re-trigger it (see history-note
+    // in useProductEditorStore.updateConfig).
+    updateConfig({ colors: reconciled.colors, materials: reconciled.materials }, { undo: false });
   }, [colors, materials, modelMaterialOptions, updateConfig]);
 
   function reorderColors(from, to) {

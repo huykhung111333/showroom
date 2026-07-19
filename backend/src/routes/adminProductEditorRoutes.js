@@ -10,6 +10,7 @@ import {
   revertProductDraft,
   duplicateProduct,
   productEditorInclude,
+  serializeProductForEditor,
 } from "../lib/productDraftService.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { assertReferencedResourceAccess, assertResourceAccess, requirePermission } from "../middleware/authz.js";
@@ -87,6 +88,10 @@ const hotspotActionSchema = z.object({
   type: z.enum(["show_panel", "show_callout", "open_url", "play_tour_step", "toggle_variant", "none"]).optional(),
   title: z.string().max(200).optional(),
   body: z.string().max(2000).optional(),
+  // Matches RichBodyText's render-time truncation cap (frontend/src/canvas/richBody.js)
+  // — bounds the passthrough object against an unbounded blob rather than
+  // silently accepting arbitrarily large snapshot writes.
+  richBody: z.string().max(20000).optional(),
   url: z.string().max(2048).optional(),
   variantColorId: z.string().max(128).nullable().optional(),
   variantMaterialId: z.string().max(128).nullable().optional(),
@@ -490,7 +495,7 @@ router.post(
     }
 
     // Force through regardless of draftHash/status — escalation path for a
-    // stuck SUBMITTED/STALE/REJECTED review (docs/10 Workflow step 8).
+    // stuck SUBMITTED/STALE/REJECTED review (docs/DECISIONS.md).
     // Always publishes the current draft; PublishReview keeps no separate
     // config snapshot to "replay" an older state. Atomic like approve: claim
     // (any non-terminal status) then publish in one transaction.
@@ -596,7 +601,13 @@ router.post(
     const preset = await prisma.productPreset.findUnique({ where: { id: presetId } });
     if (!preset) throw new ApiError(404, "Preset not found");
 
-    const configKey = PRESET_CATEGORY_KEY[preset.category] ?? preset.category;
+    // preset.category is a free-text DB column (not a Prisma enum); reject
+    // anything outside the known set instead of falling back to the raw
+    // value as a write key into the draft config snapshot.
+    if (!Object.prototype.hasOwnProperty.call(PRESET_CATEGORY_KEY, preset.category)) {
+      throw new ApiError(400, `Unsupported preset category: ${preset.category}`);
+    }
+    const configKey = PRESET_CATEGORY_KEY[preset.category];
 
     const existing = await prisma.productDraft.findUnique({ where: { productId: req.params.id } });
     const currentSnapshot = (existing?.configSnapshot && typeof existing.configSnapshot === "object")
@@ -623,45 +634,6 @@ async function requireProductExists(id, actor, action = "write") {
   });
   assertResourceAccess(actor, product, action, "Product");
   return product;
-}
-
-function serializeProductForEditor(req, product) {
-  const modelKey = product.modelAsset?.key ?? product.modelUrl ?? null;
-  const base = {
-    id: product.id,
-    name: product.name,
-    slug: product.slug ?? null,
-    description: product.description ?? null,
-    status: product.status,
-    publishedAt: product.publishedAt ?? null,
-    modelAssetId: product.modelAssetId ?? null,
-    modelKey,
-    modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
-    modelAsset: product.modelAsset
-      ? {
-          id: product.modelAsset.id,
-          key: product.modelAsset.key,
-          kind: product.modelAsset.kind,
-          status: product.modelAsset.status,
-          sizeBytes: product.modelAsset.sizeBytes != null ? Number(product.modelAsset.sizeBytes) : null,
-          validationErrors: product.modelAsset.validationErrors,
-        }
-      : null,
-    createdAt: product.createdAt,
-    updatedAt: product.updatedAt,
-  };
-  return {
-    ...base,
-    thumbnailAssetId: product.thumbnailAssetId ?? null,
-    thumbnailUrl: product.thumbnailAsset
-      ? storageProvider.resolvePublicUrl(product.thumbnailAsset.key, req)
-      : null,
-    environmentConfig: product.environmentConfig ?? null,
-    floorConfig: product.floorConfig ?? null,
-    lightingConfig: product.lightingConfig ?? null,
-    cameraConfig: product.cameraConfig ?? null,
-    introConfig: product.introConfig ?? null,
-  };
 }
 
 function buildPublishedSnapshotFromProduct(product) {

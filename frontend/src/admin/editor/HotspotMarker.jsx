@@ -11,10 +11,26 @@ export function HotspotMarker({ hotspot }) {
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
   const setHotspotAnchorStatus = useProductEditorStore((s) => s.setHotspotAnchorStatus);
+  const modelLoadPhase = useProductEditorStore((s) => s.modelLoadState.phase);
+  const modelLoadUrl = useProductEditorStore((s) => s.modelLoadState.modelUrl);
 
   const hotspotId = hotspot.localId ?? hotspot.id;
   const isSelected = selectedId === hotspotId;
-  const anchorStatus = useMemo(() => resolveHotspotAnchor(hotspot, scene), [hotspot, scene]);
+  // `scene` (from useThree()) keeps the same identity for the Canvas's whole
+  // lifetime — it does NOT change when the async GLTF mesh is later added as
+  // a child. Without modelLoadPhase/modelLoadUrl in the deps, a hotspot's
+  // anchor is resolved once against a model-less scene (mesh_surface anchors
+  // come back "object_not_found") and never re-resolved once the real mesh
+  // is actually in the tree, even though the mesh eventually loads.
+  const anchorStatus = useMemo(
+    () => resolveHotspotAnchor(hotspot, scene),
+    // modelLoadPhase/modelLoadUrl are intentional extra deps: resolveHotspotAnchor
+    // reads the live scene graph, which mutates in place (new child added)
+    // without `scene` itself changing identity, so these force the
+    // necessary recompute once the model is actually ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hotspot, scene, modelLoadPhase, modelLoadUrl],
+  );
   const markerPosition = offsetHotspotPosition(anchorStatus.position, anchorStatus.normal);
   const label = hotspot.title ? t("hotspotMarker.selectNamed", { title: hotspot.title }) : t("hotspotMarker.selectHotspot");
 

@@ -702,6 +702,15 @@ test("publish resolves hotspot action.media.assetKey to a public URL on the serv
     assert.equal(publicBody.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
     assert.equal(publicBody.hotspots[0].action.media.url, "http://cdn.example/storage/images/detail-shot.jpg");
     assert.equal(publicBody.hotspots[0].action.media.alt, "Close-up");
+
+    // GET /:id (product detail, distinct from /:id/config) must serve the
+    // same schema-v2 hotspot data, not the lossy relational projection.
+    const detailResponse = await fetch(`${apiBaseUrl}/products/${productId}`);
+    const detailBody = await detailResponse.json();
+    assert.equal(detailResponse.status, 200);
+    assert.equal(detailBody.hotspots[0].marker.position[0], 1);
+    assert.equal(detailBody.hotspots[0].action.media.assetKey, "images/detail-shot.jpg");
+    assert.equal(detailBody.hotspots[0].action.media.url, "http://cdn.example/storage/images/detail-shot.jpg");
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
     await prisma.hotspot.deleteMany({ where: { productId } });
@@ -874,6 +883,111 @@ test("PUT /:id/hotspots rejects invalid markerPosition with 400", async () => {
     });
     assert.equal(response.status, 400);
   } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PUT /:id/hotspots rejects an oversized action.richBody with 400", async () => {
+  const productId = `hotspot-richbody-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Rich Body Cap", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Rich Body Cap" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response } = await adminRequest(`/${productId}/hotspots`, {
+      method: "PUT",
+      body: JSON.stringify({
+        hotspots: [{
+          localId: "hs-1",
+          markerPosition: [0, 0, 0],
+          title: "Big",
+          action: { type: "show_panel", richBody: "x".repeat(20001) },
+        }],
+      }),
+    });
+    assert.equal(response.status, 400);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PATCH /:id/draft rejects hotspot media.type='image' pointing at a non-IMAGE asset", async () => {
+  const productId = `hotspot-media-kind-${randomUUID().slice(0, 8)}`;
+  const modelAsset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `models/${productId}.glb`, kind: "MODEL", status: "READY" },
+  });
+  await prisma.product.create({
+    data: { id: productId, name: "Media Kind Mismatch", modelUrl: modelAsset.key, modelAssetId: modelAsset.id },
+  });
+  await prisma.productDraft.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: { name: "Media Kind Mismatch" },
+      previewToken: randomUUID(),
+    },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        config: {
+          name: "Media Kind Mismatch",
+          hotspots: [
+            {
+              localId: "hs-1",
+              marker: { position: [0, 0, 0] },
+              // Points at the MODEL asset's own key, mislabeled as image media.
+              action: { type: "show_panel", media: { type: "image", assetKey: modelAsset.key } },
+            },
+          ],
+        },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.match(body.message, /image asset/);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.asset.delete({ where: { id: modelAsset.id } });
+  }
+});
+
+test("POST /:id/preset rejects a preset whose category is outside the known allowlist", async () => {
+  const productId = `preset-bad-category-${randomUUID().slice(0, 8)}`;
+  const originalSnapshot = { name: "Bad Preset Category" };
+  await prisma.product.create({ data: { id: productId, name: "Bad Preset Category", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: { id: randomUUID(), productId, configSnapshot: originalSnapshot, previewToken: randomUUID() },
+  });
+  // preset.category is a free-text column, not a Prisma enum, so an
+  // unsupported value (e.g. from a bad migration or a future admin UI bug)
+  // can only be produced with a direct write, same as this test does.
+  const preset = await prisma.productPreset.create({
+    data: { id: randomUUID(), name: `Bad category ${randomUUID()}`, category: "not_a_real_category", config: { x: 1 } },
+  });
+
+  try {
+    const { response, body } = await adminRequest(`/${productId}/preset`, {
+      method: "POST",
+      body: JSON.stringify({ presetId: preset.id, mergeMode: "replace" }),
+    });
+    assert.equal(response.status, 400);
+    assert.match(body.message, /Unsupported preset category/);
+
+    const draft = await prisma.productDraft.findUnique({ where: { productId } });
+    assert.deepEqual(draft.configSnapshot, originalSnapshot, "a rejected preset must never write into the draft snapshot");
+  } finally {
+    await prisma.productPreset.delete({ where: { id: preset.id } });
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
   }

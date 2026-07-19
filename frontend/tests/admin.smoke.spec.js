@@ -613,7 +613,7 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
     await expect(page.getByRole("menuitem", { name: "Duplicate showroom" })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Regression test for the AppRoot/AdminApp popstate-desync bug (docs/07_KNOWN_ISSUES.md):
+    // Regression test for the resolved AppRoot/AdminApp popstate-desync bug:
     // a real browser back/forward must unmount the editor exactly when the URL reverts.
     const listUrl = page.url();
     await rowA.getByRole("button", { name: "Edit showroom" }).click();
@@ -975,7 +975,7 @@ test("publish validation explains non-ready model assets", async ({ page }) => {
     const row = page.locator("tr", { hasText: id });
     // Publish is a secondary row action behind the overflow menu — only
     // "Open visual editor" is the row's one directly visible CTA (Phase 4
-    // rebuild, docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Design system).
+    // rebuild; see docs/DECISIONS.md).
     await row.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Publish product" }).click();
     await expect(page.getByRole("alert")).toContainText("currently MISSING");

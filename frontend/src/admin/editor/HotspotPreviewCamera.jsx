@@ -5,7 +5,7 @@ import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { resolveTransition } from "../../canvas/hotspotTransitions";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
-export function HotspotPreviewCamera() {
+export function HotspotPreviewCamera({ focusActiveRef } = {}) {
   const { camera, controls } = useThree();
   const request = useProductEditorStore((s) => s.hotspotPreviewRequest);
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
@@ -26,9 +26,11 @@ export function HotspotPreviewCamera() {
       controls?.update?.();
       camera.lookAt(targetLook);
       animRef.current = null;
+      if (focusActiveRef) focusActiveRef.current = false;
       return;
     }
 
+    if (focusActiveRef) focusActiveRef.current = true;
     animRef.current = {
       elapsed: 0,
       duration: Math.max(0.3, (focus.durationMs ?? 1200) / 1000),
@@ -41,7 +43,7 @@ export function HotspotPreviewCamera() {
       },
       lookScratch: new Vector3(),
     };
-  }, [request, hotspots, camera, controls]);
+  }, [request, hotspots, camera, controls, focusActiveRef]);
 
   useFrame((_, delta) => {
     const anim = animRef.current;
@@ -62,6 +64,7 @@ export function HotspotPreviewCamera() {
       controls?.update?.();
       camera.lookAt(anim.ctx.targetLook);
       animRef.current = null;
+      if (focusActiveRef) focusActiveRef.current = false;
     }
   });
 

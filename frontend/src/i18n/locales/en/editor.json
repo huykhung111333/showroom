@@ -428,7 +428,14 @@
     "secondsAgo_one": "{{count}}s ago",
     "secondsAgo_other": "{{count}}s ago",
     "minutesAgo_one": "{{count}}m ago",
-    "minutesAgo_other": "{{count}}m ago"
+    "minutesAgo_other": "{{count}}m ago",
+    "conflict": "Version conflict — not saved"
+  },
+  "conflictBanner": {
+    "title": "This product changed elsewhere",
+    "description": "Someone (or another tab) saved a newer version. Reload the latest version and discard your unsaved changes here, or overwrite it with your current changes.",
+    "reloadLatest": "Reload latest",
+    "keepMyChanges": "Keep my changes"
   },
   "publishChecklist": {
     "validating": "Validating...",

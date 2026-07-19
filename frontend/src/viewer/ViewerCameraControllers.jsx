@@ -55,6 +55,11 @@ export function SmoothZoomController({ focusActiveRef, introActiveRef, onUserZoo
     function onWheel(event) {
       event.preventDefault();
       onUserZoomStart?.();
+      // Wheel zoom never fires OrbitControls' "start" event (drag/touch
+      // only), so without this the intro animation keeps driving
+      // camera.position every frame and the scroll silently accumulates
+      // until the intro finishes, then jumps.
+      if (introActiveRef) introActiveRef.current = false;
       const radius = camera.position.distanceTo(controls.target);
       if (targetRadius.current === null) targetRadius.current = radius;
       const delta = Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 100);
@@ -66,7 +71,7 @@ export function SmoothZoomController({ focusActiveRef, introActiveRef, onUserZoo
     }
     gl.domElement.addEventListener("wheel", onWheel, { passive: false });
     return () => gl.domElement.removeEventListener("wheel", onWheel);
-  }, [camera, controls, gl, onUserZoomStart]);
+  }, [camera, controls, gl, introActiveRef, onUserZoomStart]);
 
   useFrame(() => {
     if (introActiveRef?.current || focusActiveRef?.current || !controls) return;

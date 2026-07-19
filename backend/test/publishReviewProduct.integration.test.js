@@ -437,6 +437,29 @@ test("gap fix: direct /publish now blocks ORG_EDITOR under a REQUIRE_APPROVAL or
   assert.equal(res.status, 403);
 });
 
+test("gap fix: the legacy PATCH /publish quick-action also blocks ORG_EDITOR under a REQUIRE_APPROVAL org", async () => {
+  const org = await makeOrg("publish-gap-fix-legacy");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const res = await api(`/admin/products/${productId}/publish`, { method: "PATCH", auth: editor, body: {} });
+  assert.equal(res.status, 403, "the legacy PATCH route previously checked write instead of publish permission");
+});
+
+test("regression: the legacy PATCH /publish quick-action still works for ORG_ADMIN and syncs ProductPublishedConfig", async () => {
+  const org = await makeOrg("publish-legacy-sync", "DIRECT");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const productId = await makeValidProduct({ organizationId: org.id });
+
+  const res = await api(`/admin/products/${productId}/publish`, { method: "PATCH", auth: admin, body: {} });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).status, "PUBLISHED");
+
+  const published = await prisma.productPublishedConfig.findUnique({ where: { productId } });
+  assert.ok(published, "the legacy PATCH route previously never created/updated ProductPublishedConfig for draft-authored products");
+  assert.equal(published.configSnapshot.name, "Chair");
+});
+
 test("ORG_ADMIN rejects a submitted review with a comment", async () => {
   const org = await makeOrg("reject-ok");
   const editor = await makeOrgUser(org.id, "ORG_EDITOR");

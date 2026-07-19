@@ -388,6 +388,62 @@ test("visual editor product publish records an audit event", async () => {
   assert.equal(event.success, true);
 });
 
+test("product create, revert, and preset-apply record audit events", async () => {
+  const created = await request("/admin/products", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ name: "Audit Create Product" }),
+  });
+  assert.equal(created.response.status, 201);
+  const productId = created.body.id;
+  createdProductIds.push(productId);
+  const createEvent = await waitForAudit(created.response.headers.get("x-request-id"));
+  assert.equal(createEvent.action, "product.create");
+  assert.equal(createEvent.targetType, "Product");
+  assert.equal(createEvent.targetId, productId);
+  assert.equal(createEvent.success, true);
+
+  // revert needs a published snapshot to revert back to.
+  await prisma.productPublishedConfig.create({
+    data: { id: randomUUID(), productId, configSnapshot: { name: "Audit Create Product" } },
+  });
+  const reverted = await request(`/admin/products/${productId}/revert`, {
+    method: "POST",
+    headers: adminHeaders(),
+  });
+  assert.equal(reverted.response.status, 200);
+  const revertEvent = await waitForAudit(reverted.response.headers.get("x-request-id"));
+  assert.equal(revertEvent.action, "product.revert");
+  assert.equal(revertEvent.targetType, "Product");
+  assert.equal(revertEvent.targetId, productId);
+  assert.equal(revertEvent.success, true);
+
+  const preset = await prisma.productPreset.create({
+    data: {
+      id: randomUUID(),
+      name: `Audit preset ${randomUUID()}`,
+      category: "lighting",
+      config: { intensity: 1 },
+    },
+  });
+  try {
+    const applied = await request(`/admin/products/${productId}/preset`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ presetId: preset.id, mergeMode: "replace" }),
+    });
+    assert.equal(applied.response.status, 200);
+    const presetEvent = await waitForAudit(applied.response.headers.get("x-request-id"));
+    assert.equal(presetEvent.action, "product.preset-apply");
+    assert.equal(presetEvent.targetType, "Product");
+    assert.equal(presetEvent.targetId, productId);
+    assert.equal(presetEvent.success, true);
+    assert.equal(presetEvent.metadata.presetId, preset.id);
+  } finally {
+    await prisma.productPreset.delete({ where: { id: preset.id } });
+  }
+});
+
 test("asset replacement and environment default changes are audited", async () => {
   const productId = `audit-replace-${randomUUID()}`;
   const firstAsset = await prisma.asset.create({

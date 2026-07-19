@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 const {
   SCENE_BUDGET,
   classifySceneHealth,
+  createActiveRenderSample,
   createDefaultEditorDisplay,
   groupPlacementsForRendering,
   nextEditorViewMode,
@@ -12,6 +13,7 @@ const {
   shouldShowEditorGrid,
   shouldShowEditorHelpers,
   uniqueVisibleModelUrls,
+  updateActiveRenderSample,
   visibleEditorPlacements,
 } = await import("../src/showroom-v2/scenePerformance.js");
 
@@ -109,5 +111,30 @@ describe("showroom scene performance helpers", () => {
     const urls = uniqueVisibleModelUrls([placement("a"), placement("b"), hidden]);
 
     assert.deepEqual(urls, ["https://assets.example/asset-1.glb"]);
+  });
+
+  it("measures only contiguous active-render frames and discards idle gaps", () => {
+    let sample = createActiveRenderSample();
+    sample = updateActiveRenderSample(sample, 1_000).sample;
+    sample = updateActiveRenderSample(sample, 1_016).sample;
+    sample = updateActiveRenderSample(sample, 1_032).sample;
+
+    const afterIdle = updateActiveRenderSample(sample, 5_000);
+    assert.equal(afterIdle.metrics, null);
+    assert.equal(afterIdle.sample.intervals.length, 0);
+    assert.equal(afterIdle.sample.startedAt, 5_000);
+  });
+
+  it("reports FPS and p95 after an active render window without idle time", () => {
+    let sample = createActiveRenderSample();
+    let result = { sample, metrics: null };
+    let metrics = null;
+    for (let now = 0; now <= 520; now += 20) {
+      result = updateActiveRenderSample(result.sample, now);
+      metrics ??= result.metrics;
+    }
+
+    assert.equal(metrics.fps, 50);
+    assert.equal(metrics.p95FrameTimeMs, 20);
   });
 });

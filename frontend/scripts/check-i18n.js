@@ -1,6 +1,6 @@
 /**
  * i18n translation integrity gate: verifies vi/en namespace and key parity
- * (with plural-suffix equivalence, docs/09_I18N_SPEC.md § Key Conventions),
+ * (with plural-suffix equivalence, docs/DECISIONS.md),
  * empty values, and invalid JSON. Run via `npm run check:i18n`.
  * Pure logic lives in i18nCheckLogic.js so it can be unit-tested
  * independently of the filesystem.

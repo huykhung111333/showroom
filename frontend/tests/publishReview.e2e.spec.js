@@ -89,7 +89,7 @@ async function getCsrfCookie(context) {
 
 // Users provisioned by provisionReviewFixture() are always created with a
 // temporaryPassword, so the account system forces a password change on first
-// login (docs/07_KNOWN_ISSUES.md gap, now closed). Complete that screen
+// login (historical gap, now closed). Complete that screen
 // transparently so this stays a login helper, not a per-test concern.
 async function loginAs(page, email, password) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));

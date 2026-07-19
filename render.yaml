@@ -11,7 +11,9 @@ services:
     rootDir: backend
     buildCommand: npm ci && npx prisma generate
     startCommand: node src/server.js
-    healthCheckPath: /api/health
+    # Render supports one HTTP health check; use readiness so a new instance is
+    # not routed traffic until its required database dependency is available.
+    healthCheckPath: /api/ready
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -21,7 +23,7 @@ services:
         value: production
       - key: STORAGE_PROVIDER
         value: r2
-      - key: CLOUDFLARE_ACCOUNT_ID
+      - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_BUCKET_NAME
         sync: false
@@ -40,7 +42,7 @@ services:
       # Frontend (Vercel) and backend (Render) are on different registrable
       # domains, so the session cookie must be SameSite=None or browsers will
       # silently drop it on every cross-site Admin request. See
-      # docs/06_DEPLOYMENT.md → Environment Variables.
+      # docs/OPERATIONS.md → Environment contract.
       - key: SESSION_COOKIE_SAMESITE
         value: none
       - key: SESSION_COOKIE_SECURE
@@ -71,7 +73,7 @@ services:
         value: production
       - key: STORAGE_PROVIDER
         value: r2
-      - key: CLOUDFLARE_ACCOUNT_ID
+      - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_BUCKET_NAME
         sync: false

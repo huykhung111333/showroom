@@ -8,6 +8,7 @@ import {
 } from "../lib/productLifecycle.js";
 import { assertReadyAsset } from "../lib/assetService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
+import { publishProductDraft, serializeProductForEditor } from "../lib/productDraftService.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { assertReferencedResourceAccess, assertResourceAccess } from "../middleware/authz.js";
@@ -95,30 +96,50 @@ router.get(
   }),
 );
 
+// Legacy quick-publish path (Products-list row action). The action is
+// "publish" (not "write") so this respects publishPolicy REQUIRE_APPROVAL for
+// ORG_EDITOR the same way the editor's own publish route does — the original
+// bug here checked "write", letting an editor bypass required review.
 router.patch(
   "/:id/publish",
   asyncHandler(async (req, res) => {
-    const product = await findProductConfig(req.params.id, req.actor, "write");
-    const draft = await prisma.productDraft.findUnique({ where: { productId: product.id } });
-    const snapshot = draft?.configSnapshot ?? product.publishedConfig?.configSnapshot ?? {};
-    // Snapshot references and the legacy relational columns can diverge after
-    // PATCH /:id/model-asset, so neither source may mask the other here.
-    await assertProductDraftReferencesAccessible(req.actor, snapshot);
+    const product = await findProductConfig(req.params.id, req.actor, "publish");
+    // The relational modelAssetId/thumbnailAssetId columns (settable via
+    // PATCH /:id/model-asset) can diverge from the draft snapshot; re-check
+    // them explicitly so a scope change on the relational asset can't be
+    // masked by an otherwise-valid snapshot reference (see
+    // assetScoping.integration.test.js "REPRO(T4): legacy PATCH publish
+    // revalidates the relational model when its draft snapshot differs").
     await assertProductDraftReferencesAccessible(req.actor, {
       modelAssetId: product.modelAssetId,
       thumbnailAssetId: product.thumbnailAssetId,
     });
-    assertProductCanBePublished(product);
 
+    const draft = await prisma.productDraft.findUnique({
+      where: { productId: product.id },
+      select: { id: true },
+    });
+    if (draft) {
+      // Draft-authored product (created via the Visual Editor / POST
+      // /admin/products): publish through the same path the editor's own
+      // Publish button uses, so ProductPublishedConfig and the relational
+      // hotspot/color/material projections stay in sync with the draft —
+      // this route used to hand-roll a simpler version that skipped that
+      // sync entirely.
+      const updated = await publishProductDraft(product.id, req.actor);
+      return res.json(serializeProductForEditor(req, updated));
+    }
+
+    // Legacy relational-only product (created via POST /products or
+    // /products/with-config, no ProductDraft ever created for it): there is
+    // no snapshot to sync, so publish stays a plain status flip after the
+    // original relational completeness check.
+    assertProductCanBePublished(product);
     const updated = await prisma.product.update({
       where: { id: product.id },
-      data: {
-        status: "PUBLISHED",
-        publishedAt: new Date(),
-      },
+      data: { status: "PUBLISHED", publishedAt: new Date() },
       include: { modelAsset: true, thumbnailAsset: true },
     });
-
     res.json(serializeProduct(req, updated));
   }),
 );

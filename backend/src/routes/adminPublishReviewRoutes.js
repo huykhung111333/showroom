@@ -13,7 +13,7 @@ router.use(requireAdminApiKeyForAllMethods);
  * Cross-target publish review queue. Reviewer-only (org.content.review_publish
  * for own-org, system.publish.review for cross-org escalation) — an
  * ORG_EDITOR sees their own submission's status inline in the product/showroom
- * editor instead (see docs/10_PUBLISH_APPROVAL_SPEC.md Admin UI Draft).
+ * editor instead (see docs/PROJECT.md).
  */
 router.get(
   "/",

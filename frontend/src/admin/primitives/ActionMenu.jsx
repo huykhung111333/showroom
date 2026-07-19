@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { MoreVertical } from "lucide-react";
 import { nextMenuItemIndex } from "./actionMenuNavigation.js";
 
-// Row overflow menu — per docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md, each row
+// Row overflow menu — per docs/DECISIONS.md, each row
 // shows at most one primary CTA; secondary actions live here. `items` is
 // `{ key?, label, icon?, danger?, disabled?, onSelect }[]`.
 export function ActionMenu({ label, items }) {

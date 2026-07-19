@@ -2,7 +2,7 @@
  * MVP permission catalog. Permission strings are an API contract returned by
  * `GET /api/admin/auth/me` and consumed by `requirePermission`; roles map to
  * permission sets server-side. Add new permissions here, never ad hoc in
- * routes. See docs/08_ACCOUNT_SYSTEM_SPEC.md § Permission Catalog.
+ * routes. See docs/PROJECT.md.
  */
 export const PERMISSIONS = Object.freeze({
   SYSTEM_ORGANIZATIONS_MANAGE: "system.organizations.manage",
@@ -55,8 +55,7 @@ const SYSTEM_ROLE_PERMISSIONS = {
 
 // ORG_EDITOR's ORG_CONTENT_PUBLISH is intentionally absent here — it is
 // conditional on the org's publishPolicy and resolved in derivePermissions
-// below, not a static role grant (docs/10_PUBLISH_APPROVAL_SPEC.md Decisions
-// #2 and #7).
+// below, not a static role grant (docs/DECISIONS.md).
 const ORG_ROLE_PERMISSIONS = {
   ORG_ADMIN: [
     PERMISSIONS.ORG_USERS_MANAGE,
@@ -80,7 +79,7 @@ const ORG_ROLE_PERMISSIONS = {
  * pre-Phase-7 behavior) and loses it when the org is `REQUIRE_APPROVAL`,
  * where it must submit for review instead. ORG_ADMIN/SYSTEM_ADMIN always
  * keep direct publish regardless of policy (see
- * docs/10_PUBLISH_APPROVAL_SPEC.md Decisions #2 and #7).
+ * docs/DECISIONS.md).
  *
  * @param {string[]} [systemRoles]
  * @param {string|null} [orgRole]

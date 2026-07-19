@@ -68,46 +68,27 @@ export function FieldError({ error }) {
 let scrollLockDepth = 0;
 let scrollLockRestore = null;
 
+// The admin shell locks `document`/`body` to the viewport permanently
+// (AdminApp) and does all real scrolling inside `.admin-main`, which never
+// shows a native scrollbar (scrollbar-width: none) — so this only needs a
+// plain `overflow: hidden` on that element, not the position:fixed +
+// scroll-position-restore dance document/body scroll-locking normally needs.
 // eslint-disable-next-line react-refresh/only-export-components
 export function useBodyScrollLock(active = true) {
   useEffect(() => {
     if (!active) return undefined;
+    const main = document.querySelector(".admin-main");
+    if (!main) return undefined;
     if (scrollLockDepth === 0) {
-      const scrollY = window.scrollY;
-      const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-      const style = document.body.style;
-      scrollLockRestore = {
-        overflow: style.overflow,
-        position: style.position,
-        top: style.top,
-        left: style.left,
-        right: style.right,
-        width: style.width,
-        paddingRight: style.paddingRight,
-        scrollY,
-      };
-      style.overflow = "hidden";
-      style.position = "fixed";
-      style.top = `-${scrollY}px`;
-      style.left = "0";
-      style.right = scrollbarWidth > 0 ? `${scrollbarWidth}px` : "0";
-      style.width = "auto";
+      scrollLockRestore = main.style.overflow;
+      main.style.overflow = "hidden";
     }
     scrollLockDepth += 1;
 
     return () => {
       scrollLockDepth -= 1;
-      if (scrollLockDepth === 0 && scrollLockRestore) {
-        const style = document.body.style;
-        const saved = scrollLockRestore;
-        style.overflow = saved.overflow;
-        style.position = saved.position;
-        style.top = saved.top;
-        style.left = saved.left;
-        style.right = saved.right;
-        style.width = saved.width;
-        style.paddingRight = saved.paddingRight;
-        window.scrollTo(0, saved.scrollY);
+      if (scrollLockDepth === 0) {
+        main.style.overflow = scrollLockRestore;
         scrollLockRestore = null;
       }
     };
@@ -117,7 +98,7 @@ export function useBodyScrollLock(active = true) {
 // ── Modal ──────────────────────────────────────────────────────────────────
 // The single admin modal primitive. Portals to <body> so the background can be
 // marked `inert`; traps focus, restores focus to the trigger on close, locks
-// body scroll, closes on Esc/backdrop, and labels itself via aria-labelledby.
+// background scroll, closes on Esc/backdrop, and labels itself via aria-labelledby.
 // All admin dialogs/popups (ConfirmDialog, create/edit modals) build on this.
 
 const MODAL_FOCUSABLE =

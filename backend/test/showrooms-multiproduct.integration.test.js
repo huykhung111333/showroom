@@ -931,6 +931,48 @@ test("draft PATCH rejects a partial config that omits required keys", async () =
   assert.equal(partial.response.status, 400);
 });
 
+test("draft PATCH and publish validation reject non-positive placement scale", async () => {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Invalid scale ${randomUUID().slice(0, 8)}` }),
+  });
+  const invalidConfig = {
+    ...created.body.draft.configSnapshot,
+    placements: [{
+      localId: "invalid-scale",
+      assetId: asset.id,
+      linkedProductId: null,
+      instanceLabel: "Invalid scale",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [0, 1, 1],
+      visible: true,
+      isInteractive: false,
+    }],
+  };
+
+  const rejected = await adminShowroomRequest(`/${created.body.id}/draft`, {
+    method: "PATCH",
+    body: JSON.stringify({ config: invalidConfig, version: created.body.draft.version }),
+  });
+  assert.equal(rejected.response.status, 400);
+  assert.equal(rejected.body.details.code, "PLACEMENT_INVALID_SCALE");
+  assert.equal(rejected.body.details.field, "placements.0.scale");
+
+  await prisma.showroomDraft.update({
+    where: { showroomId: created.body.id },
+    data: { configSnapshot: invalidConfig },
+  });
+  const checklist = await adminShowroomRequest(`/${created.body.id}/validate`, { method: "POST" });
+  assert.equal(checklist.response.status, 200);
+  assert.equal(checklist.body.valid, false);
+  assert.equal(
+    checklist.body.errors.some((error) => error.code === "PLACEMENT_INVALID_SCALE" && error.field === "placements.0.scale"),
+    true,
+  );
+});
+
 async function adminShowroomRequest(path, options = {}) {
   const response = await fetch(`${apiBaseUrl}/admin/showrooms${path}`, {
     ...options,

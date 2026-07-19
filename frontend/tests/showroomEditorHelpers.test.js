@@ -8,6 +8,9 @@ import {
   vec3OrDefault,
   upsertAsset,
   recoveryKey,
+  MIN_PLACEMENT_SCALE,
+  isValidPlacementScale,
+  publishActionLabelKey,
 } from "../src/admin/showroomEditorHelpers.js";
 
 describe("showroomEditorHelpers (T21 extraction)", () => {
@@ -52,5 +55,20 @@ describe("showroomEditorHelpers (T21 extraction)", () => {
 
   it("recoveryKey namespaces by showroom id", () => {
     assert.equal(recoveryKey("s1"), "showroom-editor-recovery:s1");
+  });
+
+  it("accepts only finite placement scales at or above the minimum", () => {
+    assert.equal(MIN_PLACEMENT_SCALE, 0.01);
+    assert.equal(isValidPlacementScale([0.01, 1, 2]), true);
+    assert.equal(isValidPlacementScale([0, 1, 1]), false);
+    assert.equal(isValidPlacementScale([-1, 1, 1]), false);
+    assert.equal(isValidPlacementScale([Number.NaN, 1, 1]), false);
+    assert.equal(isValidPlacementScale([Number.POSITIVE_INFINITY, 1, 1]), false);
+  });
+
+  it("uses update copy when publishing an existing public version", () => {
+    assert.equal(publishActionLabelKey("DRAFT"), "shell.publish");
+    assert.equal(publishActionLabelKey("PUBLISHED"), "shell.updatePublished");
+    assert.equal(publishActionLabelKey("UNLISTED"), "shell.updatePublished");
   });
 });

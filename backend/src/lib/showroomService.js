@@ -119,6 +119,13 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
   }
   const current = objectOrEmpty(draft.configSnapshot);
   const nextConfig = { ...current, ...patch };
+  const invalidScale = findInvalidPlacementScale(nextConfig.placements);
+  if (invalidScale) {
+    throw new ApiError(400, invalidScale.message, {
+      code: invalidScale.code,
+      field: invalidScale.field,
+    });
+  }
   await assertShowroomDraftReferencesAccessible(actor, nextConfig, client);
   const thumbnailIssue = await getShowroomThumbnailAssetIssue(nextConfig.thumbnailAssetId, client, { requireReady: false });
   if (thumbnailIssue) {
@@ -325,7 +332,9 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
 
     if (!isVec3(placement?.position)) errors.push(issue("PLACEMENT_INVALID_POSITION", `${prefix}.position`, "Placement position must be [x,y,z]"));
     if (!isVec3(placement?.rotation)) errors.push(issue("PLACEMENT_INVALID_ROTATION", `${prefix}.rotation`, "Placement rotation must be [x,y,z]"));
-    if (!isVec3(placement?.scale)) errors.push(issue("PLACEMENT_INVALID_SCALE", `${prefix}.scale`, "Placement scale must be [x,y,z]"));
+    if (!isPositiveScale(placement?.scale)) {
+      errors.push(issue("PLACEMENT_INVALID_SCALE", `${prefix}.scale`, "Placement scale components must be finite numbers greater than or equal to 0.01"));
+    }
 
     if (placement?.isInteractive === false) {
       // Decorative placements intentionally do not open a product modal.
@@ -841,6 +850,23 @@ function objectOrEmpty(value) {
 
 function isVec3(value) {
   return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+const MIN_PLACEMENT_SCALE = 0.01;
+
+function isPositiveScale(value) {
+  return isVec3(value) && value.every((component) => component >= MIN_PLACEMENT_SCALE);
+}
+
+function findInvalidPlacementScale(placements) {
+  if (!Array.isArray(placements)) return null;
+  const index = placements.findIndex((placement) => !isPositiveScale(placement?.scale));
+  if (index < 0) return null;
+  return issue(
+    "PLACEMENT_INVALID_SCALE",
+    `placements.${index}.scale`,
+    "Placement scale components must be finite numbers greater than or equal to 0.01",
+  );
 }
 
 function isNumberInRange(value, min, max) {

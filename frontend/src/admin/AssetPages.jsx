@@ -28,7 +28,6 @@ import {
 } from "./AdminCommon";
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
-import { PageHeader } from "./primitives/PageHeader.jsx";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import {
   attachAssetPreviewImage,
@@ -334,54 +333,6 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
       {showUploadModal && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={onNavigate} modal onClose={closeModal} />}
       {showEditModal && <AssetEditorPage adminApiKey={adminApiKey} assetId={assetId} search={search} onNavigate={onNavigate} modal onClose={closeModal} />}
 
-      <PageHeader
-        actions={
-          <div className="admin-assets-actions">
-            <button
-              type="button"
-              className="admin-assets-button admin-assets-button--primary"
-              aria-label={t("assets.validateAllAriaLabel")}
-              title={t("assets.validateAllAriaLabel")}
-              disabled={isBatchValidating || actionId === "delete-invalid"}
-              onClick={validateAll}
-            >
-              <CheckCheck size={14} />
-              <span className="admin-assets-button__label">{isBatchValidating ? t("assets.validating") : t("assets.validateAll")}</span>
-            </button>
-            <ActionMenu
-              items={[
-                {
-                  key: "generate-previews",
-                  label: actionId === "preview-backfill" ? t("assets.queueing") : t("assets.generateMissingPreviews"),
-                  icon: RefreshCcw,
-                  disabled: isBatchValidating || actionId === "preview-backfill",
-                  onSelect: generateMissingPreviews,
-                },
-                {
-                  key: "delete-invalid",
-                  label: actionId === "delete-invalid" ? t("assets.deleting") : t("assets.deleteInvalid"),
-                  icon: Trash2,
-                  danger: true,
-                  disabled: isBatchValidating || actionId === "delete-invalid",
-                  onSelect: () => setShowDeleteInvalidConfirm(true),
-                },
-              ]}
-            />
-            <button
-              type="button"
-              className="admin-assets-button"
-              aria-label={t("assets.uploadAsset")}
-              title={t("assets.uploadAsset")}
-              disabled={isBatchValidating}
-              onClick={() => onNavigate("/admin/assets/upload")}
-            >
-              <Upload size={14} />
-              <span className="admin-assets-button__label">{t("assets.uploadAsset")}</span>
-            </button>
-          </div>
-        }
-      />
-
       {searchParams.get("message") && !showUploadModal && !showEditModal && <p className="admin-success">{searchParams.get("message")}</p>}
 
       {isBatchValidating && (
@@ -414,8 +365,58 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 />
               </span>
             </label>
+            <label className="admin-assets-toolbar__status">
+              <span>{t("products.statusLabel")}</span>
+              <select className="admin-select" value={statusFilter} onChange={(event) => updateFilter("status", event.target.value)}>
+                <option value="">{t("products.allStatuses")}</option>
+                {STATUS_VALUES.map((value) => <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>)}
+              </select>
+            </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("assets.searchResultsSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</span>
+            </div>
+            <div className="admin-assets-actions">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--primary"
+                aria-label={t("assets.validateAllAriaLabel")}
+                title={t("assets.validateAllAriaLabel")}
+                disabled={isBatchValidating || actionId === "delete-invalid"}
+                onClick={validateAll}
+              >
+                <CheckCheck size={14} />
+                <span className="admin-assets-button__label">{isBatchValidating ? t("assets.validating") : t("assets.validateAll")}</span>
+              </button>
+              <ActionMenu
+                items={[
+                  {
+                    key: "generate-previews",
+                    label: actionId === "preview-backfill" ? t("assets.queueing") : t("assets.generateMissingPreviews"),
+                    icon: RefreshCcw,
+                    disabled: isBatchValidating || actionId === "preview-backfill",
+                    onSelect: generateMissingPreviews,
+                  },
+                  {
+                    key: "delete-invalid",
+                    label: actionId === "delete-invalid" ? t("assets.deleting") : t("assets.deleteInvalid"),
+                    icon: Trash2,
+                    danger: true,
+                    disabled: isBatchValidating || actionId === "delete-invalid",
+                    onSelect: () => setShowDeleteInvalidConfirm(true),
+                  },
+                ]}
+              />
+              <button
+                type="button"
+                className="admin-assets-button"
+                aria-label={t("assets.uploadAsset")}
+                title={t("assets.uploadAsset")}
+                disabled={isBatchValidating}
+                onClick={() => onNavigate("/admin/assets/upload")}
+              >
+                <Upload size={14} />
+                <span className="admin-assets-button__label">{t("assets.uploadAsset")}</span>
+              </button>
             </div>
           </div>
 
@@ -438,13 +439,6 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 <select className="admin-select" value={kindFilter} onChange={(event) => updateFilter("kind", event.target.value)}>
                   <option value="">{t("assets.allKinds")}</option>
                   {KIND_VALUES.map((value) => <option key={value} value={value}>{t(`assetKind.${value}`, { ns: "common" })}</option>)}
-                </select>
-              </label>
-              <label className="admin-assets-filter-field">
-                <span>{t("products.statusLabel")}</span>
-                <select className="admin-select" value={statusFilter} onChange={(event) => updateFilter("status", event.target.value)}>
-                  <option value="">{t("products.allStatuses")}</option>
-                  {STATUS_VALUES.map((value) => <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>)}
                 </select>
               </label>
               <label className="admin-assets-filter-field">
@@ -528,7 +522,8 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                         )}
                       </div>
                     </td>
-                    <td className="admin-row-actions admin-row-actions--icon">
+                    <td className="admin-row-actions--icon">
+                      <div className="admin-row-actions admin-row-actions--icon">
                       <button
                         type="button"
                         className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
@@ -559,6 +554,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                           },
                         ]}
                       />
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -20,6 +20,7 @@
     "unknownDevice": "Thiết bị không xác định",
     "unknown": "Không xác định",
     "current": "Phiên hiện tại",
+    "otherSessions": "Các phiên đang hoạt động khác",
     "ip": "IP: {{value}}",
     "lastUsed": "Dùng gần nhất: {{value}}",
     "expires": "Hết hạn: {{value}}",

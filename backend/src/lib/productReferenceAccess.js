@@ -2,6 +2,7 @@ import prisma from "./prisma.js";
 import { collectProductAssetReferences } from "./referencedAssets.js";
 import { isSystemActor } from "./authz.js";
 import { assertReferencedResourceAccess } from "../middleware/authz.js";
+import { ApiError } from "../middleware/errors.js";
 
 /**
  * Authorize the Asset references contained in a Product draft snapshot.
@@ -41,5 +42,14 @@ export async function assertProductDraftReferencesAccessible(
       (reference.key && byKey.get(reference.key)) || null;
     if (!asset && reference.assetId && allowMissingForSystem && isSystemActor(actor)) continue;
     if (asset || reference.assetId) assertReferencedResourceAccess(actor, asset, "Asset");
+    // A hotspot media key that happens to resolve to a real Asset must
+    // actually be image content — catches a mismatched/misleading
+    // `media.type` (there is no video AssetKind yet, so the only asset kind
+    // that can ever legitimately back non-"none" hotspot media is IMAGE).
+    // Key-only references with no matching Asset row are unaffected — that
+    // case is intentionally left unvalidated (see the file-level docstring).
+    if (asset && reference.purpose === "hotspotMedia" && reference.mediaType && reference.mediaType !== "none" && asset.kind !== "IMAGE") {
+      throw new ApiError(400, "Hotspot media does not reference an image asset");
+    }
   }
 }

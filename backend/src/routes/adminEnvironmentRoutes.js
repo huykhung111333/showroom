@@ -29,7 +29,7 @@ router.get(
     // the admin list screen can display a correct total and navigate pages.
     // Without explicit params the response stays a plain array in the
     // existing default-first order, for the showroom/product editors'
-    // environment-preset pickers (out of this plan's scope — see SPEC.md § 3.3).
+    // environment-preset pickers (outside the current contract; see docs/ROADMAP.md).
     const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     if (!paginate) {
       const environments = await prisma.environment.findMany({

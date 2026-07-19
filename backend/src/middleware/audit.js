@@ -198,6 +198,30 @@ function describeAuditedMutation(req) {
       metadata: { resultStatus: body?.status },
     });
   }
+  if (req.method === "POST" && path === "/api/admin/products") {
+    return (body) => ({
+      action: "product.create",
+      targetType: "Product",
+      targetId: body?.id,
+      metadata: { name: req.body?.name },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/revert$/))) {
+    return (body) => ({
+      action: "product.revert",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { revision: body?.revision },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/preset$/))) {
+    return () => ({
+      action: "product.preset-apply",
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: { presetId: req.body?.presetId, mergeMode: req.body?.mergeMode },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/products\/([^/]+)\/duplicate$/))) {
     return (body) => ({
       action: "product.duplicate",
@@ -228,7 +252,7 @@ function describeAuditedMutation(req) {
   ) {
     // AuditEvent.requestId is @unique — approve's atomic publish and any
     // draftHash-mismatch → STALE outcome are not separate audit actions,
-    // they're metadata.resultStatus on this one event (docs/10 Audit Events).
+    // they're metadata.resultStatus on this one event (docs/DECISIONS.md).
     const action = result[3] === "override-publish" ? "override_publish" : result[3];
     return (body) => ({
       action: `publish_review.${action}`,
@@ -393,6 +417,34 @@ function describeAuditedMutation(req) {
   }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/organizations\/([^/]+)\/enable$/))) {
     return simpleTargetAction("organization.enable", "Organization", result[1]);
+  }
+
+  // Legacy `/api/products/*` router (backend/src/routes/productRoutes.js) —
+  // not mounted under /api/admin, so it needs its own descriptors here.
+  if (req.method === "POST" && (path === "/api/products" || path === "/api/products/with-config")) {
+    return (body) => ({ action: "product.create", targetType: "Product", targetId: body?.id });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/products\/([^/]+)\/config$/))) {
+    return () => ({ action: "product.update", targetType: "Product", targetId: decode(result[1]) });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/products\/([^/]+)$/))) {
+    return () => ({ action: "product.update", targetType: "Product", targetId: decode(result[1]) });
+  }
+  if (req.method === "DELETE" && (result = match(/^\/api\/products\/([^/]+)$/))) {
+    return () => ({ action: "product.delete", targetType: "Product", targetId: decode(result[1]) });
+  }
+  if (
+    (req.method === "POST" || req.method === "PATCH" || req.method === "DELETE") &&
+    (result = match(/^\/api\/products\/([^/]+)\/(hotspots|tour-steps|colors|materials)(?:\/([^/]+))?$/))
+  ) {
+    const verb = req.method === "POST" ? "create" : req.method === "PATCH" ? "update" : "delete";
+    const resource = result[2].replace("-", "_");
+    return () => ({
+      action: `product.${resource}.${verb}`,
+      targetType: "Product",
+      targetId: decode(result[1]),
+      metadata: result[3] ? { recordId: decode(result[3]) } : undefined,
+    });
   }
 
   return null;

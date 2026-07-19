@@ -14,6 +14,8 @@ import { storageProvider } from "../lib/storageProvider.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { csrfProtection } from "../lib/csrf.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
+import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
+import { PERMISSIONS } from "../lib/permissions.js";
 import {
   ApiError,
   asyncHandler,
@@ -38,7 +40,7 @@ const router = express.Router();
 
 // Hotspot identity in configSnapshot is the editor's localId (falling back to
 // id for older data), not the relational Hotspot table's generated cuid —
-// see docs/05_DECISIONS.md "Hotspot Schema V2 Needed No Prisma Migration".
+// see docs/DECISIONS.md.
 function productHasHotspot(publishedConfig, hotspotId) {
   const hotspots = publishedConfig?.configSnapshot?.hotspots;
   if (!Array.isArray(hotspots)) return false;
@@ -77,13 +79,13 @@ const publicProductCardInclude = {
   publishedConfig: true,
 };
 
-const requireProduct = async (id) => {
+// `action` gates mutations against the actor's org/permission scope
+// (assertResourceAccess also covers the not-found/soft-deleted case, so no
+// separate existence check is needed here). Reads keep the default "read"
+// action for internal lookups that don't cross a trust boundary themselves.
+const requireProduct = async (id, actor, action = "read") => {
   const product = await prisma.product.findUnique({ where: { id } });
-
-  if (!product) {
-    throw new ApiError(404, "Product not found");
-  }
-
+  assertResourceAccess(actor, product, action, "Product");
   return product;
 };
 
@@ -264,6 +266,7 @@ router.get(
 
 router.post(
   "/",
+  requirePermission(PERMISSIONS.ORG_CONTENT_WRITE),
   validateBody(productCreateSchema),
   asyncHandler(async (req, res) => {
     const asset = await resolveAssetForKey(req.validatedBody.modelUrl, "MODEL");
@@ -272,6 +275,8 @@ router.post(
         ...req.validatedBody,
         modelUrl: asset.key,
         modelAssetId: asset.id,
+        organizationId: req.actor?.organizationId ?? null,
+        createdByUserId: req.actor?.userId ?? null,
       },
       include: { modelAsset: true },
     });
@@ -281,6 +286,7 @@ router.post(
 
 router.post(
   "/with-config",
+  requirePermission(PERMISSIONS.ORG_CONTENT_WRITE),
   validateBody(productConfigCreateSchema),
   asyncHandler(async (req, res) => {
     const { id, ...config } = req.validatedBody;
@@ -296,6 +302,8 @@ router.post(
           modelAssetId: asset.id,
           defaultColorId: config.defaultColorId,
           defaultMaterialId: config.defaultMaterialId,
+          organizationId: req.actor?.organizationId ?? null,
+          createdByUserId: req.actor?.userId ?? null,
         },
       });
       await persistProductConfig(tx, id, config);
@@ -436,6 +444,7 @@ router.patch(
   "/:id/config",
   validateBody(productConfigReplaceSchema),
   asyncHandler(async (req, res) => {
+    await requireProduct(req.params.id, req.actor, "write");
     await prisma.$transaction(async (tx) => {
       await persistProductConfig(tx, req.params.id, req.validatedBody);
     });
@@ -502,7 +511,7 @@ resources.forEach(
       `/:id/${path}`,
       validateBody(createSchema),
       asyncHandler(async (req, res) => {
-        await requireProduct(req.params.id);
+        await requireProduct(req.params.id, req.actor, "write");
         await beforeWrite?.(req.params.id, req.validatedBody.hotspotId);
         const record = await delegate.create({
           data: { ...req.validatedBody, productId: req.params.id },
@@ -515,7 +524,7 @@ resources.forEach(
       `/:id/${path}/:recordId`,
       validateBody(updateSchema),
       asyncHandler(async (req, res) => {
-        await requireProduct(req.params.id);
+        await requireProduct(req.params.id, req.actor, "write");
         const existing = await delegate.findFirst({
           where: { id: req.params.recordId, productId: req.params.id },
         });
@@ -536,7 +545,7 @@ resources.forEach(
     router.delete(
       `/:id/${path}/:recordId`,
       asyncHandler(async (req, res) => {
-        await requireProduct(req.params.id);
+        await requireProduct(req.params.id, req.actor, "write");
         const result = await delegate.deleteMany({
           where: { id: req.params.recordId, productId: req.params.id },
         });
@@ -568,6 +577,11 @@ async function serializePublishedProductDetail(req, product) {
     ...serialized,
     thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
     gallery,
+    // Prefer the schema-v2 snapshot over the lossy relational hotspots and
+    // resolve action.media.assetKey to a URL, matching
+    // serializePublishedProductConfig — this endpoint was silently dropping
+    // hotspot media/focus/marker fields before this fix.
+    hotspots: resolveHotspotMediaUrls(req, Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots),
   };
 }
 
@@ -602,7 +616,7 @@ router.patch(
   "/:id",
   validateBody(productUpdateSchema),
   asyncHandler(async (req, res) => {
-    const existing = await requireProduct(req.params.id);
+    const existing = await requireProduct(req.params.id, req.actor, "write");
     const data = { ...req.validatedBody };
     if (data.modelUrl !== undefined) {
       const asset = await resolveAssetForKey(data.modelUrl, "MODEL");
@@ -625,7 +639,7 @@ router.patch(
 router.delete(
   "/:id",
   asyncHandler(async (req, res) => {
-    await requireProduct(req.params.id);
+    await requireProduct(req.params.id, req.actor, "write");
     await prisma.product.delete({ where: { id: req.params.id } });
     res.status(204).end();
   }),

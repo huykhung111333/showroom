@@ -256,6 +256,40 @@ export async function buildExtraAssetReferenceMap() {
   for (const preset of presets) {
     add(preset.thumbnailAssetId, { type: "PRODUCT_PRESET_THUMBNAIL", id: preset.id, name: preset.name });
   }
+
+  // Hotspot action.media.assetKey is a safe relative key, not an assetId, so
+  // it has to be resolved against Asset.key before it can be added to the
+  // (assetId -> refs) map above. Only keys that actually resolve matter here:
+  // a key with no Asset row has nothing for this guard to protect (hotspot
+  // media is allowed to reference a raw storage key with no backing Asset
+  // row at all — see productReferenceAccess.js). Product-only: Showroom V2
+  // placement overrides don't carry independent hotspot media of their own.
+  const hotspotRows = [...productDrafts, ...productPublished];
+  const hotspotMediaKeys = new Set();
+  for (const row of hotspotRows) {
+    const hotspots = Array.isArray(row.configSnapshot?.hotspots) ? row.configSnapshot.hotspots : [];
+    for (const hotspot of hotspots) {
+      const key = hotspot?.action?.media?.assetKey;
+      if (key && typeof key === "string") hotspotMediaKeys.add(key);
+    }
+  }
+  if (hotspotMediaKeys.size > 0) {
+    const keyedAssets = await prisma.asset.findMany({
+      where: { key: { in: [...hotspotMediaKeys] } },
+      select: { id: true, key: true },
+    });
+    const assetIdByKey = new Map(keyedAssets.map((asset) => [asset.key, asset.id]));
+    for (const row of hotspotRows) {
+      const related = row.product;
+      if (!related) continue;
+      const hotspots = Array.isArray(row.configSnapshot?.hotspots) ? row.configSnapshot.hotspots : [];
+      for (const hotspot of hotspots) {
+        const assetId = assetIdByKey.get(hotspot?.action?.media?.assetKey);
+        if (assetId) add(assetId, { type: "PRODUCT_HOTSPOT_MEDIA", id: related.id, name: related.name });
+      }
+    }
+  }
+
   return map;
 }
 

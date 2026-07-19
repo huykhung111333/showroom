@@ -8,7 +8,7 @@ import { ApiError } from "../middleware/errors.js";
  * carry a key). `purpose` drives how strictly each reference is validated.
  *
  * @param {Record<string, unknown>} config
- * @returns {{ assetId: string|null, key: string|null, purpose: string }[]}
+ * @returns {{ assetId: string|null, key: string|null, purpose: string, mediaType?: string|null }[]}
  */
 export function collectProductAssetReferences(config) {
   const refs = [];
@@ -28,7 +28,9 @@ export function collectProductAssetReferences(config) {
 
   for (const hotspot of Array.isArray(source.hotspots) ? source.hotspots : []) {
     const key = hotspot?.action?.media?.assetKey;
-    if (key && typeof key === "string") refs.push({ assetId: null, key, purpose: "hotspotMedia" });
+    if (key && typeof key === "string") {
+      refs.push({ assetId: null, key, purpose: "hotspotMedia", mediaType: hotspot?.action?.media?.type ?? null });
+    }
   }
 
   return refs;
@@ -45,7 +47,7 @@ export function collectProductAssetReferences(config) {
  * A cross-org, missing, deleted, or otherwise-unusable reference fails the
  * whole operation with a generic 409 that never leaks the referenced
  * resource's id, key, or owner — callers must not strip the reference and
- * continue (docs/05_DECISIONS.md "Source Audit Remediation Policies").
+ * continue (docs/DECISIONS.md).
  *
  * Runs every read on the supplied `client`, so it can participate in the same
  * transaction as the mutation it guards.

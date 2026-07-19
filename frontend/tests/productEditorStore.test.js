@@ -115,6 +115,35 @@ describe("useProductEditorStore", () => {
       getState().updateConfig({ description: "hello" });
       assert.ok(getState()._autosaveTimer !== null, "autosaveTimer should be set");
     });
+
+    it("coalesces a rapid burst of calls (e.g. a slider drag) into a single undo entry", () => {
+      const before = getState()._draftUndoStack.length;
+      for (let i = 0; i < 20; i++) {
+        getState().updateConfig({ cameraConfig: { fov: 40 + i } });
+      }
+      assert.equal(getState()._draftUndoStack.length, before + 1, "20 rapid calls push exactly one undo entry");
+      assert.equal(getState().draftConfig.cameraConfig.fov, 59, "the final value from the burst is still applied");
+    });
+
+    it("starts a new undo entry once the coalescing window has elapsed", () => {
+      const before = getState()._draftUndoStack.length;
+      getState().updateConfig({ cameraConfig: { fov: 40 } });
+      assert.equal(getState()._draftUndoStack.length, before + 1);
+      // Simulate time passing beyond the coalescing window.
+      useProductEditorStore.setState({ _lastConfigEditAt: Date.now() - 1000 });
+      getState().updateConfig({ cameraConfig: { fov: 41 } });
+      assert.equal(getState()._draftUndoStack.length, before + 2, "a call after the window opens a new undo entry");
+    });
+
+    it("{ undo: false } records the change without touching undo history", () => {
+      const beforeStack = getState()._draftUndoStack.length;
+      const beforeRedo = getState()._draftRedoStack;
+      getState().updateConfig({ description: "synthetic fix-up" }, { undo: false });
+      assert.equal(getState().draftConfig.description, "synthetic fix-up", "change is still applied");
+      assert.equal(getState().isDirty, true, "still marked dirty so it gets autosaved");
+      assert.equal(getState()._draftUndoStack.length, beforeStack, "no new undo entry is pushed");
+      assert.equal(getState()._draftRedoStack, beforeRedo, "redo stack is left untouched");
+    });
   });
 
   describe("setChecklist", () => {
@@ -747,6 +776,71 @@ describe("useProductEditorStore", () => {
       assert.equal(result.conflict, true);
       assert.equal(getState().autosaveStatus, "conflict");
       assert.equal(getState().isDirty, true, "keeps unsaved edits");
+    });
+
+    it("reloadLatestDraft re-initializes from the server and clears the conflict", async () => {
+      getState().init("prod-conflict-reload", { name: "R", status: "DRAFT" }, { name: "R" }, null, null, null, null, "__session__", {}, 2);
+      getState().updateConfig({ slug: "y" });
+      primeSave();
+      _fetchResponse = {
+        ok: false,
+        status: 409,
+        json: async () => ({ message: "conflict", details: { code: "DRAFT_REVISION_CONFLICT", currentRevision: 3 } }),
+      };
+      await getState()._doAutosave();
+      assert.equal(getState().autosaveStatus, "conflict");
+
+      _fetchResponse = {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          product: { id: "prod-conflict-reload", name: "R (server)", status: "DRAFT" },
+          draft: { configSnapshot: { name: "R (server)" }, revision: 3, previewToken: null },
+          publishedConfig: null,
+          checklist: null,
+          hotspotClickCounts: {},
+        }),
+      };
+      const result = await getState().reloadLatestDraft();
+      assert.equal(result.ok, true);
+      assert.equal(getState().autosaveStatus, "idle");
+      assert.equal(getState().isDirty, false, "reload discards the unsaved local edit");
+      assert.equal(getState().draftRevision, 3);
+      assert.equal(getState().draftConfig.name, "R (server)");
+    });
+
+    it("keepChangesAfterConflict re-arms with the fresh revision and keeps local edits", async () => {
+      getState().init("prod-conflict-keep", { name: "R", status: "DRAFT" }, { name: "R" }, null, null, null, null, "__session__", {}, 2);
+      getState().updateConfig({ slug: "y" });
+      primeSave();
+      _fetchResponse = {
+        ok: false,
+        status: 409,
+        json: async () => ({ message: "conflict", details: { code: "DRAFT_REVISION_CONFLICT", currentRevision: 3 } }),
+      };
+      await getState()._doAutosave();
+      assert.equal(getState().autosaveStatus, "conflict");
+
+      // Serves both the GET (editor data, reads .draft.revision) and the PATCH
+      // retry _triggerImmediateSave dispatches right after (reads .revision).
+      _fetchResponse = {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          product: { id: "prod-conflict-keep", name: "R", status: "DRAFT" },
+          draft: { configSnapshot: { name: "R" }, revision: 3, previewToken: null },
+          publishedConfig: null,
+          checklist: null,
+          hotspotClickCounts: {},
+          revision: 4,
+        }),
+      };
+      const result = await getState().keepChangesAfterConflict();
+      assert.equal(result.ok, true);
+      assert.equal(getState().draftConfig.slug, "y", "local edits are preserved, not discarded");
+      assert.equal(getState().autosaveStatus, "saved");
+      assert.equal(getState().isDirty, false);
+      assert.equal(getState().draftRevision, 4, "advances past the revision that just 409'd");
     });
   });
 

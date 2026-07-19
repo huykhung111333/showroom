@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 
-// SPEC.md's acceptance bar is "no NEW critical/serious violations", not a
+// The accessibility acceptance bar is "no NEW critical/serious violations", not a
 // zero-violation site — moderate/minor findings are out of scope here and
 // left for a dedicated a11y pass.
 const SEVERE_IMPACTS = ["critical", "serious"];

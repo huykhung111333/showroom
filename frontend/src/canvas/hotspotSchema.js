@@ -1,5 +1,5 @@
 // Pure, framework-free normalization of any legacy or partial hotspot into the
-// canonical schema v2 (see SPEC.md §3.2). Every read site should route through
+// canonical schema v2 (see docs/DECISIONS.md). Every read site should route through
 // this so defaults live in one place and legacy shapes keep working. No `three`
 // import on purpose — this must stay trivially unit-testable.
 

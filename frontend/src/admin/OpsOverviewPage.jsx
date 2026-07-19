@@ -263,16 +263,18 @@ function IssueRow({ entry, onNavigate }) {
       <td className="admin-ops-item-cell">{entry.item}</td>
       <td>{problem}</td>
       <td>{formatRelativeTime(t, entry.timestamp)}</td>
-      <td className="admin-row-actions admin-row-actions--icon">
-        <button
-          type="button"
-          className="admin-assets-button admin-assets-button--icon"
-          aria-label={action}
-          title={action}
-          onClick={() => onNavigate(entry.href)}
-        >
-          <ExternalLink size={14} />
-        </button>
+      <td className="admin-row-actions--icon">
+        <div className="admin-row-actions admin-row-actions--icon">
+          <button
+            type="button"
+            className="admin-assets-button admin-assets-button--icon"
+            aria-label={action}
+            title={action}
+            onClick={() => onNavigate(entry.href)}
+          >
+            <ExternalLink size={14} />
+          </button>
+        </div>
       </td>
     </tr>
   );

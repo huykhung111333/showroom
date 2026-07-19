@@ -20,6 +20,7 @@
     "unknownDevice": "Unknown device",
     "unknown": "Unknown",
     "current": "Current session",
+    "otherSessions": "Other active sessions",
     "ip": "IP: {{value}}",
     "lastUsed": "Last used: {{value}}",
     "expires": "Expires: {{value}}",

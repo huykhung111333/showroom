@@ -96,3 +96,18 @@ describe("HotspotPin adoption", () => {
     assert.ok(!existsSync(new URL("../src/canvas/HotspotPin3D.jsx", import.meta.url)), "HotspotPin3D.jsx must be deleted");
   });
 });
+
+describe("HotspotMarker anchor re-resolution", () => {
+  it("re-resolves the anchor once the model finishes loading instead of memoizing on scene identity alone", () => {
+    // `scene` (useThree()) never changes identity when the async GLTF mesh is
+    // added as a child, so a useMemo keyed only on [hotspot, scene] freezes
+    // every mesh_surface anchor's status at whatever it resolved to before
+    // the model existed. modelLoadPhase/modelLoadUrl must be in the deps so
+    // the memo recomputes once the mesh is actually in the scene graph.
+    const useMemoMatch = markerSource.match(/useMemo\(\s*\(\)\s*=>\s*resolveHotspotAnchor\(hotspot, scene\),[\s\S]*?\[([^\]]*)\]/);
+    assert.ok(useMemoMatch, "HotspotMarker must memoize resolveHotspotAnchor with an explicit dependency array");
+    const deps = useMemoMatch[1];
+    assert.ok(deps.includes("modelLoadPhase"), "anchor memo must depend on modelLoadPhase so it recomputes when the model becomes ready");
+    assert.ok(deps.includes("modelLoadUrl"), "anchor memo must depend on modelLoadUrl so it recomputes on model switch");
+  });
+});

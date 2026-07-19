@@ -66,7 +66,7 @@ export default function PublicWebsite() {
 }
 
 // Legacy `/?product=<id>` query form once documented in
-// docs/02_ARCHITECTURE.md as rewriting to the product route, but never
+// docs/PROJECT.md as rewriting to the product route, but never
 // actually implemented — this is where that rewrite now lives.
 function IndexRoute() {
   const [searchParams] = useSearchParams();

@@ -27,7 +27,6 @@ import {
 } from "./AdminCommon";
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
-import { PageHeader } from "./primitives/PageHeader.jsx";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import { Tooltip } from "../components/ui/Tooltip";
 import {
@@ -348,21 +347,6 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
         />
       )}
 
-      <PageHeader
-        actions={
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            aria-label={t("environments.newEnvironment")}
-            title={t("environments.newEnvironment")}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
-          </button>
-        }
-      />
-
       {searchParams.get("message") && <p className="admin-success">{searchParams.get("message")}</p>}
       {loading && <p className="admin-muted">{t("environments.loading")}</p>}
       {!loading && error && <AdminError error={error} />}
@@ -382,8 +366,27 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 />
               </span>
             </label>
+            <FilterSelect
+              label={t("environments.filterStatusLabel")}
+              value={statusFilter}
+              options={filterOptions.status}
+              onChange={(value) => updateFilter("status", value)}
+              className="admin-assets-toolbar__status"
+            />
             <div className="admin-assets-toolbar__summary" aria-label={t("environments.searchResultsSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</span>
+            </div>
+            <div className="admin-assets-actions">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--primary"
+                aria-label={t("environments.newEnvironment")}
+                title={t("environments.newEnvironment")}
+                onClick={() => setShowCreateDialog(true)}
+              >
+                <Plus size={14} />
+                <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
+              </button>
             </div>
           </div>
 
@@ -401,7 +404,6 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
               </button>
             </div>
             <div className="admin-assets-filters__grid">
-              <FilterSelect label={t("environments.filterStatusLabel")} value={statusFilter} options={filterOptions.status} onChange={(value) => updateFilter("status", value)} />
               <FilterSelect label={t("environments.filterDefaultLabel")} value={defaultStateFilter} options={filterOptions.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
             </div>
           </div>
@@ -465,7 +467,8 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                     <td>
                       <EnvironmentWarningState environment={environment} />
                     </td>
-                    <td className="admin-row-actions admin-row-actions--icon">
+                    <td className="admin-row-actions--icon">
+                      <div className="admin-row-actions admin-row-actions--icon">
                       <button
                         type="button"
                         className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
@@ -487,6 +490,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                           },
                         ]}
                       />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -738,9 +742,9 @@ function CreateEnvironmentDialog({ adminApiKey, saving, error, onConfirm, onCanc
   );
 }
 
-function FilterSelect({ label, value, options, onChange }) {
+function FilterSelect({ label, value, options, onChange, className = "admin-assets-filter-field" }) {
   return (
-    <label className="admin-assets-filter-field">
+    <label className={className}>
       <span>{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (

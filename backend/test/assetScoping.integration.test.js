@@ -434,3 +434,104 @@ test("REPRO(T4): legacy PATCH publish revalidates the relational model when its 
   const publish = await api(`/admin/products/${productId}/publish`, { method: "PATCH", auth: authA });
   assert.equal(publish.status, 404, "the relational model cannot be masked by an accessible draft snapshot");
 });
+
+// --- Legacy /api/products/* mutation authorization (Product Editor audit,
+// Critical finding: these routes previously ran with no org/permission check
+// beyond "any authenticated STAFF session"). ---
+
+test("REPRO: legacy /api/products/:id mutations reject a cross-org actor", async () => {
+  const orgA = await makeOrg("legacyMutA");
+  const orgB = await makeOrg("legacyMutB");
+  const authA = await makeOrgUser(orgA.id);
+  const authB = await makeOrgUser(orgB.id);
+  const model = await makeReadyAsset({ organizationId: orgA.id });
+
+  const created = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "Legacy mutation scope", modelAssetId: model },
+  });
+  assert.equal(created.status, 201);
+  const { id: productId } = await created.json();
+  productIds.push(productId);
+
+  const patchConfig = await api(`/products/${productId}/config`, {
+    method: "PATCH",
+    auth: authB,
+    body: { name: "Defaced by org B" },
+  });
+  assert.equal(patchConfig.status, 403, "cross-org PATCH /:id/config must be rejected");
+
+  const patchProduct = await api(`/products/${productId}`, {
+    method: "PATCH",
+    auth: authB,
+    body: { name: "Defaced by org B" },
+  });
+  assert.equal(patchProduct.status, 403, "cross-org PATCH /:id must be rejected");
+
+  const createHotspot = await api(`/products/${productId}/hotspots`, {
+    method: "POST",
+    auth: authB,
+    body: {
+      title: "Injected",
+      description: "Injected by org B",
+      markerPosition: [0, 0, 0],
+      cameraPosition: [0, 1, 3],
+      target: [0, 0, 0],
+    },
+  });
+  assert.equal(createHotspot.status, 403, "cross-org sub-resource create must be rejected");
+
+  const del = await api(`/products/${productId}`, { method: "DELETE", auth: authB });
+  assert.equal(del.status, 403, "cross-org DELETE /:id must be rejected");
+
+  const stillThere = await prisma.product.findUnique({ where: { id: productId } });
+  assert.ok(stillThere, "product must survive the rejected cross-org delete attempt");
+  assert.equal(stillThere.name, "Legacy mutation scope", "product must survive the rejected cross-org edit attempt");
+});
+
+test("regression: legacy /api/products/:id mutations still work for the owning org and are audited", async () => {
+  const orgA = await makeOrg("legacyMutOwnA");
+  const authA = await makeOrgUser(orgA.id);
+  const model = await makeReadyAsset({ organizationId: orgA.id });
+
+  const created = await api("/admin/products", {
+    method: "POST",
+    auth: authA,
+    body: { name: "Owner-editable", modelAssetId: model },
+  });
+  assert.equal(created.status, 201);
+  const { id: productId } = await created.json();
+  productIds.push(productId);
+
+  const patch = await api(`/products/${productId}`, {
+    method: "PATCH",
+    auth: authA,
+    body: { name: "Owner-editable (renamed)" },
+  });
+  assert.equal(patch.status, 200, "same-org actor must still be able to use the legacy route");
+
+  const requestId = patch.headers.get("x-request-id");
+  let event = null;
+  for (let attempt = 0; attempt < 30 && !event; attempt += 1) {
+    event = await prisma.auditEvent.findUnique({ where: { requestId } });
+    if (!event) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(event, "the legacy route's mutation must now leave an audit trail");
+  assert.equal(event.action, "product.update");
+  assert.equal(event.targetId, productId);
+});
+
+test("REPRO: an ORG_VIEWER cannot create a product through the legacy route", async () => {
+  const orgA = await makeOrg("legacyMutViewer");
+  const viewer = await makeOrgUser(orgA.id, "ORG_VIEWER");
+
+  // Permission is checked before body validation, so an intentionally
+  // incomplete body still proves the 403 comes from the permission gate.
+  const viaLegacy = await api("/products", {
+    method: "POST",
+    auth: viewer,
+    body: { id: randomUUID(), name: "Viewer-created" },
+  });
+  assert.equal(viaLegacy.status, 403, "ORG_VIEWER must not be able to create products via the legacy route");
+});

@@ -89,11 +89,14 @@
     "overrideToast": "Đã xuất bản qua ép buộc."
   },
   "sidebar": {
-    "subtitle": "Bảng quản trị"
+    "subtitle": "Bảng quản trị",
+    "collapse": "Thu gọn điều hướng",
+    "expand": "Mở rộng điều hướng"
   },
   "topbar": {
     "openNav": "Mở điều hướng",
     "closeNav": "Đóng điều hướng",
+    "skipToContent": "Chuyển đến nội dung chính",
     "fallbackTitle": "Quản trị"
   },
   "pageTitles": {
@@ -124,8 +127,11 @@
     "title": "Hồ sơ của tôi",
     "description": "Cập nhật danh tính và tùy chọn dùng chung. Quyền, vai trò và tổ chức được quản lý riêng.",
     "loading": "Đang tải hồ sơ...",
+    "retry": "Thử lại",
     "identity": "Danh tính và ngữ cảnh truy cập",
+    "identityDescription": "Tên này hiển thị trong không gian quản trị. Quyền và vai trò được quản lý riêng.",
     "preferences": "Tùy chọn",
+    "preferencesDescription": "Chọn ngôn ngữ, giao diện và múi giờ khi làm việc.",
     "displayName": "Tên hiển thị",
     "email": "Email",
     "accountType": "Loại tài khoản",

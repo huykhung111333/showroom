@@ -21,7 +21,7 @@ export function flatten(value, prefix = "") {
 }
 
 /**
- * Default plural-equivalence rule (docs/09_I18N_SPEC.md § Key Conventions):
+ * Default plural-equivalence rule (docs/DECISIONS.md):
  * a Vietnamese base key (no plural suffix) satisfies an English plural group,
  * and matching Vietnamese plural-suffixed keys satisfy it directly too.
  */

@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminError } from "../AdminCommon";
+import { AdminError, Modal } from "../AdminCommon";
 import { getProductEditorData } from "../adminApi";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorLayout } from "./EditorLayout";
@@ -69,8 +69,12 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [navigationSaveError, setNavigationSaveError] = useState(null);
+  const [conflictBusy, setConflictBusy] = useState(false);
   const init = useProductEditorStore((s) => s.init);
   const isDirty = useProductEditorStore((s) => s.isDirty);
+  const autosaveStatus = useProductEditorStore((s) => s.autosaveStatus);
+  const reloadLatestDraft = useProductEditorStore((s) => s.reloadLatestDraft);
+  const keepChangesAfterConflict = useProductEditorStore((s) => s.keepChangesAfterConflict);
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const productMeta = useProductEditorStore((s) => s.productMeta);
@@ -222,6 +226,24 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     }
   }
 
+  async function handleReloadLatestDraft() {
+    setConflictBusy(true);
+    try {
+      await reloadLatestDraft();
+    } finally {
+      setConflictBusy(false);
+    }
+  }
+
+  async function handleKeepMyChanges() {
+    setConflictBusy(true);
+    try {
+      await keepChangesAfterConflict();
+    } finally {
+      setConflictBusy(false);
+    }
+  }
+
   if (loading) {
     return <EditorSkeleton />;
   }
@@ -302,20 +324,42 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
   );
 
   return (
-    <EditorLayout
-      header={
-        <EditorHeader
-          adminApiKey={adminApiKey}
-          onNavigate={handleNavigateAway}
-          onPublished={handlePublished}
-          me={me}
-        />
-      }
-      leftSidebar={leftSidebar}
-      center={center}
-      preview={previewMode}
-      rightPanel={<RightPanel adminApiKey={adminApiKey} />}
-    />
+    <>
+      {autosaveStatus === "conflict" && (
+        <Modal
+          title={t("conflictBanner.title")}
+          size="sm"
+          dismissable={false}
+          showCloseButton={false}
+          footer={
+            <>
+              <button type="button" disabled={conflictBusy} onClick={handleReloadLatestDraft}>
+                {t("conflictBanner.reloadLatest")}
+              </button>
+              <button type="button" className="admin-danger-button" disabled={conflictBusy} onClick={handleKeepMyChanges}>
+                {t("conflictBanner.keepMyChanges")}
+              </button>
+            </>
+          }
+        >
+          <p className="admin-dialog-desc">{t("conflictBanner.description")}</p>
+        </Modal>
+      )}
+      <EditorLayout
+        header={
+          <EditorHeader
+            adminApiKey={adminApiKey}
+            onNavigate={handleNavigateAway}
+            onPublished={handlePublished}
+            me={me}
+          />
+        }
+        leftSidebar={leftSidebar}
+        center={center}
+        preview={previewMode}
+        rightPanel={<RightPanel adminApiKey={adminApiKey} />}
+      />
+    </>
   );
 }
 

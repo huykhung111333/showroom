@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import process from "node:process";
 
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
@@ -14,16 +15,41 @@ test("showroom editor empty state routes to the asset library", async ({ page })
     await expect(page.getByRole("region", { name: "Upload a local file" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Asset Upload" })).toHaveAttribute("target", "_blank");
     await expect(page.getByRole("button", { name: /Drop a 3D model or image here/ })).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByRole("button", { name: /Visitor start/ })).toBeVisible();
-    await page.getByRole("button", { name: /Visitor start/ }).click();
-    await expect(page.getByLabel("Spawn X")).toBeVisible();
-    await page.getByLabel("Eye height").fill("1.8");
-    await page.getByRole("button", { name: "Set from camera" }).click();
-    await page.getByRole("button", { name: "Preview from spawn" }).click();
-    await page.getByRole("button", { name: /Environment/ }).click();
-    await expect(page.getByLabel("HDR preset")).toBeVisible();
-    await page.getByLabel("HDR preset").selectOption("studio");
-    await page.getByLabel("Show HDR image").check();
+    await page.getByRole("tab", { name: "Scene", exact: true }).click();
+    await page.getByRole("tab", { name: "Scene", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Assets", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("tab", { name: "Scene", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /^Show HDR image/ })).toBeDisabled();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("showroom editor uses a semantic minimum-viewport gate", async ({ page }) => {
+  await page.setViewportSize({ width: 1279, height: 720 });
+  await page.goto("/admin/showrooms/not-mounted/edit");
+  await expect(page.getByRole("status")).toContainText("1280 × 720");
+  await expect(page.locator(".v2-editor-shell")).toHaveCount(0);
+  await expect(page.locator("canvas")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1280, height: 719 });
+  await expect(page.getByRole("status")).toContainText("1280 × 720");
+  await expect(page.locator("canvas")).toHaveCount(0);
+});
+
+test("showroom editor has no WCAG A/AA axe violations", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX A11y ${Date.now()}`);
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.locator(".v2-editor-shell")).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .include(".v2-editor-shell")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
   } finally {
     await deleteShowroom(page, showroom.id);
   }
@@ -58,7 +84,8 @@ test("showroom editor keeps inspector compact while long placement lists scroll"
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
     await expect(page.locator(".v2-outliner")).toBeVisible();
     expect(await canScroll(page.locator(".v2-outliner"))).toBe(true);
-    expect(await hasOverflow(page.locator(".v2-inspector > .v2-panel"))).toBe(false);
+    await expect(page.getByRole("complementary", { name: "Showroom inspector" })).toBeVisible();
+    expect(await page.locator(".v2-inspector").evaluate((element) => element.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
   } finally {
     await deleteShowroom(page, showroom.id);
   }
@@ -66,14 +93,10 @@ test("showroom editor keeps inspector compact while long placement lists scroll"
 
 test("scene rows, action menu, search, sections and locked transform stay compact", async ({ page }) => {
   const showroom = await createShowroom(page, `UX Populated ${Date.now()}`);
-  const assetsResponse = await page.request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&status=READY`, { headers });
-  expect(assetsResponse.ok()).toBe(true);
-  const assets = await assetsResponse.json();
-  const asset = assets[0];
   const placements = Array.from({ length: 5 }, (_, index) => ({
     id: `ux-placement-${index}`,
     localId: `ux-placement-${index}`,
-    assetId: asset.id,
+    assetId: null,
     linkedProductId: null,
     instanceLabel: index === 0
       ? "A very long decorative placement label that must never cover row actions"
@@ -106,7 +129,7 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await expect(lockedRow).toBeVisible();
     const rowLayout = await lockedRow.evaluate((row) => {
       const select = row.querySelector(".v2-tree-select").getBoundingClientRect();
-      const firstAction = row.querySelector("button[aria-label='Toggle placement visibility']").getBoundingClientRect();
+      const firstAction = row.querySelector("button[aria-label='Hide placement']").getBoundingClientRect();
       return { selectRight: select.right, firstActionLeft: firstAction.left };
     });
     expect(rowLayout.selectRight).toBeLessThanOrEqual(rowLayout.firstActionLeft);
@@ -135,6 +158,7 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     const duplicate = page.locator(".v2-tree-row", { hasText: "Placement 2 copy" });
     await duplicate.getByRole("button", { name: /More actions/ }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await expect(page.locator(".v2-tree-row")).toHaveCount(5);
 
     await expect(page.locator(".v2-canvas-hint")).toBeVisible();
@@ -187,8 +211,4 @@ async function canScroll(locator) {
     element.scrollTop = maxScroll;
     return element.scrollTop > 0;
   });
-}
-
-async function hasOverflow(locator) {
-  return locator.evaluate((element) => element.scrollHeight > element.clientHeight + 1);
 }

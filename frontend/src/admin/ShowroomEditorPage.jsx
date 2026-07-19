@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowLeft, ArrowUp, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, ImagePlus, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Star, Trash2, Undo2, Unlock, Upload, X } from "lucide-react";
 import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
@@ -41,7 +41,9 @@ import {
 import {
   directionToYaw,
   formatVectorSummary,
+  MIN_PLACEMENT_SCALE,
   placementModelKey,
+  publishActionLabelKey,
   recoveryKey,
   roundTransform,
   upsertAsset,
@@ -49,11 +51,13 @@ import {
 } from "./showroomEditorHelpers";
 import {
   classifySceneHealth,
+  createActiveRenderSample,
   createDefaultEditorDisplay,
   formatMetric,
   nextEditorViewMode,
   normalizeEditorDisplay,
   uniqueVisibleModelUrls,
+  updateActiveRenderSample,
   visibleEditorPlacements,
 } from "../showroom-v2/scenePerformance";
 import { resolvePlacementRoleState } from "../showroom-v2/placementRole";
@@ -322,6 +326,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     }),
     [placements, sceneMetrics.drawCalls, sceneMetrics.textures, sceneMetrics.triangles],
   );
+  const navigationStatusText = `${t("shell.navigationLabel")}: ${navigation.mode === "guided_waypoints" ? t("shell.guided") : t("waypoints.freeRoam")}`;
+  const publishStatusText = `${t("shell.publishLabel")}: ${checklist?.valid ? t("shell.ready") : t("shell.issues")}`;
+  const sceneStatusText = `${t("shell.sceneLabel")}: ${sceneHealth.label}`;
   const canvasVersionKey = useMemo(
     () => JSON.stringify({
       hoveredPlacementId,
@@ -1501,31 +1508,31 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             <button
               type="button"
               className="v2-workspace-chip"
-              aria-label={t("shell.openVisitorMovementSettings")}
+              aria-label={`${navigationStatusText}. ${t("shell.openVisitorMovementSettings")}`}
               onClick={() => {
                 clearEditorSelection();
                 setLeftPanelTab("waypoints");
               }}
             >
-              {t("shell.navigationLabel")}: {navigation.mode === "guided_waypoints" ? t("shell.guided") : t("waypoints.freeRoam")}
+              {navigationStatusText}
             </button>
             <button
               type="button"
               className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`}
-              aria-label={t("shell.openPublishReadiness")}
+              aria-label={`${publishStatusText}. ${t("shell.openPublishReadiness")}`}
               title={checklist?.valid ? t("shell.publishReadyTitle") : t("shell.publishNotReadyTitle")}
               onClick={clearEditorSelection}
             >
-              {t("shell.publishLabel")}: {checklist?.valid ? t("shell.ready") : t("shell.issues")}
+              {publishStatusText}
             </button>
             <button
               type="button"
               className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`}
-              aria-label={t("shell.openPerformanceStatus")}
+              aria-label={`${sceneStatusText}. ${t("shell.openPerformanceStatus")}`}
               title={t("shell.sceneHealthTitle")}
               onClick={clearEditorSelection}
             >
-              {t("shell.sceneLabel")}: {sceneHealth.label}
+              {sceneStatusText}
             </button>
           </div>
           <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title={t("shell.previewTitle")}>{t("shell.preview")}</a>
@@ -1562,7 +1569,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           ) : (
             directPublishAllowed && (
               <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
-                <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.publish")}
+                <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t(publishActionLabelKey(showroomMeta?.status))}
               </button>
             )
           )}
@@ -1679,7 +1686,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             onUndo={undo}
           />
           <div className="v2-editor-fps" title={t("shell.fpsTitle")}>
-            <FpsCounter fps={sceneMetrics.fps} />
+            <FpsCounter fps={sceneMetrics.fps} measureWhenMissing={false} />
           </div>
           {/* Rendered outside <Canvas> so useProgress() Zustand updates don't
               fire synchronously inside R3F's fiber tree and trigger React 19's
@@ -1915,7 +1922,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             empty={placements.length === 0}
             onBrowseAssets={handleBrowseAssets}
           />
-          <div className="v2-statusbar">
+          <div className="v2-statusbar" tabIndex={0} aria-label={t("shell.statusBar")}>
             <span className="v2-statusbar-item v2-statusbar-item--hint">{canvasHint}</span>
             <span className="v2-statusbar-sep" />
             <span>{t("shell.placementsCount", { count: placements.length })}</span>
@@ -2001,7 +2008,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
 function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionKey }) {
   const { gl, invalidate } = useThree();
-  const sampleRef = useRef({ elapsed: 0, frames: 0, intervals: [] });
+  const sampleRef = useRef(createActiveRenderSample());
+  const idleTimerRef = useRef(null);
+  const lastRendererMetricsRef = useRef(null);
 
   useEffect(() => {
     onInvalidateReady?.(invalidate);
@@ -2013,27 +2022,43 @@ function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionKey }) {
     invalidate();
   }, [invalidate, versionKey]);
 
-  useFrame((state, delta) => {
-    const sample = sampleRef.current;
-    sample.elapsed += delta;
-    sample.frames += 1;
-    sample.intervals.push(delta * 1000);
-    if (sample.elapsed < 0.5) return;
+  useEffect(() => {
+    const markIdle = () => {
+      sampleRef.current = createActiveRenderSample();
+      if (lastRendererMetricsRef.current) {
+        onMetrics?.({ ...lastRendererMetricsRef.current, fps: null, p95FrameTimeMs: null });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") markIdle();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+    };
+  }, [onMetrics]);
 
-    const intervals = sample.intervals.toSorted((a, b) => a - b);
-    const p95 = intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * 0.95))] ?? 0;
+  useFrame(() => {
+    const timing = updateActiveRenderSample(sampleRef.current, performance.now());
+    sampleRef.current = timing.sample;
     const renderer = readRenderer(gl);
-    onMetrics?.({
+    const rendererMetrics = {
       drawCalls: gl.info.render.calls,
-      fps: Math.round(sample.frames / sample.elapsed),
       geometries: gl.info.memory.geometries,
-      p95FrameTimeMs: Math.round(p95 * 10) / 10,
       renderer,
       textures: gl.info.memory.textures,
       triangles: gl.info.render.triangles,
-    });
-    sampleRef.current = { elapsed: 0, frames: 0, intervals: [] };
-    state.invalidate();
+    };
+    lastRendererMetricsRef.current = rendererMetrics;
+
+    if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = window.setTimeout(() => {
+      sampleRef.current = createActiveRenderSample();
+      onMetrics?.({ ...lastRendererMetricsRef.current, fps: null, p95FrameTimeMs: null });
+    }, 750);
+
+    if (timing.metrics) onMetrics?.({ ...rendererMetrics, ...timing.metrics });
   });
 
   return null;
@@ -2639,21 +2664,38 @@ const ScenePanel = memo(function ScenePanel({
 
   return (
     <div className="v2-panel">
-      <div className="v2-panel-tabs">
-        <button
-          type="button"
-          className={tab === "scene" ? "active" : ""}
-          disabled={assetUploadBusy}
-          title={assetUploadBusy ? t("scenePanel.finishOrCancelUpload") : t("scenePanel.sceneTab")}
-          onClick={() => { onTabChange("scene"); resetFilters(); }}
-        >
-          <Box size={16} />
-        </button>
-        <button type="button" className={tab === "assets" ? "active" : ""} title={t("scenePanel.assetsTab")} onClick={() => { onTabChange("assets"); resetFilters(); }}><Plus size={16} /></button>
-        <button type="button" className={tab === "media" ? "active" : ""} title={t("scenePanel.mediaTab")} onClick={() => { onTabChange("media"); resetFilters(); }}><Image size={16} /></button>
-        <button type="button" className={tab === "waypoints" ? "active" : ""} title={t("scenePanel.navigationTab")} onClick={() => { onTabChange("waypoints"); resetFilters(); }}><Move size={16} /></button>
-        <button type="button" className={tab === "lighting" ? "active" : ""} title={t("scenePanel.lightsTab")} onClick={() => { onTabChange("lighting"); resetFilters(); }}><Lightbulb size={16} /></button>
+      <div className="v2-panel-tabs" role="tablist" aria-label={t("scenePanel.editorPanels")}>
+        {[
+          ["scene", Box, "scenePanel.sceneTab"],
+          ["assets", Plus, "scenePanel.assetsTab"],
+          ["media", Image, "scenePanel.mediaTab"],
+          ["waypoints", Move, "scenePanel.navigationTab"],
+          ["lighting", Lightbulb, "scenePanel.lightsTab"],
+        ].map(([tabId, Icon, titleKey], index) => {
+          const disabled = tabId === "scene" && assetUploadBusy;
+          const title = disabled ? t("scenePanel.finishOrCancelUpload") : t(titleKey);
+          return (
+            <button
+              key={tabId}
+              id={`v2-panel-tab-${tabId}`}
+              type="button"
+              role="tab"
+              aria-controls="v2-panel-content"
+              aria-selected={tab === tabId}
+              aria-label={title}
+              tabIndex={tab === tabId ? 0 : -1}
+              className={tab === tabId ? "active" : ""}
+              disabled={disabled}
+              title={title}
+              onClick={() => { onTabChange(tabId); resetFilters(); }}
+              onKeyDown={(event) => handlePanelTabKeyDown(event, index)}
+            >
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          );
+        })}
       </div>
+      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-labelledby={`v2-panel-tab-${tab}`}>
       {tab === "lighting" ? (
         <LightingPanel
           ceilingLights={ceilingLights}
@@ -2718,6 +2760,7 @@ const ScenePanel = memo(function ScenePanel({
                 <Search size={13} aria-hidden="true" />
                 <input
                   type="search"
+                  name="placement-search"
                   aria-label={t("scenePanel.searchPlacements")}
                   placeholder={t("scenePanel.searchPlacementsPlaceholder")}
                   value={query}
@@ -2726,6 +2769,7 @@ const ScenePanel = memo(function ScenePanel({
               </label>
               <select
                 className="v2-panel-filter"
+                name="placement-filter"
                 aria-label={t("scenePanel.filterPlacements")}
                 value={placementFilter}
                 onChange={(event) => setPlacementFilter(event.target.value)}
@@ -2825,6 +2869,7 @@ const ScenePanel = memo(function ScenePanel({
                 <Search size={13} aria-hidden="true" />
                 <input
                   type="search"
+                  name="asset-search"
                   aria-label={t("scenePanel.searchAssets")}
                   placeholder={t("scenePanel.searchAssetsPlaceholder")}
                   value={query}
@@ -2833,6 +2878,7 @@ const ScenePanel = memo(function ScenePanel({
               </label>
               <select
                 className="v2-panel-filter"
+                name="asset-filter"
                 aria-label={t("scenePanel.filterAssets")}
                 value={assetFilter}
                 onChange={(event) => setAssetFilter(event.target.value)}
@@ -2890,6 +2936,7 @@ const ScenePanel = memo(function ScenePanel({
           </ul>
         </>
       )}
+      </div>
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
     </div>
   );
@@ -3191,7 +3238,7 @@ function MediaGalleryInspector({
   }, [selectedAssetId, galleryItems]);
 
   return (
-    <div className="v2-panel">
+    <div className="v2-panel v2-media-editor-scroll">
       <div className="v2-inspector-heading-row">
         <div>
           <h2 className="v2-inspector-title">{t("mediaPanel.galleryTitle")}</h2>
@@ -3289,14 +3336,16 @@ function MediaGalleryInspector({
 }
 
 function AssetPreviewThumb({ url }) {
-  if (!url) {
+  const { t } = useTranslation("showroomEditor");
+  const [failedUrl, setFailedUrl] = useState(null);
+  if (!url || failedUrl === url) {
     return (
-      <span className="v2-tree-thumb v2-tree-thumb--empty" aria-hidden="true">
+      <span className="v2-tree-thumb v2-tree-thumb--empty" role="img" aria-label={t("mediaPanel.previewUnavailable")} title={t("mediaPanel.previewUnavailable")}>
         <Image size={14} />
       </span>
     );
   }
-  return <img className="v2-tree-thumb" src={url} alt="" loading="lazy" />;
+  return <img className="v2-tree-thumb" src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />;
 }
 
 function PlacementActionMenu({ placementLabel, onDuplicate, onRemove }) {
@@ -3821,8 +3870,10 @@ const Inspector = memo(function Inspector({
                 label={t("inspector.scale")}
                 value={placement.scale}
                 step={0.05}
+                min={MIN_PLACEMENT_SCALE}
                 onChange={(scale) => onPlacement({ scale })}
                 hint={t("inspector.scaleHint")}
+                validationMessage={t("inspector.scaleError", { min: MIN_PLACEMENT_SCALE })}
               />
             </InspectorSection>
           )}
@@ -3916,7 +3967,7 @@ function ShowroomInspector({
             {t("showroomInspector.spaceType")}
             <InfoHint text={t("showroomInspector.spaceTypeHint")} />
           </span>
-          <select value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
+          <select name="space-type" value={config.spaceType ?? "INFINITE_STUDIO"} onChange={(event) => onConfig({ spaceType: event.target.value })}>
             <option value="INFINITE_STUDIO">{t("showroomInspector.infiniteStudio")}</option>
             <option value="BOUNDED_ROOM">{t("showroomInspector.boundedRoom")}</option>
           </select>
@@ -3931,6 +3982,7 @@ function ShowroomInspector({
             <label className="v2-toggle v2-toggle--compact">
               <input
                 type="checkbox"
+                name="show-walls"
                 checked={config.roomConfig?.wallsVisible !== false}
                 onChange={(event) => onRoom({ wallsVisible: event.target.checked })}
               />
@@ -3962,6 +4014,7 @@ function ShowroomInspector({
                 <InfoHint text={t("showroomInspector.visitorAreaShapeHint")} />
               </span>
               <select
+                name="visitor-area-shape"
                 value={config.roomConfig?.visitorShape ?? "square"}
                 onChange={(event) => onRoom({ visitorShape: event.target.value })}
               >
@@ -3983,6 +4036,7 @@ function ShowroomInspector({
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
+            name="show-floor"
             checked={config.roomConfig?.floorVisible !== false}
             onChange={(event) => onRoom({ floorVisible: event.target.checked })}
           />
@@ -3993,6 +4047,7 @@ function ShowroomInspector({
           <span>{t("showroomInspector.floorColor")}</span>
           <input
             type="color"
+            name="floor-color"
             value={config.roomConfig?.floorColor ?? "#ffffff"}
             onChange={(event) => onRoom({ floorColor: event.target.value })}
           />
@@ -4004,6 +4059,7 @@ function ShowroomInspector({
           </span>
           <input
             type="range" min={0} max={1} step={0.05}
+            name="floor-roughness"
             value={config.roomConfig?.floorRoughness ?? 0.9}
             onChange={(event) => onRoom({ floorRoughness: Number(event.target.value) })}
           />
@@ -4011,6 +4067,7 @@ function ShowroomInspector({
         <label className="v2-prop-group">
           <span>{t("showroomInspector.pattern")}</span>
           <select
+            name="floor-pattern"
             value={config.roomConfig?.floorPattern === "grid" ? "grid" : "solid"}
             onChange={(event) => onRoom({ floorPattern: event.target.value })}
           >
@@ -4024,6 +4081,7 @@ function ShowroomInspector({
               <span>{t("showroomInspector.gridColor")}</span>
               <input
                 type="color"
+                name="floor-grid-color"
                 value={config.roomConfig?.floorGridColor ?? "#64748b"}
                 onChange={(event) => onRoom({ floorGridColor: event.target.value })}
               />
@@ -4052,6 +4110,7 @@ function ShowroomInspector({
             <InfoHint text={t("showroomInspector.hdrPresetHint")} />
           </span>
           <select
+            name="environment-id"
             value={selectedEnvironment?.id ?? ""}
             onChange={(event) => {
               const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
@@ -4076,6 +4135,7 @@ function ShowroomInspector({
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
+            name="show-environment-background"
             checked={Boolean(selectedEnvironment) && environmentConfig.showBackground === true}
             disabled={!selectedEnvironment}
             onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
@@ -4421,45 +4481,117 @@ function LockedTransformSummary({ placement, onUnlock }) {
 }
 
 function Field({ label, value, onChange, disabled = false }) {
+  const fieldId = useId();
   return (
-    <label className="v2-prop-group">
+    <label className="v2-prop-group" htmlFor={fieldId}>
       <span>{label}</span>
-      <input value={value ?? ""} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
+      <input id={fieldId} name={fieldId} value={value ?? ""} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
     </label>
   );
 }
 
 function NumberField({ label, value, onChange, step = 0.1, min, max, disabled = false, hint }) {
+  const fieldId = useId();
   return (
-    <label className="v2-prop-group">
+    <label className="v2-prop-group" htmlFor={fieldId}>
       <span>{label}{hint && <InfoHint text={hint} />}</span>
-      <input type="number" step={step} min={min} max={max} disabled={disabled} value={value ?? 0} onChange={(event) => onChange(Number(event.target.value))} />
+      <input id={fieldId} name={fieldId} type="number" step={step} min={min} max={max} disabled={disabled} value={value ?? 0} onChange={(event) => onChange(Number(event.target.value))} />
     </label>
   );
 }
 
-function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, disabled = false, hint }) {
+function handlePanelTabKeyDown(event) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const tabs = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]:not(:disabled)')];
+  if (tabs.length === 0) return;
+  event.preventDefault();
+  const enabledIndex = Math.max(0, tabs.indexOf(event.currentTarget));
+  const nextIndex = event.key === "Home"
+    ? 0
+    : event.key === "End"
+      ? tabs.length - 1
+      : event.key === "ArrowRight"
+        ? (enabledIndex + 1) % tabs.length
+        : (enabledIndex - 1 + tabs.length) % tabs.length;
+  tabs[nextIndex].focus();
+  tabs[nextIndex].click();
+}
+
+function VectorField({ label, value = [0, 0, 0], onChange, step = 0.1, min, max, disabled = false, hint, validationMessage }) {
   const vector = Array.isArray(value) ? value : [0, 0, 0];
+  const fieldId = useId();
+  const [invalidAxes, setInvalidAxes] = useState({});
+  const errorId = `${fieldId}-error`;
   return (
     <fieldset className="v2-inspector-section">
       <legend>{label}{hint && <InfoHint text={hint} />}</legend>
       {["X", "Y", "Z"].map((axis, index) => (
-        <label key={axis} className="v2-prop-group">
+        <label key={axis} className="v2-prop-group" htmlFor={`${fieldId}-${axis.toLowerCase()}`}>
           <span>{axis}</span>
-          <input
-            type="number"
+          <VectorAxisInput
+            key={`${axis}-${Number(vector[index] ?? 0)}`}
+            id={`${fieldId}-${axis.toLowerCase()}`}
+            name={`${fieldId}-${axis.toLowerCase()}`}
             disabled={disabled}
             step={step}
+            min={min}
+            max={max}
             value={Number(vector[index] ?? 0)}
-            onChange={(event) => {
+            describedBy={validationMessage ? errorId : undefined}
+            onValidityChange={(invalid) => setInvalidAxes((current) => ({ ...current, [index]: invalid }))}
+            onCommit={(numericValue) => {
               const next = [...vector];
-              next[index] = Number(event.target.value);
+              next[index] = numericValue;
               onChange(next);
             }}
           />
         </label>
       ))}
+      {validationMessage && Object.values(invalidAxes).some(Boolean) && (
+        <p id={errorId} className="v2-field-error" role="alert">{validationMessage}</p>
+      )}
     </fieldset>
+  );
+}
+
+function VectorAxisInput({ describedBy, disabled, id, max, min, name, onCommit, onValidityChange, step, value }) {
+  const [draftValue, setDraftValue] = useState(String(value));
+  const [invalid, setInvalid] = useState(false);
+
+  const reportValidity = (nextInvalid) => {
+    setInvalid(nextInvalid);
+    onValidityChange(nextInvalid);
+  };
+
+  return (
+    <input
+      id={id}
+      name={name}
+      type="number"
+      disabled={disabled}
+      step={step}
+      min={min}
+      max={max}
+      value={draftValue}
+      aria-invalid={invalid}
+      aria-describedby={invalid ? describedBy : undefined}
+      onChange={(event) => {
+        const rawValue = event.target.value;
+        const numericValue = Number(rawValue);
+        const valid = rawValue.trim() !== ""
+          && Number.isFinite(numericValue)
+          && (min == null || numericValue >= min)
+          && (max == null || numericValue <= max);
+        setDraftValue(rawValue);
+        reportValidity(!valid);
+        if (valid) onCommit(numericValue);
+      }}
+      onBlur={() => {
+        if (!invalid) return;
+        setDraftValue(String(value));
+        reportValidity(false);
+      }}
+    />
   );
 }
 

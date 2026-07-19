@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Password policy shared across seeding, admin user creation, and password
-// changes so the rule lives in one place. See docs/08_ACCOUNT_SYSTEM_SPEC.md.
+// changes so the rule lives in one place. See docs/PROJECT.md.
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 

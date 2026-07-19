@@ -13,6 +13,8 @@
     "preview:worker": "node scripts/previewWorker.js",
     "preview:backfill": "node scripts/previewBackfill.js",
     "preview:cleanup": "node scripts/previewCleanup.js",
+    "preview:cleanup:dry-run": "node scripts/previewCleanup.js --dry-run",
+    "preview:audit": "node scripts/auditPreviewAssets.js",
     "tour:migration:audit": "node scripts/auditGuidedTourMigration.js",
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",

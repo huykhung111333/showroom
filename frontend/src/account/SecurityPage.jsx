@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { KeyRound, Laptop, ShieldCheck } from "lucide-react";
 
 import { Button } from "../components/ui/Button.jsx";
 import { createProfileApi, profileApi } from "./profileApi.js";
@@ -122,19 +123,31 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
     }
   }
 
-  const rootClass = variant === "admin" ? "admin-card account-security" : "account-profile account-security";
+  const rootClass = variant === "admin" ? "admin-card account-security admin-self-service" : "account-profile account-security";
   const fieldClass = variant === "admin" ? "account-security-field" : "account-field";
   const actionClass = variant === "admin" ? "admin-form-actions" : "account-profile-actions";
   const otherCount = sessions.data.filter((session) => !session.isCurrent).length;
+  const currentCount = sessions.data.filter((session) => session.isCurrent).length;
+  const Title = variant === "admin" ? "h2" : "h1";
+  const PanelTitle = variant === "admin" ? "h3" : "h2";
+  const adminPanelClass = variant === "admin" ? " account-security-section--admin admin-self-service-panel" : "";
   return (
     <section className={rootClass} aria-labelledby="security-title">
-      <header><p className={variant === "account" ? "account-eyebrow" : undefined}>{t("security.eyebrow")}</p><h1 id="security-title">{t("security.title")}</h1><p>{t("security.description")}</p></header>
+      <header className={variant === "admin" ? "admin-self-service__header admin-security-page__header" : undefined}>
+        {variant === "admin" && <span className="admin-security-page__icon"><ShieldCheck aria-hidden="true" /></span>}
+        <p className={variant === "account" ? "account-eyebrow" : undefined}>{t("security.eyebrow")}</p><Title id="security-title">{t("security.title")}</Title><p>{t("security.description")}</p>
+      </header>
       {notice && <p ref={noticeRef} tabIndex={-1} role={notice.type === "error" ? "alert" : "status"} className={notice.type === "error" ? "account-form-error" : "account-save-success"}>{notice.message}</p>}
 
-      <section className="account-security-section" aria-labelledby="security-sessions-title">
-        <h2 id="security-sessions-title">{t("security.sessionsTitle")}</h2>
-        <p>{t("security.sessionsDescription")}</p>
-        {sessions.status === "loading" && <p role="status">{t("security.loading")}</p>}
+      {variant === "admin" && <dl className="admin-security-overview" aria-label={t("security.title")}>
+        <SecurityMetric icon={Laptop} label={t("security.current")} value={sessions.status === "ready" ? currentCount : "—"} />
+        <SecurityMetric icon={ShieldCheck} label={t("security.sessionsTitle")} value={sessions.status === "ready" ? sessions.data.length : "—"} />
+        <SecurityMetric icon={KeyRound} label={t("security.otherSessions")} value={sessions.status === "ready" ? otherCount : "—"} />
+      </dl>}
+
+      <section className={`account-security-section${adminPanelClass}`} aria-labelledby="security-sessions-title">
+        <header className={variant === "admin" ? "admin-self-service-panel__header" : undefined}>{variant === "admin" && <Laptop aria-hidden="true" />}<div><PanelTitle id="security-sessions-title">{t("security.sessionsTitle")}</PanelTitle><p>{t("security.sessionsDescription")}</p></div></header>
+        {sessions.status === "loading" && (variant === "admin" ? <AdminSecuritySessionsSkeleton label={t("security.loading")} /> : <p role="status">{t("security.loading")}</p>)}
         {sessions.status === "error" && <div role="alert"><p>{t("security.errors.load")}</p><Button type="button" onClick={retrySessions}>{t("security.retry")}</Button></div>}
         {sessions.status === "ready" && (
           <>
@@ -152,8 +165,8 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
         )}
       </section>
 
-      <section className="account-security-section" aria-labelledby="security-password-title">
-        <h2 id="security-password-title">{t("security.passwordTitle")}</h2><p>{t("security.passwordDescription")}</p>
+      <section className={`account-security-section${adminPanelClass}`} aria-labelledby="security-password-title">
+        <header className={variant === "admin" ? "admin-self-service-panel__header" : undefined}>{variant === "admin" && <KeyRound aria-hidden="true" />}<div><PanelTitle id="security-password-title">{t("security.passwordTitle")}</PanelTitle><p>{t("security.passwordDescription")}</p></div></header>
         <form className="account-security-form" onSubmit={changePassword} noValidate>
           <SecurityField className={fieldClass} error={passwordErrors.currentPassword && t(`security.validation.${passwordErrors.currentPassword}`)} id="security-current-password" label={t("security.currentPassword")}><input ref={currentPasswordRef} id="security-current-password" type="password" autoComplete="current-password" value={passwords.currentPassword} aria-invalid={Boolean(passwordErrors.currentPassword)} aria-describedby={passwordErrors.currentPassword ? "security-current-password-error" : undefined} onChange={(event) => setPasswordField("currentPassword", event.target.value)} /></SecurityField>
           <SecurityField className={fieldClass} error={passwordErrors.newPassword && t(`security.validation.${passwordErrors.newPassword}`)} id="security-new-password" label={t("security.newPassword")}><input ref={newPasswordRef} id="security-new-password" type="password" autoComplete="new-password" value={passwords.newPassword} aria-invalid={Boolean(passwordErrors.newPassword)} aria-describedby={passwordErrors.newPassword ? "security-new-password-error" : undefined} onChange={(event) => setPasswordField("newPassword", event.target.value)} /></SecurityField>
@@ -170,6 +183,16 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
     setPasswords((current) => ({ ...current, [field]: value }));
     setPasswordErrors((current) => ({ ...current, [field]: undefined }));
   }
+}
+
+function SecurityMetric({ icon: Icon, label, value }) {
+  return <div className="admin-security-overview__item"><Icon aria-hidden="true" /><dt>{label}</dt><dd>{value}</dd></div>;
+}
+
+function AdminSecuritySessionsSkeleton({ label }) {
+  return <div className="admin-security-sessions-skeleton" aria-busy="true" aria-label={label}>
+    <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
+  </div>;
 }
 
 function ConfirmActionDialog({ title, description, confirmLabel, cancelLabel, onConfirm, onCancel }) {

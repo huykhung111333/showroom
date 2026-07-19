@@ -23,7 +23,7 @@ const PAGE_SIZE = 20;
 
 // approve/reject/cancel only ever succeed while a review is SUBMITTED (the
 // backend 409s otherwise); override bypasses that and works for anything
-// short of PUBLISHED/CANCELED — see docs/10_PUBLISH_APPROVAL_SPEC.md Workflow.
+// short of PUBLISHED/CANCELED — see docs/DECISIONS.md.
 const REVIEW_ACTIONS = {
   PRODUCT: { approve: approveProductReview, reject: rejectProductReview, cancel: cancelProductReview, override: overrideProductReview },
   SHOWROOM: { approve: approveShowroomReview, reject: rejectShowroomReview, cancel: cancelShowroomReview, override: overrideShowroomReview },
@@ -135,6 +135,15 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
       )}
 
       <div className="admin-assets-topbar">
+        <label className="admin-assets-toolbar__status">
+          <span>{t("publishReviews.statusLabel")}</span>
+          <select className="admin-select" value={statusFilter} onChange={(e) => navigateWith({ status: e.target.value })}>
+            <option value="ALL">{t("publishReviews.allStatuses")}</option>
+            {STATUS_OPTIONS.map((status) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
+          </select>
+        </label>
         <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
           <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
         </div>
@@ -149,15 +158,6 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
 
       <section className="admin-assets-filters" aria-label={t("publishReviews.filtersAriaLabel")}>
         <div className="admin-assets-filters__grid">
-          <label className="admin-assets-filter-field">
-            <span>{t("publishReviews.statusLabel")}</span>
-            <select className="admin-select" value={statusFilter} onChange={(e) => navigateWith({ status: e.target.value })}>
-              <option value="ALL">{t("publishReviews.allStatuses")}</option>
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>{status}</option>
-              ))}
-            </select>
-          </label>
           <label className="admin-assets-filter-field">
             <span>{t("publishReviews.targetTypeLabel")}</span>
             <select className="admin-select" value={targetTypeFilter} onChange={(e) => navigateWith({ targetType: e.target.value })}>
@@ -226,23 +226,25 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
                   <td>{review.targetId}</td>
                   <td><StatusBadge status={review.status} /></td>
                   <td>{new Date(review.createdAt).toLocaleString()}</td>
-                  <td className="admin-row-actions admin-row-actions--icon">
-                    {isSubmitted && (
-                      <button
-                        type="button"
-                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                        aria-label={t("publishReviews.approve")}
-                        title={t("publishReviews.approve")}
-                        onClick={() => act(review, "approve")}
-                        disabled={busyId === review.id}
-                      >
-                        <CheckCircle2 size={14} />
-                      </button>
-                    )}
-                    {menuItems.length > 0 && <ActionMenu items={menuItems} />}
-                    {!canOverride && review.status === "STALE" && (
-                      <span className="admin-muted">{t("publishReviews.staleNote")}</span>
-                    )}
+                  <td className="admin-row-actions--icon">
+                    <div className="admin-row-actions admin-row-actions--icon">
+                      {isSubmitted && (
+                        <button
+                          type="button"
+                          className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
+                          aria-label={t("publishReviews.approve")}
+                          title={t("publishReviews.approve")}
+                          onClick={() => act(review, "approve")}
+                          disabled={busyId === review.id}
+                        >
+                          <CheckCircle2 size={14} />
+                        </button>
+                      )}
+                      {menuItems.length > 0 && <ActionMenu items={menuItems} />}
+                      {!canOverride && review.status === "STALE" && (
+                        <span className="admin-muted">{t("publishReviews.staleNote")}</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

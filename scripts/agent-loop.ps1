@@ -98,7 +98,7 @@ if (-not $DryRun) {
 $planningPrompt = @"
 You are the planning agent for the Showroom repository at $repoRoot.
 
-Read CLAUDE.md, relevant docs/, package scripts, and code around the requested
+Read AGENTS.md, relevant canonical docs, package scripts, and code around the requested
 change before planning. Do not edit files, run migrations, deploy, commit, or
 push. Return only JSON matching the supplied schema.
 
@@ -131,7 +131,7 @@ for ($iteration = 1; $iteration -le $MaxIterations; $iteration++) {
   $implementationPrompt = @"
 You are the sole implementation agent for the Showroom repository at $repoRoot.
 
-Read CLAUDE.md, the task, the Codex plan, and the previous Codex review below.
+Read AGENTS.md, the task, the Codex plan, and the previous Codex review below.
 Implement only the requested work and address every actionable review finding.
 Preserve unrelated user changes. Do not commit, push, deploy, change credentials,
 run production/staging operations, or use destructive Git commands. Run focused
@@ -168,7 +168,7 @@ $previousReview
   $reviewPrompt = @"
 You are the final reviewer for the Showroom repository at $repoRoot.
 
-Read CLAUDE.md and inspect the current Git diff against HEAD. Review correctness,
+Read AGENTS.md and inspect the current Git diff against HEAD. Review correctness,
 regressions, security boundaries, tests, and scope. Do not edit files, run
 migrations, deploy, commit, or push. Return PASS only when no actionable finding
 remains and the requested task is complete. Return only JSON matching the schema.

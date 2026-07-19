@@ -75,7 +75,7 @@ test.beforeAll(async ({ request }) => {
   // Showroom B: intentionally left as a 0-placement draft, never published -
   // publishing an empty showroom is disallowed by design (see above). Reached
   // through its draft preview token instead, which returns the working-copy
-  // snapshot regardless of live publish status (see docs/02_ARCHITECTURE.md,
+  // snapshot regardless of live publish status (see docs/PROJECT.md,
   // "Public showroom behavior").
   const emptyCreated = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,

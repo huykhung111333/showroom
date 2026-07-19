@@ -17,6 +17,9 @@ export function AutosaveIndicator() {
   if (autosaveStatus === "saving") {
     return <span className="pe-autosave pe-autosave--saving">{t("autosaveIndicator.saving")}</span>;
   }
+  if (autosaveStatus === "conflict") {
+    return <span className="pe-autosave pe-autosave--error" role="alert">{t("autosaveIndicator.conflict")}</span>;
+  }
   if (autosaveStatus === "error") {
     return <span className="pe-autosave pe-autosave--error">{t("autosaveIndicator.saveFailed")}</span>;
   }

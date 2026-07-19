@@ -12,21 +12,20 @@ Deployable units:
 - `backend/`: Express + Prisma + PostgreSQL
 - `workers/asset-proxy/`: Cloudflare Worker for public R2 asset reads
 
-The canonical project knowledge base is in:
+Canonical documentation is intentionally limited to:
 
-- `docs/01_PROJECT_CONTEXT.md`
-- `docs/02_ARCHITECTURE.md`
-- `docs/03_CURRENT_STATE.md`
-- `docs/04_ROADMAP.md`
-- `docs/05_DECISIONS.md`
-- `docs/06_DEPLOYMENT.md`
-- `docs/07_KNOWN_ISSUES.md`
-- `docs/08_ACCOUNT_SYSTEM_SPEC.md`
-- `docs/09_I18N_SPEC.md`
-- `docs/10_PUBLISH_APPROVAL_SPEC.md`
-- `docs/12_CODEX_CLAUDE_LOOP.md` - local Codex planning/review + Claude Code implementation workflow
+- `docs/PROJECT.md` — current product, architecture and verified capabilities
+- `docs/OPERATIONS.md` — local setup, deployment, smoke and recovery
+- `docs/ROADMAP.md` — only unfinished work and pending decisions
+- `docs/DECISIONS.md` — active technical and product decisions
 
-AI/review guidance is in `CLAUDE.md` and `skills/`.
+Repository-agent guidance is in `AGENTS.md`. Historical specs, audits and task
+diaries remain available through Git history and must not be treated as current
+state.
+
+Active execution work is tracked separately in `tasks/plan.md` and
+`tasks/todo.md`; they are intentionally short and contain no historical audit
+log.
 
 ## Local Development
 
@@ -92,4 +91,4 @@ npm test
 - Admin auth uses username/password login with httpOnly session cookies outside
   tests.
 
-See `docs/06_DEPLOYMENT.md` before any staging or production operation.
+See `docs/OPERATIONS.md` before any staging or production operation.

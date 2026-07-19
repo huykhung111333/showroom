@@ -1,0 +1,127 @@
+# Project
+
+Last verified against the local checkout: 2026-07-19.
+
+## Product and components
+
+Showroom provides public product experiences, multi-product 3D spaces, and a
+desktop Admin workspace for content and operations.
+
+| Unit | Technology | Responsibility |
+| --- | --- | --- |
+| `frontend/` | React, Vite, React Three Fiber | Public site, viewers, account UI, Admin and 3D editors |
+| `backend/` | Express, Prisma, PostgreSQL | APIs, auth, validation, publishing, assets and audit |
+| `workers/asset-proxy/` | Cloudflare Worker, R2 | Allowlisted public asset reads with Range support |
+
+Public routes include `/`, `/products`, `/products/:id`, product 3D viewing,
+`/showrooms`, showroom detail/entry, and capability-gated `/account` routes.
+Admin routes live under `/admin`; Product and Showroom editors are desktop 3D
+workspaces rather than mobile CRUD screens.
+
+## Current implementation
+
+Implemented and covered in the current checkout:
+
+- Public product/showroom catalogs with server-side search, filters, sorting,
+  pagination, URL state, loading/error/empty states, and lazy-loaded viewers.
+- Product Visual Editor with draft autosave, optimistic revision conflicts,
+  validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
+  ordered hotspot navigation, intro animation, preview tokens, and click counts.
+- Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
+  publishing, room types, environment/lighting, IMAGE placements, local GLB
+  imports, lifecycle transitions, scale validation, and active-render telemetry.
+- Admin Operations Console with light/dark theme, desktop gate, shared list/form
+  primitives, URL-backed server queries, triage overview, audit, users,
+  organizations, assets, environments, products, showrooms, and reviews.
+- STAFF authentication through bcrypt, opaque server sessions, httpOnly cookies,
+  CSRF, login limits, forced temporary-password change, system/org roles,
+  tenant scoping, session revocation, and per-user audit attribution.
+- Publish approval for organization-owned Product and Showroom content, including
+  submit, stale detection, approve/reject/cancel, and controlled override.
+- CUSTOMER registration/login and shared profile, private avatar lifecycle,
+  password/session security, favorites, recent history, and privacy controls.
+  Five feature flags default to false, so code presence does not expose these
+  surfaces without an explicit rollout.
+- Asset lifecycle with safe relative keys, local/R2 providers, direct upload,
+  validation, asynchronous MODEL/HDR preview jobs, cleanup/audit scripts, and a
+  public Worker allowlist.
+- Vietnamese and English frontend UI. Operator-authored content is stored and
+  displayed unchanged.
+
+Git branch/worktree state is intentionally not recorded here because it changes
+per checkout. Local completion must not be described as pushed, staged, or
+deployed without separate evidence.
+
+## Architecture contracts
+
+### Authentication and authorization
+
+- STAFF uses `/api/admin/auth/*`; CUSTOMER uses `/api/account/auth/*`.
+- Both use the same opaque hashed `Session` and cookie/CSRF primitives but have
+  strict account-type boundaries. `/api/profile/*` is owner-only shared logic.
+- `GET /api/admin/auth/me` is the Admin source of truth for identity,
+  organization, permissions, status, and CSRF.
+- `x-admin-api-key` is accepted only in tests.
+- Organization actors may use their own resources and permitted shared/system
+  resources but cannot mutate another organization's resources.
+
+### Content and publishing
+
+- Draft snapshots are canonical working state. Published snapshots are canonical
+  public state. Relational fields are query/index projections synchronized by
+  the publish path.
+- Product drafts use optimistic `revision`; stale saves return
+  `409 DRAFT_REVISION_CONFLICT`.
+- Publish validates complete configuration, tenant-scoped references, required
+  READY assets, and domain-specific constraints before writing public state.
+- Showroom lifecycle mutations use the status endpoint; publication always uses
+  the validated publish/review path.
+
+### Assets and storage
+
+- Database identity is a unique safe relative key such as `models/chair.glb`,
+  `environments/studio.hdr`, or `images/hero.png`, never a provider URL.
+- `AssetKind`: MODEL, HDR, IMAGE, OTHER. `AssetStatus`: PENDING, READY, INVALID,
+  MISSING. OTHER is not a shortcut for unvalidated video content.
+- New Admin uploads use `models/`, `environments/`, or `images/`; existing
+  allowlisted `products/`, `hdr/`, and `public/` keys remain readable.
+- Public Worker prefixes are `public/`, `images/`, `products/`, `hdr/`,
+  `environments/`, and `models/`.
+
+### Main data model
+
+The Prisma schema is `backend/prisma/schema.prisma`. Major model groups are:
+
+- Product, draft/published config, variants, hotspots, click count, legacy tour,
+  presets, gallery and assets.
+- Showroom, draft/published config, placements, templates and environments.
+- User, organization/membership, system role, session, login attempt and audit.
+- PublishReview.
+- UserProfile, ProfileAvatarUpload, Product/Showroom Favorite and ViewHistory.
+- Asset and AssetPreviewJob.
+
+## Verification baseline
+
+The 2026-07-19 Showroom editor remediation recorded frontend unit 779/779,
+backend 524/524, and Playwright 66/66 passing, plus lint and build. Re-run gates
+for the current diff rather than treating these historical counts as permanent.
+
+Canonical commands:
+
+```powershell
+npm run release:verify
+
+cd backend
+npm test
+
+cd ../frontend
+npm run test:unit
+npm run check:i18n
+npm run lint
+npm run build
+npm run check:bundle
+npm run test:e2e:ci
+
+cd ../workers/asset-proxy
+npm test
+```

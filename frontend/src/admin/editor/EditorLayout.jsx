@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -20,6 +20,12 @@ export function EditorLayout({ center, header, leftSidebar, preview = false, rig
     "--pe-right-width": hideRight ? "0px" : `${rightWidth}px`,
   };
 
+  // Holds the active drag's cleanup function so it can be torn down if the
+  // component unmounts mid-drag (e.g. navigating away while still holding
+  // the pointer down) instead of leaking window listeners until a pointerup
+  // that may never come.
+  const activeDragCleanupRef = useRef(null);
+
   const resizeFromPointer = useCallback((side, startEvent) => {
     startEvent.currentTarget.setPointerCapture?.(startEvent.pointerId);
     const startX = startEvent.clientX;
@@ -33,10 +39,16 @@ export function EditorLayout({ center, header, leftSidebar, preview = false, rig
     function stop() {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
+      activeDragCleanupRef.current = null;
     }
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop, { once: true });
+    activeDragCleanupRef.current = stop;
   }, [leftWidth, rightWidth]);
+
+  useEffect(() => {
+    return () => activeDragCleanupRef.current?.();
+  }, []);
 
   return (
     <div className="pe-shell">

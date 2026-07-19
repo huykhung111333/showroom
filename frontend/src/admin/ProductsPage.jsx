@@ -14,7 +14,6 @@ import {
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
 import { FormField } from "./primitives/FormField.jsx";
-import { PageHeader } from "./primitives/PageHeader.jsx";
 import { parseListParams, buildListUrl } from "./adminListUrlParams.js";
 import {
   archiveProduct,
@@ -157,24 +156,6 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
         />
       )}
 
-      {/* No title here — the shell topbar already renders the single admin <h1>
-          ("Products") for this route; PageHeader supplies only the primary action. */}
-      <PageHeader
-        actions={
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--primary"
-            aria-label={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
-            title={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
-            disabled={actionId === "new"}
-            onClick={() => setShowCreateDialog(true)}
-          >
-            <Plus size={14} />
-            <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("products.createProductDraft")}</span>
-          </button>
-        }
-      />
-
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
       {loading && <p className="admin-muted">{t("products.loading")}</p>}
       {!loading && error && !showCreateDialog && <AdminError error={error} />}
@@ -194,6 +175,15 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
                 />
               </span>
             </label>
+            <label className="admin-assets-toolbar__status">
+              <span>{t("products.statusLabel")}</span>
+              <select className="admin-select" value={statusFilter} onChange={(event) => updateStatusFilter(event.target.value)}>
+                <option value="">{t("products.allStatuses")}</option>
+                {PRODUCT_STATUS_VALUES.map((value) => (
+                  <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
+                ))}
+              </select>
+            </label>
             <div className="admin-assets-toolbar__summary" aria-label={t("products.paginationSummaryAriaLabel")}>
               <span>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</span>
             </div>
@@ -203,15 +193,19 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
               onPrev={() => paginate(Math.max(0, offset - PRODUCT_PAGE_SIZE))}
               onNext={() => paginate(offset + PRODUCT_PAGE_SIZE)}
             />
-            <label className="admin-assets-filter-field">
-              <span>{t("products.statusLabel")}</span>
-              <select className="admin-select" value={statusFilter} onChange={(event) => updateStatusFilter(event.target.value)}>
-                <option value="">{t("products.allStatuses")}</option>
-                {PRODUCT_STATUS_VALUES.map((value) => (
-                  <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>
-                ))}
-              </select>
-            </label>
+            <div className="admin-assets-actions">
+              <button
+                type="button"
+                className="admin-assets-button admin-assets-button--primary"
+                aria-label={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
+                title={actionId === "new" ? t("products.creating") : t("products.createProductDraft")}
+                disabled={actionId === "new"}
+                onClick={() => setShowCreateDialog(true)}
+              >
+                <Plus size={14} />
+                <span className="admin-assets-button__label">{actionId === "new" ? t("products.creating") : t("products.createProductDraft")}</span>
+              </button>
+            </div>
           </div>
 
           {items.length === 0 && total === 0 && (
@@ -259,7 +253,8 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
                       <td><StatusBadge status={product.status} /></td>
                       <td><ProductModelBadge product={product} /></td>
                       <td>{product.status === "PUBLISHED" ? <a href={`/showroom/${encodeURIComponent(product.id)}`} target="_blank" rel="noreferrer">{t("products.openShowroom")}</a> : <span className="admin-muted">{t("products.notPublic")}</span>}</td>
-                      <td className="admin-row-actions admin-row-actions--icon">
+                      <td className="admin-row-actions--icon">
+                        <div className="admin-row-actions admin-row-actions--icon">
                         <button
                           type="button"
                           className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
@@ -304,6 +299,7 @@ export function ProductListPage({ adminApiKey, search, onNavigate }) {
                               : []),
                           ]}
                         />
+                        </div>
                       </td>
                     </tr>
                     {productErrors[product.id] && (

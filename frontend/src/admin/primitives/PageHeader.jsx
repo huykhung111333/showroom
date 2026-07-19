@@ -1,6 +1,6 @@
 // The single admin `<h1>` lives in the shell topbar (AdminApp.jsx); PageHeader
 // is the per-page content header beneath it — title is an <h2> so pages never
-// introduce a second <h1> (docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md § Shell).
+// introduce a second <h1> (docs/DECISIONS.md).
 
 export function PageHeader({ title, description, actions }) {
   return (

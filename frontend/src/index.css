@@ -5651,8 +5651,8 @@ code {
 /* ══════════════════════════════════════════════════════════════════════════
    Admin — dual-theme (light/dark) design system
    Colors flip on the `data-admin-theme` attribute (set by src/admin/theme.js,
-   applied to <html> before first paint — see docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md
-   and SPEC.md § 3.4/5.1). Non-color tokens (z-index/motion/sidebar width) are
+   applied to <html> before first paint — see docs/DECISIONS.md). Non-color
+   tokens (z-index/motion/sidebar width) are
    theme-independent and defined once below.
    ══════════════════════════════════════════════════════════════════════════ */
 
@@ -5674,13 +5674,25 @@ code {
   --adm-muted:     #86868e;
   --adm-faint:     #3a3a42;
   --adm-green:     #10b981;
+  --adm-green-rgb: 16, 185, 129;
   --adm-green-bg:  rgba(16, 185, 129, 0.1);
   --adm-green-fg:  #6ee7b7;
   --adm-red:       #f87171;
+  --adm-red-rgb:   248, 113, 113;
   --adm-red-bg:    rgba(248, 113, 113, 0.08);
   --adm-amber:     #f59e0b;
+  --adm-amber-rgb: 245, 158, 11;
   --adm-amber-bg:  rgba(245, 158, 11, 0.1);
   --adm-blue:      #60a5fa;
+  --adm-blue-rgb:  96, 165, 250;
+  --adm-blue-hover: #93c5fd;
+  --adm-blue-bg:   rgba(96, 165, 250, 0.1);
+  /* Scrollbar thumb (webkit + Firefox scrollbar-color) — dark theme thumbs
+     get lighter on hover (a highlight against the dark track); light theme
+     needs the opposite direction (darker on hover) or the "highlight" fades
+     toward the near-white track instead of standing out. */
+  --adm-scrollbar-thumb-rgb:       148, 163, 184;
+  --adm-scrollbar-thumb-hover-rgb: 203, 213, 225;
   /* "Glass" panel tint for the assets topbar/searchbox/filters/table-row
      surfaces (frontend/src/admin/admin.css) — those were authored once,
      dark-only, as literal rgba(15/17/20, 23/24/33, 39/42/56, alpha) and never
@@ -5689,6 +5701,13 @@ code {
      site keeps its own alpha. */
   --adm-glass-rgb:       15, 23, 42;
   --adm-glass-hover-rgb: 20, 33, 56;
+  /* Subtle surface-tint overlay (hover/press backgrounds, inset highlight
+     lines, faint fills) used throughout admin.css as literal
+     rgba(255, 255, 255, alpha) — dark-only for the same reason as
+     --adm-glass-rgb above: white lightens a dark surface but is invisible
+     on light theme's near-white surfaces. Same RGB base as --adm-border's
+     dark-theme value; light theme flips it to --adm-border's black base. */
+  --adm-overlay-rgb: 255, 255, 255;
 }
 
 /* ── Design tokens — light ──────────────────────────────────────────────── */
@@ -5704,21 +5723,34 @@ code {
   --adm-muted:     #63636c;
   --adm-faint:     #c7c7cf;
   --adm-green:     #059669;
+  --adm-green-rgb: 5, 150, 105;
   --adm-green-bg:  rgba(5, 150, 105, 0.1);
   --adm-glass-rgb:       226, 232, 240;
   --adm-glass-hover-rgb: 203, 213, 225;
   --adm-green-fg:  #047857;
   --adm-red:       #dc2626;
+  --adm-red-rgb:   220, 38, 38;
   --adm-red-bg:    rgba(220, 38, 38, 0.08);
   --adm-amber:     #b45309;
+  --adm-amber-rgb: 180, 83, 9;
   --adm-amber-bg:  rgba(180, 83, 9, 0.1);
   --adm-blue:      #2563eb;
+  --adm-blue-rgb:  37, 99, 235;
+  --adm-blue-hover: #1d4ed8;
+  --adm-blue-bg:   rgba(37, 99, 235, 0.08);
+  --adm-overlay-rgb: 15, 15, 20;
+  /* Darken (not lighten) on hover — the resting thumb already reads clearly
+     against the light glass track, so the dark-theme "lighten" direction
+     would fade it toward invisible here instead of standing out. */
+  --adm-scrollbar-thumb-rgb:       100, 116, 139;
+  --adm-scrollbar-thumb-hover-rgb: 71, 85, 105;
 }
 
 /* ── Tokens shared by both themes ───────────────────────────────────────── */
 
 :root {
   --adm-sidebar:   240px;
+  --adm-sidebar-rail: 60px;
   --adm-topbar-height: 52px;
 
   /* Z-index scale — single source of layering; replaces ad-hoc values in
@@ -5738,9 +5770,18 @@ code {
   --adm-ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Modal scrim (40–60% black regardless of theme — a scrim dims either
-     background equally) + shared focus ring */
+     background equally) + shared focus rings. Two variants exist because
+     inputs/buttons need different treatments: --adm-focus-ring is a
+     box-shadow double-ring (for controls already using box-shadow for their
+     border, e.g. ActionMenu's trigger); --adm-focus-outline is a plain
+     outline (for controls where an outline can't be clipped by a
+     border-radius/overflow ancestor — icon buttons, help/info triggers).
+     Both intentionally use blue, distinct from the green used on the
+     older card/dialog form-control focus states, which doubles as their
+     brand/primary-action accent. */
   --adm-scrim:       rgba(0, 0, 0, 0.55);
   --adm-focus-ring:  0 0 0 2px var(--adm-bg), 0 0 0 4px var(--adm-blue);
+  --adm-focus-outline: 2px solid rgba(var(--adm-blue-rgb), 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6069,9 +6110,9 @@ code {
   --v2-panel:      #111827;
   --v2-border:     rgba(255,255,255,0.08);
   --v2-text:       #e2e8f0;
-  --v2-muted:      #64748b;
-  --v2-accent:     #10b981;
-  --v2-accent-hover: #059669;
+  --v2-muted:      #94a3b8;
+  --v2-accent:     #047857;
+  --v2-accent-hover: #065f46;
   --v2-danger:     #ef4444;
   --v2-success:    #22c55e;
   --v2-warn:       #f59e0b;
@@ -6385,8 +6426,8 @@ code {
 
 .v2-floating-tool {
   display: inline-grid;
-  width: 31px;
-  height: 31px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   place-items: center;
   border: 1px solid transparent;
@@ -6982,6 +7023,11 @@ code {
   display: none;
 }
 
+.v2-statusbar:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: -2px;
+}
+
 .v2-statusbar-item {
   display: flex;
   align-items: center;
@@ -7220,14 +7266,14 @@ code {
 
 .v2-panel-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-bottom: 1px solid var(--v2-border);
   flex-shrink: 0;
 }
 
 .v2-panel-tabs button {
   display: flex;
-  height: 38px;
+  height: 44px;
   align-items: center;
   justify-content: center;
   border: 0;
@@ -7236,6 +7282,14 @@ code {
   background: transparent;
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
+}
+
+.v2-panel-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .v2-panel-tabs button:hover:not(:disabled) {
@@ -7439,8 +7493,8 @@ label.v2-panel-search {
 
 .v2-tree-row button {
   display: inline-grid;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 36px;
+  min-height: 36px;
   border: 0;
   place-items: center;
   color: var(--v2-muted);
@@ -7755,6 +7809,26 @@ label.v2-panel-search {
   overflow-y: auto;
   scroll-snap-type: y proximity;
   scroll-padding-block: 2px;
+}
+
+.v2-media-editor-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.v2-media-editor-scroll .v2-media-section,
+.v2-media-editor-scroll .v2-media-gallery-list {
+  flex-shrink: 0;
+}
+
+.v2-media-editor-scroll .v2-media-library {
+  max-height: none;
+  overflow: visible;
+}
+
+.v2-media-editor-scroll .v2-media-gallery-list:not(:empty) {
+  min-height: 128px;
 }
 
 .v2-media-library__item {
@@ -9583,21 +9657,6 @@ label.v2-panel-search {
   pointer-events: none;
 }
 
-@media (max-width: 1279px), (max-height: 719px) {
-  .v2-editor-shell::after {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    display: grid;
-    padding: 24px;
-    place-items: center;
-    color: var(--v2-text);
-    background: var(--v2-bg);
-    content: "Showroom Editor requires a desktop viewport of at least 1280 x 720.";
-    text-align: center;
-  }
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
    Showroom V2 Viewer — public FPS experience
    Full-screen canvas + HUD overlays. All HUD elements use position:fixed
@@ -10587,7 +10646,7 @@ label.v2-panel-search {
   --pe-border2:  rgba(255,255,255,0.11);
   --pe-border3:  rgba(255,255,255,0.18);
   --pe-text:     #ECEEF5;
-  --pe-text2:    #7C8098;
+  --pe-text2:    #8C90A6;
   --pe-text3:    #858A9F;
   --pe-indigo:   #817AFF;
   --pe-indigo-dim:    rgba(129,122,255,0.15);
@@ -10728,6 +10787,14 @@ label.v2-panel-search {
   align-items: center;
   gap: 0.65rem;
   margin-right: 0.55rem;
+  /* Deliberately shrinkable (default flex-shrink: 1) and clipped, unlike the
+     action buttons which stay flex-shrink: 0. At narrow widths or with a long
+     product title, this status row gives up its space and clips first
+     instead of visually overlapping the title or squeezing button labels
+     into wrapped, illegible text. The same publish/model readiness is always
+     available in the right-panel Publish tab. */
+  min-width: 0;
+  overflow: hidden;
 }
 
 .pe-workspace-chip {
@@ -10743,6 +10810,8 @@ label.v2-panel-search {
   font-weight: 700;
   letter-spacing: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pe-workspace-chip--success {
@@ -10771,6 +10840,8 @@ label.v2-panel-search {
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pe-header-btn:hover {
@@ -12479,7 +12550,7 @@ label.v2-panel-search {
   --pe-border2: rgba(255,255,255,0.11);
   --pe-border3: rgba(255,255,255,0.18);
   --pe-text: #ECEEF5;
-  --pe-text2: #7C8098;
+  --pe-text2: #8C90A6;
   --pe-text3: #858A9F;
   --pe-indigo: #817AFF;
   --pe-indigo-dim: rgba(129,122,255,0.15);
@@ -13161,7 +13232,7 @@ label.v2-panel-search {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: var(--pe-indigo);
+  background: color-mix(in srgb, var(--pe-indigo) 80%, #0f172a);
   border: none;
   border-radius: var(--pe-r-xs);
   color: #fff;
@@ -15274,7 +15345,7 @@ label.v2-panel-search {
 .v2-canvas-coach {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--v2-statusbar-h) + 14px);
+  bottom: calc(var(--v2-statusbar-h) + 18px);
   z-index: 12;
   display: inline-flex;
   align-items: center;
@@ -15287,10 +15358,17 @@ label.v2-panel-search {
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
   color: #dbeafe;
   font-size: 12px;
+  line-height: 1.35;
   transform: translateX(-50%);
 }
 
+.v2-canvas-coach span {
+  min-width: 0;
+}
+
 .v2-canvas-coach button {
+  min-height: 32px;
+  flex: 0 0 auto;
   padding: 2px 7px;
   border: 1px solid rgba(148, 163, 184, 0.26);
   border-radius: 999px;
@@ -15298,6 +15376,35 @@ label.v2-panel-search {
   background: rgba(96, 165, 250, 0.1);
   cursor: pointer;
   font: inherit;
+}
+
+.v2-field-error {
+  margin: 4px 0 0;
+  color: #fecaca;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+@media (max-width: 1399px) {
+  .v2-workspace-chip:nth-child(1),
+  .v2-workspace-chip:nth-child(3) {
+    display: none;
+  }
+
+  .v2-workspace-chip {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .v2-workspace-status {
+    flex-basis: auto;
+    margin-right: 2px;
+  }
+
+  .v2-canvas-coach {
+    max-width: calc(100% - 28px);
+  }
 }
 
 .v2-canvas-coach button:hover {
@@ -16752,7 +16859,7 @@ label.v2-panel-search {
 }
 
 /* ── Follow-up fixes: breadcrumb rhythm, toolbar control alignment, list
-   density, product card CTA (see docs/07_KNOWN_ISSUES.md for context) ── */
+   density, product card CTA ── */
 
 /* Breadcrumb pages had up to 80px of empty space above the breadcrumb from
    the shared .public-site--content .public-page-intro/.public-section top

@@ -12,6 +12,9 @@ import {
 } from "./productGallery.js";
 
 const AUTOSAVE_DELAY_MS = 1500;
+// Successive updateConfig() calls closer together than this share one undo
+// entry — groups a single slider-drag/keystroke-burst gesture into one step.
+const UNDO_COALESCE_MS = 600;
 const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"];
 export const ORIGINAL_COLOR_ID = "original";
 const ORIGINAL_COLOR = {
@@ -119,6 +122,9 @@ export const useProductEditorStore = create((set, get) => ({
   // One session-only command history for every persisted draft mutation.
   _draftUndoStack: [],
   _draftRedoStack: [],
+  // Timestamp of the last updateConfig() call, used to coalesce a burst of
+  // rapid calls (slider drag, fast typing) into a single undo entry.
+  _lastConfigEditAt: null,
 
   // Camera reset trigger (increment to request a reset in the canvas)
   _cameraResetCounter: 0,
@@ -222,6 +228,7 @@ export const useProductEditorStore = create((set, get) => ({
       undoToast: null,
       _draftUndoStack: [],
       _draftRedoStack: [],
+      _lastConfigEditAt: null,
     });
   },
 
@@ -258,17 +265,90 @@ export const useProductEditorStore = create((set, get) => ({
     }
   },
 
+  // Conflict recovery (T8): a 409 from _persistOnce sets autosaveStatus to
+  // "conflict" and stops autosaving. The editor UI offers exactly two ways
+  // out, mirroring ShowroomEditorPage's reloadLatestDraft/keepMyChanges.
+  async reloadLatestDraft() {
+    const state = get();
+    if (!state.productId) return { ok: false };
+    try {
+      const data = await get()._fetchEditorData(state.productId, state.adminApiKey);
+      get().init(
+        data.product.id,
+        { name: data.product.name, status: data.product.status, modelUrl: data.product.modelUrl ?? null, publishedAt: data.product.publishedAt ?? null },
+        data.draft?.configSnapshot ?? null,
+        data.publishedConfig ?? null,
+        data.checklist ?? null,
+        data.product.slug ?? null,
+        data.draft?.previewToken ?? null,
+        state.adminApiKey,
+        data.hotspotClickCounts ?? {},
+        data.draft?.revision ?? null,
+      );
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async keepChangesAfterConflict() {
+    const state = get();
+    if (!state.productId) return { ok: false };
+    try {
+      const data = await get()._fetchEditorData(state.productId, state.adminApiKey);
+      // Re-arm with the server's current revision; keep the local draftConfig
+      // exactly as-is (it is not touched here) and mark it dirty so the next
+      // autosave persists it under the fresh baseRevision instead of the
+      // stale one that just 409'd.
+      set({
+        draftRevision: typeof data.draft?.revision === "number" ? data.draft.revision : null,
+        isDirty: true,
+        autosaveStatus: "idle",
+      });
+      return get()._triggerImmediateSave();
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async _fetchEditorData(productId, adminApiKey) {
+    const apiBase = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+    const response = await fetch(`${apiBase}/api/admin/products/${encodeURIComponent(productId)}/editor`, {
+      headers: buildAuthHeaders({ method: "GET", adminApiKey, hasBody: false, csrfToken: getCsrfToken() }),
+      credentials: "include",
+    });
+    if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
+    return response.json();
+  },
+
   toggleCanvasFocusMode() {
     set((state) => ({ canvasFocusMode: !state.canvasFocusMode }));
   },
 
-  updateConfig(partial) {
-    set((state) => ({
-      draftConfig: { ...state.draftConfig, ...partial },
-      isDirty: true,
-      _draftUndoStack: [...state._draftUndoStack, state.draftConfig].slice(-50),
-      _draftRedoStack: [],
-    }));
+  // options.undo === false records the change (still dirty, still
+  // autosaved) without touching undo/redo history — for synthetic fix-ups
+  // like VariantsPanel's target auto-reconciliation, which the user did not
+  // ask for and which would otherwise silently consume an undo slot.
+  updateConfig(partial, options = {}) {
+    const trackUndo = options.undo !== false;
+    set((state) => {
+      // Coalesce rapid-fire calls (a slider or text input firing on every
+      // tick) into a single undo entry: only start a new checkpoint once
+      // more than UNDO_COALESCE_MS has passed since the last updateConfig
+      // call. Without this, dragging one slider from end to end burns
+      // dozens of the 50-entry undo cap on a single user gesture.
+      const now = Date.now();
+      const coalesce = Boolean(state._lastConfigEditAt) && now - state._lastConfigEditAt < UNDO_COALESCE_MS;
+      return {
+        draftConfig: { ...state.draftConfig, ...partial },
+        isDirty: true,
+        _draftUndoStack: !trackUndo || coalesce
+          ? state._draftUndoStack
+          : [...state._draftUndoStack, state.draftConfig].slice(-50),
+        _draftRedoStack: trackUndo ? [] : state._draftRedoStack,
+        _lastConfigEditAt: trackUndo ? now : state._lastConfigEditAt,
+      };
+    });
     get()._scheduleAutosave();
   },
 

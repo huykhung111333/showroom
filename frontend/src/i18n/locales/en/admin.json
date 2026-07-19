@@ -89,11 +89,14 @@
     "overrideToast": "Published via override."
   },
   "sidebar": {
-    "subtitle": "Admin Panel"
+    "subtitle": "Admin Panel",
+    "collapse": "Collapse navigation",
+    "expand": "Expand navigation"
   },
   "topbar": {
     "openNav": "Open navigation",
     "closeNav": "Close navigation",
+    "skipToContent": "Skip to main content",
     "fallbackTitle": "Admin"
   },
   "pageTitles": {
@@ -124,8 +127,11 @@
     "title": "My Profile",
     "description": "Update your shared identity and preferences. Access, roles, and organization membership are managed separately.",
     "loading": "Loading your profile...",
+    "retry": "Retry",
     "identity": "Identity and access context",
+    "identityDescription": "This is the name shown in the Admin workspace. Access and roles are managed separately.",
     "preferences": "Preferences",
+    "preferencesDescription": "Choose the language, interface theme, and timezone used while you work.",
     "displayName": "Display name",
     "email": "Email",
     "accountType": "Account type",

@@ -1,4 +1,8 @@
 {
+  "viewportGate": {
+    "title": "Showroom Editor needs more space",
+    "description": "Use a desktop viewport of at least 1280 × 720 to edit this showroom."
+  },
   "lighting": {
     "presetDefaultName": "Preset {{count}}",
     "global": "Global",
@@ -141,6 +145,8 @@
     "defaultHint": "Click product to select - Scroll zoom - Space-drag pan - Alt-drag orbit"
   },
   "shell": {
+    "updatePublished": "Update published",
+    "statusBar": "Showroom editor scene status",
     "loadingEditor": "Loading showroom editor...",
     "back": "Back",
     "leaveWithoutSavingTitle": "Leave without saving?",
@@ -276,6 +282,7 @@
     "clickObjectToSelect": "Click object to select"
   },
   "scenePanel": {
+    "editorPanels": "Showroom editor panels",
     "finishOrCancelUpload": "Finish or cancel the upload first",
     "sceneTab": "Scene",
     "assetsTab": "Assets",
@@ -344,6 +351,7 @@
     "captureUploadedNotReady": "The captured image uploaded but is not READY yet."
   },
   "mediaPanel": {
+    "previewUnavailable": "Preview unavailable",
     "thumbnailTitle": "Thumbnail",
     "libraryTitle": "Image library",
     "libraryHint": "READY images can be used in the detail gallery or as catalog thumbnail.",
@@ -441,7 +449,8 @@
     "rotation": "Rotation",
     "rotationHint": "How the object is turned around each axis, in radians (not degrees) — about 3.14 is a half turn, 6.28 is a full turn. Typing exact numbers is error-prone; it's usually easier to use the Rotate handle in the viewport and watch the object turn.",
     "scale": "Scale",
-    "scaleHint": "Resizes the object as a multiplier of its original size: 1 = original size, 2 = twice as big, 0.5 = half size. Keep X/Y/Z equal to resize without distorting the shape; uneven values will stretch or squash it. A value of 0 or negative makes the object invisible or mirrored — avoid those.",
+    "scaleHint": "Resizes the object as a multiplier of its original size: 1 = original size, 2 = twice as big, 0.5 = half size. Keep X/Y/Z equal to resize without distorting the shape; uneven values will stretch or squash it.",
+    "scaleError": "Each scale axis must be at least {{min}}.",
     "boundingBox": "Bounding box",
     "custom": "Custom",
     "auto": "Auto",

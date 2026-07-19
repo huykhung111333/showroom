@@ -181,6 +181,7 @@ app.use("/api/admin", auditAdminMutation);
 app.get("/", (req, res) => {
   res.send("Showroom Backend Running");
 });
+app.use("/api/products", auditAdminMutation);
 app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
 app.use("/api/admin/organizations", adminOrganizationRoutes);

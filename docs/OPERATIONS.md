@@ -1,0 +1,141 @@
+# Operations
+
+Repository configuration is intent, not proof of provider state. Verify every
+dashboard, secret, domain, database, bucket, and backup before external work.
+
+## Local development
+
+Prerequisites: Node.js, npm, PostgreSQL, and Chromium for Playwright/preview work.
+
+```powershell
+cd backend
+npm install
+npm run prisma:generate
+npm run prisma:migrate:deploy
+npm run seed
+npm run dev
+
+cd ../frontend
+npm install
+npm run dev
+
+cd ../workers/asset-proxy
+npm install
+npm test
+npm run dev
+```
+
+Generate the initial Admin hash with
+`backend/scripts/generateAdminCredentials.js`; never store a plaintext password
+or a real credential in Git.
+
+`local-storages-for-dev/` is an ignored local drop zone. Put unclassified files
+in `00-inbox/`, then separate deterministic test fixtures, licensed branding,
+UX references, production candidates, license/source records, and rejected
+assets. Record source/license, scale/orientation, file sizes, intended safe R2
+key, approval status, and known problems before upload or use. Database records
+must never point directly at these local files.
+
+## Environment contract
+
+Authoritative examples are `backend/.env.example` and `frontend/.env.example`.
+Important groups:
+
+- Database/runtime: `DATABASE_URL`, `PORT`, `NODE_ENV`, `TRUST_PROXY`,
+  `CORS_ORIGIN`.
+- Initial STAFF seed: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`.
+- Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. Cross-site Vercel/Render
+  requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
+- Storage: `STORAGE_PROVIDER`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE_URL`.
+- Asset limits and preview: `ASSET_MAX_*`, `PREVIEW_TOKEN_TTL_DAYS`,
+  `PREVIEW_WORKER_*`, `PREVIEW_RENDER_TIMEOUT_MS`, `PREVIEW_STORAGE_ORIGIN`.
+- Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
+  `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`,
+  `ACCOUNT_LIBRARY_ENABLED`, `ACCOUNT_HISTORY_ENABLED`; all default false.
+- Monitoring: `SENTRY_*`, `VITE_SENTRY_*`, `LOG_LEVEL`.
+
+## Health and release
+
+- `GET /api/live`: process liveness; no external dependency.
+- `GET /api/ready`: database readiness; storage degradation does not remove the
+  process from service.
+- `GET /api/health`: operator detail including dependencies; do not use it as a
+  liveness restart trigger.
+
+`render.yaml` configures Render's single HTTP health check as `/api/ready`,
+because Render uses it to decide when to route traffic. Configure any separate
+uptime/liveness monitor to call `/api/live`; verify that provider setting during
+the approved deployment review.
+
+The root `npm run release:verify` refuses non-local databases, creates a
+disposable database, checks tracked-file/secret safety, schema/migrations,
+backend and Worker tests, frontend unit/i18n/lint/build/bundle, and Playwright.
+It verifies code; it does not deploy.
+
+## Deployment sequence
+
+1. Review the diff and run `npm run release:verify` on an isolated local DB.
+2. Back up the target database and prove restore into a disposable database.
+3. Deploy additive migrations before code that depends on them.
+4. Deploy backend, preview worker, asset Worker, then frontend with verified
+   environment values and CORS/cookie settings.
+5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.
+6. Run read-only smoke. Run write smoke only on staging with explicit approval
+   and cleanup enabled.
+7. Roll out account flags one dependency layer at a time and retain a rollback
+   window. Disabling flags hides traffic without deleting additive account data.
+
+Repository hosting references currently name Vercel for frontend, Render for API
+and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
+provider settings match the repository.
+
+## Asset and preview operations
+
+```powershell
+cd backend
+npm run preview:worker
+$env:PREVIEW_WORKER_ONCE='1'; npm run preview:worker
+npm run preview:backfill
+npm run preview:audit
+npm run preview:cleanup:dry-run
+npm run preview:cleanup
+```
+
+`preview:audit` is read-only. `preview:cleanup` deletes orphan output assets and
+protects output assets referenced by Product, Showroom, or ShowroomTemplate
+thumbnails. Run `preview:cleanup:dry-run` first and preserve its JSON candidate
+list for comparison with the approved apply run.
+
+The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
+assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
+Production was neither audited nor mutated.
+
+The preview worker requires headless Chromium and WebGL. Verify once after every
+host/image change. Three.js warnings currently known:
+
+- `THREE.Clock` deprecation originates from `@react-three/fiber@9.6.1` and is
+  non-fatal; wait for an upstream stable Timer migration.
+- `THREE.WebGLProgram` `X4122` precision diagnostics were emitted once by the
+  local Chromium/ANGLE shader compiler while the real showroom assets loaded;
+  rendering completed without an application exception. Treat this as a
+  driver/compiler diagnostic unless it correlates with a visual defect or GPU
+  regression; do not suppress it by changing application shaders blindly.
+- Missing `KHR_parallel_shader_compile` occurs on unsupported/headless drivers;
+  Three.js falls back. Use extension detection plus synchronous `compile()` only
+  if warning-free logs become a release requirement.
+
+## External smoke and rollback
+
+Root scripts:
+
+```powershell
+npm run staging:read
+npm run staging:account
+npm run staging:write
+```
+
+External writes, migrations, backfills, R2 repair, push/deploy, and final GO need
+explicit authorization. Rollback application code independently from additive
+schema where possible; do not drop new tables or data during an emergency code
+rollback.

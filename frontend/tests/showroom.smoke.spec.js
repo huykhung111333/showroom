@@ -34,7 +34,7 @@ test("loads a product viewer config and runtime UI", async ({ page }) => {
   await expect(page.getByRole("complementary", { name: "Product information" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.getByRole("group", { name: "View mode" })).toBeVisible();
-  // Guided tour was replaced by ordered hotspot navigation (docs/05_DECISIONS.md,
+  // Guided tour was replaced by ordered hotspot navigation (docs/DECISIONS.md,
   // 2026-07-12): a product with a compatible legacy tour now resolves to the
   // "legacy-adapter" runtime and renders the annotation nav panel, not "Start tour".
   await expect(page.locator(".pv-annotation-nav")).toBeVisible();
@@ -143,7 +143,7 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
 
     // Publish/Unpublish/Archive are secondary row actions behind the
     // overflow menu — only "Open visual editor" is the row's one directly
-    // visible CTA (Phase 4 rebuild, docs/14_ADMIN_CONSOLE_REDESIGN_PLAN.md).
+    // visible CTA (see docs/DECISIONS.md).
     const publishResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "PATCH" &&

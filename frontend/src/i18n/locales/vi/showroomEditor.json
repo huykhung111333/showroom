@@ -1,4 +1,8 @@
 {
+  "viewportGate": {
+    "title": "Showroom Editor cần màn hình lớn hơn",
+    "description": "Hãy dùng khung nhìn máy tính tối thiểu 1280 × 720 để chỉnh sửa showroom này."
+  },
   "lighting": {
     "presetDefaultName": "Mẫu {{count}}",
     "global": "Toàn cục",
@@ -137,6 +141,8 @@
     "defaultHint": "Nhấp vào sản phẩm để chọn - Cuộn để zoom - Space-kéo để lia - Alt-kéo để xoay"
   },
   "shell": {
+    "updatePublished": "Cập nhật bản đã xuất bản",
+    "statusBar": "Trạng thái cảnh trong trình chỉnh sửa showroom",
     "loadingEditor": "Đang tải trình chỉnh sửa showroom...",
     "back": "Quay lại",
     "leaveWithoutSavingTitle": "Rời đi mà không lưu?",
@@ -268,6 +274,7 @@
     "clickObjectToSelect": "Nhấp vào vật thể để chọn"
   },
   "scenePanel": {
+    "editorPanels": "Các bảng điều khiển Showroom Editor",
     "finishOrCancelUpload": "Hoàn tất hoặc hủy tải lên trước",
     "sceneTab": "Cảnh",
     "assetsTab": "Tài nguyên",
@@ -335,6 +342,7 @@
     "captureUploadedNotReady": "Ảnh chụp đã tải lên nhưng chưa ở trạng thái READY."
   },
   "mediaPanel": {
+    "previewUnavailable": "Không có ảnh xem trước",
     "thumbnailTitle": "Thumbnail",
     "libraryTitle": "Thư viện ảnh",
     "libraryHint": "Ảnh READY có thể dùng cho gallery trang detail hoặc thumbnail catalog.",
@@ -432,7 +440,8 @@
     "rotation": "Xoay",
     "rotationHint": "Vật thể xoay quanh mỗi trục bao nhiêu, tính bằng radian (không phải độ) — khoảng 3.14 là nửa vòng, 6.28 là một vòng đầy đủ. Nhập số chính xác dễ sai sót; thường dễ hơn khi dùng tay cầm Xoay trong khung nhìn và quan sát vật thể xoay.",
     "scale": "Tỉ lệ",
-    "scaleHint": "Thay đổi kích thước vật thể theo hệ số nhân so với kích thước gốc: 1 = kích thước gốc, 2 = gấp đôi, 0.5 = một nửa. Giữ X/Y/Z bằng nhau để thay đổi kích thước không làm méo hình dạng; giá trị không đều sẽ kéo dài hoặc bóp méo. Giá trị 0 hoặc âm sẽ làm vật thể vô hình hoặc bị lật ngược — tránh dùng.",
+    "scaleHint": "Thay đổi kích thước vật thể theo hệ số nhân so với kích thước gốc: 1 = kích thước gốc, 2 = gấp đôi, 0.5 = một nửa. Giữ X/Y/Z bằng nhau để thay đổi kích thước không làm méo hình dạng; giá trị không đều sẽ kéo dài hoặc bóp méo.",
+    "scaleError": "Mỗi trục tỉ lệ phải từ {{min}} trở lên.",
     "boundingBox": "Hộp bao",
     "custom": "Tùy chỉnh",
     "auto": "Tự động",

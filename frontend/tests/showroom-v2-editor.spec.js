@@ -12,7 +12,7 @@ test("spawn point authoring saves and reloads through the current editor UI", as
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
 
     await page.getByTitle("Navigation").click();
     const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
@@ -32,7 +32,7 @@ test("spawn point authoring saves and reloads through the current editor UI", as
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
     await page.reload();
-    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
     await page.getByTitle("Navigation").click();
     await expect(page.locator(".v2-lp-section", { hasText: "Spawn point" }).getByLabel("X").first()).toHaveValue("3");
 
@@ -51,18 +51,18 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await page.getByRole("tab", { name: "Assets", exact: true }).click();
     const assets = page.locator(".v2-library-item");
     await expect(assets.first()).toBeVisible({ timeout: 10_000 });
     await assets.first().getByRole("button", { name: /Add/ }).click();
 
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await page.getByRole("tab", { name: "Assets", exact: true }).click();
     await expect(assets.first()).toBeVisible({ timeout: 10_000 });
     await assets.first().getByRole("button", { name: /Add/ }).click();
 
-    await page.getByRole("button", { name: "Scene" }).click();
+    await page.getByRole("tab", { name: "Scene" }).click();
     await expect(page.getByText("Placements (2)")).toBeVisible();
     await expect.poll(async () => {
       const saved = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
@@ -86,7 +86,7 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("button", { name: "Scene" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
 
     await page.getByTitle("Media").click();
     await expect(page.locator(".v2-media-panel")).toBeVisible();

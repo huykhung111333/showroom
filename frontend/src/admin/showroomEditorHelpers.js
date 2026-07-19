@@ -4,6 +4,18 @@
 // isolation and can be reused without importing the 4.5k-line editor module.
 import { normalizeSpawnDirection } from "../showroom-v2/roomGeometry.js";
 
+export const MIN_PLACEMENT_SCALE = 0.01;
+
+export function isValidPlacementScale(value) {
+  return Array.isArray(value)
+    && value.length === 3
+    && value.every((component) => Number.isFinite(component) && component >= MIN_PLACEMENT_SCALE);
+}
+
+export function publishActionLabelKey(status) {
+  return ["PUBLISHED", "UNLISTED"].includes(status) ? "shell.updatePublished" : "shell.publish";
+}
+
 /** Round a transform component to 4 decimals (kills float noise in the UI/JSON). */
 export function roundTransform(value) {
   return Number(value.toFixed(4));

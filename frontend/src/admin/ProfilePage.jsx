@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { BadgeCheck, Building2, Palette, UserRound } from "lucide-react";
 
 import { Button } from "../components/ui/Button";
 import { writeStoredLanguage } from "../i18n/languages.js";
@@ -22,24 +23,32 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
   const [saved, setSaved] = useState(false);
   const formRef = useRef(null);
 
+  const loadProfile = useCallback(async (signal) => {
+    try {
+      const payload = await staffProfileApi.loadProfile({ signal });
+      const nextDraft = buildProfileDraft(payload);
+      setState({ status: "ready", payload });
+      setDraft(nextDraft);
+      setSavedDraft(nextDraft);
+      await applyStaffPreferences(payload.profile, i18n);
+      onProfileUpdated?.(payload);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (error.status === 401) onSessionExpired?.();
+      else setState({ status: "error", payload: null });
+    }
+  }, [i18n, onProfileUpdated, onSessionExpired]);
+
   useEffect(() => {
     const controller = new AbortController();
-    staffProfileApi.loadProfile({ signal: controller.signal })
-      .then(async (payload) => {
-        const nextDraft = buildProfileDraft(payload);
-        setState({ status: "ready", payload });
-        setDraft(nextDraft);
-        setSavedDraft(nextDraft);
-        await applyStaffPreferences(payload.profile, i18n);
-        onProfileUpdated?.(payload);
-      })
-      .catch((error) => {
-        if (error.name === "AbortError") return;
-        if (error.status === 401) onSessionExpired?.();
-        else setState({ status: "error", payload: null });
-      });
+    queueMicrotask(() => loadProfile(controller.signal));
     return () => controller.abort();
-  }, [i18n, onProfileUpdated, onSessionExpired]);
+  }, [loadProfile]);
+
+  function retryProfile() {
+    setState({ status: "loading", payload: null });
+    loadProfile();
+  }
 
   function updateField(field, value) {
     setDraft((current) => ({ ...current, [field]: value }));
@@ -89,8 +98,8 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
     }
   }
 
-  if (state.status === "loading") return <p className="admin-muted" role="status">{t("profile.loading")}</p>;
-  if (state.status === "error") return <p className="admin-error" role="alert">{t("profile.errors.load")}</p>;
+  if (state.status === "loading") return <AdminProfileSkeleton label={t("profile.loading")} />;
+  if (state.status === "error") return <section className="admin-card admin-self-service admin-self-service--state" aria-labelledby="admin-profile-title"><header className="admin-self-service__header"><h2 id="admin-profile-title">{t("profile.title")}</h2></header><div className="admin-self-service-state" role="alert"><p>{t("profile.errors.load")}</p><Button type="button" onClick={retryProfile}>{t("profile.retry")}</Button></div></section>;
 
   const payload = state.payload;
   const organization = payload.organization ?? me.organization;
@@ -100,75 +109,100 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
   const dirty = JSON.stringify(pickEditable(draft)) !== JSON.stringify(pickEditable(savedDraft));
 
   return (
-    <section className="admin-card" aria-labelledby="admin-profile-title">
-      <div className="admin-card-header">
+    <section className="admin-card admin-self-service" aria-labelledby="admin-profile-title">
+      <header className="admin-self-service__header">
         <div>
           <h2 id="admin-profile-title">{t("profile.title")}</h2>
           <p>{t("profile.description")}</p>
         </div>
-      </div>
-      <form onSubmit={save} ref={formRef} noValidate>
-        <AvatarEditor
-          api={staffProfileApi}
-          avatarUrl={payload.user?.avatarUrl}
-          displayName={draft.displayName || payload.user?.email}
-          onAvatarChanged={updateAvatar}
-          onSessionExpired={onSessionExpired}
-          t={t}
-          variant="admin"
-        />
-        <fieldset className="admin-fieldset admin-asset-form-grid">
-          <legend>{t("profile.identity")}</legend>
-          <StaffField error={errors.displayName} label={t("profile.displayName")} name="displayName" t={t}>
-            <input id="staff-profile-displayName" name="displayName" maxLength={200} value={draft.displayName} aria-invalid={Boolean(errors.displayName)} onChange={(event) => updateField("displayName", event.target.value)} />
-          </StaffField>
-          <StaffField label={t("profile.email")} name="email" t={t} readOnly>
-            <input id="staff-profile-email" name="email" readOnly value={payload.user?.email ?? me.user.email ?? ""} />
-          </StaffField>
-          <StaffField label={t("profile.accountType")} name="accountType" t={t} readOnly>
-            <input id="staff-profile-accountType" name="accountType" readOnly value={payload.user?.accountType ?? me.user.accountType ?? "STAFF"} />
-          </StaffField>
-          <StaffField label={t("profile.role")} name="role" t={t} readOnly>
-            <input id="staff-profile-role" name="role" readOnly value={roleLabel} />
-          </StaffField>
-          <StaffField label={t("profile.organization")} name="organization" t={t} readOnly>
-            <input id="staff-profile-organization" name="organization" readOnly value={organization?.name ?? t("profile.systemScope")} />
-          </StaffField>
-        </fieldset>
+      </header>
+      <form className="admin-self-service__body admin-profile-workspace" onSubmit={save} ref={formRef} noValidate>
+        <section className="admin-profile-hero" aria-label={t("profile.identity")}>
+          <div className="admin-profile-hero__avatar">
+            <AvatarEditor
+              api={staffProfileApi}
+              avatarUrl={payload.user?.avatarUrl}
+              displayName={draft.displayName || payload.user?.email}
+              onAvatarChanged={updateAvatar}
+              onSessionExpired={onSessionExpired}
+              t={t}
+              variant="admin"
+            />
+          </div>
+          <div className="admin-profile-hero__identity">
+            <p className="admin-profile-kicker"><BadgeCheck aria-hidden="true" /> {payload.user?.accountType ?? "STAFF"}</p>
+            <h3>{draft.displayName || payload.user?.email}</h3>
+            <p className="admin-profile-email">{payload.user?.email ?? me.user.email ?? ""}</p>
+            <div className="admin-profile-facts">
+              <ProfileFact icon={UserRound} label={t("profile.role")} value={roleLabel} />
+              <ProfileFact icon={Building2} label={t("profile.organization")} value={organization?.name ?? t("profile.systemScope")} />
+            </div>
+          </div>
+        </section>
 
-        <fieldset className="admin-fieldset admin-asset-form-grid">
-          <legend>{t("profile.preferences")}</legend>
-          <StaffField error={errors.locale} label={t("profile.locale")} name="locale" t={t}>
-            <select id="staff-profile-locale" name="locale" value={draft.locale} aria-invalid={Boolean(errors.locale)} onChange={(event) => updateField("locale", event.target.value)}>
-              <option value="vi">Tiếng Việt</option><option value="en">English</option>
-            </select>
-          </StaffField>
-          <StaffField error={errors.theme} label={t("profile.theme")} name="theme" t={t}>
-            <select id="staff-profile-theme" name="theme" value={draft.theme} aria-invalid={Boolean(errors.theme)} onChange={(event) => updateField("theme", event.target.value)}>
-              <option value="system">{t("profile.themes.system")}</option><option value="light">{t("profile.themes.light")}</option><option value="dark">{t("profile.themes.dark")}</option>
-            </select>
-          </StaffField>
-          <StaffField className="admin-asset-form-grid__full" error={errors.timezone} label={t("profile.timezone")} name="timezone" t={t}>
-            <input id="staff-profile-timezone" name="timezone" value={draft.timezone} aria-invalid={Boolean(errors.timezone)} onChange={(event) => updateField("timezone", event.target.value)} />
-          </StaffField>
-        </fieldset>
+        <section className="admin-self-service-panel" aria-labelledby="profile-identity-title">
+          <header className="admin-self-service-panel__header">
+            <UserRound aria-hidden="true" />
+            <div><h3 id="profile-identity-title">{t("profile.identity")}</h3><p>{t("profile.identityDescription")}</p></div>
+          </header>
+          <div className="admin-self-service-panel__content admin-profile-editor-grid">
+            <StaffField error={errors.displayName} label={t("profile.displayName")} name="displayName" t={t}>
+              <input id="staff-profile-displayName" name="displayName" maxLength={200} value={draft.displayName} aria-invalid={Boolean(errors.displayName)} onChange={(event) => updateField("displayName", event.target.value)} />
+            </StaffField>
+          </div>
+        </section>
 
-        {errors.form && <p className="admin-error" role="alert">{errors.form}</p>}
-        {saved && <p className="admin-success" role="status">{t("profile.saved")}</p>}
-        <Button type="submit" variant="primary" disabled={!dirty || saving}>{t(saving ? "profile.saving" : "profile.save")}</Button>
+        <section className="admin-self-service-panel" aria-labelledby="profile-preferences-title">
+          <header className="admin-self-service-panel__header">
+            <Palette aria-hidden="true" />
+            <div><h3 id="profile-preferences-title">{t("profile.preferences")}</h3><p>{t("profile.preferencesDescription")}</p></div>
+          </header>
+          <div className="admin-self-service-panel__content admin-profile-preferences-grid">
+            <StaffField error={errors.locale} label={t("profile.locale")} name="locale" t={t}>
+              <select id="staff-profile-locale" name="locale" value={draft.locale} aria-invalid={Boolean(errors.locale)} onChange={(event) => updateField("locale", event.target.value)}>
+                <option value="vi">Tiếng Việt</option><option value="en">English</option>
+              </select>
+            </StaffField>
+            <StaffField error={errors.theme} label={t("profile.theme")} name="theme" t={t}>
+              <select id="staff-profile-theme" name="theme" value={draft.theme} aria-invalid={Boolean(errors.theme)} onChange={(event) => updateField("theme", event.target.value)}>
+                <option value="system">{t("profile.themes.system")}</option><option value="light">{t("profile.themes.light")}</option><option value="dark">{t("profile.themes.dark")}</option>
+              </select>
+            </StaffField>
+            <StaffField className="admin-profile-preferences-grid__full" error={errors.timezone} label={t("profile.timezone")} name="timezone" t={t}>
+              <input id="staff-profile-timezone" name="timezone" value={draft.timezone} aria-invalid={Boolean(errors.timezone)} onChange={(event) => updateField("timezone", event.target.value)} />
+            </StaffField>
+          </div>
+        </section>
+
+        <footer className="admin-self-service-actions">
+          <div>{errors.form && <p className="admin-error" role="alert">{errors.form}</p>}{saved && <p className="admin-success" role="status">{t("profile.saved")}</p>}</div>
+          <Button type="submit" variant="primary" disabled={!dirty || saving}>{t(saving ? "profile.saving" : "profile.save")}</Button>
+        </footer>
       </form>
     </section>
   );
 }
 
-function StaffField({ children, className = "", error, label, name, readOnly = false, t }) {
+function StaffField({ children, className = "", error, label, name, t }) {
   return (
-    <label className={`${className}${readOnly ? " admin-readonly-field" : ""}`.trim()} htmlFor={`staff-profile-${name}`}>
+    <label className={`admin-self-service-field ${className}`.trim()} htmlFor={`staff-profile-${name}`}>
       <span>{label}</span>{children}
-      {readOnly && <small className="admin-muted">{t("profile.readOnly")}</small>}
       {error && <small className="admin-error">{t(`profile.validation.${error}`, { defaultValue: error })}</small>}
     </label>
   );
+}
+
+function AdminProfileSkeleton({ label }) {
+  return <section className="admin-card admin-self-service admin-self-service--loading" aria-busy="true" aria-label={label}>
+    <div className="admin-self-service-skeleton__title skeleton" />
+    <div className="admin-self-service-skeleton__hero skeleton" />
+    <div className="admin-self-service-skeleton__panel skeleton" />
+    <div className="admin-self-service-skeleton__panel skeleton" />
+  </section>;
+}
+
+function ProfileFact({ icon: Icon, label, value }) {
+  return <div className="admin-profile-fact"><Icon aria-hidden="true" /><div><span>{label}</span><strong>{value}</strong></div></div>;
 }
 
 function pickEditable(values) {
