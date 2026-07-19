@@ -132,6 +132,7 @@ export async function buildMePayload(userId, client = prisma) {
       username: user.username,
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
+      accountType: user.accountType,
       status: user.status,
     },
     systemRoles,

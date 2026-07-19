@@ -12,6 +12,7 @@ import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
+import { csrfProtection } from "../lib/csrf.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import {
   ApiError,
@@ -65,6 +66,10 @@ router.post(
 );
 
 router.use(requireAdminApiKey);
+// Legacy product mutations accept the same ambient STAFF session cookie as
+// /api/admin. Keep the anonymous hotspot-click endpoint above this boundary,
+// then enforce double-submit CSRF for every cookie-authenticated mutation.
+router.use(csrfProtection);
 
 const publicProductCardInclude = {
   modelAsset: true,

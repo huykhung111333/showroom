@@ -72,6 +72,7 @@ test("resolveSessionActor returns an actor for a live session", async () => {
   const actor = await resolveSessionActor(token);
   assert.equal(actor.userId, user.id);
   assert.equal(actor.email, user.email);
+  assert.equal(actor.accountType, "STAFF");
   assert.deepEqual(actor.systemRoles, ["SYSTEM_ADMIN"]);
   assert.ok(actor.permissions.includes("system.users.manage"));
   assert.ok(actor.sessionId);
@@ -118,6 +119,79 @@ test("admin routes accept a valid session cookie and reject none", async () => {
     body: JSON.stringify({ name: "no auth" }),
   });
   assert.equal(unauth.status, 401);
+});
+
+test("CUSTOMER sessions cannot cross either admin route boundary", async () => {
+  const customer = await prisma.user.create({
+    data: {
+      email: `customer-${randomUUID()}@example.com`,
+      displayName: "Customer",
+      passwordHash: "hash",
+      accountType: "CUSTOMER",
+      profile: { create: {} },
+    },
+  });
+  userIds.push(customer.id);
+  const token = await makeSession(customer.id);
+
+  const adminRead = await fetch(`${apiBaseUrl}/admin/showrooms`, {
+    headers: { Cookie: `${SESSION_COOKIE_NAME}=${token}` },
+  });
+  assert.equal(adminRead.status, 403);
+
+  const csrf = "customer-csrf";
+  const legacyMutation = await fetch(`${apiBaseUrl}/products`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=${csrf}`,
+      "X-CSRF-Token": csrf,
+    },
+    body: JSON.stringify({ name: "Forbidden customer product" }),
+  });
+  assert.equal(legacyMutation.status, 403);
+});
+
+test("legacy STAFF product mutations reject a missing CSRF token", async () => {
+  const user = await makeUser();
+  const token = await makeSession(user.id);
+
+  const response = await fetch(`${apiBaseUrl}/products`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: `${SESSION_COOKIE_NAME}=${token}`,
+    },
+    body: JSON.stringify({ name: "Must not be created" }),
+  });
+
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).message, "Invalid or missing CSRF token");
+});
+
+test("SYSTEM_ADMIN STAFF retains read access across every mounted Admin router class", async () => {
+  const user = await makeUser();
+  const token = await makeSession(user.id);
+  const routeClasses = [
+    ["organizations", "/admin/organizations?limit=1"],
+    ["users", "/admin/users?limit=1"],
+    ["products and product editor", "/admin/products?limit=1"],
+    ["product presets", "/admin/product-presets?limit=1"],
+    ["assets", "/admin/assets?limit=1"],
+    ["uploads", "/admin/uploads/capabilities"],
+    ["environments", "/admin/environments?limit=1"],
+    ["showrooms", "/admin/showrooms?limit=1"],
+    ["showroom templates", "/admin/showroom-templates?limit=1"],
+    ["audit events", "/admin/audit-events?limit=1"],
+    ["publish reviews", "/admin/publish-reviews?limit=1"],
+  ];
+
+  for (const [routeClass, path] of routeClasses) {
+    const response = await fetch(`${apiBaseUrl}${path}`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${token}` },
+    });
+    assert.equal(response.status, 200, `${routeClass} must preserve current STAFF access`);
+  }
 });
 
 // --- T1 reproduction (audit P0/P1 "disabled org still resolves" / plan T6) ---

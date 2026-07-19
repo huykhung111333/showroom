@@ -7,6 +7,12 @@ import { logger } from "./logger.js";
 export const AUDIT_ACTIONS = [
   "auth.login",
   "auth.change_password",
+  "profile.update",
+  "profile.history.disable",
+  "profile.session.revoke",
+  "profile.session.revoke_others",
+  "profile.avatar.replace",
+  "profile.avatar.delete",
   "upload.create",
   "upload.complete",
   "upload.cancel",
@@ -53,7 +59,7 @@ export const AUDIT_ACTIONS = [
 export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User", "Organization"];
 
 const SENSITIVE_KEY_PATTERN =
-  /authorization|api.?key|cookie|credential|password|presigned|secret|stack|token|upload.?key|url/i;
+  /authorization|api.?key|avatar.?key|bytes|cookie|credential|hash|password|presigned|secret|stack|token|upload.?key|url/i;
 const MAX_DEPTH = 4;
 const MAX_KEYS = 30;
 const MAX_STRING_LENGTH = 300;
@@ -81,7 +87,7 @@ export async function recordAuditEvent(event, client = prisma) {
     });
   } catch (error) {
     logger.error(
-      { requestId: event.requestId, err: error },
+      { requestId: normalizeIdentifier(event.requestId), action: normalizeIdentifier(event.action) },
       "Audit event could not be recorded",
     );
     return null;
@@ -143,7 +149,7 @@ function normalizeActor(event) {
       actorUserId: normalizeIdentifier(event.actor.userId),
       actorEmail: email,
       organizationId: normalizeIdentifier(event.actor.organizationId),
-      actorSystemRoles: Array.isArray(event.actor.systemRoles) ? event.actor.systemRoles : [],
+      actorSystemRoles: normalizeRoles(event.actor.systemRoles),
       actorOrganizationRole: normalizeIdentifier(event.actor.organizationRole),
     };
   }
@@ -153,7 +159,13 @@ function normalizeActor(event) {
     actorUserId: normalizeIdentifier(event.actorUserId),
     actorEmail: normalizeIdentifier(event.actorEmail),
     organizationId: normalizeIdentifier(event.organizationId),
-    actorSystemRoles: Array.isArray(event.actorSystemRoles) ? event.actorSystemRoles : [],
+    actorSystemRoles: normalizeRoles(event.actorSystemRoles),
     actorOrganizationRole: normalizeIdentifier(event.actorOrganizationRole),
   };
+}
+
+function normalizeRoles(value) {
+  return Array.isArray(value)
+    ? value.slice(0, MAX_KEYS).map((role) => normalizeIdentifier(role)).filter(Boolean)
+    : [];
 }

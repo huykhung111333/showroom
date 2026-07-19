@@ -31,6 +31,65 @@ export function auditAdminMutation(req, res, next) {
   return next();
 }
 
+export function auditSelfServiceMutation(req, res, next) {
+  const descriptor = describeSelfServiceMutation(req);
+  if (!descriptor) return next();
+
+  res.once("finish", () => {
+    if (!req.actor) return;
+    const success = res.statusCode >= 200 && res.statusCode < 400;
+    if (descriptor.failuresOnly && success) return;
+
+    void recordAuditEvent({
+      action: descriptor.action,
+      targetType: "User",
+      targetId: req.actor.userId,
+      actor: req.actor,
+      requestId: req.requestId,
+      ipAddress: req.ip,
+      userAgent: req.get("user-agent"),
+      success,
+      // Deliberately fixed and bounded: never copy request/response/error data.
+      metadata: { statusCode: res.statusCode },
+    });
+  });
+
+  return next();
+}
+
+function describeSelfServiceMutation(req) {
+  const path = req.originalUrl.split("?")[0];
+
+  if (req.method === "PATCH" && path === "/api/profile") {
+    return {
+      action: req.body?.isHistoryEnabled === false
+        ? "profile.history.disable"
+        : "profile.update",
+    };
+  }
+  if (req.method === "PATCH" && path === "/api/profile/password") {
+    // Successful password changes are recorded by the route before responding.
+    return { action: "auth.change_password", failuresOnly: true };
+  }
+  if (req.method === "DELETE" && path === "/api/profile/sessions/others") {
+    return { action: "profile.session.revoke_others" };
+  }
+  if (req.method === "DELETE" && /^\/api\/profile\/sessions\/[^/]+$/.test(path)) {
+    return { action: "profile.session.revoke" };
+  }
+  if (
+    req.method === "POST" &&
+    /^\/api\/profile\/avatar-uploads\/[^/]+\/complete$/.test(path)
+  ) {
+    return { action: "profile.avatar.replace" };
+  }
+  if (req.method === "DELETE" && path === "/api/profile/avatar") {
+    return { action: "profile.avatar.delete" };
+  }
+
+  return null;
+}
+
 function describeAuditedMutation(req) {
   const path = req.originalUrl.split("?")[0];
   const match = (pattern) => path.match(pattern);

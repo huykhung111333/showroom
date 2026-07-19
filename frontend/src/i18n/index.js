@@ -7,12 +7,14 @@ import enViewer from "./locales/en/viewer.json";
 import enAdmin from "./locales/en/admin.json";
 import enEditor from "./locales/en/editor.json";
 import enShowroomEditor from "./locales/en/showroomEditor.json";
+import enAccount from "./locales/en/account.json";
 import viCommon from "./locales/vi/common.json";
 import viPublic from "./locales/vi/public.json";
 import viViewer from "./locales/vi/viewer.json";
 import viAdmin from "./locales/vi/admin.json";
 import viEditor from "./locales/vi/editor.json";
 import viShowroomEditor from "./locales/vi/showroomEditor.json";
+import viAccount from "./locales/vi/account.json";
 
 const resources = {
   en: {
@@ -22,6 +24,7 @@ const resources = {
     admin: enAdmin,
     editor: enEditor,
     showroomEditor: enShowroomEditor,
+    account: enAccount,
   },
   vi: {
     common: viCommon,
@@ -30,6 +33,7 @@ const resources = {
     admin: viAdmin,
     editor: viEditor,
     showroomEditor: viShowroomEditor,
+    account: viAccount,
   },
 };
 

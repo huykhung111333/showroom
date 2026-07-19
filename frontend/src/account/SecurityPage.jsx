@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "../components/ui/Button.jsx";
+import { createProfileApi, profileApi } from "./profileApi.js";
+import "./account.css";
+
+export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpdated, onSignedOut, variant = "account" }) {
+  const { t, i18n } = useTranslation("account");
+  const api = useMemo(
+    () => providedApi ?? (csrfTokenProvider ? createProfileApi({ csrfTokenProvider }) : profileApi),
+    [csrfTokenProvider, providedApi],
+  );
+  const [sessions, setSessions] = useState({ status: "loading", data: [] });
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
+  const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const noticeRef = useRef(null);
+  const currentPasswordRef = useRef(null);
+  const newPasswordRef = useRef(null);
+  const confirmPasswordRef = useRef(null);
+
+  const loadSessions = useCallback(async (signal) => {
+    try {
+      const payload = await api.listSessions({ limit: 100, offset: 0, signal });
+      setSessions({ status: "ready", data: payload.data ?? [] });
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (error.status === 401) onSignedOut?.();
+      else setSessions({ status: "error", data: [] });
+    }
+  }, [api, onSignedOut]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    queueMicrotask(() => loadSessions(controller.signal));
+    return () => controller.abort();
+  }, [loadSessions]);
+
+  function retrySessions() {
+    setSessions({ status: "loading", data: [] });
+    loadSessions();
+  }
+
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+
+  async function confirmRevocation() {
+    const pending = confirmation;
+    setConfirmation(null);
+    if (!pending) return;
+    if (pending.kind === "others") await revokeOthers();
+    else await revokeSession(pending.session);
+  }
+
+  async function revokeSession(session) {
+    setBusy(session.id);
+    setNotice(null);
+    try {
+      await api.revokeSession(session.id);
+      if (session.isCurrent) {
+        onSignedOut?.();
+        return;
+      }
+      setSessions((current) => ({ ...current, data: current.data.filter((item) => item.id !== session.id) }));
+      setNotice({ type: "success", message: t("security.sessionRevoked") });
+    } catch (error) {
+      if (error.status === 401) onSignedOut?.();
+      else setNotice({ type: "error", message: t(error.name === "TimeoutError" ? "security.errors.timeout" : "security.errors.revoke") });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function revokeOthers() {
+    setBusy("others");
+    setNotice(null);
+    try {
+      await api.revokeOtherSessions();
+      setSessions((current) => ({ ...current, data: current.data.filter((session) => session.isCurrent) }));
+      setNotice({ type: "success", message: t("security.othersRevoked") });
+    } catch (error) {
+      if (error.status === 401) onSignedOut?.();
+      else setNotice({ type: "error", message: t(error.name === "TimeoutError" ? "security.errors.timeout" : "security.errors.revoke") });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function changePassword(event) {
+    event.preventDefault();
+    const errors = validatePasswords(passwords);
+    setPasswordErrors(errors);
+    const firstInvalid = ["currentPassword", "newPassword", "confirmPassword"].find((field) => errors[field]);
+    if (firstInvalid) {
+      ({ currentPassword: currentPasswordRef, newPassword: newPasswordRef, confirmPassword: confirmPasswordRef })[firstInvalid].current?.focus();
+      return;
+    }
+    setBusy("password");
+    setNotice(null);
+    try {
+      const payload = await api.changePassword({ currentPassword: passwords.currentPassword, newPassword: passwords.newPassword });
+      setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setPasswordErrors({});
+      setSessions((current) => ({ ...current, data: current.data.filter((session) => session.isCurrent) }));
+      setNotice({ type: "success", message: t("security.passwordChanged") });
+      onProfileUpdated?.(payload);
+    } catch (error) {
+      if (error.status === 401 && /current password/i.test(error.message)) {
+        setPasswordErrors({ currentPassword: "wrongPassword" });
+        currentPasswordRef.current?.focus();
+      } else if (error.status === 401) {
+        onSignedOut?.();
+      } else {
+        setNotice({ type: "error", message: t(error.name === "TimeoutError" ? "security.errors.timeout" : "security.errors.password") });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const rootClass = variant === "admin" ? "admin-card account-security" : "account-profile account-security";
+  const fieldClass = variant === "admin" ? "account-security-field" : "account-field";
+  const actionClass = variant === "admin" ? "admin-form-actions" : "account-profile-actions";
+  const otherCount = sessions.data.filter((session) => !session.isCurrent).length;
+  return (
+    <section className={rootClass} aria-labelledby="security-title">
+      <header><p className={variant === "account" ? "account-eyebrow" : undefined}>{t("security.eyebrow")}</p><h1 id="security-title">{t("security.title")}</h1><p>{t("security.description")}</p></header>
+      {notice && <p ref={noticeRef} tabIndex={-1} role={notice.type === "error" ? "alert" : "status"} className={notice.type === "error" ? "account-form-error" : "account-save-success"}>{notice.message}</p>}
+
+      <section className="account-security-section" aria-labelledby="security-sessions-title">
+        <h2 id="security-sessions-title">{t("security.sessionsTitle")}</h2>
+        <p>{t("security.sessionsDescription")}</p>
+        {sessions.status === "loading" && <p role="status">{t("security.loading")}</p>}
+        {sessions.status === "error" && <div role="alert"><p>{t("security.errors.load")}</p><Button type="button" onClick={retrySessions}>{t("security.retry")}</Button></div>}
+        {sessions.status === "ready" && (
+          <>
+            <ul className="account-session-list">
+              {sessions.data.map((session) => (
+                <li className="account-session-item" key={session.id}>
+                  <div><h3>{session.userAgent || t("security.unknownDevice")} {session.isCurrent && <strong>— {t("security.current")}</strong>}</h3><p>{t("security.ip", { value: session.ipAddress || t("security.unknown") })}</p><p>{t("security.lastUsed", { value: formatDate(session.lastUsedAt, i18n.language) })}</p><p>{t("security.expires", { value: formatDate(session.expiresAt, i18n.language) })}</p></div>
+                  <Button type="button" variant="danger" disabled={Boolean(busy)} onClick={() => setConfirmation({ kind: "session", session })}>{t(session.isCurrent ? "security.signOutHere" : "security.revoke")}</Button>
+                </li>
+              ))}
+            </ul>
+            {sessions.data.length === 0 && <p>{t("security.empty")}</p>}
+            <div className={actionClass}><Button type="button" variant="danger" disabled={!otherCount || Boolean(busy)} onClick={() => setConfirmation({ kind: "others" })}>{t("security.revokeOthers")}</Button></div>
+          </>
+        )}
+      </section>
+
+      <section className="account-security-section" aria-labelledby="security-password-title">
+        <h2 id="security-password-title">{t("security.passwordTitle")}</h2><p>{t("security.passwordDescription")}</p>
+        <form className="account-security-form" onSubmit={changePassword} noValidate>
+          <SecurityField className={fieldClass} error={passwordErrors.currentPassword && t(`security.validation.${passwordErrors.currentPassword}`)} id="security-current-password" label={t("security.currentPassword")}><input ref={currentPasswordRef} id="security-current-password" type="password" autoComplete="current-password" value={passwords.currentPassword} aria-invalid={Boolean(passwordErrors.currentPassword)} aria-describedby={passwordErrors.currentPassword ? "security-current-password-error" : undefined} onChange={(event) => setPasswordField("currentPassword", event.target.value)} /></SecurityField>
+          <SecurityField className={fieldClass} error={passwordErrors.newPassword && t(`security.validation.${passwordErrors.newPassword}`)} id="security-new-password" label={t("security.newPassword")}><input ref={newPasswordRef} id="security-new-password" type="password" autoComplete="new-password" value={passwords.newPassword} aria-invalid={Boolean(passwordErrors.newPassword)} aria-describedby={passwordErrors.newPassword ? "security-new-password-error" : undefined} onChange={(event) => setPasswordField("newPassword", event.target.value)} /></SecurityField>
+          <SecurityField className={fieldClass} error={passwordErrors.confirmPassword && t(`security.validation.${passwordErrors.confirmPassword}`)} id="security-confirm-password" label={t("security.confirmPassword")}><input ref={confirmPasswordRef} id="security-confirm-password" type="password" autoComplete="new-password" value={passwords.confirmPassword} aria-invalid={Boolean(passwordErrors.confirmPassword)} aria-describedby={passwordErrors.confirmPassword ? "security-confirm-password-error" : undefined} onChange={(event) => setPasswordField("confirmPassword", event.target.value)} /></SecurityField>
+          <div className={actionClass}><Button type="submit" variant="primary" disabled={Boolean(busy)}>{t(busy === "password" ? "security.changingPassword" : "security.changePassword")}</Button></div>
+        </form>
+      </section>
+
+      {confirmation && <ConfirmActionDialog title={t("security.confirmTitle")} description={t(confirmation.kind === "others" ? "security.confirmOthers" : confirmation.session.isCurrent ? "security.confirmCurrent" : "security.confirmSession")} confirmLabel={t(confirmation.kind === "others" ? "security.revokeOthers" : confirmation.session.isCurrent ? "security.signOutHere" : "security.revoke")} cancelLabel={t("security.cancel")} onCancel={() => setConfirmation(null)} onConfirm={confirmRevocation} />}
+    </section>
+  );
+
+  function setPasswordField(field, value) {
+    setPasswords((current) => ({ ...current, [field]: value }));
+    setPasswordErrors((current) => ({ ...current, [field]: undefined }));
+  }
+}
+
+function ConfirmActionDialog({ title, description, confirmLabel, cancelLabel, onConfirm, onCancel }) {
+  const titleId = useId();
+  const cancelRef = useRef(null);
+  const confirmRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement;
+    confirmRef.current?.focus();
+    return () => previousFocusRef.current?.focus?.();
+  }, []);
+  function onKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === "Tab" && event.shiftKey && event.target === cancelRef.current) {
+      event.preventDefault();
+      confirmRef.current?.focus();
+    } else if (event.key === "Tab" && !event.shiftKey && event.target === confirmRef.current) {
+      event.preventDefault();
+      cancelRef.current?.focus();
+    }
+  }
+  return <div className="account-confirm-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}><div className="account-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}><h2 id={titleId}>{title}</h2><p>{description}</p><div className="account-confirm-actions"><Button ref={cancelRef} type="button" onClick={onCancel}>{cancelLabel}</Button><Button ref={confirmRef} type="button" variant="danger" onClick={onConfirm}>{confirmLabel}</Button></div></div></div>;
+}
+
+function SecurityField({ children, className, error, id, label }) {
+  return <label className={className} htmlFor={id}><span>{label}</span>{children}{error && <small id={`${id}-error`} role="alert">{error}</small>}</label>;
+}
+
+function validatePasswords(values) {
+  const errors = {};
+  if (!values.currentPassword) errors.currentPassword = "required";
+  if (values.newPassword.length < 12 || values.newPassword.length > 128) errors.newPassword = "length";
+  if (values.confirmPassword !== values.newPassword) errors.confirmPassword = "mismatch";
+  return errors;
+}
+
+function formatDate(value, locale) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}

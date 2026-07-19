@@ -12,6 +12,13 @@ const EMITTED_ACTIONS = [
   // adminAuthRoutes.js
   "auth.login",
   "auth.change_password",
+  // self-service profile routes
+  "profile.update",
+  "profile.history.disable",
+  "profile.session.revoke",
+  "profile.session.revoke_others",
+  "profile.avatar.replace",
+  "profile.avatar.delete",
   // uploads
   "upload.create",
   "upload.complete",

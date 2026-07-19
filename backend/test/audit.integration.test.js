@@ -3,6 +3,10 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
+process.env.NODE_ENV = "test";
+process.env.STORAGE_PROVIDER = "local";
+process.env.ACCOUNT_PROFILE_ENABLED = "true";
+process.env.PROFILE_AVATAR_ENABLED = "true";
 
 const [
   { default: prisma },
@@ -218,6 +222,100 @@ test("session-authenticated mutations record the real actor and request metadata
   assert.equal(event.userAgent, "session-audit-test");
 });
 
+test("self-service security mutations emit attributed, bounded, non-enumerating audit events", async () => {
+  const user = await createUser({});
+  const auth = await createSessionAuth(user.id);
+  const headers = {
+    ...sessionHeaders(auth),
+    "User-Agent": "profile-audit-test",
+  };
+
+  const updated = await request("/profile", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ displayName: "Audited Profile" }),
+  });
+  assert.equal(updated.response.status, 200);
+  const updateEvent = await waitForAudit(updated.response.headers.get("x-request-id"));
+  assert.equal(updateEvent.action, "profile.update");
+  assert.equal(updateEvent.targetType, "User");
+  assert.equal(updateEvent.targetId, user.id);
+  assert.equal(updateEvent.actorUserId, user.id);
+  assert.equal(updateEvent.actorEmail, user.email);
+  assert.ok(updateEvent.ipAddress);
+  assert.equal(updateEvent.userAgent, "profile-audit-test");
+  assert.deepEqual(updateEvent.metadata, { statusCode: 200 });
+
+  const historyDisabled = await request("/profile", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ isHistoryEnabled: false }),
+  });
+  assert.equal(historyDisabled.response.status, 200);
+  assert.equal(
+    (await waitForAudit(historyDisabled.response.headers.get("x-request-id"))).action,
+    "profile.history.disable",
+  );
+
+  const revokedOthers = await request("/profile/sessions/others", { method: "DELETE", headers });
+  assert.equal(revokedOthers.response.status, 204);
+  assert.equal(
+    (await waitForAudit(revokedOthers.response.headers.get("x-request-id"))).action,
+    "profile.session.revoke_others",
+  );
+
+  const failedRevoke = await request(`/profile/sessions/${randomUUID()}`, {
+    method: "DELETE",
+    headers,
+  });
+  assert.equal(failedRevoke.response.status, 404);
+  const failedRevokeEvent = await waitForAudit(failedRevoke.response.headers.get("x-request-id"));
+  assert.equal(failedRevokeEvent.action, "profile.session.revoke");
+  assert.equal(failedRevokeEvent.targetId, user.id);
+  assert.equal(failedRevokeEvent.success, false);
+  assert.deepEqual(failedRevokeEvent.metadata, { statusCode: 404 });
+
+  const missingUploadId = randomUUID();
+  const avatarReplaceFailed = await request(
+    `/profile/avatar-uploads/${missingUploadId}/complete`,
+    { method: "POST", headers },
+  );
+  assert.equal(avatarReplaceFailed.response.status, 404);
+  const avatarReplaceEvent = await waitForAudit(
+    avatarReplaceFailed.response.headers.get("x-request-id"),
+  );
+  assert.equal(avatarReplaceEvent.action, "profile.avatar.replace");
+  assert.equal(avatarReplaceEvent.targetId, user.id);
+  assert.equal(avatarReplaceEvent.success, false);
+  assert.doesNotMatch(JSON.stringify(avatarReplaceEvent), new RegExp(missingUploadId));
+
+  const avatarDeleted = await request("/profile/avatar", { method: "DELETE", headers });
+  assert.equal(avatarDeleted.response.status, 204);
+  assert.equal(
+    (await waitForAudit(avatarDeleted.response.headers.get("x-request-id"))).action,
+    "profile.avatar.delete",
+  );
+
+  const passwordFailure = await request("/profile/password", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({
+      currentPassword: "must-not-appear",
+      newPassword: "must-not-appear",
+      tokenHash: "must-not-appear",
+      avatarKey: "user-content/avatars/private.webp",
+      signedUrl: "https://private.example/signed",
+      bytes: "must-not-appear",
+    }),
+  });
+  assert.equal(passwordFailure.response.status, 400);
+  const passwordEvent = await waitForAudit(passwordFailure.response.headers.get("x-request-id"));
+  assert.equal(passwordEvent.action, "auth.change_password");
+  assert.equal(passwordEvent.success, false);
+  assert.deepEqual(passwordEvent.metadata, { statusCode: 400 });
+  assert.doesNotMatch(JSON.stringify(passwordEvent), /must-not-appear|private\.webp|private\.example/);
+});
+
 test("important product mutations record success and failure with request IDs", async () => {
   const productId = `audit-${randomUUID()}`;
   createdProductIds.push(productId);
@@ -410,7 +508,12 @@ test("user and organization management mutations are audited", async () => {
   const userCreated = await request("/admin/users", {
     method: "POST",
     headers: adminHeaders(),
-    body: JSON.stringify({ email, displayName: "Audit Target User", temporaryPassword: "correct-horse-battery" }),
+    body: JSON.stringify({
+      email,
+      displayName: "Audit Target User",
+      temporaryPassword: "correct-horse-battery",
+      systemRoles: ["SYSTEM_EDITOR"],
+    }),
   });
   assert.equal(userCreated.response.status, 201);
   const userId = userCreated.body.id;
@@ -446,12 +549,24 @@ test("metadata sanitization and audit storage failure are safe", async () => {
   const sanitized = sanitizeAuditMetadata({
     assetId: "asset-1",
     apiKey: "secret",
-    nested: { authorization: "secret", cookie: "session=secret", resultStatus: "READY" },
+    nested: {
+      authorization: "secret",
+      avatarKey: "user-content/avatars/private.webp",
+      bytes: "raw-private-bytes",
+      cookie: "session=secret",
+      hash: "raw-private-hash",
+      resultStatus: "READY",
+      signedUrl: "https://private.example/signed",
+    },
   });
   assert.equal(sanitized.assetId, "asset-1");
   assert.equal(sanitized.apiKey, "[REDACTED]");
   assert.equal(sanitized.nested.authorization, "[REDACTED]");
+  assert.equal(sanitized.nested.avatarKey, "[REDACTED]");
+  assert.equal(sanitized.nested.bytes, "[REDACTED]");
   assert.equal(sanitized.nested.cookie, "[REDACTED]");
+  assert.equal(sanitized.nested.hash, "[REDACTED]");
+  assert.equal(sanitized.nested.signedUrl, "[REDACTED]");
 
   const result = await recordAuditEvent(
     {

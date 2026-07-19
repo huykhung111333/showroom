@@ -16,6 +16,7 @@ import {
   PanelRightOpen,
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
+import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { IntroAnimController } from "../canvas/IntroAnimController";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
@@ -96,6 +97,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingHotspotActionRef = useRef(null);
+  const recentViewRecordedRef = useRef(false);
   // "showroom-modal" shares admin-preview's embedded (absolute, not fixed)
   // positioning so the viewer stays confined to its modal box instead of
   // escaping to cover the full browser viewport, but — unlike admin-preview —
@@ -104,6 +106,18 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const embedded = mode === "admin-preview" || mode === "showroom-modal";
   const quickView = mode === "quick-view";
   const introConfig = viewerState.introConfig ?? product.introConfig;
+
+  useEffect(() => {
+    if (
+      mode !== "public" ||
+      !product.id ||
+      !modelReady ||
+      modelLoadError ||
+      recentViewRecordedRef.current
+    ) return;
+    recentViewRecordedRef.current = true;
+    accountLibraryApi.recordRecentView("PRODUCT", product.id).catch(() => {});
+  }, [mode, modelLoadError, modelReady, product.id]);
 
   useEffect(() => {
     function syncFullscreen() {

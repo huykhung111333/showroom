@@ -1,5 +1,6 @@
 {
   "nav": {
+    "profile": "Hồ sơ của tôi",
     "ariaLabel": "Điều hướng quản trị",
     "group": {
       "work": "Công việc",
@@ -96,6 +97,7 @@
     "fallbackTitle": "Quản trị"
   },
   "pageTitles": {
+    "profile": "Hồ sơ của tôi",
     "ops-overview": "Tổng quan",
     "products-list": "Sản phẩm",
     "product-edit": "Sửa sản phẩm",
@@ -118,6 +120,40 @@
     "showroomEditor": "Đang tải trình chỉnh sửa showroom..."
   },
   "notFound": "Không tìm thấy trang",
+  "profile": {
+    "title": "Hồ sơ của tôi",
+    "description": "Cập nhật danh tính và tùy chọn dùng chung. Quyền, vai trò và tổ chức được quản lý riêng.",
+    "loading": "Đang tải hồ sơ...",
+    "identity": "Danh tính và ngữ cảnh truy cập",
+    "preferences": "Tùy chọn",
+    "displayName": "Tên hiển thị",
+    "email": "Email",
+    "accountType": "Loại tài khoản",
+    "role": "Vai trò",
+    "organization": "Tổ chức",
+    "systemScope": "Phạm vi hệ thống",
+    "noRole": "Không có vai trò hoạt động",
+    "locale": "Ngôn ngữ",
+    "theme": "Giao diện",
+    "themes": { "system": "Theo hệ thống", "light": "Sáng", "dark": "Tối" },
+    "timezone": "Múi giờ",
+    "readOnly": "Chỉ đọc",
+    "save": "Lưu thay đổi",
+    "saving": "Đang lưu...",
+    "saved": "Đã lưu hồ sơ.",
+    "validation": {
+      "displayNameRequired": "Nhập tên hiển thị.",
+      "displayNameLength": "Tên hiển thị không được vượt quá 200 ký tự.",
+      "localeInvalid": "Chọn ngôn ngữ được hỗ trợ.",
+      "themeInvalid": "Chọn giao diện được hỗ trợ.",
+      "timezoneRequired": "Nhập múi giờ IANA."
+    },
+    "errors": {
+      "load": "Không thể tải hồ sơ. Vui lòng thử lại sau.",
+      "save": "Không thể lưu hồ sơ. Vui lòng thử lại sau.",
+      "timeout": "Lưu hồ sơ mất quá nhiều thời gian. Hãy kiểm tra kết nối và thử lại."
+    }
+  },
   "login": {
     "title": "Bảng Quản Trị",
     "tagline": "Đăng nhập để quản lý nội dung showroom của bạn.",

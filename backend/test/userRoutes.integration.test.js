@@ -111,8 +111,8 @@ test("system admin creates org users and system users", async () => {
 
 test("email must be unique and password must meet policy", async () => {
   const email = `dupe-${randomUUID()}@example.com`;
-  track((await (await admin("/admin/users", { method: "POST", body: { email, displayName: "A", temporaryPassword: PASSWORD } })).json()).id);
-  assert.equal((await admin("/admin/users", { method: "POST", body: { email, displayName: "B", temporaryPassword: PASSWORD } })).status, 409);
+  track((await (await admin("/admin/users", { method: "POST", body: { email, displayName: "A", temporaryPassword: PASSWORD, systemRoles: ["SYSTEM_EDITOR"] } })).json()).id);
+  assert.equal((await admin("/admin/users", { method: "POST", body: { email, displayName: "B", temporaryPassword: PASSWORD, systemRoles: ["SYSTEM_EDITOR"] } })).status, 409);
   assert.equal((await admin("/admin/users", { method: "POST", body: { email: `x-${randomUUID()}@e.com`, displayName: "C", temporaryPassword: "short" } })).status, 400);
 });
 
@@ -187,13 +187,59 @@ test("org admin cannot manage a system-role user who also belongs to its org", a
   assert.equal(await prisma.session.count({ where: { userId: target.id, revokedAt: null } }), 1);
 });
 
+test("system admin cannot create or update ambiguous staff role combinations", async () => {
+  const org = await makeOrg("uorg-invariants");
+
+  const mixed = await admin("/admin/users", {
+    method: "POST",
+    body: {
+      email: `mixed-${randomUUID()}@example.com`,
+      displayName: "Mixed Role",
+      temporaryPassword: PASSWORD,
+      systemRoles: ["SYSTEM_ADMIN"],
+      organizationId: org.id,
+      organizationRole: "ORG_ADMIN",
+    },
+  });
+  assert.equal(mixed.status, 400);
+
+  const roleless = await admin("/admin/users", {
+    method: "POST",
+    body: {
+      email: `roleless-${randomUUID()}@example.com`,
+      displayName: "Roleless",
+      temporaryPassword: PASSWORD,
+    },
+  });
+  assert.equal(roleless.status, 400);
+
+  const orgUserResponse = await admin("/admin/users", {
+    method: "POST",
+    body: {
+      email: `org-user-${randomUUID()}@example.com`,
+      displayName: "Org User",
+      temporaryPassword: PASSWORD,
+      organizationId: org.id,
+      organizationRole: "ORG_EDITOR",
+    },
+  });
+  assert.equal(orgUserResponse.status, 201);
+  const orgUser = await orgUserResponse.json();
+  track(orgUser.id);
+  const escalated = await admin(`/admin/users/${orgUser.id}`, {
+    method: "PATCH",
+    body: { systemRoles: ["SYSTEM_EDITOR"] },
+  });
+  assert.equal(escalated.status, 400);
+});
+
 test("list sorts by an allowlisted column in either direction", async () => {
   const suffix = randomUUID();
   const names = [`Zeta-${suffix}`, `Alpha-${suffix}`, `Mike-${suffix}`];
   for (const name of names) {
     const res = await admin("/admin/users", {
       method: "POST",
-      body: { email: `${name}@example.com`, displayName: name, temporaryPassword: PASSWORD },
+      body: { email: `${name}@example.com`, displayName: name, temporaryPassword: PASSWORD, systemRoles: ["SYSTEM_EDITOR"] },
     });
     track((await res.json()).id);
   }
@@ -211,7 +257,7 @@ test("list pagination stays stable across offset pages when every row ties on th
   for (let i = 0; i < 5; i++) {
     const res = await admin("/admin/users", {
       method: "POST",
-      body: { email: `tie-${suffix}-${i}@example.com`, displayName: `Tie ${suffix} ${i}`, temporaryPassword: PASSWORD },
+      body: { email: `tie-${suffix}-${i}@example.com`, displayName: `Tie ${suffix} ${i}`, temporaryPassword: PASSWORD, systemRoles: ["SYSTEM_EDITOR"] },
     });
     ids.push((await res.json()).id);
   }

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "../components/ui/Badge";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
+import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedShowroom } from "./publicApi";
 
 // Route element stays a thin wrapper so `key={id}` forces a full remount on
@@ -72,6 +73,7 @@ function ShowroomDetailPageContent({ showroomId }) {
           <Badge className="public-content-badge" variant="info">{t("showroomDetail.badge")}</Badge>
           <h1>{showroom.name}</h1>
           <p>{showroom.description || t("showroomDetail.fallbackDescription", { count: placements.length })}</p>
+          <FavoriteAction targetType="SHOWROOM" targetId={showroom.id} t={t} />
           <dl className="sd-meta">
             <div>
               <dt>{t("showroomDetail.spaceTypeLabel")}</dt>

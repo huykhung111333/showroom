@@ -5,6 +5,7 @@ import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Vector2, Vector3, PCFShadowMap } from "three";
 import { fetchPublishedShowroom } from "../../public/publicApi";
+import { accountLibraryApi } from "../../account/accountLibraryApi.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
@@ -227,6 +228,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   // that has already completed — never reset directly. Combined with the live
   // combinedLoading value below to derive the actual "safe to reveal" state.
   const [warmedUp, setWarmedUp] = useState(false);
+  const recentViewRecordedRef = useRef(false);
   const init = useShowroomV2ViewerStore((state) => state.init);
   const showroom = useShowroomV2ViewerStore((state) => state.showroom);
   const placements = useShowroomV2ViewerStore((state) => state.placements);
@@ -279,6 +281,18 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       });
     return () => controller.abort();
   }, [slugOrId, previewToken, init]);
+
+  useEffect(() => {
+    if (
+      previewToken ||
+      loadState.loading ||
+      loadState.error ||
+      !showroom?.id ||
+      recentViewRecordedRef.current
+    ) return;
+    recentViewRecordedRef.current = true;
+    accountLibraryApi.recordRecentView("SHOWROOM", showroom.id).catch(() => {});
+  }, [loadState.error, loadState.loading, previewToken, showroom?.id]);
 
   const guided = isGuidedWaypointsMode(showroom);
 

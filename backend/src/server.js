@@ -11,7 +11,8 @@ import {
   initBackendMonitoring,
 } from "./lib/monitoring.js";
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
-import { storageConfig } from "./lib/storageProvider.js";
+import { storageConfig, storageProvider } from "./lib/storageProvider.js";
+import { parseAccountFeatureConfig } from "./lib/accountFeatureConfig.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
@@ -28,16 +29,29 @@ import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
 import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
+import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
+import { createAccountAuthRouter } from "./routes/accountAuthRoutes.js";
+import { createAccountLibraryRouter } from "./routes/accountLibraryRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
-import { auditAdminMutation } from "./middleware/audit.js";
-import { csrfProtection } from "./lib/csrf.js";
+import { auditAdminMutation, auditSelfServiceMutation } from "./middleware/audit.js";
+import { requireCustomer, requireSession } from "./middleware/auth.js";
+import { buildCsrfCookieOptions, CSRF_COOKIE_NAME, csrfProtection } from "./lib/csrf.js";
+import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "./lib/sessionCookie.js";
+import { createProfileRouter } from "./routes/profileRoutes.js";
+import { createProfileAvatarRouter } from "./routes/profileAvatarRoutes.js";
+import { createProfileSessionRouter } from "./routes/profileSessionRoutes.js";
+import { profileMediaStorage } from "./lib/profileMediaStorage.js";
 
 dotenv.config();
 initBackendMonitoring();
 
 export const app = express();
+export const accountFeatureConfig = parseAccountFeatureConfig(
+  process.env,
+  storageProvider.capabilities,
+);
 const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
 let shutdownState = null;
 
@@ -116,6 +130,49 @@ const adminLimiter = rateLimit({
 });
 
 app.use("/api/", apiLimiter);
+app.use(
+  "/api/account/capabilities",
+  createAccountCapabilitiesRouter(accountFeatureConfig),
+);
+app.use("/api/account/auth", csrfProtection, createAccountAuthRouter(accountFeatureConfig));
+app.use(
+  "/api/account",
+  createAccountLibraryRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireCustomerMiddleware: requireCustomer,
+  }),
+);
+app.use("/api/profile", auditSelfServiceMutation);
+app.use(
+  "/api/profile",
+  createProfileRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+  }),
+);
+app.use(
+  "/api/profile",
+  createProfileSessionRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+    sessionCookieName: SESSION_COOKIE_NAME,
+    csrfCookieName: CSRF_COOKIE_NAME,
+    sessionCookieOptions: buildSessionCookieOptions,
+    csrfCookieOptions: buildCsrfCookieOptions,
+  }),
+);
+app.use(
+  "/api/profile",
+  createProfileAvatarRouter(accountFeatureConfig, {
+    client: prisma,
+    storage: profileMediaStorage,
+    csrfMiddleware: csrfProtection,
+    requireSessionMiddleware: requireSession,
+  }),
+);
 app.use("/api/admin", adminLimiter);
 app.use("/api/admin", csrfProtection);
 app.use("/api/admin/auth", adminAuthRoutes);
