@@ -6,7 +6,8 @@ function safeError(code) {
 
 function responseResult(response, expected) {
   if (!response.ok) return { availability: "UNAVAILABLE", error: safeError(`PUBLIC_HTTP_${response.status}`) };
-  const contentLength = Number(response.headers.get("content-length"));
+  const totalFromRange = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1];
+  const contentLength = Number(totalFromRange ?? response.headers.get("content-length"));
   if (expected.sizeBytes != null && Number.isFinite(contentLength) && contentLength !== Number(expected.sizeBytes)) {
     return { availability: "UNAVAILABLE", error: safeError("PUBLIC_SIZE_MISMATCH") };
   }

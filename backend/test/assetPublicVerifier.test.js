@@ -17,7 +17,7 @@ test("falls back to range GET when the public worker rejects HEAD", async () => 
     calls.push(init.method);
     return init.method === "HEAD"
       ? { ok: false, status: 405, headers: headers({}) }
-      : { ok: true, status: 206, headers: headers({ "content-length": "12", "content-type": "model/gltf-binary", etag: '"abc"' }) };
+      : { ok: true, status: 206, headers: headers({ "content-length": "1", "content-range": "bytes 0-0/12", "content-type": "model/gltf-binary", etag: '"abc"' }) };
   } });
   assert.deepEqual(calls, ["HEAD", "GET"]);
   assert.equal(result.availability, "AVAILABLE");
