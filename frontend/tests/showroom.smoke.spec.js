@@ -27,8 +27,9 @@ test("loads a product viewer config and runtime UI", async ({ page }) => {
   await page.goto("/products/chair/view");
 
   expect((await configResponse).ok()).toBe(true);
-  await expect(page.locator(".pv-loading-overlay")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator(".public-product-viewer")).toBeVisible();
+  await expect(page.locator(".public-product-viewer")).toHaveAttribute("data-scene-preparation", /ready|degraded|failed/, { timeout: 12_000 });
+  await expect(page.locator(".pv-loading-overlay")).toHaveCount(0);
   await expect(page.locator("canvas")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Viewer controls" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Product information" })).toBeVisible();

@@ -13,8 +13,10 @@ export function ScenePreparationCoordinator({ generation, manifest, onStateChang
   );
   const startedAtRef = useRef(null);
   const reportedRef = useRef(false);
+  const activePreparationRef = useRef(null);
 
   useEffect(() => { startedAtRef.current = performance.now(); }, []);
+  useEffect(() => () => { activePreparationRef.current = null; }, [generation]);
 
   useEffect(() => {
     for (const entry of manifest) {
@@ -40,12 +42,16 @@ export function ScenePreparationCoordinator({ generation, manifest, onStateChang
 
   useEffect(() => {
     if (state.status !== "assembled") return undefined;
-    let stale = false;
+    const preparation = Symbol(generation);
+    activePreparationRef.current = preparation;
     dispatch({ type: "PREPARING", generation });
     prepareRenderer({ gl, scene, camera, timeoutMs }).then((result) => {
-      if (!stale) dispatch({ type: "PREPARED", generation, result: result.result });
+      if (activePreparationRef.current === preparation) {
+        activePreparationRef.current = null;
+        dispatch({ type: "PREPARED", generation, result: result.result });
+      }
     });
-    return () => { stale = true; };
+    return undefined;
   }, [camera, generation, gl, scene, state.status, timeoutMs]);
 
   return null;
