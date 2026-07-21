@@ -1,7 +1,8 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { createScenePreparationState, reduceScenePreparation } from "./scenePreparationState";
 import { prepareRenderer } from "./rendererPreparation";
+import { recordProduct3dEvent } from "../monitoring";
 
 export function ScenePreparationCoordinator({ generation, manifest, onStateChange, resourceStates, timeoutMs = 4_000 }) {
   const { camera, gl, scene } = useThree();
@@ -10,6 +11,10 @@ export function ScenePreparationCoordinator({ generation, manifest, onStateChang
     null,
     () => createScenePreparationState(generation, manifest),
   );
+  const startedAtRef = useRef(null);
+  const reportedRef = useRef(false);
+
+  useEffect(() => { startedAtRef.current = performance.now(); }, []);
 
   useEffect(() => {
     for (const entry of manifest) {
@@ -22,6 +27,16 @@ export function ScenePreparationCoordinator({ generation, manifest, onStateChang
   }, [generation, manifest, resourceStates]);
 
   useEffect(() => { onStateChange?.(state); }, [onStateChange, state]);
+
+  useEffect(() => {
+    if (reportedRef.current || !["ready", "degraded", "failed"].includes(state.status)) return;
+    reportedRef.current = true;
+    recordProduct3dEvent("product3d.scene_prepare", {
+      generation,
+      reason: state.degradedReasons?.join(",") || state.result,
+      result: state.status,
+    }, startedAtRef.current == null ? null : performance.now() - startedAtRef.current);
+  }, [generation, state]);
 
   useEffect(() => {
     if (state.status !== "assembled") return undefined;

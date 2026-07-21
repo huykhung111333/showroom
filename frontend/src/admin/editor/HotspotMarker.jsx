@@ -5,7 +5,7 @@ import { offsetHotspotPosition, resolveHotspotAnchor } from "../../canvas/hotspo
 import { HotspotPin } from "../../canvas/HotspotPin";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 
-export function HotspotMarker({ hotspot }) {
+export function HotspotMarker({ hotspot, frameInterval = 1 }) {
   const { t } = useTranslation("editor");
   const { scene } = useThree();
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
@@ -45,6 +45,7 @@ export function HotspotMarker({ hotspot }) {
   return (
     <HotspotPin
       active={isSelected}
+      frameInterval={frameInterval}
       label={label}
       markerStyle={hotspot.marker?.style}
       onClick={() => selectHotspot(hotspotId)}

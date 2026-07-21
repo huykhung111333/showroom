@@ -186,7 +186,7 @@ class ModelErrorBoundary extends Component {
   }
 }
 
-export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onEnvironmentError, onEnvironmentReady, onModelError, onModelReady }) {
+export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const environmentConfig = draftConfig?.environmentConfig ?? null;
@@ -207,7 +207,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       <ambientLight intensity={ambientIntensity} />
 
       {/* Key light */}
-      <ProductKeyLight intensity={dirIntensity} castShadow={shadowEnabled} />
+      <ProductKeyLight intensity={dirIntensity} castShadow={shadowEnabled && qualityProfile?.shadowEnabled !== false} shadowMapSize={qualityProfile?.shadowMapSize} />
 
       {/* Fill light */}
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
@@ -219,6 +219,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
         config={environmentConfig}
         onError={onEnvironmentError}
         onReady={onEnvironmentReady}
+        resolution={qualityProfile?.environmentResolution}
       />
       {showFallbackBackground && <ShowcaseBackground />}
 
@@ -261,7 +262,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       {!modelUrl && <ModelFallback />}
 
       {/* Hotspot placer + markers (always rendered so markers show in all modes) */}
-      <HotspotPlacer />
+      <HotspotPlacer frameInterval={qualityProfile?.hotspotFrameInterval} />
     </>
   );
 }

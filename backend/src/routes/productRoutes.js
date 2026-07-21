@@ -416,6 +416,7 @@ async function serializeDraftProductConfig(req, product) {
           status: modelAsset.status,
           validationErrors: modelAsset.validationErrors,
           lastValidatedAt: modelAsset.lastValidatedAt,
+          metadata: modelAsset.metadata,
         }
       : null,
     thumbnailUrl: null,

@@ -35,6 +35,12 @@ test("T22: a rich product draft round-trips through publish to the public config
   const imageAsset = await prisma.asset.create({
     data: { id: randomUUID(), key: `images/${productId}-hero.png`, kind: "IMAGE", status: "READY" },
   });
+  const hdrAsset = await prisma.asset.create({
+    data: { id: randomUUID(), key: `environments/${productId}.hdr`, kind: "HDR", status: "READY" },
+  });
+  const environment = await prisma.environment.create({
+    data: { id: `env-${productId}`, name: "Roundtrip Studio", hdrUrl: hdrAsset.key, hdrAssetId: hdrAsset.id, status: "PUBLIC" },
+  });
   await prisma.product.create({
     data: { id: productId, name: "Roundtrip", modelUrl: modelAsset.key, modelAssetId: modelAsset.id },
   });
@@ -47,7 +53,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     thumbnailAssetId: imageAsset.id,
     viewMode: "turntable",
     productInfo: { sku: "RT-001", price: "42" },
-    environmentConfig: { id: null, intensity: 0.7 },
+    environmentConfig: { environmentId: environment.id, intensity: 0.7 },
     floorConfig: { pattern: "grid" },
     lightingConfig: { ambientIntensity: 0.9 },
     cameraConfig: { fov: 55 },
@@ -118,6 +124,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     await prisma.productColor.deleteMany({ where: { productId } });
     await prisma.productMaterial.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });
-    await prisma.asset.deleteMany({ where: { id: { in: [modelAsset.id, imageAsset.id] } } });
+    await prisma.environment.deleteMany({ where: { id: environment.id } });
+    await prisma.asset.deleteMany({ where: { id: { in: [modelAsset.id, imageAsset.id, hdrAsset.id] } } });
   }
 });

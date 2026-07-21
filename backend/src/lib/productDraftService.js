@@ -9,6 +9,7 @@ import { createPreviewToken } from "./previewTokenService.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./productEnvironmentService.js";
+import { evaluateModelComplexity } from "./modelComplexity.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -16,7 +17,7 @@ const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const ORIGINAL_COLOR_ID = "original";
 
 export const productEditorInclude = {
-  modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true } },
+  modelAsset: { select: { id: true, key: true, kind: true, status: true, sizeBytes: true, validationErrors: true, metadata: true } },
   thumbnailAsset: { select: { id: true, key: true, kind: true, status: true } },
   hotspots: { orderBy: { displayOrder: "asc" } },
   tourSteps: true,
@@ -150,6 +151,28 @@ export async function validateProductDraftForPublish(productId, actor, client = 
         errors.push({ code: "MODEL_TOO_LARGE", field: "modelAssetId", message: `Model exceeds the 100 MB hard limit (${formatMb(bytes)} MB)` });
       } else if (bytes > GLB_WARNING_BYTES) {
         warnings.push({ code: "MODEL_LARGE", field: "modelAssetId", message: `Model is ${formatMb(bytes)} MB — consider optimising below 10 MB for faster loading` });
+      }
+    }
+    if (!assetIssue) {
+      const budget = evaluateModelComplexity(asset?.metadata?.modelComplexity);
+      if (budget.level === "hard_exceeded") {
+        errors.push({
+          code: "MODEL_COMPLEXITY_HARD_LIMIT",
+          field: "modelAssetId",
+          message: `Model exceeds hard complexity limits: ${budget.violations.map((item) => item.metric).join(", ")}`,
+        });
+      } else if (budget.level === "recommended_exceeded") {
+        warnings.push({
+          code: "MODEL_COMPLEXITY_RECOMMENDED",
+          field: "modelAssetId",
+          message: `Model exceeds recommended complexity limits: ${budget.violations.map((item) => item.metric).join(", ")}`,
+        });
+      } else if (budget.level === "unknown") {
+        warnings.push({
+          code: "MODEL_COMPLEXITY_UNKNOWN",
+          field: "modelAssetId",
+          message: "Model complexity has not been calculated; revalidate the asset before rollout",
+        });
       }
     }
   }
@@ -576,6 +599,7 @@ export function serializeProductForEditor(req, product) {
           status: product.modelAsset.status,
           sizeBytes: product.modelAsset.sizeBytes != null ? Number(product.modelAsset.sizeBytes) : null,
           validationErrors: product.modelAsset.validationErrors,
+          metadata: product.modelAsset.metadata,
         }
       : null,
     createdAt: product.createdAt,

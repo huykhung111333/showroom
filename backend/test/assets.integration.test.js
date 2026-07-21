@@ -70,6 +70,7 @@ test("local provider validates keys and inspects without exposing filesystem pat
   assert.ok(inspection.sizeBytes > 0);
   assert.equal("path" in inspection, false);
   assert.equal(await localStorageProvider.exists("missing/nope.glb"), false);
+  assert.deepEqual(await localStorageProvider.readRange("models/product.glb", 0, 4), Buffer.from("glTF"));
 });
 
 test("asset admin CRUD requires auth and validates MODEL, HDR, missing, and invalid files", async () => {

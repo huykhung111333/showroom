@@ -1246,6 +1246,8 @@ function AssetDetails({
     ["INVALID", "MISSING"].includes(asset.status) &&
     Boolean(asset.metadata?.upload) &&
     !references.some((item) => ["PRODUCT_MODEL", "PRODUCT_THUMBNAIL"].includes(item.type));
+  const complexity = asset.metadata?.modelComplexity;
+  const complexityBudget = asset.metadata?.modelComplexityBudget;
 
   return (
     <fieldset className="admin-fieldset admin-asset-details">
@@ -1261,6 +1263,19 @@ function AssetDetails({
           {asset.previewError?.message && <p><strong>{t("assets.previewErrorFact")}</strong><span>{asset.previewError.message}</span></p>}
         </div>
       </div>
+      {asset.kind === "MODEL" && complexity && (
+        <div className="admin-asset-details__facts" aria-label="Model complexity">
+          <p><strong>Complexity analysis</strong><span>{complexity.analysisStatus === "UNAVAILABLE" ? "Revalidate to calculate" : `Schema v${complexity.schemaVersion ?? 1}`}</span></p>
+          {complexity.analysisStatus !== "UNAVAILABLE" && (
+            <>
+              <p><strong>Triangles / primitives</strong><span>{Number(complexity.triangles ?? 0).toLocaleString()} / {Number(complexity.primitives ?? 0).toLocaleString()}</span></p>
+              <p><strong>Materials / textures</strong><span>{Number(complexity.materials ?? 0).toLocaleString()} / {Number(complexity.textures ?? 0).toLocaleString()}</span></p>
+              <p><strong>Texture pixels / maximum</strong><span>{Number(complexity.totalTexturePixels ?? 0).toLocaleString()} / {Number(complexity.maxTextureDimension ?? 0).toLocaleString()} px</span></p>
+              <p><strong>Budget / preview tier</strong><span>{complexityBudget?.level ?? "unknown"} / {complexityBudget?.level === "recommended_exceeded" ? "constrained" : "balanced"}</span></p>
+            </>
+          )}
+        </div>
+      )}
       {showActions && (
         <div className="admin-asset-inline-actions">
           {hasStagedUpload && (

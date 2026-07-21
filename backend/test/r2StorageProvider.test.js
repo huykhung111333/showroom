@@ -103,6 +103,8 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
   });
   assert.deepEqual(await provider.readHeader("products/vase/model.glb", 3), Buffer.from([1, 2, 3]));
   assert.equal(commands.at(-1).input.Range, "bytes=0-2");
+  assert.deepEqual(await provider.readRange("products/vase/model.glb", 20, 3), Buffer.from([1, 2, 3]));
+  assert.equal(commands.at(-1).input.Range, "bytes=20-22");
   const upload = await provider.createPresignedUpload({
     key: "products/vase/model.glb",
     contentType: "model/gltf-binary",

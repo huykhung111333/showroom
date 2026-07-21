@@ -13,13 +13,13 @@
 // individual `shadow-camera-*` props: constructing the camera with the bounds
 // guarantees its projection matrix is computed correctly (piercing props on the
 // pre-built default camera don't reliably trigger updateProjectionMatrix).
-export function ProductKeyLight({ intensity = 1, castShadow = true, position = [5, 8, 5] }) {
+export function ProductKeyLight({ intensity = 1, castShadow = true, position = [5, 8, 5], shadowMapSize = 2048 }) {
   return (
     <directionalLight
       position={position}
       intensity={intensity}
       castShadow={castShadow}
-      shadow-mapSize={[2048, 2048]}
+      shadow-mapSize={[shadowMapSize, shadowMapSize]}
       shadow-bias={-0.00005}
       shadow-normalBias={0.02}
     >

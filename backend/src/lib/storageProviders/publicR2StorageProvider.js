@@ -55,6 +55,20 @@ export function createPublicR2StorageProvider({ config, fetchImpl = fetch }) {
       if (!response.ok) throw new StorageOperationError("public R2 Range GET");
       return Buffer.from(await response.arrayBuffer());
     },
+    async readRange(key, offset, length) {
+      const normalizedKey = validateStorageKey(key);
+      const boundedOffset = Number(offset);
+      const boundedLength = Number(length);
+      if (!Number.isInteger(boundedOffset) || boundedOffset < 0 || !Number.isInteger(boundedLength) || boundedLength < 1 || boundedLength > 16 * 1024 * 1024) {
+        throw new StorageOperationError("public R2 bounded range read");
+      }
+      const response = await fetchImpl(resolveUrl(normalizedKey), {
+        headers: { Range: `bytes=${boundedOffset}-${boundedOffset + boundedLength - 1}` },
+      });
+      if (response.status === 404) throw new MissingStorageObjectError(normalizedKey);
+      if (!response.ok) throw new StorageOperationError("public R2 Range GET");
+      return Buffer.from(await response.arrayBuffer());
+    },
     async putObject() {
       throw new StorageOperationError("public R2 put");
     },

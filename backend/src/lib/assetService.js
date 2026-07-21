@@ -9,6 +9,7 @@ import {
 } from "./storageErrors.js";
 import { ApiError } from "../middleware/errors.js";
 import { ASSET_RULES, expectedContentTypes } from "./assetRules.js";
+import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
 
 const VALIDATE_ALL_LIMIT = 50;
 export const assetReferenceInclude = {
@@ -476,12 +477,30 @@ async function inspectAsset(asset, storageKey) {
     const header = await storageProvider.readHeader(storageKey, 128);
     errors.push(...validateHeader(header, details.extension, details.sizeBytes));
   }
+  let modelComplexity = null;
+  let modelComplexityBudget = null;
+  if (asset.kind === "MODEL" && errors.length === 0) {
+    try {
+      modelComplexity = await inspectModelComplexity(storageProvider, storageKey, details.extension);
+      modelComplexityBudget = evaluateModelComplexity(modelComplexity);
+      if (modelComplexityBudget.level === "hard_exceeded") {
+        errors.push(validationError(
+          "MODEL_COMPLEXITY_HARD_LIMIT",
+          `Model exceeds hard complexity limits: ${modelComplexityBudget.violations.map((item) => item.metric).join(", ")}`,
+        ));
+      }
+    } catch {
+      modelComplexity = { schemaVersion: 1, analysisStatus: "UNAVAILABLE" };
+      modelComplexityBudget = { level: "unknown", violations: [] };
+    }
+  }
   return {
     ...details,
     metadata: {
       ...(asset.metadata && typeof asset.metadata === "object" ? asset.metadata : {}),
       extension: details.extension,
       ...(details.etag ? { etag: details.etag } : {}),
+      ...(modelComplexity ? { modelComplexity, modelComplexityBudget } : {}),
     },
     errors,
   };

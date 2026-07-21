@@ -10,6 +10,8 @@ import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
+import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
+import { useProductQuality } from "../../quality/useProductQuality";
 
 function resolveZoomLimits(cameraConfig) {
   const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
@@ -115,6 +117,7 @@ export function ProductEditorCanvas() {
   const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
   const [scenePreparationState, setScenePreparationState] = useState({ status: "loading", degradedReasons: [] });
   const [modelFrame, setModelFrame] = useState(null);
+  const quality = useProductQuality(productMeta?.modelAsset?.metadata?.modelComplexity);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
   // productMeta.modelUrl is the resolved URL from the initial load.
@@ -254,9 +257,9 @@ export function ProductEditorCanvas() {
       <div className={`pe-canvas-stage${isPlacingHotspot ? " is-placing" : ""}`}>
         <Canvas
           camera={{ position: [0, 2, 5], fov: 45 }}
-          shadows={{ type: PCFShadowMap }}
+          shadows={quality.profile.shadowEnabled ? { type: PCFShadowMap } : false}
           gl={{ antialias: true, alpha: false }}
-          dpr={[1, 2]}
+          dpr={[1, quality.profile.dpr]}
         >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />
@@ -267,8 +270,16 @@ export function ProductEditorCanvas() {
               manifest={sceneManifest}
               onStateChange={setScenePreparationState}
               resourceStates={sceneResourceStates}
+              timeoutMs={quality.tier === "constrained" ? 6_000 : 4_000}
             />
           )}
+          <ProductPerformanceMonitor
+            active={["ready", "degraded"].includes(scenePreparationState.status)}
+            capabilityBucket={quality.capabilityBucket}
+            generation={sceneGeneration}
+            onFrameWindow={quality.onFrameWindow}
+            tier={quality.tier}
+          />
           <EditorScene
             activeColor={activeVariant.color}
             activeMaterial={activeVariant.material}
@@ -279,6 +290,7 @@ export function ProductEditorCanvas() {
             onModelError={handleModelError}
             onModelReady={handleModelReady}
             selectedMaterialTargetName={selectedMaterialTargetName}
+            qualityProfile={quality.profile}
             viewMode={viewMode}
           />
           <OrbitControls

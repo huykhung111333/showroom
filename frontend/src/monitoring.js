@@ -71,6 +71,35 @@ export function captureAssetLoadError(error, assetType, context = {}) {
   });
 }
 
+const PRODUCT3D_EVENTS = new Set([
+  "product3d.asset_load",
+  "product3d.scene_prepare",
+  "product3d.camera_motion",
+  "product3d.quality_tier",
+  "product3d.frame_time",
+]);
+const PRODUCT3D_ATTRIBUTE_KEYS = new Set([
+  "asset_key", "capability_bucket", "generation", "kind", "reason", "request_id", "result", "tier",
+]);
+
+export function recordProduct3dEvent(name, attributes = {}, value = null) {
+  if (!PRODUCT3D_EVENTS.has(name)) return false;
+  const safeAttributes = Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([key, entry]) => PRODUCT3D_ATTRIBUTE_KEYS.has(key) && entry != null)
+      .map(([key, entry]) => [key, ["asset_key", "generation", "request_id"].includes(key)
+        ? opaqueAssetKey(entry)
+        : String(entry).slice(0, 120)]),
+  );
+  if (import.meta.env.DEV) console.debug(`[product3d] ${name}`, safeAttributes, value);
+  if (!monitoringEnabled) return true;
+  Sentry.addBreadcrumb({ category: "product3d", message: name, data: safeAttributes, level: "info" });
+  if (Number.isFinite(value)) {
+    Sentry.metrics.distribution(name, value, { unit: "millisecond", attributes: safeAttributes });
+  }
+  return true;
+}
+
 /**
  * Observe GLB and HDR resource load times via PerformanceObserver.
  * Emits console.debug lines in development; sends metrics to Sentry when enabled.
@@ -100,22 +129,12 @@ export function initLoadTimingObserver() {
         console.debug(`[perf] ${type} loaded: ${durationMs} ms${sizeLabel} — ${filename}`);
       }
 
-      if (monitoringEnabled) {
-        const attributes = {
-          asset_type: type,
-          asset_filename: filename,
-        };
-        Sentry.metrics.distribution("showroom.asset_load.duration", durationMs, {
-          unit: "millisecond",
-          attributes,
-        });
-        if (entry.transferSize > 0) {
-          Sentry.metrics.distribution("showroom.asset_load.transfer_size", entry.transferSize, {
-            unit: "byte",
-            attributes,
-          });
-        }
-      }
+      recordProduct3dEvent("product3d.asset_load", {
+        asset_key: pathname,
+        kind: type.toLowerCase(),
+        result: "loaded",
+      }, durationMs);
+
     }
   });
 
@@ -126,6 +145,15 @@ export function initLoadTimingObserver() {
   }
 
   return observer;
+}
+
+function opaqueAssetKey(value) {
+  let hash = 2166136261;
+  for (const character of String(value)) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `a${(hash >>> 0).toString(16)}`;
 }
 
 export function sanitizeSentryEvent(event) {

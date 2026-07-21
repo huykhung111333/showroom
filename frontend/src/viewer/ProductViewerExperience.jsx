@@ -19,6 +19,8 @@ import { Badge } from "../components/ui/Badge";
 import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { CameraMotionController } from "../camera-motion/CameraMotionController";
 import { ScenePreparationCoordinator } from "../scene-preparation/ScenePreparationCoordinator";
+import { ProductPerformanceMonitor } from "../quality/ProductPerformanceMonitor";
+import { useProductQuality } from "../quality/useProductQuality";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
@@ -90,6 +92,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const [modelReady, setModelReady] = useState(!product.modelUrl);
   const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
   const [scenePreparationState, setScenePreparationState] = useState({ status: product.modelUrl ? "loading" : "ready" });
+  const quality = useProductQuality(product.modelAsset?.metadata?.modelComplexity);
   const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
@@ -423,9 +426,9 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
       <div className="pv-canvas" ref={canvasRef}>
         <Canvas
           camera={{ position: cameraPosition, fov }}
-          dpr={[1, 1.25]}
+          dpr={[1, quality.profile.dpr]}
           gl={{ antialias: true, alpha: false }}
-          shadows={{ type: PCFShadowMap }}
+          shadows={quality.profile.shadowEnabled ? { type: PCFShadowMap } : false}
         >
           <Suspense fallback={<CanvasLoadingScene />}>
             <CanvasCaptureController captureRef={captureFrameRef} />
@@ -437,8 +440,16 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
                 manifest={sceneManifest}
                 onStateChange={handleScenePreparationState}
                 resourceStates={sceneResourceStates}
+                timeoutMs={quality.tier === "constrained" ? 6_000 : 4_000}
               />
             )}
+            <ProductPerformanceMonitor
+              active={["ready", "degraded"].includes(scenePreparationState.status)}
+              capabilityBucket={quality.capabilityBucket}
+              generation={sceneGeneration}
+              onFrameWindow={quality.onFrameWindow}
+              tier={quality.tier}
+            />
             <ProductViewerScene
               activeColor={activeVariant.color}
               activeColorId={viewerState.activeColorId}
@@ -461,6 +472,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
                 setModelResourceReady(false);
               }}
               onModelReady={() => setModelResourceReady(true)}
+              qualityProfile={quality.profile}
               showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
               viewMode={viewerState.viewMode}
             />

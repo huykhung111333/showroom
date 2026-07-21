@@ -26,7 +26,7 @@ function EnvironmentReadySignal({ onReady }) {
   return null;
 }
 
-export function ProductEnvironment({ background = false, backgroundBlurriness = 0.35, config, onError, onReady }) {
+export function ProductEnvironment({ background = false, backgroundBlurriness = 0.35, config, onError, onReady, resolution = 256 }) {
   const url = config?.hdrReady !== false ? config?.hdrPublicUrl : null;
   if (!url) return <DefaultStudioEnvironment />;
   return (
@@ -36,6 +36,7 @@ export function ProductEnvironment({ background = false, backgroundBlurriness = 
         backgroundBlurriness={backgroundBlurriness}
         environmentIntensity={Number(config?.intensity ?? 1)}
         files={url}
+        resolution={resolution}
       />
       <EnvironmentReadySignal onReady={onReady} />
     </ProductEnvironmentBoundary>

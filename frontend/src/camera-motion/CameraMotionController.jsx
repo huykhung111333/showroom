@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/immutability -- R3F camera/control objects are imperative runtime state. */
 import { useEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
@@ -6,6 +5,7 @@ import { resolveIntroConfig } from "../canvas/introPresets";
 import { resolveEasing } from "../canvas/hotspotTransitions";
 import { sampleOrbitTrack } from "./cameraTrack";
 import { createCameraMotionRuntime } from "./cameraMotionRuntime";
+import { recordProduct3dEvent } from "../monitoring";
 
 const ZOOM_LERP = 0.08;
 const ZOOM_SENSITIVITY = 0.0012;
@@ -32,6 +32,7 @@ export function CameraMotionController({
   const onFocusCompleteRef = useRef(onFocusComplete);
   const onUserInteractionStartRef = useRef(onUserInteractionStart);
   const scratchDirectionRef = useRef(new Vector3());
+  const trackStartedAtRef = useRef(0);
 
   useEffect(() => { onCommitRef.current = onCommit; }, [onCommit]);
   useEffect(() => { onFocusCompleteRef.current = onFocusComplete; }, [onFocusComplete]);
@@ -53,16 +54,30 @@ export function CameraMotionController({
   }
 
   function startTrack(track) {
+    const previous = runtime.getTransitionState().track;
+    if (previous) recordMotion(previous, "cancelled", "replaced");
     const next = track.kind === "reset" ? runtime.reset(track) : runtime.start(track);
     if (next.requestId !== track.requestId) return false;
     frameRef.current = { elapsedMs: 0, delayMs: track.delayMs ?? 0 };
     targetRadiusRef.current = null;
     if (controls) controls.enabled = false;
+    trackStartedAtRef.current = performance.now();
     return true;
+  }
+
+  function recordMotion(track, result, reason) {
+    recordProduct3dEvent("product3d.camera_motion", {
+      kind: track?.kind,
+      reason,
+      request_id: track?.requestId,
+      result,
+    }, trackStartedAtRef.current ? performance.now() - trackStartedAtRef.current : null);
   }
 
   useEffect(() => {
     if (!homePose?.position || !homePose?.target) return;
+    const activeTrack = runtime.getTransitionState().track;
+    if (activeTrack) recordMotion(activeTrack, "cancelled", "home-changed");
     runtime.cancel("home-changed");
     if (controls) controls.enabled = true;
     applyPose(homePose);
@@ -129,6 +144,8 @@ export function CameraMotionController({
   useEffect(() => {
     if (!controls) return undefined;
     const beginPointerInteraction = () => {
+      const activeTrack = runtime.getTransitionState().track;
+      if (activeTrack) recordMotion(activeTrack, "cancelled", lastPointerTypeRef.current);
       runtime.beginUserInteraction(lastPointerTypeRef.current);
       controls.enabled = true;
       targetRadiusRef.current = null;
@@ -154,6 +171,8 @@ export function CameraMotionController({
     if (!controls) return undefined;
     const onWheel = (event) => {
       event.preventDefault();
+      const activeTrack = runtime.getTransitionState().track;
+      if (activeTrack) recordMotion(activeTrack, "cancelled", "wheel");
       runtime.beginUserInteraction("wheel");
       controls.enabled = true;
       onUserInteractionStartRef.current?.();
@@ -207,11 +226,14 @@ export function CameraMotionController({
     const completedRequestId = track.requestId;
     if (controls) controls.enabled = true;
     runtime.complete(completedRequestId);
+    recordMotion(track, "completed", null);
     commitPose();
     if (track.kind === "hotspotFocus") onFocusCompleteRef.current?.(track.completionPayload);
   });
 
   useEffect(() => () => {
+    const activeTrack = runtime.getTransitionState().track;
+    if (activeTrack) recordMotion(activeTrack, "cancelled", "unmount");
     runtime.cancel("unmount");
     if (controls) controls.enabled = true;
   }, [controls, runtime]);

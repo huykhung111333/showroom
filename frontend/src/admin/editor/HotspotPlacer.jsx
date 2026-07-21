@@ -1,7 +1,7 @@
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { HotspotMarker } from "./HotspotMarker";
 
-export function HotspotPlacer() {
+export function HotspotPlacer({ frameInterval = 1 }) {
   const editorMode = useProductEditorStore((s) => s.editorMode);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
@@ -35,7 +35,7 @@ export function HotspotPlacer() {
 
       <group key="hotspot-markers">
         {hotspots.map((hs) => (
-          <HotspotMarker key={hs.localId ?? hs.id} hotspot={hs} />
+          <HotspotMarker key={hs.localId ?? hs.id} hotspot={hs} frameInterval={frameInterval} />
         ))}
       </group>
     </>

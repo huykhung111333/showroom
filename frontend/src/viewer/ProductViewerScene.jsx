@@ -55,6 +55,7 @@ export function ProductViewerScene({
   onEnvironmentReady,
   onModelError,
   onModelReady,
+  qualityProfile,
   selectedMaterialTargetName,
   showHotspotNumbers,
   viewMode,
@@ -75,7 +76,7 @@ export function ProductViewerScene({
     <>
       <color attach="background" args={["#080a0f"]} />
       <ambientLight intensity={ambientIntensity} />
-      <ProductKeyLight castShadow={shadowEnabled} intensity={dirIntensity} />
+      <ProductKeyLight castShadow={shadowEnabled && qualityProfile?.shadowEnabled !== false} intensity={dirIntensity} shadowMapSize={qualityProfile?.shadowMapSize} />
       <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
 
       <Suspense fallback={null}>
@@ -85,6 +86,7 @@ export function ProductViewerScene({
           config={environmentConfig}
           onError={onEnvironmentError}
           onReady={onEnvironmentReady}
+          resolution={qualityProfile?.environmentResolution}
         />
         {showFallbackBackground && <ShowcaseBackground />}
       </Suspense>
@@ -118,6 +120,7 @@ export function ProductViewerScene({
 
       <ViewerHotspots
         activeHotspotId={activeHotspotId}
+        frameInterval={qualityProfile?.hotspotFrameInterval}
         hotspots={filterHotspotsByHiddenLayers(config?.hotspots, hiddenLayers).filter((hotspot) =>
           isHotspotVisible(hotspot, { activeColorId, activeMaterialId, activeTourStepId }),
         )}

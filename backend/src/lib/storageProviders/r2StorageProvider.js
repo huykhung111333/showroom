@@ -89,6 +89,17 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       );
       return Buffer.from(await response.Body.transformToByteArray());
     },
+    async readRange(key, offset, length) {
+      const normalizedKey = validateStorageKey(key);
+      const boundedOffset = normalizeRangeOffset(offset);
+      const boundedLength = normalizeRangeLength(length);
+      const response = await send("Range GET", new GetObjectCommand({
+        Bucket: bucket,
+        Key: normalizedKey,
+        Range: `bytes=${boundedOffset}-${boundedOffset + boundedLength - 1}`,
+      }));
+      return Buffer.from(await response.Body.transformToByteArray());
+    },
     async createPresignedUpload({ key, contentType, expiresIn }) {
       const normalizedKey = validateStorageKey(key);
       const command = new PutObjectCommand({
@@ -250,6 +261,18 @@ function normalizeProfileMediaReadLimit(maxBytes) {
     throw new StorageOperationError("bounded read");
   }
   return Math.min(parsed, 5 * 1024 * 1024);
+}
+
+function normalizeRangeOffset(offset) {
+  const parsed = Number(offset);
+  if (!Number.isInteger(parsed) || parsed < 0) throw new StorageOperationError("bounded range read");
+  return parsed;
+}
+
+function normalizeRangeLength(length) {
+  const parsed = Number(length);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 16 * 1024 * 1024) throw new StorageOperationError("bounded range read");
+  return parsed;
 }
 
 async function readBoundedBody(body, maxBytes) {

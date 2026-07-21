@@ -38,6 +38,7 @@ export const localStorageProvider = {
   exists,
   inspect,
   readHeader,
+  readRange,
   readObject,
   putObject,
   promoteObject,
@@ -112,6 +113,27 @@ async function readHeader(key, length = 128) {
     handle = await open(resolvePath(normalizedKey), "r");
     const buffer = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } catch (error) {
+    if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function readRange(key, offset, length) {
+  const normalizedKey = validateKey(key);
+  const boundedOffset = Number(offset);
+  const boundedLength = Number(length);
+  if (!Number.isInteger(boundedOffset) || boundedOffset < 0 || !Number.isInteger(boundedLength) || boundedLength < 1 || boundedLength > 16 * 1024 * 1024) {
+    throw new StorageOperationError("bounded range read");
+  }
+  let handle;
+  try {
+    handle = await open(resolvePath(normalizedKey), "r");
+    const buffer = Buffer.alloc(boundedLength);
+    const { bytesRead } = await handle.read(buffer, 0, boundedLength, boundedOffset);
     return buffer.subarray(0, bytesRead);
   } catch (error) {
     if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);

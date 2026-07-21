@@ -37,6 +37,9 @@ export function serializeProduct(req, product) {
           status: modelAsset.status,
           validationErrors: modelAsset.validationErrors,
           lastValidatedAt: modelAsset.lastValidatedAt,
+          metadata: modelAsset.metadata?.modelComplexity
+            ? { modelComplexity: modelAsset.metadata.modelComplexity }
+            : null,
         }
       : null,
     thumbnailAsset: thumbnailAsset
