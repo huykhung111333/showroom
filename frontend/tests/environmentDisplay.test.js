@@ -8,6 +8,7 @@ import {
 } from "../src/viewer/environmentDisplay.js";
 
 test("shouldShowHdrBackground follows the product environment toggle", () => {
+  assert.equal(shouldShowHdrBackground({ environmentId: "catalog-studio" }, "showcase"), true);
   assert.equal(shouldShowHdrBackground({ id: "studio" }, "showcase"), true);
   assert.equal(shouldShowHdrBackground({ id: "studio", showBackground: true }, "showcase"), true);
   assert.equal(shouldShowHdrBackground({ id: "studio", showBackground: false }, "showcase"), false);

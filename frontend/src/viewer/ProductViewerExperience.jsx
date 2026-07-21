@@ -31,7 +31,6 @@ import {
   SmoothZoomController,
 } from "./ViewerCameraControllers";
 import {
-  ENVIRONMENT_PRESETS,
   getTourSteps,
   normalizeFocusTarget,
   normalizePositiveNumber,
@@ -706,16 +705,7 @@ function ViewerLeftControls({
       {environmentConfig && (
         <section className="pv-control-group">
           <h2>{t("controls.environmentHeading")}</h2>
-          <select
-            onChange={(event) => onConfigSection("environmentConfig", { id: event.target.value || null })}
-            value={environmentConfig.id ?? ""}
-          >
-            {ENVIRONMENT_PRESETS.map((preset) => (
-              <option key={preset.value} value={preset.value}>
-                {t(`environmentPreset.${preset.value || "none"}`, { defaultValue: preset.label })}
-              </option>
-            ))}
-          </select>
+          <p className="pv-control-hint">{environmentConfig.name ?? environmentConfig.environmentId ?? environmentConfig.id}</p>
         </section>
       )}
 

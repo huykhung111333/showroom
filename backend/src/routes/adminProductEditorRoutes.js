@@ -25,6 +25,7 @@ import { PERMISSIONS } from "../lib/permissions.js";
 import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftChanged } from "../lib/publishReviewService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
+import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -228,6 +229,7 @@ router.get(
     const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
       ? {
           ...product.draft.configSnapshot,
+          environmentConfig: await resolveProductEnvironmentConfig(req, product.draft.configSnapshot.environmentConfig),
           gallery: await serializeGalleryItems(req, product.draft.configSnapshot.gallery),
         }
       : null;
@@ -237,6 +239,7 @@ router.get(
     const publishedSnapshot = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
       ? {
           ...rawPublishedSnapshot,
+          environmentConfig: await resolveProductEnvironmentConfig(req, rawPublishedSnapshot.environmentConfig),
           gallery: await serializeGalleryItems(req, rawPublishedSnapshot.gallery),
         }
       : null;

@@ -8,6 +8,7 @@ import { assertProductDraftReferencesAccessible } from "./productReferenceAccess
 import { createPreviewToken } from "./previewTokenService.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
+import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./productEnvironmentService.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -41,7 +42,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
   const existing = await client.productDraft.findUnique({ where: { productId } });
 
   if (existing) {
-    const nextConfig = configPatch && typeof configPatch === "object" ? configPatch : {};
+    const nextConfig = normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {});
     const merged = replace
       ? nextConfig
       : {
@@ -77,7 +78,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: configPatch && typeof configPatch === "object" ? configPatch : {},
+      configSnapshot: normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {}),
       revision: 1,
       ...createPreviewToken(),
     },
@@ -156,6 +157,26 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   const thumbnailAssetId = config.thumbnailAssetId ?? product.thumbnailAssetId;
   if (!thumbnailAssetId) warnings.push({ code: "MISSING_THUMBNAIL", field: "thumbnailAssetId", message: "A thumbnail image is recommended" });
   await validateGalleryForPublish(config, product, errors, warnings, client);
+
+  const environmentId = getProductEnvironmentId(config.environmentConfig);
+  if (config.environmentConfig && environmentId) {
+    const environment = await client.environment.findUnique({
+      where: { id: environmentId },
+      include: { hdrAsset: true },
+    });
+    if (!environment) {
+      errors.push({ code: "ENVIRONMENT_NOT_FOUND", field: "environmentConfig.environmentId", message: "Selected environment was not found" });
+    } else if (environment.status !== "PUBLIC") {
+      errors.push({ code: "ENVIRONMENT_NOT_PUBLIC", field: "environmentConfig.environmentId", message: `Selected environment "${environment.name}" is not PUBLIC` });
+    } else {
+      const environmentIssue = getAssetPublishIssue(environment.hdrAsset, "HDR", "environment HDR", { field: "environmentConfig.environmentId" });
+      if (environmentIssue) {
+        errors.push(environmentIssue.code.startsWith("PUBLIC_ASSET_")
+          ? environmentIssue
+          : { ...environmentIssue, code: "ENVIRONMENT_NOT_READY", field: "environmentConfig.environmentId" });
+      }
+    }
+  }
 
   const description = (config.description ?? product.description ?? "").trim();
   if (!description) warnings.push({ code: "MISSING_DESCRIPTION", field: "description", message: "A description is recommended" });
@@ -467,6 +488,7 @@ export async function publishProductDraftWithin(tx, productId, actor) {
 
   const publishedSnapshot = {
     ...(product.draft?.configSnapshot ?? {}),
+    environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig),
     gallery: normalizeGalleryItems(config.gallery),
   };
 
@@ -498,6 +520,11 @@ export async function publishProductDraftWithin(tx, productId, actor) {
 export async function publishProductDraft(productId, actor, client = prisma) {
   await preflightProductPublishAssets(productId, client);
   return client.$transaction((tx) => publishProductDraftWithin(tx, productId, actor));
+}
+
+function normalizeDraftEnvironment(config) {
+  if (!("environmentConfig" in config)) return config;
+  return { ...config, environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig) };
 }
 
 export async function preflightProductPublishAssets(productId, client = prisma) {
@@ -827,7 +854,7 @@ async function extractLiveFields(config, product, client = prisma) {
     fields.modelUrl = asset.key;
   }
   if (config.thumbnailAssetId !== undefined) fields.thumbnailAssetId = config.thumbnailAssetId ?? null;
-  if (config.environmentConfig !== undefined) fields.environmentConfig = config.environmentConfig ?? null;
+  if (config.environmentConfig !== undefined) fields.environmentConfig = normalizeProductEnvironmentConfig(config.environmentConfig);
   if (config.floorConfig !== undefined) fields.floorConfig = config.floorConfig ?? null;
   if (config.lightingConfig !== undefined) fields.lightingConfig = config.lightingConfig ?? null;
   if (config.cameraConfig !== undefined) fields.cameraConfig = config.cameraConfig ?? null;

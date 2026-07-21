@@ -1,11 +1,11 @@
 import { Component, Suspense, useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
-import { useGLTF, Environment } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
 import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
 import { ProductKeyLight } from "../../canvas/ProductKeyLight";
-import { DefaultStudioEnvironment } from "../../canvas/DefaultStudioEnvironment";
+import { ProductEnvironment } from "../../canvas/ProductEnvironment";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -190,7 +190,6 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const environmentConfig = draftConfig?.environmentConfig ?? null;
-  const envId = environmentConfig?.id ?? null;
 
   const isShowcase = viewMode === "showcase";
   const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
@@ -214,15 +213,11 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
 
       {/* Environment */}
-      {envId ? (
-        <Environment
-          preset={envId}
-          background={showHdrBackground}
-          backgroundBlurriness={backgroundBlurriness}
-        />
-      ) : (
-        <DefaultStudioEnvironment />
-      )}
+      <ProductEnvironment
+        background={showHdrBackground}
+        backgroundBlurriness={backgroundBlurriness}
+        config={environmentConfig}
+      />
       {showFallbackBackground && <ShowcaseBackground />}
 
       {/* Floor grid */}

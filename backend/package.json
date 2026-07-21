@@ -9,6 +9,7 @@
     "asset:availability-audit": "node scripts/auditAssetPublicAvailability.js",
     "asset:sync-development-r2": "node scripts/syncDevelopmentFromR2.js",
     "env:backfill": "node scripts/backfillEnvironmentsFromReadyHdrAssets.js",
+    "product:environment-audit": "node scripts/auditProductEnvironments.js",
     "hdr:sync": "node scripts/hdr-sync.js",
     "hdr:cleanup": "node scripts/hdr-cleanup.js",
     "preview:worker": "node scripts/previewWorker.js",

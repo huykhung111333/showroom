@@ -12,6 +12,7 @@ import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
+import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
 import { csrfProtection } from "../lib/csrf.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
@@ -368,7 +369,7 @@ async function serializePublishedProductConfig(req, product) {
   return {
     ...serialized,
     thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
-    environmentConfig: source.environmentConfig ?? serialized.environmentConfig ?? null,
+    environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? serialized.environmentConfig),
     floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
     cameraConfig: source.cameraConfig ?? serialized.cameraConfig ?? null,
@@ -421,7 +422,7 @@ async function serializeDraftProductConfig(req, product) {
     publishedConfig: product.publishedConfig
       ? { configSnapshot: source, publishedAt: product.publishedConfig.publishedAt }
       : { configSnapshot: source, publishedAt: product.publishedAt },
-    environmentConfig: source.environmentConfig ?? product.environmentConfig ?? null,
+    environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? product.environmentConfig),
     floorConfig: source.floorConfig ?? product.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? product.lightingConfig ?? null,
     cameraConfig: source.cameraConfig ?? product.cameraConfig ?? null,

@@ -2,7 +2,7 @@ export const DEFAULT_HDR_BACKGROUND_BLUR = 0.35;
 
 export function shouldShowHdrBackground(environmentConfig, viewMode) {
   void viewMode;
-  return Boolean(environmentConfig?.id) &&
+  return Boolean(environmentConfig?.environmentId ?? environmentConfig?.id) &&
     environmentConfig.showBackground !== false;
 }
 

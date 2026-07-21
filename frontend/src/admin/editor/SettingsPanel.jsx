@@ -1,23 +1,11 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, Library, RotateCcw } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
 import { PresetPickerModal } from "./PresetPickerModal";
 import { EditorIconButton } from "./EditorIconButton";
-
-const ENVIRONMENT_PRESETS = [
-  { value: "", labelKey: "settingsPanel.environments.none" },
-  { value: "studio", labelKey: "settingsPanel.environments.studio" },
-  { value: "sunset", labelKey: "settingsPanel.environments.sunset" },
-  { value: "dawn", labelKey: "settingsPanel.environments.dawn" },
-  { value: "night", labelKey: "settingsPanel.environments.night" },
-  { value: "forest", labelKey: "settingsPanel.environments.forest" },
-  { value: "apartment", labelKey: "settingsPanel.environments.apartment" },
-  { value: "lobby", labelKey: "settingsPanel.environments.lobby" },
-  { value: "warehouse", labelKey: "settingsPanel.environments.warehouse" },
-  { value: "city", labelKey: "settingsPanel.environments.city" },
-];
+import { loadAdminEnvironments } from "../adminApi";
 
 const VIEW_MODES = [
   { value: "orbit", labelKey: "settingsPanel.viewModes.orbit" },
@@ -36,6 +24,17 @@ export function SettingsPanel({ adminApiKey }) {
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
   const [presetModal, setPresetModal] = useState(null);
+  const [environmentCatalog, setEnvironmentCatalog] = useState({ loading: true, items: [], error: false });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminEnvironments(adminApiKey, { status: "PUBLIC", signal: controller.signal })
+      .then((items) => setEnvironmentCatalog({ loading: false, items: Array.isArray(items) ? items : items.data ?? [], error: false }))
+      .catch((error) => {
+        if (error.name !== "AbortError") setEnvironmentCatalog({ loading: false, items: [], error: true });
+      });
+    return () => controller.abort();
+  }, [adminApiKey]);
 
   function updateSection(section, patch) {
     updateConfig({ [section]: { ...(draftConfig[section] ?? {}), ...patch } });
@@ -51,10 +50,16 @@ export function SettingsPanel({ adminApiKey }) {
   }
 
   const env = draftConfig.environmentConfig ?? {};
+  const environmentId = env.environmentId ?? env.id ?? "";
+  const readyEnvironments = useMemo(
+    () => environmentCatalog.items.filter((item) => item.status === "PUBLIC" && item.hdrReady === true && item.hdrPublicUrl),
+    [environmentCatalog.items],
+  );
+  const selectedEnvironmentAvailable = !environmentId || readyEnvironments.some((item) => item.id === environmentId);
   const floor = draftConfig.floorConfig ?? {};
   const lighting = draftConfig.lightingConfig ?? {};
   const camera = draftConfig.cameraConfig ?? {};
-  const hdrBackgroundVisible = Boolean(env.id) && env.showBackground !== false;
+  const hdrBackgroundVisible = Boolean(environmentId) && selectedEnvironmentAvailable && env.showBackground !== false;
   const hdrBlur = clamp(Number(env.backgroundBlurriness ?? DEFAULT_HDR_BACKGROUND_BLUR), 0, 1);
   const minZoom = normalizeZoom(camera.minDistance, DEFAULT_MIN_ZOOM);
   const maxZoom = normalizeZoom(camera.maxDistance, DEFAULT_MAX_ZOOM);
@@ -73,6 +78,22 @@ export function SettingsPanel({ adminApiKey }) {
     updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax) });
   }
 
+  function updateEnvironment(patch) {
+    const nextId = patch.environmentId !== undefined ? patch.environmentId : environmentId;
+    if (!nextId) {
+      updateConfig({ environmentConfig: null });
+      return;
+    }
+    updateConfig({
+      environmentConfig: {
+        environmentId: nextId,
+        showBackground: patch.showBackground ?? env.showBackground ?? false,
+        intensity: patch.intensity ?? env.intensity ?? 1,
+        backgroundBlurriness: patch.backgroundBlurriness ?? env.backgroundBlurriness ?? DEFAULT_HDR_BACKGROUND_BLUR,
+      },
+    });
+  }
+
   return (
     <div className="pe-view-panel" data-editor-focus="appearance" tabIndex={-1}>
       {presetModal && (
@@ -89,18 +110,22 @@ export function SettingsPanel({ adminApiKey }) {
         <ControlRow label={t("settingsPanel.hdr")}>
           <select
             className="pe-view-select"
-            value={env.id ?? ""}
-            onChange={(e) => updateSection("environmentConfig", { id: e.target.value || null })}
+            disabled={environmentCatalog.loading}
+            value={environmentId}
+            onChange={(e) => updateEnvironment({ environmentId: e.target.value || null })}
           >
-            {ENVIRONMENT_PRESETS.map((preset) => (
-              <option key={preset.value} value={preset.value}>{t(preset.labelKey)}</option>
-            ))}
+            <option value="">{t("settingsPanel.environments.none")}</option>
+            {!selectedEnvironmentAvailable && <option value={environmentId}>{t("settingsPanel.environmentUnavailable", { id: environmentId })}</option>}
+            {readyEnvironments.map((environment) => <option key={environment.id} value={environment.id}>{environment.name}</option>)}
           </select>
         </ControlRow>
+        {environmentCatalog.error && <small className="pe-error">{t("settingsPanel.environmentLoadFailed")}</small>}
+        {!selectedEnvironmentAvailable && <small className="pe-error">{t("settingsPanel.environmentSelectionUnavailable")}</small>}
         <ToggleRow
           checked={env.showBackground !== false}
           label={t("settingsPanel.background")}
-          onChange={(checked) => updateSection("environmentConfig", { showBackground: checked })}
+          disabled={!environmentId || !selectedEnvironmentAvailable}
+          onChange={(checked) => updateEnvironment({ showBackground: checked })}
         />
         <SliderRow
           disabled={!hdrBackgroundVisible}
@@ -110,7 +135,7 @@ export function SettingsPanel({ adminApiKey }) {
           step="0.05"
           value={hdrBlur}
           valueLabel={`${Math.round(hdrBlur * 100)}%`}
-          onChange={(value) => updateSection("environmentConfig", { backgroundBlurriness: clamp(value, 0, 1) })}
+          onChange={(value) => updateEnvironment({ backgroundBlurriness: clamp(value, 0, 1) })}
         />
       </ViewGroup>
 

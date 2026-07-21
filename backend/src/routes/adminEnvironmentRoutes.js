@@ -236,6 +236,8 @@ function serializeEnvironment(req, environment) {
   else if (!environment.hdrAsset) warnings.push("HDR_ASSET_MISSING");
   else if (environment.hdrAsset.kind !== "HDR") warnings.push("HDR_ASSET_WRONG_KIND");
   else if (environment.hdrAsset.status !== "READY") warnings.push(`HDR_ASSET_${environment.hdrAsset.status}`);
+  else if (environment.hdrAsset.publicAvailability === "UNAVAILABLE") warnings.push("HDR_ASSET_PUBLIC_UNAVAILABLE");
+  else if (environment.hdrAsset.publicAvailability !== "AVAILABLE") warnings.push("HDR_ASSET_PUBLIC_UNKNOWN");
   if (environment.hdrAsset?.key && normalizeEnvironmentHdrKey(environment.hdrUrl) !== normalizeEnvironmentHdrKey(environment.hdrAsset.key)) {
     warnings.push("HDR_URL_ASSET_MISMATCH");
   }

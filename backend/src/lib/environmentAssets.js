@@ -13,6 +13,8 @@ export function normalizeEnvironmentHdrKey(key) {
 // Asset is what's actually validated/READY.
 export function resolveEnvironmentHdrSource(environment) {
   const hdrUrl = normalizeEnvironmentHdrKey(environment?.hdrAsset?.key ?? environment?.hdrUrl);
-  const hdrReady = environment?.hdrAsset?.kind === "HDR" && environment?.hdrAsset?.status === "READY";
+  const hdrReady = environment?.hdrAsset?.kind === "HDR" &&
+    environment?.hdrAsset?.status === "READY" &&
+    environment?.hdrAsset?.publicAvailability !== "UNAVAILABLE";
   return { hdrUrl, hdrReady };
 }

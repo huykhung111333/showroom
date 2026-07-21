@@ -1,18 +1,5 @@
 import { normalizeFocus } from "../canvas/hotspotSchema.js";
 
-export const ENVIRONMENT_PRESETS = [
-  { value: "", label: "None" },
-  { value: "studio", label: "Studio" },
-  { value: "sunset", label: "Sunset" },
-  { value: "dawn", label: "Dawn" },
-  { value: "night", label: "Night" },
-  { value: "forest", label: "Forest" },
-  { value: "apartment", label: "Apartment" },
-  { value: "lobby", label: "Lobby" },
-  { value: "warehouse", label: "Warehouse" },
-  { value: "city", label: "City" },
-];
-
 export const VIEW_MODES = [
   { value: "orbit", label: "Orbit" },
   { value: "showcase", label: "Showcase" },
