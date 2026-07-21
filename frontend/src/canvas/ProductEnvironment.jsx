@@ -1,4 +1,4 @@
-import { Component } from "react";
+import { Component, useEffect } from "react";
 import { Environment } from "@react-three/drei";
 import { DefaultStudioEnvironment } from "./DefaultStudioEnvironment";
 
@@ -12,22 +12,32 @@ class ProductEnvironmentBoundary extends Component {
     return { failed: true };
   }
 
+  componentDidCatch(error) {
+    this.props.onError?.(error);
+  }
+
   render() {
     return this.state.failed ? <DefaultStudioEnvironment /> : this.props.children;
   }
 }
 
-export function ProductEnvironment({ background = false, backgroundBlurriness = 0.35, config }) {
+function EnvironmentReadySignal({ onReady }) {
+  useEffect(() => { onReady?.(); }, [onReady]);
+  return null;
+}
+
+export function ProductEnvironment({ background = false, backgroundBlurriness = 0.35, config, onError, onReady }) {
   const url = config?.hdrReady !== false ? config?.hdrPublicUrl : null;
   if (!url) return <DefaultStudioEnvironment />;
   return (
-    <ProductEnvironmentBoundary key={url}>
+    <ProductEnvironmentBoundary key={url} onError={onError}>
       <Environment
         background={background}
         backgroundBlurriness={backgroundBlurriness}
         environmentIntensity={Number(config?.intensity ?? 1)}
         files={url}
       />
+      <EnvironmentReadySignal onReady={onReady} />
     </ProductEnvironmentBoundary>
   );
 }

@@ -51,6 +51,8 @@ export function ProductViewerScene({
   lightingConfig,
   modelUrl,
   onHotspotClick,
+  onEnvironmentError,
+  onEnvironmentReady,
   onModelError,
   onModelReady,
   selectedMaterialTargetName,
@@ -81,6 +83,8 @@ export function ProductViewerScene({
           background={showHdrBackground}
           backgroundBlurriness={backgroundBlurriness}
           config={environmentConfig}
+          onError={onEnvironmentError}
+          onReady={onEnvironmentReady}
         />
         {showFallbackBackground && <ShowcaseBackground />}
       </Suspense>

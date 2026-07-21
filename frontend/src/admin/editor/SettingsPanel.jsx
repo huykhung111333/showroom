@@ -84,9 +84,15 @@ export function SettingsPanel({ adminApiKey }) {
       updateConfig({ environmentConfig: null });
       return;
     }
+    const selected = readyEnvironments.find((item) => item.id === nextId);
     updateConfig({
       environmentConfig: {
         environmentId: nextId,
+        id: nextId,
+        name: selected?.name ?? env.name ?? null,
+        hdrAssetId: selected?.hdrAssetId ?? env.hdrAssetId ?? null,
+        hdrPublicUrl: selected?.hdrPublicUrl ?? env.hdrPublicUrl ?? null,
+        hdrReady: selected?.hdrReady ?? env.hdrReady ?? false,
         showBackground: patch.showBackground ?? env.showBackground ?? false,
         intensity: patch.intensity ?? env.intensity ?? 1,
         backgroundBlurriness: patch.backgroundBlurriness ?? env.backgroundBlurriness ?? DEFAULT_HDR_BACKGROUND_BLUR,

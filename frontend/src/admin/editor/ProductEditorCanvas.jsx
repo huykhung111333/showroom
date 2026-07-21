@@ -2,14 +2,14 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-three/drei";
+import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { CameraMotionController } from "../../camera-motion/CameraMotionController";
 import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
-import { SceneWarmupBridge } from "../../showroom-v2/SceneWarmupBridge";
+import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
 
 function resolveZoomLimits(cameraConfig) {
   const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
@@ -35,35 +35,6 @@ function CameraController({ fov }) {
       camera.updateProjectionMatrix();
     }
   }, [fov, camera]);
-  return null;
-}
-
-function CanvasResourceBridge({ modelUrl, onProgress }) {
-  const progress = useProgress();
-
-  useEffect(() => {
-    if (!modelUrl) return;
-    onProgress?.({
-      active: true,
-      errors: [],
-      item: "",
-      loaded: 0,
-      progress: 0,
-      total: 1,
-    });
-  }, [modelUrl, onProgress]);
-
-  useEffect(() => {
-    onProgress?.({
-      active: Boolean(progress.active),
-      errors: progress.errors ?? [],
-      item: progress.item ?? "",
-      loaded: progress.loaded ?? 0,
-      progress: progress.progress ?? 100,
-      total: progress.total ?? 0,
-    });
-  }, [onProgress, progress.active, progress.errors, progress.item, progress.loaded, progress.progress, progress.total]);
-
   return null;
 }
 
@@ -104,22 +75,6 @@ function CanvasAssetLoadingOverlay({ errors, indeterminate = false, item, percen
   );
 }
 
-function resolveCanvasLoadingPhase({ combinedLoading, modelLoadPhase, modelUrl, readyModelUrl, resourceProgress }) {
-  if (modelLoadPhase === "warming") return "warming";
-  if (modelLoadPhase === "error") return "error";
-  if (combinedLoading && (resourceProgress.active || resourceProgress.item || (resourceProgress.progress ?? 0) > 0)) {
-    return "downloading";
-  }
-  if (modelUrl && readyModelUrl !== modelUrl) {
-    return modelLoadPhase === "starting" ? "starting" : "preparing";
-  }
-  return modelLoadPhase || "preparing";
-}
-
-function combinedProgressIsDownloading(progress) {
-  return Boolean(progress.active || progress.item || (Number.isFinite(progress.progress) && progress.progress > 0 && progress.progress < 100));
-}
-
 function shouldIgnoreHotspotFocusShortcut(event) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return true;
   const target = event.target;
@@ -151,15 +106,14 @@ export function ProductEditorCanvas() {
   const modelLoadState = useProductEditorStore((s) => s.modelLoadState);
   const completeModelLoad = useProductEditorStore((s) => s.completeModelLoad);
   const failModelLoad = useProductEditorStore((s) => s.failModelLoad);
-  const setModelLoadState = useProductEditorStore((s) => s.setModelLoadState);
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const hotspotPreviewRequest = useProductEditorStore((s) => s.hotspotPreviewRequest);
   const cameraResetCounter = useProductEditorStore((s) => s._cameraResetCounter);
   const focusSaveTimerRef = useRef(null);
   const [modelLoadError, setModelLoadError] = useState(null);
   const [focusSaveState, setFocusSaveState] = useState("idle");
-  const [resourceProgress, setResourceProgress] = useState({ active: true, errors: [], item: "", loaded: 0, progress: 0, total: 1 });
-  const [readyModelUrl, setReadyModelUrl] = useState(null);
+  const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
+  const [scenePreparationState, setScenePreparationState] = useState({ status: "loading", degradedReasons: [] });
   const [modelFrame, setModelFrame] = useState(null);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
@@ -232,17 +186,6 @@ export function ProductEditorCanvas() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!modelUrl || modelLoadState.phase === "error" || modelLoadState.phase === "ready") return;
-    if (combinedProgressIsDownloading(resourceProgress)) {
-      setModelLoadState({
-        modelUrl,
-        phase: "downloading",
-        progress: Number.isFinite(resourceProgress.progress) ? resourceProgress.progress : null,
-      });
-    }
-  }, [modelLoadState.phase, modelUrl, resourceProgress, setModelLoadState]);
-
   const handleModelReady = useCallback((event) => {
     if (!event?.url || event.url !== modelUrl) return;
     setModelFrame(event.frame ?? null);
@@ -258,30 +201,47 @@ export function ProductEditorCanvas() {
   const isShowcase  = viewMode === "showcase";
   const activeVariant = resolveActiveVariant(draftConfig, previewColorId, previewMaterialId);
   const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig);
+  const environmentUrl = draftConfig.environmentConfig?.hdrPublicUrl ?? null;
+  const handleEnvironmentReady = useCallback(
+    () => setEnvironmentLoadState({ url: environmentUrl, status: "ready", reason: null }),
+    [environmentUrl],
+  );
+  const handleEnvironmentError = useCallback(
+    () => setEnvironmentLoadState({ url: environmentUrl, status: "failed", reason: "HDR_LOAD" }),
+    [environmentUrl],
+  );
+  const sceneGeneration = `${modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${previewColorId ?? "none"}:${previewMaterialId ?? "none"}`;
+  const sceneManifest = useMemo(() => [
+    { id: "model", required: true, canDegrade: false },
+    ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
+  ], [environmentUrl]);
+  const sceneResourceStates = useMemo(() => ({
+    model: modelLoadState.phase === "error" || modelLoadError === modelUrl
+      ? { status: "failed", reason: "MODEL_LOAD" }
+      : modelLoadState.phase === "ready" && modelLoadState.modelUrl === modelUrl
+        ? { status: "ready" }
+        : { status: "loading" },
+    environment: environmentUrl
+      ? environmentLoadState.url === environmentUrl
+        ? environmentLoadState
+        : { status: "loading" }
+      : { status: "ready" },
+  }), [environmentLoadState, environmentUrl, modelLoadError, modelLoadState, modelUrl]);
 
   const showNoModel = !modelUrl;
   const showLoadError = modelUrl && modelLoadError === modelUrl;
-  const loadingPercent = Math.round(resourceProgress.progress ?? 100);
-  const combinedLoading = resourceProgress.active || (resourceProgress.progress ?? 100) < 100;
-  const hasDeterminateProgress = combinedLoading && Number.isFinite(resourceProgress.progress) && resourceProgress.progress > 0;
-  const loadingPhase = resolveCanvasLoadingPhase({
-    combinedLoading,
-    modelLoadPhase: modelLoadState.phase,
-    modelUrl,
-    readyModelUrl,
-    resourceProgress,
-  });
+  const loadingPhase = scenePreparationState.status === "preparing" || scenePreparationState.status === "assembled"
+    ? "warming"
+    : modelLoadState.phase === "error" || scenePreparationState.status === "failed"
+      ? "error"
+      : modelLoadState.phase === "starting"
+        ? "starting"
+        : "preparing";
   const showAssetLoading = Boolean(
     modelUrl &&
     !showLoadError &&
-    (combinedLoading || readyModelUrl !== modelUrl),
+    !["ready", "degraded", "failed"].includes(scenePreparationState.status),
   );
-
-  const handleSceneReady = useCallback(() => {
-    if (!modelUrl) return;
-    setReadyModelUrl(modelUrl);
-    setModelLoadState({ modelUrl, phase: "ready", progress: 100, error: null });
-  }, [modelUrl, setModelLoadState]);
   const modelTarget = modelFrame?.center ?? [0, 0.5, 0];
   const cameraHomeKey = `${modelUrl ?? "none"}:${viewMode}:${modelTarget.map((value) => Number(value).toFixed(3)).join(",")}`;
   const cameraHomePose = {
@@ -292,7 +252,6 @@ export function ProductEditorCanvas() {
   return (
     <div className="pe-canvas-root">
       <div className={`pe-canvas-stage${isPlacingHotspot ? " is-placing" : ""}`}>
-        <CanvasResourceBridge modelUrl={modelUrl} onProgress={setResourceProgress} />
         <Canvas
           camera={{ position: [0, 2, 5], fov: 45 }}
           shadows={{ type: PCFShadowMap }}
@@ -301,12 +260,22 @@ export function ProductEditorCanvas() {
         >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />
-          <SceneWarmupBridge active={combinedLoading || !modelUrl || showLoadError} onReady={handleSceneReady} />
+          {modelUrl && (
+            <ScenePreparationCoordinator
+              key={sceneGeneration}
+              generation={sceneGeneration}
+              manifest={sceneManifest}
+              onStateChange={setScenePreparationState}
+              resourceStates={sceneResourceStates}
+            />
+          )}
           <EditorScene
             activeColor={activeVariant.color}
             activeMaterial={activeVariant.material}
             draftConfig={draftConfig}
             modelUrl={modelUrl}
+            onEnvironmentError={handleEnvironmentError}
+            onEnvironmentReady={handleEnvironmentReady}
             onModelError={handleModelError}
             onModelReady={handleModelReady}
             selectedMaterialTargetName={selectedMaterialTargetName}
@@ -343,10 +312,10 @@ export function ProductEditorCanvas() {
         </Canvas>
         {showAssetLoading && (
           <CanvasAssetLoadingOverlay
-            errors={resourceProgress.errors}
-            indeterminate={!hasDeterminateProgress || loadingPhase === "starting" || loadingPhase === "preparing" || loadingPhase === "warming"}
-            item={resourceProgress.item}
-            percent={loadingPercent}
+            errors={scenePreparationState.status === "failed" ? [scenePreparationState.result ?? "failed"] : []}
+            indeterminate
+            item=""
+            percent={0}
             phase={loadingPhase}
           />
         )}

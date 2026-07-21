@@ -186,7 +186,7 @@ class ModelErrorBoundary extends Component {
   }
 }
 
-export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onModelError, onModelReady }) {
+export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onEnvironmentError, onEnvironmentReady, onModelError, onModelReady }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const environmentConfig = draftConfig?.environmentConfig ?? null;
@@ -217,6 +217,8 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
         background={showHdrBackground}
         backgroundBlurriness={backgroundBlurriness}
         config={environmentConfig}
+        onError={onEnvironmentError}
+        onReady={onEnvironmentReady}
       />
       {showFallbackBackground && <ShowcaseBackground />}
 

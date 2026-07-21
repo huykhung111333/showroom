@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -18,6 +18,7 @@ import {
 import { Badge } from "../components/ui/Badge";
 import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { CameraMotionController } from "../camera-motion/CameraMotionController";
+import { ScenePreparationCoordinator } from "../scene-preparation/ScenePreparationCoordinator";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
@@ -85,7 +86,10 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [introReplayCounter, setIntroReplayCounter] = useState(0);
   const [modelLoadError, setModelLoadError] = useState(null);
+  const [modelResourceReady, setModelResourceReady] = useState(!product.modelUrl);
   const [modelReady, setModelReady] = useState(!product.modelUrl);
+  const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
+  const [scenePreparationState, setScenePreparationState] = useState({ status: product.modelUrl ? "loading" : "ready" });
   const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
@@ -163,6 +167,30 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     [0, 1.2, 4],
   );
   const cameraHomeKey = `${product.modelUrl ?? "none"}:${viewerState.viewMode}:${cameraPosition.join(",")}:${homeTarget.join(",")}`;
+  const environmentUrl = viewerState.environmentConfig?.hdrPublicUrl ?? null;
+  const sceneGeneration = `${product.modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${viewerState.activeColorId ?? "none"}:${viewerState.activeMaterialId ?? "none"}`;
+  const sceneManifest = useMemo(() => [
+    { id: "model", required: true, canDegrade: false },
+    ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
+  ], [environmentUrl]);
+  const sceneResourceStates = useMemo(() => ({
+    model: modelLoadError ? { status: "failed", reason: "MODEL_LOAD" } : modelResourceReady ? { status: "ready" } : { status: "loading" },
+    environment: environmentUrl
+      ? environmentLoadState.url === environmentUrl ? environmentLoadState : { status: "loading" }
+      : { status: "ready" },
+  }), [environmentLoadState, environmentUrl, modelLoadError, modelResourceReady]);
+  const handleEnvironmentReady = useCallback(
+    () => setEnvironmentLoadState({ url: environmentUrl, status: "ready", reason: null }),
+    [environmentUrl],
+  );
+  const handleEnvironmentError = useCallback(
+    () => setEnvironmentLoadState({ url: environmentUrl, status: "failed", reason: "HDR_LOAD" }),
+    [environmentUrl],
+  );
+  const handleScenePreparationState = useCallback((next) => {
+    setScenePreparationState(next);
+    if (["ready", "degraded", "failed"].includes(next.status)) setModelReady(true);
+  }, []);
   const isShowcase = viewerState.viewMode === "showcase";
   const hotspotNavigation = useMemo(
     () => resolveHotspotNavigationRuntime(product, {
@@ -389,6 +417,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     <section
       className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
       data-model-ready={modelReady ? "true" : "false"}
+      data-scene-preparation={scenePreparationState.status}
       ref={shellRef}
     >
       <div className="pv-canvas" ref={canvasRef}>
@@ -401,6 +430,15 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
           <Suspense fallback={<CanvasLoadingScene />}>
             <CanvasCaptureController captureRef={captureFrameRef} />
             <CameraFovController fov={fov} />
+            {product.modelUrl && (
+              <ScenePreparationCoordinator
+                key={sceneGeneration}
+                generation={sceneGeneration}
+                manifest={sceneManifest}
+                onStateChange={handleScenePreparationState}
+                resourceStates={sceneResourceStates}
+              />
+            )}
             <ProductViewerScene
               activeColor={activeVariant.color}
               activeColorId={viewerState.activeColorId}
@@ -415,12 +453,14 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               hotspotsVisible={!quickView && viewerState.hotspotsVisible && !activeHotspot}
               lightingConfig={viewerState.lightingConfig}
               modelUrl={product.modelUrl}
+              onEnvironmentError={handleEnvironmentError}
+              onEnvironmentReady={handleEnvironmentReady}
               onHotspotClick={handleHotspotClick}
               onModelError={() => {
                 setModelLoadError(product.modelUrl);
-                setModelReady(true);
+                setModelResourceReady(false);
               }}
-              onModelReady={() => setModelReady(true)}
+              onModelReady={() => setModelResourceReady(true)}
               showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
               viewMode={viewerState.viewMode}
             />
