@@ -7,6 +7,7 @@
     "dev": "vite",
     "test:editor-modes": "node --test tests/productEditorModes.test.js",
     "test:asset-availability": "node --test tests/assetPublicAvailability.test.js",
+    "pretest:unit": "node --test tests/assetPublicAvailability.test.js tests/cameraMotionState.test.js tests/cameraTrack.test.js",
     "test:landing": "node --test tests/landingPage.test.js tests/catalogQuery.test.js",
     "build": "vite build",
     "build:staging": "vite build",
