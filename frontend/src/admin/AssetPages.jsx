@@ -28,6 +28,7 @@ import {
 } from "./AdminCommon";
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
+import { getAssetPublicAvailabilityState } from "./assetPublicAvailability.js";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import {
   attachAssetPreviewImage,
@@ -80,6 +81,20 @@ export function AssetStatus({ asset }) {
   const { t } = useTranslation("admin");
   if (!asset) return <span className="admin-muted">{t("assets.unlinked")}</span>;
   return <StatusBadge status={asset.status} />;
+}
+
+function PublicAvailabilityBadge({ asset }) {
+  const { t } = useTranslation("admin");
+  const state = getAssetPublicAvailabilityState(asset);
+  const errorCode = asset.publicVerificationError?.code;
+  return (
+    <span
+      className={`admin-assets-data-pill admin-assets-public-state admin-assets-public-state--${state.kind}`}
+      title={errorCode ? `${t(state.labelKey)} (${errorCode})` : t(state.labelKey)}
+    >
+      {t(state.labelKey)}
+    </span>
+  );
 }
 
 export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "assets-list", assetId = null }) {
@@ -477,6 +492,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                   <th>{t("products.colPreview")}</th>
                   <SortableHeader label={t("assets.colFile")} column="sizeBytes" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "sizeBytes")} />
                   <SortableHeader label={t("assets.colLastValidated")} column="lastValidatedAt" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "lastValidatedAt")} />
+                  <th>{t("assets.colPublicAvailability")}</th>
                   <th>{t("assets.colReferencedBy")}</th>
                   <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                 </tr>
@@ -507,6 +523,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                       </div>
                     </td>
                     <td><span className="admin-assets-data-pill">{formatDate(asset.lastValidatedAt)}</span></td>
+                    <td><PublicAvailabilityBadge asset={asset} /></td>
                     <td>
                       <div className="admin-assets-ref-cell">
                         {(asset.referencedBy?.length ?? 0) > 0 ? (
