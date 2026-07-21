@@ -45,6 +45,8 @@ Implemented and covered in the current checkout:
 - Asset lifecycle with safe relative keys, local/R2 providers, direct upload,
   validation, asynchronous MODEL/HDR preview jobs, cleanup/audit scripts, and a
   public Worker allowlist.
+  Asset records also track whether the visitor-facing public origin has been
+  verified; this is independent from private storage validation.
 - Vietnamese and English frontend UI. Operator-authored content is stored and
   displayed unchanged.
 
@@ -87,6 +89,9 @@ deployed without separate evidence.
   allowlisted `products/`, `hdr/`, and `public/` keys remain readable.
 - Public Worker prefixes are `public/`, `images/`, `products/`, `hdr/`,
   `environments/`, and `models/`.
+- `Asset.publicAvailability` starts as `UNKNOWN`. Production/staging validation
+  checks the exact public URL; `ASSET_PUBLIC_ENFORCEMENT=true` blocks publish
+  until the successful check is fresh. The default remains warning/audit mode.
 
 ### Main data model
 

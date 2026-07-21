@@ -20,6 +20,9 @@ history.
 - Storage provider is selectable local or R2. Direct R2 uploads bypass backend
   file transfer but completion revalidates the stored object.
 - Public R2 access is allowlist-based and read-only; no bucket listing.
+- Storage validation and public availability are separate facts. Public-origin
+  checks use HEAD, with a bounded Range GET fallback, and publishing may enforce
+  a fresh successful public check through an explicit environment flag.
 - New uploads use flat `models/`, `environments/`, and `images/` prefixes.
 - MODEL/HDR readiness and all referenced resources are validated at publish.
 - Hotspot media currently offers IMAGE only; video waits for a validated
@@ -76,4 +79,3 @@ history.
 - Ordered hotspot navigation replaces new Guided Tour authoring. Legacy TourStep
   remains dual-readable until an observed, reversible migration proves removal
   safe.
-

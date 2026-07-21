@@ -111,6 +111,19 @@ The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
 Production was neither audited nor mutated.
 
+Public-origin availability is audited separately from R2/provider validation:
+
+```powershell
+cd backend
+npm run asset:availability-audit -- --limit=100
+```
+
+This command is report-only unless `--apply` is explicitly supplied. Review its
+cursor, referenced asset keys and `UNAVAILABLE` findings before any repair.
+Enable `ASSET_PUBLIC_ENFORCEMENT=true` only after an approved audit/repair
+window; it blocks publishing assets that have not recently verified through the
+same public origin visitors use.
+
 The preview worker requires headless Chromium and WebGL. Verify once after every
 host/image change. Three.js warnings currently known:
 
