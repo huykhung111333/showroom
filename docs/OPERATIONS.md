@@ -124,6 +124,27 @@ Enable `ASSET_PUBLIC_ENFORCEMENT=true` only after an approved audit/repair
 window; it blocks publishing assets that have not recently verified through the
 same public origin visitors use.
 
+MODEL revalidation also calculates `metadata.modelComplexity`. Review hard-limit
+validation errors and recommended warnings in Asset detail; optimize and upload a
+new object rather than bypassing the budget. Do not estimate complexity from file
+size. Product legacy environments can be inventoried without writes with:
+
+```powershell
+cd backend
+npm run product:environment-audit
+```
+
+Applying an approved mapping requires the command's explicit apply flag; changing
+published snapshots, importing HDR into R2, or running against staging/production
+remains a separately authorized operation.
+
+Before Product rollout, smoke editor, public detail, quick-view and Product modal
+at Chrome 1280×720 on the integrated-GPU baseline. Confirm no third-party HDR
+request, no loading overlay after a 4 s desktop/6 s constrained preparation
+timeout, transition p95 below 33 ms and no continuous stall over 250 ms. Repeat on
+a real mid-range Android device from 2023 or newer at staging; CI is not evidence
+for physical-device GPU performance.
+
 The preview worker requires headless Chromium and WebGL. Verify once after every
 host/image change. Three.js warnings currently known:
 
@@ -152,3 +173,6 @@ External writes, migrations, backfills, R2 repair, push/deploy, and final GO nee
 explicit authorization. Rollback application code independently from additive
 schema where possible; do not drop new tables or data during an emergency code
 rollback.
+For Product 3D rollback, deploy the previous artifact and set
+`ASSET_PUBLIC_ENFORCEMENT=false`; retain additive availability/complexity metadata
+and the Environment catalog. Do not roll back by deleting verification records.

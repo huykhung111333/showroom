@@ -25,6 +25,9 @@ history.
   a fresh successful public check through an explicit environment flag.
 - New uploads use flat `models/`, `environments/`, and `images/` prefixes.
 - MODEL/HDR readiness and all referenced resources are validated at publish.
+- Product environment selection uses the Environment catalog as its sole source
+  of truth. Public HDR URLs are resolved at response time and Product renderers
+  never fetch Drei preset assets from third-party origins.
 - Hotspot media currently offers IMAGE only; video waits for a validated
   `VIDEO` kind.
 
@@ -71,6 +74,15 @@ history.
 ## Three.js and content behavior
 
 - Showroom editor/viewer use React Three Fiber, not a fork of Three.js Editor.
+- Product editor/viewer have one imperative camera owner. Programmatic motion and
+  user interaction share a spherical-orbit state machine; Zustand does not receive
+  per-frame camera writes. Showroom migration to this runtime is deferred.
+- Product scene preparation is generation-scoped and bounded. Model failure is
+  fatal; optional HDR or renderer preparation failure is degraded and falls back
+  to Default Studio so interaction remains available.
+- Product quality is derived from validated model complexity and coarse capability
+  buckets. Runtime adaptation is monotonic downward within a session; filenames
+  and manual operator bypasses are not quality inputs.
 - Demand rendering reports performance only during active contiguous render
   windows; idle FPS is unavailable, not zero.
 - Hotspot schema v2 lives in snapshot JSON. Rich body uses a closed marker parser,

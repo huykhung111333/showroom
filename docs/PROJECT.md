@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-07-19.
+Last verified against the local checkout: 2026-07-21.
 
 ## Product and components
 
@@ -27,6 +27,9 @@ Implemented and covered in the current checkout:
 - Product Visual Editor with draft autosave, optimistic revision conflicts,
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
   ordered hotspot navigation, intro animation, preview tokens, and click counts.
+  Product editor and all Product viewer modes share one camera-motion owner and
+  a generation-scoped scene preparation coordinator; failed HDR/GPU preparation
+  degrades to the internal studio environment without trapping the loading UI.
 - Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
   publishing, room types, environment/lighting, IMAGE placements, local GLB
   imports, lifecycle transitions, scale validation, and active-render telemetry.
@@ -92,6 +95,26 @@ deployed without separate evidence.
 - `Asset.publicAvailability` starts as `UNKNOWN`. Production/staging validation
   checks the exact public URL; `ASSET_PUBLIC_ENFORCEMENT=true` blocks publish
   until the successful check is fresh. The default remains warning/audit mode.
+- MODEL validation records schema-versioned geometry/material/texture complexity.
+  Hard safety limits invalidate the asset; recommended-limit findings select a
+  constrained renderer tier. Missing legacy metadata is reported as unknown and
+  must be populated by revalidation, never inferred from file size.
+
+### Product 3D runtime
+
+- `CameraMotionController` is the only Product runtime allowed to write camera
+  position and controls target. Intro, focus, reset, wheel and pointer input use
+  the same precedence/state machine and commit pose only at transition or input end.
+- Product configuration stores an Environment catalog ID. API responses resolve
+  its READY HDR asset to a public URL; snapshots never persist that URL. Empty or
+  unresolved environments use Default Studio, and Product runtime does not load
+  Drei third-party presets.
+- Scene readiness follows an explicit model/HDR/variant manifest and generation.
+  Stale callbacks are ignored; HDR/compile timeout is degraded while model load
+  failure is failed.
+- Quality profiles are deterministic (`high`, `balanced`, `constrained`) and set
+  DPR, shadows, environment resolution and hotspot work frequency. A session may
+  lower quality after sustained p95 frame time over 33 ms, but never auto-raise it.
 
 ### Main data model
 

@@ -22,6 +22,10 @@ the current contract is in `PROJECT.md`.
 
 ## P1 — Product and editor completion
 
+- Run the Product 3D staging benchmark on the accepted integrated-GPU desktop and
+  a physical mid-range Android 2023+ device using file-cabinets, Orion, broken HDR
+  and rapid model/environment switching fixtures. Tune global tiers/budgets when
+  needed; do not introduce per-model exceptions.
 - Complete manual Showroom editor QA at 1280×720 and 1440×900: load/edit/media,
   save/publish, keyboard flow, scale boundary, telemetry and thumbnail fallback.
   Run final screenshot, axe, Lighthouse, console and network review.
@@ -46,6 +50,9 @@ the current contract is in `PROJECT.md`.
   rollout that retains authoritative scanning until parity is proven.
 - Continue decomposing the 4,000+ line Showroom editor by capability: inspector,
   save/API orchestration, camera/keyboard controller, and layout shell.
+- Migrate Showroom camera ownership and scene preparation to the reusable Product
+  motion/coordinator modules after Product staging evidence is accepted; do not
+  extend the older multi-writer/warm-up pattern meanwhile.
 - Add an initial-route total bundle budget, optional viewer prefetch based on
   measured benefit, and GPU/material lifecycle browser measurements.
 - Remove dead/shared base CSS only after page-by-page visual regression exists.
