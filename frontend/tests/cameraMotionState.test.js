@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCameraMotionState, reduceCameraMotion } from "../src/camera-motion/cameraMotionState.js";
+import { createCameraMotionRuntime } from "../src/camera-motion/cameraMotionRuntime.js";
 
 test("user interaction cancels programmatic motion and blocks new motion until it ends", () => {
   let state = reduceCameraMotion(createCameraMotionState(), { type: "START", kind: "intro", requestId: "i1", track: {} });
@@ -26,4 +27,21 @@ test("stale completion cannot finish the current request", () => {
   state = reduceCameraMotion(state, { type: "START", kind: "intro", requestId: "i2", track: {} });
   assert.equal(reduceCameraMotion(state, { type: "COMPLETE", requestId: "i1" }), state);
   assert.equal(reduceCameraMotion(state, { type: "COMPLETE", requestId: "i2" }).mode, "idle");
+});
+
+test("runtime exposes one imperative ownership contract", () => {
+  const transitions = [];
+  const runtime = createCameraMotionRuntime((state) => transitions.push(state.mode));
+  runtime.start({ kind: "intro", requestId: "intro-1" });
+  assert.equal(runtime.getTransitionState().mode, "intro");
+  runtime.start({ kind: "hotspotFocus", requestId: "focus-1" });
+  assert.equal(runtime.getTransitionState().requestId, "focus-1");
+  runtime.beginUserInteraction("wheel");
+  assert.equal(runtime.getTransitionState().mode, "userInteract");
+  runtime.endUserInteraction();
+  assert.equal(runtime.getTransitionState().mode, "idle");
+  runtime.reset({ requestId: "reset-1" });
+  runtime.cancel("unmount");
+  assert.equal(runtime.getTransitionState().cancelReason, "unmount");
+  assert.ok(transitions.includes("hotspotFocus"));
 });

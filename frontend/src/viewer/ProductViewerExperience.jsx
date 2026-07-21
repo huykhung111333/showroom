@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { accountLibraryApi } from "../account/accountLibraryApi.js";
-import { IntroAnimController } from "../canvas/IntroAnimController";
+import { CameraMotionController } from "../camera-motion/CameraMotionController";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
@@ -25,10 +25,7 @@ import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarou
 import { recordHotspotClick } from "../public/publicApi";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
-  CameraFocusController,
   CameraFovController,
-  CameraHomeController,
-  SmoothZoomController,
 } from "./ViewerCameraControllers";
 import {
   getTourSteps,
@@ -89,9 +86,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const [introReplayCounter, setIntroReplayCounter] = useState(0);
   const [modelLoadError, setModelLoadError] = useState(null);
   const [modelReady, setModelReady] = useState(!product.modelUrl);
-  const introActiveRef = useRef(false);
   const introAutoPlayedRef = useRef(false);
-  const focusActiveRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
@@ -167,6 +162,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     viewerState.cameraConfig?.position ?? viewerState.cameraConfig?.cameraPosition ?? product.cameraConfig?.position,
     [0, 1.2, 4],
   );
+  const cameraHomeKey = `${product.modelUrl ?? "none"}:${viewerState.viewMode}:${cameraPosition.join(",")}:${homeTarget.join(",")}`;
   const isShowcase = viewerState.viewMode === "showcase";
   const hotspotNavigation = useMemo(
     () => resolveHotspotNavigationRuntime(product, {
@@ -405,7 +401,6 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
           <Suspense fallback={<CanvasLoadingScene />}>
             <CanvasCaptureController captureRef={captureFrameRef} />
             <CameraFovController fov={fov} />
-            <CameraHomeController target={homeTarget} />
             <ProductViewerScene
               activeColor={activeVariant.color}
               activeColorId={viewerState.activeColorId}
@@ -429,11 +424,6 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
               viewMode={viewerState.viewMode}
             />
-            <CameraFocusController
-              focusActiveRef={focusActiveRef}
-              onComplete={completePendingHotspotAction}
-              request={focusRequest}
-            />
             <OrbitControls
               dampingFactor={0.15}
               enableDamping
@@ -444,19 +434,17 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
               minDistance={zoomLimits.minDistance}
               minPolarAngle={isShowcase ? 0 : undefined}
-              onStart={handleCameraInteractionStart}
               rotateSpeed={0.8}
             />
-            <SmoothZoomController
-              focusActiveRef={focusActiveRef}
-              introActiveRef={introActiveRef}
-              onUserZoomStart={handleCameraInteractionStart}
-              resetKey={focusRequest?.id}
-            />
-            <IntroAnimController
-              config={introConfig}
-              introActiveRef={introActiveRef}
-              replayCounter={introReplayCounter}
+            <CameraMotionController
+              focusRequest={focusRequest}
+              homeKey={cameraHomeKey}
+              homePose={{ position: cameraPosition, target: homeTarget }}
+              introConfig={introConfig}
+              introRequestKey={`${cameraHomeKey}:${introReplayCounter}`}
+              onFocusComplete={completePendingHotspotAction}
+              onUserInteractionStart={handleCameraInteractionStart}
+              resetKey={0}
             />
           </Suspense>
         </Canvas>

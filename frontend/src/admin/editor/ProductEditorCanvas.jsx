@@ -1,19 +1,15 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PCFShadowMap, Vector3 } from "three";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { PCFShadowMap } from "three";
+import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport, useProgress } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
-import { HotspotPreviewCamera } from "./HotspotPreviewCamera";
-import { IntroAnimController } from "../../canvas/IntroAnimController";
+import { CameraMotionController } from "../../camera-motion/CameraMotionController";
+import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { SceneWarmupBridge } from "../../showroom-v2/SceneWarmupBridge";
-
-function toVectorArray(vector) {
-  return [vector.x, vector.y, vector.z].map((value) => Number(value.toFixed(4)));
-}
 
 function resolveZoomLimits(cameraConfig) {
   const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
@@ -39,44 +35,6 @@ function CameraController({ fov }) {
       camera.updateProjectionMatrix();
     }
   }, [fov, camera]);
-  return null;
-}
-
-function CameraResetController() {
-  const { controls } = useThree();
-  const resetCounter = useProductEditorStore((s) => s._cameraResetCounter);
-
-  useEffect(() => {
-    if (!controls || resetCounter === 0) return;
-    controls.reset();
-  }, [resetCounter, controls]);
-
-  return null;
-}
-
-function CameraHomeController({ lockTarget = false, resetKey, target = [0, 0.8, 0] }) {
-  const { camera, controls } = useThree();
-  const appliedKeyRef = useRef(null);
-  const targetRef = useRef(new Vector3(...target));
-  const deltaRef = useRef(new Vector3());
-
-  useFrame(() => {
-    targetRef.current.set(target[0], target[1], target[2]);
-    if (appliedKeyRef.current === resetKey && !lockTarget) return;
-    const lookTarget = targetRef.current;
-    if (controls?.target) {
-      if (lockTarget && controls.target.distanceToSquared(lookTarget) > 0.000001) {
-        deltaRef.current.copy(lookTarget).sub(controls.target);
-        camera.position.add(deltaRef.current);
-      }
-      controls.target.copy(lookTarget);
-      controls.update?.();
-    } else {
-      camera.lookAt(lookTarget);
-    }
-    appliedKeyRef.current = resetKey;
-  }, -2);
-
   return null;
 }
 
@@ -162,102 +120,6 @@ function combinedProgressIsDownloading(progress) {
   return Boolean(progress.active || progress.item || (Number.isFinite(progress.progress) && progress.progress > 0 && progress.progress < 100));
 }
 
-// Fixed camera height above orbit target — matches initial camera.y=2 with target.y=0.
-// phi = acos(H/r) naturally gives: far → near eye level, close → from above.
-// This replicates the reference's fixed-height orbit behavior.
-// Replicates the reference demo's smooth zoom: targetR accumulates on wheel events,
-// and the camera radius lerps toward it each frame (exponential decay, factor 0.08).
-// OrbitControls applies zoom immediately — this replaces it with a smooth version.
-const ZOOM_LERP = 0.08;
-const ZOOM_SENSITIVITY = 0.0012; // radius changes ~12% per 100px deltaY
-
-function SmoothZoomController({ focusActiveRef, introActiveRef, resetKey }) {
-  const { camera, controls, gl } = useThree();
-  const targetR = useRef(null);
-
-  // A new hotspot-focus transition or a Reset View click invalidates whatever
-  // radius the wheel had been accumulating — without this, once the blocked
-  // frames above resume, the lerp immediately pulls the camera back toward
-  // the stale pre-transition/pre-reset zoom level instead of holding the
-  // position the transition/reset just produced.
-  useEffect(() => {
-    targetR.current = null;
-  }, [resetKey]);
-
-  useEffect(() => {
-    function onWheel(e) {
-      e.preventDefault();
-      // Wheel zoom never fires OrbitControls' "start" event (that only
-      // covers drag/touch), so without this the intro animation keeps
-      // driving camera.position every frame and the user's scroll silently
-      // accumulates in targetR until the intro finishes, then jumps.
-      if (introActiveRef) introActiveRef.current = false;
-      const r = camera.position.distanceTo(controls.target);
-      if (targetR.current === null) targetR.current = r;
-      // Clamp raw deltaY to avoid giant jumps on high-res touchpads
-      const delta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100);
-      const next = targetR.current * (1 + delta * ZOOM_SENSITIVITY);
-      targetR.current = Math.max(controls.minDistance ?? 0.5, Math.min(controls.maxDistance ?? 50, next));
-    }
-    gl.domElement.addEventListener("wheel", onWheel, { passive: false });
-    return () => gl.domElement.removeEventListener("wheel", onWheel);
-  }, [camera, controls, gl, introActiveRef]);
-
-  // Priority 1: run after OrbitControls (priority 0) so rotation is already applied.
-  // We then adjust only the radial component of camera position.
-  useFrame(() => {
-    // Blocked while the intro animation or a hotspot-focus transition is
-    // driving the camera itself — otherwise this lerp fights that motion and
-    // visibly bends/drifts the intended path (see HotspotPreviewCamera).
-    if (introActiveRef?.current || focusActiveRef?.current) return;
-    if (!controls) return;
-    const minDistance = controls.minDistance ?? 0.5;
-    const maxDistance = controls.maxDistance ?? 50;
-    const actualR = camera.position.distanceTo(controls.target);
-    if (targetR.current === null) { targetR.current = Math.max(minDistance, Math.min(maxDistance, actualR)); return; }
-    targetR.current = Math.max(minDistance, Math.min(maxDistance, targetR.current));
-
-    const lerpedR = actualR + (targetR.current - actualR) * ZOOM_LERP;
-    if (Math.abs(lerpedR - actualR) < 0.0001) return;
-
-    const dir = camera.position.clone().sub(controls.target).normalize();
-    camera.position.copy(controls.target).addScaledVector(dir, lerpedR);
-  }, 1);
-
-  return null;
-}
-
-function CameraStateTracker({ focusActiveRef, introActiveRef }) {
-  const { camera, controls } = useThree();
-  const setCurrentCameraState = useProductEditorStore((s) => s.setCurrentCameraState);
-
-  useEffect(() => {
-    function syncCameraState() {
-      // OrbitControls fires "change" on every programmatic camera.position
-      // write too, not just user drag/zoom — so while the intro animation or
-      // a hotspot-focus transition is driving the camera, this listener was
-      // firing a Zustand setCurrentCameraState() write on every single
-      // animation frame. That update is read by both this component and
-      // SettingsPanel, so it forced two React re-renders per frame for the
-      // whole ~1.5-2.5s animation — competing with the WebGL render loop for
-      // main-thread time and reading as visible jitter/stutter. Skipping it
-      // here is safe: currentCameraState only feeds the "Save focus from
-      // current camera" button, which isn't shown during either animation.
-      if (introActiveRef?.current || focusActiveRef?.current) return;
-      setCurrentCameraState({
-        position: toVectorArray(camera.position),
-        target: controls?.target ? toVectorArray(controls.target) : [0, 0, 0],
-      });
-    }
-
-    syncCameraState();
-    controls?.addEventListener?.("change", syncCameraState);
-    return () => controls?.removeEventListener?.("change", syncCameraState);
-  }, [camera, controls, setCurrentCameraState, focusActiveRef, introActiveRef]);
-
-  return null;
-}
-
 function shouldIgnoreHotspotFocusShortcut(event) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return true;
   const target = event.target;
@@ -279,6 +141,7 @@ export function ProductEditorCanvas() {
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
   const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
+  const setCurrentCameraState = useProductEditorStore((s) => s.setCurrentCameraState);
   const setSelectedHotspotFocusFromCurrentCamera = useProductEditorStore((s) => s.setSelectedHotspotFocusFromCurrentCamera);
   const introConfig    = useProductEditorStore((s) => s.draftConfig.introConfig);
   const previewColorId = useProductEditorStore((s) => s.previewColorId);
@@ -292,12 +155,6 @@ export function ProductEditorCanvas() {
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const hotspotPreviewRequest = useProductEditorStore((s) => s.hotspotPreviewRequest);
   const cameraResetCounter = useProductEditorStore((s) => s._cameraResetCounter);
-  const introActiveRef = useRef(false);
-  const focusActiveRef = useRef(false);
-  // Invalidates SmoothZoomController's accumulated wheel radius whenever a
-  // new hotspot-focus preview starts or Reset View is clicked, so it doesn't
-  // pull the camera back toward a now-stale zoom level (see SmoothZoomController).
-  const zoomResetKey = `${hotspotPreviewRequest?.nonce ?? "none"}:${cameraResetCounter}`;
   const focusSaveTimerRef = useRef(null);
   const [modelLoadError, setModelLoadError] = useState(null);
   const [focusSaveState, setFocusSaveState] = useState("idle");
@@ -312,6 +169,21 @@ export function ProductEditorCanvas() {
   const isMovingHotspot = editorMode === "hotspot" && Boolean(movingHotspotLocalId);
   const isPlacingHotspot = editorMode === "hotspot" && (placementMode !== "idle" || isMovingHotspot);
   const selectedHotspot = (draftConfig.hotspots ?? []).find((hotspot) => (hotspot.localId ?? hotspot.id) === selectedHotspotLocalId);
+  const cameraFocusRequest = useMemo(() => {
+    if (!hotspotPreviewRequest?.localId) return null;
+    const hotspot = (draftConfig.hotspots ?? []).find((entry) => (entry.localId ?? entry.id) === hotspotPreviewRequest.localId);
+    if (!hotspot) return null;
+    const focus = normalizeFocus(hotspot.focus ?? {}, hotspot);
+    if (focus.enabled === false) return null;
+    return {
+      id: `editor-focus:${hotspotPreviewRequest.nonce}`,
+      cameraPosition: focus.cameraPosition,
+      cameraTarget: focus.target,
+      durationMs: focus.durationMs,
+      transitionPreset: focus.transitionPreset,
+      easingId: focus.easingId,
+    };
+  }, [draftConfig.hotspots, hotspotPreviewRequest]);
   const selectedHotspotFocusCustomized = selectedHotspot?.focus?.customized === true;
   const showHotspotFocusBar = editorMode === "hotspot" && Boolean(selectedHotspotLocalId) && !isPlacingHotspot;
   const canSaveHotspotFocus = Boolean(currentCameraState?.position);
@@ -412,7 +284,10 @@ export function ProductEditorCanvas() {
   }, [modelUrl, setModelLoadState]);
   const modelTarget = modelFrame?.center ?? [0, 0.5, 0];
   const cameraHomeKey = `${modelUrl ?? "none"}:${viewMode}:${modelTarget.map((value) => Number(value).toFixed(3)).join(",")}`;
-  const lockShowcaseTarget = isShowcase && editorMode !== "hotspot";
+  const cameraHomePose = {
+    position: draftConfig.cameraConfig?.position ?? [0, 2, 5],
+    target: draftConfig.cameraConfig?.target ?? modelTarget,
+  };
 
   return (
     <div className="pe-canvas-root">
@@ -426,7 +301,6 @@ export function ProductEditorCanvas() {
         >
         <Suspense fallback={null}>
           <CameraController fov={draftConfig.cameraConfig?.fov} />
-          <CameraHomeController lockTarget={lockShowcaseTarget} resetKey={cameraHomeKey} target={modelTarget} />
           <SceneWarmupBridge active={combinedLoading || !modelUrl || showLoadError} onReady={handleSceneReady} />
           <EditorScene
             activeColor={activeVariant.color}
@@ -438,7 +312,6 @@ export function ProductEditorCanvas() {
             selectedMaterialTargetName={selectedMaterialTargetName}
             viewMode={viewMode}
           />
-          <HotspotPreviewCamera focusActiveRef={focusActiveRef} />
           <OrbitControls
             makeDefault
             minDistance={zoomLimits.minDistance}
@@ -451,14 +324,15 @@ export function ProductEditorCanvas() {
             enablePan={!isShowcase}
             enableZoom={false}
           />
-          <SmoothZoomController introActiveRef={introActiveRef} focusActiveRef={focusActiveRef} resetKey={zoomResetKey} />
-          <IntroAnimController
-            config={introConfig}
-            replayCounter={replayCounter}
-            introActiveRef={introActiveRef}
+          <CameraMotionController
+            focusRequest={cameraFocusRequest}
+            homeKey={cameraHomeKey}
+            homePose={cameraHomePose}
+            introConfig={introConfig}
+            introRequestKey={`${cameraHomeKey}:${replayCounter}`}
+            onCommit={setCurrentCameraState}
+            resetKey={cameraResetCounter}
           />
-          <CameraResetController />
-          <CameraStateTracker focusActiveRef={focusActiveRef} introActiveRef={introActiveRef} />
           <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
             <GizmoViewport
               axisColors={["#f87171", "#4ade80", "#60a5fa"]}

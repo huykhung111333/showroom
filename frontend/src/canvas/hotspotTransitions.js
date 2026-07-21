@@ -1,10 +1,8 @@
 import { Vector3 } from "three";
 
-// Shared camera-transition engine for hotspot focus, used by both the viewer
-// (CameraFocusController) and the editor preview (HotspotPreviewCamera). Each
-// preset traces a genuinely different path so the dropdown means something; the
-// easing table controls the timing curve. `sample` writes into caller-provided
-// output vectors so it allocates nothing per frame.
+// Timing/path helpers retained for snapshot compatibility. Product camera
+// ownership lives in CameraMotionController; it uses resolveEasing() while
+// constraining every sampled pose in spherical orbit space.
 
 const BACK_C1 = 1.70158;
 const BACK_C3 = BACK_C1 + 1;
