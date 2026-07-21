@@ -26,6 +26,12 @@ enum AssetStatus {
   MISSING
 }
 
+enum AssetPublicAvailability {
+  UNKNOWN
+  AVAILABLE
+  UNAVAILABLE
+}
+
 enum AssetPreviewJobStatus {
   PENDING
   PROCESSING
@@ -143,6 +149,10 @@ model Asset {
   metadata                   Json?
   validationErrors           Json?
   lastValidatedAt            DateTime?
+  publicAvailability         AssetPublicAvailability @default(UNKNOWN)
+  lastPublicVerifiedAt       DateTime?
+  publicEtag                 String?
+  publicVerificationError    Json?
   modelProducts              Product[]           @relation("ProductModelAsset")
   productThumbnails          Product[]           @relation("ProductThumbnail")
   hdrEnvironments            Environment[]       @relation("EnvironmentHdrAsset")
