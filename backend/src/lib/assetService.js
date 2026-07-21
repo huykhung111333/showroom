@@ -172,8 +172,11 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
   });
   // Local/test validation must remain offline. Production/staging validates the
   // visitor-facing Worker URL separately from the storage-provider inspection.
-  if (!["production", "staging"].includes(process.env.NODE_ENV)) return validated;
-  const publicResult = await verifyPublicAsset(validated, { resolvePublicUrl: storageProvider.resolvePublicUrl });
+  if (!storageConfig.publicVerification.verifyOnValidate) return validated;
+  const publicResult = await verifyPublicAsset(validated, {
+    resolvePublicUrl: storageProvider.resolvePublicUrl,
+    timeoutMs: storageConfig.publicVerification.timeoutMs,
+  });
   return client.asset.update({
     where: { id: validated.id },
     data: {
@@ -351,7 +354,11 @@ export function assertReadyAsset(asset, kind, label) {
   if (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0) {
     return `${label} asset has unresolved validation errors`;
   }
-  if (process.env.ASSET_PUBLIC_ENFORCEMENT === "true" && !isPublicVerificationFresh(asset)) {
+  if (storageConfig.publicVerification.enforceAtPublish && !isPublicVerificationFresh(
+    asset,
+    new Date(),
+    storageConfig.publicVerification.maxAgeMs,
+  )) {
     return `${label} asset has not been verified at the public origin`;
   }
   return null;

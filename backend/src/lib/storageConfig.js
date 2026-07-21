@@ -9,6 +9,7 @@ const DEFAULT_LIMITS = {
 
 const boundedInteger = (minimum, maximum, fallback) =>
   z.coerce.number().int().min(minimum).max(maximum).default(fallback);
+const booleanString = z.enum(["true", "false"]).optional();
 
 const baseSchema = z.object({
   STORAGE_PROVIDER: z.enum(["local", "r2"]).optional(),
@@ -18,6 +19,10 @@ const baseSchema = z.object({
   ASSET_MAX_HDR_BYTES: boundedInteger(1, 5368709120, DEFAULT_LIMITS.HDR),
   ASSET_MAX_IMAGE_BYTES: boundedInteger(1, 1073741824, DEFAULT_LIMITS.IMAGE),
   ASSET_MAX_OTHER_BYTES: boundedInteger(1, 1073741824, DEFAULT_LIMITS.OTHER),
+  ASSET_PUBLIC_VERIFY_ON_VALIDATE: booleanString,
+  ASSET_PUBLIC_ENFORCEMENT: booleanString,
+  ASSET_PUBLIC_VERIFICATION_MAX_AGE_SECONDS: boundedInteger(60, 86400, 900),
+  ASSET_PUBLIC_VERIFICATION_TIMEOUT_MS: boundedInteger(500, 30000, 8000),
 });
 
 const requiredR2String = z.string().trim().min(1);
@@ -34,6 +39,14 @@ export function parseStorageConfig(env = process.env) {
       HDR: base.ASSET_MAX_HDR_BYTES,
       IMAGE: base.ASSET_MAX_IMAGE_BYTES,
       OTHER: base.ASSET_MAX_OTHER_BYTES,
+    },
+    publicVerification: {
+      verifyOnValidate: base.ASSET_PUBLIC_VERIFY_ON_VALIDATE == null
+        ? ["production", "staging"].includes(env.NODE_ENV)
+        : base.ASSET_PUBLIC_VERIFY_ON_VALIDATE === "true",
+      enforceAtPublish: base.ASSET_PUBLIC_ENFORCEMENT === "true",
+      maxAgeMs: base.ASSET_PUBLIC_VERIFICATION_MAX_AGE_SECONDS * 1000,
+      timeoutMs: base.ASSET_PUBLIC_VERIFICATION_TIMEOUT_MS,
     },
   };
 

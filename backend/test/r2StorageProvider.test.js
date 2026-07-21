@@ -13,7 +13,12 @@ const config = {
 };
 
 test("storage config defaults to local and R2 fails fast when incomplete", () => {
-  assert.equal(parseStorageConfig({}).provider, "local");
+  const defaults = parseStorageConfig({});
+  assert.equal(defaults.provider, "local");
+  assert.equal(defaults.publicVerification.verifyOnValidate, false);
+  assert.equal(defaults.publicVerification.enforceAtPublish, false);
+  assert.equal(defaults.publicVerification.maxAgeMs, 900_000);
+  assert.equal(defaults.publicVerification.timeoutMs, 8_000);
   assert.throws(() => parseStorageConfig({ STORAGE_PROVIDER: "r2" }));
   assert.throws(() =>
     parseStorageConfig({
@@ -44,6 +49,19 @@ test("storage config defaults to local and R2 fails fast when incomplete", () =>
     }).r2.publicReadOnly,
     true,
   );
+  const verification = parseStorageConfig({
+    ASSET_PUBLIC_VERIFY_ON_VALIDATE: "true",
+    ASSET_PUBLIC_ENFORCEMENT: "true",
+    ASSET_PUBLIC_VERIFICATION_MAX_AGE_SECONDS: "120",
+    ASSET_PUBLIC_VERIFICATION_TIMEOUT_MS: "2500",
+  }).publicVerification;
+  assert.deepEqual(verification, {
+    verifyOnValidate: true,
+    enforceAtPublish: true,
+    maxAgeMs: 120_000,
+    timeoutMs: 2_500,
+  });
+  assert.throws(() => parseStorageConfig({ ASSET_PUBLIC_ENFORCEMENT: "yes" }));
 });
 
 test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and presigned PUT", async () => {
