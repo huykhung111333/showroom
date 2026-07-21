@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
-import { assertReadyAsset } from "./assetService.js";
+import { assertReadyAsset, getAssetPublishIssue, refreshPublicVerificationForAssets } from "./assetService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "./environmentAssets.js";
-import { storageProvider } from "./storageProvider.js";
+import { storageConfig, storageProvider } from "./storageProvider.js";
 import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAccess.js";
 import { createPreviewToken } from "./previewTokenService.js";
 import { ApiError } from "../middleware/errors.js";
@@ -254,8 +254,10 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
     } else if (environment.status !== "PUBLIC") {
       errors.push(issue("ENVIRONMENT_NOT_PUBLIC", "environmentConfig.id", `Selected HDR environment "${environment.name}" is not PUBLIC`));
     } else {
-      const hdrError = assertReadyAsset(environment.hdrAsset, "HDR", "environment HDR");
-      if (hdrError) errors.push(issue("ENVIRONMENT_NOT_READY", "environmentConfig.id", hdrError));
+      const hdrIssue = getAssetPublishIssue(environment.hdrAsset, "HDR", "environment HDR", { field: "environmentConfig.id" });
+      if (hdrIssue) errors.push(hdrIssue.code.startsWith("PUBLIC_ASSET_")
+        ? hdrIssue
+        : issue("ENVIRONMENT_NOT_READY", "environmentConfig.id", hdrIssue.message));
     }
   }
 
@@ -270,8 +272,10 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
       if (!template) {
         errors.push(issue("TEMPLATE_NOT_FOUND", "templateId", "Showroom template was not found"));
       } else if (template.modelAssetId) {
-        const templateAssetError = assertReadyAsset(template.modelAsset, "MODEL", "template model");
-        if (templateAssetError) errors.push(issue("TEMPLATE_MODEL_NOT_READY", "templateId", templateAssetError));
+        const templateAssetIssue = getAssetPublishIssue(template.modelAsset, "MODEL", "template model", { field: "templateId" });
+        if (templateAssetIssue) errors.push(templateAssetIssue.code.startsWith("PUBLIC_ASSET_")
+          ? templateAssetIssue
+          : issue("TEMPLATE_MODEL_NOT_READY", "templateId", templateAssetIssue.message));
       }
     }
   }
@@ -317,9 +321,11 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
         // kind is already narrowed to MODEL/IMAGE (or asset is null) by the
         // check above, so assertReadyAsset's kind-mismatch branch can never
         // fire here — this only exists to trigger its !asset/status checks.
-        const assetError = assertReadyAsset(asset, asset?.kind, "placement asset");
-        if (assetError) {
-          errors.push(issue("PLACEMENT_ASSET_NOT_READY", `${prefix}.assetId`, assetError));
+        const assetIssue = getAssetPublishIssue(asset, asset?.kind, "placement asset", { field: `${prefix}.assetId` });
+        if (assetIssue) {
+          errors.push(assetIssue.code.startsWith("PUBLIC_ASSET_")
+            ? assetIssue
+            : issue("PLACEMENT_ASSET_NOT_READY", `${prefix}.assetId`, assetIssue.message));
         } else if (asset.kind === "MODEL" && asset.sizeBytes && Number(asset.sizeBytes) > MODEL_WARNING_BYTES) {
           warnings.push(issue("MODEL_LARGE", `${prefix}.assetId`, `Model is ${(Number(asset.sizeBytes) / 1_000_000).toFixed(1)} MB; consider optimizing below 10 MB`));
         }
@@ -367,6 +373,7 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
 }
 
 export async function publishShowroomDraft(showroomId, actor, client = prisma) {
+  await preflightShowroomPublishAssets(showroomId, client);
   const result = await validateShowroomDraftForPublish(showroomId, actor, client);
   if (!result.valid) {
     throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
@@ -850,6 +857,45 @@ function objectOrEmpty(value) {
 
 function isVec3(value) {
   return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+export async function preflightShowroomPublishAssets(showroomId, client = prisma) {
+  if (!storageConfig.publicVerification.verifyOnValidate && !storageConfig.publicVerification.enforceAtPublish) {
+    return { checked: 0, skipped: 0, unavailable: 0 };
+  }
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    select: {
+      thumbnailAssetId: true,
+      templateId: true,
+      environmentConfig: true,
+      draft: { select: { configSnapshot: true } },
+    },
+  });
+  if (!showroom) throw new ApiError(404, "Showroom not found");
+  const config = showroom.draft?.configSnapshot && typeof showroom.draft.configSnapshot === "object"
+    ? showroom.draft.configSnapshot
+    : {};
+  const references = [];
+  const addId = (assetId, purpose) => { if (assetId) references.push({ assetId, key: null, purpose }); };
+  addId(config.thumbnailAssetId ?? showroom.thumbnailAssetId, "thumbnail");
+  for (const item of Array.isArray(config.gallery) ? config.gallery : []) {
+    if (item?.assetId ?? item?.imageAssetId) addId(item.assetId ?? item.imageAssetId, "gallery");
+    else if (item?.key) references.push({ assetId: null, key: item.key, purpose: "gallery" });
+  }
+  for (const placement of Array.isArray(config.placements) ? config.placements : []) addId(placement?.assetId, "placement");
+
+  const environmentId = config.environmentConfig?.environmentId ?? config.environmentConfig?.id ?? showroom.environmentConfig?.id;
+  if (environmentId) {
+    const environment = await client.environment.findUnique({ where: { id: environmentId }, select: { hdrAssetId: true } });
+    addId(environment?.hdrAssetId, "environment");
+  }
+  const templateId = config.templateId ?? showroom.templateId;
+  if (templateId) {
+    const template = await client.showroomTemplate.findUnique({ where: { id: templateId }, select: { modelAssetId: true } });
+    addId(template?.modelAssetId, "template");
+  }
+  return refreshPublicVerificationForAssets(references, client);
 }
 
 const MIN_PLACEMENT_SCALE = 0.01;

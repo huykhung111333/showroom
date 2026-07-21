@@ -347,21 +347,99 @@ export async function deleteInvalidAssets(client = prisma) {
   return { deleted: deletable.length, skipped: candidates.length - deletable.length };
 }
 
-export function assertReadyAsset(asset, kind, label) {
-  if (!asset) return `${label} must reference an asset record`;
-  if (asset.kind !== kind) return `${label} must reference a ${kind} asset`;
-  if (asset.status !== "READY") return `${label} asset must be READY (currently ${asset.status})`;
-  if (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0) {
-    return `${label} asset has unresolved validation errors`;
+export function getAssetPublishIssue(asset, kind, label, options = {}) {
+  const field = options.field ?? null;
+  const base = (code, message) => ({
+    code,
+    field,
+    message,
+    availability: asset?.publicAvailability ?? "UNKNOWN",
+    lastVerifiedAt: asset?.lastPublicVerifiedAt ?? null,
+  });
+  if (!asset) return base("ASSET_RECORD_MISSING", `${label} must reference an asset record`);
+  if (asset.kind !== kind) return base("ASSET_KIND_MISMATCH", `${label} must reference a ${kind} asset`);
+  if (asset.status !== "READY") {
+    return base("ASSET_NOT_READY", `${label} asset must be READY (currently ${asset.status})`);
   }
-  if (storageConfig.publicVerification.enforceAtPublish && !isPublicVerificationFresh(
-    asset,
-    new Date(),
-    storageConfig.publicVerification.maxAgeMs,
-  )) {
-    return `${label} asset has not been verified at the public origin`;
+  if (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0) {
+    return base("ASSET_VALIDATION_FAILED", `${label} asset has unresolved validation errors`);
+  }
+
+  const enforcePublic = options.enforcePublic ?? storageConfig.publicVerification.enforceAtPublish;
+  if (!enforcePublic) return null;
+  if (asset.publicAvailability === "UNAVAILABLE") {
+    return base("PUBLIC_ASSET_UNAVAILABLE", `${label} asset is unavailable at the public origin`);
+  }
+  if (asset.publicAvailability !== "AVAILABLE" || !asset.lastPublicVerifiedAt) {
+    return base("PUBLIC_ASSET_UNKNOWN", `${label} asset has not been verified at the public origin`);
+  }
+  const now = options.now ?? new Date();
+  const maxAgeMs = options.maxAgeMs ?? storageConfig.publicVerification.maxAgeMs;
+  if (!isPublicVerificationFresh(asset, now, maxAgeMs)) {
+    return base("PUBLIC_ASSET_STALE", `${label} public verification has expired`);
   }
   return null;
+}
+
+/**
+ * Refresh visitor-facing availability before a publish transaction starts.
+ * Callers pass only asset ids/keys collected from the draft snapshot; this
+ * function deliberately owns network I/O so transactional validators remain
+ * database-only and deterministic.
+ */
+export async function refreshPublicVerificationForAssets(references, client = prisma, options = {}) {
+  const refs = Array.isArray(references) ? references : [];
+  const ids = [...new Set(refs.map((ref) => ref?.assetId).filter(Boolean))];
+  const keys = [...new Set(refs.map((ref) => ref?.key).filter(Boolean))];
+  if (ids.length === 0 && keys.length === 0) return { checked: 0, skipped: 0, unavailable: 0 };
+
+  const assets = await client.asset.findMany({
+    where: {
+      OR: [
+        ...(ids.length > 0 ? [{ id: { in: ids } }] : []),
+        ...(keys.length > 0 ? [{ key: { in: keys } }] : []),
+      ],
+    },
+  });
+  const now = options.now ?? new Date();
+  const maxAgeMs = options.maxAgeMs ?? storageConfig.publicVerification.maxAgeMs;
+  let checked = 0;
+  let skipped = 0;
+  let unavailable = 0;
+
+  for (const asset of assets) {
+    if (asset.status !== "READY" || (Array.isArray(asset.validationErrors) && asset.validationErrors.length > 0)) {
+      skipped += 1;
+      continue;
+    }
+    if (isPublicVerificationFresh(asset, now, maxAgeMs)) {
+      skipped += 1;
+      continue;
+    }
+    const result = await verifyPublicAsset(asset, {
+      resolvePublicUrl: options.resolvePublicUrl ?? storageProvider.resolvePublicUrl,
+      fetchImpl: options.fetchImpl,
+      timeoutMs: options.timeoutMs ?? storageConfig.publicVerification.timeoutMs,
+    });
+    checked += 1;
+    if (result.availability !== "AVAILABLE") unavailable += 1;
+    await client.asset.update({
+      where: { id: asset.id },
+      data: {
+        publicAvailability: result.availability,
+        lastPublicVerifiedAt: now,
+        publicEtag: result.etag,
+        publicVerificationError: result.error,
+      },
+    });
+  }
+  return { checked, skipped, unavailable };
+}
+
+// Compatibility wrapper for call sites that have not yet adopted structured
+// checklist issues. New publish validation should use getAssetPublishIssue().
+export function assertReadyAsset(asset, kind, label) {
+  return getAssetPublishIssue(asset, kind, label)?.message ?? null;
 }
 
 async function inspectAsset(asset, storageKey) {

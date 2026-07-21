@@ -7,6 +7,7 @@ import {
   createDefaultShowroomConfig,
   createShowroomDraft,
   patchShowroomDraft,
+  preflightShowroomPublishAssets,
   preloadEnvironmentsForShowrooms,
   publishShowroomDraft,
   serializeShowroomConfig,
@@ -191,6 +192,7 @@ router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
     await requireShowroom(req.params.id, req.actor, "read");
+    await preflightShowroomPublishAssets(req.params.id);
     res.json(await validateShowroomDraftForPublish(req.params.id, req.actor));
   }),
 );
@@ -232,6 +234,7 @@ router.post(
       throw new ApiError(400, "This showroom does not use the publish review workflow");
     }
 
+    await preflightShowroomPublishAssets(showroom.id);
     const { valid, errors, warnings } = await validateShowroomDraftForPublish(showroom.id, req.actor);
     if (!valid) {
       throw new ApiError(400, "Showroom cannot be submitted for review", { validationErrors: errors });

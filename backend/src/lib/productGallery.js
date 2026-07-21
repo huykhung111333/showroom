@@ -1,4 +1,5 @@
 import prisma from "./prisma.js";
+import { getAssetPublishIssue } from "./assetService.js";
 import { storageProvider } from "./storageProvider.js";
 
 export function normalizeGalleryItems(items) {
@@ -85,7 +86,7 @@ export async function validateGalleryForPublish(config, product, errors, warning
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   const byKey = new Map(assets.map((asset) => [asset.key, asset]));
 
-  for (const item of gallery) {
+  for (const [index, item] of gallery.entries()) {
     const label = item.title || item.key || item.assetId || item.id;
     const asset = (item.assetId && byId.get(item.assetId)) || (item.key && byKey.get(item.key));
     if (!asset) {
@@ -98,6 +99,8 @@ export async function validateGalleryForPublish(config, product, errors, warning
     if (asset.status !== "READY") {
       errors.push({ code: "GALLERY_IMAGE_NOT_READY", field: "gallery", message: `Gallery image "${label}" asset must be READY` });
     }
+    const publicIssue = getAssetPublishIssue(asset, "IMAGE", `Gallery image "${label}"`, { field: `gallery.${index}.assetId` });
+    if (publicIssue?.code.startsWith("PUBLIC_ASSET_")) errors.push(publicIssue);
     if (!item.altText.trim()) {
       warnings.push({ code: "GALLERY_IMAGE_MISSING_ALT", field: "gallery", message: `Gallery image "${label}" is missing alt text` });
     }
@@ -109,6 +112,9 @@ export async function validateGalleryForPublish(config, product, errors, warning
       warnings.push({ code: "THUMBNAIL_IMAGE_NOT_FOUND", field: "thumbnailAssetId", message: "Thumbnail image asset was not found" });
     } else if (thumbnail.kind !== "IMAGE" || thumbnail.status !== "READY") {
       warnings.push({ code: "THUMBNAIL_IMAGE_NOT_READY", field: "thumbnailAssetId", message: "Thumbnail should reference a READY IMAGE asset" });
+    } else {
+      const publicIssue = getAssetPublishIssue(thumbnail, "IMAGE", "Thumbnail image", { field: "thumbnailAssetId" });
+      if (publicIssue?.code.startsWith("PUBLIC_ASSET_")) errors.push(publicIssue);
     }
   }
 }

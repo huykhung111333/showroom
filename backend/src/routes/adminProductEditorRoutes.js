@@ -7,6 +7,7 @@ import {
   validateProductDraftForPublish,
   publishProductDraft,
   publishProductDraftWithin,
+  preflightProductPublishAssets,
   revertProductDraft,
   duplicateProduct,
   productEditorInclude,
@@ -300,6 +301,7 @@ router.post(
   "/:id/validate",
   asyncHandler(async (req, res) => {
     await requireProductExists(req.params.id, req.actor, "write");
+    await preflightProductPublishAssets(req.params.id);
     const result = await validateProductDraftForPublish(req.params.id, req.actor);
     res.json(result);
   }),
@@ -327,6 +329,7 @@ router.post(
       throw new ApiError(400, "This product does not use the publish review workflow");
     }
 
+    await preflightProductPublishAssets(product.id);
     const { valid, errors, warnings } = await validateProductDraftForPublish(product.id, req.actor);
     if (!valid) {
       throw new ApiError(400, "Product cannot be submitted for review", { validationErrors: errors });
@@ -392,6 +395,8 @@ router.post(
       await prisma.publishReview.update({ where: { id: review.id }, data: { status: "STALE" } });
       throw new ApiError(409, "The draft has changed since this review was submitted");
     }
+
+    await preflightProductPublishAssets(product.id);
 
     // Atomic approval: claim the review (conditional flip on status=SUBMITTED)
     // and publish the draft in ONE transaction. If the publish fails or the
@@ -493,6 +498,8 @@ router.post(
     if (review.status === "PUBLISHED" || review.status === "CANCELED") {
       throw new ApiError(409, `Review is already ${review.status.toLowerCase()}`);
     }
+
+    await preflightProductPublishAssets(req.params.id);
 
     // Force through regardless of draftHash/status — escalation path for a
     // stuck SUBMITTED/STALE/REJECTED review (docs/DECISIONS.md).

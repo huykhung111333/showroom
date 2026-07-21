@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
-import { assertReadyAsset } from "./assetService.js";
+import { getAssetPublishIssue, refreshPublicVerificationForAssets } from "./assetService.js";
 import { normalizeGalleryItems, validateGalleryForPublish } from "./productGallery.js";
 import { canAccessResource, isSystemActor } from "./authz.js";
-import { assertProductReferencesUsable } from "./referencedAssets.js";
+import { assertProductReferencesUsable, collectProductAssetReferences } from "./referencedAssets.js";
 import { assertProductDraftReferencesAccessible } from "./productReferenceAccess.js";
 import { createPreviewToken } from "./previewTokenService.js";
-import { storageProvider } from "./storageProvider.js";
+import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
@@ -138,9 +138,11 @@ export async function validateProductDraftForPublish(productId, actor, client = 
     errors.push({ code: "MISSING_MODEL", field: "modelAssetId", message: "A 3D model asset is required to publish" });
   } else {
     const asset = await client.asset.findUnique({ where: { id: modelAssetId } });
-    const assetError = assertReadyAsset(asset, "MODEL", "model asset");
-    if (assetError) {
-      errors.push({ code: "MODEL_NOT_READY", field: "modelAssetId", message: assetError });
+    const assetIssue = getAssetPublishIssue(asset, "MODEL", "model asset", { field: "modelAssetId" });
+    if (assetIssue) {
+      errors.push(assetIssue.code.startsWith("PUBLIC_ASSET_")
+        ? assetIssue
+        : { ...assetIssue, code: "MODEL_NOT_READY", field: "modelAssetId" });
     } else if (asset?.sizeBytes) {
       const bytes = Number(asset.sizeBytes);
       if (bytes > GLB_MAX_BYTES) {
@@ -494,7 +496,33 @@ export async function publishProductDraftWithin(tx, productId, actor) {
  * — review approval uses publishProductDraftWithin instead so it can share a tx.
  */
 export async function publishProductDraft(productId, actor, client = prisma) {
+  await preflightProductPublishAssets(productId, client);
   return client.$transaction((tx) => publishProductDraftWithin(tx, productId, actor));
+}
+
+export async function preflightProductPublishAssets(productId, client = prisma) {
+  if (!storageConfig.publicVerification.verifyOnValidate && !storageConfig.publicVerification.enforceAtPublish) {
+    return { checked: 0, skipped: 0, unavailable: 0 };
+  }
+  const product = await client.product.findUnique({
+    where: { id: productId },
+    select: { modelAssetId: true, thumbnailAssetId: true, draft: { select: { configSnapshot: true } } },
+  });
+  if (!product) throw new ApiError(404, "Product not found");
+  const config = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+    ? product.draft.configSnapshot
+    : {};
+  const references = collectProductAssetReferences({
+    ...config,
+    modelAssetId: config.modelAssetId ?? product.modelAssetId,
+    thumbnailAssetId: config.thumbnailAssetId ?? product.thumbnailAssetId,
+  });
+  const environmentId = config.environmentConfig?.environmentId ?? config.environmentConfig?.id;
+  if (environmentId) {
+    const environment = await client.environment.findUnique({ where: { id: environmentId }, select: { hdrAssetId: true } });
+    if (environment?.hdrAssetId) references.push({ assetId: environment.hdrAssetId, key: null, purpose: "environment" });
+  }
+  return refreshPublicVerificationForAssets(references, client);
 }
 
 // Shared "editor projection" shape for a product row loaded with
