@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assertReadyAsset, getAssetPublishIssue, refreshPublicVerificationForAssets } from "./assetService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "./environmentAssets.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAccess.js";
 import { createPreviewToken } from "./previewTokenService.js";
+import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
 import { ApiError } from "../middleware/errors.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
@@ -205,6 +206,30 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
   const errors = [];
   const warnings = [];
 
+  errors.push(
+    ...validateSceneCollectionIds(config.placements, {
+      path: "placements",
+      label: "Placement",
+      codePrefix: "PLACEMENT",
+      idKeys: ["id", "localId"],
+    }),
+    ...validateSceneCollectionIds(config.gallery, {
+      path: "gallery",
+      label: "Gallery item",
+      codePrefix: "GALLERY_ITEM",
+    }),
+    ...validateSceneCollectionIds(config.lightingConfig?.ceilingLights, {
+      path: "lightingConfig.ceilingLights",
+      label: "Ceiling light",
+      codePrefix: "CEILING_LIGHT",
+    }),
+    ...validateSceneCollectionIds(config.roomConfig?.navigation?.waypoints, {
+      path: "roomConfig.navigation.waypoints",
+      label: "Waypoint",
+      codePrefix: "WAYPOINT",
+    }),
+  );
+
   const name = String(config.name ?? "").trim();
   if (!name) errors.push(issue("MISSING_NAME", "name", "Showroom name is required"));
 
@@ -391,7 +416,7 @@ export async function publishShowroomDraft(showroomId, actor, client = prisma) {
   return client.$transaction(async (tx) => {
     const liveFields = extractShowroomLiveFields(config);
     await tx.showroomPlacement.deleteMany({ where: { showroomId } });
-    const placements = normalizePlacements(config.placements);
+    const placements = normalizePlacements(config.placements, showroomId);
     if (placements.length > 0) {
       await tx.showroomPlacement.createMany({
         data: placements.map((placement, index) => ({
@@ -742,9 +767,12 @@ export function serializePlacement(req, placement) {
   };
 }
 
-export function normalizePlacements(placements) {
+export function normalizePlacements(placements, showroomId = null) {
   return (Array.isArray(placements) ? placements : []).map((placement, index) => ({
-    id: placement.id?.startsWith?.("c") ? placement.id : randomUUID(),
+    id: normalizePublishedPlacementId(
+      showroomId,
+      getStableSceneId(placement, ["id", "localId"]).id ?? randomUUID(),
+    ),
     assetId: placement.assetId,
     linkedProductId: placement.linkedProductId || null,
     instanceLabel: placement.instanceLabel ?? placement.label ?? null,
@@ -759,6 +787,11 @@ export function normalizePlacements(placements) {
     labelConfig: placement.labelConfig ?? null,
     overrides: placement.overrides ?? null,
   }));
+}
+
+function normalizePublishedPlacementId(showroomId, sceneId) {
+  if (!showroomId) return sceneId;
+  return `c${createHash("sha256").update(`${showroomId}\0${sceneId}`).digest("hex").slice(0, 31)}`;
 }
 
 function extractShowroomLiveFields(config) {

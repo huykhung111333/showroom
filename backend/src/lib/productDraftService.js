@@ -10,6 +10,7 @@ import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./productEnvironmentService.js";
 import { evaluateModelComplexity } from "./modelComplexity.js";
+import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -112,6 +113,12 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   const errors = [];
   const warnings = [];
 
+  errors.push(...validateSceneCollectionIds(config.gallery, {
+    path: "gallery",
+    label: "Gallery item",
+    codePrefix: "GALLERY_ITEM",
+  }));
+
   const name = (config.name ?? product.name ?? "").trim();
   if (!name) errors.push({ code: "MISSING_NAME", field: "name", message: "Product name is required" });
 
@@ -207,13 +214,37 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   const colors = Array.isArray(config.colors) ? config.colors : [];
   const materials = Array.isArray(config.materials) ? config.materials : [];
   const steps = Array.isArray(config.tour?.steps) ? config.tour.steps : [];
+  const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
+  errors.push(
+    ...validateSceneCollectionIds(hotspots, {
+      path: "hotspots",
+      label: "Hotspot",
+      codePrefix: "HOTSPOT",
+      idKeys: ["localId"],
+    }),
+    ...validateSceneCollectionIds(steps, {
+      path: "tour.steps",
+      label: "Tour step",
+      codePrefix: "TOUR_STEP",
+      idKeys: ["localId"],
+    }),
+    ...validateSceneCollectionIds(colors, {
+      path: "colors",
+      label: "Color",
+      codePrefix: "COLOR",
+    }),
+    ...validateSceneCollectionIds(materials, {
+      path: "materials",
+      label: "Material",
+      codePrefix: "MATERIAL",
+    }),
+  );
   const colorIdsForHotspots = new Set(colors.map((color) => color?.id).filter(Boolean));
   const materialIdsForHotspots = new Set(materials.map((material) => material?.id).filter(Boolean));
   const tourStepIdsForHotspots = new Set(steps.flatMap((step) => [step?.localId, step?.id]).filter(Boolean));
 
   // Hotspot validation
-  const hotspots = Array.isArray(config.hotspots) ? config.hotspots : [];
-  const seenLocalIds = new Set();
+  const seenLocalIds = new Set(hotspots.map((hotspot) => getStableSceneId(hotspot, ["localId"]).id).filter(Boolean));
   for (const hs of hotspots) {
     if (!hs.title || !String(hs.title).trim()) {
       errors.push({ code: "HOTSPOT_MISSING_TITLE", field: "hotspots", message: `Hotspot "${hs.localId ?? "?"}" is missing a title` });
@@ -230,16 +261,9 @@ export async function validateProductDraftForPublish(productId, actor, client = 
       materialIds: materialIdsForHotspots,
       tourStepIds: tourStepIdsForHotspots,
     });
-    if (hs.localId) {
-      if (seenLocalIds.has(hs.localId)) {
-        errors.push({ code: "HOTSPOT_DUPLICATE_ID", field: "hotspots", message: `Duplicate hotspot localId "${hs.localId}"` });
-      }
-      seenLocalIds.add(hs.localId);
-    }
   }
 
   // Tour step validation
-  const seenTourStepLocalIds = new Set();
   for (const step of steps) {
     if (!step.title || !String(step.title).trim()) {
       errors.push({ code: "TOUR_STEP_MISSING_TITLE", field: "tour", message: `Tour step "${step.localId ?? "?"}" is missing a title` });
@@ -265,12 +289,6 @@ export async function validateProductDraftForPublish(productId, actor, client = 
         errors.push({ code: "TOUR_STEP_INVALID_DURATION", field: "tour", message: `Tour step "${step.localId ?? "?"}" dwellDuration must be between 0 and 60000` });
       }
     }
-    if (step.localId) {
-      if (seenTourStepLocalIds.has(step.localId)) {
-        errors.push({ code: "TOUR_STEP_DUPLICATE_ID", field: "tour", message: `Duplicate tour step localId "${step.localId}"` });
-      }
-      seenTourStepLocalIds.add(step.localId);
-    }
   }
 
   // Color validation
@@ -283,12 +301,7 @@ export async function validateProductDraftForPublish(productId, actor, client = 
     if (color.value && !HEX_RE.test(color.value)) {
       errors.push({ code: "COLOR_INVALID_HEX", field: "colors", message: `Color "${color.id ?? "?"}" value must be a valid hex color (e.g. #fff or #ffffff)` });
     }
-    if (color.id) {
-      if (colorIds.has(color.id)) {
-        errors.push({ code: "COLOR_DUPLICATE_ID", field: "colors", message: `Duplicate color id "${color.id}"` });
-      }
-      colorIds.add(color.id);
-    }
+    if (color.id) colorIds.add(color.id);
     if (!isOriginalColor) {
       validateTargetMaterialNames(
         color.targetMaterialNames,
@@ -315,12 +328,7 @@ export async function validateProductDraftForPublish(productId, actor, client = 
     if (mat.metalness != null && (!Number.isFinite(mat.metalness) || mat.metalness < 0 || mat.metalness > 1)) {
       errors.push({ code: "MATERIAL_INVALID_VALUE", field: "materials", message: `Material "${mat.id ?? "?"}" metalness must be null or between 0 and 1` });
     }
-    if (mat.id) {
-      if (materialIds.has(mat.id)) {
-        errors.push({ code: "MATERIAL_DUPLICATE_ID", field: "materials", message: `Duplicate material id "${mat.id}"` });
-      }
-      materialIds.add(mat.id);
-    }
+    if (mat.id) materialIds.add(mat.id);
     validateTargetMaterialNames(
       mat.targetMaterialNames,
       "materials",
