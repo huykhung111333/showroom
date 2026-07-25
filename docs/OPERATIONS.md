@@ -84,8 +84,10 @@ deploy.
 The frontend bundle gate reads Vite's production manifest and fails if the
 public catalog static graph reaches Three/R3F/Drei, if either viewer loses its
 direct lazy boundary, or if Product and Showroom viewers collapse into one
-chunk. The manifest contract follows Vite's documented `imports` versus
-`dynamicImports` fields:
+chunk. It also sums each unique JavaScript asset in the initial public static
+graph and enforces the approved 250 KiB gzip budget; an increase requires new
+measurements and explicit approval. The manifest contract follows Vite's
+documented `imports` versus `dynamicImports` fields:
 https://vite.dev/guide/backend-integration.html#using-vite-manifest.
 
 `scripts/dependency-audit-policy.json` is the machine-readable reachability

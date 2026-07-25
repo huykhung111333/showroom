@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES,
   collectStaticImports,
+  measureInitialPublicJavaScript,
+  validateInitialPublicJavaScript,
   validatePublicRouteIsolation,
 } from "../scripts/bundleGraph.js";
 
@@ -93,4 +96,43 @@ test("public catalog graph rejects a missing viewer lazy boundary", () => {
       error.includes("ShowroomV2Viewer"),
     ),
   );
+});
+
+test("initial public JavaScript totals each static asset exactly once", () => {
+  const sizes = {
+    "assets/index.js": 40_000,
+    "assets/react-vendor.js": 60_000,
+    "assets/PublicWebsite.js": 20_000,
+  };
+
+  const measurement = measureInitialPublicJavaScript(healthyManifest, sizes);
+  assert.equal(measurement.totalBytes, 120_000);
+  assert.deepEqual(measurement.errors, []);
+  assert.deepEqual(
+    new Set(measurement.files),
+    new Set([
+      "assets/index.js",
+      "assets/react-vendor.js",
+      "assets/PublicWebsite.js",
+    ]),
+  );
+});
+
+test("initial public JavaScript fails closed on missing measurements", () => {
+  const result = validateInitialPublicJavaScript(healthyManifest, {
+    "assets/index.js": 40_000,
+  });
+
+  assert.ok(result.errors.some((error) => error.includes("react-vendor.js")));
+  assert.ok(result.errors.some((error) => error.includes("PublicWebsite.js")));
+});
+
+test("initial public JavaScript enforces the 250 KiB gzip budget", () => {
+  const result = validateInitialPublicJavaScript(healthyManifest, {
+    "assets/index.js": INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES,
+    "assets/react-vendor.js": 1,
+    "assets/PublicWebsite.js": 0,
+  });
+
+  assert.ok(result.errors.some((error) => error.includes("budget is 250.0 KiB")));
 });

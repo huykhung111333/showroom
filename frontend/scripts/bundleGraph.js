@@ -1,4 +1,5 @@
 const PUBLIC_ENTRY = "src/public/PublicWebsite.jsx";
+export const INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES = 250 * 1024;
 const VIEWER_ENTRIES = [
   {
     source: "src/viewer/ProductViewerExperience.jsx",
@@ -80,6 +81,50 @@ export function validatePublicRouteIsolation(manifest) {
   return errors;
 }
 
+export function measureInitialPublicJavaScript(manifest, gzipSizesByFile) {
+  const publicKey = findSourceKey(manifest, PUBLIC_ENTRY);
+  if (!publicKey) {
+    return {
+      totalBytes: 0,
+      files: [],
+      errors: [`Build manifest is missing ${PUBLIC_ENTRY}`],
+    };
+  }
+
+  const entryKeys = Object.entries(manifest)
+    .filter(([, chunk]) => chunk.isEntry)
+    .map(([key]) => key);
+  const staticGraph = collectStaticImports(manifest, [...entryKeys, publicKey]);
+  const files = [...staticGraph]
+    .map((key) => manifest[key]?.file)
+    .filter((file) => file?.endsWith(".js"));
+  const uniqueFiles = [...new Set(files)];
+  const errors = uniqueFiles
+    .filter((file) => !Number.isFinite(gzipSizesByFile[file]))
+    .map((file) => `Missing gzip measurement for ${file}`);
+  const totalBytes = uniqueFiles.reduce(
+    (total, file) => total + (gzipSizesByFile[file] ?? 0),
+    0,
+  );
+
+  return { totalBytes, files: uniqueFiles, errors };
+}
+
+export function validateInitialPublicJavaScript(
+  manifest,
+  gzipSizesByFile,
+  limitBytes = INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES,
+) {
+  const measurement = measureInitialPublicJavaScript(manifest, gzipSizesByFile);
+  const errors = [...measurement.errors];
+  if (measurement.totalBytes > limitBytes) {
+    errors.push(
+      `Initial public JavaScript is ${formatKiB(measurement.totalBytes)} gzip; budget is ${formatKiB(limitBytes)}`,
+    );
+  }
+  return { ...measurement, errors };
+}
+
 function findSourceKey(manifest, source) {
   const normalizedSource = normalizePath(source);
   return Object.entries(manifest).find(
@@ -106,4 +151,8 @@ function isThreeChunk(key, chunk = {}) {
 
 function normalizePath(value = "") {
   return value.replaceAll("\\", "/");
+}
+
+function formatKiB(bytes) {
+  return `${(bytes / 1024).toFixed(1)} KiB`;
 }
