@@ -80,6 +80,11 @@ deployed without separate evidence.
 
 ### Content and publishing
 
+- Product and showroom scene collections require stable unique identities before
+  publish. Product hotspots/tour steps retain their `localId` contract; showroom
+  placements accept legacy `localId` but new editor records use `id`. Published
+  placement row IDs are deterministic per showroom so republishing is stable
+  without creating cross-showroom primary-key collisions.
 - Draft snapshots are canonical working state. Published snapshots are canonical
   public state. Relational fields are query/index projections synchronized by
   the publish path.

@@ -146,6 +146,20 @@ The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
 Production was neither audited nor mutated.
 
+Before enabling strict scene-identity validation for existing production
+content, run the read-only snapshot audit:
+
+```powershell
+cd backend
+npm run scene:identity-audit -- --environment production --allow-production-read
+```
+
+The command reads Product/Showroom draft and published snapshots, emits only
+resource IDs plus issue codes/fields, performs no repair, and exits `2` when it
+finds missing or duplicate scene IDs. Archive the report as deployment evidence
+outside the repository, review every affected snapshot, and authorize any
+repair as a separate operation.
+
 Public-origin availability is audited separately from R2/provider validation:
 
 ```powershell

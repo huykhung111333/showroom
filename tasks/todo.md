@@ -33,7 +33,7 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 - [x] G2-04 Record approved LCP/CLS profiles. `PERF-003`
 - [x] G2-05 Introduce the public showroom-card projection. `API-001`
 - [x] G2-06 Enforce public showroom payload/query budgets. `API-002`
-- [ ] G2-07 Enforce stable unique scene IDs. `QUA-001`
+- [x] G2-07 Enforce stable unique scene IDs. `QUA-001`
 - [ ] G2-08 Make unexpected browser-console failures release-blocking. `QUA-002`
 - [ ] G2-09 Bound health checks and remove probe quota coupling. `REL-001`
 - [!] G2-10 Select and enforce one production preview-worker owner. `REL-002`
