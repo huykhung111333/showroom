@@ -186,6 +186,49 @@ against local dev data (products `tủ`/`chair`, showroom `Trạm nghiên cứu`
 
 **Dependencies:** C1. **Scope:** M. **Authority:** explicit staging deployment approval.
 
+**Closed 2026-07-19 (explicit staging deployment approval given):**
+
+- Found staging (`showroom-api-staging`, `srv-d97e26pkh4rs73dd4qbg`) still
+  pointed at a Postgres instance deleted in the 2026-07-12 DB incident —
+  staging was broken before this deploy, not just stale. Confirmed via Render
+  API that only one Postgres instance now exists
+  (`dpg-d99pdepo3t8c73fo7bo0-a`, free tier, expires 2026-08-11).
+- Created a fresh, isolated `showroom_staging` database on that instance
+  (shares only instance compute with production's `showroom_db_ax9m`, per the
+  same pattern as the original staging setup). Ran `prisma migrate deploy`
+  (all migrations incl. the account-system ones) and `seed:admin` against it
+  from the local machine over the external connection, reusing the existing
+  `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH` already on the Render service so
+  `STAGING_ADMIN_PASSWORD` keeps working unchanged. Updated the service's
+  `DATABASE_URL` via the Render API.
+- Confirmed production (`showroom-api`, tracks `main`, autoDeploy on) and
+  staging (`showroom-api-staging`, tracks `codex/user-profile-staging-integration`,
+  autoDeploy on) are different branches before touching git, specifically so
+  this deploy could not reach production. Committed the current local
+  diff (commit `71fafbba`) on local `main` and pushed **only** to
+  `origin/codex/user-profile-staging-integration`
+  (`git push origin main:codex/user-profile-staging-integration`, a clean
+  fast-forward). Verified `origin/main` unchanged after the push
+  (still `d3acb69c`).
+- Render auto-deployed `71fafbba` to staging (`dep-d9el0ie8bjmc73bi3p40`,
+  reached `live` in ~1m36s). `/api/health` reports api/database/storage all
+  `ok` against the new database.
+- `GET /api/account/capabilities` returns all five flags `false`
+  (`customerRegistrationEnabled`, `accountProfileEnabled`,
+  `profileAvatarEnabled`, `accountLibraryEnabled`, `accountHistoryEnabled`),
+  matching the locked boolean contract (`npm run staging:account -- --capabilities-only`).
+- STAFF login → `/api/admin/auth/me` → `/api/admin/products` →
+  CSRF-protected logout all returned 200 against staging using the shared
+  `adminClient.js` helper (session cookie + double-submit CSRF). Public
+  `/api/products` and `/api/ready` also reachable (empty catalog, as expected
+  for a fresh database).
+- Not exercised: the "pending-password" STAFF flow specifically — no account
+  in this fresh database is in that state, and creating one wasn't in scope
+  for this pass. Also not exercised: `npm run staging:read`'s product/asset
+  checks, which fail on this fresh database only because it has zero seeded
+  products/assets (expected, not a functional defect) — health, environments
+  API shape, audit API, and Worker checks in that same script all passed.
+
 ### A2 — Verify private avatar and account isolation
 
 **Acceptance criteria:**

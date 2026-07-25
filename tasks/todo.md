@@ -26,8 +26,8 @@ approval or an external dependency. Detailed acceptance criteria are in
 
 ## Phase 3 — CUSTOMER Account staging
 
-- [!] A1 Obtain approval to deploy staging with five account flags explicitly false.
-- [ ] A1 Verify STAFF regression and disabled capability contract.
+- [x] A1 Obtain approval to deploy staging with five account flags explicitly false.
+- [x] A1 Verify STAFF regression and disabled capability contract.
 - [!] A2 Obtain approval for staging avatar write/read/delete smoke.
 - [ ] A2 Verify private avatar storage, cleanup and STAFF/CUSTOMER isolation.
 - [!] A3 Obtain rollout approval for each account flag.
