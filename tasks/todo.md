@@ -10,8 +10,9 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 - [x] G0-01 Approve `tasks/production-readiness-spec.md`.
 - [x] G0-02 Assign the user as temporary owner for unresolved decisions.
 - [x] G0-02 Re-baseline plan/todo against spec requirement IDs.
-- [~] G0-03 Create isolated branch/worktree and preserve unrelated frontend work. `DEP-001`
-- [ ] G0-04 Run `npm run release:verify` from the clean implementation worktree. `DEP-001`
+- [x] G0-03 Create isolated branch/worktree and preserve unrelated frontend work. `DEP-001`
+- [x] G0-04 Run `npm run release:verify` from the clean implementation worktree. `DEP-001`
+- [x] CP0 Confirm the clean baseline and no external mutation.
 
 ## Gate 1 — Deployment and security
 
