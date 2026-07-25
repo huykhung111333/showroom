@@ -1,7 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
-import { preloadEnvironmentsForShowrooms, serializeShowroom, showroomInclude } from "../lib/showroomService.js";
+import { listPublicShowroomCards } from "../lib/publicShowroomCard.js";
+import { serializeShowroom, showroomInclude } from "../lib/showroomService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -10,27 +11,13 @@ const router = express.Router();
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset, orderBy, where } = parseShowroomCatalogQuery(req.query);
-    const [items, total] = await Promise.all([
-      prisma.showroom.findMany({
-        where,
-        include: showroomInclude,
-        orderBy,
-        take: limit,
-        skip: offset,
-      }),
-      prisma.showroom.count({ where }),
-    ]);
-    const environmentCache = await preloadEnvironmentsForShowrooms(items);
-    const data = await Promise.all(
-      items.map((item) => serializeShowroom(req, item, { includeDraft: false, environmentCache })),
+    res.json(
+      await listPublicShowroomCards(
+        req,
+        parseShowroomCatalogQuery(req.query),
+        prisma,
+      ),
     );
-    res.json({
-      data,
-      total,
-      limit,
-      offset,
-    });
   }),
 );
 

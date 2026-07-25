@@ -27,6 +27,11 @@ Implemented and covered in the current checkout:
   The production manifest gate verifies that catalog/list/detail routes exclude
   Three/R3F/Drei from their static graph and that Product and Showroom viewers
   remain separate dynamic chunks.
+  Public showroom lists return only the dedicated card projection (identity,
+  description, space type, thumbnail, placement count and publish time);
+  placements and published scene snapshots remain detail-only. The list uses
+  one bounded projection query plus one count, and its 12-card contract is
+  tested below 50 KB with representative 200/500-placement scenes.
 - Product Visual Editor with draft autosave, optimistic revision conflicts,
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
   ordered hotspot navigation, intro animation, preview tokens, and click counts.

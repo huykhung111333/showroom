@@ -642,7 +642,7 @@ function ShowroomCatalogCard({ showroom }) {
           <Badge className="public-content-badge" size="sm" variant="info">
             {t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}
           </Badge>
-          <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
+          <span>{t("showrooms.placementsCount", { count: showroom.placementCount })}</span>
         </div>
         <h2>
           <Link to={detailHref}>{showroom.name}</Link>
