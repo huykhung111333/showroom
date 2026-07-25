@@ -180,6 +180,26 @@ timeout, transition p95 below 33 ms and no continuous stall over 250 ms. Repeat 
 a real mid-range Android device from 2023 or newer at staging; CI is not evidence
 for physical-device GPU performance.
 
+### Public catalog synthetic web-vitals profile
+
+`npm run test:perf` uses a production Vite build served locally with gzip when
+`PERF_DEBUG=1`; development-module timing is not accepted as release evidence.
+The public catalog test clears browser cache before each cold navigation and
+uses Chrome DevTools Protocol network throttling:
+https://chromedevtools.github.io/devtools-protocol/tot/Network/.
+
+| Profile | Latency | Download / upload | LCP limit | CLS limit |
+| --- | ---: | ---: | ---: | ---: |
+| Fast 4G | 20 ms | 4 Mbps / 3 Mbps | 2.5 s | below 0.1 |
+| Slow 3G | 400 ms | 400 Kbps / 400 Kbps | 6.0 s | below 0.1 |
+
+On 2026-07-25, three consecutive headless Desktop Chrome runs against the seeded
+local backend recorded Fast 4G LCP `1.192–1.208 s`, Slow 3G LCP
+`5.836–5.872 s`, and CLS `0.02087` for both profiles. Slow 3G improved about
+16.6% from the approximately 7-second baseline. These are synthetic local
+measurements, not field data and not physical-device evidence. Attach
+`public-web-vitals.json` from the Playwright report when approving a release.
+
 The preview worker requires headless Chromium and WebGL. Verify once after every
 host/image change. Three.js warnings currently known:
 

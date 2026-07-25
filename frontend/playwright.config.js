@@ -99,7 +99,9 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `npm run dev -- --host localhost --port ${frontendPort}`,
+      command: performanceRun
+        ? "npm run build && npm run serve:production"
+        : `npm run dev -- --host localhost --port ${frontendPort}`,
       cwd: ".",
       env: {
         ...env,
