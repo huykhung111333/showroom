@@ -27,8 +27,8 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 
 ## Gate 2 — Public performance, API, and reliability
 
-- [ ] G2-01 Trace the remaining public Three.js dependency edge. `PERF-001`
-- [ ] G2-02 Remove Three.js from non-viewer public routes. `PERF-001`
+- [x] G2-01 Trace the remaining public Three.js dependency edge. `PERF-001`
+- [x] G2-02 Remove Three.js from non-viewer public routes. `PERF-001`
 - [ ] G2-03 Enforce total initial-route bundle budgets. `PERF-002`
 - [ ] G2-04 Record approved LCP/CLS profiles. `PERF-003`
 - [ ] G2-05 Introduce the public showroom-card projection. `API-001`

@@ -81,6 +81,13 @@ schema/migrations, backend and Worker tests, frontend
 unit/i18n/lint/build/bundle, and Playwright. It verifies code; it does not
 deploy.
 
+The frontend bundle gate reads Vite's production manifest and fails if the
+public catalog static graph reaches Three/R3F/Drei, if either viewer loses its
+direct lazy boundary, or if Product and Showroom viewers collapse into one
+chunk. The manifest contract follows Vite's documented `imports` versus
+`dynamicImports` fields:
+https://vite.dev/guide/backend-integration.html#using-vite-manifest.
+
 `scripts/dependency-audit-policy.json` is the machine-readable reachability
 inventory for backend, frontend, and asset Worker npm advisories. The release
 gate re-runs both tracked source commands in every workspace. Runtime

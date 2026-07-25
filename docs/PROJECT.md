@@ -24,6 +24,9 @@ Implemented and covered in the current checkout:
 
 - Public product/showroom catalogs with server-side search, filters, sorting,
   pagination, URL state, loading/error/empty states, and lazy-loaded viewers.
+  The production manifest gate verifies that catalog/list/detail routes exclude
+  Three/R3F/Drei from their static graph and that Product and Showroom viewers
+  remain separate dynamic chunks.
 - Product Visual Editor with draft autosave, optimistic revision conflicts,
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
   ordered hotspot navigation, intro animation, preview tokens, and click counts.

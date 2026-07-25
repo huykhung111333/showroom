@@ -23,8 +23,10 @@ completion narratives do not belong in either file.
   account flags false, STAFF session/CSRF behavior, public API readiness, and
   commit `71fafbba`. This is historical evidence only and must be revalidated
   before a future rollout.
-- Current lazy viewer boundaries exist, but the latest build still includes
-  `three-vendor` in the `PublicWebsite` dependency map.
+- The public bundle trace found `use-sync-external-store` shared by
+  `react-i18next` and the R3F/Zustand viewer stack; manual chunk ownership had
+  created an eager `PublicWebsite` -> `three-vendor` edge. The shared package is
+  now owned by `react-vendor`, and the build manifest gate protects the split.
 
 ## Decision ownership
 
