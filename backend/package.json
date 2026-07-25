@@ -19,6 +19,7 @@
     "preview:audit": "node scripts/auditPreviewAssets.js",
     "tour:migration:audit": "node scripts/auditGuidedTourMigration.js",
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
+    "scene:identity-audit": "node scripts/auditSceneIdentities.js",
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
