@@ -87,6 +87,13 @@ high/critical findings must be assigned to remediation or carry a temporary
 exception with owner, mitigation, and unexpired date; development-only findings
 remain separately reported.
 
+The backend pins every transitive Sharp edge to the direct patched Sharp line
+through npm's documented `$sharp` override reference:
+https://docs.npmjs.com/files/package.json/#overrides. Do not remove that
+override until `ndarray-pixels` declares a non-vulnerable compatible range.
+After any GLTF/image dependency change, run the dependency-tree assertion and
+the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
+
 ## Deployment sequence
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.

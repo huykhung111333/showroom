@@ -8,17 +8,6 @@
   "findings": [
     {
       "workspace": "backend",
-      "package": "@gltf-transform/functions",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "asset maintenance commands import GLTF transform functions",
-      "disposition": "remediate",
-      "owner": "backend-platform",
-      "trackingTask": "G1-06",
-      "rationale": "The finding is the reachable parent edge to ndarray-pixels and vulnerable nested sharp."
-    },
-    {
-      "workspace": "backend",
       "package": "@hono/node-server",
       "severity": "moderate",
       "auditScope": "production",
@@ -71,17 +60,6 @@
     },
     {
       "workspace": "backend",
-      "package": "ndarray-pixels",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "reachable when GLTF maintenance commands process textures",
-      "disposition": "remediate",
-      "owner": "backend-platform",
-      "trackingTask": "G1-06",
-      "rationale": "Its nested sharp version is explicitly prohibited by SEC-003."
-    },
-    {
-      "workspace": "backend",
       "package": "prisma",
       "severity": "moderate",
       "auditScope": "production",
@@ -89,17 +67,6 @@
       "disposition": "monitor",
       "owner": "backend-platform",
       "rationale": "The advisory chain is isolated to deployment tooling and will be updated with the Prisma toolchain."
-    },
-    {
-      "workspace": "backend",
-      "package": "sharp",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "nested sharp is reachable through GLTF texture processing",
-      "disposition": "remediate",
-      "owner": "backend-platform",
-      "trackingTask": "G1-06",
-      "rationale": "SEC-003 requires the GLTF and image graph to stop resolving the vulnerable nested version."
     },
     {
       "workspace": "backend",
