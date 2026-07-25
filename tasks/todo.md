@@ -16,7 +16,7 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 
 ## Gate 1 — Deployment and security
 
-- [ ] G1-01 Split migration and server-start commands. `DEP-002`
+- [x] G1-01 Split migration and server-start commands. `DEP-002`
 - [ ] G1-02 Add and verify Render pre-deploy migration. `DEP-002`
 - [ ] G1-03 Add frontend anti-framing policy. `SEC-001`
 - [ ] G1-04 Add baseline frontend security headers. `SEC-002`

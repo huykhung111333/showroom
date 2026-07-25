@@ -22,7 +22,7 @@
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
-    "start": "prisma migrate deploy && prisma generate && node src/server.js",
+    "start": "node src/server.js",
     "start:e2e": "prisma generate && node scripts/setupE2EDatabase.js && node src/server.js",
     "start:staging": "npm run start",
     "dev": "nodemon src/server.js",
