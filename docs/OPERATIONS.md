@@ -77,7 +77,11 @@ It verifies code; it does not deploy.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Deploy additive migrations before code that depends on them.
+3. Render runs the API service's `npm run prisma:migrate:deploy` as its
+   `preDeployCommand` before starting the new release. A failed migration must
+   fail the deployment and leave the previous release serving traffic.
+   `npm start` is schema-read-only; keep migrations additive and backward
+   compatible rather than adding migration work back to process startup.
 4. Deploy backend, preview worker, asset Worker, then frontend with verified
    environment values and CORS/cookie settings.
 5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.

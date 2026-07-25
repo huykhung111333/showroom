@@ -10,7 +10,8 @@ services:
     plan: starter
     rootDir: backend
     buildCommand: npm ci && npx prisma generate
-    startCommand: node src/server.js
+    preDeployCommand: npm run prisma:migrate:deploy
+    startCommand: npm run start
     # Render supports one HTTP health check; use readiness so a new instance is
     # not routed traffic until its required database dependency is available.
     healthCheckPath: /api/ready
