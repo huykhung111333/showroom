@@ -80,6 +80,13 @@ disposable database, checks tracked-file/secret safety, schema/migrations,
 backend and Worker tests, frontend unit/i18n/lint/build/bundle, and Playwright.
 It verifies code; it does not deploy.
 
+`scripts/dependency-audit-policy.json` is the machine-readable reachability
+inventory for backend, frontend, and asset Worker npm advisories. Re-run both
+tracked source commands in every workspace when lockfiles change. Runtime
+high/critical findings must be assigned to remediation or carry a temporary
+exception with owner, mitigation, and unexpired date; development-only findings
+remain separately reported.
+
 ## Deployment sequence
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.

@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-07-25",
+  "sourceCommands": [
+    "npm audit --omit=dev --json",
+    "npm audit --json"
+  ],
+  "findings": [
+    {
+      "workspace": "backend",
+      "package": "@gltf-transform/functions",
+      "severity": "high",
+      "auditScope": "production",
+      "reachability": "asset maintenance commands import GLTF transform functions",
+      "disposition": "remediate",
+      "owner": "backend-platform",
+      "trackingTask": "G1-06",
+      "rationale": "The finding is the reachable parent edge to ndarray-pixels and vulnerable nested sharp."
+    },
+    {
+      "workspace": "backend",
+      "package": "@hono/node-server",
+      "severity": "moderate",
+      "auditScope": "production",
+      "reachability": "Prisma pre-deploy CLI transitive dependency; not imported by the API server",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "The affected static-file middleware is not used by Showroom; upgrade with the Prisma toolchain."
+    },
+    {
+      "workspace": "backend",
+      "package": "@prisma/dev",
+      "severity": "moderate",
+      "auditScope": "production",
+      "reachability": "Prisma pre-deploy CLI only; not imported by the API server",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "The package is retained by Prisma's optional peer graph and is used only by trusted deployment tooling."
+    },
+    {
+      "workspace": "backend",
+      "package": "body-parser",
+      "severity": "low",
+      "auditScope": "production",
+      "reachability": "reachable through Express request parsing",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "Showroom supplies fixed parser limits; update through the compatible Express dependency line."
+    },
+    {
+      "workspace": "backend",
+      "package": "fast-uri",
+      "severity": "high",
+      "auditScope": "production",
+      "reachability": "Ajv inside the Prisma pre-deploy CLI; not reachable from HTTP request handling",
+      "disposition": "temporary-exception",
+      "owner": "backend-platform",
+      "mitigation": "Only trusted deployment configuration reaches the Prisma CLI; no user-controlled URL is parsed on this path.",
+      "expiresOn": "2026-08-31",
+      "rationale": "npm production audit retains Prisma through an optional peer edge even though the affected path is deployment tooling."
+    },
+    {
+      "workspace": "backend",
+      "package": "hono",
+      "severity": "moderate",
+      "auditScope": "production",
+      "reachability": "Prisma pre-deploy CLI transitive dependency; not used as the Showroom HTTP framework",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "Showroom serves Express; the affected Hono adapters and JSX helpers are not application request paths."
+    },
+    {
+      "workspace": "backend",
+      "package": "ndarray-pixels",
+      "severity": "high",
+      "auditScope": "production",
+      "reachability": "reachable when GLTF maintenance commands process textures",
+      "disposition": "remediate",
+      "owner": "backend-platform",
+      "trackingTask": "G1-06",
+      "rationale": "Its nested sharp version is explicitly prohibited by SEC-003."
+    },
+    {
+      "workspace": "backend",
+      "package": "prisma",
+      "severity": "moderate",
+      "auditScope": "production",
+      "reachability": "explicit pre-deploy migration and schema generation CLI",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "The advisory chain is isolated to deployment tooling and will be updated with the Prisma toolchain."
+    },
+    {
+      "workspace": "backend",
+      "package": "sharp",
+      "severity": "high",
+      "auditScope": "production",
+      "reachability": "nested sharp is reachable through GLTF texture processing",
+      "disposition": "remediate",
+      "owner": "backend-platform",
+      "trackingTask": "G1-06",
+      "rationale": "SEC-003 requires the GLTF and image graph to stop resolving the vulnerable nested version."
+    },
+    {
+      "workspace": "backend",
+      "package": "valibot",
+      "severity": "moderate",
+      "auditScope": "production",
+      "reachability": "Prisma pre-deploy CLI transitive dependency; not imported by the API server",
+      "disposition": "monitor",
+      "owner": "backend-platform",
+      "rationale": "The affected validation path receives trusted Prisma configuration only."
+    },
+    {
+      "workspace": "backend",
+      "package": "brace-expansion",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "development and test tooling only",
+      "disposition": "dev-only-reported",
+      "owner": "backend-platform",
+      "rationale": "Absent from npm audit --omit=dev; it is reported separately and cannot reach production requests."
+    },
+    {
+      "workspace": "frontend",
+      "package": "react-router",
+      "severity": "high",
+      "auditScope": "production",
+      "reachability": "package is runtime-reachable, but the advisory requires RSC server actions that this Vite SPA does not use",
+      "disposition": "temporary-exception",
+      "owner": "frontend-platform",
+      "mitigation": "Keep the frontend client-rendered with no RSC or server-action entry point; retain route smoke tests and upgrade after compatibility validation.",
+      "expiresOn": "2026-08-31",
+      "rationale": "The installed package contains the affected feature, but the vulnerable RSC execution path is absent."
+    },
+    {
+      "workspace": "frontend",
+      "package": "brace-expansion",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "lint and build tooling only",
+      "disposition": "dev-only-reported",
+      "owner": "frontend-platform",
+      "rationale": "Absent from npm audit --omit=dev and not shipped in browser chunks."
+    },
+    {
+      "workspace": "frontend",
+      "package": "postcss",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "Vite build-time CSS processing only",
+      "disposition": "dev-only-reported",
+      "owner": "frontend-platform",
+      "rationale": "The application does not process attacker-controlled source maps at runtime."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "miniflare",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "local Worker emulation through Wrangler only",
+      "disposition": "dev-only-reported",
+      "owner": "edge-platform",
+      "rationale": "Absent from npm audit --omit=dev and not bundled into the deployed Worker."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "sharp",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "nested local-emulation dependency through Miniflare",
+      "disposition": "dev-only-reported",
+      "owner": "edge-platform",
+      "rationale": "Absent from npm audit --omit=dev; the asset proxy does not import image-processing code."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "wrangler",
+      "severity": "high",
+      "auditScope": "development",
+      "reachability": "Worker development and deployment CLI only",
+      "disposition": "dev-only-reported",
+      "owner": "edge-platform",
+      "rationale": "Absent from the deployed Worker runtime and reported separately for tooling upgrades."
+    }
+  ]
+}
