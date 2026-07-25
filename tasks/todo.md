@@ -19,7 +19,7 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 - [x] G1-01 Split migration and server-start commands. `DEP-002`
 - [x] G1-02 Add and verify Render pre-deploy migration. `DEP-002`
 - [x] G1-03 Add frontend anti-framing policy. `SEC-001`
-- [ ] G1-04 Add baseline frontend security headers. `SEC-002`
+- [x] G1-04 Add baseline frontend security headers. `SEC-002`
 - [ ] G1-05 Classify dependency advisory reachability. `SEC-003`
 - [ ] G1-06 Remove reachable GLTF/runtime high advisories. `SEC-003`
 - [ ] G1-07 Add production dependency audit to release gate. `SEC-004`

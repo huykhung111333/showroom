@@ -29,3 +29,22 @@ test("every frontend route denies framing with CSP and the legacy fallback", () 
   );
   assert.equal(headers.get("x-frame-options"), "DENY");
 });
+
+test("every frontend route applies the approved baseline security headers", () => {
+  const headers = headersForEveryRoute();
+
+  assert.equal(headers.get("x-content-type-options"), "nosniff");
+  assert.equal(
+    headers.get("referrer-policy"),
+    "strict-origin-when-cross-origin",
+  );
+  assert.equal(
+    headers.get("permissions-policy"),
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  );
+  assert.equal(
+    headers.has("strict-transport-security"),
+    false,
+    "application config must not override provider-managed HSTS",
+  );
+});

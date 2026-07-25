@@ -68,6 +68,13 @@ because Render uses it to decide when to route traffic. Configure any separate
 uptime/liveness monitor to call `/api/live`; verify that provider setting during
 the approved deployment review.
 
+Vercel must apply the tracked `frontend/vercel.json` header rule to every
+frontend route. Verify CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy:
+strict-origin-when-cross-origin`, and the deny-by-default sensitive capability
+`Permissions-Policy` after deployment. HSTS remains provider-managed; the
+application config must not override or weaken it.
+
 The root `npm run release:verify` refuses non-local databases, creates a
 disposable database, checks tracked-file/secret safety, schema/migrations,
 backend and Worker tests, frontend unit/i18n/lint/build/bundle, and Playwright.
