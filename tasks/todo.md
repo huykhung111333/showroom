@@ -22,7 +22,7 @@ Detailed acceptance criteria and verification are in `tasks/plan.md`.
 - [x] G1-04 Add baseline frontend security headers. `SEC-002`
 - [x] G1-05 Classify dependency advisory reachability. `SEC-003`
 - [x] G1-06 Remove reachable GLTF/runtime high advisories. `SEC-003`
-- [ ] G1-07 Add production dependency audit to release gate. `SEC-004`
+- [x] G1-07 Add production dependency audit to release gate. `SEC-004`
 - [ ] CP1 Pass deployment/security checkpoint.
 
 ## Gate 2 — Public performance, API, and reliability

@@ -76,16 +76,17 @@ strict-origin-when-cross-origin`, and the deny-by-default sensitive capability
 application config must not override or weaken it.
 
 The root `npm run release:verify` refuses non-local databases, creates a
-disposable database, checks tracked-file/secret safety, schema/migrations,
-backend and Worker tests, frontend unit/i18n/lint/build/bundle, and Playwright.
-It verifies code; it does not deploy.
+disposable database, checks tracked-file/secret safety, live dependency audits,
+schema/migrations, backend and Worker tests, frontend
+unit/i18n/lint/build/bundle, and Playwright. It verifies code; it does not
+deploy.
 
 `scripts/dependency-audit-policy.json` is the machine-readable reachability
-inventory for backend, frontend, and asset Worker npm advisories. Re-run both
-tracked source commands in every workspace when lockfiles change. Runtime
-high/critical findings must be assigned to remediation or carry a temporary
-exception with owner, mitigation, and unexpired date; development-only findings
-remain separately reported.
+inventory for backend, frontend, and asset Worker npm advisories. The release
+gate re-runs both tracked source commands in every workspace. Runtime
+high/critical findings must carry a temporary exception with owner, mitigation,
+and unexpired date; unclassified, stale, or still-pending remediation entries
+fail closed. Development-only findings remain separately reported.
 
 The backend pins every transitive Sharp edge to the direct patched Sharp line
 through npm's documented `$sharp` override reference:

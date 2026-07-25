@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "release:verify": "node scripts/release-verify.js",
+    "security:audit": "node scripts/verify-dependency-audits.js",
     "security:policy:test": "node --test scripts/lib/dependencyAuditPolicy.test.js",
     "staging:read": "node scripts/smoke-read.js",
     "staging:account": "node scripts/smoke-account-system.js",

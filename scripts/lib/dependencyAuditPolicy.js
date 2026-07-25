@@ -92,6 +92,102 @@ export function validateDependencyAuditPolicy(
   return errors;
 }
 
+export function evaluateDependencyAuditReports(
+  reports,
+  policy,
+  { today = new Date() } = {},
+) {
+  const errors = validateDependencyAuditPolicy(policy, { today });
+  const production = [];
+  const development = [];
+  const policyByIdentity = new Map(
+    (policy.findings ?? []).map((finding) => [
+      findingIdentity(finding.workspace, finding.package),
+      finding,
+    ]),
+  );
+  const liveIdentities = new Set();
+
+  for (const report of reports) {
+    const productionVulnerabilities =
+      report.production?.vulnerabilities ?? {};
+    const fullVulnerabilities = report.full?.vulnerabilities ?? {};
+    const packageNames = new Set([
+      ...Object.keys(productionVulnerabilities),
+      ...Object.keys(fullVulnerabilities),
+    ]);
+
+    for (const packageName of [...packageNames].sort()) {
+      const productionEntry = productionVulnerabilities[packageName];
+      const fullEntry = fullVulnerabilities[packageName];
+      const auditScope = productionEntry ? "production" : "development";
+      const severity = (productionEntry ?? fullEntry)?.severity;
+      const identity = findingIdentity(report.workspace, packageName);
+      const finding = policyByIdentity.get(identity);
+      const observed = {
+        workspace: report.workspace,
+        package: packageName,
+        severity,
+        auditScope,
+        disposition: finding?.disposition ?? "unclassified",
+        owner: finding?.owner ?? null,
+        expiresOn: finding?.expiresOn ?? null,
+      };
+      (auditScope === "production" ? production : development).push(observed);
+      liveIdentities.add(identity);
+
+      if (!finding) {
+        errors.push(`${identity} is an unclassified ${auditScope} ${severity} finding`);
+        continue;
+      }
+      if (finding.auditScope !== auditScope) {
+        errors.push(
+          `${identity} scope changed from ${finding.auditScope} to ${auditScope}`,
+        );
+      }
+      if (finding.severity !== severity) {
+        errors.push(
+          `${identity} severity changed from ${finding.severity} to ${severity}`,
+        );
+      }
+      if (
+        auditScope === "production" &&
+        ["high", "critical"].includes(severity) &&
+        finding.disposition !== "temporary-exception"
+      ) {
+        errors.push(
+          `${identity} production ${severity} remains unapproved (${finding.disposition})`,
+        );
+      }
+    }
+  }
+
+  for (const finding of policy.findings ?? []) {
+    const identity = findingIdentity(finding.workspace, finding.package);
+    if (!liveIdentities.has(identity)) {
+      errors.push(`${identity} is stale in dependency audit policy`);
+    }
+  }
+
+  return {
+    errors,
+    production: sortObserved(production),
+    development: sortObserved(development),
+  };
+}
+
+function findingIdentity(workspace, packageName) {
+  return `${workspace}/${packageName}`;
+}
+
+function sortObserved(findings) {
+  return findings.sort(
+    (left, right) =>
+      left.workspace.localeCompare(right.workspace) ||
+      left.package.localeCompare(right.package),
+  );
+}
+
 function isDateOnly(value) {
   return (
     typeof value === "string" &&

@@ -30,6 +30,7 @@ assertLocalDatabase();
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
+  ["dependency audits", () => run("npm", ["run", "security:audit"])],
   ["Prisma schema", () => run("npm", ["exec", "--", "prisma", "validate"], "backend")],
   ["Prisma client", () => run("npm", ["run", "prisma:generate"], "backend")],
   ["migration readiness", () => run("node", ["scripts/verify-migrations.js"], "backend")],
