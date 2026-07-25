@@ -16,7 +16,7 @@ export function AvatarEditor({ api, avatarUrl, displayName, onAvatarChanged, onS
   const currentUrl = avatarOverride === undefined ? api.resolveAvatarUrl(avatarUrl) : avatarOverride;
   const busy = status === "uploading" || status === "deleting";
   const imageUrl = preview?.url ?? currentUrl;
-  const copy = (key, fallback) => t?.(`profile.avatar.${key}`, { defaultValue: fallback }) ?? fallback;
+  const copy = (key, fallback, options) => t?.(`profile.avatar.${key}`, { defaultValue: fallback, ...options }) ?? fallback;
 
   useEffect(() => () => preview?.revoke(), [preview]);
 
@@ -86,7 +86,7 @@ export function AvatarEditor({ api, avatarUrl, displayName, onAvatarChanged, onS
       <div className={`${prefix}-avatar-preview`} style={PREVIEW_STYLE} aria-label={copy("preview", "Square avatar preview") }>
         {imageUrl
           ? (
-            <svg role="img" aria-label={copy("alt", `Avatar for ${displayName || "account"}`)} viewBox="0 0 96 96" width="96" height="96">
+            <svg role="img" aria-label={copy("alt", `Avatar for ${displayName || "account"}`, { name: displayName || "account" })} viewBox="0 0 96 96" width="96" height="96">
               <image href={imageUrl} width="96" height="96" preserveAspectRatio="xMidYMid slice" />
             </svg>
           )
@@ -94,16 +94,16 @@ export function AvatarEditor({ api, avatarUrl, displayName, onAvatarChanged, onS
       </div>
       <p>{copy("hint", "JPEG, PNG, or WebP up to 5 MB. The preview is center-cropped; the server resizes within 512 px.")}</p>
       <div className={variant === "admin" ? "admin-form-actions" : "account-profile-actions"}>
-        <label className="ui-button ui-button--secondary ui-button--md">
+        <label className="ui-button ui-button--secondary ui-button--md" htmlFor={`${prefix}-avatar-file`}>
           <span>{copy(currentUrl ? "replace" : "choose", currentUrl ? "Choose replacement" : "Choose image")}</span>
-          <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={chooseFile} />
+          <input id={`${prefix}-avatar-file`} name="avatar" className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={chooseFile} />
         </label>
         {file && <Button type="button" variant="primary" disabled={busy} onClick={upload}>{copy(status === "error" ? "retry" : "upload", status === "error" ? "Retry upload" : "Save avatar")}</Button>}
         {currentUrl && <Button type="button" variant="danger" disabled={busy} onClick={remove}>{copy("delete", "Remove avatar")}</Button>}
       </div>
       {status === "uploading" && <progress max="100" value={progress} aria-label={copy("progress", "Avatar upload progress")}>{progress}%</progress>}
       {error && <p className={`${prefix}-form-error`} role="alert">{error}</p>}
-      {status === "saved" && <p role="status">{copy("saved", "Avatar updated.")}</p>}
+      {status === "saved" && <p className={prefix === "admin" ? "admin-success" : "account-save-success"} role="status">{copy("saved", "Avatar updated.")}</p>}
     </section>
   );
 }

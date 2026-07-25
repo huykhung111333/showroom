@@ -65,14 +65,14 @@
 .account-session-list { display: grid; gap: .75rem; margin: .25rem 0 0; padding: 0; list-style: none; }
 .account-session-item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid var(--account-line); border-radius: var(--ui-radius-sm); }
 .account-session-item > div { min-width: 0; }
-.account-session-item h3 { overflow-wrap: anywhere; font-size: 1rem; }
+.account-session-item h3 { overflow-wrap: anywhere; font-size: 1rem; text-transform: none; letter-spacing: normal; color: var(--account-ink, var(--adm-text)); }
 .account-session-item p { margin-top: .25rem; font-size: .82rem; }
 .account-security-form { display: grid; gap: 1rem; }
 .account-security-field { display: grid; gap: .4rem; font-weight: 700; }
-.account-security-field input { min-height: 42px; padding: 0 .75rem; border: 1px solid var(--adm-border); border-radius: var(--ui-radius-sm); color: var(--adm-text); background: var(--adm-surface-2); }
+.account-security-field input { min-height: 42px; padding: 0 .75rem; border: 1px solid var(--adm-border); border-radius: var(--ui-radius-sm); color: var(--adm-text); background: var(--adm-card-2); }
 .account-security-field small { color: var(--adm-red); }
 .account-confirm-overlay { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .56); }
-.account-confirm-dialog { width: min(100%, 28rem); padding: 1.5rem; border: 1px solid var(--account-line, var(--adm-border)); border-radius: var(--ui-radius-md); color: var(--account-ink, var(--adm-text)); background: var(--account-surface, var(--adm-surface)); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, .24); }
+.account-confirm-dialog { width: min(100%, 28rem); padding: 1.5rem; border: 1px solid var(--account-line, var(--adm-border)); border-radius: var(--ui-radius-md); color: var(--account-ink, var(--adm-text)); background: var(--account-surface, var(--adm-card)); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, .24); }
 .account-confirm-dialog h2, .account-confirm-dialog p { margin: 0; }
 .account-confirm-dialog p { margin-top: .75rem; color: var(--account-muted, var(--adm-muted)); }
 .account-confirm-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }

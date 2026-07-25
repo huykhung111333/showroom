@@ -6,7 +6,7 @@ import { Button } from "../components/ui/Button.jsx";
 import { createProfileApi, profileApi } from "./profileApi.js";
 import "./account.css";
 
-export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpdated, onSignedOut, variant = "account" }) {
+export function SecurityPage({ api: providedApi, csrfTokenProvider, email, onProfileUpdated, onSignedOut, variant = "account" }) {
   const { t, i18n } = useTranslation("account");
   const api = useMemo(
     () => providedApi ?? (csrfTokenProvider ? createProfileApi({ csrfTokenProvider }) : profileApi),
@@ -137,7 +137,7 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
         {variant === "admin" && <span className="admin-security-page__icon"><ShieldCheck aria-hidden="true" /></span>}
         <p className={variant === "account" ? "account-eyebrow" : undefined}>{t("security.eyebrow")}</p><Title id="security-title">{t("security.title")}</Title><p>{t("security.description")}</p>
       </header>
-      {notice && <p ref={noticeRef} tabIndex={-1} role={notice.type === "error" ? "alert" : "status"} className={notice.type === "error" ? "account-form-error" : "account-save-success"}>{notice.message}</p>}
+      {notice && <p ref={noticeRef} tabIndex={-1} role={notice.type === "error" ? "alert" : "status"} className={noticeClass(variant, notice.type)}>{notice.message}</p>}
 
       {variant === "admin" && <dl className="admin-security-overview" aria-label={t("security.title")}>
         <SecurityMetric icon={Laptop} label={t("security.current")} value={sessions.status === "ready" ? currentCount : "—"} />
@@ -154,7 +154,7 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
             <ul className="account-session-list">
               {sessions.data.map((session) => (
                 <li className="account-session-item" key={session.id}>
-                  <div><h3>{session.userAgent || t("security.unknownDevice")} {session.isCurrent && <strong>— {t("security.current")}</strong>}</h3><p>{t("security.ip", { value: session.ipAddress || t("security.unknown") })}</p><p>{t("security.lastUsed", { value: formatDate(session.lastUsedAt, i18n.language) })}</p><p>{t("security.expires", { value: formatDate(session.expiresAt, i18n.language) })}</p></div>
+                  <div><h3 title={session.userAgent || undefined}>{formatUserAgent(session.userAgent) || t("security.unknownDevice")} {session.isCurrent && <strong>— {t("security.current")}</strong>}</h3><p>{t("security.ip", { value: session.ipAddress || t("security.unknown") })}</p><p>{t("security.lastUsed", { value: formatDate(session.lastUsedAt, i18n.language) })}</p><p>{t("security.expires", { value: formatDate(session.expiresAt, i18n.language) })}</p></div>
                   <Button type="button" variant="danger" disabled={Boolean(busy)} onClick={() => setConfirmation({ kind: "session", session })}>{t(session.isCurrent ? "security.signOutHere" : "security.revoke")}</Button>
                 </li>
               ))}
@@ -168,9 +168,10 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, onProfileUpd
       <section className={`account-security-section${adminPanelClass}`} aria-labelledby="security-password-title">
         <header className={variant === "admin" ? "admin-self-service-panel__header" : undefined}>{variant === "admin" && <KeyRound aria-hidden="true" />}<div><PanelTitle id="security-password-title">{t("security.passwordTitle")}</PanelTitle><p>{t("security.passwordDescription")}</p></div></header>
         <form className="account-security-form" onSubmit={changePassword} noValidate>
-          <SecurityField className={fieldClass} error={passwordErrors.currentPassword && t(`security.validation.${passwordErrors.currentPassword}`)} id="security-current-password" label={t("security.currentPassword")}><input ref={currentPasswordRef} id="security-current-password" type="password" autoComplete="current-password" value={passwords.currentPassword} aria-invalid={Boolean(passwordErrors.currentPassword)} aria-describedby={passwordErrors.currentPassword ? "security-current-password-error" : undefined} onChange={(event) => setPasswordField("currentPassword", event.target.value)} /></SecurityField>
-          <SecurityField className={fieldClass} error={passwordErrors.newPassword && t(`security.validation.${passwordErrors.newPassword}`)} id="security-new-password" label={t("security.newPassword")}><input ref={newPasswordRef} id="security-new-password" type="password" autoComplete="new-password" value={passwords.newPassword} aria-invalid={Boolean(passwordErrors.newPassword)} aria-describedby={passwordErrors.newPassword ? "security-new-password-error" : undefined} onChange={(event) => setPasswordField("newPassword", event.target.value)} /></SecurityField>
-          <SecurityField className={fieldClass} error={passwordErrors.confirmPassword && t(`security.validation.${passwordErrors.confirmPassword}`)} id="security-confirm-password" label={t("security.confirmPassword")}><input ref={confirmPasswordRef} id="security-confirm-password" type="password" autoComplete="new-password" value={passwords.confirmPassword} aria-invalid={Boolean(passwordErrors.confirmPassword)} aria-describedby={passwordErrors.confirmPassword ? "security-confirm-password-error" : undefined} onChange={(event) => setPasswordField("confirmPassword", event.target.value)} /></SecurityField>
+          {email && <input className="sr-only" type="text" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" />}
+          <SecurityField className={fieldClass} error={passwordErrors.currentPassword && t(`security.validation.${passwordErrors.currentPassword}`)} id="security-current-password" label={t("security.currentPassword")}><input ref={currentPasswordRef} id="security-current-password" name="currentPassword" type="password" autoComplete="current-password" value={passwords.currentPassword} aria-invalid={Boolean(passwordErrors.currentPassword)} aria-describedby={passwordErrors.currentPassword ? "security-current-password-error" : undefined} onChange={(event) => setPasswordField("currentPassword", event.target.value)} /></SecurityField>
+          <SecurityField className={fieldClass} error={passwordErrors.newPassword && t(`security.validation.${passwordErrors.newPassword}`)} id="security-new-password" label={t("security.newPassword")}><input ref={newPasswordRef} id="security-new-password" name="newPassword" type="password" autoComplete="new-password" value={passwords.newPassword} aria-invalid={Boolean(passwordErrors.newPassword)} aria-describedby={passwordErrors.newPassword ? "security-new-password-error" : undefined} onChange={(event) => setPasswordField("newPassword", event.target.value)} /></SecurityField>
+          <SecurityField className={fieldClass} error={passwordErrors.confirmPassword && t(`security.validation.${passwordErrors.confirmPassword}`)} id="security-confirm-password" label={t("security.confirmPassword")}><input ref={confirmPasswordRef} id="security-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" value={passwords.confirmPassword} aria-invalid={Boolean(passwordErrors.confirmPassword)} aria-describedby={passwordErrors.confirmPassword ? "security-confirm-password-error" : undefined} onChange={(event) => setPasswordField("confirmPassword", event.target.value)} /></SecurityField>
           <div className={actionClass}><Button type="submit" variant="primary" disabled={Boolean(busy)}>{t(busy === "password" ? "security.changingPassword" : "security.changePassword")}</Button></div>
         </form>
       </section>
@@ -230,6 +231,34 @@ function validatePasswords(values) {
   if (values.newPassword.length < 12 || values.newPassword.length > 128) errors.newPassword = "length";
   if (values.confirmPassword !== values.newPassword) errors.confirmPassword = "mismatch";
   return errors;
+}
+
+function noticeClass(variant, type) {
+  if (variant === "admin") return type === "error" ? "admin-error" : "admin-success";
+  return type === "error" ? "account-form-error" : "account-save-success";
+}
+
+const OS_PATTERNS = [
+  [/Windows/, "Windows"],
+  [/Mac OS X/, "macOS"],
+  [/iPhone|iPad|iPod/, "iOS"],
+  [/Android/, "Android"],
+  [/Linux/, "Linux"],
+];
+const BROWSER_PATTERNS = [
+  [/Edg\//, "Edge"],
+  [/OPR\//, "Opera"],
+  [/Chrome\//, "Chrome"],
+  [/Firefox\//, "Firefox"],
+  [/Safari\//, "Safari"],
+];
+
+function formatUserAgent(userAgent) {
+  if (!userAgent) return null;
+  const browser = BROWSER_PATTERNS.find(([pattern]) => pattern.test(userAgent))?.[1];
+  const os = OS_PATTERNS.find(([pattern]) => pattern.test(userAgent))?.[1];
+  if (browser && os) return `${browser} · ${os}`;
+  return browser || os || null;
 }
 
 function formatDate(value, locale) {

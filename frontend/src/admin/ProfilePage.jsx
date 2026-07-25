@@ -131,7 +131,7 @@ export function StaffProfilePage({ me, onProfileUpdated, onSessionExpired }) {
           </div>
           <div className="admin-profile-hero__identity">
             <p className="admin-profile-kicker"><BadgeCheck aria-hidden="true" /> {payload.user?.accountType ?? "STAFF"}</p>
-            <h3>{draft.displayName || payload.user?.email}</h3>
+            <h3>{draft.displayName || payload.user?.displayName || payload.user?.email}</h3>
             <p className="admin-profile-email">{payload.user?.email ?? me.user.email ?? ""}</p>
             <div className="admin-profile-facts">
               <ProfileFact icon={UserRound} label={t("profile.role")} value={roleLabel} />

@@ -362,7 +362,7 @@ export function AdminApp({ location, navigate }) {
           )}
           {route.kind === "publish-reviews" && <PublishReviewsPage adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
           {route.kind === "profile" && <StaffProfilePage key={routeKey} me={me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleProfileSessionExpired} />}
-          {route.kind === "security" && <SecurityPage key={routeKey} csrfTokenProvider={getCsrfToken} onProfileUpdated={handleProfileUpdated} onSignedOut={handleProfileSessionExpired} variant="admin" />}
+          {route.kind === "security" && <SecurityPage key={routeKey} csrfTokenProvider={getCsrfToken} email={me?.user?.email} onProfileUpdated={handleProfileUpdated} onSignedOut={handleProfileSessionExpired} variant="admin" />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
           </Suspense>
         </main>

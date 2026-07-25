@@ -73,7 +73,7 @@ export default function AccountApp({ pathname }) {
   } else if (route.kind === "profile" && !boot.me) {
     content = <AccountUnavailable title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
   } else if (route.kind === "security" && boot.me && boot.capabilities?.accountProfileEnabled) {
-    content = <SecurityPage csrfTokenProvider={accountApi.getCsrfToken} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
+    content = <SecurityPage csrfTokenProvider={accountApi.getCsrfToken} email={boot.me?.user?.email} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
   } else if (route.kind === "security" && !boot.me) {
     content = <AccountUnavailable title={t("security.sessionRequiredTitle")} description={t("security.sessionRequiredDescription")} />;
   } else if (boot.me && ((route.kind === "favorites" && boot.capabilities?.accountLibraryEnabled) || (route.kind === "recently-viewed" && boot.capabilities?.accountHistoryEnabled))) {
