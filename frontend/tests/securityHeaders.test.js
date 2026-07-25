@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const vercelConfig = JSON.parse(
+  await readFile(new URL("../vercel.json", import.meta.url), "utf8"),
+);
+
+function headersForEveryRoute() {
+  const rule = vercelConfig.headers?.find(({ source }) => source === "/(.*)");
+  assert.ok(rule, "vercel.json must define a header rule for every frontend route");
+
+  return new Map(
+    rule.headers.map(({ key, value }) => [key.toLowerCase(), value]),
+  );
+}
+
+test("every frontend route denies framing with CSP and the legacy fallback", () => {
+  const headers = headersForEveryRoute();
+  const csp = headers.get("content-security-policy");
+
+  assert.ok(csp, "Content-Security-Policy header is required");
+  assert.ok(
+    csp
+      .split(";")
+      .map((directive) => directive.trim())
+      .includes("frame-ancestors 'none'"),
+    "CSP must contain the exact frame-ancestors 'none' directive",
+  );
+  assert.equal(headers.get("x-frame-options"), "DENY");
+});

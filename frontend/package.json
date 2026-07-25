@@ -7,7 +7,7 @@
     "dev": "vite",
     "test:editor-modes": "node --test tests/productEditorModes.test.js",
     "test:asset-availability": "node --test tests/assetPublicAvailability.test.js",
-    "pretest:unit": "node --test tests/assetPublicAvailability.test.js tests/cameraMotionState.test.js tests/cameraMotionRuntime.test.js tests/cameraTrack.test.js tests/scenePreparationState.test.js tests/rendererPreparation.test.js tests/productQuality.test.js",
+    "pretest:unit": "node --test tests/assetPublicAvailability.test.js tests/cameraMotionState.test.js tests/cameraMotionRuntime.test.js tests/cameraTrack.test.js tests/scenePreparationState.test.js tests/rendererPreparation.test.js tests/productQuality.test.js tests/securityHeaders.test.js",
     "test:landing": "node --test tests/landingPage.test.js tests/catalogQuery.test.js",
     "build": "vite build",
     "build:staging": "vite build",
