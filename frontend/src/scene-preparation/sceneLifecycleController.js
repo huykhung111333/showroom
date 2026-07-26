@@ -48,19 +48,28 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
   function reportIfTerminal() {
     if (reported || !["ready", "degraded", "failed"].includes(state.status)) return;
     reported = true;
+    const retryCount = Object.values(state.attempts).reduce((sum, count) => sum + count, 0);
     onTerminal?.({
       generation,
       reason: Object.values(state.degradedReasons ?? {}).join(",") || state.result,
       result: state.status,
+      retryCount,
       durationMs: performanceNow() - startedAt,
     });
   }
 
+  const TERMINAL_STATUSES = ["ready", "degraded", "failed"];
+
   function dispatch(event) {
     if (disposed) return;
+    const wasTerminal = TERMINAL_STATUSES.includes(state.status);
     const next = reduceScenePreparation(state, event);
     if (next === state) return;
     state = next;
+    // A retry can reopen an already-reported generation (e.g. failed -> loading
+    // -> ready again); its own eventual outcome deserves its own report rather
+    // than being silently swallowed by the one-shot `reported` latch.
+    if (wasTerminal && !TERMINAL_STATUSES.includes(state.status)) reported = false;
     armTimers();
     reportIfTerminal();
     notify();

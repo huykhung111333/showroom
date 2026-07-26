@@ -133,6 +133,9 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const handleModelError = useCallback(() => {
     lifecycle.reportResourceFailed("model", "MODEL_LOAD");
   }, [lifecycle]);
+  const handleRetryModel = useCallback(() => {
+    lifecycle.retryResource("model");
+  }, [lifecycle]);
 
   const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
@@ -538,6 +541,13 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
                 <div className="pv-loading-title">{t("info.modelLoadError")}</div>
                 <div className="pv-loading-detail">{product.name}</div>
               </div>
+              {/* quick-view already has a working, tested retry story at the
+                  app level (PublicWebsite.jsx's `retry()` bumps a nonce that
+                  refetches the whole config and remounts this session) — a
+                  second, resource-scoped retry button here would just be a
+                  redundant, identically-labeled duplicate. Non-quick-view
+                  modes have no equivalent, so they get lifecycle.retryResource
+                  wired directly (see ViewerInfoPanel below). */}
               {onModelErrorAction && modelErrorActionLabel && (
                 <button className="pv-loading-action" onClick={onModelErrorAction} type="button">
                   {modelErrorActionLabel}
@@ -577,7 +587,9 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
             hotspotsVisible={viewerState.hotspotsVisible}
             isFullscreen={isFullscreen}
             modelLoadError={modelLoadError}
+            environmentDegraded={environmentTimedOut}
             onCopyLink={copyLink}
+            onRetryModel={handleRetryModel}
             onFullscreen={toggleFullscreen}
             onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
             onHotspotNavigationClose={closeHotspotNavigation}
@@ -825,7 +837,9 @@ function ViewerInfoPanel({
   hotspotsVisible,
   isFullscreen,
   modelLoadError,
+  environmentDegraded,
   onCopyLink,
+  onRetryModel,
   onFullscreen,
   onHotspots,
   onHotspotNavigationClose,
@@ -851,7 +865,17 @@ function ViewerInfoPanel({
         <Badge className="public-content-badge" variant="info">{t("info.badge")}</Badge>
         <h1>{product.name}</h1>
         {product.description && <p>{product.description}</p>}
-        {modelLoadError && <p className="pv-warning">{t("info.modelLoadError")}</p>}
+        {modelLoadError && (
+          <p className="pv-warning">
+            {t("info.modelLoadError")}
+            <button className="pv-retry-inline" onClick={onRetryModel} type="button">
+              {t("info.retryModelLoad")}
+            </button>
+          </p>
+        )}
+        {!modelLoadError && environmentDegraded && (
+          <p className="pv-warning pv-warning--degraded" role="status">{t("info.environmentDegraded")}</p>
+        )}
       </div>
 
       {gallery.length > 0 && (

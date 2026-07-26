@@ -2,8 +2,8 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createSceneLifecycleController } from "./sceneLifecycleController.js";
 import { recordProduct3dEvent } from "../monitoring.js";
 
-function reportTerminal({ generation, reason, result, durationMs }) {
-  recordProduct3dEvent("product3d.scene_prepare", { generation, reason, result }, durationMs);
+function reportTerminal({ generation, reason, result, retryCount, durationMs }) {
+  recordProduct3dEvent("product3d.scene_prepare", { generation, reason, result, retry_count: retryCount }, durationMs);
 }
 
 /**

@@ -46,6 +46,8 @@
     "ariaLabel": "Product information",
     "badge": "Published product",
     "modelLoadError": "Model file could not be loaded.",
+    "retryModelLoad": "Retry",
+    "environmentDegraded": "Environment degraded — showing Default Studio",
     "tourStopFallback": "Tour stop",
     "tourPrevious": "Previous",
     "tourNext": "Next",

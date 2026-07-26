@@ -3598,13 +3598,23 @@
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.6rem;
   pointer-events: none;
   color: var(--pe-text3);
   font-size: 13px;
   text-align: center;
   padding: 1rem;
+}
+
+.pe-canvas-retry-btn {
+  pointer-events: auto;
+}
+
+.pe-canvas-status-degraded {
+  color: var(--pe-warning, #d97706);
 }
 
 .pe-canvas-error {

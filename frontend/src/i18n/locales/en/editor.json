@@ -519,7 +519,10 @@
     "tourStepsCount_one": "{{count}} tour step",
     "tourStepsCount_other": "{{count}} tour steps",
     "noModelAssigned": "No model assigned — select a 3D asset in the Assets tab",
-    "modelFileNotFound": "Model file not found on storage — upload a new model in the Assets tab"
+    "modelFileNotFound": "Model file not found on storage — upload a new model in the Assets tab",
+    "retryModelLoad": "Retry",
+    "modelDegraded": "Model ready (degraded — using fallback environment or renderer path)",
+    "environmentDegraded": "Environment degraded — showing Default Studio"
   },
   "galleryPanel": {
     "thumbnail": "Catalog cover",

@@ -4526,6 +4526,27 @@ code {
   color: #fca5a5 !important;
 }
 
+.pv-warning--degraded {
+  color: #fbbf24 !important;
+}
+
+.pv-retry-inline {
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid rgba(226, 232, 240, 0.24);
+  border-radius: 6px;
+  color: inherit;
+  background: rgba(15, 23, 42, 0.4);
+  font: 700 0.7rem/1 var(--sans);
+  cursor: pointer;
+}
+
+.pv-retry-inline:hover,
+.pv-retry-inline:focus-visible {
+  border-color: rgba(125, 211, 252, 0.42);
+  outline: 0;
+}
+
 .pv-gallery {
   display: grid;
   gap: 0.6rem;

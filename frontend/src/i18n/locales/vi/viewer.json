@@ -46,6 +46,8 @@
     "ariaLabel": "Thông tin sản phẩm",
     "badge": "Sản phẩm đã xuất bản",
     "modelLoadError": "Không thể tải tệp mô hình.",
+    "retryModelLoad": "Thử lại",
+    "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio",
     "tourStopFallback": "Điểm dừng tham quan",
     "tourPrevious": "Trước",
     "tourNext": "Tiếp theo",

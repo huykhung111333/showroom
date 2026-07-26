@@ -229,6 +229,11 @@ export function ProductEditorCanvas() {
     lifecycle.reportResourceFailed("model", error?.message ?? "MODEL_LOAD");
   }, [lifecycle, modelUrl, reportActiveModelStatus]);
 
+  const handleRetryModel = useCallback(() => {
+    reportActiveModelStatus({ modelUrl, status: "loading" });
+    lifecycle.retryResource("model");
+  }, [lifecycle, modelUrl, reportActiveModelStatus]);
+
   const handleEnvironmentReady = useCallback(() => {
     lifecycle.reportResourceReady("environment");
   }, [lifecycle]);
@@ -369,7 +374,18 @@ export function ProductEditorCanvas() {
       </div>
       <div className="pe-canvas-statusbar" role="status" aria-label={t("productEditorCanvas.canvasStatus")}>
         <span>{viewMode}</span>
-        <span>{showLoadError ? t("productEditorCanvas.modelError") : showAssetLoading ? t("productEditorCanvas.loadingModel") : modelUrl ? t("productEditorCanvas.modelReady") : t("productEditorCanvas.noModel")}</span>
+        <span>
+          {showLoadError
+            ? t("productEditorCanvas.modelError")
+            : showAssetLoading
+              ? t("productEditorCanvas.loadingModel")
+              : modelUrl
+                ? sceneState.status === "degraded" ? t("productEditorCanvas.modelDegraded") : t("productEditorCanvas.modelReady")
+                : t("productEditorCanvas.noModel")}
+        </span>
+        {environmentTimedOut && (
+          <span className="pe-canvas-status-degraded" role="status">{t("productEditorCanvas.environmentDegraded")}</span>
+        )}
         <span>{t("productEditorCanvas.materialTargets", { count: modelMaterialOptions.length })}</span>
         <span>{t("productEditorCanvas.colorsCount", { count: draftConfig.colors?.length ?? 0 })}</span>
         <span>{t("productEditorCanvas.materialsCount", { count: draftConfig.materials?.length ?? 0 })}</span>
@@ -384,6 +400,9 @@ export function ProductEditorCanvas() {
       {showLoadError && (
         <div className="pe-canvas-no-model">
           <p>{t("productEditorCanvas.modelFileNotFound")}</p>
+          <button type="button" className="pe-canvas-retry-btn" onClick={handleRetryModel}>
+            {t("productEditorCanvas.retryModelLoad")}
+          </button>
         </div>
       )}
     </div>

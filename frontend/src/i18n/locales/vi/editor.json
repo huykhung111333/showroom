@@ -504,7 +504,10 @@
     "hotspotsCount": "{{count}} điểm nhấn",
     "tourStepsCount": "{{count}} bước tham quan",
     "noModelAssigned": "Chưa gán mô hình — chọn một tài nguyên 3D trong tab Tài nguyên",
-    "modelFileNotFound": "Không tìm thấy file mô hình trên lưu trữ — tải lên mô hình mới trong tab Tài nguyên"
+    "modelFileNotFound": "Không tìm thấy file mô hình trên lưu trữ — tải lên mô hình mới trong tab Tài nguyên",
+    "retryModelLoad": "Thử lại",
+    "modelDegraded": "Mô hình đã sẵn sàng (chế độ suy giảm — dùng môi trường hoặc renderer dự phòng)",
+    "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio"
   },
   "galleryPanel": {
     "thumbnail": "Ảnh bìa danh mục",

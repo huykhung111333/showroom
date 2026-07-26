@@ -79,18 +79,27 @@ const PRODUCT3D_EVENTS = new Set([
   "product3d.frame_time",
 ]);
 const PRODUCT3D_ATTRIBUTE_KEYS = new Set([
-  "asset_key", "capability_bucket", "generation", "kind", "reason", "request_id", "result", "tier",
+  "asset_key", "capability_bucket", "generation", "kind", "reason", "request_id", "result", "retry_count", "tier",
 ]);
 
-export function recordProduct3dEvent(name, attributes = {}, value = null) {
-  if (!PRODUCT3D_EVENTS.has(name)) return false;
-  const safeAttributes = Object.fromEntries(
+/**
+ * Whitelists product3d event attributes and opaques any identifier-shaped
+ * key (generation strings currently embed raw model/HDR public URLs) so a
+ * recorded event can never leak a real asset URL or an unlisted field.
+ */
+export function sanitizeProduct3dAttributes(attributes = {}) {
+  return Object.fromEntries(
     Object.entries(attributes)
       .filter(([key, entry]) => PRODUCT3D_ATTRIBUTE_KEYS.has(key) && entry != null)
       .map(([key, entry]) => [key, ["asset_key", "generation", "request_id"].includes(key)
         ? opaqueAssetKey(entry)
         : String(entry).slice(0, 120)]),
   );
+}
+
+export function recordProduct3dEvent(name, attributes = {}, value = null) {
+  if (!PRODUCT3D_EVENTS.has(name)) return false;
+  const safeAttributes = sanitizeProduct3dAttributes(attributes);
   if (import.meta.env?.DEV) console.debug(`[product3d] ${name}`, safeAttributes, value);
   if (!monitoringEnabled) return true;
   Sentry.addBreadcrumb({ category: "product3d", message: name, data: safeAttributes, level: "info" });
