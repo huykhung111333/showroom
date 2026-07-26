@@ -45,6 +45,21 @@ export function captureBackendException(error, req, status) {
   });
 }
 
+/**
+ * For failures outside an HTTP request/response cycle (e.g. a transactional
+ * email provider call inside a service function) — captureBackendException
+ * needs a req/status pair and only reports 5xx, neither of which applies
+ * here. Unconditional capture (still redacted via beforeSend) so a silently
+ * broken delivery path doesn't stay invisible.
+ */
+export function captureBackgroundException(error, tags = {}) {
+  if (!monitoringEnabled) return;
+  Sentry.withScope((scope) => {
+    for (const [key, value] of Object.entries(tags)) scope.setTag(key, value);
+    Sentry.captureException(error);
+  });
+}
+
 export function sanitizeSentryEvent(event) {
   return redactSensitiveValues(event);
 }

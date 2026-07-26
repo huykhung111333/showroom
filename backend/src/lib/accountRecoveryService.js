@@ -3,6 +3,24 @@ import prisma from "./prisma.js";
 import { consumeAccountToken, issueAccountToken } from "./accountTokenService.js";
 import { sendAccountAlreadyExistsNotice, sendPasswordResetEmail, sendVerificationEmail } from "./emailService.js";
 import { recordAuditEvent } from "./audit.js";
+import { captureBackgroundException } from "./monitoring.js";
+
+/**
+ * A broken email provider (rate limit, unverified sending domain, network
+ * failure, ...) must never fail the account action itself — ACC-002/003
+ * already require these flows to respond identically regardless of the
+ * email's fate, and the "log" adapter's trivial always-succeeds behavior
+ * had been masking the fact that nothing here actually tolerated a real
+ * provider throwing. Reported to Sentry so a systemically broken delivery
+ * path (e.g. "resend" without a verified domain) is still observable.
+ */
+async function sendEmailBestEffort(sendEmail, tag) {
+  try {
+    await sendEmail();
+  } catch (error) {
+    captureBackgroundException(error, { email_action: tag });
+  }
+}
 
 const EMAIL_VERIFICATION_TOKEN_TTL_MS = parsePositiveInteger(process.env.EMAIL_VERIFICATION_TOKEN_TTL_MS, 24 * 60 * 60 * 1000);
 const PASSWORD_RESET_TOKEN_TTL_MS = parsePositiveInteger(process.env.PASSWORD_RESET_TOKEN_TTL_MS, 30 * 60 * 1000);
@@ -37,7 +55,7 @@ export async function registerCustomerOrNotifyExisting({ email, password, displa
     // Equalizes cost with the create path below so response timing is not a
     // side channel for email enumeration.
     bcrypt.hashSync(password, 12);
-    await sendAccountAlreadyExistsNotice({ to: normalizedEmail });
+    await sendEmailBestEffort(() => sendAccountAlreadyExistsNotice({ to: normalizedEmail }), "account_already_exists_notice");
     await recordAuditEvent({
       action: "auth.register",
       targetType: "User",
@@ -63,7 +81,7 @@ export async function registerCustomerOrNotifyExisting({ email, password, displa
     },
   });
   const token = await issueAccountToken(user.id, "EMAIL_VERIFICATION", EMAIL_VERIFICATION_TOKEN_TTL_MS, client);
-  await sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) });
+  await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) }), "verification_on_register");
   await recordAuditEvent({
     action: "auth.register",
     targetType: "User",
@@ -118,7 +136,7 @@ export async function resendVerificationEmail(email, context, client = prisma) {
   const eligible = Boolean(user) && user.accountType === "CUSTOMER" && !user.emailVerifiedAt;
   if (eligible) {
     const token = await issueAccountToken(user.id, "EMAIL_VERIFICATION", EMAIL_VERIFICATION_TOKEN_TTL_MS, client);
-    await sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) });
+    await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) }), "verification_on_resend");
   }
   await recordAuditEvent({
     action: "auth.resend_verification",
@@ -142,7 +160,7 @@ export async function requestPasswordReset(email, context, client = prisma) {
   const eligible = Boolean(user) && user.accountType === "CUSTOMER" && user.status !== "DISABLED";
   if (eligible) {
     const token = await issueAccountToken(user.id, "PASSWORD_RESET", PASSWORD_RESET_TOKEN_TTL_MS, client);
-    await sendPasswordResetEmail({ to: normalizedEmail, resetUrl: buildResetPasswordUrl(token) });
+    await sendEmailBestEffort(() => sendPasswordResetEmail({ to: normalizedEmail, resetUrl: buildResetPasswordUrl(token) }), "password_reset");
   }
   await recordAuditEvent({
     action: "auth.request_password_reset",
