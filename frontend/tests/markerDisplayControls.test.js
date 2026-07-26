@@ -14,8 +14,11 @@ const viewerMarkerSource = readFileSync(
   new URL("../src/showroom-v2/viewer/WaypointMarker.jsx", import.meta.url),
   "utf8",
 );
+// EditorWaypointMarker moved out of ShowroomEditorPage.jsx into its own
+// module as part of X3's inspector-composition extraction (Phase 6) —
+// still the same component, just relocated.
 const editorSource = readFileSync(
-  new URL("../src/admin/ShowroomEditorPage.jsx", import.meta.url),
+  new URL("../src/admin/showroom-editor/CanvasBridges.jsx", import.meta.url),
   "utf8",
 );
 

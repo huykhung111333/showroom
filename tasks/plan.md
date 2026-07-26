@@ -1543,17 +1543,80 @@ vertical slices before implementation:
   buttons and the dialogs directly, not just incidentally), and a full
   `npm run release:verify` pass.
 
-  **Not done, correctly re-scoped after seeing the real remaining
-  surface:** what's left of the JSX body (`<div className="v2-body">`)
-  isn't further "shell" — it's ~35 sub-components (`ScenePanel`,
-  `MediaGalleryInspector`, gizmo/bridge components, etc.) already
-  logically separated as their own named functions *within this same
-  file*, just not yet moved to their own modules. That correctly *is* the
-  inspector-composition step the original sequencing already called out
-  as "last, since it already touches the most existing sub-components" —
-  moving ~15-20 components to their own files, each needing its own
-  prop/import verification, is a large, distinct piece of work, not a
-  continuation of this one. CSS-ownership separation remains open too.
+  **Inspector composition completed 2026-07-26** (continued through to
+  full completion at user's explicit request, rather than stopping after
+  shell/layout). Moved every remaining in-file sub-component to its own
+  module — the ~35 components already logically separated as named
+  functions within the file, just not yet as their own modules — again as
+  several independently-verified batches (lint + the full editor/UX/
+  publish-review E2E suite, 15/15, re-run after each) rather than one diff:
+
+  1. `showroom-editor/InspectorFields.jsx` + `canvasGeometryUtils.js` —
+     the shared form-field primitives (`Field`/`NumberField`/`VectorField`/
+     `VectorAxisInput`/`InspectorSection`/`LockedTransformSummary`/
+     `PublishReadinessSummary`) used across every inspector panel, and the
+     pure Three.js raycast/bounds helpers — extracted first since later
+     batches depend on them.
+  2. `showroom-editor/CanvasBridges.jsx` — the `<Canvas>`-only bridges and
+     gizmos (`CanvasPerformanceBridge`, `CanvasResourceBridge`,
+     `SpawnPointGizmo`, `RaycastBridge`, `LightGizmoAnchor`,
+     `WaypointGizmoAnchor`, `EditorWaypointConnections`,
+     `EditorWaypointMarker`) — grouped together since none of them makes
+     sense rendered outside the actual R3F canvas tree.
+  3. `showroom-editor/CanvasToolbarOverlays.jsx` — the floating DOM
+     toolbar and its small overlay widgets (`FloatingCanvasToolbar`,
+     `CanvasShortcutsPopover`, `CanvasAssetLoadingOverlay`, `ViewGizmo`,
+     `CanvasGuidance`).
+  4. `showroom-editor/MediaAssetWidgets.jsx`, `ScenePanel.jsx`,
+     `MediaGalleryInspector.jsx` — the scene outliner / asset library /
+     media tabs (`ScenePanel` + `ThumbnailPanel`), the gallery tab
+     (`MediaGalleryInspector` + `MediaLibrarySection` +
+     `GalleryItemEditModal`), and the widgets both share
+     (`AssetPreviewThumb`, `ImageLightbox`, `PlacementActionMenu`,
+     `ShowroomAssetUpload`). Split this way (rather than one file per
+     component) because `AssetPreviewThumb`/`ImageLightbox`/
+     `ShowroomAssetUpload` are genuinely used by both the scene panel and
+     the gallery inspector — confirmed by grepping every render call site
+     first, not assumed — so putting them under just one "owner" would
+     have made the other a cross-file import of another panel's private
+     component. Caught and fixed two accidental reimplementation attempts
+     before they shipped: `normalizeGallery` and `upsertAsset` were
+     briefly re-typed from memory while drafting the new file instead of
+     imported from the real shared helpers (`stores/mediaGallery.js`/
+     `showroomEditorHelpers.js`) — corrected before committing, since a
+     silently-diverged duplicate would have been a real behavior change
+     disguised as a pure move.
+  5. `showroom-editor/Inspector.jsx`, `ShowroomInspector.jsx`,
+     `LightInspector.jsx`, `WaypointInspector.jsx` — the right inspector
+     switcher and its three destination panels (nothing-selected /
+     placement identity+product-link+transform+bounds stays inline in
+     `Inspector.jsx` itself, since that's the switcher's own direct
+     content, not a separate panel). This was the batch the original
+     scoping flagged as riskiest ("touches the most existing
+     sub-components") and is what finally emptied the file down to just
+     the top-level `ShowroomEditorPage` component — confirmed via
+     `grep -n "^function \|^const.*= memo(function"` returning zero
+     matches in the file afterward.
+
+  A real regression was caught by the full suite, not lint: a source-text
+  test (`frontend/tests/markerDisplayControls.test.js`) read
+  `ShowroomEditorPage.jsx` directly, expecting to find `EditorWaypointMarker`'s
+  `markerColor`/`markerShape` usage there — after batch 2 moved that
+  component to `CanvasBridges.jsx`, the pattern search naturally found
+  nothing there anymore. Fixed by repointing the test at the component's
+  new file (same assertion, correct location) — a concrete example of why
+  "run the full suite between batches" mattered even with clean lint
+  throughout every step.
+
+  `ShowroomEditorPage.jsx`: 4,681 → 1,650 lines end to end across this
+  whole X3 pass (a ~65% reduction). Verified: clean lint on every touched
+  file across every batch, the full editor/UX/publish-review E2E suite
+  (15/15) after each batch, and two full `npm run release:verify` passes
+  (backend, frontend unit 797/797, all 71 Playwright E2E specs) — the
+  first caught the `markerDisplayControls.test.js` regression above, the
+  second confirmed the fix.
+
+  Still not done: CSS-ownership separation (the one remaining X3 item).
 
 - X4: Device-backed scene budget benchmarks, visual regression, initial-route
   budget and GPU/material lifecycle measurement. **Requirements:** PERF-002,
