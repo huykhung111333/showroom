@@ -200,7 +200,7 @@ test("showroom catalog uses compact cards with separate detail and enter links",
           spaceType: "INFINITE_STUDIO",
           thumbnailUrl: "/images/studio-thumb.png",
           publishedAt: "2025-02-01T00:00:00.000Z",
-          placements: [{ id: "placement-1" }, { id: "placement-2" }],
+          placementsCount: 2,
         },
         {
           id: "showroom-room",
@@ -210,7 +210,7 @@ test("showroom catalog uses compact cards with separate detail and enter links",
           status: "PUBLISHED",
           spaceType: "BOUNDED_ROOM",
           publishedAt: "2025-01-01T00:00:00.000Z",
-          placements: [{ id: "placement-3" }],
+          placementsCount: 1,
         },
       ];
   await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
@@ -253,7 +253,7 @@ test("showroom catalog load-more keeps URL state", async ({ page }) => {
         status: "PUBLISHED",
         spaceType: "INFINITE_STUDIO",
         publishedAt: `2025-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
-        placements: [],
+        placementsCount: 0,
       }));
   await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
 

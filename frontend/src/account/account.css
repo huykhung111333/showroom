@@ -34,6 +34,8 @@
 .account-field .account-field-error, .account-form-error, .account-status--error { color: var(--ui-danger); }
 .account-checkbox { display: inline-flex; width: fit-content; gap: .6rem; align-items: center; color: var(--account-muted); cursor: pointer; }
 .account-checkbox input { width: 1rem; height: 1rem; }
+.account-login-extras { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; justify-content: space-between; }
+.account-login-extras a { color: var(--account-accent); font-weight: 700; font-size: .86rem; }
 .account-form-error { margin: 0; font-size: .9rem; }
 .account-submit { width: 100%; min-height: 48px; margin-top: .25rem; }
 .account-auth-switch { margin: 1.25rem 0 0; color: var(--account-muted); font-size: .9rem; text-align: center; }

@@ -27,3 +27,9 @@ export const profilePasswordSchema = z
     newPassword: passwordSchema,
   })
   .strict();
+
+export const profileCloseSchema = z
+  .object({
+    currentPassword: z.string().min(1),
+  })
+  .strict();

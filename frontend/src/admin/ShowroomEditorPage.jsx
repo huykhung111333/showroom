@@ -16,10 +16,6 @@ import {
   loadAdminProducts,
   listShowroomReviews,
   loadUploadCapabilities,
-  patchShowroomDraft,
-  publishShowroomEditor,
-  setShowroomStatus,
-  submitShowroomReview,
   uploadAssetFile,
   validateShowroomEditor,
 } from "./adminApi";
@@ -97,6 +93,7 @@ import {
 } from "../showroom-v2/waypointNavigation";
 import { EditorCameraController } from "./showroom-editor/cameraControls";
 import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
+import { useShowroomDraftActions, useShowroomDraftState } from "./showroom-editor/useShowroomDraftController";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
 import { displayGalleryTitle, findPendingLocalCaptureIds, hasPendingLocalCaptures, normalizeGallery, prettyAssetTitle } from "../stores/mediaGallery.js";
 import { FpsCounter } from "../canvas/FpsCounter";
@@ -110,18 +107,18 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const { t } = useTranslation("showroomEditor");
   const toast = useToast();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
-  const [conflict, setConflict] = useState(false);
-  const [conflictBusy, setConflictBusy] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(false);
+  // Called early (no dependencies) so its setters — setSaveError in
+  // particular — are available to refreshChecklist below. The matching
+  // orchestration functions (saveDraft/publish/etc.) are assembled later,
+  // once resolvePendingLocalCaptures exists — see useShowroomDraftController.js.
+  const draftState = useShowroomDraftState();
+  const { conflict, conflictBusy, sessionExpired, setSessionExpired, saveError, setSaveError, publishing, reviews, setReviews } = draftState;
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [assets, setAssets] = useState([]);
   const [environments, setEnvironments] = useState([]);
   const [linkedProducts, setLinkedProducts] = useState([]);
   const [linkedProductsAssetId, setLinkedProductsAssetId] = useState(null);
   const [productsLoading, setProductsLoading] = useState(false);
-  const [saveError, setSaveError] = useState(null);
-  const [publishing, setPublishing] = useState(false);
-  const [reviews, setReviews] = useState([]);
   const permissions = me?.permissions;
   const directPublishAllowed = canPublishDirect(permissions);
   const submitForReviewAllowed = !directPublishAllowed && canSubmitForReview(permissions);
@@ -181,6 +178,13 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   // save preflight promotes them to real uploaded Assets — never persisted across
   // reloads, only released on unmount.
   const captureRepoRef = useRef(null);
+  // Pre-existing lazy-ref-init pattern, predates the X3 save/API-orchestration
+  // extraction — eslint-plugin-react-hooks's newer compiler-safety rules
+  // (react-hooks/refs) now flag it because that extraction changed this
+  // component's overall shape enough for the whole-component analysis to
+  // reach it; the pattern itself is unchanged. Rewriting it is a separate,
+  // unrelated task.
+  // eslint-disable-next-line react-hooks/refs
   if (!captureRepoRef.current) captureRepoRef.current = createLocalCaptureRepository();
   // promotionState: null | { phase: "promoting"|"done", total, succeeded, failed: [{localId, error, assetId}] }
   const [promotionState, setPromotionState] = useState(null);
@@ -188,7 +192,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   useEffect(() => () => captureRepoRef.current?.revokeAll(), []);
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
-  const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
   const checklist = useShowroomEditorStore((state) => state.checklist);
   const selectedPlacementId = useShowroomEditorStore((state) => state.selectedPlacementId);
   const hoveredPlacementId = useShowroomEditorStore((state) => state.hoveredPlacementId);
@@ -196,14 +199,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const prevSelectionRef = useRef(selectedPlacementId);
   const isDirty = useShowroomEditorStore((state) => state.isDirty);
   const autosaveStatus = useShowroomEditorStore((state) => state.autosaveStatus);
-  const showroomStoreId = useShowroomEditorStore((state) => state.showroomId);
   const showroomMeta = useShowroomEditorStore((state) => state.showroomMeta);
   const undoCount = useShowroomEditorStore((state) => state.undoStack.length);
   const redoCount = useShowroomEditorStore((state) => state.redoStack.length);
   const initEditor = useShowroomEditorStore((state) => state.init);
-  const markSaved = useShowroomEditorStore((state) => state.markSaved);
   const setChecklist = useShowroomEditorStore((state) => state.setChecklist);
-  const setAutosaveStatus = useShowroomEditorStore((state) => state.setAutosaveStatus);
   const updateConfig = useShowroomEditorStore((state) => state.updateConfig);
   const updateRoomConfig = useShowroomEditorStore((state) => state.updateRoomConfig);
   const updateEnvironmentConfig = useShowroomEditorStore((state) => state.updateEnvironmentConfig);
@@ -238,11 +238,17 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   );
   // Reset to translate mode when selection changes (synchronous during render
   // via ref comparison — avoids cascading renders from useEffect + setState).
+  // Pre-existing pattern; see the capture-repo-ref comment above for why
+  // react-hooks/refs newly flags it after the X3 extraction.
+  // eslint-disable-next-line react-hooks/refs
   if (prevSelectionRef.current !== selectedPlacementId) {
+    // eslint-disable-next-line react-hooks/refs
     prevSelectionRef.current = selectedPlacementId;
     if (transformMode !== "translate") setTransformMode("translate");
   }
+  // eslint-disable-next-line react-hooks/refs -- pre-existing, see above
   const selectedObject = selectedPlacement ? objectRefs.current.get(selectedPlacement.id) : null;
+  // eslint-disable-next-line react-hooks/refs -- pre-existing, see above
   const selectedModel = selectedPlacement ? modelRefs.current.get(selectedPlacement.id) : null;
   const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(canvasPlacements), [canvasPlacements]);
   const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
@@ -383,7 +389,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     } finally {
       if (showLoading) setChecklistLoading(false);
     }
-  }, [adminApiKey, setChecklist, showroomId]);
+  }, [adminApiKey, setChecklist, setSaveError, showroomId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -429,7 +435,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       .then((list) => { if (active) setReviews(Array.isArray(list) ? list : []); })
       .catch(() => {});
     return () => { active = false; };
-  }, [showroomId, adminApiKey, submitForReviewAllowed]);
+  }, [showroomId, adminApiKey, submitForReviewAllowed, setReviews]);
 
   useEffect(() => {
     if (!selectedPlacement?.assetId) return;
@@ -449,192 +455,6 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       });
     return () => controller.abort();
   }, [adminApiKey, selectedPlacement?.assetId]);
-
-  useEffect(() => {
-    // Pause autosave while a conflict or session-expiry is pending so we do not
-    // hammer the server with the same stale/unauthorized request.
-    if (!isDirty || conflict || sessionExpired) return;
-    if (autosaveRef.current) window.clearTimeout(autosaveRef.current);
-    autosaveRef.current = window.setTimeout(() => {
-      void saveDraft(false, { auto: true });
-    }, AUTOSAVE_MS);
-    return () => window.clearTimeout(autosaveRef.current);
-  }, [isDirty, config, conflict, sessionExpired]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // `auto: true` marks the ambient autosave timer specifically (see the
-  // useEffect below) — every other caller (Save button, Publish, Submit for
-  // review, Retry-promotion) is a deliberate user action and must keep the
-  // default `auto: false`, which always fully promotes a pending capture.
-  // Autosave, by contrast, must never silently upload a capture the visitor
-  // hasn't committed to — see the plan's Context for why (a captured image
-  // only stays local for ~1.2s otherwise, which is too short to matter for
-  // "try a few angles, keep one").
-  async function saveDraft(showToast = true, { auto = false } = {}) {
-    if (!showroomStoreId) return false;
-    // Never let two PATCHes for this draft be in flight at once — an
-    // in-flight autosave (which may be about to send reverted capture
-    // fields) racing an explicit Save (sending the real, promoted fields)
-    // could otherwise land out of order and stomp the real value back to
-    // the reverted one.
-    if (useShowroomEditorStore.getState().autosaveStatus === "saving") return false;
-
-    const liveConfig = useShowroomEditorStore.getState().draftConfig;
-    const pendingCapture = auto && hasPendingLocalCaptures(liveConfig);
-
-    let bodyConfig;
-    if (pendingCapture) {
-      // Autosave must not promote/upload a capture the visitor hasn't
-      // committed to (see saveDraft's doc comment) — send the last
-      // server-confirmed thumbnail/gallery instead of the live local-*
-      // placeholder, which patchShowroomDraft would 400 on anyway.
-      const { lastSyncedThumbnailAssetId, lastSyncedGallery } = useShowroomEditorStore.getState();
-      bodyConfig = { ...liveConfig, thumbnailAssetId: lastSyncedThumbnailAssetId, gallery: lastSyncedGallery };
-    } else {
-      // Upload any not-yet-uploaded captures still referenced by the draft —
-      // patchShowroomDraft 400s on a thumbnailAssetId/gallery assetId that
-      // isn't a real READY asset, so local-* placeholders must be resolved
-      // before this can proceed.
-      const preflight = await resolvePendingLocalCaptures();
-      if (!preflight.ok) return false;
-      // Re-read after the preflight — it may have rewritten local-*
-      // placeholder ids to real asset ids via resolveLocalCapture, and
-      // `liveConfig` (read before the preflight ran) would now be stale.
-      bodyConfig = useShowroomEditorStore.getState().draftConfig;
-    }
-
-    // Capture the edit revision at dispatch so a stale response cannot clobber
-    // edits made while this save is in flight (see store.markSaved).
-    const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
-    setAutosaveStatus("saving");
-    setSaveError(null);
-    try {
-      const body = await patchShowroomDraft(showroomStoreId, bodyConfig, draftVersion, adminApiKey);
-      markSaved(body, dispatchedRevision, { preserveDraftConfig: pendingCapture });
-      if (showToast) toast?.(t("toasts.showroomSaved"));
-      return true;
-    } catch (error) {
-      if (error.status === 401) {
-        handleSessionExpired();
-        return false;
-      }
-      if (error.status === 409) {
-        setAutosaveStatus("conflict");
-        setConflict(true);
-        return false;
-      }
-      setAutosaveStatus("error");
-      setSaveError(error);
-      return false;
-    }
-  }
-
-  // Persist the in-memory draft before the session-expiry prompt so nothing is
-  // lost when the operator re-authenticates.
-  function handleSessionExpired() {
-    try {
-      window.sessionStorage.setItem(
-        recoveryKey(showroomId),
-        JSON.stringify(useShowroomEditorStore.getState().draftConfig),
-      );
-    } catch {
-      // Best effort; the store keeps the draft in memory regardless.
-    }
-    setSessionExpired(true);
-  }
-
-  async function reloadLatestDraft() {
-    setConflictBusy(true);
-    try {
-      const editorData = await getShowroomEditorData(showroomId, adminApiKey);
-      initEditor(showroomId, editorData.showroom, editorData.draft, editorData.checklist);
-      setConflict(false);
-      setAutosaveStatus("idle");
-    } catch (error) {
-      setSaveError(error);
-    } finally {
-      setConflictBusy(false);
-    }
-  }
-
-  async function keepMyChanges() {
-    setConflictBusy(true);
-    try {
-      const preflight = await resolvePendingLocalCaptures();
-      if (!preflight.ok) return;
-      const editorData = await getShowroomEditorData(showroomId, adminApiKey);
-      const latestVersion = editorData.draft?.version ?? draftVersion;
-      const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
-      const latestConfig = useShowroomEditorStore.getState().draftConfig;
-      const body = await patchShowroomDraft(showroomStoreId, latestConfig, latestVersion, adminApiKey);
-      markSaved(body, dispatchedRevision);
-      setConflict(false);
-      toast?.(t("toasts.yourChangesWereKept"));
-    } catch (error) {
-      if (error.status === 401) handleSessionExpired();
-      else setSaveError(error);
-    } finally {
-      setConflictBusy(false);
-    }
-  }
-
-  async function changeStatus(status) {
-    setPublishing(true);
-    setSaveError(null);
-    try {
-      const updated = await setShowroomStatus(showroomId, status, adminApiKey);
-      initEditor(showroomId, updated, updated.draft, checklist);
-      toast?.(status === "DRAFT" ? t("toasts.showroomUnpublished") : status === "UNLISTED" ? t("toasts.showroomUnlisted") : t("toasts.showroomUpdated"));
-    } catch (error) {
-      if (error.status === 401) handleSessionExpired();
-      else setSaveError(error);
-    } finally {
-      setPublishing(false);
-    }
-  }
-
-  async function publish() {
-    setPublishing(true);
-    setSaveError(null);
-    try {
-      if (isDirty && !(await saveDraft(false))) return;
-      const checklist = await validateShowroomEditor(showroomId, adminApiKey);
-      setChecklist(checklist);
-      if (!checklist.valid) {
-        setSaveError(new Error(checklist.errors.map((item) => item.message).join("; ")));
-        return;
-      }
-      const updated = await publishShowroomEditor(showroomId, adminApiKey);
-      initEditor(showroomId, updated, updated.draft, checklist);
-      toast?.(t("toasts.showroomPublished"));
-    } catch (error) {
-      if (error.status === 401) handleSessionExpired();
-      else setSaveError(error);
-    } finally {
-      setPublishing(false);
-    }
-  }
-
-  async function submitForReview() {
-    setPublishing(true);
-    setSaveError(null);
-    try {
-      if (isDirty && !(await saveDraft(false))) return;
-      const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
-      setChecklist(freshChecklist);
-      if (!freshChecklist.valid) {
-        setSaveError(new Error(freshChecklist.errors.map((item) => item.message).join("; ")));
-        return;
-      }
-      const review = await submitShowroomReview(showroomId, undefined, adminApiKey);
-      setReviews((prev) => [...prev, review]);
-      toast?.(t("toasts.reviewSubmitted"));
-    } catch (error) {
-      if (error.status === 401) handleSessionExpired();
-      else setSaveError(error);
-    } finally {
-      setPublishing(false);
-    }
-  }
 
   const setTransformFromObject = useCallback(() => {
     if (!selectedPlacement || selectedPlacement.editorLocked) return;
@@ -711,7 +531,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     } finally {
       setProductsLoading(false);
     }
-  }, [adminApiKey, selectedPlacement]);
+  }, [adminApiKey, selectedPlacement, setSaveError]);
 
   const createProductForPlacement = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
@@ -736,7 +556,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       popup.close();
       setSaveError(error);
     }
-  }, [adminApiKey, selectedPlacement, t]);
+  }, [adminApiKey, selectedPlacement, setSaveError, t]);
 
   // Shared by both capture buttons (thumbnail + gallery) — grabs whatever the
   // editor viewport's WebGL canvas currently has drawn and stashes it LOCALLY
@@ -780,7 +600,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     } catch (error) {
       setSaveError(error);
     }
-  }, [captureViewportImage, setThumbnailAsset, t, toast]);
+  }, [captureViewportImage, setSaveError, setThumbnailAsset, t, toast]);
 
   const handleCaptureGalleryImage = useCallback(async () => {
     try {
@@ -790,7 +610,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     } catch (error) {
       setSaveError(error);
     }
-  }, [addGalleryImage, captureViewportImage, t, toast]);
+  }, [addGalleryImage, captureViewportImage, setSaveError, t, toast]);
 
   // Save preflight: finds every not-yet-uploaded local capture still referenced
   // by the draft (as thumbnailAssetId and/or a gallery item's assetId — a single
@@ -836,11 +656,37 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     return { ok: failed.length === 0, failed };
   }, [adminApiKey, resolveLocalCapture]);
 
+  // X3 (MAINT-001): save/publish/review network orchestration — see
+  // showroom-editor/useShowroomDraftController.js. Called here (rather than
+  // alongside useShowroomDraftState above) because it needs
+  // resolvePendingLocalCaptures, which isn't assigned until now.
+  const {
+    saveDraft,
+    reloadLatestDraft,
+    keepMyChanges,
+    changeStatus,
+    publish,
+    submitForReview,
+  } = useShowroomDraftActions(draftState, { showroomId, adminApiKey, toast, t, resolvePendingLocalCaptures });
+
+  useEffect(() => {
+    // Pause autosave while a conflict or session-expiry is pending so we do not
+    // hammer the server with the same stale/unauthorized request. Positioned
+    // after useShowroomDraftActions (not with the other effects above) since
+    // it needs saveDraft, which isn't assigned until here.
+    if (!isDirty || conflict || sessionExpired) return;
+    if (autosaveRef.current) window.clearTimeout(autosaveRef.current);
+    autosaveRef.current = window.setTimeout(() => {
+      void saveDraft(false, { auto: true });
+    }, AUTOSAVE_MS);
+    return () => window.clearTimeout(autosaveRef.current);
+  }, [isDirty, config, conflict, sessionExpired]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleRetryPromotion = useCallback(async () => {
     if (!promotionState?.failed?.length) return;
     const preflight = await resolvePendingLocalCaptures(promotionState.failed);
     if (preflight.ok) await saveDraft();
-  }, [promotionState, resolvePendingLocalCaptures]); // eslint-disable-line react-hooks/exhaustive-deps -- saveDraft is defined below and stable across renders like every other handler here
+  }, [promotionState, resolvePendingLocalCaptures, saveDraft]);
 
   const handleToggleLock = useCallback((id, editorLocked) => {
     updatePlacement(id, { editorLocked }, editorLocked ? "lock_placement" : "unlock_placement");
@@ -1830,6 +1676,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
                   showY={false}
                   onChange={invalidateCanvas}
                   onObjectChange={() => {
+                    // Pre-existing pattern (Three.js objects are inherently
+                    // mutable); see the capture-repo-ref comment near the top
+                    // of this component for why react-hooks/immutability
+                    // newly flags it after the X3 extraction.
+                    // eslint-disable-next-line react-hooks/immutability
                     selectedWaypointObject.position.y = 0;
                     invalidateCanvas();
                   }}

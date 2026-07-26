@@ -6,6 +6,7 @@ import { storageConfig, storageProvider } from "./storageProvider.js";
 import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAccess.js";
 import { createPreviewToken } from "./previewTokenService.js";
 import { ApiError } from "../middleware/errors.js";
+import { normalizeShowroomConfigSnapshot } from "./configSnapshotVersioning.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
@@ -50,6 +51,42 @@ export const showroomInclude = {
   publishedConfig: true,
 };
 
+// List-only projection (API-001, API-002): no placements/draft/publishedConfig
+// payload, so response size never scales with a showroom's placement count.
+// `_count` is computed by Postgres in the same query, not a per-row lookup,
+// so this stays free of N+1 access regardless of page size.
+export const showroomCardSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  status: true,
+  spaceType: true,
+  thumbnailAssetId: true,
+  thumbnailAsset: { select: { key: true } },
+  publishedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  _count: { select: { placements: true } },
+};
+
+export function serializeShowroomCard(req, showroom) {
+  return {
+    id: showroom.id,
+    name: showroom.name,
+    slug: showroom.slug,
+    description: showroom.description,
+    status: showroom.status,
+    spaceType: showroom.spaceType,
+    thumbnailAssetId: showroom.thumbnailAssetId ?? null,
+    thumbnailUrl: showroom.thumbnailAsset?.key ? storageProvider.resolvePublicUrl(showroom.thumbnailAsset.key, req) : null,
+    placementsCount: showroom._count?.placements ?? 0,
+    publishedAt: showroom.publishedAt,
+    createdAt: showroom.createdAt,
+    updatedAt: showroom.updatedAt,
+  };
+}
+
 export function createDefaultShowroomConfig(showroom) {
   return {
     name: showroom.name ?? "",
@@ -80,7 +117,7 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
     return client.showroomDraft.update({
       where: { showroomId },
       data: {
-        configSnapshot: { ...current, ...configPatch },
+        configSnapshot: normalizeShowroomConfigSnapshot({ ...current, ...configPatch }),
         version: { increment: 1 },
       },
     });
@@ -95,7 +132,7 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
     data: {
       id: randomUUID(),
       showroomId,
-      configSnapshot: { ...createDefaultShowroomConfig(showroom), ...configPatch },
+      configSnapshot: normalizeShowroomConfigSnapshot({ ...createDefaultShowroomConfig(showroom), ...configPatch }),
       ...createPreviewToken(),
     },
   });
@@ -145,7 +182,7 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
   return client.showroomDraft.update({
     where: { showroomId },
     data: {
-      configSnapshot: nextConfig,
+      configSnapshot: normalizeShowroomConfigSnapshot(nextConfig),
       version: { increment: 1 },
     },
   });
@@ -294,6 +331,22 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
     warnings.push(issue("MANY_PLACEMENTS", "placements", `Showroom has ${placements.length} placements; optimize assets for FPS`));
   }
 
+  // Placement IDs are reused as-is for the persisted ShowroomPlacement row
+  // (see normalizePlacements) and are how waypoints/hotspots/other config
+  // reference a specific placement, so a missing or duplicate ID here is a
+  // real correctness bug (QUA-001), not just cosmetic.
+  const seenPlacementIds = new Set();
+  placements.forEach((placement, index) => {
+    const placementId = placement?.id ?? placement?.localId;
+    if (!placementId) {
+      errors.push(issue("PLACEMENT_MISSING_ID", `placements.${index}.id`, "Placement is missing a stable id"));
+    } else if (seenPlacementIds.has(placementId)) {
+      errors.push(issue("PLACEMENT_DUPLICATE_ID", `placements.${index}.id`, `Duplicate placement id "${placementId}"`));
+    } else {
+      seenPlacementIds.add(placementId);
+    }
+  });
+
   const assetIds = [...new Set(placements.map((p) => p?.assetId).filter(Boolean))];
   const productIds = [...new Set(placements.map((p) => p?.linkedProductId).filter(Boolean))];
   const assets = assetIds.length > 0
@@ -401,16 +454,17 @@ export async function publishShowroomDraft(showroomId, actor, client = prisma) {
         })),
       });
     }
+    const publishedSnapshot = normalizeShowroomConfigSnapshot(config);
     await tx.showroomPublishedConfig.upsert({
       where: { showroomId },
       create: {
         id: randomUUID(),
         showroomId,
-        configSnapshot: config,
+        configSnapshot: publishedSnapshot,
         publishedAt: new Date(),
       },
       update: {
-        configSnapshot: config,
+        configSnapshot: publishedSnapshot,
         publishedAt: new Date(),
       },
     });
@@ -1012,7 +1066,21 @@ function validateWaypointGraph(navigation, spaceType, roomConfig, errors, warnin
     ));
   }
 
+  // Built for connectsTo edge-target lookups below, but a waypoint missing
+  // or reusing an id would silently collapse into this Set too — so id
+  // uniqueness must be checked explicitly (QUA-001) rather than assumed.
   const idSet = new Set(waypoints.map((w) => w?.id));
+  const seenWaypointIds = new Set();
+  waypoints.forEach((waypoint, index) => {
+    const prefix = `roomConfig.navigation.waypoints[${index}]`;
+    if (!waypoint?.id) {
+      errors.push(issue("WAYPOINT_MISSING_ID", `${prefix}.id`, "Waypoint is missing a stable id"));
+    } else if (seenWaypointIds.has(waypoint.id)) {
+      errors.push(issue("WAYPOINT_DUPLICATE_ID", `${prefix}.id`, `Duplicate waypoint id "${waypoint.id}"`));
+    } else {
+      seenWaypointIds.add(waypoint.id);
+    }
+  });
   const bounds = getWaypointMovementBounds(spaceType, roomConfig);
 
   waypoints.forEach((waypoint, index) => {

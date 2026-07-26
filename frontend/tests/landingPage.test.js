@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 const source = readFileSync(new URL("../src/public/PublicWebsite.jsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const mainEntry = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const robots = readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
 
 describe("redesigned public landing page", () => {
@@ -28,12 +29,23 @@ describe("redesigned public landing page", () => {
     assert.ok(styles.includes(".public-landing .public-products-card__media"));
   });
 
+  it("keeps the public header background full-width on desktop", () => {
+    assert.match(
+      styles,
+      /\/\* Final public geometry overrides[\s\S]*?\.public-site--content \.public-header,\s*\.public-site--landing \.public-header\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;[^}]*border-bottom:\s*0;/,
+    );
+  });
+
   it("provides safe default search metadata and excludes admin routes", () => {
     assert.match(indexHtml, /<meta name="description" content="[^"]+"/);
-    assert.match(indexHtml, /location\.pathname === "\/admin"/);
-    assert.match(indexHtml, /location\.pathname\.startsWith\("\/admin\/"\)/);
-    assert.match(indexHtml, /name = "robots"/);
-    assert.match(indexHtml, /content = "noindex, nofollow"/);
+    // The admin noindex logic lives in main.jsx (not an inline <script> in
+    // index.html) so the frontend CSP can ship script-src without
+    // 'unsafe-inline' (SEC-001/SEC-002).
+    assert.doesNotMatch(indexHtml, /<script>/);
+    assert.match(mainEntry, /location\.pathname === '\/admin'/);
+    assert.match(mainEntry, /location\.pathname\.startsWith\('\/admin\/'\)/);
+    assert.match(mainEntry, /name = 'robots'/);
+    assert.match(mainEntry, /content = 'noindex, nofollow'/);
     assert.match(robots, /User-agent: \*/);
     assert.match(robots, /Allow: \//);
     assert.match(robots, /Disallow: \/admin\//);

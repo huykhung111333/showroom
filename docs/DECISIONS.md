@@ -9,8 +9,15 @@ history.
   deployed before dependent code.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
-- Snapshot changes use optimistic revision where implemented. A full
-  `schemaVersion`/normalizer migration remains roadmap work.
+- Snapshot changes use optimistic revision where implemented. Every
+  ProductDraft/ProductPublishedConfig/ShowroomDraft/ShowroomPublishedConfig
+  write is stamped with an explicit `schemaVersion` (2026-07-26, X1/DATA-002:
+  `backend/src/lib/configSnapshotVersioning.js`); a real future shape change
+  registers an upgrade step there instead of an ad-hoc dual-read migration.
+  Old rows are converged via a one-time, bounded-batch, dry-run-capable
+  backfill (`npm run config-snapshot:backfill`), not a permanent read-time
+  cost — no route reads `schemaVersion` itself yet, since nothing has needed
+  to branch on it.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 

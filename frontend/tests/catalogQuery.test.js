@@ -19,7 +19,17 @@ test("catalog search preserves terms that happen to equal sort or view defaults"
   }
 });
 
-test("catalog API batches use stable offsets and filters", () => {
-  const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc", type: "BOUNDED_ROOM" }, 2);
+test("catalog API batches use stable offsets and filters when no cursor is available", () => {
+  const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc", type: "BOUNDED_ROOM" }, { offsetIndex: 2 });
   assert.equal(query.toString(), "limit=12&offset=24&q=chair&sort=name-desc&type=BOUNDED_ROOM");
+});
+
+test("catalog API batches use a cursor instead of an offset once one is available", () => {
+  const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc" }, { cursor: "opaque-token" });
+  assert.equal(query.toString(), "limit=12&cursor=opaque-token&q=chair&sort=name-desc");
+});
+
+test("catalog API batches default to offset 0 with no arguments", () => {
+  const query = buildCatalogApiQuery({ q: "", sort: "newest" });
+  assert.equal(query.toString(), "limit=12&offset=0");
 });

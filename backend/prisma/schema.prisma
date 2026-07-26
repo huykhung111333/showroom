@@ -163,6 +163,7 @@ model Asset {
   previewSourceJobs          AssetPreviewJob[]   @relation("AssetPreviewSource")
   previewOutputJobs          AssetPreviewJob[]   @relation("AssetPreviewOutput")
   tags                       AssetTag[]
+  usageRecords               AssetUsage[]
   visibility                 AssetVisibility     @default(SYSTEM)
   organizationId             String?
   organization               Organization?       @relation(fields: [organizationId], references: [id], onDelete: SetNull)
@@ -188,6 +189,30 @@ model AssetTag {
 
   @@unique([assetId, tag])
   @@index([tag])
+}
+
+// X2 (DATA-001): a queryable projection of every place an Asset is used —
+// both real relational FKs (Product.modelAssetId etc., already enforced at
+// the DB level) and JSON-embedded references (gallery items, draft-only
+// thumbnails, hotspot media) that have no FK of their own. `refType` reuses
+// the exact vocabulary assetService.js's serializeAsset/
+// buildExtraAssetReferenceMap already use for `referencedBy` entries, so a
+// projection row and a live-scan reference describe the same fact the same
+// way. Deliberately NOT the deletion-authority source yet — see
+// assetUsageProjection.js — kept in sync via an idempotent backfill, not
+// live per-write triggers.
+model AssetUsage {
+  id        String   @id @default(cuid())
+  assetId   String
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  refType   String
+  refId     String
+  refLabel  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([assetId, refType, refId])
+  @@index([refType, refId])
 }
 
 model AssetPreviewJob {
@@ -563,11 +588,35 @@ model User {
   showroomViewHistory     ShowroomViewHistory[]
   submittedPublishReviews PublishReview[]          @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[]          @relation("PublishReviewReviewer")
+  accountTokens           AccountToken[]
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
 
   @@index([status])
   @@index([accountType])
+}
+
+enum AccountTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+// Opaque random tokens (ACC-002, ACC-003): only the SHA-256 hash is stored,
+// mirroring Session's tokenHash pattern (see sessionToken.js), so a database
+// leak cannot be replayed as a live verification/reset link. At most one
+// unconsumed token per (user, purpose) — issuing a new one invalidates any
+// prior unused token of the same purpose.
+model AccountToken {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   AccountTokenPurpose
+  tokenHash String              @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@index([userId, purpose])
 }
 
 model UserProfile {

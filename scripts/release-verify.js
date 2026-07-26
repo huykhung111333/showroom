@@ -30,6 +30,7 @@ assertLocalDatabase();
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
+  ["dependency vulnerability audit", () => run("node", ["scripts/audit-gate.js", "backend", "frontend", "workers/asset-proxy"])],
   ["Prisma schema", () => run("npm", ["exec", "--", "prisma", "validate"], "backend")],
   ["Prisma client", () => run("npm", ["run", "prisma:generate"], "backend")],
   ["migration readiness", () => run("node", ["scripts/verify-migrations.js"], "backend")],
@@ -42,6 +43,7 @@ const steps = [
   ["frontend lint", () => run("npm", ["run", "lint"], "frontend")],
   ["frontend build", () => run("npm", ["run", "build"], "frontend")],
   ["frontend bundle size", () => run("node", ["scripts/check-bundle-size.js", "frontend/dist/assets"])],
+  ["frontend initial-route bundle budget", () => run("npm", ["run", "check:bundle"], "frontend")],
   ["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")],
 ];
 

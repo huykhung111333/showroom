@@ -5851,12 +5851,14 @@ code {
 }
 
 .admin-topbar .language-switcher__option.is-active,
-.admin-login-card .language-switcher__option.is-active {
+.admin-login-card .language-switcher__option.is-active,
+.account-page .language-switcher__option.is-active {
   color: #f8fafc;
   /* Override the shared .is-active rule's var(--adm-green) background: at
      this small bold size neither theme's --adm-green clears 4.5:1 for
-     #f8fafc text. Scoped to the admin shell/login only — the public site's
-     own use of .is-active is unaffected. */
+     #f8fafc text. Scoped to the admin shell/login and the customer account
+     shell (same color-contrast bug, found by axe on /account/register) —
+     the public site's own use of .is-active is unaffected. */
   background: #047857;
 }
 
@@ -16814,7 +16816,13 @@ label.v2-panel-search {
 /* Final public geometry overrides — intentionally last to beat legacy styles. */
 
 .public-site--content .public-header,
-.public-site--landing .public-header { width: min(1240px, calc(100% - 40px)); max-width: 1240px; padding-inline: 0; box-sizing: border-box; }
+.public-site--landing .public-header {
+  width: 100%;
+  max-width: none;
+  padding-inline: max(20px, calc((100% - 1240px) / 2));
+  box-sizing: border-box;
+  border-bottom: 0;
+}
 
 .public-site:not(.public-site--viewer) .public-header nav { position: absolute; left: 50%; transform: translateX(-50%); }
 

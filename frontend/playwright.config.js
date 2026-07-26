@@ -88,6 +88,11 @@ export default defineConfig({
         ...(E2E_DATABASE_URL ? { DATABASE_URL: E2E_DATABASE_URL } : {}),
         STORAGE_PROVIDER: "local",
         PUBLIC_STORAGE_BASE_URL: `${backendUrl}/storage`,
+        // Used to build the verify-email/reset-password links the
+        // EMAIL_PROVIDER=log adapter captures (ACC-002, ACC-003) — must
+        // match the actual E2E frontend origin, not the module's
+        // localhost:5173 default, since E2E runs on a dynamic port.
+        FRONTEND_BASE_URL: frontendUrl,
         CUSTOMER_REGISTRATION_ENABLED: "true",
         ACCOUNT_PROFILE_ENABLED: "true",
         PROFILE_AVATAR_ENABLED: "true",

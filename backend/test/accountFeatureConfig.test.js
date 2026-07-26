@@ -34,6 +34,9 @@ test("feature flags default false and rate overrides use the locked defaults", (
     profileAvatarInitPerHourIp: 20,
     profileAvatarCompletePerHourUser: 30,
     accountLibraryMutationPerMinuteUser: 60,
+    emailVerificationResendPerHourEmail: 3,
+    passwordResetRequestPerHourEmail: 3,
+    passwordResetRequestPerHourIp: 10,
   });
 });
 
@@ -53,12 +56,15 @@ test("parses enabled flags and bounded integer overrides", () => {
       PROFILE_AVATAR_INIT_PER_HOUR_IP: "16",
       PROFILE_AVATAR_COMPLETE_PER_HOUR_USER: "17",
       ACCOUNT_LIBRARY_MUTATION_PER_MINUTE_USER: "18",
+      EMAIL_VERIFICATION_RESEND_PER_HOUR_EMAIL: "19",
+      PASSWORD_RESET_REQUEST_PER_HOUR_EMAIL: "20",
+      PASSWORD_RESET_REQUEST_PER_HOUR_IP: "21",
     },
     PROFILE_MEDIA_CAPABILITIES,
   );
 
   assert.ok(Object.values(config.features).every((value) => value === true));
-  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 });
 
 test("rejects invalid booleans and rate overrides outside 1..10000", () => {

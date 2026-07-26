@@ -8,6 +8,7 @@ import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedProduct } from "./publicApi";
+import { useDocumentMeta } from "./useDocumentMeta.js";
 
 // Route element stays a thin wrapper so the `key={id}` forces a full remount
 // of the content below on every product-id change, same convention as
@@ -22,6 +23,12 @@ function ProductDetailPageContent({ productId }) {
   const { t } = useTranslation("public");
   const [state, setState] = useState({ product: null, loading: true, error: null });
   const [galleryIndex, setGalleryIndex] = useState(0);
+  useDocumentMeta({
+    title: state.product?.name,
+    description: state.product?.description || t("productDetail.fallbackDescription"),
+    path: `/products/${encodeURIComponent(productId)}`,
+    image: state.product?.thumbnailUrl || undefined,
+  });
 
   useEffect(() => {
     const controller = new AbortController();

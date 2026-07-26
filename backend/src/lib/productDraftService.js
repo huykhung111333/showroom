@@ -10,6 +10,7 @@ import { storageConfig, storageProvider } from "./storageProvider.js";
 import { ApiError } from "../middleware/errors.js";
 import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./productEnvironmentService.js";
 import { evaluateModelComplexity } from "./modelComplexity.js";
+import { normalizeProductConfigSnapshot } from "./configSnapshotVersioning.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -44,14 +45,14 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
 
   if (existing) {
     const nextConfig = normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {});
-    const merged = replace
+    const merged = normalizeProductConfigSnapshot(replace
       ? nextConfig
       : {
           ...(existing.configSnapshot && typeof existing.configSnapshot === "object"
             ? existing.configSnapshot
             : {}),
           ...nextConfig,
-        };
+        });
 
     if (baseRevision != null) {
       // Conditional write: a concurrent save that already advanced the revision
@@ -79,7 +80,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {}),
+      configSnapshot: normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {})),
       revision: 1,
       ...createPreviewToken(),
     },
@@ -509,11 +510,11 @@ export async function publishProductDraftWithin(tx, productId, actor) {
     include: productEditorInclude,
   });
 
-  const publishedSnapshot = {
+  const publishedSnapshot = normalizeProductConfigSnapshot({
     ...(product.draft?.configSnapshot ?? {}),
     environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig),
     gallery: normalizeGalleryItems(config.gallery),
-  };
+  });
 
   await tx.productPublishedConfig.upsert({
     where: { productId },

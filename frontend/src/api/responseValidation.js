@@ -52,6 +52,7 @@ export function validateProductCatalogResponse(value) {
     total: requireNonNegativeInteger(value.total, "product catalog.total"),
     limit: requireNonNegativeInteger(value.limit, "product catalog.limit"),
     offset: requireNonNegativeInteger(value.offset, "product catalog.offset"),
+    nextCursor: normalizeOptionalString(value.nextCursor, "product catalog.nextCursor"),
   };
 }
 

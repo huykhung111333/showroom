@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 import {
   buildLoginPayload,
   buildRegistrationPayload,
+  validateEmailOnlyForm,
   validateLoginForm,
+  validateNewPasswordForm,
   validateRegistrationForm,
 } from "../src/account/accountAuth.js";
 
@@ -67,5 +69,20 @@ describe("customer registration form", () => {
         confirmPassword: "passwordMismatch",
       },
     );
+  });
+});
+
+describe("ACC-002/ACC-003 recovery forms", () => {
+  it("validateEmailOnlyForm requires a well-formed email", () => {
+    assert.deepEqual(validateEmailOnlyForm({ email: "person@example.com" }), {});
+    assert.deepEqual(validateEmailOnlyForm({ email: "not-an-email" }), { email: "invalidEmail" });
+    assert.deepEqual(validateEmailOnlyForm({ email: "" }), { email: "invalidEmail" });
+  });
+
+  it("validateNewPasswordForm enforces the 12-128 character policy", () => {
+    assert.deepEqual(validateNewPasswordForm({ newPassword: "a-valid-password" }), {});
+    assert.deepEqual(validateNewPasswordForm({ newPassword: "short" }), { newPassword: "passwordLength" });
+    assert.deepEqual(validateNewPasswordForm({ newPassword: "" }), { newPassword: "passwordLength" });
+    assert.deepEqual(validateNewPasswordForm({ newPassword: "x".repeat(129) }), { newPassword: "passwordLength" });
   });
 });

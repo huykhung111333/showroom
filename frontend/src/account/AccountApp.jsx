@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../components/ui/Button";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { AccountAuthPage } from "./AccountAuthPages.jsx";
+import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./AccountRecoveryPages.jsx";
 import { ProfilePage } from "./ProfilePage.jsx";
 import { SecurityPage } from "./SecurityPage.jsx";
 import { PersonalLibraryPage } from "./PersonalLibraryPage.jsx";
@@ -68,6 +69,18 @@ export default function AccountApp({ pathname }) {
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "login" && !boot.me) {
     content = <AccountAuthPage api={accountApi} mode="login" onAuthenticated={handleAuthenticated} />;
+  } else if (route.kind === "verify-email") {
+    content = boot.capabilities?.customerRegistrationEnabled
+      ? <VerifyEmailPage api={accountApi} />
+      : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
+  } else if (route.kind === "forgot-password") {
+    content = boot.capabilities?.customerRegistrationEnabled
+      ? <ForgotPasswordPage api={accountApi} />
+      : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
+  } else if (route.kind === "reset-password") {
+    content = boot.capabilities?.customerRegistrationEnabled
+      ? <ResetPasswordPage api={accountApi} />
+      : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "profile" && boot.me && boot.capabilities?.accountProfileEnabled) {
     content = <ProfilePage initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "profile" && !boot.me) {

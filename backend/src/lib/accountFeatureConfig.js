@@ -15,6 +15,9 @@ const RATE_LIMITS = Object.freeze({
   PROFILE_AVATAR_INIT_PER_HOUR_IP: ["profileAvatarInitPerHourIp", 20],
   PROFILE_AVATAR_COMPLETE_PER_HOUR_USER: ["profileAvatarCompletePerHourUser", 30],
   ACCOUNT_LIBRARY_MUTATION_PER_MINUTE_USER: ["accountLibraryMutationPerMinuteUser", 60],
+  EMAIL_VERIFICATION_RESEND_PER_HOUR_EMAIL: ["emailVerificationResendPerHourEmail", 3],
+  PASSWORD_RESET_REQUEST_PER_HOUR_EMAIL: ["passwordResetRequestPerHourEmail", 3],
+  PASSWORD_RESET_REQUEST_PER_HOUR_IP: ["passwordResetRequestPerHourIp", 10],
 });
 
 export function parseAccountFeatureConfig(env = process.env, storageCapabilities = {}) {

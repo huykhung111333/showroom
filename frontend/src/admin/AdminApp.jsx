@@ -4,6 +4,7 @@ import "./admin.css";
 import {
   Box,
   Building2,
+  Check,
   ClipboardList,
   Globe2,
   LayoutDashboard,
@@ -440,44 +441,75 @@ function AdminLoginScreen({ onLogin }) {
 
   return (
     <div className="admin-login-screen">
-      <div className="admin-login-card">
-        <div className="admin-login-brand">
-          <div className="admin-login-logo" aria-hidden="true">SW</div>
-          <h1>{t("login.title")}</h1>
-          <p>{t("login.tagline")}</p>
-        </div>
-        <LanguageSwitcher />
-        <form className="admin-login-form" onSubmit={handleSubmit}>
-          <label className="admin-login-field">
-            <span>{t("login.username")}</span>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              autoFocus
-              placeholder="admin"
-            />
-          </label>
-          <label className="admin-login-field">
-            <span>{t("login.password")}</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              placeholder="••••••••"
-            />
-          </label>
-          {error && <p className="admin-error" role="alert">{error}</p>}
-          <button
-            type="submit"
-            className="admin-login-submit"
-            disabled={loading || !username.trim() || !password}
-          >
-            {loading ? t("login.signingIn") : t("login.signIn")}
-          </button>
-        </form>
+      <div className="admin-login-layout">
+        <section className="admin-login-context" aria-labelledby="admin-login-context-title">
+          <div className="admin-login-context__art" aria-hidden="true" />
+          <div className="admin-login-context__content">
+            <div className="admin-login-context__identity">
+              <span className="admin-login-context__logo" aria-hidden="true">SW</span>
+              <span>{t("login.workspaceLabel")}</span>
+            </div>
+            <p className="admin-login-context__eyebrow">{t("login.contextEyebrow")}</p>
+            <h1 id="admin-login-context-title">{t("login.contextTitle")}</h1>
+            <p className="admin-login-context__description">{t("login.contextDescription")}</p>
+            <ul className="admin-login-context__features">
+              {["featureProducts", "featurePublishing", "featureAssets"].map((key) => (
+                <li key={key}>
+                  <Check aria-hidden="true" />
+                  <span>{t(`login.${key}`)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="admin-login-context__restricted">
+              <span aria-hidden="true" />
+              {t("login.restrictedAccess")}
+            </p>
+          </div>
+        </section>
+
+        <section className="admin-login-form-panel" aria-labelledby="admin-login-title">
+          <div className="admin-login-card admin-login-card--sign-in">
+            <div className="admin-login-card__toolbar">
+              <LanguageSwitcher />
+            </div>
+            <div className="admin-login-form-header">
+              <h2 id="admin-login-title">{t("login.title")}</h2>
+              <p>{t("login.tagline")}</p>
+            </div>
+            <form className="admin-login-form" onSubmit={handleSubmit} aria-busy={loading}>
+              <label className="admin-login-field">
+                <span>{t("login.username")}</span>
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="username"
+                  autoFocus
+                  placeholder="admin"
+                />
+              </label>
+              <label className="admin-login-field">
+                <span>{t("login.password")}</span>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                />
+              </label>
+              {error && <p className="admin-error" role="alert">{error}</p>}
+              <button
+                type="submit"
+                className="admin-login-submit"
+                disabled={loading || !username.trim() || !password}
+              >
+                {loading ? t("login.signingIn") : t("login.signIn")}
+              </button>
+            </form>
+            <p className="admin-login-access-note">{t("login.accessNote")}</p>
+          </div>
+        </section>
       </div>
     </div>
   );

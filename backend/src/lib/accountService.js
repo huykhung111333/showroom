@@ -1,5 +1,4 @@
 import { ApiError } from "../middleware/errors.js";
-import bcrypt from "bcryptjs";
 import prisma from "./prisma.js";
 
 export function assertSingleStaffRole({ systemRoles = [], organizationId = null, organizationRole = null }) {
@@ -31,24 +30,6 @@ export function assertStaffRoleUpdate(user, { systemRoles, organizationRole }) {
     systemRoles: systemRoles ?? currentSystemRoles,
     organizationId: membership?.organizationId ?? null,
     organizationRole: organizationRole ?? membership?.role ?? null,
-  });
-}
-
-export async function registerCustomer({ email, password, displayName }, client = prisma) {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (await client.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } })) {
-    throw new ApiError(409, "An account with this email already exists");
-  }
-  return client.user.create({
-    data: {
-      email: normalizedEmail,
-      displayName: displayName.trim(),
-      passwordHash: bcrypt.hashSync(password, 12),
-      accountType: "CUSTOMER",
-      status: "ACTIVE",
-      profile: { create: {} },
-    },
-    include: { profile: true },
   });
 }
 

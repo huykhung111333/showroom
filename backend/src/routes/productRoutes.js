@@ -1,6 +1,6 @@
 import express from "express";
 import { parsePagination } from "../lib/pagination.js";
-import { parseProductCatalogQuery } from "../lib/publicCatalogQuery.js";
+import { encodeCursorForSort, parseProductCatalogQuery } from "../lib/publicCatalogQuery.js";
 import prisma from "../lib/prisma.js";
 import { assertReadyAsset, resolveAssetForKey } from "../lib/assetService.js";
 import {
@@ -250,17 +250,28 @@ function validateTourStepHotspotReferences(tourSteps, hotspots) {
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset, orderBy, where } = parseProductCatalogQuery(req.query);
-    const [products, total] = await Promise.all([
-      prisma.product.findMany({ where, orderBy, take: limit, skip: offset, include: publicProductCardInclude }),
-      prisma.product.count({ where }),
+    const { limit, offset, cursor, sort, where, countWhere, orderBy } = parseProductCatalogQuery(req.query);
+    // Fetch one extra row (never returned) purely to detect whether a next
+    // page exists, so `nextCursor` doesn't require a second query.
+    const [rows, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        orderBy,
+        take: limit + 1,
+        skip: cursor ? undefined : offset,
+        include: publicProductCardInclude,
+      }),
+      prisma.product.count({ where: countWhere }),
     ]);
+    const hasMore = rows.length > limit;
+    const products = hasMore ? rows.slice(0, limit) : rows;
 
     res.json({
       data: await Promise.all(products.map((product) => serializePublishedProductCard(req, product))),
       total,
       limit,
       offset,
+      nextCursor: hasMore ? encodeCursorForSort(sort, products[products.length - 1]) : null,
     });
   }),
 );

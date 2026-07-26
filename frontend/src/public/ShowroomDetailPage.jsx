@@ -7,6 +7,7 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedShowroom } from "./publicApi";
+import { useDocumentMeta } from "./useDocumentMeta.js";
 
 // Route element stays a thin wrapper so `key={id}` forces a full remount on
 // showroom-id change, same convention as ProductDetailPage/ProductViewerRoute.
@@ -18,6 +19,12 @@ export function ShowroomDetailPage() {
 function ShowroomDetailPageContent({ showroomId }) {
   const { t } = useTranslation("public");
   const [state, setState] = useState({ showroom: null, loading: true, error: null });
+  useDocumentMeta({
+    title: state.showroom?.name,
+    description: state.showroom?.description || t("showrooms.description"),
+    path: `/showrooms/${encodeURIComponent(showroomId)}`,
+    image: state.showroom?.thumbnailUrl || undefined,
+  });
 
   useEffect(() => {
     const controller = new AbortController();

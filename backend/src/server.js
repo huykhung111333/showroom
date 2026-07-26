@@ -112,12 +112,16 @@ const adminRateLimit = parsePositiveInteger(process.env.ADMIN_RATE_LIMIT_PER_MIN
 const rateLimitHandler = (req, res) => {
   res.status(429).json({ message: "Too many requests, please try again later." });
 };
+// Uptime monitors poll these on a fixed schedule independent of real user
+// traffic; counting them against the shared API quota would either starve
+// real requests or make probes flaky under load (REL-001).
+const PROBE_PATHS = new Set(["/live", "/ready", "/health"]);
 const apiLimiter = rateLimit({
   windowMs: 60_000,
   limit: apiRateLimit,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => isTest,
+  skip: (req) => isTest || PROBE_PATHS.has(req.path),
   handler: rateLimitHandler,
 });
 const adminLimiter = rateLimit({
@@ -196,6 +200,20 @@ app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
+
+// Test-only diagnostic: exposes what the EMAIL_PROVIDER=log adapter has
+// "sent" in-process, so E2E tests can retrieve a real verification/reset
+// link without a real email provider. Mirrors the existing test-only
+// x-admin-api-key pattern; never mounted outside NODE_ENV=test.
+if (isTest) {
+  app.get("/api/__test__/last-email", async (req, res) => {
+    const { getSentEmailLogForTests } = await import("./lib/emailService.js");
+    const to = String(req.query.to ?? "");
+    const match = getSentEmailLogForTests().filter((entry) => entry.to === to).at(-1);
+    if (!match) return res.status(404).json({ message: "No email captured for this address" });
+    res.json(match);
+  });
+}
 // Liveness — is the process up and its event loop responsive? Depends on NO
 // external service, so a transient database/storage blip can never make the
 // orchestrator kill and restart an otherwise-healthy instance.
@@ -252,9 +270,29 @@ app.get("/api/health", async (req, res) => {
   });
 });
 
-async function timedCheck(fn) {
+const HEALTH_CHECK_TIMEOUT_MS = parsePositiveInteger(process.env.HEALTH_CHECK_TIMEOUT_MS, 2000);
+
+// Races the dependency check against a deadline so a hung database/storage
+// call can never hold /api/ready or /api/health open indefinitely — a slow
+// dependency must fail closed (503) within a bounded time, not hang
+// (REL-001). The underlying call may keep running after it loses the race;
+// this only bounds how long the HTTP response waits for it.
+async function timedCheck(fn, timeoutMs = HEALTH_CHECK_TIMEOUT_MS) {
   const start = Date.now();
-  await fn();
+  let timer;
+  try {
+    await Promise.race([
+      fn(),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Health check exceeded ${timeoutMs}ms deadline`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   return { ms: Date.now() - start };
 }
 app.use(notFoundHandler);

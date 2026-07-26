@@ -349,6 +349,17 @@ describe("showroom editor placement lock", () => {
     assert.equal(getState().draftConfig.placements[0].instanceLabel, "Chair copy");
   });
 
+  it("QUA-001: duplicatePlacement never reuses the source placement's id or localId", () => {
+    const source = placement();
+    getState().duplicatePlacement(source.id);
+
+    const [original, duplicate] = getState().draftConfig.placements;
+    assert.equal(original.id, source.id);
+    assert.notEqual(duplicate.id, source.id);
+    assert.notEqual(duplicate.localId, source.localId);
+    assert.equal(getState().selectedPlacementId, duplicate.id);
+  });
+
   it("does not create history for blocked locked placement edits", () => {
     const id = placement().id;
     getState().updatePlacement(id, { editorLocked: true }, "Lock placement");

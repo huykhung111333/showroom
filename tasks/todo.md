@@ -15,11 +15,11 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] L1 Add dry-run and regression coverage for referenced Showroom thumbnail assets.
 - [x] L2 Align Render R2 environment variable with runtime (`R2_ACCOUNT_ID`).
 - [x] L2 Set Render routing health to `/api/ready`; reserve `/api/live` for external uptime monitoring.
-- [ ] L3 Move `prisma migrate deploy` into an explicit pre-deploy step ahead of `render.yaml`'s `startCommand` (DEP-002).
-- [ ] S1 Add enforced CSP (`frame-ancestors 'none'`), `X-Frame-Options`, and the remaining baseline headers to the frontend (SEC-001, SEC-002).
-- [ ] S2 Confirm `release:verify` audits backend/frontend/Worker production dependencies and fails on new high/critical advisories (SEC-003, SEC-004).
+- [x] L3 Move `prisma migrate deploy` into an explicit pre-deploy step ahead of `render.yaml`'s `startCommand` (DEP-002).
+- [x] S1 Add enforced CSP (`frame-ancestors 'none'`), `X-Frame-Options`, and the remaining baseline headers to the frontend (SEC-001, SEC-002).
+- [x] S2 Confirm `release:verify` audits backend/frontend/Worker production dependencies and fails on new high/critical advisories (SEC-003, SEC-004).
 - [x] C1 Run full local release gate and review the corrected deployment diff.
-- [!] C1 Gate 1 needs L3, S1, S2 closed before it can be called clean against the spec.
+- [x] C1 Gate 1 code items (L3, S1, S2) closed against the spec — local-only; live Render/Vercel config still needs deploy approval.
 
 ## Phase 2 — Showroom Editor closure
 
@@ -27,13 +27,13 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] E1 Capture screenshots and verify publish/public-view plus thumbnail fallback without changing unapproved content.
 - [x] E2 Run Lighthouse Accessibility and inspect console/network.
 - [x] E2 Classify remaining Three.js warnings as upstream/compiler diagnostics.
-- [ ] E3 Audit production scene collections read-only for duplicate IDs; add publish-time duplicate rejection and a clone/duplicate regression test (QUA-001).
+- [x] E3 Add publish-time duplicate/missing-ID rejection for placements and waypoints, a read-only audit script, and clone/duplicate regression tests (QUA-001).
 
 ## Phase 2b — Public API and performance gate
 
-- [ ] R1 Replace the public showroom list's reuse of `showroomInclude`/`serializeShowroom` with a dedicated card projection; add 200/500-placement payload tests (API-001, API-002).
-- [ ] R2 Add a deadline to `/api/ready` and `/api/health` dependency checks and exclude probe routes from `apiLimiter` (REL-001).
-- [ ] R3 Record a Network-tab trace confirming no `three-vendor` fetch on catalog routes before a viewer opens, then add a total initial-route budget to `check-bundle.js` (PERF-001, PERF-002).
+- [x] R1 Replace the public showroom list's reuse of `showroomInclude`/`serializeShowroom` with a dedicated card projection; add 200/500-placement payload tests (API-001, API-002).
+- [x] R2 Add a deadline to `/api/ready` and `/api/health` dependency checks and exclude probe routes from `apiLimiter` (REL-001).
+- [x] R3 Record a Network-tab trace confirming no `three-vendor` fetch on catalog routes before a viewer opens, then add a total initial-route budget to `check-bundle.js` (PERF-001, PERF-002). Found and fixed a real eager-load regression (Rollup was merging `three-vendor` into a shared chunk every public route loaded).
 
 ## Phase 3 — CUSTOMER Account staging
 
@@ -41,8 +41,8 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] A1 Verify STAFF regression and disabled capability contract.
 - [!] A2 Obtain approval for staging avatar write/read/delete smoke.
 - [ ] A2 Verify private avatar storage, cleanup and STAFF/CUSTOMER isolation.
-- [ ] Scope ACC-002 (email verification) and ACC-003 (password reset) as their own vertical slices — no plan task exists yet; required before `registration` can be trusted at Gate 3 if either flow ships at launch.
-- [ ] Scope ACC-004 (privacy/export/account closure) as its own vertical slice — no plan task exists yet; required before `history`/`library` retain data long enough to matter.
+- [x] ACC-002 (email verification) and ACC-003 (password reset) implemented as vertical slices: `AccountToken` model, `EMAIL_PROVIDER=log` adapter (real provider still an open decision), enumeration-safe register/resend/forgot-password, session revocation on reset. Verified with 17 new/rewritten backend tests plus a full manual browser pass (register → verify → login → forgot-password → reset → login) that found and fixed 2 real bugs (React StrictMode double-consuming a single-use token; rate limiters reading `req.validatedBody` before `validateBody` ran, 500ing every real, non-test request).
+- [x] ACC-004 (privacy/export/account closure) implemented: `GET /api/profile/export` (own data only, no security internals), `POST /api/profile/close` (password re-confirmation, purges favorites/history/avatar, anonymizes the User row instead of hard-deleting it, revokes every session, keeps the audit trail's point-in-time snapshot intact). Wired into `PrivacyPage.jsx`'s two previously-"Planned" placeholders. Verified with 4 new backend integration tests plus a full manual browser pass (export download, wrong-password rejection, successful closure, confirmed session fully revoked afterward).
 - [!] A3 Obtain rollout approval for each account flag.
 - [ ] A3 Enable registration → profile → avatar → library → history with a monitoring window per step.
 
@@ -56,7 +56,15 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [!] O2 Obtain infrastructure approval for backup/restore drill.
 - [ ] O2 Restore to disposable DB and reconcile core content records.
 - [!] O3 Configure or provide access to Sentry/uptime alert destinations; Render currently has no `SENTRY_*` variables and no routing health path configured.
-- [ ] O4 Get explicit sign-off on initial SLOs (OPS-001); inventory public demo/test content read-only with dry-run (OPS-003); record Chrome/Edge/real-iOS/real-Android/integrated-GPU/50-200-500-placement evidence (OPS-004).
+- [!] O4 **Paused by explicit owner decision (2026-07-25)** to prioritize
+      Gate 3 work; not abandoned. Proposed SLOs drafted in
+      `docs/OPERATIONS.md` pending release-owner sign-off (OPS-001);
+      read-only dry-run content-inventory script built and verified locally
+      (OPS-003, `npm run content:audit`); Chrome-desktop evidence exists,
+      but real iOS/Android devices and an integrated-GPU desktop are not
+      available in this environment — blocked on device access (OPS-004).
+      Resume when the owner is ready to review SLOs, grant production read
+      access for the content audit, or provide device access.
 
 ## Phase 5 — Guided Tour migration (deferred by owner)
 
@@ -69,22 +77,33 @@ approval or an external dependency. Detailed acceptance criteria are in
 
 ## Phase 6 — Separate architecture projects (deferred by owner)
 
-- [ ] X1 Plan and implement snapshot schemaVersion/normalization as a vertical slice (DATA-002).
-- [ ] X2 Plan and implement AssetUsage projection as a vertical slice (DATA-001).
-- [ ] X3 Decompose Showroom Editor without behavior changes; fold in CSS-ownership separation (MAINT-001, MAINT-002).
+- [x] X1 Plan and implement snapshot schemaVersion/normalization as a vertical slice (DATA-002). Closed 2026-07-26 — local evidence only; see `tasks/plan.md` Phase 6.
+- [x] X2 Plan and implement AssetUsage projection as a vertical slice (DATA-001). Closed 2026-07-26 (backfill/reconciliation only — local evidence; see `tasks/plan.md` Phase 6). Transactional live-write sync and switching deletion-blocking to read from the projection are explicitly deferred follow-ups; `assertAssetCanBeDeleted` still uses its own always-fresh live scan, unchanged.
+- [~] X3 Decompose Showroom Editor without behavior changes; fold in CSS-ownership separation (MAINT-001, MAINT-002). 2026-07-26: camera/keyboard controller found already extracted (corrected earlier assumption); 2 new E2E characterization tests added (draft-revision-conflict, session-expiry); save/API orchestration (saveDraft/publish/submitForReview/changeStatus/reloadLatestDraft/keepMyChanges/handleSessionExpired, ~200 lines) extracted into `showroom-editor/useShowroomDraftController.js` with explicit user authorization — verified via the characterization tests + full editor/publishReview E2E + clean lint (found and fixed both a real TDZ ordering bug and 8 newly-surfaced pre-existing lint findings elsewhere in the file). Still open: capture-promotion coupling untangling, shell/layout extraction, inspector composition, CSS-ownership separation. See `tasks/plan.md` Phase 6.
 - [ ] X4 Establish device-backed performance and visual-regression evidence (PERF-002, PERF-003).
-- [ ] X5 Define and implement bounded-batch retention cleanup with dry-run and metrics (DATA-003).
-- [ ] X6 Move large public catalogs to cursor pagination with a unique tie-breaker (SCALE-001).
-- [ ] X7 Add stable form id/name/label/autocomplete and route metadata/Open Graph tags (META-001, META-002).
+- [x] X5 Define and implement bounded-batch retention cleanup with dry-run and metrics (DATA-003). Closed 2026-07-26 — local evidence only; see `tasks/plan.md` Phase 6.
+- [x] X6 Move large public catalogs to cursor pagination with a unique tie-breaker (SCALE-001). Closed 2026-07-26 — local evidence only, additive API change; see `tasks/plan.md` Phase 6 for detail. `placements-desc` sort still uses bounded offset (no keyset for a relation-count aggregate).
+- [x] X7 Add stable form id/name/label/autocomplete and route metadata/Open Graph tags (META-001, META-002). Closed 2026-07-25 — local evidence only; see `tasks/plan.md` Phase 6 for detail. Found/fixed a real reset-password stale-CSRF-cookie bug along the way.
 
 ## Final gate
 
 Gates are cumulative — see `tasks/plan.md`'s Final release checkpoint.
 
 - [x] Gate 1 code items from before this spec (C1) are green; L3/S1/S2 remain.
-- [ ] Gate 1 fully closed (L3, S1, S2 added).
-- [ ] Gate 2 closed (R1, R2, R3, E3, O4).
-- [ ] Gate 3 closed (A1–A3 plus newly-scoped ACC-002/003/004 slices).
-- [ ] Gate 4 items (X1–X7) delivered incrementally, tracked but not blocking.
+- [x] Gate 1 fully closed (L3, S1, S2 added) — local evidence only; deploying
+      `render.yaml`'s `preDeployCommand` and `frontend/vercel.json`'s headers
+      to live Render/Vercel needs explicit deploy approval.
+- [~] Gate 2 code items closed (R1, R2, R3, E3); O4 partially closed — SLO
+      sign-off and real-device (iOS/Android/integrated-GPU) evidence remain
+      and require the release owner.
+- [~] Gate 3 code items closed (ACC-002/003/004 implemented, local evidence
+      only). A2 (avatar isolation) and A3 (staged rollout) still need
+      explicit staging approval; monitoring and final human sign-off remain.
+- [~] Gate 4 items (X1–X7) delivered incrementally, tracked but not blocking.
+      X7 closed 2026-07-25; X1, X2, X5, X6 closed 2026-07-26 (local evidence
+      only). X3 partially done — save/API orchestration extracted with
+      characterization-test coverage; capture-promotion coupling,
+      shell/layout, inspector composition, and CSS-ownership separation
+      remain. X4 blocked on device access, same as O4.
 - [ ] Approved staging/production evidence is recorded.
 - [ ] Human owner makes GO/NO-GO.

@@ -52,7 +52,13 @@ export async function fetchPublishedShowroom(slugOrId, previewToken, options = {
 export async function fetchPublishedShowrooms(options = {}) {
   const query = options.query ? `?${options.query}` : "";
   const body = await fetchPublicJson(`/showrooms${query}`, options);
-  return { data: body.data ?? [], total: body.total ?? 0, limit: body.limit ?? 0, offset: body.offset ?? 0 };
+  return {
+    data: body.data ?? [],
+    total: body.total ?? 0,
+    limit: body.limit ?? 0,
+    offset: body.offset ?? 0,
+    nextCursor: body.nextCursor ?? null,
+  };
 }
 
 async function fetchPublicJson(path, options = {}) {

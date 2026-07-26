@@ -123,6 +123,12 @@ export function createProfileApi({
     },
     deleteAvatar: (options = {}) => request("/api/profile/avatar", { ...options, method: "DELETE" }),
     resolveAvatarUrl: (url) => resolveProfileMediaUrl(url, baseUrl),
+    exportData: (options = {}) => request("/api/profile/export", options),
+    closeAccount: (currentPassword, options = {}) => request("/api/profile/close", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify({ currentPassword }),
+    }),
   };
 }
 

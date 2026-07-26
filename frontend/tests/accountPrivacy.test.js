@@ -18,11 +18,18 @@ describe("account privacy center", () => {
     assert.match(page, /privacy\.errors/);
   });
 
-  it("labels export and closure as future work and gates the route", () => {
-    assert.match(page, /privacy\.futureUnavailable/);
+  it("ACC-004: exports data via profileApi and triggers a client-side download, gated by the privacy route", () => {
+    assert.match(page, /profileApi\.exportData\(\)/);
+    assert.match(page, /new Blob\(\[JSON\.stringify\(data/);
     assert.match(page, /privacy\.exportTitle/);
-    assert.match(page, /privacy\.closureTitle/);
     assert.match(app, /route\.kind === "privacy"/);
     assert.match(app, /accountHistoryEnabled/);
+  });
+
+  it("ACC-004: account closure requires a re-entered password and never auto-confirms", () => {
+    assert.match(page, /profileApi\.closeAccount\(closure\.password\)/);
+    assert.match(page, /type="password"/);
+    assert.match(page, /privacy\.closureTitle/);
+    assert.match(page, /privacy\.closureErrors\.\$\{closure\.error\}/);
   });
 });

@@ -18,3 +18,13 @@ export const customerLoginSchema = z
     rememberMe: z.boolean().optional(),
   })
   .strict();
+
+const accountToken = z.string().trim().min(1).max(500);
+
+export const emailOnlySchema = z.object({ email }).strict();
+
+export const verifyEmailSchema = z.object({ token: accountToken }).strict();
+
+export const resetPasswordSchema = z
+  .object({ token: accountToken, newPassword: passwordSchema })
+  .strict();

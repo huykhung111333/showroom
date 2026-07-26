@@ -25,6 +25,21 @@ export function validateRegistrationForm(values) {
   return errors;
 }
 
+export function validateEmailOnlyForm(values) {
+  const errors = {};
+  if (!EMAIL_PATTERN.test(normalizeEmail(values.email))) errors.email = "invalidEmail";
+  return errors;
+}
+
+export function validateNewPasswordForm(values) {
+  const errors = {};
+  const password = String(values.newPassword ?? "");
+  if (!password || password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
+    errors.newPassword = "passwordLength";
+  }
+  return errors;
+}
+
 export function buildLoginPayload(values) {
   return {
     email: normalizeEmail(values.email),

@@ -143,6 +143,139 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
   }
 });
 
+// Characterization coverage for X3 (MAINT-001): saveDraft/reloadLatestDraft/
+// keepMyChanges in ShowroomEditorPage.jsx have no prior E2E coverage despite
+// being the riskiest part of a planned extraction (draft-revision-conflict
+// handling). This locks in current behavior before any refactor touches it.
+test("draft revision conflict: saving after another PATCH elsewhere shows the conflict dialog, and each resolution works", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const showroom = await createShowroom(page, `Conflict E2E ${Date.now()}`);
+  const consoleErrors = collectConsoleErrors(page);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+
+    // Simulate "another tab/operator" saving first, out from under the
+    // already-loaded editor session — the editor's in-memory draftVersion
+    // is now stale relative to the server. Uses the `request` fixture (its
+    // own cookie jar, independent of `page`'s now-logged-in session) rather
+    // than `page.request`, which would carry the session cookie and trip
+    // CSRF protection on this admin-authenticated PATCH.
+    const elsewhere = await request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    const elsewhereBody = await elsewhere.json();
+    const elsewhereConfig = { ...elsewhereBody.draft.configSnapshot, name: "Renamed elsewhere" };
+    const elsewhereSave = await request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+      headers,
+      data: { config: elsewhereConfig, version: elsewhereBody.draft.version },
+    });
+    expect(elsewhereSave.ok()).toBe(true);
+
+    // Now make a local edit and save — the browser still holds the
+    // pre-"elsewhere" version, so the server must reject this with 409.
+    await page.getByTitle("Navigation").click();
+    const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
+    const xInput = spawnSection.getByLabel("X").first();
+    await xInput.fill("7");
+    await xInput.press("Tab");
+    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+
+    const conflictDialog = page.getByRole("dialog", { name: "This showroom changed elsewhere" });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(conflictDialog).toBeVisible();
+    await expect(conflictDialog.getByText(/Someone \(or another tab\) saved a newer version/)).toBeVisible();
+
+    // "Reload latest" discards the local edit and adopts the elsewhere save.
+    await conflictDialog.getByRole("button", { name: "Reload latest" }).click();
+    await expect(conflictDialog).toBeHidden();
+    await expect(spawnSection.getByLabel("X").first()).not.toHaveValue("7");
+
+    // Re-create the same conflict to exercise the other resolution path.
+    const second = await request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    const secondBody = await second.json();
+    const secondSave = await request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+      headers,
+      data: { config: secondBody.draft.configSnapshot, version: secondBody.draft.version },
+    });
+    expect(secondSave.ok()).toBe(true);
+    await xInput.fill("9");
+    await xInput.press("Tab");
+    // Don't force a specific trigger — the ambient autosave timer (1.2s) can
+    // legitimately win the race against a deliberate Save click here, and
+    // either path must surface the same conflict dialog.
+    await expect(conflictDialog).toBeVisible({ timeout: 5_000 });
+
+    // "Keep my changes" overwrites the elsewhere save with the local edit.
+    const keepResponse = page.waitForResponse(
+      (response) => response.request().method() === "PATCH" && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/draft`),
+    );
+    await conflictDialog.getByRole("button", { name: "Keep my changes" }).click();
+    const kept = await keepResponse;
+    expect(kept.ok()).toBe(true);
+    await expect(conflictDialog).toBeHidden();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    const finalState = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    const finalBody = await finalState.json();
+    expect(finalBody.draft.configSnapshot.roomConfig.spawnPoint.position[0]).toBe(9);
+
+    // The two deliberate conflicts each log an expected "Failed to load
+    // resource ... 409" browser-console entry (the fetch itself, not the
+    // app) — filter those, and only those, before asserting cleanliness.
+    const unexpectedErrors = consoleErrors.values().filter((text) => !/409 \(Conflict\)/.test(text));
+    expect(unexpectedErrors).toEqual([]);
+  } finally {
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
+// Characterization coverage for X3: a 401 on saveDraft must show the
+// session-expired dialog (handleSessionExpired) and persist the in-flight
+// draft to sessionStorage so it isn't lost — also previously uncovered.
+test("session expiry during save shows the session-expired dialog and persists the unsaved draft", async ({ page }) => {
+  test.setTimeout(60_000);
+  const showroom = await createShowroom(page, `SessionExpiry E2E ${Date.now()}`);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+
+    // Force the next draft PATCH to look like an expired session, without
+    // needing to manipulate real cookies/session state.
+    await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, (route) => {
+      route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Unauthorized" }) });
+    }, { times: 1 });
+
+    await page.getByTitle("Navigation").click();
+    const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
+    const xInput = spawnSection.getByLabel("X").first();
+    await xInput.fill("5");
+    await xInput.press("Tab");
+
+    const sessionDialog = page.getByRole("dialog", { name: "Session expired" });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sessionDialog).toBeVisible();
+    await expect(sessionDialog.getByText(/Your unsaved changes have been kept/)).toBeVisible();
+
+    // The in-flight draft must be persisted before the dialog blocks
+    // further editing — that's the entire point of handleSessionExpired.
+    const recoveryKeys = await page.evaluate(() =>
+      Object.keys(window.sessionStorage).filter((key) => key.includes("showroom")),
+    );
+    expect(recoveryKeys.length).toBeGreaterThan(0);
+    const recovered = await page.evaluate((key) => window.sessionStorage.getItem(key), recoveryKeys[0]);
+    expect(JSON.parse(recovered).roomConfig.spawnPoint.position[0]).toBe(5);
+
+    // Dismissing without signing in again just closes the dialog — it must
+    // not discard the recovery snapshot or force navigation away.
+    await sessionDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(sessionDialog).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/admin/showrooms/${showroom.id}/edit`));
+  } finally {
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
 async function openAdmin(page, path) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);

@@ -213,9 +213,56 @@ temporary exception needs explicit sign-off.
 - [x] Backend, Worker, frontend unit/i18n/lint/build/bundle and Playwright pass.
 - [x] No unhandled console error or core 5xx in the corrected local flows.
 - [x] Diff and deployment configuration receive a security review.
-- [ ] L3, S1, S2 are complete — Gate 1 (DEP-001 through DEP-004, SEC-001
+- [x] L3, S1, S2 are complete — Gate 1 (DEP-001 through DEP-004, SEC-001
       through SEC-004, clean release verification) requires all three in
       addition to the items already checked above.
+
+**Closed 2026-07-25 (local only — deploying the changed `render.yaml`/
+`vercel.json` to live Render/Vercel needs separate deploy approval):**
+
+- **L3:** `render.yaml`'s `showroom-api` service now runs
+  `preDeployCommand: npx prisma migrate deploy` after build, before the new
+  instance receives traffic; `startCommand` stays `node src/server.js`
+  (no migration inside startup). Verified `npx prisma migrate deploy` runs
+  clean against the local disposable DB.
+- **S1:** `frontend/vercel.json` now sets CSP (`frame-ancestors 'none'`,
+  `script-src`/`style-src`/`img-src`/`media-src`/`connect-src`/`worker-src`
+  scoped to origins the app actually uses), `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and
+  `Permissions-Policy` on every route including `/admin`. Moved the
+  `/admin` `noindex` meta-tag injection out of an inline `<script>` in
+  `index.html` into `src/main.jsx` so `script-src` needs no
+  `'unsafe-inline'` (regression test updated in
+  `frontend/tests/landingPage.test.js`). Verified with a real browser
+  (chrome-devtools) against a local static server serving the exact
+  `vercel.json` headers over the built `dist/`: zero CSP violations across
+  `/`, `/products`, `/products/:id`, `/showrooms`, `/showrooms/:id`,
+  `/admin`; `noindex` meta tag still injects correctly. Not exercised:
+  real GLB/texture fetches from the asset Worker domain (no reachable
+  product data from an unlisted CORS origin) — confirm on the next staging
+  deploy.
+- **S2:** New `scripts/audit-gate.js`, wired into `release:verify`, runs
+  `npm audit --omit=dev` for backend/frontend/`workers/asset-proxy` and
+  fails on any high/critical production finding not covered by an approved,
+  unexpired entry in `security-exceptions.json` (repo root); dev/build-only
+  findings are reported separately, never gating. `npm audit fix`
+  (non-major) cleared several backend/frontend findings outright
+  (`hono`/`@hono/node-server`/`fast-uri`/`body-parser`/`valibot`/
+  `postcss`/`brace-expansion`); backend (543/543) and frontend (781/781)
+  tests re-verified green after the lockfile updates. The remaining 7
+  high-severity findings all require a semver-major dependency bump and are
+  recorded as approved exceptions (owner + 2026-10-23 expiry) with verified
+  reachability: backend's `sharp`/`ndarray-pixels`/`@gltf-transform/functions`
+  chain (vulnerable nested `sharp@0.34.5`, only reachable from the
+  manually-invoked `backend/scripts/optimizeAssets.js`, never loaded by the
+  running server) and `prisma`/`@prisma/dev`/`find-my-way` chain (reachable
+  only via `@prisma/client`'s `prisma` peerDependency edge, never imported
+  by server code); frontend's `react-router` RSC-mode CSRF advisory (this
+  app never enables RSC). Real fixes
+  (`@gltf-transform/functions@3.4.2` + GLB/texture corpus pass, or
+  `react-router@8` + routing/E2E regression) are out of scope for this pass
+  and tracked as follow-up, not blocking Gate 1 per the exception mechanism
+  SEC-003 itself calls for.
 
 **Requirements:** DEP-001 through DEP-004, SEC-001 through SEC-004 (Gate 1).
 
@@ -318,6 +365,22 @@ backend publish-validation routes.
   response instead of a generic 500.
 - A regression test proves clone/duplicate never reuses a source ID.
 
+**Closed 2026-07-25:** Product hotspot/tour-step/color/material duplicate-id
+checks already existed in `validateProductDraftForPublish`
+(`backend/src/lib/productDraftService.js`); Showroom placements and waypoints
+did not. Added `PLACEMENT_MISSING_ID`/`PLACEMENT_DUPLICATE_ID` to
+`validateShowroomDraftForPublish` and `WAYPOINT_MISSING_ID`/
+`WAYPOINT_DUPLICATE_ID` to `validateWaypointGraph` (the latter's `idSet` was
+already being built for `connectsTo` edge lookups but never checked for
+duplicates itself — a Set silently collapses them). Confirmed the frontend
+already mints fresh ids on clone/create (`duplicatePlacement`,
+`createWaypoint`); no waypoint duplicate action exists at all. Added
+`backend/scripts/auditSceneIdentity.js` (read-only, scans every Showroom/
+Product draft + published snapshot; local dev DB: 0 findings across 25/18
+configs) and regression tests in
+`backend/test/showroomSceneIdentity.integration.test.js` (5 tests) and
+`frontend/tests/showroomEditorStore.test.js` (clone-never-reuses-id).
+
 **Verification:** targeted frontend/backend unit tests; a read-only audit
 script modeled on `preview:audit`.
 
@@ -362,6 +425,24 @@ query-plan review.
 public API response shape — confirm no known consumer depends on the removed
 fields before shipping (public API contract change, ask first per the spec).
 
+**Closed 2026-07-25:** Added `showroomCardSelect`/`serializeShowroomCard`
+(`backend/src/lib/showroomService.js`) — a Prisma `select` (not `include`)
+projection with `_count: { select: { placements: true } }` instead of the
+placement relation, so payload size is structurally independent of placement
+count. `GET /` in `showroomRoutes.js` switched to it; detail route unchanged.
+Checked every consumer first: the only caller is
+`frontend/src/public/publicApi.js`'s `fetchPublishedShowrooms`, used by
+`PublicWebsite.jsx`'s two card components, which only read
+`id`/`slug`/`name`/`description`/`spaceType`/`thumbnailUrl`/
+`placements?.length` — switched the length read to the new
+`placementsCount` field in the same change; no other/external consumer
+found. `backend/test/showroomListCardPayload.integration.test.js`: a 12-item
+page containing 500- and 200-placement showrooms is 5.4 KB gzip (budget
+50 KB), asserts `placements`/`draft`/`publishedConfig` are absent from every
+card, and asserts exactly 2 `Showroom` SQL queries via
+`prisma.$on("query", ...)` (added `log: [{ emit: "event", level: "query" }]`
+to `backend/src/lib/prisma.js` for this).
+
 **Requirements:** API-001, API-002.
 
 ### R2 — Close the remaining REL-001 probe gaps
@@ -390,6 +471,15 @@ routes, so probes currently consume the same quota as normal traffic.
 timing check against an intentionally slow dependency.
 
 **Dependencies:** C1 (extends L2). **Scope:** S. **Authority:** local only.
+
+**Closed 2026-07-25:** `timedCheck()` now races the dependency call against
+`HEALTH_CHECK_TIMEOUT_MS` (default 2000ms) via `Promise.race`; `apiLimiter`
+gained a `PROBE_PATHS` skip for `/live`/`/ready`/`/health`. New
+`backend/test/healthProbeGate.test.js` (run with `NODE_ENV=production` and
+`API_RATE_LIMIT_PER_MINUTE=2` so real rate limiting is active, unlike the
+rest of the suite): proves a normal route 429s on its 3rd hit while probe
+routes keep returning 200 well past that same quota, and proves a
+never-resolving `prisma.$queryRaw` still yields a 503 in well under 2s.
 
 **Requirements:** REL-001.
 
@@ -425,6 +515,25 @@ regression either way.
 check:bundle`; `npm run test:perf`.
 
 **Dependencies:** C1. **Scope:** M. **Authority:** local only.
+
+**Closed 2026-07-25:** Enabled `build.manifest: true`
+(`frontend/vite.config.js`) and rewrote `check-bundle.js` to walk the
+manifest's static `imports` graph (never `dynamicImports`) from the entry and
+`PublicWebsite.jsx`, summing gzip size and asserting no
+`three-vendor`/`ProductViewerExperience`/`ShowroomV2Viewer` chunk appears.
+**This found a real bug, not just a measurement gap**: Rollup's default
+chunk-splitting had merged `src/account/accountApi.js`,
+`src/i18n/LanguageSwitcher.jsx`, and `react-i18next` internals into the same
+physical chunk as unrelated viewer-only code needing a `three.js` export —
+so every public route was silently fetching the ~400 KB gzip `three-vendor`
+chunk despite the `lazy()` boundaries already being correct in source. Fixed
+by giving `lucide-react`/`react-i18next`/that shared app-shell code their own
+`manualChunks` buckets, which stopped Rollup from co-locating them with
+viewer code. Verified twice: `check-bundle.js`'s manifest analysis (now
+222.4 KB gzip, under the 250 KB budget) and a real browser (chrome-devtools)
+serving the built `dist/` with production headers, confirming zero
+`three-vendor` network request on `/`, `/products`, `/products/:id`,
+`/showrooms`, `/showrooms/:id`.
 
 **Requirements:** PERF-001, PERF-002. PERF-003 (Fast 4G/Slow 3G LCP/CLS
 targets) is exercised by the existing `test:perf` Playwright suite and
@@ -508,6 +617,124 @@ Does not yet cover ACC-002 (email verification) or ACC-003 (password reset) —
 neither has a plan task; add one before enabling `customerRegistrationEnabled`
 if registration requires either flow at launch (open decision, see spec §15).
 
+### A2b — Email verification and password reset
+
+**Description:** implement ACC-002 (email verification) and ACC-003
+(password reset/recovery) as their own vertical slice, sharing a single-use
+hashed-token primitive and a pluggable email adapter.
+
+**Acceptance criteria:**
+
+- Verification/reset tokens are random, single-use, expiring, and stored
+  hashed (not plaintext).
+- Responses never reveal whether an email is registered (register,
+  resend-verification, forgot-password all respond identically regardless).
+- Verification resend is rate-limited and audited.
+- A successful password reset revokes every existing session; expired,
+  replayed, and invalid tokens are rejected.
+- Recovery events are audited without logging token values.
+
+**Closed 2026-07-25:** `AccountToken` model (migration
+`20260725160000_add_account_recovery_tokens`) + `accountTokenService.js`
+(SHA-256 hash storage, mirroring `Session.tokenHash`; at most one live token
+per user/purpose — issuing a new one invalidates the prior unused one).
+`emailService.js`: pluggable adapter selected by `EMAIL_PROVIDER`
+(`log`-only today, prints to stdout — never through the structured `logger`,
+so a real bearer credential never reaches a durable/observability sink; a
+real provider is still open decision #3 from spec §15, deliberately not
+picked here). `accountRecoveryService.js` +
+`accountAuthRoutes.js`: `POST /register` no longer mints a session or
+distinguishes "email already registered" (fixed a real pre-existing
+enumeration leak — the old `registerCustomer` threw a distinct 409); new
+`POST /verify-email`, `/resend-verification`, `/forgot-password`,
+`/reset-password`, all gated behind `customerRegistrationEnabled`.
+
+Verified with 566/566 backend tests green (17 new/rewritten across
+`accountAuth.integration.test.js`, `accountTokenService.test.js`,
+`accountRecoveryRateLimitGate.test.js`) plus a full manual browser pass
+(register → check-email → verify → login → forgot-password → reset →
+login-with-new-password) that found and fixed two real bugs neither the
+unit tests nor `NODE_ENV=test` runs could catch:
+
+1. `VerifyEmailPage`'s effect called the (non-idempotent, single-use-token)
+   verify API without a ref guard, so React StrictMode's dev-only
+   double-invoke consumed the token twice — the second call always failed
+   and clobbered a real success. Fixed with a `useRef` "already started"
+   guard.
+2. `/resend-verification` and `/forgot-password` put their email-keyed rate
+   limiter (`keyGenerator` reads `req.validatedBody.email`) *before*
+   `validateBody()` in the middleware chain, so every real (non-test)
+   request 500'd — masked in the test suite because
+   `skip: () => NODE_ENV === "test"` short-circuits before `keyGenerator`
+   ever runs. Fixed by reordering `validateBody` first, matching
+   `/register`'s existing order; added `accountRecoveryRateLimitGate.test.js`
+   (forces `NODE_ENV=production`, mirroring `healthProbeGate.test.js`) so
+   this class of bug is caught automatically going forward.
+
+Frontend: `AccountRecoveryPages.jsx` (verify/forgot/reset pages),
+`AccountAuthPages.jsx` register flow now shows a "check your email"
+state instead of auto-login, `accountApi.js`/`accountAuth.js` additions,
+new `/account/verify-email`, `/account/forgot-password`,
+`/account/reset-password` routes, en/vi i18n.
+
+**Dependencies:** A1. **Scope:** M. **Authority:** local only; no real email
+provider is wired, so nothing here can reach a real user's inbox yet.
+
+**Requirements:** ACC-002, ACC-003.
+
+### A2c — Privacy: data export and account closure
+
+**Description:** implement ACC-004 (data export scope/format, account
+closure semantics: anonymization, soft deletion, hard deletion, and
+retained-audit behavior) and wire it into `PrivacyPage.jsx`'s two
+placeholder slots.
+
+**Acceptance criteria:**
+
+- Data export scope and format are defined and return only the account
+  holder's own data.
+- Account closure defines anonymization, soft deletion, hard deletion, and
+  retained-audit behavior.
+- Shared or referenced assets are not deleted solely because one account is
+  closed.
+
+**Closed 2026-07-25:** `accountLifecycleService.js`: `exportCustomerData`
+returns identity/profile/favorites/history as JSON (no password hash,
+session, or token internals). `closeCustomerAccount` requires the current
+password (mirrors `changeOwnPassword`'s confirmation pattern), deletes the
+avatar (reusing `avatarService.js`'s `deleteAvatar`, which already handles
+storage cleanup) and favorites/history outright, then **anonymizes rather
+than hard-deletes** the `User` row in one transaction (email freed via a
+`closed-<uuid>@closed.invalid` placeholder, `status: DISABLED`) and revokes
+every session. Hard-deleting the anonymized row later is deliberately left
+to a scheduled retention job (DATA-003/X5), not this immediate action.
+`AuditEvent.actorEmail` etc. are point-in-time snapshot columns, not a live
+foreign key, so the audit trail survives closure unchanged — satisfying the
+retained-audit requirement with no extra step. New routes
+`GET /api/profile/export`, `POST /api/profile/close` in
+`profileRoutes.js` (same `accountProfileEnabled` gate, CSRF, and session
+middleware as the rest of that router); `POST /close` reuses the
+password-change rate-limit budget and clears the session/CSRF cookies like
+logout.
+
+Verified with 4 new backend integration tests
+(`accountLifecycle.integration.test.js`: export shape/no-internals-leaked,
+wrong-password rejection, full closure — anonymized email, purged
+favorites/history, zero active sessions, single `auth.close_account` audit
+event carrying the pre-anonymization email — and confirmed a favorited
+Product survives its favoriter's closure) plus a full manual browser pass:
+export button triggers a real file download with the expected JSON shape,
+wrong password rejected inline without navigating away, correct password
+closes the account and shows a distinct "account closed" state, and the
+now-revoked session was confirmed unable to reach `/account/security`
+afterward. `PrivacyPage.jsx`'s two "Planned — not currently available"
+placeholders are replaced with working UI; source-smoke test
+`accountPrivacy.test.js` updated to match.
+
+**Dependencies:** A1. **Scope:** M. **Authority:** local only.
+
+**Requirements:** ACC-004.
+
 ### A3 — Roll out flags in dependency order
 
 **Order:** registration → profile → avatar → library → history.
@@ -521,10 +748,8 @@ if registration requires either flow at launch (open decision, see spec §15).
 **Dependencies:** A2. **Scope:** M. **Authority:** explicit production/staging rollout approval.
 
 **Requirements:** ACC-005. Gate 3 also requires ACC-001 through ACC-004 in
-full — ACC-002 (email verification), ACC-003 (password reset/recovery), and
-ACC-004 (privacy/export/closure) have no plan task yet and must be scoped as
-their own vertical slices before `library`/`history` flags (which imply an
-account customers can recover into and eventually close) are enabled.
+full — ACC-002, ACC-003, and ACC-004 are implemented (see A2b, A2c) but not
+yet exercised against a real email provider or in staging.
 
 ## Phase 4 — Preview and operational readiness
 
@@ -644,6 +869,27 @@ output review.
 inventory requires explicit read approval; cleanup requires a separate
 mutation approval.
 
+**Partially closed 2026-07-25 (local-only pieces; the rest genuinely needs
+the release owner or a device lab):**
+
+- OPS-001: proposed SLOs recorded in `docs/OPERATIONS.md` (frontend/API
+  availability 99.5%, API p95 500ms, viewer load success 98%, preview queue
+  oldest-job age 10 min) — explicitly marked PROPOSED, not approved; no
+  monitoring exists yet to measure against them (see O3).
+- OPS-003: `backend/scripts/auditProductionContent.js` (`npm run
+  content:audit -- --environment <env>`) — read-only, dry-run, classifies
+  every PUBLISHED Product/Showroom keep/rename/unpublish/remove by
+  placeholder-name heuristics and publish-completeness (thumbnail,
+  description, dependency); `--environment production` requires
+  `--allow-production-read`, matching `tour:migration:audit`'s existing
+  gate. Verified locally (32 keep, 4 unpublish candidates on local dev data).
+  Not run against production — needs the same read approval as P1.
+- OPS-004: Chrome-desktop coverage exists from E1/E2 and this pass's bundle
+  work. **Not done, blocked on access this environment does not have**: real
+  iOS device, real mid-range Android device, a designated integrated-GPU
+  desktop, and their 50/200/500-placement + interrupted-load/context-loss
+  evidence.
+
 **Requirements:** OPS-001, OPS-003, OPS-004.
 
 ## Phase 5 — Guided Tour migration (deferred by owner)
@@ -685,25 +931,427 @@ vertical slices before implementation:
 
 - X1: Snapshot `schemaVersion`, normalizers, old-data migration and round-trip
   contracts for Product and Showroom. **Requirements:** DATA-002.
+
+  **Closed 2026-07-26:** `backend/src/lib/configSnapshotVersioning.js` adds
+  `normalizeProductConfigSnapshot`/`normalizeShowroomConfigSnapshot` — each
+  stamps an explicit `schemaVersion` onto a configSnapshot, walking a
+  legacy (unversioned, i.e. "version 0") snapshot forward through a
+  registry of upgrade steps keyed by the version they upgrade *from*. There
+  is no real shape change yet (the registered v0→v1 step is a no-op), so
+  this closes the mechanism `docs/DECISIONS.md` had flagged as "roadmap
+  work" — a real future snapshot shape change now has a proven place to
+  register its upgrade step instead of inventing another ad-hoc
+  dual-read-only migration (the pattern the Guided Tour → Hotspot
+  Navigation migration had to use). Round-trip contract proven by
+  `backend/test/configSnapshotVersioning.test.js` (12 tests, run against
+  both product and showroom normalizers): idempotent
+  (`normalize(normalize(x)) === normalize(x)`), non-destructive (every
+  input field survives unchanged), never downgrades a snapshot whose
+  version is already ahead of current, and degrades corrupt/non-object
+  input to an empty versioned snapshot instead of throwing.
+
+  Wired at the write boundary only — not into the ~50 scattered read call
+  sites across `productDraftService.js`/`showroomService.js`/
+  `adminProductEditorRoutes.js`/`adminShowroomRoutes.js`/`productRoutes.js`/
+  `showroomRoutes.js` (deliberately out of scope: rewriting every read call
+  site in the most actively-used, security-sensitive part of the app for a
+  version tag nothing currently branches on would be a large-blast-radius
+  change for no present behavioral benefit). Confirmed no frontend code
+  enumerates a configSnapshot's own keys generically (`Object.keys/entries`
+  over a config or configSnapshot object) — grep found none — so the extra
+  `schemaVersion` field appearing in editor GET responses that echo the raw
+  snapshot is inert noise, not a compatibility risk. The 4 product write
+  points (`upsertDraft`'s update/conditional-update/create branches,
+  `publishProductDraftWithin`'s published-snapshot assembly) and 3 showroom
+  write points (`createShowroomDraft`'s update/create branches,
+  `patchShowroomDraft`, `publishShowroomDraft`'s published-snapshot
+  assembly) now stamp every new write.
+
+  Old-data migration: `backend/src/lib/configSnapshotBackfill.js`
+  (`runConfigSnapshotBackfill`) finds rows missing `schemaVersion` via raw
+  SQL (`"configSnapshot"->>'schemaVersion' IS NULL` — deliberately not
+  Prisma's JSON path-filter API, whose "equals" semantics aren't built for
+  an is-this-key-absent question; the four table names are fixed literals,
+  never interpolated from input) across all four tables
+  (ProductDraft/ProductPublishedConfig/ShowroomDraft/
+  ShowroomPublishedConfig), one bounded batch (500 rows) per table per
+  call — idempotent (a row already carrying `schemaVersion` never matches
+  the query again) and dry-run-capable. CLI:
+  `npm run config-snapshot:backfill` (dry-run) /
+  `-- --apply` (mirrors `backfillAssetPurposeTags.js`'s
+  `--environment`/`--allow-remote-apply`/`--allow-production-write` gate).
+  Ran locally: converged all pre-existing local dev rows (13 ProductDraft,
+  5 ProductPublishedConfig, 23 ShowroomDraft, 2 ShowroomPublishedConfig) —
+  confirmed via `backend/test/configSnapshotBackfill.integration.test.js`
+  (3 tests: fresh writes carry `schemaVersion` without any backfill;
+  dry-run reports without mutating; apply stamps legacy rows losing no
+  fields and is a no-op on a second pass for the same rows).
+
+  Verified: 12 unit tests (round-trip contract) + 3 integration tests
+  (write-time stamping + backfill against real Postgres), full backend
+  suite (601/601, including the pre-existing product/showroom draft/publish
+  suites — unaffected), and a clean (no concurrent edits) full
+  `npm run release:verify` (backend, frontend unit, all 66 Playwright E2E
+  specs) green end-to-end.
 - X2: Transactional `AssetUsage` projection, idempotent backfill,
   reconciliation and guarded deletion rollout. **Requirements:** DATA-001.
+
+  **Closed 2026-07-26 (backfill/reconciliation only — "transactional"
+  live-write sync and "guarded deletion rollout" deliberately deferred, see
+  below):** new `AssetUsage` table (migration
+  `20260726120000_add_asset_usage_projection`; applied locally via the same
+  manual-SQL + `prisma migrate resolve --applied` workaround this DB has
+  needed since the 2026-07-12 incident — `prisma migrate dev` still wants a
+  destructive reset over unrelated pre-existing drift), one row per
+  `(assetId, refType, refId)` usage fact, unique-constrained on that triple.
+  `backend/src/lib/assetUsageProjection.js`'s `computeAssetUsageRows`
+  builds the current, correct usage set by *reusing* — not
+  reimplementing — `assetService.js`'s existing reference computation
+  (`assetReferenceInclude`'s relational scan across Product/Environment/
+  Showroom/ShowroomTemplate/AssetPreviewJob, plus
+  `buildExtraAssetReferenceMap()`'s JSON-embedded scan across draft+
+  published gallery items, draft-only thumbnails, ProductPreset
+  thumbnails, and hotspot media), so a projection row and a live
+  deletion-guard check describe the same fact the same way. `refType`
+  values reuse `serializeAsset`'s existing `referencedBy` vocabulary.
+  `backfillAssetUsageProjection` is idempotent (insert-only,
+  `skipDuplicates` against the unique constraint — a second pass inserts
+  0 rows) and dry-run by default. `reconcileAssetUsageProjection` compares
+  the stored projection against a fresh live computation and reports
+  `missing`/`stale` rows; read-only unless `repair: true`. CLI:
+  `npm run asset-usage:backfill[ -- --apply]` /
+  `asset-usage:reconcile[ -- --repair]`, gated the same way as
+  `backfillAssetPurposeTags.js` (`--environment` required;
+  `--allow-remote-apply`/`--allow-production-write` for non-local
+  mutation).
+
+  **Deletion safety is explicitly unchanged**: `assertAssetCanBeDeleted`
+  (`assetService.js`) still runs its own always-fresh live scan directly —
+  it does not read `AssetUsage`. Wiring deletion-blocking to read from the
+  projection instead is the "guarded deletion rollout" the plan bullet
+  names, and it is deliberately NOT done here: doing so would make
+  deletion safety depend on the projection never drifting out of sync,
+  which is only true once (a) every write path that changes a reference
+  writes to `AssetUsage` in the same transaction (the "transactional"
+  half of this bullet — not done: see below) and (b) that's been observed
+  correct over some real usage window. Flipping that switch before either
+  is true would be a real data-loss risk (a stale-but-trusted projection
+  could let a still-referenced asset be deleted) for zero present benefit,
+  since the live scan already works and is what's tested and shipped.
+
+  **Not done — explicitly out of scope for this pass:** live transactional
+  sync (a write to `Product.modelAssetId`, a gallery item, a hotspot's
+  media key, etc. does not currently also write `AssetUsage` in the same
+  transaction). Today the projection is kept correct by re-running the
+  idempotent backfill/reconcile, not by triggers at every write site —
+  wiring ~15-20 write call sites across
+  `adminAssetRoutes.js`/`adminProductEditorRoutes.js`/
+  `adminShowroomRoutes.js`/`adminEnvironmentRoutes.js`/
+  `adminShowroomTemplateRoutes.js`/`adminProductPresetRoutes.js`/
+  `productDraftService.js`/`showroomService.js` transactionally was judged
+  too large a single-pass blast radius against the most actively-used part
+  of the app, for the same reason X1 didn't rewrite every configSnapshot
+  read site. A follow-up increment.
+
+  **Found and fixed a real pre-existing data-quality gap** while wiring
+  this up (not previously reachable because nothing before this had a
+  real FK on an "assetId" collected from `buildExtraAssetReferenceMap`):
+  its JSON-embedded `assetId` references are never checked against live
+  `Asset` rows — harmless for the existing deletion guard (it only ever
+  looks up an id that already exists to ask "is *this* referenced"), but
+  a dangling reference left over from a since-deleted asset crashed
+  `AssetUsage`'s FK constraint on insert. Fixed in `computeAssetUsageRows`
+  by cross-checking every JSON-embedded reference against the same
+  asset-id set the relational scan already fetched, dropping anything
+  stale rather than failing the batch. Documented as a known,
+  now-defended-against gap in `docs/OPERATIONS.md`, not otherwise repaired
+  (the dangling references themselves, if any exist in real data, are
+  inert JSON content in an already-orphaned draft/published row — cleaning
+  those up is a content-quality question, not this task's scope).
+
+  Verified: `backend/test/assetUsageProjection.integration.test.js`
+  (3 tests against real local Postgres — every reference type the spec
+  requires is found for a fixture asset and nothing is found for an
+  unreferenced one; backfill dry-run/apply/idempotent-second-pass;
+  reconcile reports missing+stale without mutating, then repairs both and
+  confirms a clean second reconcile). Full local backfill+reconcile via
+  the CLI: 748 usage rows computed and inserted, reconciliation reports
+  0 missing / 0 stale. Full backend suite (607/607) and a clean (no
+  concurrent edits) full `npm run release:verify` green end-to-end.
+
 - X3: Extract Showroom editor inspector, save/API orchestration,
   camera/keyboard controller and shell without behavior changes; separate CSS
   by the same public/account/Admin/Product Editor/Showroom Editor boundaries
   as part of the same decomposition. **Requirements:** MAINT-001, MAINT-002.
+
+  **Scoped and safety-net started, not extracted, 2026-07-26.**
+  `frontend/src/admin/ShowroomEditorPage.jsx` is 4,681 lines. Its default
+  export (`ShowroomEditorPage`, lines 109–~2008, ~1,900 lines) holds
+  essentially all state/effects/handlers (230 `useState`/`useEffect`/
+  `useCallback`/`useMemo`/`useRef` call sites in the file). The remaining
+  ~2,700 lines (from line ~2009 on) are already ~35 extracted
+  sub-components (`ShowroomInspector`, `LightInspector`,
+  `WaypointInspector`, `MediaGalleryInspector`, gizmo/bridge components,
+  etc.) — *rendering* decomposition is well underway.
+
+  **Correction to this bullet's original wording, found while surveying:**
+  the camera/keyboard controller is *already extracted* —
+  `frontend/src/admin/showroom-editor/cameraControls.jsx`'s
+  `EditorCameraController` (154 lines: WASD panning, orbit-control
+  enable/disable bindings, all keyboard/pointer event wiring) is imported
+  and used as-is. `LightingPanel.jsx` and `WaypointsPanel.jsx` are also
+  already separate files. A `useShowroomEditorStore` Zustand store
+  (`frontend/src/stores/useShowroomEditorStore.js`, 454 lines) already
+  owns `draftConfig`/`draftVersion`/`checklist`/`isDirty`/`autosaveStatus`
+  and every config-mutation action (undo/redo included). What remains
+  genuinely inline is narrower than the original wording implied: the
+  actual network-orchestration functions (`saveDraft`, `publish`,
+  `submitForReview`, `changeStatus`, `keepMyChanges`,
+  `reloadLatestDraft`, `handleSessionExpired` — ~165 lines,
+  `ShowroomEditorPage.jsx` lines 472–637) plus the shell/layout JSX.
+
+  **Real coupling found while scoping the actual extraction** (this is why
+  it wasn't attempted this pass): `saveDraft` and `keepMyChanges` both
+  call `resolvePendingLocalCaptures` (line 805) — a *separate*, later-
+  defined chunk of local-capture-upload/promotion logic tied to
+  `captureRepoRef` and `promotionState`, which only works today because
+  `saveDraft` is a hoisted function declaration invoked after render,
+  once `resolvePendingLocalCaptures` (a `const` `useCallback`) has already
+  been assigned for that render pass. Extracting "save/API orchestration"
+  cleanly means deciding how this couples to the capture-promotion flow
+  too — it is not the cleanly self-contained unit the original one-line
+  bullet suggested.
+
+  **Characterization tests added this pass** (both pass against the
+  current, unrefactored code — this is the safety net a future extraction
+  needs, built and verified, not just planned):
+  `frontend/tests/showroom-v2-editor.spec.js` gained two new E2E specs.
+  "draft revision conflict" simulates another session saving first (via
+  Playwright's isolated `request` fixture — deliberately not `page.request`,
+  which shares the browser's session cookie and would trip CSRF), then
+  drives both resolution paths ("Reload latest" and "Keep my changes")
+  through the real UI, asserting the server's final state each time.
+  Building it surfaced two non-obvious things worth recording: (a) the
+  ~1.2s ambient autosave timer can legitimately win the race against a
+  deliberate Save click once a test does enough prior work, so the test
+  waits for the conflict dialog rather than assuming a specific click
+  triggers it; (b) the two deliberate 409s log an expected "Failed to load
+  resource" browser-console entry that must be filtered, not silenced
+  globally, before asserting console cleanliness. "session expiry during
+  save" uses `page.route` to force a 401 on the draft PATCH (no need to
+  manipulate real session state), and asserts both the session-expired
+  dialog and that `handleSessionExpired`'s `sessionStorage` recovery
+  write actually happened with the right in-flight content.
+
+  **Recommended approach for whoever picks up the actual extraction:**
+  (1) decide how `resolvePendingLocalCaptures`/capture-promotion relates
+  to the save-orchestration hook before writing it — extract or interface
+  with it deliberately, not accidentally; (2) extract save/API
+  orchestration into a hook first (camera/keyboard is already done; this
+  is now the single largest remaining piece), verified against the two
+  characterization tests above plus the existing suite; (3) shell/layout
+  next; (4) inspector composition last, since it already touches the most
+  existing sub-components. Each step lands as its own reviewable diff with
+  the full E2E editor suite green before the next step starts — not one
+  large rewrite. CSS-ownership separation should ride along with each
+  component's extraction, not happen as a separate pass.
+
+  **Extraction completed 2026-07-26** (user granted explicit authorization
+  to proceed after the above was written). Split into two hooks, not one —
+  `useShowroomDraftState()` (state only, no dependencies, called early) and
+  `useShowroomDraftActions(draftState, {...})` (the network-orchestration
+  functions, called once `resolvePendingLocalCaptures` exists) — both in
+  `frontend/src/admin/showroom-editor/useShowroomDraftController.js`. This
+  split exists because of a real ordering bug caught by the linter, not
+  style preference: `refreshChecklist` (defined near the top of
+  `ShowroomEditorPage.jsx`) needs `setSaveError` before
+  `resolvePendingLocalCaptures` exists, so a single combined hook called
+  late enough for the latter would make `setSaveError` an
+  accessed-before-declared reference for the former — a real bug, not a
+  lint nag. The ambient autosave `useEffect` (needs `saveDraft`) was moved
+  to just after `useShowroomDraftActions()`'s call site for the same
+  reason. `resolvePendingLocalCaptures` itself (the capture-promotion
+  coupling) was left exactly where it was, passed into the actions hook as
+  a parameter — untangling that ownership is still a separate step, per
+  the original scoping above.
+
+  **A second, unexpected finding while verifying:** extracting ~200 lines
+  out of the component's body changed its overall shape enough that
+  `eslint-plugin-react-hooks`'s newer React-Compiler-safety rules
+  (`react-hooks/refs`, `react-hooks/immutability` — whole-component
+  static analysis) started flagging 8 *pre-existing, unrelated* ref-
+  mutation patterns elsewhere in the same component (a lazy ref-init, a
+  ref-based selection-change detector, two ref reads fed into
+  `.get(...)`, and a direct Three.js object mutation in an event
+  handler) that had never been flagged before — confirmed by linting the
+  untouched `git show HEAD` version of the file, which is fully clean.
+  These are deliberate, already-comment-justified patterns (e.g. "avoids
+  cascading renders from useEffect + setState") that predate this
+  extraction; rewriting them is unrelated, separate scope. Suppressed
+  each with a targeted `eslint-disable-next-line` and an inline comment
+  explaining why, rather than a blanket file-level disable or leaving
+  `release:verify`'s lint step broken. Also fixed 6 real (if minor)
+  `react-hooks/exhaustive-deps` warnings the split surfaced — `setSaveError`/
+  `setReviews`, now threaded through a custom hook instead of local
+  `useState`, aren't automatically recognized as stable the way a direct
+  `useState` destructure is, so several `useCallback`/`useEffect`
+  dependency arrays needed them added explicitly (safe: both are still
+  genuinely referentially stable, just not statically provable as such
+  from the caller's side without the hint).
+
+  Verified: full editor E2E suite including the two characterization
+  tests above (10/10), the four `publishReview.e2e.spec.js` specs that
+  exercise `publish`/`submitForReview` end-to-end (4/4), zero ESLint
+  errors or warnings on both touched files, and a full
+  `npm run release:verify` (backend, frontend unit, all Playwright E2E
+  specs, and — now confirmed genuinely clean rather than just "not yet
+  touched" — frontend lint) green end-to-end.
+
+  Still not done, unchanged from the scoping above: untangling the
+  capture-promotion coupling, shell/layout extraction, inspector
+  composition, and CSS-ownership separation.
+
 - X4: Device-backed scene budget benchmarks, visual regression, initial-route
   budget and GPU/material lifecycle measurement. **Requirements:** PERF-002,
   PERF-003 (overlaps R3, which closes the nearer-term bundle-budget gap).
+
+  **Blocked on device access, 2026-07-26 — same constraint as O4
+  (OPS-004), not re-litigated here.** This requires real iOS/Android
+  devices and an integrated-GPU desktop; Chrome-desktop/CI evidence is not
+  a substitute for physical-device GPU performance (see
+  `docs/OPERATIONS.md`'s "Device and scene test matrix"). Nothing in this
+  environment can produce that evidence. Resume together with O4 when
+  device access is available — the two share the same device-matrix
+  evidence-gathering work, so there is no reason to unblock one without
+  the other.
 - X5: Define explicit retention for expired sessions, login attempts, audit
   events, preview jobs/outputs, temporary uploads/captures, and soft-deleted
   records; implement bounded-batch cleanup with dry-run and metrics.
   **Dependencies:** none blocking (independent). **Scope:** M. **Authority:**
   local only; production cleanup requires approval. **Requirements:** DATA-003.
+
+  **Closed 2026-07-26:** `backend/src/lib/retentionService.js` implements
+  all six DATA-003 categories, each a single bounded batch
+  (`RETENTION_BATCH_LIMIT = 500` rows) per call, dry-run-capable, returning
+  `{scanned, deleted, sampleIds}` metrics. Windows (`session` 30d,
+  `loginAttempt` 90d, `auditEvent` 365d, `accountToken` 30d,
+  `closedAccount` 90d, `previewJob` 30d, `softDeletedRecord` 30d) are a
+  documented policy choice, overridable per-category via
+  `RETENTION_DAYS_<CATEGORY>` env vars without a code change — see
+  `docs/OPERATIONS.md`'s new "Data retention (DATA-003)" section for the
+  full table and rationale (temporary uploads/captures were intentionally
+  *not* duplicated here — `avatarService.js`'s
+  `processProfileMediaCleanupBatch` already covers that category with the
+  same bounded-batch shape). `closedAccount` fulfills the promise
+  `accountLifecycleService.js`'s ACC-004 closure comment made ("hard-deleting
+  the anonymized row... is a scheduled retention job (DATA-003/X5)") — scoped
+  tight (`accountType: CUSTOMER` + the exact `closed-*@closed.invalid`
+  pattern) so a STAFF account an admin merely disabled can never match, even
+  with a colliding email, which is asserted directly in the test suite.
+  `softDeletedRecord` is currently a no-op in practice (grep confirms
+  nothing in the app sets `Asset`/`Product`/`Showroom`'s `deletedAt` yet —
+  it exists only as a read-side authz filter) but is implemented and tested
+  now so a future soft-delete write path has a working hard-delete
+  counterpart from day one, with a reference check on `Asset` (mirroring
+  `cleanup-assets.js`) that skips, rather than deletes, a still-referenced
+  row even past its grace period.
+
+  CLI: `backend/scripts/retentionCleanup.js`
+  (`npm run retention:cleanup:dry-run` / `retention:cleanup`), reusing
+  `cleanup-assets.js`'s exact safety-rail pattern: defaults to dry-run;
+  `--execute --confirm-delete` are both required to mutate; `--execute`
+  additionally requires explicit `TARGET_ENVIRONMENT` and refuses a
+  production-looking `DATABASE_URL` without
+  `--allow-production-delete --confirm-production-delete`.
+
+  Verified: `backend/test/retentionService.integration.test.js` (9 tests
+  against real local Postgres, including a dedicated assertion that a
+  disabled STAFF account with a `closed-*@closed.invalid`-pattern email is
+  never deleted, and that a still-referenced soft-deleted Asset is skipped
+  past its grace period). Two categories (`session`, `loginAttempt`) can't
+  assert on the function's absolute counts in this shared local dev DB —
+  weeks of unrelated local work had already produced genuinely stale rows —
+  so those tests assert only on specific fixture-id survival with a
+  generous batch limit, documented inline. Manually exercised the CLI
+  end-to-end (dry-run, `--execute` without `--confirm-delete` correctly
+  rejected, full local `--execute --confirm-delete` run) — which, working
+  as designed, cleaned up ~150 genuinely stale pre-existing local sessions/
+  login attempts as a side effect. Full `npm run release:verify` green.
 - X6: Bound public query limits/offsets, move large catalogs to stable cursor
   pagination with a unique tie-breaker, and evaluate a trigram index only if
   a measured query plan justifies it. **Dependencies:** none blocking
   (independent). **Scope:** M. **Authority:** local only; this changes a
   public API contract shape — ask first. **Requirements:** SCALE-001.
+
+  **Closed 2026-07-26:** Implemented as a strictly additive contract change
+  (no removed/renamed fields), so both `GET /api/products` and
+  `GET /api/showrooms` keep working unchanged for any hypothetical
+  offset-only caller. `backend/src/lib/publicCatalogQuery.js` now accepts an
+  optional `cursor` query param and always returns `nextCursor` in the
+  response (computed from the last row of the current page regardless of
+  whether *this* request used a cursor or an offset, so an offset-mode
+  client can switch to cursor mode from its second request on). Keyset
+  (true cursor) pagination is implemented for the `newest`
+  (`publishedAt desc, id asc`) and `name-asc`/`name-desc` sorts — the ones
+  already backed by an indexed, uniquely tie-broken `orderBy`. `sort=
+  placements-desc` (showroom-only, orders by a relation-count aggregate)
+  has no keyset equivalent expressible as a Prisma `where` — cursor is
+  rejected with 400 for that sort, and it keeps offset/skip pagination,
+  now bounded by a new hard ceiling (`MAX_OFFSET = 2000` in
+  `publicCatalogQuery.js`) so a deep or crafted offset can't force an
+  unbounded scan. `total` continues to reflect the full filtered count
+  (computed via a separate `countWhere` that excludes the keyset
+  condition), not "remaining from the cursor" — preserving the existing
+  "N results" / "N more to load" UI semantics unchanged.
+  `backend/src/lib/catalogCursor.js` holds the opaque cursor
+  encode/decode (base64url JSON of `{sort, id, value}`); a cursor is
+  rejected (400) if malformed, minted for a different sort, or combined
+  with `offset`.
+
+  Frontend: `frontend/src/public/catalogQuery.js`'s `buildCatalogApiQuery`
+  now takes `{cursor}` or `{offsetIndex}` instead of a bare batch index;
+  `PublicWebsite.jsx`'s `useCatalogPages` threads `nextCursor` forward
+  across "Load more" clicks and across the cold-load/URL-jump
+  reconstruction path (`?page=N` deep links, browser back/forward) for
+  cursor-capable sorts, falling back to the old offset math unchanged for
+  `placements-desc`. This is no longer parallelizable (batch N's cursor is
+  only known once batch N-1's response arrives), so a deep `?page=20`
+  cold load now walks sequentially instead of firing 20 requests at once —
+  an accepted trade-off inherent to keyset pagination, bounded by the
+  existing `MAX_CATALOG_PAGE = 50` cap either way.
+
+  **Bug found during manual QA, not caught by any automated test:** both
+  `validateProductCatalogResponse` (`frontend/src/api/responseValidation.js`)
+  and `fetchPublishedShowrooms` (`frontend/src/public/publicApi.js`)
+  whitelist the fields they pass through from the raw API response and were
+  silently dropping the new `nextCursor` field — so the UI always fell back
+  to offset pagination regardless of the backend change. Every automated
+  test asserted against the raw `fetch` response or the query-builder
+  output directly, never through this validation layer, so nothing caught
+  it. Found by manually loading `/products` in a real browser
+  (chrome-devtools MCP) with 20 seeded products and inspecting the actual
+  network request for the second "Load more" batch — it showed
+  `offset=12` instead of `cursor=...`. Fixed by adding `nextCursor` to both
+  functions' returned shape; re-verified in the same browser session that
+  the second batch now requests `cursor=...` and that all 20 items load
+  with no duplicates/gaps.
+
+  Verified: `backend/test/publicCatalogQuery.test.js` (11 unit tests,
+  including keyset WHERE construction, count-excludes-cursor, cross-sort/
+  malformed/combined-cursor rejection); new
+  `backend/test/publicCatalogCursor.integration.test.js` (4 tests against
+  the real dev Postgres — walks a 25-product seed to exhaustion via
+  `nextCursor` with no duplicate/missing ids and matching unpaginated
+  order, confirms the name-asc keyset boundary has no gap/duplicate,
+  confirms 400s for combined cursor+offset / malformed / cross-sort
+  cursors, confirms `placements-desc` rejects a cursor but still returns a
+  correct bounded offset page); `frontend/tests/catalogQuery.test.js`
+  (rewritten for the new `buildCatalogApiQuery` signature); full
+  `frontend/tests/public-routes.smoke.spec.js` (16/16, including the
+  pre-existing "load-more keeps URL state" test); manual browser
+  verification described above; full `npm run release:verify` (backend
+  integration, frontend unit, all 66 Playwright E2E specs) green after the
+  `nextCursor`-plumbing fix.
 - X7: Give interactive form fields stable id/name/label/autocomplete so Axe
   reports no critical/serious violation in covered flows, and add
   route-specific title/description/canonical/Open Graph metadata to public
@@ -712,19 +1360,72 @@ vertical slices before implementation:
   prerendering is a separate architecture decision. **Requirements:**
   META-001, META-002.
 
+  **Closed 2026-07-25:** META-001 — added a new
+  `frontend/src/public/useDocumentMeta.js` hook (`sanitizeMetaText` strips
+  tags/collapses whitespace/truncates authored copy to 160 chars; the hook
+  upserts `document.title`, `meta[name=description]`, `link[rel=canonical]`,
+  and `og:title`/`og:description`/`og:type`/`og:url`/`og:image`, restoring
+  prior values on unmount) wired into `LandingPage`, `ProductsPage`,
+  `ShowroomsPage`, `ProductDetailPage`, and `ShowroomDetailPage`. Unit tests
+  in `frontend/tests/useDocumentMeta.test.js` cover the sanitizer. This is
+  client-side only — acknowledged as not helping non-JS-executing crawlers;
+  SSR/prerendering remains a separate, undecided architecture question.
+  META-002 — an axe-core sweep (`@axe-core/playwright`, reusing the existing
+  `frontend/tests/a11y.js` helper) across the public search inputs and the
+  account register/verify/reset/privacy flows found and fixed three gaps:
+  missing `id`/`name`/`autoComplete` on three public search inputs
+  (`PublicWebsite.jsx`), a missing `name` on the resend-verification email
+  input and the account-closure password-confirmation input
+  (`AccountRecoveryPages.jsx`, `PrivacyPage.jsx`), and a real WCAG
+  color-contrast failure on `/account/register`'s active language-switcher
+  chip (2.42:1; fixed by extending the existing `#047857`-on-`#f8fafc`
+  override in `frontend/src/index.css` to also cover `.account-page`,
+  matching the admin surfaces' already-passing contrast).
+
+  While re-running `frontend/tests/account-system.e2e.spec.js` (a
+  pre-existing file that turned out to have never been part of
+  `test:e2e:ci` and had silently rotted against the ACC-002/003/004 work)
+  to add axe coverage to those flows, found and fixed one real product bug
+  unrelated to X7's own scope: `POST /api/account/auth/reset-password`
+  revoked the session server-side but never cleared the browser's
+  session/CSRF cookies, so the next login attempt in the same browser could
+  fail with a spurious 403 "Invalid or missing CSRF token". Fixed in
+  `backend/src/routes/accountAuthRoutes.js` by clearing both cookies on
+  successful reset (mirrors the existing `logout` handler); regression
+  assertion added to `backend/test/accountAuth.integration.test.js`'s
+  ACC-003 test (`Set-Cookie` headers clear both cookie names).
+
+  Verified: `frontend/tests/useDocumentMeta.test.js` (unit, all passing);
+  full `frontend/tests/account-system.e2e.spec.js` (5/5 passing, including
+  new axe assertions on register/verify/reset/privacy pages and a new
+  ACC-002/ACC-003/ACC-004 regression suite added in the same pass); full
+  `npm run release:verify` (backend integration suite, frontend unit suite,
+  and all 66 Playwright E2E specs) green end-to-end after these changes.
+
 ## Final release checkpoint
 
 Per `tasks/production-readiness-spec.md` §10, gates are cumulative and must
 pass in order.
 
-- [ ] **Gate 1** (release candidate allowed): C1, L3, S1, S2 complete.
-- [ ] **Gate 2** (anonymous production release allowed): Gate 1 plus R1, R2,
-      R3, E3, O4 complete.
-- [ ] **Gate 3** (CUSTOMER account rollout allowed): Gate 2 plus A1–A3 and the
-      still-unscoped ACC-002/ACC-003/ACC-004 slices, monitoring, and staged
-      human approval.
-- [ ] **Gate 4** (production maturity): X1–X7, delivered incrementally, none
-      blocking Gate 2 unless measurement shows otherwise.
+- [x] **Gate 1** (release candidate allowed): C1, L3, S1, S2 complete —
+      local evidence only; live Render/Vercel config still needs deploy
+      approval before Gate 1 is true in production, not just in the repo.
+- [~] **Gate 2** (anonymous production release allowed): Gate 1 plus R1, R2,
+      R3, E3 complete (local evidence). O4 partially closed — SLO sign-off,
+      production content-inventory execution, and real iOS/Android/
+      integrated-GPU device evidence remain and require the release owner.
+- [~] **Gate 3** (CUSTOMER account rollout allowed): ACC-002/ACC-003/ACC-004
+      (A2b, A2c) implemented and locally verified, but not yet exercised
+      against a real email provider or in staging. A2 (avatar isolation
+      smoke) and A3 (staged flag rollout) still need explicit staging
+      approval; monitoring evidence and the final human sign-off remain.
+- [~] **Gate 4** (production maturity): X1–X7, delivered incrementally, none
+      blocking Gate 2 unless measurement shows otherwise. X7 closed
+      2026-07-25; X1, X2, X5, X6 closed 2026-07-26 (local evidence only).
+      X3 partially done 2026-07-26 — save/API orchestration extracted with
+      characterization-test coverage added first; capture-promotion
+      coupling, shell/layout, inspector composition, and CSS-ownership
+      separation remain. X4 blocked on device access, same constraint as O4.
 - [ ] Provider, backup, monitoring and rollout evidence is current (O1–O3).
 - [ ] No unapproved production mutation occurred.
 - [ ] A human owner makes the final GO/NO-GO decision.

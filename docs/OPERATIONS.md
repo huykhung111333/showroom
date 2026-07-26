@@ -53,6 +53,12 @@ Important groups:
 - Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
   `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`,
   `ACCOUNT_LIBRARY_ENABLED`, `ACCOUNT_HISTORY_ENABLED`; all default false.
+- Email verification/reset (ACC-002, ACC-003): `EMAIL_PROVIDER` (only `log`
+  is implemented — prints the link to stdout, delivers nothing real),
+  `EMAIL_VERIFICATION_TOKEN_TTL_MS`, `PASSWORD_RESET_TOKEN_TTL_MS`,
+  `FRONTEND_BASE_URL` (must be the deployed frontend origin — used to build
+  the emailed links). A real provider is not yet chosen; do not set
+  `EMAIL_PROVIDER` to anything but `log` until one is wired in.
 - Monitoring: `SENTRY_*`, `VITE_SENTRY_*`, `LOG_LEVEL`.
 
 ## Health and release
@@ -69,9 +75,35 @@ uptime/liveness monitor to call `/api/live`; verify that provider setting during
 the approved deployment review.
 
 The root `npm run release:verify` refuses non-local databases, creates a
-disposable database, checks tracked-file/secret safety, schema/migrations,
-backend and Worker tests, frontend unit/i18n/lint/build/bundle, and Playwright.
-It verifies code; it does not deploy.
+disposable database, checks tracked-file/secret safety, a dependency
+vulnerability gate, schema/migrations, backend and Worker tests, frontend
+unit/i18n/lint/build/bundle, and Playwright. It verifies code; it does not
+deploy.
+
+## Dependency vulnerability gate (SEC-003, SEC-004)
+
+`scripts/audit-gate.js` (invoked by `release:verify`) runs
+`npm audit --omit=dev` for `backend`, `frontend`, and `workers/asset-proxy`.
+Any high/critical finding in the production dependency graph fails the gate
+unless it matches an approved, unexpired entry in `security-exceptions.json`
+(repo root). Dev/build-only findings — present with a plain `npm audit` but
+not with `--omit=dev` — are reported for visibility only and never gate.
+
+Each exception entry must record `package`, `workspace`, `advisory`,
+`reachability` (why the vulnerable code path is not exposed in production),
+`mitigation`, `owner`, `expiry` (ISO date; expired entries fail the gate
+again), and `approved: true`. As of 2026-07-25 seven approved exceptions
+cover: the `sharp`/`ndarray-pixels`/`@gltf-transform/functions` chain
+(vulnerable nested `sharp@0.34.5`, only reachable from the manually-invoked
+`backend/scripts/optimizeAssets.js`, never loaded by the running server) and
+the `prisma`/`@prisma/dev`/`find-my-way` chain (reachable only via
+`@prisma/client`'s `prisma` peerDependency edge, never imported by server
+code); and frontend's `react-router` RSC-mode CSRF advisory (this app never
+enables RSC). All seven expire 2026-10-23 — re-review before then. Fixing any
+of them for real needs a semver-major dependency bump (`@gltf-transform/functions@3.4.2`
+with a representative GLB/texture corpus pass, or `react-router@8` with a
+routing/E2E regression pass) and is tracked separately, not done as part of
+wiring this gate.
 
 ## Deployment sequence
 
@@ -86,9 +118,250 @@ It verifies code; it does not deploy.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
+`render.yaml`'s `showroom-api` web service runs `prisma migrate deploy` as a
+`preDeployCommand` — after build, before the new instance receives traffic
+(DEP-002). A failed migration fails the deploy and leaves the previous
+instance serving; `startCommand` (`node src/server.js`) intentionally does
+not also run migrations, so this pre-deploy step is production's only
+migration path. `backend/package.json`'s `start` script still runs
+`prisma migrate deploy` too, but that script is not what Render invokes — it
+remains only for non-Render invocations (e.g. a manual `npm start`).
+
 Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
 provider settings match the repository.
+
+## Frontend security headers (SEC-001, SEC-002)
+
+`frontend/vercel.json` sets a `Content-Security-Policy` (including
+`frame-ancestors 'none'`), `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`
+on every route, including `/admin`. Verified locally (2026-07-25): built
+`dist/` served with these exact headers via a local static server, driven
+with a real browser (chrome-devtools) across `/`, `/products`,
+`/products/:id`, `/showrooms`, `/showrooms/:id`, and `/admin` — zero CSP
+violations, `frame-ancestors`/`X-Frame-Options` present on every response,
+and the admin `noindex` meta tag (moved from an inline `<script>` in
+`index.html` into `src/main.jsx` so `script-src` needs no `'unsafe-inline'`)
+still injects correctly.
+
+Because Vercel's static `headers` config cannot read environment variables,
+`connect-src`/`img-src`/`media-src` hardcode the current production API
+(`https://showroom-api-gzdy.onrender.com`) and asset Worker
+(`https://showroom-production-assets.huykhug98.workers.dev`) origins. **Update
+`vercel.json` if either domain changes** (custom domain migration, Worker
+redeploy under a new name, etc.) — there is no automatic sync. The local
+verification above did not exercise real GLB/texture fetches from the
+Worker domain (no reachable product data from an unlisted CORS origin); a
+staging pass after the next real deploy is the natural place to confirm that
+path, per SEC-001's report-only-first guidance if a violation turns up.
+
+## Public API projections (API-001, API-002)
+
+`GET /api/showrooms` (list) uses a dedicated card projection
+(`showroomCardSelect`/`serializeShowroomCard` in
+`backend/src/lib/showroomService.js`): no `placements`, `draft`, or
+`publishedConfig`, and a `placementsCount` integer (from a Postgres `_count`
+aggregate in the same query, not a per-row lookup) instead of the full
+placement array. Response size no longer scales with placement count — a
+12-item page stays under 50 KB gzip even when individual showrooms carry
+500 placements (verified in
+`backend/test/showroomListCardPayload.integration.test.js`, which also
+asserts exactly 2 `Showroom` queries — list + count, no N+1 — via
+`prisma.$on("query", ...)`). `GET /api/showrooms/:slugOrId` (detail) is
+unchanged and still returns the full scene. Frontend `PublicWebsite.jsx`
+reads `showroom.placementsCount` instead of `showroom.placements?.length`.
+
+## Health probe reliability (REL-001)
+
+`/api/live`, `/api/ready`, `/api/health` are excluded from the shared
+`apiLimiter` (they would otherwise share a rate-limit quota with normal
+traffic) and every dependency check inside them races against a
+`HEALTH_CHECK_TIMEOUT_MS` deadline (default 2000ms) via `Promise.race`, so a
+hung database/storage call returns a bounded 503 instead of hanging the
+probe. See `backend/test/healthProbeGate.test.js`.
+
+## Public bundle isolation (PERF-001, PERF-002)
+
+`frontend/vite.config.js` sets `build.manifest: true`. `npm run check:bundle`
+(`frontend/scripts/check-bundle.js`) walks that manifest's *static* `imports`
+graph (never `dynamicImports`, i.e. never the `lazy()`/`import()` viewer
+boundaries) starting from the entry and `src/public/PublicWebsite.jsx`, and
+fails if that closure pulls in a `three-vendor`/`ProductViewerExperience`/
+`ShowroomV2Viewer` chunk, or exceeds a 250 KB gzip total (in addition to the
+existing 600 KB per-chunk limit).
+
+This caught and fixed a real regression while building the check, not just
+the check itself: Rollup's default automatic chunk-splitting had merged
+`src/account/accountApi.js`, `src/i18n/LanguageSwitcher.jsx`, and
+`react-i18next` internals into the same physical chunk as unrelated code that
+legitimately needs a `three.js` export — so every public catalog route was
+silently pulling in the ~400 KB gzip `three-vendor` chunk before this fix,
+even though the lazy-loading source code was already correct. Fixed by
+giving `lucide-react`, `react-i18next`, and that small always-shared
+app-shell code their own explicit `manualChunks` buckets
+(`icon-vendor`/`i18n-vendor`/`shared-shell`), which stopped Rollup from
+co-locating them with viewer-only code. Verified two ways: the manifest-based
+`check-bundle.js` gate, and a real browser (chrome-devtools) driven against
+the built `dist/` confirming zero `three-vendor` network request on `/`,
+`/products`, `/products/:id`, `/showrooms`, `/showrooms/:id`.
+
+## Scene identity (QUA-001)
+
+Publish validation rejects missing/duplicate ids for Showroom placements
+(`PLACEMENT_MISSING_ID`/`PLACEMENT_DUPLICATE_ID`) and waypoints
+(`WAYPOINT_MISSING_ID`/`WAYPOINT_DUPLICATE_ID`) in
+`validateShowroomDraftForPublish`/`validateWaypointGraph`
+(`backend/src/lib/showroomService.js`) — placement ids are reused verbatim as
+the persisted `ShowroomPlacement.id`, and waypoint ids are how
+`connectsTo` edges resolve, so a collision is a real correctness bug, not
+cosmetic. Product hotspot/tour-step/color/material duplicate-id checks
+already existed in `validateProductDraftForPublish`
+(`backend/src/lib/productDraftService.js`) before this pass. The editor's
+`duplicatePlacement` action already minted a fresh id (regression-tested in
+`frontend/tests/showroomEditorStore.test.js`); there is no waypoint
+duplicate/clone action, and `createWaypoint` always mints a fresh
+`crypto.randomUUID()`.
+
+`npm run scene:identity-audit` (`backend/scripts/auditSceneIdentity.js`) is a
+read-only scan of every Showroom/Product draft and published config snapshot
+for the same missing/duplicate-id conditions, predating this validation gate
+— run it before assuming existing data is clean; repair requires its own
+approved, backed-up pass (no direct ad hoc SQL).
+
+## Account recovery and lifecycle (ACC-002, ACC-003, ACC-004)
+
+CUSTOMER registration (`POST /api/account/auth/register`) never mints a
+session and always returns the same generic message whether the email was
+new or already registered (fixed a pre-existing enumeration leak — the old
+handler threw a distinct 409 for a duplicate email). Login is not gated on
+email verification. `POST /account/auth/verify-email`,
+`/resend-verification`, `/forgot-password`, `/reset-password` use
+`AccountToken` rows — random, SHA-256-hashed, single-use, expiring, mirroring
+`Session.tokenHash` — and a successful password reset revokes every existing
+session. No real email provider is wired in yet (`EMAIL_PROVIDER=log` prints
+the link to stdout); see the Environment contract section above.
+
+`GET /api/profile/export` returns the signed-in CUSTOMER's own identity,
+profile preferences, favorites, and view history as JSON (never the password
+hash or session/token internals). `POST /api/profile/close` requires
+re-entering the current password, then: deletes the avatar, favorites, and
+view history outright (personal behavioral data with no further use);
+anonymizes the `User` row (email freed for reuse, `status: DISABLED`)
+instead of removing it; and revokes every session including the one used to
+close the account. The `AuditEvent` trail is never touched — its actor
+fields are a point-in-time snapshot, not a live reference, so it survives
+closure unchanged. Hard-deleting an anonymized/closed `User` row, if ever
+required, is a scheduled retention concern (DATA-003/X5), not part of this
+immediate-closure action. Closing one account never deletes a Product or
+Showroom it referenced (favorites/history only ever reference content the
+customer never owned).
+
+Verified end-to-end with a real browser (chrome-devtools) against a local
+dev server: register → check-email → verify → login, and separately
+forgot-password → reset → login-with-new-password, and separately
+export-download → close-account (wrong password rejected first) →
+confirmed the closed session can no longer reach any authenticated account
+page. This pass found and fixed two real bugs neither the unit tests nor
+`NODE_ENV=test` runs could catch: a React StrictMode double-invoke consuming
+a single-use verification token before the real click could use it (fixed
+with a `useRef` guard), and `/resend-verification`/`/forgot-password`
+reading `req.validatedBody.email` inside their rate limiter's `keyGenerator`
+*before* `validateBody()` ran, 500ing every real (non-test) request — masked
+in tests because `skip: () => NODE_ENV === "test"` short-circuits before
+`keyGenerator` ever executes (fixed by reordering; regression-tested in
+`accountRecoveryRateLimitGate.test.js`, which forces
+`NODE_ENV=production` like `healthProbeGate.test.js` does).
+
+## Production content inventory (OPS-003)
+
+`npm run content:audit -- --environment <local|staging|production>`
+(`backend/scripts/auditProductionContent.js`) is a read-only, dry-run
+heuristic classifier (placeholder-looking name/slug, published without a
+thumbnail/description/dependency) that labels every PUBLISHED
+Product/Showroom `keep`/`rename`/`unpublish`/`remove` for human review.
+`--environment production` requires `--allow-production-read`, matching
+`tour:migration:audit`'s existing pattern. This only prints a report; a
+separate, explicitly-approved cleanup pass (its own dry-run first) is
+required before any rename/unpublish/removal — never direct ad hoc SQL.
+
+## Service-level objectives (OPS-001) — approved 2026-07-26
+
+Approved by the release owner 2026-07-26 (explicit authorization to close
+out remaining Gate 1–3 approval-gated items). Originally proposed as
+starting targets (spec §15 item 6); now the closed OPS-001 baseline until
+real traffic data justifies revising them.
+
+| SLO | Target | Rationale |
+| --- | --- | --- |
+| Frontend availability | 99.5% monthly | Vercel-hosted static SPA; matches typical single-region static hosting expectations. |
+| API availability | 99.5% monthly | Single Render instance, no documented multi-region failover today. |
+| API p95 latency | 500 ms | Generous headroom over typical Postgres-backed CRUD/catalog reads observed locally. |
+| 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
+| Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
+
+No monitoring exists yet to measure against these (see OPS-002/O3 — Sentry/
+uptime destinations still need the release owner to provide account
+access, since that's an external account this environment cannot create on
+its own), and they have not been reviewed against real production traffic.
+Revisit once monitoring is live and real traffic data exists.
+
+## Device and scene test matrix (OPS-004)
+
+Required release evidence: Chrome and Edge desktop, Safari on a real
+supported iOS device, Chrome on a real mid-range Android device, an accepted
+integrated-GPU desktop, and 50/200/500-placement scenes including
+interrupted asset loading and WebGL context-loss behavior. Chrome-desktop
+coverage exists from prior E1/E2 passes and this pass's bundle-isolation
+verification; **real iOS and Android device coverage, and a designated
+integrated-GPU desktop, require physical device access this environment does
+not have** — that evidence must come from the release owner or a device lab
+before Gate 2's OPS-004 requirement can be marked closed.
+
+## Asset usage projection (DATA-001)
+
+`backend/src/lib/assetUsageProjection.js` maintains a queryable `AssetUsage`
+table — one row per `(assetId, refType, refId)` usage fact — built on top of
+the reference computation `assetService.js`'s deletion guard already does
+(`assetReferenceInclude` relational scan + `buildExtraAssetReferenceMap()`'s
+JSON-embedded scan), not a separate notion of "usage". It covers Product,
+Showroom, ShowroomTemplate, and Environment references, across both draft
+and published snapshots.
+
+**Asset deletion safety is unchanged by this**: `assertAssetCanBeDeleted`
+still runs the always-fresh live scan directly — it does not read from
+`AssetUsage`. The projection exists to make usage queryable without a full
+draft/published scan and to give reconciliation something durable to
+compare against; switching deletion-blocking itself to read from the
+projection is a deliberately separate, later "guarded rollout" step, not
+done here.
+
+```powershell
+cd backend
+npm run asset-usage:backfill
+npm run asset-usage:backfill -- --apply
+npm run asset-usage:reconcile
+npm run asset-usage:reconcile -- --repair
+```
+
+`backfill` is idempotent (upsert-style via a `(assetId, refType, refId)`
+unique constraint with `skipDuplicates`) and dry-run by default.
+`reconcile` is read-only by default — it reports `missing` (a live
+reference with no projection row) and `stale` (a projection row whose
+reference no longer exists) — and only mutates with `--repair`. Both
+require `--environment local|staging|production` explicitly, and remote/
+production mutation needs `--allow-remote-apply`/`--allow-production-write`
+(mirrors `backfillAssetPurposeTags.js`'s gate).
+
+A local backfill+reconcile pass (2026-07-26) found and fixed a real
+pre-existing gap: `buildExtraAssetReferenceMap()`'s JSON-embedded
+`assetId` references (gallery items, draft thumbnails) were never checked
+against live `Asset` rows anywhere in the codebase — harmless for the
+existing deletion guard (it only ever looks up an id that already exists),
+but fatal for a table with a real foreign key. `computeAssetUsageRows`
+now drops any reference whose `assetId` doesn't resolve to a live `Asset`
+row before returning. Local dev DB backfilled clean: 748 usage rows,
+reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
@@ -158,6 +431,44 @@ host/image change. Three.js warnings currently known:
 - Missing `KHR_parallel_shader_compile` occurs on unsupported/headless drivers;
   Three.js falls back. Use extension detection plus synchronous `compile()` only
   if warning-free logs become a release requirement.
+
+## Data retention (DATA-003)
+
+`backend/src/lib/retentionService.js` defines explicit, bounded-batch
+retention for the six categories DATA-003 requires. Each category deletes at
+most one bounded batch (`RETENTION_BATCH_LIMIT = 500` rows) per invocation —
+draining a large backlog means running the script repeatedly (e.g. on a
+schedule), not widening the batch.
+
+| Category | Default window | What "stale" means |
+| --- | --- | --- |
+| `session` | 30 days | expired or revoked more than N days ago (live sessions are never touched) |
+| `loginAttempt` | 90 days | older than N days (lockout logic only ever reads the last 15 minutes — see `LOCKOUT_WINDOW_MS` in `authService.js`) |
+| `auditEvent` | 365 days | older than N days |
+| `accountToken` | 30 days | used, or expired, more than N days ago |
+| `closedAccount` | 90 days | an ACC-004-anonymized `CUSTOMER` row (`status: DISABLED`, email matching `closed-*@closed.invalid`) whose `updatedAt` (the closure timestamp — there is no separate `closedAt` column) is more than N days old. Scoped tight enough that a STAFF account an admin merely disabled can never match. |
+| `previewJob` | 30 days | a terminal (`READY`/`FAILED`) `AssetPreviewJob` bookkeeping row, more than N days past `completedAt`. The referenced output *asset* is never touched here — see `preview:cleanup` above for orphaned preview assets, which is judged by reference, not age. |
+| `softDeletedRecord` | 30 days | an Asset/Product/Showroom row with `deletedAt` set, more than N days ago. Nothing in the app sets `deletedAt` yet (grep confirms it exists only as a read-side filter), so this is currently a no-op — it exists so a future soft-delete write path has a tested hard-delete counterpart from day one. Assets get an extra reference check before hard-delete (mirrors `cleanup-assets.js`) and are skipped, not deleted, if still referenced. |
+
+Every window is a deliberate policy choice, not a technical constraint, and
+is overridable per category without a code change via
+`RETENTION_DAYS_<CATEGORY>` env vars (e.g. `RETENTION_DAYS_AUDIT_EVENT=730`).
+
+```powershell
+cd backend
+npm run retention:cleanup:dry-run
+npm run retention:cleanup
+```
+
+`retention:cleanup:dry-run` is read-only and reports `scanned`/`would
+delete`/sample ids per category. `retention:cleanup` (`--execute
+--confirm-delete`) requires an explicit `TARGET_ENVIRONMENT=local|staging|
+production` and refuses to run against a production-looking `DATABASE_URL`
+unless `TARGET_ENVIRONMENT=production` plus `--allow-production-delete
+--confirm-production-delete` are also passed — the same safety rails as
+`cleanup-assets.js`. Always run the dry-run first and keep its output for
+comparison with the applied run, same as the preview-cleanup convention
+above.
 
 ## External smoke and rollback
 

@@ -1,7 +1,12 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
-import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
-import { preloadEnvironmentsForShowrooms, serializeShowroom, showroomInclude } from "../lib/showroomService.js";
+import { encodeCursorForSort, parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
+import {
+  serializeShowroom,
+  serializeShowroomCard,
+  showroomCardSelect,
+  showroomInclude,
+} from "../lib/showroomService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -10,26 +15,27 @@ const router = express.Router();
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset, orderBy, where } = parseShowroomCatalogQuery(req.query);
-    const [items, total] = await Promise.all([
+    const { limit, offset, cursor, sort, where, countWhere, orderBy } = parseShowroomCatalogQuery(req.query);
+    // Fetch one extra row (never returned) purely to detect whether a next
+    // page exists, so `nextCursor` doesn't require a second query.
+    const [rows, total] = await Promise.all([
       prisma.showroom.findMany({
         where,
-        include: showroomInclude,
+        select: showroomCardSelect,
         orderBy,
-        take: limit,
-        skip: offset,
+        take: limit + 1,
+        skip: cursor ? undefined : offset,
       }),
-      prisma.showroom.count({ where }),
+      prisma.showroom.count({ where: countWhere }),
     ]);
-    const environmentCache = await preloadEnvironmentsForShowrooms(items);
-    const data = await Promise.all(
-      items.map((item) => serializeShowroom(req, item, { includeDraft: false, environmentCache })),
-    );
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
     res.json({
-      data,
+      data: items.map((item) => serializeShowroomCard(req, item)),
       total,
       limit,
       offset,
+      nextCursor: hasMore ? encodeCursorForSort(sort, items[items.length - 1]) : null,
     });
   }),
 );

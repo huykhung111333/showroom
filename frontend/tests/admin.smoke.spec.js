@@ -406,7 +406,7 @@ test("audit log is authenticated, read-only, and supports filters and pagination
         targetId: "chair",
         actor: "admin-api-key",
         success: true,
-        requestId: "request-audit-1",
+        requestId: "request-audit-1-7fd56eb5-2fd9-498a-b733-4b5bc55f5e37",
         metadata: { resultStatus: "PUBLISHED" },
         timestamp: "2026-06-13T12:00:00.000Z",
       }],
@@ -416,7 +416,18 @@ test("audit log is authenticated, read-only, and supports filters and pagination
   });
   await openAdmin(page, "/admin/audit-events");
   await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible();
-  await expect(page.getByRole("row", { name: /product.publish/ })).toContainText("request-audit-1");
+  const auditRow = page.getByRole("row", { name: /product.publish/ });
+  await expect(auditRow).toContainText("request-audit-1");
+  const requestBounds = await auditRow.locator(".admin-audit-request").boundingBox();
+  const metadataBounds = await auditRow.locator(".admin-audit-metadata").boundingBox();
+  expect(requestBounds.x + requestBounds.width).toBeLessThanOrEqual(metadataBounds.x);
+  await page.getByRole("button", { name: "View metadata" }).click();
+  const metadataDialog = page.getByRole("dialog", { name: "Audit metadata" });
+  await expect(metadataDialog).toContainText("product.publish");
+  await expect(metadataDialog).toContainText("request-audit-1");
+  await expect(metadataDialog).toContainText("PUBLISHED");
+  await metadataDialog.getByRole("button", { name: "Close" }).click();
+  await expect(metadataDialog).toHaveCount(0);
   await page.getByLabel("Result").selectOption("true");
   await expect(page).toHaveURL(/success=true/);
   await page.getByRole("button", { name: "Next audit page" }).click();

@@ -45,6 +45,20 @@ Implemented and covered in the current checkout:
   password/session security, favorites, recent history, and privacy controls.
   Five feature flags default to false, so code presence does not expose these
   surfaces without an explicit rollout.
+- Email verification and password reset/recovery (ACC-002, ACC-003): single-use
+  hashed tokens (`AccountToken`), a pluggable `EMAIL_PROVIDER` adapter
+  (`log` only today — prints to stdout, delivers no real email; a real
+  provider is an open decision), and enumeration-safe registration/recovery
+  responses that never reveal whether an email is already registered.
+  Gated by the same `customerRegistrationEnabled` flag as registration.
+- Data export and account closure (ACC-004): `GET /api/profile/export`
+  returns the account's own identity/preferences/favorites/history as JSON;
+  `POST /api/profile/close` requires re-entering the current password,
+  purges favorites/view history/avatar, revokes every session, and
+  anonymizes the User row (soft delete — status `DISABLED`, email freed for
+  reuse) rather than removing it, so the audit trail's point-in-time actor
+  snapshot survives closure unchanged. Closing one account never deletes a
+  Product/Showroom it referenced.
 - Asset lifecycle with safe relative keys, local/R2 providers, direct upload,
   validation, asynchronous MODEL/HDR preview jobs, cleanup/audit scripts, and a
   public Worker allowlist.
@@ -69,6 +83,14 @@ deployed without separate evidence.
 - `x-admin-api-key` is accepted only in tests.
 - Organization actors may use their own resources and permitted shared/system
   resources but cannot mutate another organization's resources.
+- CUSTOMER registration (`POST /api/account/auth/register`) never mints a
+  session and always responds with the same generic message, whether the
+  email was new or already registered — it notifies the existing owner
+  instead of creating a duplicate or leaking which case ran. Login is not
+  gated on email verification. `verify-email`/`resend-verification`/
+  `forgot-password`/`reset-password` use single-use, hashed, expiring
+  `AccountToken` rows (mirroring `Session.tokenHash`); a successful password
+  reset revokes every existing session for that user.
 
 ### Content and publishing
 

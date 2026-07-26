@@ -24,6 +24,10 @@ export function AccountAuthPage({ mode, onAuthenticated, api }) {
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  // ACC-002: register() never authenticates — it always returns the same
+  // generic message whether the email was new or already registered, so
+  // this view has nothing to branch on besides "the request succeeded."
+  const [registered, setRegistered] = useState(false);
   const formRef = useRef(null);
 
   function setField(field, value) {
@@ -47,10 +51,13 @@ export function AccountAuthPage({ mode, onAuthenticated, api }) {
     setSubmitting(true);
     setServerError(null);
     try {
-      const payload = isRegister
-        ? await api.register(buildRegistrationPayload(values))
-        : await api.login(buildLoginPayload(values));
-      onAuthenticated(payload);
+      if (isRegister) {
+        await api.register(buildRegistrationPayload(values));
+        setRegistered(true);
+      } else {
+        const payload = await api.login(buildLoginPayload(values));
+        onAuthenticated(payload);
+      }
     } catch (error) {
       setServerError(authErrorKey(error, mode));
     } finally {
@@ -64,6 +71,19 @@ export function AccountAuthPage({ mode, onAuthenticated, api }) {
     "aria-invalid": Boolean(errors[field]),
     "aria-describedby": errors[field] ? `account-${mode}-${field}-error` : undefined,
   });
+
+  if (isRegister && registered) {
+    return (
+      <section className="account-auth-card" aria-labelledby="account-register-check-title">
+        <header>
+          <p className="account-eyebrow">{t("register.eyebrow")}</p>
+          <h1 id="account-register-check-title">{t("register.checkEmailTitle")}</h1>
+          <p>{t("register.checkEmailDescription")}</p>
+        </header>
+        <a className="ui-button ui-button--primary ui-button--lg" href="/account/login">{t("register.checkEmailLoginLink")}</a>
+      </section>
+    );
+  }
 
   return (
     <section className="account-auth-card" aria-labelledby={`account-${mode}-title`}>
@@ -91,10 +111,13 @@ export function AccountAuthPage({ mode, onAuthenticated, api }) {
           </AuthField>
         )}
         {!isRegister && (
-          <label className="account-checkbox">
-            <input type="checkbox" checked={values.rememberMe} onChange={(event) => setField("rememberMe", event.target.checked)} />
-            <span>{t("login.rememberMe")}</span>
-          </label>
+          <div className="account-login-extras">
+            <label className="account-checkbox">
+              <input type="checkbox" checked={values.rememberMe} onChange={(event) => setField("rememberMe", event.target.checked)} />
+              <span>{t("login.rememberMe")}</span>
+            </label>
+            <a href="/account/forgot-password">{t("login.forgotPassword")}</a>
+          </div>
         )}
 
         {serverError && <p className="account-form-error" role="alert">{t(`errors.${serverError}`)}</p>}
@@ -127,7 +150,6 @@ function authErrorKey(error, mode) {
   if (error?.name === "TimeoutError") return "timeout";
   if (mode === "login" && error?.status === 401) return "invalidCredentials";
   if (mode === "login" && error?.status === 423) return "locked";
-  if (mode === "register" && error?.status === 409) return "registrationConflict";
   if (error?.status === 429) return "rateLimited";
   if (error?.status === 404) return "featureUnavailable";
   return "generic";

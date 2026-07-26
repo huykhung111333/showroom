@@ -13,6 +13,8 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState({ kind: "", text: "" });
+  const [exporting, setExporting] = useState(false);
+  const [closure, setClosure] = useState({ open: false, password: "", error: null, closed: false });
 
   async function runConfirmedAction() {
     const action = confirmation;
@@ -37,6 +39,55 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
     }
   }
 
+  async function handleExport() {
+    setExporting(true);
+    setMessage({ kind: "", text: "" });
+    try {
+      const data = await profileApi.exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `showroom-account-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      if (error.status === 401) onSessionExpired?.();
+      else setMessage({ kind: "error", text: t("privacy.errors.export") });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleCloseAccount(event) {
+    event.preventDefault();
+    setBusy(true);
+    setClosure((current) => ({ ...current, error: null }));
+    try {
+      await profileApi.closeAccount(closure.password);
+      setClosure({ open: false, password: "", error: null, closed: true });
+    } catch (error) {
+      setClosure((current) => ({
+        ...current,
+        password: "",
+        error: error.status === 401 ? "wrongPassword" : "generic",
+      }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (closure.closed) {
+    return (
+      <section className="account-profile account-security" aria-labelledby="privacy-title">
+        <header><p className="account-eyebrow">{t("privacy.eyebrow")}</p><h1 id="privacy-title">{t("privacy.closedTitle")}</h1><p>{t("privacy.closedDescription")}</p></header>
+        <a className="ui-button ui-button--primary ui-button--lg" href="/">{t("privacy.closedHomeLink")}</a>
+      </section>
+    );
+  }
+
   return (
     <section className="account-profile account-security" aria-labelledby="privacy-title">
       <header><p className="account-eyebrow">{t("privacy.eyebrow")}</p><h1 id="privacy-title">{t("privacy.title")}</h1><p>{t("privacy.description")}</p></header>
@@ -52,12 +103,45 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
         </div>
       </section>
 
-      <section className="account-security-section" aria-labelledby="privacy-future-title">
-        <h2 id="privacy-future-title">{t("privacy.futureTitle")}</h2><p>{t("privacy.futureDescription")}</p>
-        <div className="account-library-list">
-          <div className="account-library-item" aria-disabled="true"><div><strong>{t("privacy.exportTitle")}</strong><p>{t("privacy.futureUnavailable")}</p></div></div>
-          <div className="account-library-item" aria-disabled="true"><div><strong>{t("privacy.closureTitle")}</strong><p>{t("privacy.futureUnavailable")}</p></div></div>
+      <section className="account-security-section" aria-labelledby="privacy-export-title">
+        <h2 id="privacy-export-title">{t("privacy.exportTitle")}</h2>
+        <p>{t("privacy.exportDescription")}</p>
+        <div className="account-actions">
+          <Button disabled={exporting} onClick={handleExport}>{t(exporting ? "privacy.exporting" : "privacy.exportAction")}</Button>
         </div>
+      </section>
+
+      <section className="account-security-section" aria-labelledby="privacy-closure-title">
+        <h2 id="privacy-closure-title">{t("privacy.closureTitle")}</h2>
+        <p>{t("privacy.closureDescription")}</p>
+        {!closure.open && (
+          <div className="account-actions">
+            <Button disabled={busy} variant="danger" onClick={() => setClosure({ open: true, password: "", error: null, closed: false })}>
+              {t("privacy.closureAction")}
+            </Button>
+          </div>
+        )}
+        {closure.open && (
+          <form onSubmit={handleCloseAccount} noValidate>
+            <label className="account-field" htmlFor="privacy-closure-password">
+              <span>{t("privacy.closurePasswordLabel")}</span>
+              <input
+                id="privacy-closure-password"
+                name="currentPassword"
+                type="password"
+                autoComplete="current-password"
+                aria-invalid={Boolean(closure.error)}
+                value={closure.password}
+                onChange={(event) => setClosure((current) => ({ ...current, password: event.target.value }))}
+              />
+              {closure.error && <small className="account-field-error">{t(`privacy.closureErrors.${closure.error}`)}</small>}
+            </label>
+            <div className="account-actions">
+              <Button disabled={busy} type="submit" variant="danger">{t(busy ? "privacy.closureSubmitting" : "privacy.closureConfirm")}</Button>
+              <Button disabled={busy} type="button" onClick={() => setClosure({ open: false, password: "", error: null, closed: false })}>{t("security.cancel")}</Button>
+            </div>
+          </form>
+        )}
       </section>
       <a className="account-library-back" href="/account">{t("signedIn.back")}</a>
 

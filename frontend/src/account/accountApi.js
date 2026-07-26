@@ -125,10 +125,30 @@ export function createAccountApi({
       method: "POST",
       body: JSON.stringify(payload),
     })),
-    register: async (payload) => rememberCustomer(await request("/account/auth/register", {
+    // Registration never authenticates the caller (ACC-002 — see
+    // accountAuthRoutes.js): it always returns the same generic
+    // { message } whether the email was new or already registered, and
+    // never sets a session cookie, so there is nothing here to "remember".
+    register: (payload) => request("/account/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
-    })),
+    }),
+    verifyEmail: (token) => request("/account/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+    resendVerification: (email) => request("/account/auth/resend-verification", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+    forgotPassword: (email) => request("/account/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+    resetPassword: (token, newPassword) => request("/account/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, newPassword }),
+    }),
     async logout() {
       try {
         await request("/account/auth/logout", { method: "POST" });

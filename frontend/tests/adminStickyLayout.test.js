@@ -9,6 +9,7 @@ const adminCss = readFileSync(join(__dir, "../src/admin/admin.css"), "utf8");
 const globalCss = readFileSync(join(__dir, "../src/index.css"), "utf8");
 const accountPagesSource = readFileSync(join(__dir, "../src/admin/AccountPages.jsx"), "utf8");
 const adminAppSource = readFileSync(join(__dir, "../src/admin/AdminApp.jsx"), "utf8");
+const auditPageSource = readFileSync(join(__dir, "../src/admin/AuditPage.jsx"), "utf8");
 
 function ruleBlock(css, selector) {
   const open = css.indexOf(`${selector} {`);
@@ -80,6 +81,38 @@ describe("admin list sticky controls", () => {
     assert.match(auditPage, /grid-template-rows:\s*auto auto minmax\(0,\s*1fr\)/);
     assert.match(auditPage, /overflow:\s*hidden/);
     assert.match(auditTable, /overflow:\s*auto/);
+  });
+
+  it("keeps audit rows compact and opens metadata in the shared accessible modal", () => {
+    assert.match(
+      auditPageSource,
+      /import\s*\{[^}]*Modal[^}]*\}\s*from\s*["']\.\/AdminCommon["']/,
+      "audit metadata details must use the shared Admin modal primitive",
+    );
+    assert.match(auditPageSource, /<caption className="sr-only">/, "the audit table needs a screen-reader caption");
+    assert.match(auditPageSource, /<fieldset className="admin-assets-filters admin-audit-filters">/);
+    assert.match(auditPageSource, /<legend className="sr-only">/);
+    assert.match(auditPageSource, /aria-live="polite"/, "async range/loading changes must be announced");
+    assert.match(auditPageSource, /aria-haspopup="dialog"/, "metadata triggers must expose the dialog interaction");
+    assert.doesNotMatch(
+      auditPageSource,
+      /function MetadataCell[\s\S]*?<pre\b/,
+      "expanded JSON must not render inside a data row",
+    );
+    assert.match(
+      adminCss,
+      /\.admin-audit-metadata-trigger\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,
+      "metadata previews must stay on one line",
+    );
+  });
+
+  it("clips long audit request IDs inside their own table column", () => {
+    const requestId = ruleBlock(adminCss, ".admin-audit-request");
+
+    assert.match(requestId, /display:\s*block/, "inline code cannot enforce cell overflow bounds");
+    assert.match(requestId, /width:\s*100%/);
+    assert.match(requestId, /max-width:\s*100%/);
+    assert.match(requestId, /box-sizing:\s*border-box/);
   });
 
   it("keeps each account list's status filter and create action inside its sticky toolbar", () => {

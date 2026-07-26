@@ -42,8 +42,9 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
-import { buildCatalogApiQuery, MAX_CATALOG_PAGE, readCatalogState, updateCatalogParams } from "./catalogQuery";
+import { buildCatalogApiQuery, CURSOR_CAPABLE_SORTS, MAX_CATALOG_PAGE, readCatalogState, updateCatalogParams } from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
+import { useDocumentMeta } from "./useDocumentMeta.js";
 
 export default function PublicWebsite() {
   return (
@@ -190,6 +191,7 @@ function PublicHeader() {
 
 function LandingPage() {
   const { t } = useTranslation("public");
+  useDocumentMeta({ title: t("landing.heroTitle"), description: t("landing.heroDescription"), path: "/" });
   const productsState = usePublishedProducts(3);
   const showroomsState = usePublishedShowroomsList(3);
   const navigate = useNavigate();
@@ -213,7 +215,10 @@ function LandingPage() {
           <p>{t("landing.heroDescription")}</p>
           <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
             <input
+              id="public-landing-hero-search"
+              name="q"
               aria-label={t("landing.searchAriaLabel")}
+              autoComplete="off"
               onChange={(event) => setHeroQuery(event.target.value)}
               placeholder={t("landing.searchPlaceholder")}
               type="search"
@@ -363,6 +368,8 @@ function FeatureCard({ description, icon: Icon, title, wide = false }) {
 }
 
 function ProductsPage() {
+  const { t } = useTranslation("public");
+  useDocumentMeta({ title: t("products.title"), description: t("products.description"), path: "/products" });
   const [searchParams, setSearchParams] = useSearchParams();
   const catalogState = readCatalogState(searchParams);
   const catalog = useCatalogPages(fetchPublishedProducts, catalogState);
@@ -452,7 +459,10 @@ function ProductsSearchBar({ onQueryChange, onSortChange, onViewChange, query, s
         <label className="public-products-toolbar__input-wrap">
           <Search size={16} aria-hidden="true" />
           <input
+            id="public-products-search"
+            name="q"
             aria-label={t("products.searchAriaLabel")}
+            autoComplete="off"
             onChange={(event) => setDraft(event.target.value)}
             placeholder={t("products.searchPlaceholder")}
             type="search"
@@ -475,6 +485,7 @@ function ProductsSearchBar({ onQueryChange, onSortChange, onViewChange, query, s
 
 function ShowroomsPage() {
   const { t } = useTranslation("public");
+  useDocumentMeta({ title: t("showrooms.title"), description: t("showrooms.description"), path: "/showrooms" });
   const [searchParams, setSearchParams] = useSearchParams();
   const catalogState = readCatalogState(searchParams, { showroom: true });
   const catalog = useCatalogPages(fetchPublishedShowrooms, catalogState);
@@ -574,7 +585,10 @@ function ShowroomsToolbar({ onQueryChange, onSortChange, onTypeChange, onViewCha
         <label className="public-showrooms-toolbar__input-wrap">
           <Search size={16} aria-hidden="true" />
           <input
+            id="public-showrooms-search"
+            name="q"
             aria-label={t("showrooms.searchAriaLabel")}
+            autoComplete="off"
             onChange={(event) => setDraft(event.target.value)}
             placeholder={t("showrooms.searchPlaceholder")}
             type="search"
@@ -642,7 +656,7 @@ function ShowroomCatalogCard({ showroom }) {
           <Badge className="public-content-badge" size="sm" variant="info">
             {t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}
           </Badge>
-          <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
+          <span>{t("showrooms.placementsCount", { count: showroom.placementsCount ?? 0 })}</span>
         </div>
         <h2>
           <Link to={detailHref}>{showroom.name}</Link>
@@ -1092,16 +1106,25 @@ function usePublishedProducts(limit = 12) {
 // an already-loaded state with the same filters - the common "Load more"
 // click path. Avoids re-fetching every earlier batch on each click.
 //
+// Pagination is cursor-based (keyset) for sorts the API supports it for
+// (CURSOR_CAPABLE_SORTS) - each batch's request carries forward the
+// `nextCursor` from the previous batch's response, so a reconstruction walk
+// (cold load / page-jump) must fetch batches sequentially rather than in
+// parallel: batch N's cursor isn't known until batch N-1's response arrives.
+// A sort with no keyset support (`placements-desc`) falls back to the
+// previous offset-index math instead.
+//
 // `loading`/`loadingMore` are derived at render time from how `state`
 // (loadedPage/filterKey/error) compares to the currently-requested
 // page/filterKey, rather than stored and set synchronously inside the
 // effect - an effect's job is to report the fetch's outcome via setState,
 // not to flip a "now loading" flag itself.
 function useCatalogPages(fetcher, catalogState) {
-  const [state, setState] = useState({ items: [], total: 0, error: null, loadedPage: 0, filterKey: null });
+  const [state, setState] = useState({ items: [], total: 0, error: null, loadedPage: 0, filterKey: null, cursors: [] });
   const [retryNonce, setRetryNonce] = useState(0);
   const { page, q, sort, type = "" } = catalogState;
   const filterKey = `${q}|${sort}|${type}`;
+  const useCursor = CURSOR_CAPABLE_SORTS.has(sort);
 
   const hasLoadedCurrent = state.filterKey === filterKey && state.loadedPage === page;
   const isIncrementalNextPage = state.filterKey === filterKey && page === state.loadedPage + 1;
@@ -1112,35 +1135,46 @@ function useCatalogPages(fetcher, catalogState) {
     if (state.filterKey === filterKey && state.loadedPage === page) return undefined;
 
     const controller = new AbortController();
+    const filters = { q, sort, type };
+
+    function fetchBatch(batchIndex, cursor) {
+      const mode = useCursor && cursor ? { cursor } : { offsetIndex: batchIndex };
+      return fetcher({ signal: controller.signal, query: buildCatalogApiQuery(filters, mode) });
+    }
 
     if (state.filterKey === filterKey && page === state.loadedPage + 1) {
-      fetcher({ signal: controller.signal, query: buildCatalogApiQuery({ q, sort, type }, page - 1) })
+      fetchBatch(state.loadedPage, state.cursors.at(-1))
         .then((result) => setState((current) => ({
           items: [...current.items, ...result.data],
           total: result.total,
           error: null,
           loadedPage: page,
           filterKey,
+          cursors: [...current.cursors, result.nextCursor ?? null],
         })))
         .catch((error) => {
           if (error.name !== "AbortError") setState((current) => ({ ...current, error }));
         });
     } else {
-      Promise.all(
-        Array.from({ length: page }, (_, batchIndex) =>
-          fetcher({ signal: controller.signal, query: buildCatalogApiQuery({ q, sort, type }, batchIndex) }),
-        ),
-      )
-        .then((pages) => setState({
-          items: pages.flatMap((batch) => batch.data),
-          total: pages.at(-1)?.total ?? 0,
-          error: null,
-          loadedPage: page,
-          filterKey,
-        }))
+      (async () => {
+        let cursor = null;
+        let items = [];
+        let total = 0;
+        const cursors = [];
+        for (let batchIndex = 0; batchIndex < page; batchIndex += 1) {
+          // eslint-disable-next-line no-await-in-loop -- each batch's cursor comes from the previous batch's response
+          const result = await fetchBatch(batchIndex, cursor);
+          items = [...items, ...result.data];
+          total = result.total;
+          cursor = result.nextCursor ?? null;
+          cursors.push(cursor);
+        }
+        return { items, total, cursors };
+      })()
+        .then(({ items, total, cursors }) => setState({ items, total, error: null, loadedPage: page, filterKey, cursors }))
         .catch((error) => {
           if (error.name !== "AbortError") {
-            setState({ items: [], total: 0, error, loadedPage: 0, filterKey });
+            setState({ items: [], total: 0, error, loadedPage: 0, filterKey, cursors: [] });
           }
         });
     }
@@ -1222,7 +1256,7 @@ function ShowroomPreviewState({ limit, state }) {
             <div className="public-catalog-main">
               <div className="public-catalog-meta">
                 <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
-                <span>{t("showrooms.placementsCount", { count: showroom.placements?.length ?? 0 })}</span>
+                <span>{t("showrooms.placementsCount", { count: showroom.placementsCount ?? 0 })}</span>
               </div>
               <h2>{showroom.name}</h2>
               <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
