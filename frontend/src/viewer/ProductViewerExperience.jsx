@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -19,6 +19,7 @@ import { Badge } from "../components/ui/Badge";
 import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { CameraMotionController } from "../camera-motion/CameraMotionController";
 import { ScenePreparationCoordinator } from "../scene-preparation/ScenePreparationCoordinator";
+import { useProductSceneLifecycle } from "../scene-preparation/useProductSceneLifecycle";
 import { ProductPerformanceMonitor } from "../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../quality/useProductQuality";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
@@ -87,12 +88,52 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [introReplayCounter, setIntroReplayCounter] = useState(0);
-  const [modelLoadError, setModelLoadError] = useState(null);
-  const [modelResourceReady, setModelResourceReady] = useState(!product.modelUrl);
-  const [modelReady, setModelReady] = useState(!product.modelUrl);
-  const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
-  const [scenePreparationState, setScenePreparationState] = useState({ status: product.modelUrl ? "loading" : "ready" });
   const quality = useProductQuality(product.modelAsset?.metadata?.modelComplexity);
+
+  const environmentUrl = viewerState.environmentConfig?.hdrPublicUrl ?? null;
+  // Asset identity only (A4): color/material selection reapplies overrides to
+  // the clone already in the scene graph and must not spawn a new resource
+  // generation or re-run renderer preparation.
+  const sceneGeneration = `${product.modelUrl ?? "none"}:${environmentUrl ?? "studio"}`;
+  const sceneManifest = useMemo(() => (product.modelUrl ? [
+    { id: "model", required: true, canDegrade: false },
+    ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
+  ] : []), [environmentUrl, product.modelUrl]);
+  // Placeholders pending X4 device benchmarking (see "Open decisions before
+  // activation" in tasks/product-scene-lifecycle-architecture-plan.md) —
+  // double the existing renderer-preparation budget below.
+  const resourceTimeouts = useMemo(() => ({
+    model: quality.tier === "constrained" ? 12_000 : 8_000,
+    environment: quality.tier === "constrained" ? 12_000 : 8_000,
+  }), [quality.tier]);
+  const rendererTimeoutMs = quality.tier === "constrained" ? 6_000 : 4_000;
+
+  const lifecycle = useProductSceneLifecycle({
+    generation: sceneGeneration,
+    manifest: sceneManifest,
+    timeouts: resourceTimeouts,
+  });
+  const sceneState = lifecycle.state;
+  const modelLoadError = sceneState.status === "failed";
+  const modelReady = !product.modelUrl || ["ready", "degraded", "failed"].includes(sceneState.status);
+  const modelTimedOut = sceneState.resources.model === "timed_out";
+  const environmentTimedOut = sceneState.resources.environment === "timed_out";
+  const modelRetryToken = sceneState.attempts.model ?? 0;
+  const environmentRetryToken = sceneState.attempts.environment ?? 0;
+
+  const handleEnvironmentReady = useCallback(() => {
+    lifecycle.reportResourceReady("environment");
+  }, [lifecycle]);
+  const handleEnvironmentError = useCallback(() => {
+    lifecycle.reportResourceFailed("environment", "HDR_LOAD");
+  }, [lifecycle]);
+  const handleModelReady = useCallback(() => {
+    lifecycle.reportResourceReady("model");
+  }, [lifecycle]);
+  const handleModelError = useCallback(() => {
+    lifecycle.reportResourceFailed("model", "MODEL_LOAD");
+  }, [lifecycle]);
+
   const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
@@ -170,30 +211,6 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     [0, 1.2, 4],
   );
   const cameraHomeKey = `${product.modelUrl ?? "none"}:${viewerState.viewMode}:${cameraPosition.join(",")}:${homeTarget.join(",")}`;
-  const environmentUrl = viewerState.environmentConfig?.hdrPublicUrl ?? null;
-  const sceneGeneration = `${product.modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${viewerState.activeColorId ?? "none"}:${viewerState.activeMaterialId ?? "none"}`;
-  const sceneManifest = useMemo(() => [
-    { id: "model", required: true, canDegrade: false },
-    ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
-  ], [environmentUrl]);
-  const sceneResourceStates = useMemo(() => ({
-    model: modelLoadError ? { status: "failed", reason: "MODEL_LOAD" } : modelResourceReady ? { status: "ready" } : { status: "loading" },
-    environment: environmentUrl
-      ? environmentLoadState.url === environmentUrl ? environmentLoadState : { status: "loading" }
-      : { status: "ready" },
-  }), [environmentLoadState, environmentUrl, modelLoadError, modelResourceReady]);
-  const handleEnvironmentReady = useCallback(
-    () => setEnvironmentLoadState({ url: environmentUrl, status: "ready", reason: null }),
-    [environmentUrl],
-  );
-  const handleEnvironmentError = useCallback(
-    () => setEnvironmentLoadState({ url: environmentUrl, status: "failed", reason: "HDR_LOAD" }),
-    [environmentUrl],
-  );
-  const handleScenePreparationState = useCallback((next) => {
-    setScenePreparationState(next);
-    if (["ready", "degraded", "failed"].includes(next.status)) setModelReady(true);
-  }, []);
   const isShowcase = viewerState.viewMode === "showcase";
   const hotspotNavigation = useMemo(
     () => resolveHotspotNavigationRuntime(product, {
@@ -426,7 +443,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     <section
       className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
       data-model-ready={modelReady ? "true" : "false"}
-      data-scene-preparation={scenePreparationState.status}
+      data-scene-preparation={sceneState.status}
       ref={shellRef}
     >
       <div className="pv-canvas" ref={canvasRef}>
@@ -436,21 +453,18 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
           gl={{ antialias: true, alpha: false }}
           shadows={quality.profile.shadowEnabled ? { type: PCFShadowMap } : false}
         >
-          <Suspense fallback={<CanvasLoadingScene />}>
             <CanvasCaptureController captureRef={captureFrameRef} />
             <CameraFovController fov={fov} />
             {product.modelUrl && (
               <ScenePreparationCoordinator
-                key={sceneGeneration}
+                active={sceneState.status === "preparing"}
                 generation={sceneGeneration}
-                manifest={sceneManifest}
-                onStateChange={handleScenePreparationState}
-                resourceStates={sceneResourceStates}
-                timeoutMs={quality.tier === "constrained" ? 6_000 : 4_000}
+                onPrepared={lifecycle.completeRendererPreparation}
+                timeoutMs={rendererTimeoutMs}
               />
             )}
             <ProductPerformanceMonitor
-              active={["ready", "degraded"].includes(scenePreparationState.status)}
+              active={["ready", "degraded"].includes(sceneState.status)}
               capabilityBucket={quality.capabilityBucket}
               generation={sceneGeneration}
               onFrameWindow={quality.onFrameWindow}
@@ -465,19 +479,20 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               activeTourStepId={activeTourStepId}
               config={product}
               environmentConfig={viewerState.environmentConfig}
+              environmentRetryToken={environmentRetryToken}
+              environmentTimedOut={environmentTimedOut}
               floorConfig={viewerState.floorConfig}
               hiddenLayers={viewerState.hiddenLayers}
               hotspotsVisible={!quickView && viewerState.hotspotsVisible && !activeHotspot}
               lightingConfig={viewerState.lightingConfig}
+              modelRetryToken={modelRetryToken}
+              modelTimedOut={modelTimedOut}
               modelUrl={product.modelUrl}
               onEnvironmentError={handleEnvironmentError}
               onEnvironmentReady={handleEnvironmentReady}
               onHotspotClick={handleHotspotClick}
-              onModelError={() => {
-                setModelLoadError(product.modelUrl);
-                setModelResourceReady(false);
-              }}
-              onModelReady={() => setModelResourceReady(true)}
+              onModelError={handleModelError}
+              onModelReady={handleModelReady}
               qualityProfile={quality.profile}
               showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
               viewMode={viewerState.viewMode}
@@ -504,7 +519,6 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               onUserInteractionStart={handleCameraInteractionStart}
               resetKey={0}
             />
-          </Suspense>
         </Canvas>
         {!modelReady && (
           <div className="pv-loading-overlay" role="status" aria-live="polite">
@@ -605,24 +619,6 @@ function CanvasCaptureController({ captureRef }) {
   }, [camera, captureRef, gl, scene]);
 
   return null;
-}
-
-function CanvasLoadingScene() {
-  return (
-    <>
-      <color attach="background" args={["#080a0f"]} />
-      <ambientLight intensity={0.9} />
-      <directionalLight intensity={1.2} position={[3, 5, 4]} />
-      <mesh position={[0, 1, 0]}>
-        <boxGeometry args={[1.2, 1.2, 1.2]} />
-        <meshStandardMaterial color="#38bdf8" wireframe />
-      </mesh>
-      <mesh position={[0, 0, 0]} receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[12, 12]} />
-        <meshStandardMaterial color="#111827" roughness={0.9} />
-      </mesh>
-    </>
-  );
 }
 
 function ViewerLeftControls({
