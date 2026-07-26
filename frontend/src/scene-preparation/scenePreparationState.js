@@ -3,41 +3,85 @@ export function createScenePreparationState(generation, manifest = []) {
     generation,
     manifest: manifest.map((item) => ({ ...item })),
     resources: {},
-    degradedReasons: [],
+    attempts: {},
+    degradedReasons: {},
     status: "loading",
     result: null,
   };
 }
 
+function currentAttempt(state, id) {
+  return state.attempts[id] ?? 0;
+}
+
+function computeStatus(manifest, resources) {
+  const failedFatal = manifest.some((item) => {
+    const status = resources[item.id];
+    return item.required && !item.canDegrade && (status === "failed" || status === "timed_out");
+  });
+  if (failedFatal) return "failed";
+
+  const settled = manifest
+    .filter((item) => item.required)
+    .every((item) => {
+      const status = resources[item.id];
+      return status === "ready" || (item.canDegrade && (status === "failed" || status === "timed_out"));
+    });
+  return settled ? "assembled" : "loading";
+}
+
 export function reduceScenePreparation(state, event) {
   if (event.generation !== state.generation) return state;
-  if (event.type === "RESOURCE_READY" || event.type === "RESOURCE_FAILED") {
+
+  if (event.type === "RESOURCE_READY" || event.type === "RESOURCE_FAILED" || event.type === "RESOURCE_TIMEOUT") {
     const entry = state.manifest.find((item) => item.id === event.id);
     if (!entry) return state;
-    const failed = event.type === "RESOURCE_FAILED";
-    if (failed && entry.required && !entry.canDegrade) {
-      return {
-        ...state,
-        resources: { ...state.resources, [entry.id]: "failed" },
-        status: "failed",
-        result: event.reason ?? "resource_failed",
-      };
+
+    const eventAttempt = event.attemptId ?? 0;
+    if (eventAttempt !== currentAttempt(state, entry.id)) return state;
+
+    const resourceStatus = event.type === "RESOURCE_READY"
+      ? "ready"
+      : event.type === "RESOURCE_TIMEOUT" ? "timed_out" : "failed";
+
+    const resources = { ...state.resources, [entry.id]: resourceStatus };
+    const degradedReasons = { ...state.degradedReasons };
+    if (resourceStatus === "ready") {
+      delete degradedReasons[entry.id];
+    } else {
+      degradedReasons[entry.id] = event.reason
+        ?? `${entry.id}_${event.type === "RESOURCE_TIMEOUT" ? "timeout" : "failed"}`;
     }
-    const resources = { ...state.resources, [entry.id]: failed ? "failed" : "ready" };
-    const degradedReasons = failed
-      ? [...new Set([...state.degradedReasons, event.reason ?? `${entry.id}_failed`])]
-      : state.degradedReasons;
-    const settled = state.manifest
-      .filter((item) => item.required)
-      .every((item) => resources[item.id] === "ready" || (item.canDegrade && resources[item.id] === "failed"));
-    return { ...state, resources, degradedReasons, status: settled ? "assembled" : "loading" };
+
+    const status = computeStatus(state.manifest, resources);
+    const result = status === "failed" ? degradedReasons[entry.id] : state.result;
+    return { ...state, resources, degradedReasons, status, result };
   }
-  if (event.type === "PREPARING" && state.status === "assembled") {
+
+  if (event.type === "PREPARING") {
+    if (state.status !== "assembled") return state;
     return { ...state, status: "preparing" };
   }
-  if (event.type === "PREPARED" && state.status === "preparing") {
-    const degraded = state.degradedReasons.length > 0 || event.result !== "ready";
+
+  if (event.type === "PREPARED") {
+    if (state.status !== "preparing") return state;
+    const degraded = Object.keys(state.degradedReasons).length > 0 || event.result !== "ready";
     return { ...state, status: degraded ? "degraded" : "ready", result: event.result };
   }
+
+  if (event.type === "RETRY") {
+    const entry = state.manifest.find((item) => item.id === event.id);
+    if (!entry) return state;
+
+    const attempts = { ...state.attempts, [entry.id]: currentAttempt(state, entry.id) + 1 };
+    const resources = { ...state.resources };
+    delete resources[entry.id];
+    const degradedReasons = { ...state.degradedReasons };
+    delete degradedReasons[entry.id];
+
+    const status = computeStatus(state.manifest, resources);
+    return { ...state, attempts, resources, degradedReasons, status, result: null };
+  }
+
   return state;
 }

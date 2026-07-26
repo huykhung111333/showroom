@@ -35,7 +35,7 @@ export function ScenePreparationCoordinator({ generation, manifest, onStateChang
     reportedRef.current = true;
     recordProduct3dEvent("product3d.scene_prepare", {
       generation,
-      reason: state.degradedReasons?.join(",") || state.result,
+      reason: Object.values(state.degradedReasons ?? {}).join(",") || state.result,
       result: state.status,
     }, startedAtRef.current == null ? null : performance.now() - startedAtRef.current);
   }, [generation, state]);
