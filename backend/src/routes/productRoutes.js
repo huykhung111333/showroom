@@ -9,6 +9,7 @@ import {
 } from "../lib/productLifecycle.js";
 import { serializeGalleryItems } from "../lib/productGallery.js";
 import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
+import { isValidTourRuntimeMode, recordTourRuntimeMode } from "../lib/tourRuntimeModeCounts.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
@@ -63,6 +64,28 @@ router.post(
     });
     if (product && productHasHotspot(product.publishedConfig, req.params.hotspotId)) {
       await recordHotspotClick(product.id, req.params.hotspotId);
+    }
+    res.status(204).end();
+  }),
+);
+
+// Registered before the admin-auth gate below, alongside the click endpoint:
+// count-only, no PII (see tourRuntimeModeCounts.js) — never reveals whether a
+// product id exists or its publish state either way. Backs G2's "new,
+// adapter and legacy runtime paths are countable" requirement (Phase 5).
+router.post(
+  "/:id/runtime-mode",
+  asyncHandler(async (req, res) => {
+    const mode = req.body?.mode;
+    if (!isValidTourRuntimeMode(mode)) {
+      throw new ApiError(400, "mode must be one of new, legacy-adapter, legacy");
+    }
+    const product = await prisma.product.findFirst({
+      where: { id: req.params.id, status: "PUBLISHED" },
+      select: { id: true },
+    });
+    if (product) {
+      await recordTourRuntimeMode(product.id, mode);
     }
     res.status(204).end();
   }),

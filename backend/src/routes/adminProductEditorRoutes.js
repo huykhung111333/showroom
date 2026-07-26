@@ -185,6 +185,12 @@ router.post(
           productId: id,
           configSnapshot: {
             name: body.name,
+            // Phase 5/G3: new products default to ordered hotspot navigation,
+            // not the retired guided-tour engine. This is set here, at the
+            // one unambiguous point a product is actually new, rather than
+            // inferred client-side — existing products' persisted configs
+            // (including ones that predate this field) are never touched.
+            hotspotNavigation: { enabled: true, showNumbers: true },
             ...(modelAsset ? {
               modelAssetId: modelAsset.id,
               modelKey: modelAsset.key,

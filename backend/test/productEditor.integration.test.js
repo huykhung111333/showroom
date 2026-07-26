@@ -51,7 +51,12 @@ test("POST / creates product + draft, returns 201 with id and editorUrl", async 
 
   const draft = await prisma.productDraft.findUnique({ where: { productId: body.id } });
   assert.ok(draft, "ProductDraft must be created");
-  assert.deepEqual(draft.configSnapshot, { name: "Test Chair" });
+  // Phase 5/G3: new products default to ordered hotspot navigation, not the
+  // retired guided-tour engine — see tasks/plan.md Phase 5.
+  assert.deepEqual(draft.configSnapshot, {
+    name: "Test Chair",
+    hotspotNavigation: { enabled: true, showNumbers: true },
+  });
 
   await prisma.productDraft.deleteMany({ where: { productId: body.id } });
   await prisma.product.delete({ where: { id: body.id } });

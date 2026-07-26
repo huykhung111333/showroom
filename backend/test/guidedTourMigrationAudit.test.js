@@ -120,8 +120,34 @@ test("summarizes counts by classification and reference risk", () => {
     { productId: "p-ref", source: "published", ...auditGuidedTourConfig({ hotspots: [hotspot("h", { action: { type: "play_tour_step", tourStepId: "missing" } })] }) },
   ]);
 
-  assert.deepEqual(summary.classifications, { A: 1, B: 0, C: 0, D: 0, E: 2 });
+  assert.deepEqual(summary.classifications, { A: 1, B: 0, C: 0, D: 0, E: 2, M: 0 });
   assert.equal(summary.snapshots, 3);
   assert.equal(summary.hotspotTourStepReferences, 1);
   assert.equal(summary.danglingHotspotTourStepReferences, 1);
+});
+
+test("classifies a config with hotspotNavigation already enabled as class M, even with broken legacy tour steps", () => {
+  const result = auditGuidedTourConfig({
+    hotspotNavigation: { enabled: true },
+    hotspots: [hotspot("hs-1")],
+    tour: { steps: [step("ts-1", null), step("ts-2", "missing")] },
+  });
+
+  assert.equal(result.classification, "M");
+  assert.equal(result.blockers.length, 2);
+});
+
+test("class M is not applied when hotspotNavigation.enabled is false or absent", () => {
+  const disabled = auditGuidedTourConfig({
+    hotspotNavigation: { enabled: false },
+    hotspots: [hotspot("hs-1")],
+    tour: { steps: [step("ts-1", "hs-1")] },
+  });
+  assert.equal(disabled.classification, "A");
+
+  const absent = auditGuidedTourConfig({
+    hotspots: [hotspot("hs-1")],
+    tour: { steps: [step("ts-1", "hs-1")] },
+  });
+  assert.equal(absent.classification, "A");
 });

@@ -25,7 +25,7 @@ import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
-import { recordHotspotClick } from "../public/publicApi";
+import { recordHotspotClick, recordTourRuntimeMode } from "../public/publicApi";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFovController,
@@ -213,6 +213,12 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const activeHotspot = [...hotspotNavigation.entries, ...product.hotspots].find(
     (hotspot) => hotspot.id === revealedHotspotId || hotspot.localId === revealedHotspotId,
   ) ?? null;
+
+  useEffect(() => {
+    // Only count real visitor traffic, not the admin's own preview loads.
+    if (mode === "admin-preview") return;
+    recordTourRuntimeMode(product.id, hotspotNavigation.mode);
+  }, [mode, product.id, hotspotNavigation.mode]);
 
   function updateViewerState(patch) {
     setViewerState((current) => ({ ...current, ...patch }));

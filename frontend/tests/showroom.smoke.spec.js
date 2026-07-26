@@ -22,6 +22,10 @@ test("loads a product viewer config and runtime UI", async ({ page }) => {
       response.request().method() === "GET" &&
       response.url().endsWith("/api/products/chair/config"),
   );
+  const runtimeModeRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/products/chair/runtime-mode"),
+  );
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto("/products/chair/view");
@@ -40,6 +44,12 @@ test("loads a product viewer config and runtime UI", async ({ page }) => {
   // "legacy-adapter" runtime and renders the annotation nav panel, not "Start tour".
   await expect(page.locator(".pv-annotation-nav")).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+
+  // Phase 5/G2: the resolved runtime path (new/legacy-adapter/legacy) is
+  // reported count-only so G3's "observe zero legacy usage" step can be
+  // backed by real traffic instead of a point-in-time DB audit.
+  const runtimeModeReq = await runtimeModeRequest;
+  expect(JSON.parse(runtimeModeReq.postData())).toEqual({ mode: "legacy-adapter" });
 
   expect(consoleErrors.values()).toEqual([]);
 });
@@ -63,6 +73,44 @@ test("opens viewer controls and drives ordered hotspot navigation", async ({ pag
   await expect(nav).toContainText("1 /");
   await nav.getByRole("button", { name: "Overview" }).click();
   await expect(nav).toContainText("Overview");
+});
+
+// Phase 5/G2 canary: the ordered hotspot navigation that replaced the guided
+// tour must keep working under the conditions real visitors actually hit —
+// a small (mobile-class) viewport, keyboard-only input, a slow config
+// response, and a reload mid-session. This is automated-emulation evidence
+// (Playwright's mobile viewport/CDP throttling), not a physical-device
+// canary — real iOS/Android/integrated-GPU coverage remains blocked on
+// device access (see OPS-004 in tasks/todo.md).
+test("ordered hotspot navigation works via keyboard, on a mobile viewport, after a slow load, and survives a reload", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/products/chair/config", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+
+  await page.goto("/products/chair/view");
+  await expect(page.locator(".pv-loading-overlay")).toHaveCount(0, { timeout: 30_000 });
+
+  const nav = page.locator(".pv-annotation-nav");
+  await expect(nav).toBeVisible();
+  await expect(nav).toContainText("Overview");
+
+  await page.keyboard.press("ArrowRight");
+  await expect(nav).toContainText("1 /");
+  await page.keyboard.press("ArrowRight");
+  await expect(nav).toContainText("2 /");
+  await page.keyboard.press("ArrowLeft");
+  await expect(nav).toContainText("1 /");
+  await page.keyboard.press("Escape");
+  await expect(nav).toContainText("Overview");
+
+  await page.reload();
+  await expect(page.locator(".pv-loading-overlay")).toHaveCount(0, { timeout: 30_000 });
+  await expect(nav).toBeVisible();
+  await expect(nav).toContainText("Overview");
+  await page.keyboard.press("ArrowRight");
+  await expect(nav).toContainText("1 /");
 });
 
 test("renders the canonical viewer error state when backend is unavailable", async ({ page }) => {

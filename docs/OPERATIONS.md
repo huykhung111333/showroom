@@ -344,11 +344,38 @@ real traffic data justifies revising them.
 | 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
 | Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
 
-No monitoring exists yet to measure against these (see OPS-002/O3 — Sentry/
-uptime destinations still need the release owner to provide account
-access, since that's an external account this environment cannot create on
-its own), and they have not been reviewed against real production traffic.
-Revisit once monitoring is live and real traffic data exists.
+Error monitoring now exists (see OPS-002/O3 below); an uptime-monitor
+destination for the availability SLOs specifically is still not configured.
+These targets have not yet been reviewed against real production traffic —
+revisit once enough traffic has accumulated.
+
+## Error monitoring (OPS-002/O3) — live 2026-07-26
+
+Release owner created the Sentry account/org (`nguyen-xuan-huy`) — the one
+part of this that required a third-party account signup this environment
+could not do on its own — and provided two project DSNs.
+
+- **Backend** (`@sentry/node`, already wired in `backend/src/lib/monitoring.js`
+  → `middleware/errors.js`'s error handler, only reports 5xx, `beforeSend`
+  redacts auth/cookie/token/secret keys): `SENTRY_DSN` set on both Render
+  `showroom-api` (production) and `showroom-api-staging`, with
+  `SENTRY_ENVIRONMENT` set to `production`/`staging` respectively so both
+  feed the same Sentry project distinguished by tag. Both redeployed
+  (`dep-d9iqiqcm0tmc739vf180` / `dep-d9iqiqj231ec739r3tag`, both `live`);
+  `/api/health` confirmed `ok` on both afterward.
+- **Frontend** (`@sentry/react`, wired in `frontend/src/monitoring.js`):
+  `VITE_SENTRY_DSN` set on the Vercel `showroom` project (production +
+  preview targets) via a release-owner-provided Vercel token, then
+  redeployed (`dpl_FD2yV2V6qQysRuN8XuZ9XMNf5cu6`, confirmed aliased to the
+  live `showroom-rho-inky.vercel.app` domain).
+
+Not yet done: no uptime-monitor destination configured (the availability
+SLOs above still have no external check), and no live error has been
+confirmed arriving in the Sentry dashboard end-to-end (the wiring itself —
+`captureBackendException`/`captureFrontendException` — is already covered
+by existing unit tests, but a real production 5xx has not been deliberately
+triggered to watch it land, since doing that against real production
+traffic wasn't judged worth the risk).
 
 ## Device and scene test matrix (OPS-004)
 

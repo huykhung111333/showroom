@@ -19,6 +19,7 @@
     "preview:audit": "node scripts/auditPreviewAssets.js",
     "scene:identity-audit": "node scripts/auditSceneIdentity.js",
     "tour:migration:audit": "node scripts/auditGuidedTourMigration.js",
+    "tour:runtime-mode:report": "node scripts/reportTourRuntimeModeCounts.js",
     "content:audit": "node scripts/auditProductionContent.js",
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",

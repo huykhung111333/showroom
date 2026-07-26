@@ -617,6 +617,73 @@ Does not yet cover ACC-002 (email verification) or ACC-003 (password reset) —
 neither has a plan task; add one before enabling `customerRegistrationEnabled`
 if registration requires either flow at launch (open decision, see spec §15).
 
+**Closed 2026-07-26** (release owner granted staging write approval). Ran a
+real end-to-end smoke script against live staging — register two customers,
+initiate/PUT/complete an avatar through real R2 presigned URLs, verify
+`/me` reflects it, attempt cross-account interference, verify STAFF/CUSTOMER
+route isolation, delete the avatar, self-close both accounts.
+
+Staging itself needed fixing first: it still tracked branch
+`codex/user-profile-staging-integration` (stale — predates today's ACC-002/
+003/004 work entirely; register minted a session immediately with no
+verification concept). Repointed staging to `main` and redeployed before
+the smoke test was actually testing current code.
+
+**Found and fixed two real, previously-undetected bugs** — both only
+surfaced by hitting a live deployment through the real HTTP/R2 path, not
+by unit/integration tests against a stubbed storage provider:
+
+1. **STAFF could reach the entire CUSTOMER `/api/profile/*` surface**
+   (profile GET/PATCH, session listing/revocation, avatar initiate/
+   complete/delete) under its own account. `profileRoutes.js`,
+   `profileSessionRoutes.js`, and `profileAvatarRoutes.js` were wired in
+   `server.js` with `requireSession` (any authenticated session) instead
+   of `requireCustomer` — confirmed live: a STAFF session got a genuine
+   201 with a real R2 presigned upload URL from
+   `POST /api/profile/avatar-uploads`. Fixed by passing `requireCustomer`
+   for all three routers, and renamed the injected parameter
+   `requireSessionMiddleware` → `requireCustomerMiddleware` everywhere
+   (matching the already-correct name `accountLibraryRoutes.js` used) —
+   the misleading name was plausibly why this was wired wrong originally.
+   Regression: `backend/test/profileCustomerOnly.integration.test.js`.
+2. **`avatarUrl` was hardcoded to `null` on login and every `/me` call.**
+   `buildCustomerAccountPayload` (`accountService.js`) never read
+   `UserProfile.avatarKey` at all — every login and every session refresh
+   showed no avatar regardless of whether one was set, even though
+   `GET /api/profile` (a different code path, `profileService.js`)
+   resolved it correctly. Fixed by exporting and reusing
+   `profileService.js`'s existing `resolveAvatarUrl` helper instead of
+   duplicating presigned-URL logic. Regression: a new case in
+   `accountAuth.integration.test.js` asserting both login and `/me`
+   resolve a real `avatarUrl`.
+
+Both fixes deployed to production and staging (pushed to `main`, which
+both track); each verified live before moving to the next: full backend
+suite + full `npm run release:verify` green locally, then a real Render
+deploy confirmed `live` via the API, then `/api/health` confirmed (one
+transient post-deploy storage-check timeout each time, self-resolved on
+retry within seconds — not a real degradation). **Final smoke run: 14/14
+checks pass** against the fixed staging deployment, including both
+negative-isolation checks (STAFF → 403 on avatar route, CUSTOMER → 403 on
+admin route) and the cross-account uploadId check (customer B → 404
+completing customer A's upload).
+
+Not exhaustively covered (acceptance-criteria items not specifically
+exercised this pass, scope note for whoever revisits): invalid-bytes and
+oversized-upload rejection specifically (the image-processing validation
+path itself — `avatarImage.js` — already has dedicated unit coverage
+elsewhere, just not re-verified against a live deployment here); a direct
+read of staging's audit-event rows to confirm no secret/token/cookie/
+private-key content (the *behavioral* guarantee — routes never accept or
+echo back raw tokens — was exercised, but the audit-log content itself
+was not queried directly this pass).
+
+Both test accounts self-closed (ACC-004 anonymization) at the end of the
+smoke run; staging's three flags (`CUSTOMER_REGISTRATION_ENABLED`,
+`ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`) were reverted to
+`false` afterward, returning staging to its A1-verified baseline rather
+than leaving it in a new persistent state.
+
 ### A2b — Email verification and password reset
 
 **Description:** implement ACC-002 (email verification) and ACC-003
@@ -842,6 +909,24 @@ change approval before touching GitHub Actions or the Render worker config
 
 **Requirements:** OPS-002. Does not yet cover OPS-001 (approved SLOs) — see O4.
 
+**Partially closed 2026-07-26.** Release owner created the Sentry org/account
+(`nguyen-xuan-huy`) and both projects (backend `Express`/`@sentry/node`,
+frontend `React`/`@sentry/react`), then provided both DSNs. `SENTRY_DSN` +
+`SENTRY_ENVIRONMENT` set on Render production and staging (both redeployed
+live, `/api/health` ok on both); `VITE_SENTRY_DSN` set on Vercel production +
+preview via a release-owner-provided token (redeployed, confirmed aliased to
+the live production domain). See `docs/OPERATIONS.md` OPS-002/O3.
+
+Not closed: no synthetic event has actually been triggered and watched
+arriving in the Sentry dashboard (the capture/redaction wiring itself —
+`captureBackendException`/`captureFrontendException`, `beforeSend`
+redaction — is already unit-tested, but that's not the same as a live,
+end-to-end confirmation, and deliberately triggering a 5xx against real
+production traffic wasn't judged worth it just for that). Uptime checks for
+`/api/live`/`/api/ready` and alert routing to an accountable owner are not
+configured at all — Sentry's own error capture is live, but there is still
+no separate uptime monitor.
+
 ### O4 — Approve SLOs and record content/device release evidence
 
 **Description:** get explicit approval for the initial SLOs (frontend/API
@@ -905,6 +990,43 @@ the release owner or a device lab):**
 
 **Dependencies:** C1. **Scope:** M. **Authority:** staging/production reads require approval.
 
+**Closed 2026-07-26** (release owner granted staging/production read approval).
+Ran the audit against all three environments. Along the way, found and fixed
+a real accuracy bug in the audit tool itself: `auditGuidedTourConfig`
+classified every product that already had `hotspotNavigation.enabled: true`
+as class C/D whenever its now-dead legacy `tour.steps` data happened to be
+malformed — even though `resolveHotspotNavigationRuntime` (the viewer) and
+`previewGuidedTourMigration` (the migration tool) both already treat
+`hotspotNavigation.enabled: true` as authoritative and never read
+`tour.steps` through the legacy adapter once it's set. The audit was the one
+place that hadn't caught up, so every already-migrated product with any
+leftover legacy-step data (broken hotspot refs, cameras, duplicates) showed
+up as "needs migration action" on every re-run — a real false-positive that
+would have made G1 impossible to ever fully close. Fixed by adding a new
+classification (`M`, "already migrated") that mirrors the same
+`hotspotNavigation.enabled === true` short-circuit `previewGuidedTourMigration`
+already uses, so the audit and the actual migration tool agree. 12 unit
+tests in `backend/test/guidedTourMigrationAudit.test.js` (2 new).
+
+Results after the fix:
+- **Production** (46 snapshots, real content, read via `--allow-production-read`):
+  0 class A/B/C/D. 32 class M (already on hotspot navigation), 14 class E (no
+  legacy tour data at all). Zero records needed migration or exemption.
+- **Staging**: 0 snapshots (fresh/empty DB, as already documented under A1).
+- **Local** (18 snapshots, dev fixtures only): 3 class C before the fix, 1
+  reclassified to M by the fix (a real fixture that already has
+  `hotspotNavigation.enabled: true` but 5 dead orphaned `tour.steps`), 2
+  remain class C — both are the same product (`eea5ae19-055d-4f61-8dee-1daec9c6ee60`,
+  a manual-testing fixture named "aaaaa"): one authored tour step with zero
+  hotspots on the product at all, so there is nothing valid to migrate it
+  onto (confirmed via `npm run tour:migration -- --environment local --product
+  eea5ae19-... --resolution-file <discard>`: after discarding the orphan step
+  the product simply has no tour, which is not something the hotspot-nav
+  migration tool's `--apply` path is meant to write). **Explicitly exempted**:
+  local-only throwaway test data with no real content value; a genuine
+  content-owner action (add a hotspot and re-author, or delete the stale
+  step) is not this session's call to make on someone else's test fixture.
+
 ### G2 — Instrument runtime paths and canary
 
 **Acceptance criteria:**
@@ -913,6 +1035,38 @@ the release owner or a device lab):**
 - A reviewed product canary works on desktop, mobile, keyboard, slow load and reload.
 
 **Dependencies:** G1. **Scope:** M.
+
+**Closed 2026-07-26** for the parts buildable in this environment; see the
+canary caveat below.
+
+Runtime-path telemetry (count-only, no PII — mirrors the existing
+`hotspotClicks.js` pattern exactly): new `TourRuntimeModeCount` table
+(`productId`, `mode` ∈ `new`/`legacy-adapter`/`legacy`, `count`), backend lib
+`tourRuntimeModeCounts.js`, anonymous `POST /api/products/:id/runtime-mode`
+(placed before the admin-auth gate, same as the click endpoint, and never
+reveals product existence), frontend `recordTourRuntimeMode` fired once per
+viewer mount from the already-resolved `hotspotNavigation.mode` (skipped for
+`admin-preview`, matching the click-analytics exclusion). A new
+`npm run tour:runtime-mode:report -- --environment <target>` script
+aggregates totals by mode and flags `observedLegacyUsage` — this is what G3's
+"observation window" will read from once real traffic accumulates. 7 backend
+unit/integration tests, 5 frontend source-assertion tests (the same pattern
+`hotspotClickAnalytics.test.js` already uses, since `publicApi.js` needs a
+real Vite build to resolve `import.meta.env`), plus a real E2E assertion
+(`showroom.smoke.spec.js`, "loads a product viewer config and runtime UI")
+that the POST actually fires with the correct mode against a live dev
+server — not just source pattern-matching.
+
+Canary: added a real Playwright test exercising the ordered hotspot
+navigation that replaced the guided tour — keyboard (ArrowRight/ArrowLeft/
+Escape), a mobile-class viewport (390×844), a throttled/slow config
+response, and a mid-session reload, all in one flow, plus existing desktop
+mouse-driven coverage. **This is automated-emulation evidence (Playwright's
+viewport emulation + route delay), not a physical-device canary** — real
+iOS/Android/integrated-GPU coverage remains blocked on device access, same
+as OPS-004 (`tasks/todo.md`) and the explicitly-skipped X4. No human
+"canary approval" has been sought or granted; that remains open before G3's
+default-switch can be considered fully released (see G3 below).
 
 ### G3 — Default switch and legacy removal proposal
 
@@ -923,6 +1077,34 @@ the release owner or a device lab):**
 - Table/route removal remains a separate reversible migration plan.
 
 **Dependencies:** G2. **Scope:** M. **Authority:** product approval required.
+
+**Partially closed 2026-07-26.** The default-switch code is done: a freshly
+created product's initial `ProductDraft.configSnapshot` now includes
+`hotspotNavigation: { enabled: true, showNumbers: true }`
+(`backend/src/routes/adminProductEditorRoutes.js`, the one unambiguous point
+a product is actually new — deliberately not inferred client-side, since the
+frontend's own `createEmptyConfig()` fallback is also used when merging an
+*existing* draft that predates this field, and flipping that shared default
+would have silently re-enabled navigation for old real products that never
+asked for it). Verified via a backend integration test asserting the exact
+new-draft `configSnapshot` shape, plus a real end-to-end Playwright test
+that creates a product through the actual admin API and confirms the
+"Enable Previous / Next navigation" checkbox is checked when its editor
+opens. Existing products are provably unaffected: their own
+`hotspotNavigation` value (or its absence) still drives `init()`'s
+`enabled === true` derivation exactly as before.
+
+**Not closed — genuinely gated, not something authorization can substitute
+for:** the acceptance criteria's own "after canary approval" and "a defined
+observation window" are a human sign-off and elapsed real-traffic time,
+neither of which this session can produce. Production's static-audit
+evidence is already reassuring (0 legacy-only records, 32/46 already
+migrated, §G1 above) and the new runtime-mode counters
+(`npm run tour:runtime-mode:report`) are live and ready to accumulate real
+traffic, but nobody has actually watched a live canary yet, and zero
+real-traffic observation window has elapsed. Table/route removal was not
+attempted (out of scope even once the above closes — it needs its own
+separate reversible migration plan per this criterion).
 
 ## Phase 6 — Post-baseline architecture projects (deferred by owner)
 

@@ -176,6 +176,18 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
   expect(hasModelError).toBe(true);
 });
 
+// Phase 5/G3: new products default to ordered hotspot navigation, not the
+// retired guided-tour engine (see tasks/plan.md Phase 5). Verified through
+// the real "create product" API + editor UI, not just a backend assertion,
+// so a regression in either layer is caught.
+test("a freshly created product defaults to hotspot navigation enabled", async ({ page }) => {
+  const created = await createDraftViaApi("E2E New Product Nav Default");
+  await openEditor(page, created.id);
+
+  await page.getByRole("tab", { name: "Annotations" }).click();
+  await expect(page.getByLabel("Enable Previous / Next navigation")).toBeChecked();
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Test 3: Revert to published restores settings
 // ─────────────────────────────────────────────────────────────────────────────

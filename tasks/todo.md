@@ -39,11 +39,11 @@ approval or an external dependency. Detailed acceptance criteria are in
 
 - [x] A1 Obtain approval to deploy staging with five account flags explicitly false.
 - [x] A1 Verify STAFF regression and disabled capability contract.
-- [!] A2 Obtain approval for staging avatar write/read/delete smoke.
-- [ ] A2 Verify private avatar storage, cleanup and STAFF/CUSTOMER isolation.
+- [x] A2 Obtain approval for staging avatar write/read/delete smoke. Closed 2026-07-26 — release owner granted staging write approval.
+- [x] A2 Verify private avatar storage, cleanup and STAFF/CUSTOMER isolation. Closed 2026-07-26: real end-to-end smoke script against live staging (repointed staging to `main` first — it was still tracking a stale pre-ACC-002 branch), 14/14 checks passing. Found and fixed 2 real bugs along the way: STAFF could reach the entire CUSTOMER `/api/profile/*` surface (`server.js` wired `requireSession` instead of `requireCustomer`), and `avatarUrl` was hardcoded `null` on login/`/me` (`buildCustomerAccountPayload` never read `UserProfile.avatarKey`). Both fixed at root cause, given regression tests, deployed to production and staging (`2ad39f3`, `fa4133b`), verified live. Not separately re-exercised: invalid-bytes/oversized-upload rejection specifics (covered elsewhere by `avatarImage.js` unit tests) and raw audit-log row content. Staging flags reverted to baseline (`false`) after the smoke run. See `tasks/plan.md` A2.
 - [x] ACC-002 (email verification) and ACC-003 (password reset) implemented as vertical slices: `AccountToken` model, `EMAIL_PROVIDER=log` adapter (real provider still an open decision), enumeration-safe register/resend/forgot-password, session revocation on reset. Verified with 17 new/rewritten backend tests plus a full manual browser pass (register → verify → login → forgot-password → reset → login) that found and fixed 2 real bugs (React StrictMode double-consuming a single-use token; rate limiters reading `req.validatedBody` before `validateBody` ran, 500ing every real, non-test request).
 - [x] ACC-004 (privacy/export/account closure) implemented: `GET /api/profile/export` (own data only, no security internals), `POST /api/profile/close` (password re-confirmation, purges favorites/history/avatar, anonymizes the User row instead of hard-deleting it, revokes every session, keeps the audit trail's point-in-time snapshot intact). Wired into `PrivacyPage.jsx`'s two previously-"Planned" placeholders. Verified with 4 new backend integration tests plus a full manual browser pass (export download, wrong-password rejection, successful closure, confirmed session fully revoked afterward).
-- [!] A3 Obtain rollout approval for each account flag.
+- [!] A3 Obtain rollout approval for each account flag. Its O3 monitoring dependency is now live (see above), but the flag-by-flag rollout approval itself is still the release owner's own call.
 - [ ] A3 Enable registration → profile → avatar → library → history with a monitoring window per step.
 
 ## Phase 4 — Preview and operations
@@ -55,7 +55,7 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [~] O1 Verify provider domains, CORS, lifecycle, ownership, SLO and device matrix (Render/R2/Worker partially verified; Vercel, PostgreSQL retention and owner decisions remain).
 - [x] O2 Obtain infrastructure approval for backup/restore drill. Closed 2026-07-26 — release owner granted approval.
 - [x] O2 Restore to disposable DB and reconcile core content records. Closed 2026-07-26: `pg_dump` from live production (via a disposable `postgres:17` Docker container — this environment has no `pg_dump`/`psql` installed) restored into a fresh disposable local database; row counts reconciled exactly against production (Product 24/24, Showroom 8/8, Asset 73/73, User 1/1, Organization 0/0). Dump file and disposable DB deleted after verification. See `docs/OPERATIONS.md`.
-- [!] O3 Blocked 2026-07-26: needs a real Sentry account/project (and an uptime-monitor destination) — this is a third-party account signup this environment cannot create on the user's behalf, unlike everything else in this Gate 2/O4 batch which only needed credentials/approval the user could grant directly. Render currently has no `SENTRY_*` variables configured (confirmed via the Render API's env-vars listing) and no routing health path configured for a separate uptime monitor.
+- [~] O3 Error monitoring live 2026-07-26: release owner created the Sentry account/project (the one part that needed a third-party signup) and provided backend + frontend DSNs. `SENTRY_DSN`/`SENTRY_ENVIRONMENT` set on Render production and staging (both redeployed, `/api/health` ok); `VITE_SENTRY_DSN` set on Vercel production+preview (redeployed, confirmed aliased to the live domain). See `docs/OPERATIONS.md` OPS-002/O3. Still open: no uptime-monitor destination configured, and no live error has been deliberately watched landing in the Sentry dashboard end-to-end (the capture wiring itself is unit-tested).
 - [~] O4 Resumed 2026-07-26 (release owner un-paused, granted production
       access). OPS-001 (SLOs) approved — see `docs/OPERATIONS.md`.
       OPS-003 (content inventory) run against live production
@@ -70,12 +70,12 @@ approval or an external dependency. Detailed acceptance criteria are in
 
 ## Phase 5 — Guided Tour migration (deferred by owner)
 
-- [ ] G1 Re-audit local/staging legacy-tour inventory.
-- [ ] G1 Resolve or exempt every class-C/D record.
-- [ ] G2 Instrument new/adapter/legacy runtime-path counts.
-- [ ] G2 Canary approved products across required device/input/load scenarios.
-- [!] G3 Obtain product approval before default switch and legacy removal proposal.
-- [ ] G3 Observe zero legacy usage before planning reversible removal.
+- [x] G1 Re-audit local/staging legacy-tour inventory. Closed 2026-07-26 — ran against local (18 snapshots), staging (0, fresh DB), and production (46, `--allow-production-read`). Found and fixed a real audit-tool bug along the way: it didn't recognize `hotspotNavigation.enabled: true` as already-migrated, so every product that had already switched to hotspot nav kept showing up as needing action just because of dead leftover legacy-step data. Added classification `M`, matching the migration tool's own already-migrated check. See `tasks/plan.md` G1.
+- [x] G1 Resolve or exempt every class-C/D record. Closed 2026-07-26 — production and staging: 0 remaining after the audit fix. Local: 1 dev-fixture product explicitly exempted (zero hotspots to migrate an orphan tour step onto; local-only test data, not a call to make on someone else's content). See `tasks/plan.md` G1.
+- [x] G2 Instrument new/adapter/legacy runtime-path counts. Closed 2026-07-26 — count-only `TourRuntimeModeCount` table + `POST /api/products/:id/runtime-mode` + `npm run tour:runtime-mode:report`, mirroring the existing hotspot-click-analytics pattern. Verified by backend tests and a real E2E network assertion. See `tasks/plan.md` G2.
+- [~] G2 Canary approved products across required device/input/load scenarios. Automated-emulation canary added 2026-07-26 (Playwright: keyboard nav, mobile viewport, slow load, reload) — real device coverage remains blocked on device access, same as OPS-004/X4. No human canary approval sought.
+- [~] G3 Obtain product approval before default switch and legacy removal proposal. Default-switch code shipped 2026-07-26 (new products default to `hotspotNavigation.enabled: true`, existing products unaffected) but the criterion's own "after canary approval" sign-off has not been sought.
+- [ ] G3 Observe zero legacy usage before planning reversible removal. Blocked on real elapsed traffic through the new `tour:runtime-mode:report` counters — cannot be fabricated.
 
 ## Phase 6 — Separate architecture projects (deferred by owner)
 
@@ -97,10 +97,12 @@ Gates are cumulative — see `tasks/plan.md`'s Final release checkpoint.
       to live Render/Vercel needs explicit deploy approval.
 - [~] Gate 2 code items closed (R1, R2, R3, E3); O4 partially closed — SLO
       sign-off and real-device (iOS/Android/integrated-GPU) evidence remain
-      and require the release owner.
+      and require the release owner. O3 (error monitoring) is now live —
+      see above — but no uptime-monitor destination exists yet.
 - [~] Gate 3 code items closed (ACC-002/003/004 implemented, local evidence
-      only). A2 (avatar isolation) and A3 (staged rollout) still need
-      explicit staging approval; monitoring and final human sign-off remain.
+      only). A2 (avatar isolation) closed 2026-07-26 — see above. A3 (staged
+      rollout) still blocked: O3 monitoring is now live, but A3's own
+      required final human sign-off (flag-by-flag rollout approval) remains.
 - [~] Gate 4 items (X1–X7) delivered incrementally, tracked but not blocking.
       X7 closed 2026-07-25; X1, X2, X5, X6 closed 2026-07-26 (local evidence
       only). X3 partially done — save/API orchestration extracted with

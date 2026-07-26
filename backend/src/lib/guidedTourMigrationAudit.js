@@ -1,4 +1,4 @@
-const CLASSIFICATIONS = ["A", "B", "C", "D", "E"];
+const CLASSIFICATIONS = ["A", "B", "C", "D", "E", "M"];
 
 export function auditGuidedTourConfig(config) {
   const hotspots = Array.isArray(config?.hotspots) ? config.hotspots : [];
@@ -54,7 +54,11 @@ export function auditGuidedTourConfig(config) {
   });
 
   return {
-    classification: classify(steps.length, blockers),
+    // Runtime (resolveHotspotNavigationRuntime) treats hotspotNavigation.enabled
+    // as authoritative and never reads tour.steps through the legacy adapter once
+    // set, matching previewGuidedTourMigration's own already-migrated short-circuit.
+    // Any remaining step blockers below are therefore dead data, not action items.
+    classification: config?.hotspotNavigation?.enabled === true ? "M" : classify(steps.length, blockers),
     stepCount: steps.length,
     hotspotCount: hotspots.length,
     blockers,
