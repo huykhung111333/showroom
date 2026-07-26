@@ -1,5 +1,7 @@
 import { ApiError } from "../middleware/errors.js";
 import prisma from "./prisma.js";
+import { profileMediaStorage } from "./profileMediaStorage.js";
+import { resolveAvatarUrl } from "./profileService.js";
 
 export function assertSingleStaffRole({ systemRoles = [], organizationId = null, organizationRole = null }) {
   const uniqueSystemRoles = new Set(systemRoles);
@@ -33,7 +35,7 @@ export function assertStaffRoleUpdate(user, { systemRoles, organizationRole }) {
   });
 }
 
-export async function buildCustomerAccountPayload(userId, client = prisma) {
+export async function buildCustomerAccountPayload(userId, client = prisma, storage = profileMediaStorage) {
   const user = await client.user.findUnique({
     where: { id: userId },
     include: { profile: true },
@@ -46,7 +48,7 @@ export async function buildCustomerAccountPayload(userId, client = prisma) {
       displayName: user.displayName,
       accountType: user.accountType,
       status: user.status,
-      avatarUrl: null,
+      avatarUrl: await resolveAvatarUrl(user.profile?.avatarKey, storage),
       createdAt: user.createdAt,
       lastLoginAt: user.lastLoginAt,
     },

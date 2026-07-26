@@ -103,7 +103,7 @@ async function serializeProfile(user, storage) {
   };
 }
 
-async function resolveAvatarUrl(avatarKey, storage) {
+export async function resolveAvatarUrl(avatarKey, storage) {
   if (!avatarKey) return null;
   try {
     if (storage.capabilities.signedRead) {

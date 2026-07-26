@@ -288,3 +288,33 @@ test("account login accepts CUSTOMER and rejects STAFF with the same generic err
   assert.equal(unknown.status, 401);
   assert.equal((await unknown.json()).message, "Invalid credentials");
 });
+
+// Regression: buildCustomerAccountPayload (accountService.js) hardcoded
+// avatarUrl: null unconditionally, never resolving the customer's actual
+// UserProfile.avatarKey — every login and every /me call showed no avatar
+// regardless of whether one was set, even though GET /api/profile (a
+// different code path, profileService.js) resolved it correctly. Found via
+// a real A2 avatar-isolation smoke test against staging, not a code review.
+test("login and /me resolve the customer's actual avatarUrl, not a hardcoded null", async () => {
+  const email = `customer-${randomUUID()}@example.com`;
+  await register({ email, password: PASSWORD, displayName: "Avatar Owner" });
+  const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+  userIds.push(user.id);
+  await prisma.userProfile.update({
+    where: { userId: user.id },
+    data: { avatarKey: "user-content/avatars/regression-test.webp" },
+  });
+
+  const login = await fetch(`${base}/account/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const loginBody = await login.json();
+  assert.ok(loginBody.user.avatarUrl, "login response must resolve a real avatarUrl");
+
+  const auth = cookiesFrom(login);
+  const me = await fetch(`${base}/account/auth/me`, { headers: { Cookie: auth.header } });
+  const meBody = await me.json();
+  assert.ok(meBody.user.avatarUrl, "/me response must resolve a real avatarUrl");
+});
