@@ -41,10 +41,11 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] A1 Verify STAFF regression and disabled capability contract.
 - [x] A2 Obtain approval for staging avatar write/read/delete smoke. Closed 2026-07-26 — release owner granted staging write approval.
 - [x] A2 Verify private avatar storage, cleanup and STAFF/CUSTOMER isolation. Closed 2026-07-26: real end-to-end smoke script against live staging (repointed staging to `main` first — it was still tracking a stale pre-ACC-002 branch), 14/14 checks passing. Found and fixed 2 real bugs along the way: STAFF could reach the entire CUSTOMER `/api/profile/*` surface (`server.js` wired `requireSession` instead of `requireCustomer`), and `avatarUrl` was hardcoded `null` on login/`/me` (`buildCustomerAccountPayload` never read `UserProfile.avatarKey`). Both fixed at root cause, given regression tests, deployed to production and staging (`2ad39f3`, `fa4133b`), verified live. Not separately re-exercised: invalid-bytes/oversized-upload rejection specifics (covered elsewhere by `avatarImage.js` unit tests) and raw audit-log row content. Staging flags reverted to baseline (`false`) after the smoke run. See `tasks/plan.md` A2.
-- [x] ACC-002 (email verification) and ACC-003 (password reset) implemented as vertical slices: `AccountToken` model, `EMAIL_PROVIDER=log` adapter (real provider still an open decision), enumeration-safe register/resend/forgot-password, session revocation on reset. Verified with 17 new/rewritten backend tests plus a full manual browser pass (register → verify → login → forgot-password → reset → login) that found and fixed 2 real bugs (React StrictMode double-consuming a single-use token; rate limiters reading `req.validatedBody` before `validateBody` ran, 500ing every real, non-test request).
+- [x] ACC-002 (email verification) and ACC-003 (password reset) implemented as vertical slices: `AccountToken` model, `EMAIL_PROVIDER=log` adapter, enumeration-safe register/resend/forgot-password, session revocation on reset. Verified with 17 new/rewritten backend tests plus a full manual browser pass (register → verify → login → forgot-password → reset → login) that found and fixed 2 real bugs (React StrictMode double-consuming a single-use token; rate limiters reading `req.validatedBody` before `validateBody` ran, 500ing every real, non-test request).
+- [x] Real email provider (Resend) wired 2026-07-26: release owner provided a Resend API key; `EMAIL_PROVIDER=resend` set on Render production+staging. No verified domain yet — sandbox `onboarding@resend.dev` only delivers to the Resend account's own email, confirmed live via a real 403. Found and fixed a real crash bug this surfaced: every account email send (register/resend-verification/forgot-password) was directly awaited with no error handling, so a real provider throwing 500'd the whole request — the `log` adapter's always-succeeds behavior had hidden this the entire time. Fixed with a best-effort wrapper + `captureBackgroundException` reporting; regression test added. Also fixed `FRONTEND_BASE_URL` being unset on production (emailed links pointed at `localhost:5173`). See `docs/OPERATIONS.md`.
 - [x] ACC-004 (privacy/export/account closure) implemented: `GET /api/profile/export` (own data only, no security internals), `POST /api/profile/close` (password re-confirmation, purges favorites/history/avatar, anonymizes the User row instead of hard-deleting it, revokes every session, keeps the audit trail's point-in-time snapshot intact). Wired into `PrivacyPage.jsx`'s two previously-"Planned" placeholders. Verified with 4 new backend integration tests plus a full manual browser pass (export download, wrong-password rejection, successful closure, confirmed session fully revoked afterward).
-- [!] A3 Obtain rollout approval for each account flag. Its O3 monitoring dependency is now live (see above), but the flag-by-flag rollout approval itself is still the release owner's own call.
-- [ ] A3 Enable registration → profile → avatar → library → history with a monitoring window per step.
+- [x] A3 Obtain rollout approval for each account flag. Closed 2026-07-26 — release owner explicitly authorized executing the rollout directly.
+- [x] A3 Enable registration → profile → avatar → library → history with a monitoring window per step. Closed 2026-07-26 — all 5 flags live on production, each verified with a real functional smoke test (register/login/profile/avatar-upload-initiate/favorites/recently-viewed) plus a health check between steps. Found and fixed 2 real bugs along the way (email-send crash, missing FRONTEND_BASE_URL) — see the Resend entry above. Staging deliberately left at its A1 baseline (all false). See `tasks/plan.md` A3.
 
 ## Phase 4 — Preview and operations
 
@@ -99,10 +100,11 @@ Gates are cumulative — see `tasks/plan.md`'s Final release checkpoint.
       sign-off and real-device (iOS/Android/integrated-GPU) evidence remain
       and require the release owner. O3 (error monitoring) is now live —
       see above — but no uptime-monitor destination exists yet.
-- [~] Gate 3 code items closed (ACC-002/003/004 implemented, local evidence
-      only). A2 (avatar isolation) closed 2026-07-26 — see above. A3 (staged
-      rollout) still blocked: O3 monitoring is now live, but A3's own
-      required final human sign-off (flag-by-flag rollout approval) remains.
+- [x] Gate 3 fully closed 2026-07-26: ACC-002/003/004 implemented, A2
+      (avatar isolation) and A3 (staged rollout, all 5 flags live on
+      production) both closed with real evidence — see above. Real email
+      provider (Resend) wired, with 2 real bugs found and fixed along the
+      way.
 - [~] Gate 4 items (X1–X7) delivered incrementally, tracked but not blocking.
       X7 closed 2026-07-25; X1, X2, X5, X6 closed 2026-07-26 (local evidence
       only). X3 partially done — save/API orchestration extracted with

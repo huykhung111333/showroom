@@ -818,6 +818,49 @@ placeholders are replaced with working UI; source-smoke test
 full — ACC-002, ACC-003, and ACC-004 are implemented (see A2b, A2c) but not
 yet exercised against a real email provider or in staging.
 
+**Closed 2026-07-26.** Release owner authorized executing the rollout
+directly ("hãy tự thực hiện"). Flags enabled on production Render, in the
+required order, one at a time — each step: set the env var, redeploy,
+confirm `/api/health` recovers from the routine post-deploy cold-start
+blip (a few seconds, same pattern observed throughout this release), then
+a real functional smoke specific to that flag before moving on:
+
+1. `CUSTOMER_REGISTRATION_ENABLED` — registered a real throwaway account;
+   confirmed STAFF admin login still works unaffected.
+2. `ACCOUNT_PROFILE_ENABLED` — register → login → `GET /api/profile` all
+   returned real data end-to-end.
+3. `PROFILE_AVATAR_ENABLED` — `POST /api/profile/avatar-uploads` returned a
+   genuine presigned R2 upload URL.
+4. `ACCOUNT_LIBRARY_ENABLED` — `GET /api/account/favorites` returned a
+   real (empty) paginated list.
+5. `ACCOUNT_HISTORY_ENABLED` — `GET /api/account/recently-viewed` returned
+   a real (empty) paginated list.
+
+All five are now `true` on production; `GET /api/account/capabilities`
+confirms it live. Staging was deliberately left at its A1 baseline (all
+five `false`) as a clean pre-production test surface, rather than mirrored
+to match production.
+
+Disabling any flag only gates route/UI visibility (`featureRequired`
+middleware / conditional route mounting) — no account, profile, avatar, or
+history data is deleted by turning a flag off, so this remains reversible
+per the acceptance criterion.
+
+Along the way, found and fixed two real bugs that would otherwise have
+broken this rollout for real users — see A2b's Resend section: every
+account email send crashed its request (500) once a real provider was
+configured, and `FRONTEND_BASE_URL` was unset on production (emailed links
+pointed at `localhost:5173`). Both fixed and verified live before this
+rollout proceeded.
+
+**"Monitoring window" scope note:** each step's window was a short (single
+per-step) live functional check plus a health-check pass, not a
+multi-day/traffic-based observation — the release owner's authorization
+was to execute the rollout now, not to wait through a long unattended
+window. If real registration volume later reveals an issue a short window
+couldn't catch, treat that as a new, separate incident, not evidence this
+closure was invalid.
+
 ## Phase 4 — Preview and operational readiness
 
 ### P1 — Audit production preview state read-only

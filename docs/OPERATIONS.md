@@ -53,12 +53,14 @@ Important groups:
 - Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
   `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`,
   `ACCOUNT_LIBRARY_ENABLED`, `ACCOUNT_HISTORY_ENABLED`; all default false.
-- Email verification/reset (ACC-002, ACC-003): `EMAIL_PROVIDER` (only `log`
-  is implemented — prints the link to stdout, delivers nothing real),
+- Email verification/reset (ACC-002, ACC-003): `EMAIL_PROVIDER` (`log` —
+  prints the link to stdout, delivers nothing real; or `resend` — real
+  delivery via `RESEND_API_KEY` + optional `RESEND_FROM_EMAIL`, see below),
   `EMAIL_VERIFICATION_TOKEN_TTL_MS`, `PASSWORD_RESET_TOKEN_TTL_MS`,
   `FRONTEND_BASE_URL` (must be the deployed frontend origin — used to build
-  the emailed links). A real provider is not yet chosen; do not set
-  `EMAIL_PROVIDER` to anything but `log` until one is wired in.
+  the emailed links; **was unset on production until 2026-07-26**, so every
+  emailed link pointed at `http://localhost:5173` — fixed alongside the
+  Resend rollout below).
 - Monitoring: `SENTRY_*`, `VITE_SENTRY_*`, `LOG_LEVEL`.
 
 ## Health and release
@@ -370,12 +372,49 @@ could not do on its own — and provided two project DSNs.
   live `showroom-rho-inky.vercel.app` domain).
 
 Not yet done: no uptime-monitor destination configured (the availability
-SLOs above still have no external check), and no live error has been
-confirmed arriving in the Sentry dashboard end-to-end (the wiring itself —
-`captureBackendException`/`captureFrontendException` — is already covered
-by existing unit tests, but a real production 5xx has not been deliberately
-triggered to watch it land, since doing that against real production
-traffic wasn't judged worth the risk).
+SLOs above still have no external check). A real 5xx did end up firing
+through the pipeline unintentionally during the Resend rollout below (see
+that section) — genuine live evidence the capture wiring works — but no one
+has actually opened the Sentry dashboard to confirm the event landed there
+end-to-end.
+
+## Transactional email (Resend, EMAIL_PROVIDER) — configured 2026-07-26
+
+Release owner signed up for Resend (free tier) and provided an API key.
+`EMAIL_PROVIDER=resend` + `RESEND_API_KEY` set on Render production and
+staging; `FRONTEND_BASE_URL` fixed on production at the same time (see
+above). No verified sending domain exists yet, so `RESEND_FROM_EMAIL` is
+unset and defaults to Resend's shared sandbox address
+`onboarding@resend.dev`.
+
+**Confirmed live (not assumed):** Resend's sandbox domain restricts
+delivery to only the Resend account's own verified email address — a real
+registration attempt with any other recipient gets a 403
+(`"You can only send testing emails to your own email address"`). Until a
+real domain is verified in Resend and `RESEND_FROM_EMAIL` is set to an
+address on it, **verification and password-reset emails are not delivered
+to real customers** — only to the account owner's own inbox. Registration
+and login are not blocked by this (`emailVerifiedAt` is advisory, not a
+login gate), but "forgot password" is a dead end for anyone else until a
+domain is verified.
+
+**Found and fixed a real bug this surfaced:** the first deploy of
+`EMAIL_PROVIDER=resend` made every registration on staging return 500 —
+`sendVerificationEmail`/`sendPasswordResetEmail`/
+`sendAccountAlreadyExistsNotice` were directly `await`ed with no error
+handling anywhere in `accountRecoveryService.js`. The `log` adapter never
+throws, so this had been latent and invisible the entire time ACC-002/003
+only ever ran against it. Fixed: a new `sendEmailBestEffort` wrapper
+catches and reports (via a new `captureBackgroundException` in
+`monitoring.js`, for failures outside an HTTP request/response cycle)
+instead of propagating — matching ACC-002/003's own "respond identically
+regardless of eligibility" design, which a crashed request obviously
+violated. Regression: `backend/test/accountEmailResilience.integration.test.js`.
+Verified live end-to-end on staging after the fix deployed: registering
+with an undeliverable address returns the normal 202 (previously 500);
+registering with the release owner's real, Resend-verified email
+(`huykhug98@gmail.com`) returned 202 and is expected to have actually
+delivered — release owner to confirm inbox receipt.
 
 ## Device and scene test matrix (OPS-004)
 
