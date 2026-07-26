@@ -916,6 +916,29 @@ change approval before touching GitHub Actions or the Render worker config
 
 **Requirements:** REL-002.
 
+**Closed 2026-07-26.** No infrastructure/CI change was needed — confirmed
+via the Render API that `render.yaml`'s `showroom-preview-worker` service
+has never actually been provisioned (only `showroom-api` and
+`showroom-api-staging` exist), so `.github/workflows/preview-worker.yml`'s
+hourly cron is already, in practice, the sole normal consumer. Documented
+that explicitly in `docs/OPERATIONS.md` rather than changing any config.
+
+`claimNextPreviewJob` was already an atomic compare-and-swap. Writing the
+forced double-claim test (`backend/test/previewWorkerIdempotency.test.js`)
+found a real gap in the other half of "idempotent": `markPreviewJobReady`/
+`markPreviewJobFailed` used a plain unconditional `update`, so a job reset
+to `PENDING` by the stale-job watchdog mid-render, then re-claimed and
+completed by a second attempt, could still have a late first-attempt
+result silently clobber the fresher one. Fixed by conditioning both
+completion writes on `status: "PROCESSING"` too (`assetPreviewService.js`)
+— a late/duplicate write is now a no-op. 4 new tests, all passing; full
+backend suite re-verified green afterward.
+
+Queue depth and oldest-pending-job age: `npm run preview:queue:report`
+(count-only, mirrors the `tour:runtime-mode:report`/`content:audit`
+scripts). This is a manual/queryable check, not a subscribed alert — no
+alerting destination exists yet (see O3).
+
 ### O1 — Verify provider and ownership facts
 
 **Acceptance criteria:**

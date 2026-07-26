@@ -542,6 +542,40 @@ host/image change. Three.js warnings currently known:
   Three.js falls back. Use extension detection plus synchronous `compile()` only
   if warning-free logs become a release requirement.
 
+### Preview-worker ownership, idempotency, and queue monitoring (P3) — closed 2026-07-26
+
+`render.yaml` defines a `showroom-preview-worker` background service
+(continuous, `node scripts/previewWorker.js`, `plan: standard`), but as of
+2026-07-26 **this service has never actually been provisioned** (confirmed
+via the Render API — only `showroom-api` and `showroom-api-staging` exist).
+The `.github/workflows/preview-worker.yml` hourly cron
+(`PREVIEW_WORKER_ONCE=1`, looped 10× per run to drain a backlog within one
+invocation) is therefore the **sole, deliberate normal consumer** of
+`AssetPreviewJob` rows today. If lower latency than an hourly cadence
+becomes a real requirement, provision the `render.yaml` worker service and
+retire the cron to manual/recovery-only use — do not run both continuously,
+since that would only waste compute, not risk data corruption (see below).
+
+**A forced double-claim can't corrupt state, and this is now proven by a
+test, not just code review** (`backend/test/previewWorkerIdempotency.test.js`).
+`claimNextPreviewJob` was already a proper compare-and-swap
+(`updateMany({ where: { id, status: "PENDING" } })`) — at most one
+concurrent caller can ever win a given row. Found and fixed a real gap
+while writing that test, though: `markPreviewJobReady`/`markPreviewJobFailed`
+used a plain unconditional `update`, so a job reset to `PENDING` by the
+stale-job watchdog mid-render (its original attempt still running), then
+re-claimed and completed by a second attempt, could still have its late
+first-attempt result silently overwrite the second attempt's fresher one.
+Fixed by conditioning both completion writes on `status: "PROCESSING"` too
+— a late/duplicate write is now a no-op instead of a corruption.
+
+Queue depth and oldest-pending-job age are exposed via
+`npm run preview:queue:report -- --environment <target>` (mirrors the
+`tour:runtime-mode:report`/`content:audit` scripts' shape — count-only, no
+authored content or PII). This is what should feed an eventual O3/OPS-002
+alert once an uptime/alerting destination exists; today it's a manual
+check, not a subscribed alert.
+
 ## Data retention (DATA-003)
 
 `backend/src/lib/retentionService.js` defines explicit, bounded-batch

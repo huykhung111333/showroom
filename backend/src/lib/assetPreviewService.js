@@ -141,15 +141,26 @@ export async function loadPreviewJob(jobId, client = prisma) {
   });
 }
 
+// Both completion writes are conditioned on the job still being PROCESSING —
+// mirroring claimNextPreviewJob's compare-and-swap. Without this, a worker
+// whose job was reset to PENDING by the stale-job watchdog (and then
+// re-claimed and completed by someone else) could still land its own late
+// completion afterward and silently clobber the fresher result. Guarding on
+// PROCESSING makes a late/duplicate write a no-op instead — the row already
+// reflects whichever attempt actually finished first (P3: idempotent output
+// writes).
 export async function markPreviewJobReady(jobId, outputImageAssetId, client = prisma) {
-  return client.assetPreviewJob.update({
-    where: { id: jobId },
+  await client.assetPreviewJob.updateMany({
+    where: { id: jobId, status: "PROCESSING" },
     data: {
       status: "READY",
       outputImageAssetId,
       lastError: null,
       completedAt: new Date(),
     },
+  });
+  return client.assetPreviewJob.findUnique({
+    where: { id: jobId },
     include: {
       sourceAsset: true,
       outputImageAsset: { select: outputImageAssetSelect },
@@ -159,13 +170,16 @@ export async function markPreviewJobReady(jobId, outputImageAssetId, client = pr
 
 export async function markPreviewJobFailed(jobId, error, client = prisma) {
   const payload = sanitizePreviewError(error);
-  return client.assetPreviewJob.update({
-    where: { id: jobId },
+  await client.assetPreviewJob.updateMany({
+    where: { id: jobId, status: "PROCESSING" },
     data: {
       status: "FAILED",
       lastError: payload,
       completedAt: new Date(),
     },
+  });
+  return client.assetPreviewJob.findUnique({
+    where: { id: jobId },
     include: {
       sourceAsset: true,
       outputImageAsset: { select: outputImageAssetSelect },
