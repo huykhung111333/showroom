@@ -1,0 +1,461 @@
+import { memo, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Box, Camera, Eye, EyeOff, Image, ImagePlus, Lightbulb, Lock, Move, Package, Plus, Search, Trash2, Unlock } from "lucide-react";
+import { LightingPanel } from "./LightingPanel";
+import { WaypointsPanel } from "./WaypointsPanel";
+import { AssetPreviewThumb, ImageLightbox, PlacementActionMenu, ShowroomAssetUpload } from "./MediaAssetWidgets";
+import { upsertAsset } from "../showroomEditorHelpers";
+import { normalizeGallery } from "../../stores/mediaGallery.js";
+
+/**
+ * X3 (MAINT-001): the editor's left sidebar (scene outliner / asset library
+ * / media tabs), extracted verbatim out of ShowroomEditorPage.jsx — no
+ * behavior change, just moved. ThumbnailPanel is grouped in with it since
+ * it's only ever rendered from ScenePanel's "media" tab. See
+ * tasks/plan.md Phase 6 for the full X3 sequencing notes.
+ */
+export const ScenePanel = memo(function ScenePanel({
+  adminApiKey,
+  assets,
+  gallery,
+  thumbnailAssetId,
+  tab,
+  onTabChange,
+  placements,
+  selectedPlacementId,
+  onAddAsset,
+  onAssetsChange,
+  onClearThumbnailAsset,
+  onCaptureThumbnail,
+  onDuplicate,
+  onRemove,
+  onSelect,
+  onToggleLock,
+  onToggleVisible,
+  navigation,
+  navigationAnalysis,
+  placingWaypoint,
+  selectedWaypointId,
+  onArmWaypointPlacement,
+  onCancelWaypointPlacement,
+  onSelectWaypoint,
+  onHoverWaypoint,
+  onRemoveWaypoint,
+  getWaypointReferences,
+  onEyeHeight,
+  onPreviewFromSpawn,
+  onRoom,
+  onSetNavigationMode,
+  onSetSpawnFromCamera,
+  onSpawn,
+  roomConfig,
+  ceilingLights,
+  lightingConfig,
+  selectedLightId,
+  onLighting,
+  onAddLight,
+  onSelectLight,
+  onUpdateLight,
+  onRemoveLight,
+  onDuplicateLight,
+  onAutoDistribute,
+  onPlaceOnSurface,
+  placingOnSurface,
+}) {
+  const { t } = useTranslation("showroomEditor");
+  const [query, setQuery] = useState("");
+  const [placementFilter, setPlacementFilter] = useState("all");
+  const [assetFilter, setAssetFilter] = useState("all");
+  const [assetUploadBusy, setAssetUploadBusy] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState(null);
+  const normalizedQuery = query.trim().toLowerCase();
+  const usedAssetIds = useMemo(() => new Set(placements.map((placement) => placement.assetId)), [placements]);
+  const assetPreviewById = useMemo(() => {
+    const map = new Map();
+    for (const asset of assets) map.set(asset.id, asset.previewImage?.publicUrl ?? null);
+    return map;
+  }, [assets]);
+  // Feeds ThumbnailPanel's current-selection preview lookup only (not a
+  // pickable list) — must also match a pending capture's LOCAL placeholder
+  // (see localCaptureRepository.js) so the preview doesn't go blank while
+  // autosave is deliberately holding off on promoting it. MediaGalleryInspector
+  // has its own separate READY-only imageAssets for the actual "pick an
+  // existing image" library list, which correctly excludes local placeholders.
+  const imageAssets = useMemo(
+    () => assets.filter((asset) => asset.kind === "IMAGE" && (asset.status === "READY" || asset.status === "LOCAL")),
+    [assets],
+  );
+  const filteredAssets = useMemo(() => {
+    return assets
+      .filter((asset) => {
+        if (assetFilter === "model") return asset.kind === "MODEL";
+        if (assetFilter === "image") return asset.kind === "IMAGE";
+        if (assetFilter === "preview") return Boolean(asset.previewImage?.publicUrl);
+        if (assetFilter === "no-preview") return !asset.previewImage?.publicUrl;
+        if (assetFilter === "used") return usedAssetIds.has(asset.id);
+        if (assetFilter === "unused") return !usedAssetIds.has(asset.id);
+        return true;
+      })
+      .filter((asset) => `${asset.key} ${asset.metadata?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
+  }, [assets, normalizedQuery, assetFilter, usedAssetIds]);
+  const filteredPlacements = useMemo(() => {
+    return placements
+      .filter((placement) => {
+        if (placementFilter === "product") return Boolean(placement.linkedProductId);
+        if (placementFilter === "decoration") return placement.isInteractive === false;
+        if (placementFilter === "locked") return Boolean(placement.editorLocked);
+        if (placementFilter === "hidden") return placement.visible === false;
+        return true;
+      })
+      .filter((placement) =>
+        `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
+      );
+  }, [placements, normalizedQuery, placementFilter]);
+  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets" ? assets.length > 0 : false;
+  const resetFilters = () => {
+    setQuery("");
+    setPlacementFilter("all");
+    setAssetFilter("all");
+  };
+
+  return (
+    <div className="v2-panel">
+      <div className="v2-panel-tabs" role="tablist" aria-label={t("scenePanel.editorPanels")}>
+        {[
+          ["scene", Box, "scenePanel.sceneTab"],
+          ["assets", Plus, "scenePanel.assetsTab"],
+          ["media", Image, "scenePanel.mediaTab"],
+          ["waypoints", Move, "scenePanel.navigationTab"],
+          ["lighting", Lightbulb, "scenePanel.lightsTab"],
+        ].map(([tabId, Icon, titleKey], index) => {
+          const disabled = tabId === "scene" && assetUploadBusy;
+          const title = disabled ? t("scenePanel.finishOrCancelUpload") : t(titleKey);
+          return (
+            <button
+              key={tabId}
+              id={`v2-panel-tab-${tabId}`}
+              type="button"
+              role="tab"
+              aria-controls="v2-panel-content"
+              aria-selected={tab === tabId}
+              aria-label={title}
+              tabIndex={tab === tabId ? 0 : -1}
+              className={tab === tabId ? "active" : ""}
+              disabled={disabled}
+              title={title}
+              onClick={() => { onTabChange(tabId); resetFilters(); }}
+              onKeyDown={(event) => handlePanelTabKeyDown(event, index)}
+            >
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          );
+        })}
+      </div>
+      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-labelledby={`v2-panel-tab-${tab}`}>
+      {tab === "lighting" ? (
+        <LightingPanel
+          ceilingLights={ceilingLights}
+          lightingConfig={lightingConfig}
+          roomConfig={roomConfig}
+          selectedLightId={selectedLightId}
+          onLighting={onLighting}
+          onAddLight={onAddLight}
+          onSelectLight={onSelectLight}
+          onUpdateLight={onUpdateLight}
+          onRemoveLight={onRemoveLight}
+          onDuplicateLight={onDuplicateLight}
+          onAutoDistribute={onAutoDistribute}
+          onPlaceOnSurface={onPlaceOnSurface}
+          placingOnSurface={placingOnSurface}
+        />
+      ) : tab === "waypoints" ? (
+        <WaypointsPanel
+          analysis={navigationAnalysis}
+          navigation={navigation}
+          roomConfig={roomConfig}
+          placing={placingWaypoint}
+          selectedWaypointId={selectedWaypointId}
+          onArmPlacement={onArmWaypointPlacement}
+          onCancelPlacement={onCancelWaypointPlacement}
+          onEyeHeight={onEyeHeight}
+          onSelect={onSelectWaypoint}
+          onHover={onHoverWaypoint}
+          onRemove={onRemoveWaypoint}
+          getReferences={getWaypointReferences}
+          onPreviewFromSpawn={onPreviewFromSpawn}
+          onRoom={onRoom}
+          onSetMode={onSetNavigationMode}
+          onSetSpawnFromCamera={onSetSpawnFromCamera}
+          onSpawn={onSpawn}
+        />
+      ) : tab === "media" ? (
+        <ThumbnailPanel
+          assets={imageAssets}
+          gallery={gallery}
+          thumbnailAssetId={thumbnailAssetId}
+          onClearThumbnailAsset={onClearThumbnailAsset}
+          onCaptureThumbnail={onCaptureThumbnail}
+        />
+      ) : tab === "scene" ? (
+        <div className="v2-outliner">
+          <button
+            type="button"
+            className={`v2-tree-root${selectedPlacementId == null ? " selected" : ""}`}
+            onClick={() => onSelect(null)}
+          >
+            <Box size={15} />
+            <span>
+              <strong>{t("scenePanel.showroom")}</strong>
+              <small>{t("scenePanel.generalSettings")}</small>
+            </span>
+          </button>
+          <div className="v2-tree-heading"><span>{t("scenePanel.placementsCount", { count: placements.length })}</span></div>
+          {showSearch && (
+            <div className="v2-panel-search-row">
+              <label className="v2-panel-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  name="placement-search"
+                  aria-label={t("scenePanel.searchPlacements")}
+                  placeholder={t("scenePanel.searchPlacementsPlaceholder")}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <select
+                className="v2-panel-filter"
+                name="placement-filter"
+                aria-label={t("scenePanel.filterPlacements")}
+                value={placementFilter}
+                onChange={(event) => setPlacementFilter(event.target.value)}
+              >
+                <option value="all">{t("scenePanel.all")}</option>
+                <option value="product">{t("scenePanel.products")}</option>
+                <option value="decoration">{t("scenePanel.decorations")}</option>
+                <option value="locked">{t("scenePanel.locked")}</option>
+                <option value="hidden">{t("scenePanel.hidden")}</option>
+              </select>
+            </div>
+          )}
+          {filteredPlacements.map((placement) => {
+            const placementPreviewUrl = assetPreviewById.get(placement.assetId) ?? null;
+            return (
+            <div key={placement.id} className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
+              <span className="v2-tree-select-group">
+                <button
+                  type="button"
+                  className="v2-tree-thumb-btn"
+                  disabled={!placementPreviewUrl}
+                  onClick={() => setLightboxSrc(placementPreviewUrl)}
+                  aria-label={t("mediaPanel.viewLarge")}
+                >
+                  <AssetPreviewThumb url={placementPreviewUrl} />
+                </button>
+                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                  <span className="v2-tree-select-info">
+                    <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
+                      {placement.instanceLabel || placement.asset?.key}
+                    </span>
+                    <span className="v2-tree-meta">
+                      {placement.asset?.kind === "IMAGE"
+                        ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.image")}</span>
+                        : placement.isInteractive === false
+                        ? <span className="v2-placement-badge v2-placement-badge--background"><Image size={10} /> {t("scenePanel.decoration")}</span>
+                        : <span className={`v2-placement-badge ${placement.linkedProductId ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}><Package size={10} /> {placement.linkedProductId ? t("scenePanel.product") : t("scenePanel.noProduct")}</span>}
+                      {placement.editorLocked && <span className="v2-placement-badge v2-placement-badge--lock"><Lock size={10} /> {t("scenePanel.lockedBadge")}</span>}
+                    </span>
+                  </span>
+                </button>
+              </span>
+              <button
+                type="button"
+                aria-label={placement.visible === false ? t("scenePanel.showPlacement") : t("scenePanel.hidePlacement")}
+                title={placement.visible === false ? t("scenePanel.hiddenFromVisitors") : t("scenePanel.visibleToVisitors")}
+                onClick={() => onToggleVisible(placement.id, placement.visible === false)}
+              >
+                {placement.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}
+              </button>
+              <button
+                type="button"
+                aria-label={placement.editorLocked ? t("scenePanel.unlockPlacement") : t("scenePanel.lockPlacement")}
+                title={placement.editorLocked ? t("scenePanel.unlockPlacement") : t("scenePanel.lockPlacement")}
+                onClick={() => onToggleLock(placement.id, !placement.editorLocked)}
+              >
+                {placement.editorLocked ? <Lock size={13} /> : <Unlock size={13} />}
+              </button>
+              <PlacementActionMenu
+                placementLabel={placement.instanceLabel || placement.asset?.key || t("scenePanel.placementFallback")}
+                onDuplicate={() => onDuplicate(placement.id)}
+                onRemove={() => onRemove(placement.id)}
+              />
+            </div>
+            );
+          })}
+          {placements.length === 0 && (
+            <div className="v2-panel-empty">
+              <Box size={20} />
+              <strong>{t("scenePanel.noPlacementsYet")}</strong>
+              <span>{t("scenePanel.addAssetHint")}</span>
+              <button type="button" className="v2-toolbar-btn" onClick={() => onTabChange("assets")}>
+                <Plus size={13} /> {t("canvasToolbar.browseAssets")}
+              </button>
+            </div>
+          )}
+          {placements.length > 0 && filteredPlacements.length === 0 && (
+            <p className="v2-panel-msg">
+              {query ? t("scenePanel.noPlacementsMatchQuery", { query }) : t("scenePanel.noPlacementsMatchFilter")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          <ShowroomAssetUpload
+            adminApiKey={adminApiKey}
+            onBusyChange={setAssetUploadBusy}
+            onUploaded={(asset) => {
+              onAssetsChange((current) => upsertAsset(current, asset));
+              onAddAsset(asset);
+              onTabChange("scene");
+            }}
+          />
+          {showSearch && (
+            <div className="v2-panel-search-row">
+              <label className="v2-panel-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  name="asset-search"
+                  aria-label={t("scenePanel.searchAssets")}
+                  placeholder={t("scenePanel.searchAssetsPlaceholder")}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <select
+                className="v2-panel-filter"
+                name="asset-filter"
+                aria-label={t("scenePanel.filterAssets")}
+                value={assetFilter}
+                onChange={(event) => setAssetFilter(event.target.value)}
+              >
+                <option value="all">{t("scenePanel.all")}</option>
+                <option value="model">{t("scenePanel.model")}</option>
+                <option value="image">{t("scenePanel.image")}</option>
+                <option value="used">{t("scenePanel.usedInScene")}</option>
+                <option value="unused">{t("scenePanel.notUsed")}</option>
+                <option value="preview">{t("scenePanel.withPreview")}</option>
+                <option value="no-preview">{t("scenePanel.noPreview")}</option>
+              </select>
+            </div>
+          )}
+          <ul className="v2-product-list">
+            {filteredAssets.map((asset) => (
+              <li key={asset.id} className="v2-library-item">
+                <button
+                  type="button"
+                  className="v2-tree-thumb-btn"
+                  disabled={!assetPreviewById.get(asset.id)}
+                  onClick={() => setLightboxSrc(assetPreviewById.get(asset.id) ?? null)}
+                  aria-label={t("mediaPanel.viewLarge")}
+                >
+                  <AssetPreviewThumb url={assetPreviewById.get(asset.id) ?? null} />
+                </button>
+                <div className="v2-library-meta">
+                  <strong title={asset.metadata?.name || asset.key}>{asset.metadata?.name || asset.key?.split("/").at(-1)}</strong>
+                  <span className="v2-library-badges">
+                    <span className="v2-placement-badge v2-placement-badge--background">
+                      {asset.kind === "IMAGE" ? <Image size={10} /> : <Box size={10} />} {asset.kind === "IMAGE" ? t("scenePanel.image") : t("scenePanel.model")}
+                    </span>
+                    <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
+                      {asset.status}
+                    </span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="v2-toolbar-btn v2-toolbar-btn--primary"
+                  onClick={() => { onAddAsset(asset); onTabChange("scene"); }}
+                  aria-label={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                  title={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
+                >
+                  {asset.kind === "IMAGE" ? <ImagePlus size={14} /> : <Plus size={14} />}
+                </button>
+              </li>
+            ))}
+            {assets.length > 0 && filteredAssets.length === 0 && (
+              <li key="asset-empty-filtered" className="v2-panel-msg">
+                {query ? t("scenePanel.noAssetsMatchQuery", { query }) : t("scenePanel.noAssetsMatchFilter")}
+              </li>
+            )}
+            {assets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</li>}
+          </ul>
+        </>
+      )}
+      </div>
+      <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+    </div>
+  );
+});
+
+function handlePanelTabKeyDown(event) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const tabs = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]:not(:disabled)')];
+  if (tabs.length === 0) return;
+  event.preventDefault();
+  const enabledIndex = Math.max(0, tabs.indexOf(event.currentTarget));
+  const nextIndex = event.key === "Home"
+    ? 0
+    : event.key === "End"
+      ? tabs.length - 1
+      : event.key === "ArrowRight"
+        ? (enabledIndex + 1) % tabs.length
+        : (enabledIndex - 1 + tabs.length) % tabs.length;
+  tabs[nextIndex].focus();
+  tabs[nextIndex].click();
+}
+
+function ThumbnailPanel({ assets, gallery, thumbnailAssetId, onClearThumbnailAsset, onCaptureThumbnail }) {
+  const { t } = useTranslation("showroomEditor");
+  const [lightboxSrc, setLightboxSrc] = useState(null);
+  const galleryItems = useMemo(() => normalizeGallery(gallery), [gallery]);
+  const selectedAsset = assets.find((asset) => asset.id === thumbnailAssetId) ?? null;
+  const selectedGalleryItem = galleryItems.find((item) => item.assetId === thumbnailAssetId) ?? null;
+  const selectedPreviewUrl = selectedAsset?.publicUrl ?? selectedGalleryItem?.url ?? null;
+
+  return (
+    <div className="v2-media-panel">
+      <section className="v2-thumbnail-panel">
+        <div className="v2-thumbnail-panel__head">
+          <div>
+            <strong>{t("mediaPanel.thumbnailTitle")}</strong>
+            {!thumbnailAssetId && <small>{t("thumbnailPanel.empty")}</small>}
+          </div>
+        </div>
+        <button
+          type="button"
+          className={`v2-thumbnail-panel__preview${selectedPreviewUrl ? " is-clickable" : " is-empty"}`}
+          disabled={!selectedPreviewUrl}
+          onClick={() => setLightboxSrc(selectedPreviewUrl)}
+          aria-label={selectedPreviewUrl ? t("mediaPanel.viewLarge") : undefined}
+        >
+          {selectedPreviewUrl ? <img src={selectedPreviewUrl} alt="" /> : <Image size={18} />}
+          {!selectedPreviewUrl && <span>{t("thumbnailPanel.previewFallback")}</span>}
+        </button>
+        <div className="v2-thumbnail-panel__actions">
+          <button type="button" className="v2-toolbar-btn" onClick={onCaptureThumbnail}>
+            <Camera size={13} /> {t("thumbnailPanel.capture")}
+          </button>
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger" disabled={!thumbnailAssetId} onClick={onClearThumbnailAsset}>
+            <Trash2 size={13} /> {t("thumbnailPanel.clear")}
+          </button>
+        </div>
+      </section>
+      <div className="v2-media-hint" role="note">
+        <Image size={14} />
+        <span>{t("mediaPanel.libraryMovedHint")}</span>
+      </div>
+      <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+    </div>
+  );
+}
