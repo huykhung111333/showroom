@@ -11,8 +11,8 @@ export function HotspotMarker({ hotspot, frameInterval = 1 }) {
   const selectedId = useProductEditorStore((s) => s.selectedHotspotLocalId);
   const selectHotspot = useProductEditorStore((s) => s.selectHotspot);
   const setHotspotAnchorStatus = useProductEditorStore((s) => s.setHotspotAnchorStatus);
-  const modelLoadPhase = useProductEditorStore((s) => s.modelLoadState.phase);
-  const modelLoadUrl = useProductEditorStore((s) => s.modelLoadState.modelUrl);
+  const modelLoadPhase = useProductEditorStore((s) => s.activeModelStatus.status);
+  const modelLoadUrl = useProductEditorStore((s) => s.activeModelStatus.modelUrl);
 
   const hotspotId = hotspot.localId ?? hotspot.id;
   const isSelected = selectedId === hotspotId;

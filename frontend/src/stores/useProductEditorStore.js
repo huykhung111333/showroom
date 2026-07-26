@@ -75,12 +75,10 @@ export const useProductEditorStore = create((set, get) => ({
   hotspotAnchorStatus: {},
   currentCameraState: null,
   modelMaterialOptions: [],
-  modelLoadState: {
+  activeModelStatus: {
     assetId: null,
     modelUrl: null,
-    phase: "idle", // idle | starting | downloading | preparing | warming | ready | error
-    progress: null,
-    error: null,
+    status: "idle", // idle | loading | ready | failed — see reportActiveModelStatus
   },
   selectedMaterialTargetName: null,
   previewColorId: null,
@@ -215,12 +213,10 @@ export const useProductEditorStore = create((set, get) => ({
       hotspotPreviewRequest: null,
       hotspotAnchorStatus: {},
       modelMaterialOptions: [],
-      modelLoadState: {
+      activeModelStatus: {
         assetId: base.modelAssetId ?? null,
         modelUrl: base.modelUrl ?? productMeta?.modelUrl ?? null,
-        phase: base.modelAssetId || base.modelUrl || productMeta?.modelUrl ? "ready" : "idle",
-        progress: null,
-        error: null,
+        status: base.modelAssetId || base.modelUrl || productMeta?.modelUrl ? "ready" : "idle",
       },
       selectedMaterialTargetName: null,
       previewColorId: base.defaultColorId ?? null,
@@ -427,12 +423,10 @@ export const useProductEditorStore = create((set, get) => ({
 
       return {
         draftConfig: nextConfig,
-        modelLoadState: {
+        activeModelStatus: {
           assetId: nextAssetId,
           modelUrl,
-          phase: modelUrl ? "starting" : "error",
-          progress: null,
-          error: modelUrl ? null : "model_missing_public_url",
+          status: modelUrl ? "loading" : "failed",
         },
         modelMaterialOptions: [],
         selectedMaterialTargetName: null,
@@ -446,57 +440,22 @@ export const useProductEditorStore = create((set, get) => ({
     get()._scheduleAutosave();
   },
 
-  setModelLoadState(patch) {
-    set((state) => {
-      const nextUrl = patch?.modelUrl ?? state.modelLoadState.modelUrl;
-      if (
-        patch?.modelUrl &&
-        state.modelLoadState.modelUrl &&
-        patch.modelUrl !== state.modelLoadState.modelUrl
-      ) {
-        return {};
-      }
-      return {
-        modelLoadState: {
-          ...state.modelLoadState,
-          ...patch,
-          modelUrl: nextUrl,
-        },
-      };
-    });
-  },
-
-  completeModelLoad({ modelUrl, materialOptions }) {
-    const next = Array.isArray(materialOptions) ? materialOptions : [];
+  // Read-only mirror of the Product scene lifecycle controller's verdict for
+  // the active model (owned by ProductEditorCanvas/useProductSceneLifecycle,
+  // see tasks/product-scene-lifecycle-architecture-plan.md). The store no
+  // longer decides model readiness itself — no starting/downloading/
+  // preparing/warming phases, no race between this store and the scene
+  // preparation reducer. AssetPanel/HotspotMarker read this purely to display
+  // the controller's current answer, never to gate rendering.
+  reportActiveModelStatus({ assetId, modelUrl, status }) {
     set((state) => {
       const currentUrl = state.draftConfig.modelUrl ?? null;
       if (modelUrl && currentUrl && modelUrl !== currentUrl) return {};
       return {
-        modelMaterialOptions: next,
-        selectedMaterialTargetName: next.some((option) => option.name === state.selectedMaterialTargetName)
-          ? state.selectedMaterialTargetName
-          : null,
-        modelLoadState: {
-          ...state.modelLoadState,
-          modelUrl: modelUrl ?? state.modelLoadState.modelUrl,
-          phase: "warming",
-          progress: 100,
-          error: null,
-        },
-      };
-    });
-  },
-
-  failModelLoad(modelUrl, error) {
-    set((state) => {
-      const currentUrl = state.draftConfig.modelUrl ?? null;
-      if (modelUrl && currentUrl && modelUrl !== currentUrl) return {};
-      return {
-        modelLoadState: {
-          ...state.modelLoadState,
-          modelUrl: modelUrl ?? state.modelLoadState.modelUrl,
-          phase: "error",
-          error: error?.message ?? (error ? String(error) : "model_load_failed"),
+        activeModelStatus: {
+          assetId: assetId ?? state.activeModelStatus.assetId,
+          modelUrl: modelUrl ?? state.activeModelStatus.modelUrl,
+          status,
         },
       };
     });

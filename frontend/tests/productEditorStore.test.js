@@ -165,8 +165,8 @@ describe("useProductEditorStore", () => {
 
       assert.equal(getState().draftConfig.modelAssetId, "asset-1");
       assert.equal(getState().draftConfig.modelUrl, "https://assets.example/chair.glb");
-      assert.equal(getState().modelLoadState.assetId, "asset-1");
-      assert.equal(getState().modelLoadState.phase, "starting");
+      assert.equal(getState().activeModelStatus.assetId, "asset-1");
+      assert.equal(getState().activeModelStatus.status, "loading");
       assert.equal(getState().isDirty, true);
     });
 
@@ -231,24 +231,21 @@ describe("useProductEditorStore", () => {
       assert.equal(getState().draftConfig.defaultMaterialId, "mat-keep");
     });
 
-    it("completeModelLoad accepts the current model URL and stores material targets", () => {
+    it("reportActiveModelStatus mirrors the lifecycle controller's ready verdict and stores material targets", () => {
       getState().selectModelAsset({
         id: "asset-1",
         key: "models/chair.glb",
         publicUrl: "https://assets.example/chair.glb",
       });
       clearTimeout(getState()._autosaveTimer);
-      getState().completeModelLoad({
-        modelUrl: "https://assets.example/chair.glb",
-        materialOptions: [{ name: "Fabric", meshCount: 2 }],
-      });
+      getState().setModelMaterialOptions([{ name: "Fabric", meshCount: 2 }]);
+      getState().reportActiveModelStatus({ modelUrl: "https://assets.example/chair.glb", status: "ready" });
 
-      assert.equal(getState().modelLoadState.phase, "warming");
-      assert.equal(getState().modelLoadState.progress, 100);
+      assert.equal(getState().activeModelStatus.status, "ready");
       assert.deepEqual(getState().modelMaterialOptions, [{ name: "Fabric", meshCount: 2 }]);
     });
 
-    it("completeModelLoad ignores stale model URLs after a faster second selection", () => {
+    it("reportActiveModelStatus ignores a stale model URL after a faster second selection", () => {
       getState().selectModelAsset({
         id: "asset-a",
         key: "models/a.glb",
@@ -262,15 +259,14 @@ describe("useProductEditorStore", () => {
       });
       clearTimeout(getState()._autosaveTimer);
 
-      getState().completeModelLoad({
-        modelUrl: "https://assets.example/a.glb",
-        materialOptions: [{ name: "Old", meshCount: 1 }],
-      });
+      // The real caller (ProductEditorCanvas) already bails out before this
+      // point when event.url !== the current draft modelUrl; this proves the
+      // store itself is also safe if ever called directly with a stale URL.
+      getState().reportActiveModelStatus({ modelUrl: "https://assets.example/a.glb", status: "ready" });
 
       assert.equal(getState().draftConfig.modelAssetId, "asset-b");
-      assert.equal(getState().modelLoadState.assetId, "asset-b");
-      assert.equal(getState().modelLoadState.phase, "starting");
-      assert.deepEqual(getState().modelMaterialOptions, []);
+      assert.equal(getState().activeModelStatus.assetId, "asset-b");
+      assert.equal(getState().activeModelStatus.status, "loading");
     });
   });
 

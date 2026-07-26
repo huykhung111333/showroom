@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -10,6 +10,7 @@ import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
+import { useProductSceneLifecycle } from "../../scene-preparation/useProductSceneLifecycle";
 import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../../quality/useProductQuality";
 
@@ -105,17 +106,13 @@ export function ProductEditorCanvas() {
   const previewMaterialId = useProductEditorStore((s) => s.previewMaterialId);
   const selectedMaterialTargetName = useProductEditorStore((s) => s.selectedMaterialTargetName);
   const modelMaterialOptions = useProductEditorStore((s) => s.modelMaterialOptions);
-  const modelLoadState = useProductEditorStore((s) => s.modelLoadState);
-  const completeModelLoad = useProductEditorStore((s) => s.completeModelLoad);
-  const failModelLoad = useProductEditorStore((s) => s.failModelLoad);
+  const setModelMaterialOptions = useProductEditorStore((s) => s.setModelMaterialOptions);
+  const reportActiveModelStatus = useProductEditorStore((s) => s.reportActiveModelStatus);
   const replayCounter  = useProductEditorStore((s) => s._introReplayCounter);
   const hotspotPreviewRequest = useProductEditorStore((s) => s.hotspotPreviewRequest);
   const cameraResetCounter = useProductEditorStore((s) => s._cameraResetCounter);
   const focusSaveTimerRef = useRef(null);
-  const [modelLoadError, setModelLoadError] = useState(null);
   const [focusSaveState, setFocusSaveState] = useState("idle");
-  const [environmentLoadState, setEnvironmentLoadState] = useState({ url: null, status: "ready", reason: null });
-  const [scenePreparationState, setScenePreparationState] = useState({ status: "loading", degradedReasons: [] });
   const [modelFrame, setModelFrame] = useState(null);
   const quality = useProductQuality(productMeta?.modelAsset?.metadata?.modelComplexity);
 
@@ -189,61 +186,72 @@ export function ProductEditorCanvas() {
     };
   }, []);
 
-  const handleModelReady = useCallback((event) => {
-    if (!event?.url || event.url !== modelUrl) return;
-    setModelFrame(event.frame ?? null);
-    completeModelLoad({ materialOptions: event.materialOptions, modelUrl: event.url });
-  }, [completeModelLoad, modelUrl]);
-
-  function handleModelError(error) {
-    setModelLoadError(modelUrl);
-    failModelLoad(modelUrl, error ?? t("productEditorCanvas.modelFileFailedToLoad"));
-  }
-
   const viewMode = draftConfig.viewMode ?? "orbit";
   const isShowcase  = viewMode === "showcase";
   const activeVariant = resolveActiveVariant(draftConfig, previewColorId, previewMaterialId);
   const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig);
   const environmentUrl = draftConfig.environmentConfig?.hdrPublicUrl ?? null;
-  const handleEnvironmentReady = useCallback(
-    () => setEnvironmentLoadState({ url: environmentUrl, status: "ready", reason: null }),
-    [environmentUrl],
-  );
-  const handleEnvironmentError = useCallback(
-    () => setEnvironmentLoadState({ url: environmentUrl, status: "failed", reason: "HDR_LOAD" }),
-    [environmentUrl],
-  );
-  const sceneGeneration = `${modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${previewColorId ?? "none"}:${previewMaterialId ?? "none"}`;
-  const sceneManifest = useMemo(() => [
+
+  // Asset identity only (A4): color/material selection reapplies overrides to
+  // the clone already in the scene graph and must not spawn a new resource
+  // generation or re-run renderer preparation.
+  const sceneGeneration = `${modelUrl ?? "none"}:${environmentUrl ?? "studio"}`;
+  const sceneManifest = useMemo(() => (modelUrl ? [
     { id: "model", required: true, canDegrade: false },
     ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
-  ], [environmentUrl]);
-  const sceneResourceStates = useMemo(() => ({
-    model: modelLoadState.phase === "error" || modelLoadError === modelUrl
-      ? { status: "failed", reason: "MODEL_LOAD" }
-      : modelLoadState.phase === "ready" && modelLoadState.modelUrl === modelUrl
-        ? { status: "ready" }
-        : { status: "loading" },
-    environment: environmentUrl
-      ? environmentLoadState.url === environmentUrl
-        ? environmentLoadState
-        : { status: "loading" }
-      : { status: "ready" },
-  }), [environmentLoadState, environmentUrl, modelLoadError, modelLoadState, modelUrl]);
+  ] : []), [environmentUrl, modelUrl]);
+  // Placeholders pending X4 device benchmarking (see "Open decisions before
+  // activation" in tasks/product-scene-lifecycle-architecture-plan.md) —
+  // double the existing renderer-preparation budget below.
+  const resourceTimeouts = useMemo(() => ({
+    model: quality.tier === "constrained" ? 12_000 : 8_000,
+    environment: quality.tier === "constrained" ? 12_000 : 8_000,
+  }), [quality.tier]);
+  const rendererTimeoutMs = quality.tier === "constrained" ? 6_000 : 4_000;
+
+  const lifecycle = useProductSceneLifecycle({
+    generation: sceneGeneration,
+    manifest: sceneManifest,
+    timeouts: resourceTimeouts,
+  });
+  const sceneState = lifecycle.state;
+
+  const handleModelReady = useCallback((event) => {
+    if (!event?.url || event.url !== modelUrl) return;
+    setModelFrame(event.frame ?? null);
+    setModelMaterialOptions(event.materialOptions);
+    reportActiveModelStatus({ modelUrl: event.url, status: "ready" });
+    lifecycle.reportResourceReady("model");
+  }, [lifecycle, modelUrl, reportActiveModelStatus, setModelMaterialOptions]);
+
+  const handleModelError = useCallback((error) => {
+    reportActiveModelStatus({ modelUrl, status: "failed" });
+    lifecycle.reportResourceFailed("model", error?.message ?? "MODEL_LOAD");
+  }, [lifecycle, modelUrl, reportActiveModelStatus]);
+
+  const handleEnvironmentReady = useCallback(() => {
+    lifecycle.reportResourceReady("environment");
+  }, [lifecycle]);
+  const handleEnvironmentError = useCallback(() => {
+    lifecycle.reportResourceFailed("environment", "HDR_LOAD");
+  }, [lifecycle]);
+
+  const modelTimedOut = sceneState.resources.model === "timed_out";
+  const environmentTimedOut = sceneState.resources.environment === "timed_out";
+  const modelRetryToken = sceneState.attempts.model ?? 0;
+  const environmentRetryToken = sceneState.attempts.environment ?? 0;
 
   const showNoModel = !modelUrl;
-  const showLoadError = modelUrl && modelLoadError === modelUrl;
-  const loadingPhase = scenePreparationState.status === "preparing" || scenePreparationState.status === "assembled"
+  const showLoadError = modelUrl && sceneState.status === "failed";
+  const loadingPhase = ["assembled", "preparing"].includes(sceneState.status)
     ? "warming"
-    : modelLoadState.phase === "error" || scenePreparationState.status === "failed"
+    : sceneState.status === "failed"
       ? "error"
-      : modelLoadState.phase === "starting"
-        ? "starting"
-        : "preparing";
+      : "preparing";
   const showAssetLoading = Boolean(
     modelUrl &&
     !showLoadError &&
-    !["ready", "degraded", "failed"].includes(scenePreparationState.status),
+    !["ready", "degraded", "failed"].includes(sceneState.status),
   );
   const modelTarget = modelFrame?.center ?? [0, 0.5, 0];
   const cameraHomeKey = `${modelUrl ?? "none"}:${viewMode}:${modelTarget.map((value) => Number(value).toFixed(3)).join(",")}`;
@@ -261,70 +269,70 @@ export function ProductEditorCanvas() {
           gl={{ antialias: true, alpha: false }}
           dpr={[1, quality.profile.dpr]}
         >
-        <Suspense fallback={null}>
-          <CameraController fov={draftConfig.cameraConfig?.fov} />
-          {modelUrl && (
-            <ScenePreparationCoordinator
-              key={sceneGeneration}
-              generation={sceneGeneration}
-              manifest={sceneManifest}
-              onStateChange={setScenePreparationState}
-              resourceStates={sceneResourceStates}
-              timeoutMs={quality.tier === "constrained" ? 6_000 : 4_000}
-            />
-          )}
-          <ProductPerformanceMonitor
-            active={["ready", "degraded"].includes(scenePreparationState.status)}
-            capabilityBucket={quality.capabilityBucket}
+        <CameraController fov={draftConfig.cameraConfig?.fov} />
+        {modelUrl && (
+          <ScenePreparationCoordinator
+            active={sceneState.status === "preparing"}
             generation={sceneGeneration}
-            onFrameWindow={quality.onFrameWindow}
-            tier={quality.tier}
+            onPrepared={lifecycle.completeRendererPreparation}
+            timeoutMs={rendererTimeoutMs}
           />
-          <EditorScene
-            activeColor={activeVariant.color}
-            activeMaterial={activeVariant.material}
-            draftConfig={draftConfig}
-            modelUrl={modelUrl}
-            onEnvironmentError={handleEnvironmentError}
-            onEnvironmentReady={handleEnvironmentReady}
-            onModelError={handleModelError}
-            onModelReady={handleModelReady}
-            selectedMaterialTargetName={selectedMaterialTargetName}
-            qualityProfile={quality.profile}
-            viewMode={viewMode}
+        )}
+        <ProductPerformanceMonitor
+          active={["ready", "degraded"].includes(sceneState.status)}
+          capabilityBucket={quality.capabilityBucket}
+          generation={sceneGeneration}
+          onFrameWindow={quality.onFrameWindow}
+          tier={quality.tier}
+        />
+        <EditorScene
+          activeColor={activeVariant.color}
+          activeMaterial={activeVariant.material}
+          draftConfig={draftConfig}
+          environmentRetryToken={environmentRetryToken}
+          environmentTimedOut={environmentTimedOut}
+          modelRetryToken={modelRetryToken}
+          modelTimedOut={modelTimedOut}
+          modelUrl={modelUrl}
+          onEnvironmentError={handleEnvironmentError}
+          onEnvironmentReady={handleEnvironmentReady}
+          onModelError={handleModelError}
+          onModelReady={handleModelReady}
+          selectedMaterialTargetName={selectedMaterialTargetName}
+          qualityProfile={quality.profile}
+          viewMode={viewMode}
+        />
+        <OrbitControls
+          makeDefault
+          minDistance={zoomLimits.minDistance}
+          maxDistance={zoomLimits.maxDistance}
+          enableDamping
+          dampingFactor={0.15}
+          rotateSpeed={0.8}
+          minPolarAngle={isShowcase ? 0 : undefined}
+          maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
+          enablePan={!isShowcase}
+          enableZoom={false}
+        />
+        <CameraMotionController
+          focusRequest={cameraFocusRequest}
+          homeKey={cameraHomeKey}
+          homePose={cameraHomePose}
+          introConfig={introConfig}
+          introRequestKey={`${cameraHomeKey}:${replayCounter}`}
+          onCommit={setCurrentCameraState}
+          resetKey={cameraResetCounter}
+        />
+        <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
+          <GizmoViewport
+            axisColors={["#f87171", "#4ade80", "#60a5fa"]}
+            labelColor="white"
           />
-          <OrbitControls
-            makeDefault
-            minDistance={zoomLimits.minDistance}
-            maxDistance={zoomLimits.maxDistance}
-            enableDamping
-            dampingFactor={0.15}
-            rotateSpeed={0.8}
-            minPolarAngle={isShowcase ? 0 : undefined}
-            maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
-            enablePan={!isShowcase}
-            enableZoom={false}
-          />
-          <CameraMotionController
-            focusRequest={cameraFocusRequest}
-            homeKey={cameraHomeKey}
-            homePose={cameraHomePose}
-            introConfig={introConfig}
-            introRequestKey={`${cameraHomeKey}:${replayCounter}`}
-            onCommit={setCurrentCameraState}
-            resetKey={cameraResetCounter}
-          />
-          <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
-            <GizmoViewport
-              axisColors={["#f87171", "#4ade80", "#60a5fa"]}
-              labelColor="white"
-            />
-          </GizmoHelper>
-        </Suspense>
+        </GizmoHelper>
         </Canvas>
         {showAssetLoading && (
           <CanvasAssetLoadingOverlay
-            errors={scenePreparationState.status === "failed" ? [scenePreparationState.result ?? "failed"] : []}
+            errors={sceneState.status === "failed" ? [sceneState.result ?? "failed"] : []}
             indeterminate
             item=""
             percent={0}

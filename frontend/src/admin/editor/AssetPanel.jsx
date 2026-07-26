@@ -238,7 +238,7 @@ function AssetSearchList({ assets, currentAssetId, error, loading, loadingAssetI
 export function AssetPanel({ adminApiKey }) {
   const { t } = useTranslation("editor");
   const draftModelAssetId = useProductEditorStore((s) => s.draftConfig.modelAssetId);
-  const modelLoadState = useProductEditorStore((s) => s.modelLoadState);
+  const activeModelStatus = useProductEditorStore((s) => s.activeModelStatus);
   const selectModelAsset = useProductEditorStore((s) => s.selectModelAsset);
 
   const [assets, setAssets] = useState([]);
@@ -388,7 +388,7 @@ export function AssetPanel({ adminApiKey }) {
             </div>
           )}
           <code className="pe-asset-key">{currentAsset.key}</code>
-          {modelLoadState.assetId === currentAsset.id && !["idle", "ready"].includes(modelLoadState.phase) && (
+          {activeModelStatus.assetId === currentAsset.id && !["idle", "ready"].includes(activeModelStatus.status) && (
             <span className="pe-asset-current-status" role="status">{t("assetPanel.loadingModelEllipsis")}</span>
           )}
         </div>
@@ -448,8 +448,8 @@ export function AssetPanel({ adminApiKey }) {
         currentAssetId={draftModelAssetId}
         error={loadState.assetsError}
         loading={assetsLoading}
-        loadingAssetId={modelLoadState.assetId}
-        loadingPhase={modelLoadState.phase}
+        loadingAssetId={activeModelStatus.assetId}
+        loadingPhase={activeModelStatus.status}
         onAssign={handleAssign}
         onRetry={retryDataLoad}
       />
