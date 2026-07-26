@@ -48,23 +48,25 @@ approval or an external dependency. Detailed acceptance criteria are in
 
 ## Phase 4 — Preview and operations
 
-- [!] P1 Obtain a production database/read context for the full read-only preview audit; the local audit and cleanup dry-run found zero candidates.
-- [ ] P1 Record production preview audit findings and exact repair candidates.
-- [!] P2 Await P1 findings and a backup/reference inventory before any production repair.
+- [x] P1 Obtain a production database/read context for the full read-only preview audit; the local audit and cleanup dry-run found zero candidates. Closed 2026-07-26 — release owner granted production read access.
+- [x] P1 Record production preview audit findings and exact repair candidates. Closed 2026-07-26: ran `preview:audit` against live production (read-only) — `{"audited": 0, "findings": []}`, zero findings, matching the earlier local dry-run. Saved to `docs/production-preview-audit-2026-07-26.txt`.
+- [x] P2 Await P1 findings and a backup/reference inventory before any production repair. P1 found zero findings, so there is nothing for P2 to repair — closed as a no-op, not skipped.
 - [ ] P3 Confirm single preview-worker owner, make claim/output writes idempotent, expose queue depth and oldest-job age (REL-002).
 - [~] O1 Verify provider domains, CORS, lifecycle, ownership, SLO and device matrix (Render/R2/Worker partially verified; Vercel, PostgreSQL retention and owner decisions remain).
-- [!] O2 Obtain infrastructure approval for backup/restore drill.
-- [ ] O2 Restore to disposable DB and reconcile core content records.
-- [!] O3 Configure or provide access to Sentry/uptime alert destinations; Render currently has no `SENTRY_*` variables and no routing health path configured.
-- [!] O4 **Paused by explicit owner decision (2026-07-25)** to prioritize
-      Gate 3 work; not abandoned. Proposed SLOs drafted in
-      `docs/OPERATIONS.md` pending release-owner sign-off (OPS-001);
-      read-only dry-run content-inventory script built and verified locally
-      (OPS-003, `npm run content:audit`); Chrome-desktop evidence exists,
-      but real iOS/Android devices and an integrated-GPU desktop are not
-      available in this environment — blocked on device access (OPS-004).
-      Resume when the owner is ready to review SLOs, grant production read
-      access for the content audit, or provide device access.
+- [x] O2 Obtain infrastructure approval for backup/restore drill. Closed 2026-07-26 — release owner granted approval.
+- [x] O2 Restore to disposable DB and reconcile core content records. Closed 2026-07-26: `pg_dump` from live production (via a disposable `postgres:17` Docker container — this environment has no `pg_dump`/`psql` installed) restored into a fresh disposable local database; row counts reconciled exactly against production (Product 24/24, Showroom 8/8, Asset 73/73, User 1/1, Organization 0/0). Dump file and disposable DB deleted after verification. See `docs/OPERATIONS.md`.
+- [!] O3 Blocked 2026-07-26: needs a real Sentry account/project (and an uptime-monitor destination) — this is a third-party account signup this environment cannot create on the user's behalf, unlike everything else in this Gate 2/O4 batch which only needed credentials/approval the user could grant directly. Render currently has no `SENTRY_*` variables configured (confirmed via the Render API's env-vars listing) and no routing health path configured for a separate uptime monitor.
+- [~] O4 Resumed 2026-07-26 (release owner un-paused, granted production
+      access). OPS-001 (SLOs) approved — see `docs/OPERATIONS.md`.
+      OPS-003 (content inventory) run against live production
+      (`npm run content:audit --environment production`) — 24 products + 8
+      showrooms audited, 29 unpublish candidates found (mostly `[DEMO]`
+      pilot content); findings saved to
+      `docs/production-content-audit-2026-07-26.json`, no repair action
+      taken (a separate, later decision — see `docs/OPERATIONS.md`).
+      OPS-004 (device matrix) remains blocked: real iOS/Android devices and
+      an integrated-GPU desktop are not available in this environment.
+      Resume OPS-004 only when device access is available.
 
 ## Phase 5 — Guided Tour migration (deferred by owner)
 

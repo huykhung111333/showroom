@@ -105,6 +105,35 @@ with a representative GLB/texture corpus pass, or `react-router@8` with a
 routing/E2E regression pass) and is tracked separately, not done as part of
 wiring this gate.
 
+## Backup/restore drill (O2) — completed 2026-07-26
+
+Release owner granted infrastructure approval to run this against real
+production (read-only dump; restore target was a disposable local database,
+never production). This environment has no `pg_dump`/`psql` installed
+(`backend/scripts/backup-db.sh`/`verify-restore.sh` need them); ran both via
+a disposable `postgres:17` Docker container instead (matching production's
+actual server version — an initial attempt with a `postgres:16` client
+image failed with a version-mismatch error) rather than installing
+PostgreSQL client tools on the host.
+
+1. `pg_dump --no-owner --no-privileges --format=plain` against production →
+   721,817-byte SQL dump, SHA-256 checksummed.
+2. Created a fresh disposable database (`showroom_restore_drill`) on the
+   local dev Postgres instance.
+3. Restored the dump into it via `psql` (also in a disposable container,
+   reaching the host Postgres via `host.docker.internal`) — clean restore
+   (1 cosmetic, harmless error: a `SET transaction_timeout` session
+   parameter the older local server doesn't recognize; no schema or data
+   statement failed).
+4. Reconciled core content record counts between the restored database and
+   live production directly: `Product` 24/24, `Showroom` 8/8, `Asset`
+   73/73, `User` 1/1, `Organization` 0/0 — exact match across every table
+   checked.
+5. Cleanup: dropped the disposable database, deleted the dump file and its
+   checksum (it held full production data, including `User.passwordHash`,
+   so it was not kept beyond verification) and the scratch verification
+   script.
+
 ## Deployment sequence
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
@@ -284,6 +313,21 @@ Product/Showroom `keep`/`rename`/`unpublish`/`remove` for human review.
 `tour:migration:audit`'s existing pattern. This only prints a report; a
 separate, explicitly-approved cleanup pass (its own dry-run first) is
 required before any rename/unpublish/removal — never direct ad hoc SQL.
+
+**Run against real production 2026-07-26** (release owner granted read
+access): 24 products + 8 showrooms audited — `keep: 3`, `rename: 0`,
+`unpublish: 29`, `remove: 0`. Nearly all `unpublish` candidates are
+`[DEMO] ...`-prefixed pilot/demo content flagged `PLACEHOLDER_LOOKING_NAME`,
+plus a handful of real-looking Vietnamese-named products
+(`giaphong1`/`giaphong2`/`giphong4`) flagged
+`PUBLISHED_WITHOUT_THUMBNAIL`/`PUBLISHED_WITHOUT_DESCRIPTION`. Full findings
+saved to `docs/production-content-audit-2026-07-26.json`. **This is P1
+(read-only audit) only — no repair action was taken.** P2 (the actual
+unpublish/rename pass) is a separate, additional decision: these specific
+29 candidates need the release owner's own review (particularly the
+non-`[DEMO]`-prefixed ones, which may be real pilot content someone
+intended to keep) before any of them are touched, per spec §OPS-003's own
+"no ad hoc SQL / separate explicitly-approved pass" requirement.
 
 ## Service-level objectives (OPS-001) — approved 2026-07-26
 

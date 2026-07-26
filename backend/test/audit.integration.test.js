@@ -223,7 +223,9 @@ test("session-authenticated mutations record the real actor and request metadata
 });
 
 test("self-service security mutations emit attributed, bounded, non-enumerating audit events", async () => {
-  const user = await createUser({});
+  // /api/profile/* is CUSTOMER-only (requireCustomer) — see server.js and
+  // the profileCustomerOnly.integration.test.js regression this uncovered.
+  const user = await createUser({ accountType: "CUSTOMER" });
   const auth = await createSessionAuth(user.id);
   const headers = {
     ...sessionHeaders(auth),
@@ -661,12 +663,13 @@ async function createOrganization(prefix) {
   return org;
 }
 
-async function createUser({ organizationId, role }) {
+async function createUser({ organizationId, role, accountType }) {
   const user = await prisma.user.create({
     data: {
       email: `audit-${randomUUID()}@example.com`,
       displayName: "Audit User",
       passwordHash: "hash",
+      accountType,
       memberships: organizationId ? { create: { organizationId, role } } : undefined,
     },
   });

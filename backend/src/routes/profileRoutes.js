@@ -13,7 +13,7 @@ import { CSRF_COOKIE_NAME, buildCsrfCookieOptions } from "../lib/csrf.js";
 
 export function createProfileRouter(
   config,
-  { client, requireSessionMiddleware, csrfMiddleware },
+  { client, requireCustomerMiddleware, csrfMiddleware },
 ) {
   const router = express.Router();
   router.use((req, res, next) =>
@@ -22,7 +22,7 @@ export function createProfileRouter(
       : next(new ApiError(404, "Route not found")),
   );
   router.use(csrfMiddleware);
-  router.use(requireSessionMiddleware);
+  router.use(requireCustomerMiddleware);
 
   const mutationLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,

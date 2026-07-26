@@ -1,0 +1,340 @@
+{
+  "environment": "production",
+  "dryRun": true,
+  "productsAudited": 24,
+  "showroomsAudited": 8,
+  "summary": {
+    "keep": 3,
+    "rename": 0,
+    "unpublish": 29,
+    "remove": 0
+  },
+  "candidates": [
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "0ac810e1-f22c-4acc-9664-24e739547997",
+      "name": "[DEMO] Máy Ảnh Cổ",
+      "slug": "demo-camera",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "0dceb12e-26ba-4e6f-8f53-90db172037f8",
+      "name": "[DEMO] Mẫu Sơn Xe",
+      "slug": "demo-carpaint",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "0f0f94e4-80e8-41c0-b11b-9ee79111ace9",
+      "name": "[DEMO] BoomBox Night Edition",
+      "slug": "demo-boombox-night",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "3f1a0dea-70ba-4440-b54d-8b5b2f12bb30",
+      "name": "[DEMO] BoomBox",
+      "slug": "demo-boombox",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "4714c488-20f4-47f7-844f-72dc1fc4963e",
+      "name": "[DEMO] Áo Corset",
+      "slug": "demo-corset",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "5161e671-3b7b-4bba-8f21-8407b7b07647",
+      "name": "giaphong1",
+      "slug": "giaphong1",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "53ed44f6-18a7-4552-b6c1-dd767362eb76",
+      "name": "[DEMO] Water Bottle",
+      "slug": "demo-waterbottle",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "5567a471-46ce-4068-94a0-29d97f137538",
+      "name": "2 GIA PHONG",
+      "slug": "giaphong2",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "5ab5c453-61f7-417e-8c3b-a76edd05414d",
+      "name": "[DEMO] Cá Chẽm",
+      "slug": "demo-fish",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "638ec6ad-8c41-4244-a228-a2276643ef34",
+      "name": "4 GIAPHONG",
+      "slug": "giphong4",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "6d817c2a-5247-4513-a3db-52aa0c462009",
+      "name": "[DEMO] Bình Hoa Thủy Tinh",
+      "slug": "demo-vase",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "6fcf1ae0-2ec9-4a33-b783-164e3ab6b619",
+      "name": "[DEMO] Cáo",
+      "slug": "demo-fox",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "776d0bd4-4ed4-402d-8271-e6a2ecedd23f",
+      "name": "[DEMO] Đèn Lồng",
+      "slug": "demo-lantern",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "83d2a5ab-ca3e-4b98-b0fe-b2d52145f752",
+      "name": "[DEMO] Xe Đồ Chơi Racing",
+      "slug": "demo-toycar-racing",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "8cc9ca58-876d-44d7-a99c-1f64a93b6486",
+      "name": "6 giaphong",
+      "slug": "giaphong6",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "9a810966-4921-4b26-852c-5ba51dbcca18",
+      "name": "[DEMO] Xe Đồ Chơi",
+      "slug": "demo-toycar",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "b73bec3f-e61c-4185-9bba-2ee24a49964a",
+      "name": "3 giaphong",
+      "slug": "giaphong3",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "cb9e8271-147b-483a-b5e1-8b520366af97",
+      "name": "[DEMO] Tách Trà",
+      "slug": "demo-teacup",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "cd94989a-ce22-4e36-ab36-8c0d7c024653",
+      "name": "[DEMO] Giỏ Mây",
+      "slug": "demo-basket",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "daaba673-72e1-4f92-8cb4-21ab48fb6efd",
+      "name": "5 GIAPHONG",
+      "slug": "giaphong5",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "e639127f-c187-4e69-a1ed-34ce3f2df96d",
+      "name": "[DEMO] Trái Bơ",
+      "slug": "demo-avocado",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Product",
+      "targetId": "ec801db8-058d-4c11-86cc-36e42c725ad8",
+      "name": "[DEMO] Rồng",
+      "slug": "demo-dragon",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "127812d9-fc1c-453f-a853-8454df59e9b8",
+      "name": "[DEMO] Nhà Bếp & Đồ Dùng",
+      "slug": "demo-nh-b-p-d-ng",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "13336103-a55b-41a4-b8ad-9f067fd2d601",
+      "name": "ROOM1",
+      "slug": "room1",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PUBLISHED_WITHOUT_THUMBNAIL",
+        "PUBLISHED_WITHOUT_DESCRIPTION"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "7810119a-ecbf-4dd9-9fbf-bd899dbb3ea8",
+      "name": "[DEMO] Vật Liệu & Trưng Bày",
+      "slug": "demo-v-t-li-u-tr-ng-b-y",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "9cfef9c3-67b7-4b0e-8ac7-c6a437a23b37",
+      "name": "[DEMO] Điện Tử & Đồ Chơi",
+      "slug": "demo-i-n-t-ch-i",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "bc2c0e2d-caa7-4bdc-8acc-f6533f026d53",
+      "name": "[DEMO] Thời Trang & Cổ Điển",
+      "slug": "demo-th-i-trang-c-i-n",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "dbe40f31-f5a3-4084-a7ba-8662c852ee76",
+      "name": "[DEMO] Trang Trí Nội Thất",
+      "slug": "demo-trang-tr-n-i-th-t",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    },
+    {
+      "candidate": "unpublish",
+      "targetType": "Showroom",
+      "targetId": "ef18e241-3ee5-4ca4-b841-ae84d25b7e58",
+      "name": "[DEMO] Bộ Sưu Tập Tổng Hợp",
+      "slug": "demo-b-s-u-t-p-t-ng-h-p",
+      "status": "PUBLISHED",
+      "reasons": [
+        "PLACEHOLDER_LOOKING_NAME"
+      ]
+    }
+  ]
+}

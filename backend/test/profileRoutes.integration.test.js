@@ -42,7 +42,7 @@ test("profile flag disabled returns 404 before authentication or storage access"
     createProfileRouter(parseAccountFeatureConfig({}, {}), {
       client: new Proxy({}, { get: () => { throw new Error("database must not be touched"); } }),
       csrfMiddleware: () => { throw new Error("CSRF must not run while disabled"); },
-      requireSessionMiddleware: () => { throw new Error("auth must not run while disabled"); },
+      requireCustomerMiddleware: () => { throw new Error("auth must not run while disabled"); },
     }),
   );
   app.use(notFoundHandler);

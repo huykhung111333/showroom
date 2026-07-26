@@ -13,7 +13,7 @@ export function createProfileSessionRouter(
   {
     client,
     csrfMiddleware,
-    requireSessionMiddleware,
+    requireCustomerMiddleware,
     sessionCookieName,
     csrfCookieName,
     sessionCookieOptions,
@@ -27,7 +27,7 @@ export function createProfileSessionRouter(
       : next(new ApiError(404, "Route not found")),
   );
   router.use(csrfMiddleware);
-  router.use(requireSessionMiddleware);
+  router.use(requireCustomerMiddleware);
 
   router.get(
     "/sessions",

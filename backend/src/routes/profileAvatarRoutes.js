@@ -4,10 +4,10 @@ import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import { avatarInitiateSchema } from "../validation/avatarSchemas.js";
 import { completeAvatarUpload, deleteAvatar, initiateAvatarUpload, readLocalAvatar, storeLocalAvatarUpload } from "../lib/avatarService.js";
 
-export function createProfileAvatarRouter(config, { client, storage, csrfMiddleware, requireSessionMiddleware }) {
+export function createProfileAvatarRouter(config, { client, storage, csrfMiddleware, requireCustomerMiddleware }) {
   const router = express.Router();
   router.use((req, res, next) => config.features.profileAvatarEnabled ? next() : next(new ApiError(404, "Route not found")));
-  router.use(csrfMiddleware, requireSessionMiddleware);
+  router.use(csrfMiddleware, requireCustomerMiddleware);
   const userLimiter = (limit) => rateLimit({ windowMs: 3_600_000, limit, keyGenerator: (req) => req.actor.userId, standardHeaders: true, legacyHeaders: false, skip: () => process.env.NODE_ENV === "test" });
   const ipLimiter = rateLimit({ windowMs: 3_600_000, limit: config.rateLimits.profileAvatarInitPerHourIp, keyGenerator: (req) => ipKeyGenerator(req.ip), standardHeaders: true, legacyHeaders: false, skip: () => process.env.NODE_ENV === "test" });
 

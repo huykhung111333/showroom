@@ -36,7 +36,7 @@ import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
 import { auditAdminMutation, auditSelfServiceMutation } from "./middleware/audit.js";
-import { requireCustomer, requireSession } from "./middleware/auth.js";
+import { requireCustomer } from "./middleware/auth.js";
 import { buildCsrfCookieOptions, CSRF_COOKIE_NAME, csrfProtection } from "./lib/csrf.js";
 import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "./lib/sessionCookie.js";
 import { createProfileRouter } from "./routes/profileRoutes.js";
@@ -153,7 +153,7 @@ app.use(
   createProfileRouter(accountFeatureConfig, {
     client: prisma,
     csrfMiddleware: csrfProtection,
-    requireSessionMiddleware: requireSession,
+    requireCustomerMiddleware: requireCustomer,
   }),
 );
 app.use(
@@ -161,7 +161,7 @@ app.use(
   createProfileSessionRouter(accountFeatureConfig, {
     client: prisma,
     csrfMiddleware: csrfProtection,
-    requireSessionMiddleware: requireSession,
+    requireCustomerMiddleware: requireCustomer,
     sessionCookieName: SESSION_COOKIE_NAME,
     csrfCookieName: CSRF_COOKIE_NAME,
     sessionCookieOptions: buildSessionCookieOptions,
@@ -174,7 +174,7 @@ app.use(
     client: prisma,
     storage: profileMediaStorage,
     csrfMiddleware: csrfProtection,
-    requireSessionMiddleware: requireSession,
+    requireCustomerMiddleware: requireCustomer,
   }),
 );
 app.use("/api/admin", adminLimiter);
