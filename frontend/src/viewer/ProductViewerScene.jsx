@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { useThree } from "@react-three/fiber";
 import { CanvasTexture } from "three";
 import { filterHotspotsByHiddenLayers } from "../canvas/hotspotLayers";
@@ -45,10 +45,14 @@ export function ProductViewerScene({
   activeTourStepId,
   config,
   environmentConfig,
+  environmentRetryToken = 0,
+  environmentTimedOut = false,
   floorConfig,
   hiddenLayers,
   hotspotsVisible,
   lightingConfig,
+  modelRetryToken = 0,
+  modelTimedOut = false,
   modelUrl,
   onHotspotClick,
   onEnvironmentError,
@@ -79,17 +83,17 @@ export function ProductViewerScene({
       <ProductKeyLight castShadow={shadowEnabled && qualityProfile?.shadowEnabled !== false} intensity={dirIntensity} shadowMapSize={qualityProfile?.shadowMapSize} />
       <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
 
-      <Suspense fallback={null}>
-        <ProductEnvironment
-          background={showHdrBackground}
-          backgroundBlurriness={backgroundBlurriness}
-          config={environmentConfig}
-          onError={onEnvironmentError}
-          onReady={onEnvironmentReady}
-          resolution={qualityProfile?.environmentResolution}
-        />
-        {showFallbackBackground && <ShowcaseBackground />}
-      </Suspense>
+      <ProductEnvironment
+        background={showHdrBackground}
+        backgroundBlurriness={backgroundBlurriness}
+        config={environmentConfig}
+        onError={onEnvironmentError}
+        onReady={onEnvironmentReady}
+        resolution={qualityProfile?.environmentResolution}
+        retryToken={environmentRetryToken}
+        timedOut={environmentTimedOut}
+      />
+      {showFallbackBackground && <ShowcaseBackground />}
 
       {showGrid && (
         <gridHelper args={[20, 40, "#2d3748", "#1e2533"]} position={[0, 0.001, 0]} />
@@ -114,7 +118,9 @@ export function ProductViewerScene({
         activeMaterial={activeMaterial}
         onModelError={onModelError}
         onModelReady={onModelReady}
+        retryToken={modelRetryToken}
         selectedMaterialTargetName={selectedMaterialTargetName}
+        timedOut={modelTimedOut}
         url={modelUrl}
       />
 

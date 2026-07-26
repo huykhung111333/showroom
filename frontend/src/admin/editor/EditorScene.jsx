@@ -177,6 +177,7 @@ class ModelErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
+    useGLTF.clear?.(this.props.url);
     this.props.onError?.(error);
   }
 
@@ -186,7 +187,11 @@ class ModelErrorBoundary extends Component {
   }
 }
 
-export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig, selectedMaterialTargetName, viewMode, onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile }) {
+export function EditorScene({
+  activeColor, activeMaterial, modelUrl, draftConfig, environmentRetryToken = 0, environmentTimedOut = false,
+  modelRetryToken = 0, modelTimedOut = false, selectedMaterialTargetName, viewMode,
+  onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile,
+}) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const environmentConfig = draftConfig?.environmentConfig ?? null;
@@ -220,6 +225,8 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
         onError={onEnvironmentError}
         onReady={onEnvironmentReady}
         resolution={qualityProfile?.environmentResolution}
+        retryToken={environmentRetryToken}
+        timedOut={environmentTimedOut}
       />
       {showFallbackBackground && <ShowcaseBackground />}
 
@@ -244,9 +251,11 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
       )}
 
       {/* Contact shadows — not in showcase (no floor) */}
-      {/* Model */}
-      {modelUrl && (
-        <ModelErrorBoundary url={modelUrl} onError={onModelError}>
+      {/* Model: a resource the lifecycle controller marked timed_out stops
+          driving this suspending subtree entirely (A5) instead of waiting on
+          React Suspense, which has no notion of "give up after N seconds". */}
+      {modelUrl && !modelTimedOut && (
+        <ModelErrorBoundary key={`${modelUrl}:${modelRetryToken}`} url={modelUrl} onError={onModelError}>
           <Suspense fallback={<ModelFallback />}>
             <ProductModel
               activeColor={activeColor}
@@ -259,7 +268,7 @@ export function EditorScene({ activeColor, activeMaterial, modelUrl, draftConfig
         </ModelErrorBoundary>
       )}
 
-      {!modelUrl && <ModelFallback />}
+      {(!modelUrl || modelTimedOut) && <ModelFallback />}
 
       {/* Hotspot placer + markers (always rendered so markers show in all modes) */}
       <HotspotPlacer frameInterval={qualityProfile?.hotspotFrameInterval} />

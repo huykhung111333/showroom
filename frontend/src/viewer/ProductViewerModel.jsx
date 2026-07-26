@@ -15,15 +15,17 @@ export function ProductViewerModel({
   onModelError,
   onModelReady,
   onSurfaceClick,
+  retryToken = 0,
   selectedMaterialTargetName,
+  timedOut = false,
   url,
 }) {
-  if (!url) {
+  if (!url || timedOut) {
     return <ModelFallback onModelReady={onModelReady} />;
   }
 
   return (
-    <ModelErrorBoundary onError={onModelError} url={url}>
+    <ModelErrorBoundary key={`${url}:${retryToken}`} onError={onModelError} url={url}>
       <Suspense fallback={<ModelFallback />}>
         <LoadedProductModel
           activeColor={activeColor}

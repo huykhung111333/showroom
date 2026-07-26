@@ -1,6 +1,17 @@
-import { Component, useEffect } from "react";
-import { Environment } from "@react-three/drei";
+import { Component, Suspense, useEffect } from "react";
+import { Environment, useEnvironment } from "@react-three/drei";
 import { DefaultStudioEnvironment } from "./DefaultStudioEnvironment";
+
+/**
+ * Clears drei's HDR loader cache entry for `url` so a retry of the same URL
+ * re-fetches instead of reusing an entry that never settled or errored.
+ * Mirrors `useGLTF.clear(url)`, used the same way for models.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function clearProductEnvironmentCache(url) {
+  if (!url) return;
+  useEnvironment.clear?.({ files: url });
+}
 
 class ProductEnvironmentBoundary extends Component {
   constructor(props) {
@@ -13,6 +24,7 @@ class ProductEnvironmentBoundary extends Component {
   }
 
   componentDidCatch(error) {
+    clearProductEnvironmentCache(this.props.url);
     this.props.onError?.(error);
   }
 
@@ -26,19 +38,32 @@ function EnvironmentReadySignal({ onReady }) {
   return null;
 }
 
-export function ProductEnvironment({ background = false, backgroundBlurriness = 0.35, config, onError, onReady, resolution = 256 }) {
+/**
+ * HDR is a non-fatal resource (A2): it always has its own local Suspense
+ * boundary here so a stuck or rejected HDR request can never suspend or
+ * unmount an unrelated sibling (camera controller, model, renderer-
+ * preparation bridge) — only this component's own subtree falls back to
+ * Default Studio. `timedOut` lets the owning lifecycle controller force
+ * that fallback directly once its HDR budget elapses, without waiting on
+ * React Suspense (which has no concept of "give up after N seconds").
+ */
+export function ProductEnvironment({
+  background = false, backgroundBlurriness = 0.35, config, onError, onReady, resolution = 256, retryToken = 0, timedOut = false,
+}) {
   const url = config?.hdrReady !== false ? config?.hdrPublicUrl : null;
-  if (!url) return <DefaultStudioEnvironment />;
+  if (!url || timedOut) return <DefaultStudioEnvironment />;
   return (
-    <ProductEnvironmentBoundary key={url} onError={onError}>
-      <Environment
-        background={background}
-        backgroundBlurriness={backgroundBlurriness}
-        environmentIntensity={Number(config?.intensity ?? 1)}
-        files={url}
-        resolution={resolution}
-      />
-      <EnvironmentReadySignal onReady={onReady} />
-    </ProductEnvironmentBoundary>
+    <Suspense fallback={<DefaultStudioEnvironment />}>
+      <ProductEnvironmentBoundary key={`${url}:${retryToken}`} onError={onError} url={url}>
+        <Environment
+          background={background}
+          backgroundBlurriness={backgroundBlurriness}
+          environmentIntensity={Number(config?.intensity ?? 1)}
+          files={url}
+          resolution={resolution}
+        />
+        <EnvironmentReadySignal onReady={onReady} />
+      </ProductEnvironmentBoundary>
+    </Suspense>
   );
 }
