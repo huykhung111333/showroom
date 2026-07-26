@@ -46,14 +46,28 @@ export function reduceScenePreparation(state, event) {
     const resourceStatus = event.type === "RESOURCE_READY"
       ? "ready"
       : event.type === "RESOURCE_TIMEOUT" ? "timed_out" : "failed";
+    const reason = resourceStatus === "ready" ? undefined : (event.reason
+      ?? `${entry.id}_${event.type === "RESOURCE_TIMEOUT" ? "timeout" : "failed"}`);
+
+    // Idempotency guard: a resource that already reports this exact outcome
+    // for this attempt must return the *same* state reference, not just an
+    // equal-looking one. A callback re-firing on every parent render (e.g. a
+    // non-memoized onModelReady) would otherwise dispatch the identical
+    // RESOURCE_READY event repeatedly; without this guard the reducer always
+    // built a fresh object, dispatch()'s `next === state` short-circuit never
+    // tripped, and every repeat event triggered another notify -> re-render
+    // -> effect refire -> dispatch, an infinite loop (found via a real E2E
+    // failure, not the fake-timer unit tests, which never repeat an event).
+    if (state.resources[entry.id] === resourceStatus && state.degradedReasons[entry.id] === reason) {
+      return state;
+    }
 
     const resources = { ...state.resources, [entry.id]: resourceStatus };
     const degradedReasons = { ...state.degradedReasons };
     if (resourceStatus === "ready") {
       delete degradedReasons[entry.id];
     } else {
-      degradedReasons[entry.id] = event.reason
-        ?? `${entry.id}_${event.type === "RESOURCE_TIMEOUT" ? "timeout" : "failed"}`;
+      degradedReasons[entry.id] = reason;
     }
 
     const status = computeStatus(state.manifest, resources);

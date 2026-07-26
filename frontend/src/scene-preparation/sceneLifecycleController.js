@@ -70,6 +70,14 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
   return {
     generation,
     start() {
+      // React StrictMode dev double-invokes effects (mount -> cleanup ->
+      // mount) to catch missing cleanup; dispose() runs in between and must
+      // not permanently wedge a controller that is about to be restarted, or
+      // every real RESOURCE_READY/FAILED event silently no-ops for the rest
+      // of the component's life (nothing yields a terminal state; caught by
+      // the E2E fault-matrix run, not by the fake-timer unit tests, which
+      // never exercise a real mount/cleanup/remount cycle).
+      disposed = false;
       armTimers();
     },
     getState: () => state,

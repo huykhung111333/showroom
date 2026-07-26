@@ -17,6 +17,28 @@ test("scene readiness only follows its explicit generation manifest", () => {
   assert.equal(state.status, "assembled");
 });
 
+test("a repeat identical RESOURCE_READY is a true no-op, not just an equal-looking state", () => {
+  // A non-memoized onModelReady callback can refire on every parent render
+  // (its identity keeps changing) and redispatch the exact same event. If
+  // the reducer always returned a *new* object for that event regardless of
+  // whether anything changed, dispatch()'s `next === state` short-circuit
+  // would never trip, and every repeat event would renotify subscribers ->
+  // re-render -> refire the effect -> dispatch again: an infinite loop. This
+  // was a real regression, only caught by a live E2E run, not by any of the
+  // other reducer tests here (none of them dispatch the same event twice).
+  let state = createScenePreparationState("g1", manifest);
+  state = reduceScenePreparation(state, { type: "RESOURCE_READY", generation: "g1", id: "model" });
+  const again = reduceScenePreparation(state, { type: "RESOURCE_READY", generation: "g1", id: "model" });
+  assert.equal(again, state, "an identical repeat event must return the exact same reference");
+
+  state = reduceScenePreparation(state, { type: "RESOURCE_FAILED", generation: "g1", id: "environment", reason: "HDR_LOAD" });
+  const againFailed = reduceScenePreparation(state, { type: "RESOURCE_FAILED", generation: "g1", id: "environment", reason: "HDR_LOAD" });
+  assert.equal(againFailed, state, "an identical repeat failure must also return the exact same reference");
+
+  const differentReason = reduceScenePreparation(state, { type: "RESOURCE_FAILED", generation: "g1", id: "environment", reason: "OTHER" });
+  assert.notEqual(differentReason, state, "a genuinely different reason must still produce a new state");
+});
+
 test("stale generation events cannot mutate the current scene", () => {
   const state = createScenePreparationState("g2", manifest);
   assert.equal(reduceScenePreparation(state, { type: "RESOURCE_FAILED", generation: "g1", id: "model" }), state);

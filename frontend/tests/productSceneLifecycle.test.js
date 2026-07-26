@@ -7,6 +7,54 @@ const manifest = [
   { id: "environment", required: true, canDegrade: true },
 ];
 
+test("a repeat identical resource-ready event notifies subscribers exactly once, not forever", () => {
+  // Regression: a non-memoized onModelReady/onEnvironmentReady callback
+  // re-fires on every parent render because its identity changes each time
+  // (useProductSceneLifecycle returns a fresh object every call). Each
+  // refire redispatches the same RESOURCE_READY event. If the controller
+  // renotified on every one of those repeats, React would re-render ->
+  // refire the effect -> dispatch again, forever. Caught by a live
+  // showroom.smoke.spec.js run (a "Showcase" button Playwright could never
+  // click because the page never stopped re-rendering), not by any test
+  // above this one — none of them dispatch the same event twice.
+  const controller = createSceneLifecycleController({ generation: "g1", manifest });
+  let notifications = 0;
+  controller.subscribe(() => { notifications += 1; });
+  controller.start();
+
+  controller.reportResourceReady("model");
+  controller.reportResourceReady("model");
+  controller.reportResourceReady("model");
+  assert.equal(notifications, 1, "three identical repeat events must notify only once");
+
+  controller.dispose();
+});
+
+test("survives React StrictMode's dev mount -> cleanup -> mount double-invoke", (t) => {
+  // useProductSceneLifecycle's effect body is `controller.start(); return () =>
+  // controller.dispose();`. StrictMode (src/main.jsx wraps the whole app in
+  // it) runs that exact mount/cleanup/mount sequence once in dev, on the very
+  // same controller instance (useMemo only recreates it when `generation`
+  // changes). A controller whose dispose() permanently wedges itself would
+  // silently drop every real RESOURCE_READY/FAILED event and every timer for
+  // the rest of the component's life — exactly the regression this proves.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = createSceneLifecycleController({
+    generation: "g1",
+    manifest: [{ id: "model", required: true, canDegrade: false }],
+    timeouts: { model: 8_000 },
+  });
+
+  controller.start(); // mount
+  controller.dispose(); // StrictMode's simulated cleanup
+  controller.start(); // StrictMode's simulated remount — the real, lasting one
+
+  controller.reportResourceReady("model");
+  assert.equal(controller.getState().status, "preparing", "a real event after the double-invoke must not be dropped");
+
+  controller.dispose();
+});
+
 test("controller reaches ready and prepares the renderer exactly once", () => {
   const controller = createSceneLifecycleController({ generation: "g1", manifest });
   const snapshots = [];
