@@ -1511,8 +1511,49 @@ vertical slices before implementation:
   including the new test), full frontend unit suite (797/797), and a full
   `npm run test:e2e:ci` pass.
 
-  Still not done: shell/layout extraction, inspector composition, and
-  CSS-ownership separation.
+  **Shell/layout extracted 2026-07-26** (continued at user's explicit
+  request after being asked whether to stop). Done as three small,
+  independently-verified diffs rather than one large rewrite, per this
+  section's own stated principle — each extracted verbatim (no behavior
+  change) and confirmed with lint + the full editor/UX/publish-review E2E
+  suites (15/15) before moving to the next:
+
+  1. `showroom-editor/EditorDialogs.jsx` — the four top-level modal
+     dialogs (leave-without-saving, draft-revision conflict, unpublish
+     confirmation, session expired). Lowest risk: each is a boolean plus a
+     couple of callbacks.
+  2. `showroom-editor/PromotionBanner.jsx` — the local-capture promotion
+     status banner (uploading/done/failed + retry/dismiss).
+  3. `showroom-editor/EditorTopbar.jsx` — back/save-status, title,
+     workspace-status chips, preview/save/unpublish/publish-or-review
+     actions. The largest of the three (~95 lines, ~20 props); pulled
+     `findActiveReview`/`findLastResolvedReview`/`publishActionLabelKey`/
+     `hasPendingLocalCaptures` imports along with it since they'd become
+     fully unused in the parent otherwise (confirmed via lint's
+     no-unused-vars, not assumed) — same "don't leave a stray import
+     behind" discipline as the capture-promotion pass.
+
+  `ShowroomEditorPage.jsx`: 4,681 → 4,307 lines (original scoping figure)
+  after this pass, on top of the earlier save/API-orchestration and
+  capture-promotion reductions.
+
+  Verified: clean lint on every touched file, `showroom-v2-editor.spec.js`
+  + `showroom-editor-ux.spec.js` + `publishReview.e2e.spec.js` (15/15
+  combined — this exercises the topbar's Save/Publish/Submit-for-review
+  buttons and the dialogs directly, not just incidentally), and a full
+  `npm run release:verify` pass.
+
+  **Not done, correctly re-scoped after seeing the real remaining
+  surface:** what's left of the JSX body (`<div className="v2-body">`)
+  isn't further "shell" — it's ~35 sub-components (`ScenePanel`,
+  `MediaGalleryInspector`, gizmo/bridge components, etc.) already
+  logically separated as their own named functions *within this same
+  file*, just not yet moved to their own modules. That correctly *is* the
+  inspector-composition step the original sequencing already called out
+  as "last, since it already touches the most existing sub-components" —
+  moving ~15-20 components to their own files, each needing its own
+  prop/import verification, is a large, distinct piece of work, not a
+  continuation of this one. CSS-ownership separation remains open too.
 
 - X4: Device-backed scene budget benchmarks, visual regression, initial-route
   budget and GPU/material lifecycle measurement. **Requirements:** PERF-002,

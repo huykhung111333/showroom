@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, TransformControls, useProgress } from "@react-three/drei";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowLeft, ArrowUp, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, ImagePlus, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Save, Search, Send, Scale, Star, Trash2, Undo2, Unlock, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Box, Camera, ChevronDown, Crosshair, Copy, Ellipsis, Eye, EyeOff, Grid3X3, HelpCircle, Image, ImagePlus, Lightbulb, Lock, Maximize2, Minimize2, MousePointer2, Move, Package, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Search, Scale, Star, Trash2, Undo2, Unlock, Upload, X } from "lucide-react";
 import { Box3, Mesh, Plane, Raycaster, Vector3, PCFShadowMap } from "three";
 import { AdminError, ConfirmDialog, InfoHint, useToast } from "./AdminCommon";
 import {
@@ -19,7 +19,7 @@ import {
   uploadAssetFile,
   validateShowroomEditor,
 } from "./adminApi";
-import { canPublishDirect, canSubmitForReview, findActiveReview, findLastResolvedReview } from "./editor/publishReviewLogic";
+import { canPublishDirect, canSubmitForReview } from "./editor/publishReviewLogic";
 import { buildAssetStorageKey, fileExtension, resolveContentType } from "./assetUploadHelpers";
 import { ShowroomV2Scene } from "../showroom-v2/ShowroomV2Scene";
 import { SceneWarmupBridge } from "../showroom-v2/SceneWarmupBridge";
@@ -37,7 +37,6 @@ import {
   formatVectorSummary,
   MIN_PLACEMENT_SCALE,
   placementModelKey,
-  publishActionLabelKey,
   recoveryKey,
   roundTransform,
   upsertAsset,
@@ -93,8 +92,11 @@ import { EditorCameraController } from "./showroom-editor/cameraControls";
 import { WaypointsPanel } from "./showroom-editor/WaypointsPanel";
 import { useShowroomDraftActions, useShowroomDraftState } from "./showroom-editor/useShowroomDraftController";
 import { useLocalCapturePromotion } from "./showroom-editor/useLocalCapturePromotion";
+import { EditorDialogs } from "./showroom-editor/EditorDialogs";
+import { PromotionBanner } from "./showroom-editor/PromotionBanner";
+import { EditorTopbar } from "./showroom-editor/EditorTopbar";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
-import { displayGalleryTitle, hasPendingLocalCaptures, normalizeGallery, prettyAssetTitle } from "../stores/mediaGallery.js";
+import { displayGalleryTitle, normalizeGallery, prettyAssetTitle } from "../stores/mediaGallery.js";
 import { FpsCounter } from "../canvas/FpsCounter";
 import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 
@@ -1189,149 +1191,46 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   return (
     <div className="v2-editor-shell">
-      {confirmLeave && (
-        <ConfirmDialog
-          title={t("shell.leaveWithoutSavingTitle")}
-          description={t("shell.leaveWithoutSavingDescription")}
-          confirmLabel={t("shell.leave")}
-          confirmVariant="danger"
-          onConfirm={() => onNavigate("/admin/showrooms")}
-          onCancel={() => setConfirmLeave(false)}
-        />
-      )}
-      {conflict && (
-        <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("shell.showroomChangedElsewhere")}>
-          <div className="admin-dialog">
-            <div className="admin-dialog-inner">
-              <h3 className="admin-dialog-title">{t("shell.showroomChangedElsewhere")}</h3>
-              <p className="admin-dialog-desc">
-                {t("shell.conflictDescription")}
-              </p>
-              <div className="admin-dialog-actions">
-                <button type="button" disabled={conflictBusy} onClick={reloadLatestDraft}>
-                  {t("shell.reloadLatest")}
-                </button>
-                <button type="button" className="v2-toolbar-btn--danger" disabled={conflictBusy} onClick={keepMyChanges}>
-                  {t("shell.keepMyChanges")}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {confirmUnpublish && (
-        <ConfirmDialog
-          title={t("shell.unpublishTitle")}
-          description={t("shell.unpublishDescription")}
-          confirmLabel={t("shell.unpublish")}
-          confirmVariant="danger"
-          onConfirm={() => { setConfirmUnpublish(false); changeStatus("DRAFT"); }}
-          onCancel={() => setConfirmUnpublish(false)}
-        />
-      )}
-      {sessionExpired && (
-        <ConfirmDialog
-          title={t("shell.sessionExpiredTitle")}
-          description={t("shell.sessionExpiredDescription")}
-          confirmLabel={t("shell.signInAgain")}
-          onConfirm={() => (onSessionExpired ? onSessionExpired() : onNavigate("/admin"))}
-          onCancel={() => setSessionExpired(false)}
-        />
-      )}
-      <header className="v2-editor-topbar">
-        <div className="v2-topbar-left">
-          <button type="button" className="v2-toolbar-btn" onClick={back}><ArrowLeft size={15} /> {t("shell.back")}</button>
-          <span className={`v2-save-status v2-save-status--${autosaveStatus === "saving" ? "saving" : autosaveStatus === "conflict" ? "conflict" : isDirty ? "dirty" : "saved"}`}>
-            {autosaveStatus === "saving"
-              ? t("shell.savingEllipsis")
-              : autosaveStatus === "conflict"
-                ? t("shell.versionConflict")
-                : isDirty
-                  // Autosave deliberately never promotes a pending capture (see
-                  // saveDraft) — while draftConfig still references one, the
-                  // generic "unsaved changes" message would be misleading since
-                  // autosave otherwise silently keeps everything else in sync.
-                  ? (hasPendingLocalCaptures(config) ? t("shell.unsavedCapture") : t("shell.unsavedChanges"))
-                  : t("shell.saved")}
-          </span>
-        </div>
-
-        <div className="v2-editor-title">
-          <strong>{config.name || t("shell.untitledShowroom")}</strong>
-        </div>
-
-        <div className="v2-topbar-right">
-          <div className="v2-workspace-status" aria-label={t("shell.workspaceStatus")}>
-            <button
-              type="button"
-              className="v2-workspace-chip"
-              aria-label={`${navigationStatusText}. ${t("shell.openVisitorMovementSettings")}`}
-              onClick={() => {
-                clearEditorSelection();
-                setLeftPanelTab("waypoints");
-              }}
-            >
-              {navigationStatusText}
-            </button>
-            <button
-              type="button"
-              className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`}
-              aria-label={`${publishStatusText}. ${t("shell.openPublishReadiness")}`}
-              title={checklist?.valid ? t("shell.publishReadyTitle") : t("shell.publishNotReadyTitle")}
-              onClick={clearEditorSelection}
-            >
-              {publishStatusText}
-            </button>
-            <button
-              type="button"
-              className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`}
-              aria-label={`${sceneStatusText}. ${t("shell.openPerformanceStatus")}`}
-              title={t("shell.sceneHealthTitle")}
-              onClick={clearEditorSelection}
-            >
-              {sceneStatusText}
-            </button>
-          </div>
-          <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title={t("shell.previewTitle")}>{t("shell.preview")}</a>
-          <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"} title={t("shell.saveTitle")}>
-            <Save size={15} /> {t("shell.save")}
-          </button>
-          {["PUBLISHED", "UNLISTED"].includes(showroomMeta?.status) && (
-            <button type="button" className="v2-toolbar-btn" onClick={() => setConfirmUnpublish(true)} disabled={publishing} title={t("shell.unpublishTitleAction")}>
-              <EyeOff size={15} /> {t("shell.unpublish")}
-            </button>
-          )}
-          {submitForReviewAllowed ? (
-            (() => {
-              const activeReview = findActiveReview(reviews);
-              const lastResolvedReview = !activeReview ? findLastResolvedReview(reviews) : null;
-              if (activeReview) {
-                return (
-                  <span className="v2-toolbar-btn" role="status">
-                    {activeReview.status === "STALE" ? t("shell.reviewStale") : t("shell.reviewPending")}
-                  </span>
-                );
-              }
-              return (
-                <>
-                  <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={submitForReview} disabled={publishing} title={t("shell.publishTitleAction")}>
-                    <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.submitForReview")}
-                  </button>
-                  {lastResolvedReview?.status === "REJECTED" && (
-                    <span className="v2-toolbar-btn" role="alert">{t("shell.reviewRejected")}</span>
-                  )}
-                </>
-              );
-            })()
-          ) : (
-            directPublishAllowed && (
-              <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
-                <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t(publishActionLabelKey(showroomMeta?.status))}
-              </button>
-            )
-          )}
-        </div>
-      </header>
+      <EditorDialogs
+        confirmLeave={confirmLeave}
+        onCancelLeave={() => setConfirmLeave(false)}
+        onNavigate={onNavigate}
+        conflict={conflict}
+        conflictBusy={conflictBusy}
+        reloadLatestDraft={reloadLatestDraft}
+        keepMyChanges={keepMyChanges}
+        confirmUnpublish={confirmUnpublish}
+        onCancelUnpublish={() => setConfirmUnpublish(false)}
+        onConfirmUnpublish={() => { setConfirmUnpublish(false); changeStatus("DRAFT"); }}
+        sessionExpired={sessionExpired}
+        onSessionExpired={onSessionExpired}
+        onCancelSessionExpired={() => setSessionExpired(false)}
+        t={t}
+      />
+      <EditorTopbar
+        back={back}
+        autosaveStatus={autosaveStatus}
+        isDirty={isDirty}
+        config={config}
+        navigationStatusText={navigationStatusText}
+        publishStatusText={publishStatusText}
+        sceneStatusText={sceneStatusText}
+        checklist={checklist}
+        sceneHealth={sceneHealth}
+        clearEditorSelection={clearEditorSelection}
+        setLeftPanelTab={setLeftPanelTab}
+        previewUrl={previewUrl}
+        saveDraft={saveDraft}
+        showroomMeta={showroomMeta}
+        setConfirmUnpublish={setConfirmUnpublish}
+        publishing={publishing}
+        submitForReviewAllowed={submitForReviewAllowed}
+        reviews={reviews}
+        submitForReview={submitForReview}
+        directPublishAllowed={directPublishAllowed}
+        publish={publish}
+        t={t}
+      />
 
       {saveError && (
         <div className="v2-save-error" role="alert">
@@ -1340,31 +1239,12 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         </div>
       )}
 
-      {promotionState && (
-        <div className="v2-promotion-banner" role="status">
-          {promotionState.phase === "promoting" ? (
-            <span>{t("shell.promotionUploading", { count: promotionState.total })}</span>
-          ) : (
-            <>
-              <span>
-                {t("shell.promotionResult", { succeeded: promotionState.succeeded, total: promotionState.total })}
-                {promotionState.failed.length > 0 && t("shell.promotionFailedSuffix", { count: promotionState.failed.length })}
-              </span>
-              {promotionState.failed.length > 0 && (
-                <button type="button" className="v2-toolbar-btn" onClick={handleRetryPromotion}>
-                  {t("shell.promotionRetry")}
-                </button>
-              )}
-              <button
-                type="button"
-                className="v2-save-error-dismiss"
-                aria-label={t("shell.promotionDismiss")}
-                onClick={() => setPromotionState(null)}
-              >x</button>
-            </>
-          )}
-        </div>
-      )}
+      <PromotionBanner
+        promotionState={promotionState}
+        onRetry={handleRetryPromotion}
+        onDismiss={() => setPromotionState(null)}
+        t={t}
+      />
 
       <div className="v2-body">
         <aside className="v2-sidebar" aria-label={t("shell.showroomAssetsAndScene")}>
