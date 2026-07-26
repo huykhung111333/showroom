@@ -417,15 +417,31 @@ runtime contract.
 
 ## Open decisions before activation
 
-- Approve model request/parse timeout budgets separately from HDR and renderer
-  preparation budgets.
-- Decide the exact loader-cache invalidation adapter for GLTF and HDR in the
-  installed Drei/Three versions.
-- Confirm whether a pending replacement model shows only a neutral fallback or a
-  non-interactive image of the previous committed scene. The safer default is a
-  neutral fallback so authored hotspots cannot target stale geometry.
-- Decide whether lifecycle retry is always manual or permits one bounded automatic
-  retry for transient network failures.
+- **Resolved 2026-07-26 (owner):** Model request/parse timeout budget starts as a
+  placeholder — 8s desktop / 12s constrained (double the existing 4s/6s renderer
+  budget) — and is explicitly flagged as non-final in code/config until X4
+  (device-backed performance evidence, currently paused in `tasks/todo.md`)
+  produces real benchmark data to confirm or adjust it.
+- **Resolved (verified in code, no owner decision needed):** Loader-cache
+  invalidation adapter for the installed Drei `^10.7.7`/Three `^0.184.0`:
+  - GLTF: `useGLTF.clear(url)` — already used at
+    `frontend/src/viewer/ProductViewerModel.jsx:122`.
+  - HDR: `useEnvironment.clear({ files: url })` — exists in
+    `node_modules/@react-three/drei/core/useEnvironment.js:106` but is not yet
+    called anywhere; wiring it into HDR retry is in-scope for T3.
+- **Resolved 2026-07-26 (owner):** A pending replacement model shows only a
+  neutral fallback (reusing the existing wireframe-box `ModelFallback` pattern
+  from `frontend/src/viewer/ProductViewerModel.jsx`), never a non-interactive
+  image of the previous committed scene, so authored hotspots cannot target
+  stale geometry.
+- **Resolved 2026-07-26 (owner):** Lifecycle retry is always manual (no bounded
+  automatic retry for transient network failures), consistent with treating
+  model failure as fatal under the resource policy in A2.
+
+All four decisions are now recorded. Activation still additionally requires the
+condition on line 5-8 (production-readiness plan complete, or explicit
+owner reprioritization) — as of 2026-07-26 `tasks/todo.md` still has X4 and the
+final GO/NO-GO open, so this project remains **DEFERRED** pending one of those.
 
 ## Definition of done
 
