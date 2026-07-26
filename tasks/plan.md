@@ -1107,9 +1107,9 @@ response, and a mid-session reload, all in one flow, plus existing desktop
 mouse-driven coverage. **This is automated-emulation evidence (Playwright's
 viewport emulation + route delay), not a physical-device canary** — real
 iOS/Android/integrated-GPU coverage remains blocked on device access, same
-as OPS-004 (`tasks/todo.md`) and the explicitly-skipped X4. No human
-"canary approval" has been sought or granted; that remains open before G3's
-default-switch can be considered fully released (see G3 below).
+as OPS-004 (`tasks/todo.md`) and the explicitly-skipped X4. Release owner
+explicitly approved this automated-emulation canary as sufficient
+("duyệt") 2026-07-26.
 
 ### G3 — Default switch and legacy removal proposal
 
@@ -1137,16 +1137,21 @@ opens. Existing products are provably unaffected: their own
 `hotspotNavigation` value (or its absence) still drives `init()`'s
 `enabled === true` derivation exactly as before.
 
-**Not closed — genuinely gated, not something authorization can substitute
-for:** the acceptance criteria's own "after canary approval" and "a defined
-observation window" are a human sign-off and elapsed real-traffic time,
-neither of which this session can produce. Production's static-audit
+**Canary approval: granted 2026-07-26** (release owner: "duyệt").
+
+**Observation window: formally started 2026-07-26, not yet complete —
+elapsed real-traffic time cannot be fabricated regardless of
+authorization.** Release owner explicitly authorized starting the window
+now, understanding it needs real time to pass ("bắt đầu đếm từ bây giờ,
+biết là cần chờ thời gian thật"). The new runtime-mode counters
+(`npm run tour:runtime-mode:report`) went live in production as part of
+this session's deploy (commit `cf5a82e`), so the window's start point is
+that deploy's live timestamp, 2026-07-26. Production's static-audit
 evidence is already reassuring (0 legacy-only records, 32/46 already
-migrated, §G1 above) and the new runtime-mode counters
-(`npm run tour:runtime-mode:report`) are live and ready to accumulate real
-traffic, but nobody has actually watched a live canary yet, and zero
-real-traffic observation window has elapsed. Table/route removal was not
-attempted (out of scope even once the above closes — it needs its own
+migrated, §G1 above), but a future session must re-run the report against
+real accumulated traffic before concluding "zero legacy usage" and
+proposing removal — this session cannot shortcut that. Table/route removal
+was not attempted (out of scope even once the above closes — it needs its own
 separate reversible migration plan per this criterion).
 
 ## Phase 6 — Post-baseline architecture projects (deferred by owner)
