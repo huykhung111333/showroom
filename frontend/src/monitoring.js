@@ -91,7 +91,7 @@ export function recordProduct3dEvent(name, attributes = {}, value = null) {
         ? opaqueAssetKey(entry)
         : String(entry).slice(0, 120)]),
   );
-  if (import.meta.env.DEV) console.debug(`[product3d] ${name}`, safeAttributes, value);
+  if (import.meta.env?.DEV) console.debug(`[product3d] ${name}`, safeAttributes, value);
   if (!monitoringEnabled) return true;
   Sentry.addBreadcrumb({ category: "product3d", message: name, data: safeAttributes, level: "info" });
   if (Number.isFinite(value)) {
@@ -124,7 +124,7 @@ export function initLoadTimingObserver() {
       const transferKb =
         entry.transferSize > 0 ? Math.round(entry.transferSize / 1024) : null;
 
-      if (import.meta.env.DEV) {
+      if (import.meta.env?.DEV) {
         const sizeLabel = transferKb !== null ? `, ${transferKb} KB transferred` : "";
         console.debug(`[perf] ${type} loaded: ${durationMs} ms${sizeLabel} — ${filename}`);
       }

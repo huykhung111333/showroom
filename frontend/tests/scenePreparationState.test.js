@@ -108,6 +108,17 @@ test("retrying a degradable resource clears its degraded reason until it resettl
   assert.equal(Object.keys(state.degradedReasons).length, 0);
 });
 
+test("RESET replaces the state outright regardless of the previous generation", () => {
+  let state = createScenePreparationState("g1", manifest);
+  state = reduceScenePreparation(state, { type: "RESOURCE_READY", generation: "g1", id: "model" });
+  assert.equal(state.status, "loading");
+
+  state = reduceScenePreparation(state, { type: "RESET", generation: "g2", manifest });
+  assert.equal(state.generation, "g2");
+  assert.equal(state.status, "loading");
+  assert.equal(Object.keys(state.resources).length, 0);
+});
+
 test("switching A -> B -> A creates independent generations with no cross-talk", () => {
   let stateA1 = createScenePreparationState("A", manifest);
   stateA1 = reduceScenePreparation(stateA1, { type: "RESOURCE_READY", generation: "A", id: "model" });

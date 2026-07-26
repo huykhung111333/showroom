@@ -31,6 +31,9 @@ function computeStatus(manifest, resources) {
 }
 
 export function reduceScenePreparation(state, event) {
+  if (event.type === "RESET") {
+    return createScenePreparationState(event.generation, event.manifest);
+  }
   if (event.generation !== state.generation) return state;
 
   if (event.type === "RESOURCE_READY" || event.type === "RESOURCE_FAILED" || event.type === "RESOURCE_TIMEOUT") {

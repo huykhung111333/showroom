@@ -1,0 +1,93 @@
+import { createScenePreparationState, reduceScenePreparation } from "./scenePreparationState.js";
+
+const DEFAULT_RESOURCE_TIMEOUT_MS = 8_000;
+
+function performanceNow() {
+  return globalThis.performance?.now?.() ?? Date.now();
+}
+
+/**
+ * Pure (React-free, monitoring-free) core of the Product scene lifecycle
+ * controller. Kept separate from useProductSceneLifecycle.js so the
+ * timer/attempt/terminal behavior can be unit tested directly with
+ * node:test's fake timers, without a React renderer or a Vite/Sentry
+ * environment. Construction itself must stay side-effect-free (no timers
+ * armed) so the React wrapper can build one inside useMemo without
+ * violating render purity; call `start()` from an effect to actually arm
+ * the initial timers. Observability (T6) subscribes via `onTerminal`
+ * rather than this module reaching into monitoring.js directly.
+ */
+export function createSceneLifecycleController({ generation, manifest, timeouts = {}, onTerminal }) {
+  let state = createScenePreparationState(generation, manifest);
+  const listeners = new Set();
+  const timers = new Map();
+  const startedAt = performanceNow();
+  let reported = false;
+  let disposed = false;
+
+  function notify() {
+    for (const listener of listeners) listener(state);
+  }
+
+  function armTimers() {
+    if (disposed) return;
+    for (const item of manifest) {
+      const attemptId = state.attempts[item.id] ?? 0;
+      const key = `${item.id}:${attemptId}`;
+      const settled = state.resources[item.id] !== undefined;
+      if (settled || timers.has(key)) continue;
+      const budgetMs = timeouts[item.id] ?? DEFAULT_RESOURCE_TIMEOUT_MS;
+      const timer = setTimeout(() => {
+        timers.delete(key);
+        dispatch({ type: "RESOURCE_TIMEOUT", generation, id: item.id, attemptId, reason: "timeout" });
+      }, budgetMs);
+      timers.set(key, timer);
+    }
+  }
+
+  function reportIfTerminal() {
+    if (reported || !["ready", "degraded", "failed"].includes(state.status)) return;
+    reported = true;
+    onTerminal?.({
+      generation,
+      reason: Object.values(state.degradedReasons ?? {}).join(",") || state.result,
+      result: state.status,
+      durationMs: performanceNow() - startedAt,
+    });
+  }
+
+  function dispatch(event) {
+    if (disposed) return;
+    const next = reduceScenePreparation(state, event);
+    if (next === state) return;
+    state = next;
+    armTimers();
+    reportIfTerminal();
+    notify();
+    if (state.status === "assembled") dispatch({ type: "PREPARING", generation });
+  }
+
+  return {
+    generation,
+    start() {
+      armTimers();
+    },
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    reportResourceReady: (id) => dispatch({ type: "RESOURCE_READY", generation, id, attemptId: state.attempts[id] ?? 0 }),
+    reportResourceFailed: (id, reason) => dispatch({
+      type: "RESOURCE_FAILED", generation, id, reason, attemptId: state.attempts[id] ?? 0,
+    }),
+    retryResource: (id) => dispatch({ type: "RETRY", generation, id }),
+    completeRendererPreparation: (result) => dispatch({ type: "PREPARED", generation, result }),
+    dispose() {
+      disposed = true;
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      listeners.clear();
+    },
+  };
+}
