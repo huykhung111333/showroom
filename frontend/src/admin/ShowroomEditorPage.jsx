@@ -3,6 +3,7 @@ import { OrbitControls, TransformControls } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Raycaster, Vector3, PCFShadowMap } from "three";
+import "../showroom-v2/showroomV2.css";
 import { AdminError, useToast } from "./AdminCommon";
 import {
   createProductDraft,

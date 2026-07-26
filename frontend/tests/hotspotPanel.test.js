@@ -5,7 +5,12 @@ import { describe, it } from "node:test";
 // HotspotPanel is a React component (no DOM renderer under node --test), so we
 // assert on its source plus the i18n keys the new list actions depend on.
 const panelSource = readFileSync(new URL("../src/admin/editor/HotspotPanel.jsx", import.meta.url), "utf8");
-const editorStyles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+// X3 (MAINT-002) split .pe-* rules out of index.css into their own
+// ownership file, loaded by ProductVisualEditorPage.jsx — concatenate both
+// so these source-text assertions still find them.
+const editorStyles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8")
+  + "\n"
+  + readFileSync(new URL("../src/admin/editor/productEditor.css", import.meta.url), "utf8");
 const en = JSON.parse(readFileSync(new URL("../src/i18n/locales/en/editor.json", import.meta.url), "utf8"));
 const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/editor.json", import.meta.url), "utf8"));
 

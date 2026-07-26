@@ -8,6 +8,14 @@ import { duplicateCandidateCount, hasDuplicateCandidates } from "../src/admin/ed
 // assert on its source, same pattern as hotspotForm.test.js.
 const panelSource = readFileSync(new URL("../src/admin/editor/GalleryPanel.jsx", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../src/admin/adminApi.js", import.meta.url), "utf8");
+// X3 (MAINT-002) split .pe-* rules out of index.css into their own
+// ownership file, loaded by ProductVisualEditorPage.jsx — concatenate both
+// so these source-text assertions still find them.
+function readEditorCss() {
+  return readFileSync(new URL("../src/index.css", import.meta.url), "utf8")
+    + "\n"
+    + readFileSync(new URL("../src/admin/editor/productEditor.css", import.meta.url), "utf8");
+}
 
 describe("GalleryPanel asset purpose tags", () => {
   it("filters the image library picker by purpose tag, not the whole IMAGE pool", () => {
@@ -41,13 +49,13 @@ describe("GalleryPanel media overview", () => {
   it("keeps both the panel summary and gallery manager in a vertical list", () => {
     assert.ok(panelSource.includes("pe-media-summary-list"));
     assert.ok(panelSource.includes("pe-gallery-list"));
-    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const cssSource = readEditorCss();
     assert.ok(cssSource.includes(".pe-media-summary-list { display: grid; grid-template-columns: 1fr;"));
     assert.ok(cssSource.includes(".pe-gallery-manager .pe-gallery-list { grid-template-columns: 1fr;"));
   });
 
   it("does not leave the other manager's sections in the dialog layout", () => {
-    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const cssSource = readEditorCss();
     assert.ok(cssSource.includes(".pe-media-manager .pe-editor-section.is-hidden { display: none; }"));
   });
 
@@ -58,7 +66,7 @@ describe("GalleryPanel media overview", () => {
   });
 
   it("uses stable cover and split gallery manager layouts", () => {
-    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const cssSource = readEditorCss();
     assert.ok(cssSource.includes(".pe-media-manager__surface {"));
     assert.ok(cssSource.includes("height: min(680px, calc(100vh - 48px));"));
     assert.ok(cssSource.includes(".pe-gallery-manager__surface { grid-template-columns:"));
@@ -66,7 +74,7 @@ describe("GalleryPanel media overview", () => {
 
   it("uses the same two-pane manager model for the catalog cover", () => {
     assert.ok(panelSource.includes("pe-cover-selected-pane"));
-    const cssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const cssSource = readEditorCss();
     assert.ok(cssSource.includes(".pe-cover-manager__surface { grid-template-columns:"));
     assert.ok(cssSource.includes(".pe-cover-manager .pe-thumbnail-card__media"));
   });

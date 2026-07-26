@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Vector2, Vector3, PCFShadowMap } from "three";
+import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { accountLibraryApi } from "../../account/accountLibraryApi.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";

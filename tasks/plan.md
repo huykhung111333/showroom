@@ -1616,7 +1616,80 @@ vertical slices before implementation:
   first caught the `markerDisplayControls.test.js` regression above, the
   second confirmed the fix.
 
-  Still not done: CSS-ownership separation (the one remaining X3 item).
+  **CSS-ownership separation — closed 2026-07-26.** `src/index.css`
+  (17,010 lines) was the app's single global stylesheet, imported once in
+  `main.jsx` and eagerly loaded on every page — including the public
+  landing/product/showroom pages, which never render Product Editor
+  (`.pe-*`, ~1,030 top-level selector lines) or Showroom Editor (`.v2-*`,
+  ~719 lines) markup at all. `scripts/check-bundle.js`'s existing
+  PERF-002 gate confirmed the real cost: the initial public-catalog route
+  was at 225.2 KB gzip against its 250 KB budget, with `index.css` alone
+  contributing 46.4 KB of that — real, measured waste, not a hypothetical
+  one.
+
+  Wrote a one-off Node script (brace-depth CSS parser, not regex-on-lines)
+  that walked `index.css` top to bottom, classified every top-level rule
+  (and one level of `@media`/`@supports` nesting) by its selector's class
+  prefix, and routed `.pe-*` rules into `src/admin/editor/productEditor.css`
+  and `.v2-*` rules into `src/showroom-v2/showroomV2.css`, preserving each
+  bucket's original relative order (cascade-safety: within-bucket order
+  never changed, and cross-bucket specificity ties are impossible since
+  prefixed selectors are strictly more specific than anything already in
+  the shared file). Selector groups mixing prefixes (e.g.
+  `.pv-hotspot-pin, .pe-hotspot-pin` — the hotspot pin is intentionally
+  styled identically in the public viewer and the admin editor) were
+  auto-detected and left untouched in the shared file rather than guessed
+  at; 15 such groups were found and correctly excluded from the move.
+  Verified structurally before wiring anything up: brace balance in all
+  three output files, and that both prefixes' CSS custom-property
+  definitions (`.pe-shell { --pe-text: ... }`, `:root { --v2-bg: ... }`)
+  stayed co-located with (or globally available to) everything that
+  consumes them.
+
+  Wired with a plain `import "./productEditor.css"` in
+  `ProductVisualEditorPage.jsx` and `import "../showroom-v2/showroomV2.css"`
+  in both `ShowroomV2Viewer.jsx` and `ShowroomEditorPage.jsx` (the CSS is
+  duplicated across the viewer and editor's separate lazy chunks rather
+  than sharing one import point — both were already excluded from the
+  eager bundle, so the duplication costs nothing against the budget gate
+  and keeps the two lazy consumers decoupled). Confirmed every `.pe-`/`.v2-`
+  consumer (`HotspotPin.jsx`, `ShowroomV2Scene.jsx`, `WaypointMarker.jsx`,
+  `ProductModalOverlay.jsx`, all of `admin/showroom-editor/*`) is reached
+  through one of these three entry points before wiring anything.
+
+  Result, verified via `npm run build` + `node scripts/check-bundle.js`:
+  initial public-catalog route dropped from 225.2 KB → 199.0 KB gzip
+  (CSS specifically: 46.4 KB → 20.2 KB), taking headroom against the 250 KB
+  PERF-002 budget from 24.8 KB to 51.0 KB.
+
+  A real regression was caught by the full suite, not lint (same pattern
+  as the `markerDisplayControls.test.js` catch above): five source-text
+  tests read `index.css` directly and asserted on `.pe-*`/`.v2-*` content
+  now living in the split files — `viewerStyles.test.js`,
+  `galleryPanel.test.js`, `productEditorModes.test.js`,
+  `hotspotPanel.test.js`, `hotspotPlacement.test.js`. Fixed by having each
+  read and concatenate the relevant split file alongside `index.css`
+  (same assertions, correct source). Other `index.css`-reading tests
+  (`hotspotPin.test.js`, `hotspotMediaViewer.test.js`,
+  `adminStickyLayout.test.js`, `landingPage.test.js`) check only
+  unprefixed or `.pv-*`/`.admin-*` selectors that never moved, and needed
+  no change.
+
+  Verified: 71/71 targeted E2E (editor/UX/publish-review/admin/public
+  smoke), a real running dev build visually spot-checked via
+  chrome-devtools (public landing page and a live showroom viewer, whose
+  v2-styled error/retry state confirmed `showroomV2.css` loads and
+  applies correctly — the admin Product/Showroom Editor pages were not
+  visually spot-checked, since doing so would have required resetting
+  credentials on a locally-running backend that wasn't started by this
+  session), and two full `npm run release:verify` passes (backend,
+  frontend unit, all 71 Playwright E2E specs) — the first caught the five
+  source-text regressions above, the second confirmed the fix and passed
+  clean end to end.
+
+  **X3 is now fully closed** — save/API orchestration, capture-promotion
+  coupling, shell/layout, inspector composition, and CSS-ownership
+  separation are all done.
 
 - X4: Device-backed scene budget benchmarks, visual regression, initial-route
   budget and GPU/material lifecycle measurement. **Requirements:** PERF-002,
@@ -1828,11 +1901,12 @@ pass in order.
       approval; monitoring evidence and the final human sign-off remain.
 - [~] **Gate 4** (production maturity): X1–X7, delivered incrementally, none
       blocking Gate 2 unless measurement shows otherwise. X7 closed
-      2026-07-25; X1, X2, X5, X6 closed 2026-07-26 (local evidence only).
-      X3 partially done 2026-07-26 — save/API orchestration extracted with
-      characterization-test coverage added first; capture-promotion
+      2026-07-25; X1, X2, X3, X5, X6 closed 2026-07-26 (local evidence
+      only). X3 done in full: save/API orchestration, capture-promotion
       coupling, shell/layout, inspector composition, and CSS-ownership
-      separation remain. X4 blocked on device access, same constraint as O4.
+      separation (`ShowroomEditorPage.jsx` 4,681 → 1,650 lines;
+      `index.css`'s eager public-route CSS cost cut from 46.4 KB to
+      20.2 KB gzip). X4 blocked on device access, same constraint as O4.
 - [ ] Provider, backup, monitoring and rollout evidence is current (O1–O3).
 - [ ] No unapproved production mutation occurred.
 - [ ] A human owner makes the final GO/NO-GO decision.

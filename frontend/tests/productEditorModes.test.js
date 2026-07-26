@@ -16,7 +16,12 @@ const commandPaletteSource = readFileSync(new URL("../src/admin/editor/EditorCom
 const editorSceneSource = readFileSync(new URL("../src/admin/editor/EditorScene.jsx", import.meta.url), "utf8");
 const introPanelSource = readFileSync(new URL("../src/admin/editor/IntroPanel.jsx", import.meta.url), "utf8");
 const settingsPanelSource = readFileSync(new URL("../src/admin/editor/SettingsPanel.jsx", import.meta.url), "utf8");
-const editorCssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+// X3 (MAINT-002) split .pe-* rules out of index.css into their own
+// ownership file, loaded by ProductVisualEditorPage.jsx — concatenate both
+// so these source-text assertions still find them.
+const editorCssSource = readFileSync(new URL("../src/index.css", import.meta.url), "utf8")
+  + "\n"
+  + readFileSync(new URL("../src/admin/editor/productEditor.css", import.meta.url), "utf8");
 
 describe("Product Editor modes", () => {
   it("does not expose the removed legacy Tour authoring tab", () => {

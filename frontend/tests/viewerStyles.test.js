@@ -1,6 +1,6 @@
 /**
  * CSS rule assertions for v2 viewer visual polish.
- * Reads index.css directly — no browser required.
+ * Reads index.css + showroomV2.css directly — no browser required.
  *
  * Task 3.3: hover label positioning + fade transition; crosshair dot state.
  */
@@ -12,7 +12,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(__dir, "../src/index.css"), "utf8");
+// X3 (MAINT-002) split .v2-* rules out of index.css into their own
+// ownership file, loaded by ShowroomV2Viewer.jsx/ShowroomEditorPage.jsx —
+// concatenate both so these source-text assertions still find them.
+const css = readFileSync(join(__dir, "../src/index.css"), "utf8")
+  + "\n"
+  + readFileSync(join(__dir, "../src/showroom-v2/showroomV2.css"), "utf8");
 
 /** Extract the first CSS rule block for a given selector. */
 function ruleBlock(selector) {
