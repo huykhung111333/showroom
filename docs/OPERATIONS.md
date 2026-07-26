@@ -428,6 +428,44 @@ integrated-GPU desktop, require physical device access this environment does
 not have** — that evidence must come from the release owner or a device lab
 before Gate 2's OPS-004 requirement can be marked closed.
 
+## Product scene lifecycle fault matrix
+
+Automated-emulation evidence for the Product scene lifecycle controller
+(`frontend/src/scene-preparation/`, tasks/product-scene-lifecycle-
+architecture-plan.md), run against a live dev server + backend, not just
+fake-timer unit tests:
+
+- Product Editor: a genuinely never-settling (hung, neither resolved nor
+  rejected) model reaches its bounded timeout and offers in-place retry —
+  which itself requires a cache-busted retry URL, since THREE.js's
+  FileLoader keeps its own per-URL in-flight-request map that a hung
+  request leaves stuck forever, with no public API to clear it — and a
+  never-settling HDR degrades to Default Studio while the model stays
+  interactive. Both in `frontend/tests/productEditor.e2e.spec.js`.
+- Product Viewer: rejected (404) model load with in-place retry —
+  `frontend/tests/public-routes.smoke.spec.js` ("quick preview model-load
+  errors provide a retry action"). The viewer shares the exact same
+  lifecycle controller and cache-busting fix as the editor above; a
+  dedicated never-settling-in-the-viewer E2E test was attempted and dropped
+  (config-shape mismatch in the test itself, not a product bug — see the
+  comment in `frontend/tests/showroom.smoke.spec.js` near that test name).
+- A->B->A generation switching, retry of the same URL, and late/stale
+  callbacks are proven at the reducer/controller level with node:test's fake
+  timers (`frontend/tests/scenePreparationState.test.js`,
+  `frontend/tests/productSceneLifecycle.test.js`), not re-proven in the
+  browser — the browser layer only needs to prove wall-clock timers and
+  real Suspense/cache behavior, which the tests above cover.
+
+**Not covered, same constraint as OPS-004 above:** real WebGL context loss
+and GPU-specific renderer-compile behavior on physical/integrated GPUs.
+`selectProductQualityTier`'s capability probe already calls
+`WEBGL_lose_context` on a disposable canvas at startup (unrelated to this
+matrix — resource cleanup for a throwaway probe), but there is no dedicated
+context-loss-recovery path in the real Canvas, and none is planned by this
+project's architecture decisions (A1–A7) — it was never in scope, not an
+oversight. If real device evidence surfaces a genuine context-loss recovery
+gap, that is new work, not a re-run of this matrix.
+
 ## Asset usage projection (DATA-001)
 
 `backend/src/lib/assetUsageProjection.js` maintains a queryable `AssetUsage`

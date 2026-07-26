@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, useGLTF } from "@react-three/drei";
 import { useTranslation } from "react-i18next";
 import {
   Copy,
@@ -20,6 +20,7 @@ import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { CameraMotionController } from "../camera-motion/CameraMotionController";
 import { ScenePreparationCoordinator } from "../scene-preparation/ScenePreparationCoordinator";
 import { useProductSceneLifecycle } from "../scene-preparation/useProductSceneLifecycle";
+import { withRetryCacheBuster } from "../scene-preparation/resourceRetryUrl";
 import { ProductPerformanceMonitor } from "../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../quality/useProductQuality";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
@@ -120,6 +121,11 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const environmentTimedOut = sceneState.resources.environment === "timed_out";
   const modelRetryToken = sceneState.attempts.model ?? 0;
   const environmentRetryToken = sceneState.attempts.environment ?? 0;
+  // A retry must target a URL THREE.js's FileLoader has never seen before —
+  // its own per-URL in-flight-request map has no public way to clear a
+  // request that never settled (see resourceRetryUrl.js) — so a retry
+  // fetches a cache-busted variant of the same asset instead of the bare URL.
+  const modelFetchUrl = withRetryCacheBuster(product.modelUrl, modelRetryToken);
 
   const handleEnvironmentReady = useCallback(() => {
     lifecycle.reportResourceReady("environment");
@@ -134,8 +140,14 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     lifecycle.reportResourceFailed("model", "MODEL_LOAD");
   }, [lifecycle]);
   const handleRetryModel = useCallback(() => {
+    // A resource that timed out (never threw, never resolved) leaves its
+    // promise sitting forever in drei's URL-keyed GLTF cache; the error
+    // boundary's own useGLTF.clear() only runs on a *thrown* error, so a
+    // retry after a genuine hang would otherwise remount the suspending
+    // subtree only to reuse that same stuck promise.
+    if (product.modelUrl) useGLTF.clear?.(product.modelUrl);
     lifecycle.retryResource("model");
-  }, [lifecycle]);
+  }, [lifecycle, product.modelUrl]);
 
   const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
@@ -490,7 +502,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               lightingConfig={viewerState.lightingConfig}
               modelRetryToken={modelRetryToken}
               modelTimedOut={modelTimedOut}
-              modelUrl={product.modelUrl}
+              modelUrl={modelFetchUrl}
               onEnvironmentError={handleEnvironmentError}
               onEnvironmentReady={handleEnvironmentReady}
               onHotspotClick={handleHotspotClick}

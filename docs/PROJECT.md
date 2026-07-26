@@ -28,8 +28,12 @@ Implemented and covered in the current checkout:
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
   ordered hotspot navigation, intro animation, preview tokens, and click counts.
   Product editor and all Product viewer modes share one camera-motion owner and
-  a generation-scoped scene preparation coordinator; failed HDR/GPU preparation
-  degrades to the internal studio environment without trapping the loading UI.
+  one Product scene lifecycle controller (`useProductSceneLifecycle`), mounted
+  above Canvas/Suspense so a hung Model or HDR request cannot suspend it. Model
+  is fatal (failed, in-place retry, no reload); HDR/renderer failures degrade
+  to the internal studio environment and the scene stays interactive. Every
+  resource event is generation- and attempt-scoped so late/stale callbacks and
+  rapid model/HDR switching cannot resurrect a superseded attempt.
 - Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
   publishing, room types, environment/lighting, IMAGE placements, local GLB
   imports, lifecycle transitions, scale validation, and active-render telemetry.
@@ -131,9 +135,23 @@ deployed without separate evidence.
   its READY HDR asset to a public URL; snapshots never persist that URL. Empty or
   unresolved environments use Default Studio, and Product runtime does not load
   Drei third-party presets.
-- Scene readiness follows an explicit model/HDR/variant manifest and generation.
-  Stale callbacks are ignored; HDR/compile timeout is degraded while model load
-  failure is failed.
+- Scene readiness is owned by one lifecycle controller
+  (`frontend/src/scene-preparation/`) shared by Product Editor and every
+  Product Viewer mode: `loading -> assembled -> preparing -> ready | degraded |
+  failed`, driven by a pure reducer (`scenePreparationState.js`) plus a
+  React-free controller (`sceneLifecycleController.js`) that owns per-resource
+  timeout budgets so a hung request still reaches a bounded terminal state
+  without waiting on React Suspense. `generationId` covers asset identity only
+  (model/HDR URL); color/material selection reuses the same generation. Each
+  resource retry increments its own `attemptId`; events whose attempt no
+  longer matches are ignored, so late callbacks and rapid switching cannot
+  resurrect a superseded attempt. Model failure is fatal (in-place retry, no
+  page reload); HDR and renderer-compile failure degrade to Default Studio
+  without blocking interaction. Model/HDR each mount in their own local
+  Suspense boundary so one resource's fault can never suspend the other or the
+  controller. Terminal outcomes are reported to `product3d.scene_prepare`
+  (generation opaqued, never a raw asset URL) with reason, result, retry
+  count, and duration.
 - Quality profiles are deterministic (`high`, `balanced`, `constrained`) and set
   DPR, shadows, environment resolution and hotspot work frequency. A session may
   lower quality after sustained p95 frame time over 33 ms, but never auto-raise it.

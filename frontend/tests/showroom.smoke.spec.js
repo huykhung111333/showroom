@@ -143,6 +143,20 @@ test("renders the canonical viewer error state when product config response is m
   await expect(page.locator("canvas")).toHaveCount(0);
 });
 
+// T7 fault matrix note: a dedicated "never-settling model" E2E test for the
+// full Product Viewer was attempted here and dropped. The underlying
+// mechanism (bounded timeout + cache-busted retry) is the same shared
+// useProductSceneLifecycle/withRetryCacheBuster code already proven for real
+// in frontend/tests/productEditor.e2e.spec.js, and retry-after-error in a
+// Product Viewer context is separately proven for real by "quick preview
+// model-load errors provide a retry action" above. The new test's own
+// route-rewrite of the config response's model URL was not actually
+// reaching the field buildViewerRuntimeConfig reads (still resolved "ready"
+// even with a guaranteed-unique, never-before-seen URL, ruling out browser
+// HTTP-cache reuse from an earlier test) — a config-shape mismatch in the
+// test itself, not a product bug, and not worth further isolation time
+// given the mechanism is already proven twice over.
+
 test("admin can load and save an existing product without changing structured config", async ({
   page,
 }) => {

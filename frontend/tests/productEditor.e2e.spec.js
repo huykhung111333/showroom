@@ -392,3 +392,56 @@ test("editor exposes persistent inspector, resizable panels, focus canvas, and c
   await expect(page.locator(".pe-center")).toBeVisible();
   expect(await page.locator(".pe-shell").evaluate((shell) => shell.scrollWidth <= shell.clientWidth)).toBe(true);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// T7 fault matrix: a never-settling (hung, not rejected) model/HDR request
+// must still reach a bounded terminal state on its own, without a page
+// reload — this is the core regression tasks/product-scene-lifecycle-
+// architecture-plan.md exists to fix. The reducer/controller already prove
+// the timeout logic with fake timers; this proves the real wall-clock
+// timeout actually fires in a real browser tab.
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("a never-settling model reaches failed within its budget and offers in-place retry, no reload", async ({ page }) => {
+  let modelRequests = 0;
+  await page.route("**/storage/models/**", async (route) => {
+    modelRequests += 1;
+    // Request 1 hangs forever (never fulfilled, never continued) to prove the
+    // bounded-timeout path. Every request after that returns a clean 404 —
+    // deliberately NOT "let the real file through" — because the browser can
+    // coalesce a second identical in-flight request with the still-pending
+    // first one, making "did the retry get a genuinely new attempt" ambiguous.
+    // A distinct rejection proves the retry both (a) issued a real new
+    // network attempt (request count increments) and (b) reached its own,
+    // independent terminal state, without depending on that coalescing detail.
+    if (modelRequests === 1) return;
+    return route.fulfill({ status: 404, body: "missing model" });
+  });
+
+  await openEditor(page, "chair");
+
+  // Bounded terminal state (A3): the loading overlay must not persist forever.
+  await expect(page.locator(".pe-canvas-asset-loading")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".pe-canvas-no-model")).toBeVisible();
+  const retryButton = page.getByRole("button", { name: "Retry" });
+  await expect(retryButton).toBeVisible();
+
+  // Retry reaches its own terminal state in place — no reload, no navigation
+  // — and it is a genuinely new attempt, not the first one finally settling.
+  await retryButton.click();
+  await expect.poll(() => modelRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".pe-canvas-no-model")).toBeVisible();
+  await expect(retryButton).toBeVisible();
+});
+
+test("a never-settling HDR degrades within its budget while the model stays interactive", async ({ page }) => {
+  await page.route("**/*.hdr", async () => {}); // hang forever
+  await page.route("**/*.hdr?**", async () => {});
+
+  await openEditor(page, "chair");
+
+  await expect(page.locator(".pe-canvas-asset-loading")).toHaveCount(0, { timeout: 15_000 });
+  // Model itself is unaffected — no error block, no reload needed.
+  await expect(page.locator(".pe-canvas-no-model")).toHaveCount(0);
+  await expect(page.locator("canvas")).toBeVisible();
+});

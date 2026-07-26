@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import { OrbitControls, GizmoHelper, GizmoViewport, useGLTF } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorScene } from "./EditorScene";
 import { CameraMotionController } from "../../camera-motion/CameraMotionController";
@@ -11,6 +11,7 @@ import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
 import { useProductSceneLifecycle } from "../../scene-preparation/useProductSceneLifecycle";
+import { withRetryCacheBuster } from "../../scene-preparation/resourceRetryUrl";
 import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../../quality/useProductQuality";
 
@@ -216,13 +217,25 @@ export function ProductEditorCanvas() {
   });
   const sceneState = lifecycle.state;
 
+  const modelTimedOut = sceneState.resources.model === "timed_out";
+  const environmentTimedOut = sceneState.resources.environment === "timed_out";
+  const modelRetryToken = sceneState.attempts.model ?? 0;
+  const environmentRetryToken = sceneState.attempts.environment ?? 0;
+  // A retry must target a URL THREE.js's FileLoader has never seen before —
+  // its own per-URL in-flight-request map has no public way to clear a
+  // request that never settled (see resourceRetryUrl.js) — so a retry
+  // fetches a cache-busted variant of the same asset instead of the bare URL.
+  // (HDR's equivalent busting lives inside ProductEnvironment.jsx itself,
+  // which already owns environmentRetryToken/environmentTimedOut.)
+  const modelFetchUrl = withRetryCacheBuster(modelUrl, modelRetryToken);
+
   const handleModelReady = useCallback((event) => {
-    if (!event?.url || event.url !== modelUrl) return;
+    if (!event?.url || event.url !== modelFetchUrl) return;
     setModelFrame(event.frame ?? null);
     setModelMaterialOptions(event.materialOptions);
-    reportActiveModelStatus({ modelUrl: event.url, status: "ready" });
+    reportActiveModelStatus({ modelUrl, status: "ready" });
     lifecycle.reportResourceReady("model");
-  }, [lifecycle, modelUrl, reportActiveModelStatus, setModelMaterialOptions]);
+  }, [lifecycle, modelFetchUrl, modelUrl, reportActiveModelStatus, setModelMaterialOptions]);
 
   const handleModelError = useCallback((error) => {
     reportActiveModelStatus({ modelUrl, status: "failed" });
@@ -230,6 +243,13 @@ export function ProductEditorCanvas() {
   }, [lifecycle, modelUrl, reportActiveModelStatus]);
 
   const handleRetryModel = useCallback(() => {
+    // Best-effort: also clear drei's own cache entry for the bare URL, so a
+    // future attempt 0 (e.g. after remounting on this same broken product)
+    // does not immediately reuse it. The cache-busted fetch URL above is
+    // what actually makes *this* retry work — THREE.FileLoader's internal
+    // in-flight map has no public clear API, so a same-URL retry alone
+    // would still queue onto the original stuck request regardless.
+    if (modelUrl) useGLTF.clear?.(modelUrl);
     reportActiveModelStatus({ modelUrl, status: "loading" });
     lifecycle.retryResource("model");
   }, [lifecycle, modelUrl, reportActiveModelStatus]);
@@ -240,11 +260,6 @@ export function ProductEditorCanvas() {
   const handleEnvironmentError = useCallback(() => {
     lifecycle.reportResourceFailed("environment", "HDR_LOAD");
   }, [lifecycle]);
-
-  const modelTimedOut = sceneState.resources.model === "timed_out";
-  const environmentTimedOut = sceneState.resources.environment === "timed_out";
-  const modelRetryToken = sceneState.attempts.model ?? 0;
-  const environmentRetryToken = sceneState.attempts.environment ?? 0;
 
   const showNoModel = !modelUrl;
   const showLoadError = modelUrl && sceneState.status === "failed";
@@ -298,7 +313,7 @@ export function ProductEditorCanvas() {
           environmentTimedOut={environmentTimedOut}
           modelRetryToken={modelRetryToken}
           modelTimedOut={modelTimedOut}
-          modelUrl={modelUrl}
+          modelUrl={modelFetchUrl}
           onEnvironmentError={handleEnvironmentError}
           onEnvironmentReady={handleEnvironmentReady}
           onModelError={handleModelError}

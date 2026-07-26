@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect } from "react";
 import { Environment, useEnvironment } from "@react-three/drei";
 import { DefaultStudioEnvironment } from "./DefaultStudioEnvironment";
+import { withRetryCacheBuster } from "../scene-preparation/resourceRetryUrl";
 
 /**
  * Clears drei's HDR loader cache entry for `url` so a retry of the same URL
@@ -52,14 +53,19 @@ export function ProductEnvironment({
 }) {
   const url = config?.hdrReady !== false ? config?.hdrPublicUrl : null;
   if (!url || timedOut) return <DefaultStudioEnvironment />;
+  // A retry must target a URL THREE.js's FileLoader has never seen before —
+  // its own per-URL in-flight-request map has no public way to clear a
+  // request that never settled (see resourceRetryUrl.js) — so a retry
+  // fetches a cache-busted variant of the same asset instead of the bare URL.
+  const fetchUrl = withRetryCacheBuster(url, retryToken);
   return (
     <Suspense fallback={<DefaultStudioEnvironment />}>
-      <ProductEnvironmentBoundary key={`${url}:${retryToken}`} onError={onError} url={url}>
+      <ProductEnvironmentBoundary key={`${url}:${retryToken}`} onError={onError} url={fetchUrl}>
         <Environment
           background={background}
           backgroundBlurriness={backgroundBlurriness}
           environmentIntensity={Number(config?.intensity ?? 1)}
-          files={url}
+          files={fetchUrl}
           resolution={resolution}
         />
         <EnvironmentReadySignal onReady={onReady} />

@@ -84,9 +84,22 @@ history.
 - Product editor/viewer have one imperative camera owner. Programmatic motion and
   user interaction share a spherical-orbit state machine; Zustand does not receive
   per-frame camera writes. Showroom migration to this runtime is deferred.
-- Product scene preparation is generation-scoped and bounded. Model failure is
-  fatal; optional HDR or renderer preparation failure is degraded and falls back
-  to Default Studio so interaction remains available.
+- Product scene preparation has one lifecycle owner
+  (`frontend/src/scene-preparation/`) shared by Product Editor and every
+  Product Viewer mode, mounted above Canvas/Suspense — not inside it — so a
+  hung Model or HDR request cannot suspend the controller itself and always
+  reaches a bounded terminal state (`ready`/`degraded`/`failed`) within its
+  own resource-specific timeout budget. `generationId` tracks asset identity
+  only; each resource's own `attemptId` increments on retry so late/stale
+  callbacks and rapid model/HDR switching can never resurrect a superseded
+  attempt or apply to the wrong generation. Model failure is fatal, with
+  in-place retry (no page reload); HDR or renderer-compile failure degrades
+  to Default Studio and never blocks interaction. Retrying after a resource
+  timed out (as opposed to a thrown load error) must also clear that
+  resource's loader cache (`useGLTF.clear`/`useEnvironment.clear`) before
+  the new attempt, or the retry reuses the same never-settling promise —
+  the error boundary's own cache-clear only fires on a thrown error, not a
+  hang, which a real timed-out-retry E2E test caught.
 - Product quality is derived from validated model complexity and coarse capability
   buckets. Runtime adaptation is monotonic downward within a session; filenames
   and manual operator bypasses are not quality inputs.
