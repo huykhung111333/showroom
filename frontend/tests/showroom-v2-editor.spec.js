@@ -143,6 +143,85 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
   }
 });
 
+// Characterization coverage for X3 (MAINT-001): the local-capture/promotion
+// saga (captureViewportImage/resolvePendingLocalCaptures in
+// ShowroomEditorPage.jsx) has no prior E2E coverage, despite being the next
+// riskiest piece slated for extraction — it touches a live WebGL canvas, a
+// local blob-URL placeholder, and a real upload attempt triggered from
+// inside saveDraft. This locks in current behavior first.
+//
+// STORAGE_PROVIDER=local (this E2E environment) has directUpload: false
+// (localStorageProvider.js) — assertDirectUpload() 409s any createUpload
+// call, so promotion genuinely cannot succeed here; only R2 supports it.
+// That's real, current, by-design behavior (every other E2E test that
+// "adds" an asset uses a pre-seeded fixture row, never a live upload), so
+// this test characterizes the real local-environment path: capture,
+// attempted promotion fails, the failed-upload banner and retry affordance
+// appear, and — critically — the draft save is correctly blocked rather
+// than silently writing an invalid local-* placeholder id.
+test("capturing the viewport as a thumbnail: local storage can't promote it, so save is blocked with a retryable failure banner", async ({ page }) => {
+  test.setTimeout(60_000);
+  const showroom = await createShowroom(page, `Capture E2E ${Date.now()}`);
+  const consoleErrors = collectConsoleErrors(page);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+
+    await page.getByTitle("Media").click();
+    await expect(page.locator(".v2-media-panel")).toBeVisible();
+
+    // Before capture: no thumbnail selected, preview button disabled/empty.
+    const preview = page.locator(".v2-thumbnail-panel__preview");
+    await expect(preview).toHaveClass(/is-empty/);
+    await expect(page.getByText("No catalog image")).toBeVisible();
+
+    await page.getByRole("button", { name: "Capture current view" }).click();
+
+    // Capture is synchronous from the UI's perspective (canvas -> blob ->
+    // local repository) — the placeholder's blob-URL preview must render
+    // immediately, with no network round trip yet (nothing is uploaded
+    // until save).
+    await expect(preview).toHaveClass(/is-clickable/);
+    await expect(preview.locator("img")).toBeVisible();
+    // A pending local capture gets its own, more specific dirty-indicator
+    // text (not the generic "Unsaved changes") — see
+    // hasPendingLocalCaptures in ShowroomEditorPage.jsx.
+    await expect(page.getByText("Capture not saved yet — click Save to upload it")).toBeVisible();
+
+    const capabilities = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().endsWith("/api/admin/uploads/capabilities"),
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await capabilities;
+
+    const banner = page.locator(".v2-promotion-banner");
+    await expect(banner).toContainText("0/1 uploaded.");
+    await expect(banner).toContainText("1 failed");
+    await expect(banner.getByRole("button", { name: "Retry" })).toBeVisible();
+
+    // The draft must never be patched with the unresolved local-* id —
+    // resolvePendingLocalCaptures returning { ok: false } must block
+    // saveDraft entirely, not just fail the upload and save anyway.
+    const draft = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    expect(draft.ok()).toBe(true);
+    const draftBody = await draft.json();
+    expect(draftBody.draft?.configSnapshot?.thumbnailAssetId ?? null).toBeNull();
+    // The dirty-capture indicator must still show (nothing was silently
+    // discarded) rather than falling back to a generic/misleading state.
+    await expect(page.getByText("Capture not saved yet — click Save to upload it")).toBeVisible();
+
+    // Dismissing the banner closes it without touching the pending capture.
+    await banner.getByRole("button", { name: "Dismiss upload status" }).click();
+    await expect(banner).toBeHidden();
+    await expect(preview.locator("img")).toBeVisible();
+
+    expect(consoleErrors.values()).toEqual([]);
+  } finally {
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
 // Characterization coverage for X3 (MAINT-001): saveDraft/reloadLatestDraft/
 // keepMyChanges in ShowroomEditorPage.jsx have no prior E2E coverage despite
 // being the riskiest part of a planned extraction (draft-revision-conflict

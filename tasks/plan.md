@@ -1460,9 +1460,59 @@ vertical slices before implementation:
   specs, and — now confirmed genuinely clean rather than just "not yet
   touched" — frontend lint) green end-to-end.
 
-  Still not done, unchanged from the scoping above: untangling the
-  capture-promotion coupling, shell/layout extraction, inspector
-  composition, and CSS-ownership separation.
+  **Capture-promotion coupling untangled 2026-07-26** (user explicitly
+  authorized continuing, then explicitly chose "write the E2E
+  characterization test first" when offered the option to stop instead).
+  Following the same recommended order as the save/API-orchestration pass:
+  wrote the missing safety net first, then extracted.
+
+  New characterization test
+  (`frontend/tests/showroom-v2-editor.spec.js`, "capturing the viewport as
+  a thumbnail: local storage can't promote it, so save is blocked with a
+  retryable failure banner") surfaced a real environment constraint before
+  any refactor: `localStorageProvider.js` has `directUpload: false`, and
+  `assertDirectUpload()` hard-403s any `createUpload` call against it — so
+  the capture→promote→upload success path can *never* be exercised in this
+  local/E2E environment (only R2 supports direct upload), which is also
+  why no other E2E test uploads a real new file — they all use pre-seeded
+  fixture assets. Re-scoped the test to characterize the real, current
+  local-environment path instead of an untestable one: capture succeeds
+  locally (blob → local repository → placeholder preview), Save triggers
+  the promotion attempt, it fails cleanly (`UPLOAD_UNAVAILABLE`), the
+  failed-upload banner and Retry button appear, and — the one genuinely
+  security/data-integrity-relevant assertion — the draft is proven to
+  never be patched with the unresolved `local-*` placeholder id (would
+  400 anyway, but this proves `saveDraft`'s `if (!preflight.ok) return
+  false` guard actually fires).
+
+  Extraction: `captureRepoRef`/`promotionState` (declared far earlier in
+  the original file than the functions using them, with nothing in
+  between ever reading either — confirmed by grep before moving) and
+  `captureViewportImage`/`handleCaptureThumbnail`/
+  `handleCaptureGalleryImage`/`resolvePendingLocalCaptures` all moved into
+  `frontend/src/admin/showroom-editor/useLocalCapturePromotion.js`, called
+  at the same relative position as the original inline code (same
+  ordering constraint as the save/API-orchestration hook:
+  `resolvePendingLocalCaptures` must exist before `useShowroomDraftActions`
+  is called). `handleRetryPromotion` (composes `resolvePendingLocalCaptures`
+  + `saveDraft`) stays inline — it inherently needs both, and `saveDraft`
+  only exists after `useShowroomDraftActions`, so it can't move into
+  either hook without recreating the same ordering problem. The file's two
+  local-only utilities (`canvasToBlob`, `waitForNextAnimationFrame`) moved
+  with their only caller; `upsertAsset` was NOT duplicated — the new file
+  imports the same one from `showroomEditorHelpers.js` still used
+  elsewhere in the page, guaranteeing identical behavior rather than a
+  parallel reimplementation.
+
+  Verified: zero ESLint errors/warnings on both touched files (no new
+  hook-order findings this time, unlike the save/API-orchestration pass —
+  attributed to preserving the exact original call-site position and
+  dependency arrays), the full `showroom-v2-editor.spec.js` suite (6/6,
+  including the new test), full frontend unit suite (797/797), and a full
+  `npm run test:e2e:ci` pass.
+
+  Still not done: shell/layout extraction, inspector composition, and
+  CSS-ownership separation.
 
 - X4: Device-backed scene budget benchmarks, visual regression, initial-route
   budget and GPU/material lifecycle measurement. **Requirements:** PERF-002,
