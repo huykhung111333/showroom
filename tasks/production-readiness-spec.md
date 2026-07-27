@@ -1,6 +1,6 @@
 # Spec: Production Readiness Remediation
 
-**Status:** Reviewed draft — technical findings validated; open decisions remain  
+**Status:** Approved for local implementation — external actions require separate authorization
 **Scope:** F01–F16 from the production-readiness review  
 **System:** Showroom 3D product-showroom application
 

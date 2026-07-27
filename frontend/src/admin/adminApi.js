@@ -2,6 +2,7 @@ import { validateProductsResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
 import { buildAuthHeaders } from "./authHeaders";
 import { getCsrfToken, setCsrfToken } from "./csrfToken";
+import { setAdminSessionHint } from "./adminSessionHint.js";
 
 const API_BASE_URL = normalizeBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -14,13 +15,20 @@ export async function loginAdmin(emailOrUsername, password, rememberMe = false) 
     body: JSON.stringify({ emailOrUsername, password, rememberMe }),
   });
   setCsrfToken(me?.csrfToken);
+  setAdminSessionHint(true);
   return me;
 }
 
 export async function fetchMe() {
-  const me = await fetchJson("/admin/auth/me");
-  setCsrfToken(me?.csrfToken);
-  return me;
+  try {
+    const me = await fetchJson("/admin/auth/me");
+    setCsrfToken(me?.csrfToken);
+    setAdminSessionHint(true);
+    return me;
+  } catch (error) {
+    if (error?.status === 401) setAdminSessionHint(false);
+    throw error;
+  }
 }
 
 export async function logoutAdmin() {
@@ -28,6 +36,7 @@ export async function logoutAdmin() {
     await fetchJson("/admin/auth/logout", { method: "POST" });
   } finally {
     setCsrfToken(null);
+    setAdminSessionHint(false);
   }
 }
 

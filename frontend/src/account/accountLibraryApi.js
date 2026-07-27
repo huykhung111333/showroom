@@ -31,6 +31,12 @@ export function createAccountLibraryApi({
   }
 
   async function loadFavoriteState(targetType, targetId, options = {}) {
+    // Anonymous public pages must not probe an endpoint that intentionally
+    // answers 401. The cookie-backed auth check remains authoritative whenever
+    // the local hint says a customer session may exist.
+    if (authApi.hasCustomerSessionHint?.() === false) {
+      return { available: false, favorite: false };
+    }
     const capabilities = await authApi.loadCapabilities();
     if (!capabilities.accountLibraryEnabled) return { available: false, favorite: false };
     const me = await authApi.fetchMe();

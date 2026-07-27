@@ -23,6 +23,7 @@ import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
 import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
+import { hasAdminSessionHint } from "./adminSessionHint.js";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { getCsrfToken } from "./csrfToken.js";
@@ -100,7 +101,10 @@ export function AdminApp({ location, navigate }) {
   const { t } = useTranslation("admin");
   const { t: tAccount } = useTranslation("account");
   const [me, setMe] = useState(null);
-  const [authChecked, setAuthChecked] = useState(false);
+  // No session hint means there's nothing to verify, so start already-checked
+  // instead of flipping it synchronously inside the effect below (which
+  // would trigger an extra render pass for a value known at mount time).
+  const [authChecked, setAuthChecked] = useState(() => !hasAdminSessionHint());
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMode, setSidebarMode] = useState(readAdminSidebarMode);
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
@@ -124,6 +128,7 @@ export function AdminApp({ location, navigate }) {
 
   useEffect(() => {
     clearLegacyAdminTokens();
+    if (!hasAdminSessionHint()) return undefined;
     let active = true;
     fetchMe()
       .then((payload) => { if (active) setMe(payload); })

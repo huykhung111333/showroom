@@ -1,12 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
-import { encodeCursorForSort, parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
-import {
-  serializeShowroom,
-  serializeShowroomCard,
-  showroomCardSelect,
-  showroomInclude,
-} from "../lib/showroomService.js";
+import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
+import { listPublicShowroomCards } from "../lib/publicShowroomCard.js";
+import { serializeShowroom, showroomInclude } from "../lib/showroomService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -15,28 +11,13 @@ const router = express.Router();
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { limit, offset, cursor, sort, where, countWhere, orderBy } = parseShowroomCatalogQuery(req.query);
-    // Fetch one extra row (never returned) purely to detect whether a next
-    // page exists, so `nextCursor` doesn't require a second query.
-    const [rows, total] = await Promise.all([
-      prisma.showroom.findMany({
-        where,
-        select: showroomCardSelect,
-        orderBy,
-        take: limit + 1,
-        skip: cursor ? undefined : offset,
-      }),
-      prisma.showroom.count({ where: countWhere }),
-    ]);
-    const hasMore = rows.length > limit;
-    const items = hasMore ? rows.slice(0, limit) : rows;
-    res.json({
-      data: items.map((item) => serializeShowroomCard(req, item)),
-      total,
-      limit,
-      offset,
-      nextCursor: hasMore ? encodeCursorForSort(sort, items[items.length - 1]) : null,
-    });
+    res.json(
+      await listPublicShowroomCards(
+        req,
+        parseShowroomCatalogQuery(req.query),
+        prisma,
+      ),
+    );
   }),
 );
 

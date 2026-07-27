@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import process from "node:process";
 import { assertNoSeriousA11yViolations } from "./a11y.js";
 

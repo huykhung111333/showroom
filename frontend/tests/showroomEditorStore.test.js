@@ -343,6 +343,8 @@ describe("showroom editor placement lock", () => {
 
     getState().duplicatePlacement(id);
     assert.equal(getState().draftConfig.placements.length, 2);
+    assert.notEqual(getState().draftConfig.placements[1].id, id);
+    assert.notEqual(getState().draftConfig.placements[1].localId, getState().draftConfig.placements[0].localId);
 
     getState().removePlacement(id);
     assert.equal(getState().draftConfig.placements.length, 1);

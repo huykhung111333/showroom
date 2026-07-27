@@ -56,6 +56,43 @@ export function validateProductCatalogResponse(value) {
   };
 }
 
+export function validateShowroomCatalogResponse(value) {
+  assertObject(value, "showroom catalog");
+  if (!Array.isArray(value.data)) {
+    throw createMalformedApiError("showroom catalog.data must be an array");
+  }
+  return {
+    data: value.data.map((showroom, index) => {
+      const path = `showroom catalog.data[${index}]`;
+      assertObject(showroom, path);
+      const spaceType = requireNonEmptyString(showroom.spaceType, `${path}.spaceType`);
+      if (!["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"].includes(spaceType)) {
+        throw createMalformedApiError(`${path}.spaceType must be a valid showroom space type`);
+      }
+      return {
+        id: requireNonEmptyString(showroom.id, `${path}.id`),
+        name: requireNonEmptyString(showroom.name, `${path}.name`),
+        slug: normalizeOptionalString(showroom.slug, `${path}.slug`),
+        description: normalizeOptionalString(showroom.description, `${path}.description`),
+        spaceType,
+        thumbnailAssetId: normalizeOptionalString(showroom.thumbnailAssetId, `${path}.thumbnailAssetId`),
+        thumbnailUrl: normalizeOptionalString(showroom.thumbnailUrl, `${path}.thumbnailUrl`),
+        placementCount: requireNonNegativeInteger(showroom.placementCount, `${path}.placementCount`),
+        publishedAt: normalizeOptionalString(showroom.publishedAt, `${path}.publishedAt`),
+      };
+    }),
+    total: requireNonNegativeInteger(value.total, "showroom catalog.total"),
+    limit: requireNonNegativeInteger(value.limit, "showroom catalog.limit"),
+    offset: requireNonNegativeInteger(value.offset, "showroom catalog.offset"),
+    // Only cursor-capable sorts (see backend publicCatalogQuery.js) send this;
+    // omitted entirely for offset-only requests, so it's only normalized
+    // (and re-attached) when the server actually sent the key.
+    ...(value.nextCursor !== undefined
+      ? { nextCursor: normalizeOptionalString(value.nextCursor, "showroom catalog.nextCursor") }
+      : {}),
+  };
+}
+
 function normalizeModelAsset(value, path) {
   if (value == null) return null;
   assertObject(value, path);

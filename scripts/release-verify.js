@@ -30,7 +30,12 @@ assertLocalDatabase();
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
+  // Two independently-maintained gates (different exception files:
+  // security-exceptions.json vs scripts/dependency-audit-policy.json) from a
+  // branch merge — kept both rather than guessing which exception set is
+  // still current without a fresh `npm audit` run to check.
   ["dependency vulnerability audit", () => run("node", ["scripts/audit-gate.js", "backend", "frontend", "workers/asset-proxy"])],
+  ["dependency audits", () => run("npm", ["run", "security:audit"])],
   ["Prisma schema", () => run("npm", ["exec", "--", "prisma", "validate"], "backend")],
   ["Prisma client", () => run("npm", ["run", "prisma:generate"], "backend")],
   ["migration readiness", () => run("node", ["scripts/verify-migrations.js"], "backend")],

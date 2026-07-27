@@ -58,6 +58,15 @@ export function buildCatalogApiQuery(state, { cursor = null, offsetIndex = 0 } =
   return query;
 }
 
+export function mergeCatalogItems(...batches) {
+  const seenIds = new Set();
+  return batches.flat().filter((item) => {
+    if (seenIds.has(item.id)) return false;
+    seenIds.add(item.id);
+    return true;
+  });
+}
+
 function clampPage(value) {
   const page = Number.parseInt(value ?? "1", 10);
   return Number.isInteger(page) && page > 0 ? Math.min(page, MAX_CATALOG_PAGE) : 1;

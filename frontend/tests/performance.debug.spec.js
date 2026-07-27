@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { env } from "node:process";
@@ -17,6 +17,22 @@ const STABLE_CI_BUDGETS = {
   glbBytes: 40_000_000,
   hdrBytes: 110_000_000,
 };
+const PUBLIC_WEB_PROFILES = [
+  {
+    id: "fast-4g",
+    latencyMs: 20,
+    downloadBytesPerSecond: (4 * 1024 * 1024) / 8,
+    uploadBytesPerSecond: (3 * 1024 * 1024) / 8,
+    lcpBudgetMs: 2_500,
+  },
+  {
+    id: "slow-3g",
+    latencyMs: 400,
+    downloadBytesPerSecond: (400 * 1024) / 8,
+    uploadBytesPerSecond: (400 * 1024) / 8,
+    lcpBudgetMs: 6_000,
+  },
+];
 
 test.skip(env.PERF_DEBUG !== "1", "Run manually with PERF_DEBUG=1");
 test.setTimeout(180_000);
@@ -203,6 +219,87 @@ test("reports showroom editor 100-placement interaction performance", async ({ p
     await deleteShowroom(page, showroom.id);
   }
 });
+
+test("records public catalog web vitals on the approved network profiles", async ({ page }, testInfo) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  await page.addInitScript(() => {
+    window.__showroomWebVitals = { cls: 0, lcp: 0 };
+    new PerformanceObserver((list) => {
+      const entries = list.getEntries();
+      window.__showroomWebVitals.lcp = entries.at(-1)?.startTime ?? 0;
+    }).observe({ type: "largest-contentful-paint", buffered: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput) window.__showroomWebVitals.cls += entry.value;
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+
+  const evidence = [];
+  for (const profile of PUBLIC_WEB_PROFILES) {
+    await cdp.send("Network.clearBrowserCache");
+    await applyNetworkProfile(cdp, profile);
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.waitForTimeout(1_000);
+    const metrics = await page.evaluate(() => ({
+      cls: window.__showroomWebVitals.cls,
+      lcpMs: Math.round(window.__showroomWebVitals.lcp),
+    }));
+    evidence.push({ profile, metrics });
+  }
+
+  await applyNetworkProfile(cdp, {
+    id: "unthrottled",
+    latencyMs: 0,
+    downloadBytesPerSecond: -1,
+    uploadBytesPerSecond: -1,
+  });
+  console.log(`[public-web-vitals] ${JSON.stringify(evidence, null, 2)}`);
+  await testInfo.attach("public-web-vitals.json", {
+    body: JSON.stringify({
+      kind: "synthetic-local",
+      fieldData: false,
+      route: "/",
+      evidence,
+    }, null, 2),
+    contentType: "application/json",
+  });
+
+  for (const result of evidence) {
+    expect(result.metrics.lcpMs, `${result.profile.id} must produce LCP`).toBeGreaterThan(0);
+    expect(result.metrics.lcpMs, `${result.profile.id} LCP`).toBeLessThanOrEqual(
+      result.profile.lcpBudgetMs,
+    );
+    expect(result.metrics.cls, `${result.profile.id} CLS`).toBeLessThan(0.1);
+  }
+});
+
+async function applyNetworkProfile(cdp, profile) {
+  const networkState = {
+    latency: profile.latencyMs,
+    downloadThroughput: profile.downloadBytesPerSecond,
+    uploadThroughput: profile.uploadBytesPerSecond,
+    connectionType: profile.id === "fast-4g"
+      ? "cellular4g"
+      : profile.id === "slow-3g" ? "cellular3g" : "none",
+  };
+  await cdp.send("Network.emulateNetworkConditionsByRule", {
+    offline: false,
+    matchedNetworkConditions: [{
+      urlPattern: "",
+      ...networkState,
+      packetLoss: 0,
+      packetQueueLength: 0,
+      packetReordering: false,
+    }],
+  });
+  await cdp.send("Network.overrideNetworkState", {
+    offline: false,
+    ...networkState,
+  });
+}
 
 async function inspectGraphicsEnvironment(page) {
   return page.locator("canvas").evaluate((canvas) => {

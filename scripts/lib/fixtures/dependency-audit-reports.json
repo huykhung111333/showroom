@@ -1,0 +1,52 @@
+{
+  "reports": [
+    {
+      "workspace": "example",
+      "production": {
+        "vulnerabilities": {
+          "runtime-package": {
+            "severity": "high"
+          }
+        }
+      },
+      "full": {
+        "vulnerabilities": {
+          "runtime-package": {
+            "severity": "high"
+          },
+          "build-package": {
+            "severity": "high"
+          }
+        }
+      }
+    }
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "reviewedOn": "2026-07-25",
+    "findings": [
+      {
+        "workspace": "example",
+        "package": "runtime-package",
+        "severity": "high",
+        "auditScope": "production",
+        "reachability": "unreachable optional feature",
+        "disposition": "temporary-exception",
+        "owner": "example-owner",
+        "mitigation": "keep the optional feature disabled",
+        "expiresOn": "2026-08-31",
+        "rationale": "synthetic runtime exception"
+      },
+      {
+        "workspace": "example",
+        "package": "build-package",
+        "severity": "high",
+        "auditScope": "development",
+        "reachability": "build tooling only",
+        "disposition": "dev-only-reported",
+        "owner": "example-owner",
+        "rationale": "synthetic development finding"
+      }
+    ]
+  }
+}

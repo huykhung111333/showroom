@@ -88,6 +88,28 @@ describe("public favorite account client", () => {
     assert.equal(authReads, 0);
   });
 
+  it("does not probe customer auth while loading anonymous favorite state", async () => {
+    let capabilityReads = 0;
+    let authReads = 0;
+    const api = createAccountLibraryApi({
+      baseUrl: "https://api.example",
+      authApi: {
+        hasCustomerSessionHint: () => false,
+        loadCapabilities: async () => { capabilityReads += 1; return { accountLibraryEnabled: true }; },
+        fetchMe: async () => { authReads += 1; return null; },
+        getCsrfToken: () => null,
+      },
+      fetchImpl: async () => { throw new Error("must not access account favorites"); },
+    });
+
+    assert.deepEqual(await api.loadFavoriteState("PRODUCT", "product-1"), {
+      available: false,
+      favorite: false,
+    });
+    assert.equal(capabilityReads, 0);
+    assert.equal(authReads, 0);
+  });
+
   it("lists filtered library pages and clears history with CSRF", async () => {
     const calls = [];
     const api = createAccountLibraryApi({

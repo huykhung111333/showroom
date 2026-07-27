@@ -76,20 +76,39 @@ because Render uses it to decide when to route traffic. Configure any separate
 uptime/liveness monitor to call `/api/live`; verify that provider setting during
 the approved deployment review.
 
-The root `npm run release:verify` refuses non-local databases, creates a
-disposable database, checks tracked-file/secret safety, a dependency
-vulnerability gate, schema/migrations, backend and Worker tests, frontend
+Vercel must apply the tracked `frontend/vercel.json` header rule to every
+frontend route. Verify CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy:
+strict-origin-when-cross-origin`, and the deny-by-default sensitive capability
+`Permissions-Policy` after deployment. HSTS remains provider-managed; the
+application config must not override or weaken it.
+
+disposable database, checks tracked-file/secret safety, two dependency
+vulnerability gates, schema/migrations, backend and Worker tests, frontend
 unit/i18n/lint/build/bundle, and Playwright. It verifies code; it does not
 deploy.
 
+The frontend bundle gate reads Vite's production manifest and fails if the
+public catalog static graph reaches Three/R3F/Drei, if either viewer loses its
+direct lazy boundary, or if Product and Showroom viewers collapse into one
+chunk. It also sums each unique JavaScript asset in the initial public static
+graph and enforces the approved 250 KiB gzip budget; an increase requires new
+measurements and explicit approval. The manifest contract follows Vite's
+documented `imports` versus `dynamicImports` fields:
+https://vite.dev/guide/backend-integration.html#using-vite-manifest.
+
 ## Dependency vulnerability gate (SEC-003, SEC-004)
 
-`scripts/audit-gate.js` (invoked by `release:verify`) runs
-`npm audit --omit=dev` for `backend`, `frontend`, and `workers/asset-proxy`.
-Any high/critical finding in the production dependency graph fails the gate
-unless it matches an approved, unexpired entry in `security-exceptions.json`
-(repo root). Dev/build-only findings — present with a plain `npm audit` but
-not with `--omit=dev` — are reported for visibility only and never gate.
+Two independently-maintained gates both run as part of `release:verify` —
+kept both after a branch merge rather than guessing which exception set is
+still current without a fresh `npm audit` run to check.
+
+`scripts/audit-gate.js` runs `npm audit --omit=dev` for `backend`,
+`frontend`, and `workers/asset-proxy`. Any high/critical finding in the
+production dependency graph fails the gate unless it matches an approved,
+unexpired entry in `security-exceptions.json` (repo root). Dev/build-only
+findings — present with a plain `npm audit` but not with `--omit=dev` — are
+reported for visibility only and never gate.
 
 Each exception entry must record `package`, `workspace`, `advisory`,
 `reachability` (why the vulnerable code path is not exposed in production),
@@ -106,6 +125,30 @@ of them for real needs a semver-major dependency bump (`@gltf-transform/function
 with a representative GLB/texture corpus pass, or `react-router@8` with a
 routing/E2E regression pass) and is tracked separately, not done as part of
 wiring this gate.
+
+`npm run security:audit` (`scripts/verify-dependency-audits.js`) is a second,
+independently-maintained gate against `scripts/dependency-audit-policy.json`
+— the machine-readable reachability inventory for backend, frontend, and
+asset Worker npm advisories. It re-runs both tracked source commands
+(`npm audit --omit=dev --json` and `npm audit --json`) in every workspace.
+Runtime high/critical findings must carry a temporary exception with owner,
+mitigation, and unexpired date; unclassified, stale, or still-pending
+remediation entries fail closed. Development-only findings remain separately
+reported.
+
+The backend pins every transitive Sharp edge to the direct patched Sharp line
+through npm's documented `$sharp` override reference:
+https://docs.npmjs.com/files/package.json/#overrides. Do not remove that
+override until `ndarray-pixels` declares a non-vulnerable compatible range.
+After any GLTF/image dependency change, run the dependency-tree assertion and
+the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
+
+**Follow-up (not yet done):** the two gates above overlap significantly —
+`prisma`, `@prisma/dev`, and `react-router` each appear in both exception
+files with different dispositions/expiries, a leftover of merging two
+branches that built this independently. Consolidate into one canonical
+exception file after a fresh `npm audit` run confirms which findings are
+still live.
 
 ## Backup/restore drill (O2) — completed 2026-07-26
 
@@ -140,7 +183,11 @@ PostgreSQL client tools on the host.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Deploy additive migrations before code that depends on them.
+3. Render runs the API service's `npm run prisma:migrate:deploy` as its
+   `preDeployCommand` before starting the new release. A failed migration must
+   fail the deployment and leave the previous release serving traffic.
+   `npm start` is schema-read-only; keep migrations additive and backward
+   compatible rather than adding migration work back to process startup.
 4. Deploy backend, preview worker, asset Worker, then frontend with verified
    environment values and CORS/cookie settings.
 5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.
@@ -532,6 +579,20 @@ The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
 Production was neither audited nor mutated.
 
+Before enabling strict scene-identity validation for existing production
+content, run the read-only snapshot audit:
+
+```powershell
+cd backend
+npm run scene:identity-audit -- --environment production --allow-production-read
+```
+
+The command reads Product/Showroom draft and published snapshots, emits only
+resource IDs plus issue codes/fields, performs no repair, and exits `2` when it
+finds missing or duplicate scene IDs. Archive the report as deployment evidence
+outside the repository, review every affected snapshot, and authorize any
+repair as a separate operation.
+
 Public-origin availability is audited separately from R2/provider validation:
 
 ```powershell
@@ -565,6 +626,26 @@ request, no loading overlay after a 4 s desktop/6 s constrained preparation
 timeout, transition p95 below 33 ms and no continuous stall over 250 ms. Repeat on
 a real mid-range Android device from 2023 or newer at staging; CI is not evidence
 for physical-device GPU performance.
+
+### Public catalog synthetic web-vitals profile
+
+`npm run test:perf` uses a production Vite build served locally with gzip when
+`PERF_DEBUG=1`; development-module timing is not accepted as release evidence.
+The public catalog test clears browser cache before each cold navigation and
+uses Chrome DevTools Protocol network throttling:
+https://chromedevtools.github.io/devtools-protocol/tot/Network/.
+
+| Profile | Latency | Download / upload | LCP limit | CLS limit |
+| --- | ---: | ---: | ---: | ---: |
+| Fast 4G | 20 ms | 4 Mbps / 3 Mbps | 2.5 s | below 0.1 |
+| Slow 3G | 400 ms | 400 Kbps / 400 Kbps | 6.0 s | below 0.1 |
+
+On 2026-07-25, three consecutive headless Desktop Chrome runs against the seeded
+local backend recorded Fast 4G LCP `1.192–1.208 s`, Slow 3G LCP
+`5.836–5.872 s`, and CLS `0.02087` for both profiles. Slow 3G improved about
+16.6% from the approximately 7-second baseline. These are synthetic local
+measurements, not field data and not physical-device evidence. Attach
+`public-web-vitals.json` from the Playwright report when approving a release.
 
 The preview worker requires headless Chromium and WebGL. Verify once after every
 host/image change. Three.js warnings currently known:

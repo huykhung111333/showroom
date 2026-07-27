@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCatalogApiQuery, readCatalogState, updateCatalogParams } from "../src/public/catalogQuery.js";
+import {
+  buildCatalogApiQuery,
+  mergeCatalogItems,
+  readCatalogState,
+  updateCatalogParams,
+} from "../src/public/catalogQuery.js";
 
 test("catalog state uses safe URL defaults", () => {
   assert.deepEqual(readCatalogState(new URLSearchParams("sort=bad&view=bad&page=-1")), { q: "", sort: "newest", view: "grid", page: 1 });
@@ -32,4 +37,15 @@ test("catalog API batches use a cursor instead of an offset once one is availabl
 test("catalog API batches default to offset 0 with no arguments", () => {
   const query = buildCatalogApiQuery({ q: "", sort: "newest" });
   assert.equal(query.toString(), "limit=12&offset=0");
+});
+
+test("catalog page merges preserve order without rendering duplicate identities", () => {
+  const first = [{ id: "chair", name: "Chair" }, { id: "lamp", name: "Lamp" }];
+  const second = [{ id: "chair", name: "Chair duplicate" }, { id: "desk", name: "Desk" }];
+
+  assert.deepEqual(mergeCatalogItems(first, second), [
+    { id: "chair", name: "Chair" },
+    { id: "lamp", name: "Lamp" },
+    { id: "desk", name: "Desk" },
+  ]);
 });

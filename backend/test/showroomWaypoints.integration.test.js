@@ -122,11 +122,53 @@ test("publishing free_roam mode ignores waypoint rules entirely, even with an in
   assert.ok(!result.body.errors.some((e) => e.code?.startsWith?.("INVALID_WAYPOINT") || e.code === "MISSING_WAYPOINTS" || e.code === "INVALID_ENTRY_WAYPOINT"));
 });
 
+test("validation and publish reject duplicate scene IDs with actionable sanitized details", async () => {
+  const duplicateId = "duplicate-scene-id";
+  const { id } = await createValidatableShowroom(
+    {
+      mode: "free_roam",
+      waypoints: [
+        waypoint({ id: duplicateId }),
+        waypoint({ id: duplicateId, position: [1, 0, 0] }),
+      ],
+    },
+    (config) => ({
+      ...config,
+      placements: [
+        { ...config.placements[0], id: duplicateId },
+        { ...config.placements[0], id: duplicateId, localId: "placement-2", position: [2, 0, 0] },
+      ],
+      lightingConfig: {
+        ...config.lightingConfig,
+        ceilingLights: [
+          { id: duplicateId, type: "panel", position: [0, 2.95, 0], intensity: 1 },
+          { id: duplicateId, type: "panel", position: [1, 2.95, 0], intensity: 1 },
+        ],
+      },
+    }),
+  );
+
+  const result = await validate(id);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.valid, false);
+  assert.deepEqual(
+    new Set(result.body.errors.map((entry) => entry.code)),
+    new Set(["PLACEMENT_DUPLICATE_ID", "CEILING_LIGHT_DUPLICATE_ID", "WAYPOINT_DUPLICATE_ID"]),
+  );
+  assert.ok(result.body.errors.every((entry) => !entry.message.includes(duplicateId)));
+  assert.ok(result.body.errors.every((entry) => /\[\d+\]\.id$/.test(entry.field)));
+
+  const published = await adminShowroomRequest(`/${id}/publish`, { method: "POST" });
+  assert.equal(published.response.status, 400);
+  assert.equal(published.body.message, "Showroom cannot be published");
+  assert.ok(published.body.details.validationErrors.some((entry) => entry.code === "PLACEMENT_DUPLICATE_ID"));
+});
+
 function waypoint({ id, isEntry = false, position = [0, 0, 0], facingYaw = 0, label = "", connectsTo = [] }) {
   return { id, position, facingYaw, label, isEntry, connectsTo };
 }
 
-async function createValidatableShowroom(navigationPatch) {
+async function createValidatableShowroom(navigationPatch, transformConfig = (config) => config) {
   const asset = await prisma.asset.findFirstOrThrow({ where: { key: "models/product.glb" } });
   const created = await adminShowroomRequest("", {
     method: "POST",
@@ -134,7 +176,7 @@ async function createValidatableShowroom(navigationPatch) {
   });
   assert.equal(created.response.status, 201);
   const draft = created.body.draft;
-  const config = {
+  const config = transformConfig({
     ...draft.configSnapshot,
     placements: [
       {
@@ -151,7 +193,7 @@ async function createValidatableShowroom(navigationPatch) {
       ...draft.configSnapshot.roomConfig,
       navigation: { ...draft.configSnapshot.roomConfig.navigation, ...navigationPatch },
     },
-  };
+  });
   const saved = await adminShowroomRequest(`/${created.body.id}/draft`, {
     method: "PATCH",
     body: JSON.stringify({ config, version: draft.version }),

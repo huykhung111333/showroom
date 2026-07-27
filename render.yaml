@@ -12,11 +12,12 @@ services:
     buildCommand: npm ci && npx prisma generate
     # Runs after build, before the new instance receives traffic. A failed
     # migration fails the deploy and leaves the previous instance serving
-    # (DEP-002) — this must stay the only production migration path; backend
-    # startup (`node src/server.js`, not `npm start`) intentionally does not
-    # also run migrations.
-    preDeployCommand: npx prisma migrate deploy
-    startCommand: node src/server.js
+    # (DEP-002) — this must stay the only production migration path.
+    # `npm run start` resolves to `node src/server.js` (backend/package.json)
+    # and intentionally does not also run migrations — see
+    # backend/test/deploymentScripts.test.js for the pinned contract.
+    preDeployCommand: npm run prisma:migrate:deploy
+    startCommand: npm run start
     # Render supports one HTTP health check; use readiness so a new instance is
     # not routed traffic until its required database dependency is available.
     healthCheckPath: /api/ready

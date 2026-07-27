@@ -42,7 +42,14 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
-import { buildCatalogApiQuery, CURSOR_CAPABLE_SORTS, MAX_CATALOG_PAGE, readCatalogState, updateCatalogParams } from "./catalogQuery";
+import {
+  buildCatalogApiQuery,
+  CURSOR_CAPABLE_SORTS,
+  MAX_CATALOG_PAGE,
+  mergeCatalogItems,
+  readCatalogState,
+  updateCatalogParams,
+} from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 import { useDocumentMeta } from "./useDocumentMeta.js";
 
@@ -396,7 +403,7 @@ function ProductsPage() {
     <section className="public-section public-page-intro public-products-page">
       <ProductsPageHeader />
       <ProductsSearchBar
-        key={catalogState.q}
+        key={`search:${catalogState.q}`}
         onQueryChange={(value) => updateCatalog({ q: value })}
         onSortChange={(value) => updateCatalog({ sort: value })}
         onViewChange={(value) => updateCatalog({ view: value }, { resetPage: false })}
@@ -416,7 +423,7 @@ function ProductsPage() {
       {previewProductId && (
         <ProductQuickViewModal
           catalogSearchParams={searchParams}
-          key={previewProductId}
+          key={`preview:${previewProductId}`}
           onClose={handleClosePreview}
           product={previewProduct}
           productId={previewProductId}
@@ -656,7 +663,7 @@ function ShowroomCatalogCard({ showroom }) {
           <Badge className="public-content-badge" size="sm" variant="info">
             {t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}
           </Badge>
-          <span>{t("showrooms.placementsCount", { count: showroom.placementsCount ?? 0 })}</span>
+          <span>{t("showrooms.placementsCount", { count: showroom.placementCount ?? 0 })}</span>
         </div>
         <h2>
           <Link to={detailHref}>{showroom.name}</Link>
@@ -1145,7 +1152,7 @@ function useCatalogPages(fetcher, catalogState) {
     if (state.filterKey === filterKey && page === state.loadedPage + 1) {
       fetchBatch(state.loadedPage, state.cursors.at(-1))
         .then((result) => setState((current) => ({
-          items: [...current.items, ...result.data],
+          items: mergeCatalogItems(current.items, result.data),
           total: result.total,
           error: null,
           loadedPage: page,
@@ -1162,9 +1169,9 @@ function useCatalogPages(fetcher, catalogState) {
         let total = 0;
         const cursors = [];
         for (let batchIndex = 0; batchIndex < page; batchIndex += 1) {
-          // eslint-disable-next-line no-await-in-loop -- each batch's cursor comes from the previous batch's response
+          // each batch's cursor comes from the previous batch's response, so this can't be parallelized
           const result = await fetchBatch(batchIndex, cursor);
-          items = [...items, ...result.data];
+          items = mergeCatalogItems(items, result.data);
           total = result.total;
           cursor = result.nextCursor ?? null;
           cursors.push(cursor);
@@ -1256,7 +1263,7 @@ function ShowroomPreviewState({ limit, state }) {
             <div className="public-catalog-main">
               <div className="public-catalog-meta">
                 <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
-                <span>{t("showrooms.placementsCount", { count: showroom.placementsCount ?? 0 })}</span>
+                <span>{t("showrooms.placementsCount", { count: showroom.placementCount ?? 0 })}</span>
               </div>
               <h2>{showroom.name}</h2>
               <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
