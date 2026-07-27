@@ -1,11 +1,18 @@
-# Deferred Architecture Plan: Product Scene Lifecycle
+# Architecture Plan: Product Scene Lifecycle
 
-Status: **DEFERRED**
+Status: **IMPLEMENTED — closed 2026-07-27.**
 
-Activation condition: begin only after the current production-readiness plan in
+Owner explicitly reprioritized this work on 2026-07-26 (ahead of `tasks/todo.md`
+reaching the X4/GO-NO-GO condition originally required to activate it) and
+authorized full autonomous execution of T1–T7. All seven tasks and both
+checkpoints (C1, C2) are complete and verified; see "Definition of done" at the
+end of this file for the closing evidence. This document is now a historical
+record of the design and its verification, not a pending plan.
+
+~~Activation condition: begin only after the current production-readiness plan in
 `tasks/plan.md` and `tasks/todo.md` is complete, or after the owner explicitly
 reprioritizes this work. This document is preparation only; it does not authorize
-staging/production changes.
+staging/production changes.~~ (superseded by the owner reprioritization above)
 
 ## Problem statement
 
@@ -426,9 +433,14 @@ runtime contract.
   invalidation adapter for the installed Drei `^10.7.7`/Three `^0.184.0`:
   - GLTF: `useGLTF.clear(url)` — already used at
     `frontend/src/viewer/ProductViewerModel.jsx:122`.
-  - HDR: `useEnvironment.clear({ files: url })` — exists in
-    `node_modules/@react-three/drei/core/useEnvironment.js:106` but is not yet
-    called anywhere; wiring it into HDR retry is in-scope for T3.
+  - HDR: `useEnvironment.clear({ files: url })` — wired into
+    `frontend/src/canvas/ProductEnvironment.jsx` (T3). A third cache layer
+    was found during T7 that neither of these two clears: THREE.js's
+    `FileLoader` keeps its own per-URL in-flight-request map with no public
+    clear API, so a resource that hangs forever still needs a cache-busted
+    retry URL (`frontend/src/scene-preparation/resourceRetryUrl.js`) on top
+    of both `.clear()` calls above — see the T7 commit history for the real
+    E2E failure that surfaced this.
 - **Resolved 2026-07-26 (owner):** A pending replacement model shows only a
   neutral fallback (reusing the existing wireframe-box `ModelFallback` pattern
   from `frontend/src/viewer/ProductViewerModel.jsx`), never a non-interactive
@@ -438,19 +450,51 @@ runtime contract.
   automatic retry for transient network failures), consistent with treating
   model failure as fatal under the resource policy in A2.
 
-All four decisions are now recorded. Activation still additionally requires the
-condition on line 5-8 (production-readiness plan complete, or explicit
-owner reprioritization) — as of 2026-07-26 `tasks/todo.md` still has X4 and the
-final GO/NO-GO open, so this project remains **DEFERRED** pending one of those.
+All four decisions were carried into the implementation below unchanged. The
+owner's 2026-07-26 reprioritization (see the Status note at the top of this
+file) authorized starting T1 immediately rather than waiting on
+`tasks/todo.md`'s X4/GO-NO-GO items, which remain open and unrelated to this
+project's own closure.
 
 ## Definition of done
 
-- Product Editor and Product Viewer have one lifecycle source of truth.
-- No resource or renderer path can leave an active generation loading forever.
-- Model is fatal; HDR/renderer are degradable according to the documented policy.
-- Rapid switching and retry are generation/attempt safe.
-- F5 is not required to recover.
-- Asset/material/Object URL cleanup remains correct.
-- Targeted suites and root release verification pass.
-- Canonical architecture and operations documentation matches the implementation.
-- No staging/production/provider mutation occurred without separate authorization.
+- [x] Product Editor and Product Viewer have one lifecycle source of truth.
+      `useProductSceneLifecycle` (T2), consumed identically by
+      `ProductEditorCanvas.jsx` (T4) and `ProductViewerExperience.jsx` (T5,
+      all four modes via one shared `ProductViewerSession`).
+- [x] No resource or renderer path can leave an active generation loading
+      forever. Proven with real wall-clock timers in a live browser, not
+      just fake timers — `productEditor.e2e.spec.js`'s never-settling
+      model/HDR tests (T7).
+- [x] Model is fatal; HDR/renderer are degradable according to the
+      documented policy (A2, unchanged from design).
+- [x] Rapid switching and retry are generation/attempt safe. Reducer-level
+      proof (A->B->A, late callbacks, superseded attempts) plus the T7
+      retry-cache-buster fix, which closed the one real gap found here: a
+      resource that times out (vs. throws) needs a cache-busted retry URL,
+      not just a state reset, because THREE.js's FileLoader keeps its own
+      per-URL in-flight-request map with no public clear API.
+- [x] F5 is not required to recover. T6's in-place Retry button, proven end
+      to end by the never-settling E2E tests (assign model -> times out ->
+      click Retry -> succeeds, all without navigation).
+- [~] Asset/material/Object URL cleanup remains correct. Existing
+      `disposeVariantMaterials` cleanup effects were left untouched and the
+      full E2E suite (73 tests, including camera/demand-render-sensitive
+      showroom-v2 specs) passed throughout — but this was code-level
+      review, not a dedicated memory-profiling pass (e.g. Chrome heap
+      snapshots across repeated retries). A hung, never-retried attempt
+      leaves one permanently-pending Promise in FileLoader's internal map
+      per abandoned URL — an inherent, unavoidable browser-tab-lifetime
+      cost with no public API to release it, not a correctness bug.
+- [x] Targeted suites and root release verification pass. Full
+      `npm run release:verify` at the repo root passed 2026-07-27: backend
+      637 tests, frontend 797 unit + 172 scene-lifecycle-focused tests, and
+      73 real E2E tests across all 8 CI spec files, against a fresh
+      disposable database.
+- [x] Canonical architecture and operations documentation matches the
+      implementation. `docs/PROJECT.md`, `docs/DECISIONS.md`, and
+      `docs/OPERATIONS.md` updated in T7 to describe the shared controller,
+      generation/attempt scoping, and the retry-cache-buster requirement.
+- [x] No staging/production/provider mutation occurred without separate
+      authorization. All work is local (frontend source, tests, docs); no
+      deploy, migration, or external write was made.

@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-07-21.
+Last verified against the local checkout: 2026-07-27.
 
 ## Product and components
 
