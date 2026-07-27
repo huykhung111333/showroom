@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import AxeBuilder from "@axe-core/playwright";
 import process from "node:process";
 

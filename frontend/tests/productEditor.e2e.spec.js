@@ -7,7 +7,7 @@
  * Admin credentials: testadmin / testpassword
  * Test setup API key: test-admin-key (`x-admin-api-key`, accepted only in NODE_ENV=test)
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import process from "node:process";
 
 const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
@@ -281,9 +281,14 @@ test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
   await expect(page.locator(".pe-mode-tab--active")).toContainText(/annotations/i);
 });
 
-test("dirty editor stays open when immediate autosave fails before navigation", async ({ page }) => {
+test("dirty editor stays open when immediate autosave fails before navigation", async ({ page, expectCoreApiFailure }) => {
   await openEditor(page, "chair");
 
+  expectCoreApiFailure({
+    method: "PATCH",
+    pathname: "/api/admin/products/chair/draft",
+    status: 500,
+  });
   await page.route("**/api/admin/products/chair/draft", async (route) => {
     if (route.request().method() === "PATCH") {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "save failed" }) });

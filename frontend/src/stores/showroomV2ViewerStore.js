@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { normalizePlacementIdentities } from "../showroom-v2/placementIdentity.js";
 
 const initialState = {
   showroom: null,
@@ -19,10 +20,10 @@ const initialState = {
 
 function resolvePlacements(showroom) {
   if (Array.isArray(showroom?.placements)) {
-    return showroom.placements;
+    return normalizePlacementIdentities(showroom.placements);
   }
   if (Array.isArray(showroom?.products)) {
-    return showroom.products;
+    return normalizePlacementIdentities(showroom.products);
   }
   return [];
 }

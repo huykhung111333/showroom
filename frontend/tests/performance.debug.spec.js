@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { env } from "node:process";

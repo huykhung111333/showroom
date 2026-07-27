@@ -9,7 +9,7 @@
  * form and page.request (which shares the browser context's cookies), so
  * this exercises the same cookie+CSRF path a real user hits.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import process from "node:process";
 import { assertNoSeriousA11yViolations } from "./a11y.js";
 

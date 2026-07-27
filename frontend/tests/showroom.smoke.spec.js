@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 import { env } from "node:process";
 
 const API_BASE_URL =

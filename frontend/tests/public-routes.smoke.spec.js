@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./clean-browser.js";
 
 function fulfillShowroomCatalog(route, sourceItems) {
   const url = new URL(route.request().url());
@@ -100,7 +100,16 @@ test("direct quick preview URLs reopen the modal and close back to the catalog q
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
 });
 
-test("quick preview model-load errors provide a retry action", async ({ page }) => {
+test("quick preview model-load errors provide a retry action", async ({
+  page,
+  expectConsoleError,
+  expectPageError,
+}) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 404 (Not Found)");
+  expectPageError(
+    "Could not load http://localhost:4100/storage/models/product.glb: "
+      + "fetch for \"http://localhost:4100/storage/models/product.glb\" responded with 404: Not Found",
+  );
   let modelAttempts = 0;
   await page.route("**/storage/models/**", (route) => {
     modelAttempts += 1;
@@ -147,7 +156,11 @@ test("legacy singular /showroom/:id URL redirects to /products/:id preserving qu
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
 });
 
-test("public routes show an error state when the public API is unavailable", async ({ page }) => {
+test("public routes show an error state when the public API is unavailable", async ({
+  page,
+  expectConsoleError,
+}) => {
+  expectConsoleError("Failed to load resource: net::ERR_FAILED");
   let attempts = 0;
   await page.route("**/api/products?*", (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -200,7 +213,7 @@ test("showroom catalog uses compact cards with separate detail and enter links",
           spaceType: "INFINITE_STUDIO",
           thumbnailUrl: "/images/studio-thumb.png",
           publishedAt: "2025-02-01T00:00:00.000Z",
-          placements: [{ id: "placement-1" }, { id: "placement-2" }],
+          placementCount: 2,
         },
         {
           id: "showroom-room",
@@ -210,7 +223,7 @@ test("showroom catalog uses compact cards with separate detail and enter links",
           status: "PUBLISHED",
           spaceType: "BOUNDED_ROOM",
           publishedAt: "2025-01-01T00:00:00.000Z",
-          placements: [{ id: "placement-3" }],
+          placementCount: 1,
         },
       ];
   await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
@@ -253,7 +266,7 @@ test("showroom catalog load-more keeps URL state", async ({ page }) => {
         status: "PUBLISHED",
         spaceType: "INFINITE_STUDIO",
         publishedAt: `2025-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
-        placements: [],
+        placementCount: 0,
       }));
   await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, showrooms));
 

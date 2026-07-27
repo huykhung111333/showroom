@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCatalogApiQuery, readCatalogState, updateCatalogParams } from "../src/public/catalogQuery.js";
+import {
+  buildCatalogApiQuery,
+  mergeCatalogItems,
+  readCatalogState,
+  updateCatalogParams,
+} from "../src/public/catalogQuery.js";
 
 test("catalog state uses safe URL defaults", () => {
   assert.deepEqual(readCatalogState(new URLSearchParams("sort=bad&view=bad&page=-1")), { q: "", sort: "newest", view: "grid", page: 1 });
@@ -22,4 +27,15 @@ test("catalog search preserves terms that happen to equal sort or view defaults"
 test("catalog API batches use stable offsets and filters", () => {
   const query = buildCatalogApiQuery({ q: "chair", sort: "name-desc", type: "BOUNDED_ROOM" }, 2);
   assert.equal(query.toString(), "limit=12&offset=24&q=chair&sort=name-desc&type=BOUNDED_ROOM");
+});
+
+test("catalog page merges preserve order without rendering duplicate identities", () => {
+  const first = [{ id: "chair", name: "Chair" }, { id: "lamp", name: "Lamp" }];
+  const second = [{ id: "chair", name: "Chair duplicate" }, { id: "desk", name: "Desk" }];
+
+  assert.deepEqual(mergeCatalogItems(first, second), [
+    { id: "chair", name: "Chair" },
+    { id: "lamp", name: "Lamp" },
+    { id: "desk", name: "Desk" },
+  ]);
 });

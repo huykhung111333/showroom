@@ -22,6 +22,7 @@ import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
 import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
 import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
+import { hasAdminSessionHint } from "./adminSessionHint.js";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { getCsrfToken } from "./csrfToken.js";
@@ -123,6 +124,10 @@ export function AdminApp({ location, navigate }) {
 
   useEffect(() => {
     clearLegacyAdminTokens();
+    if (!hasAdminSessionHint()) {
+      setAuthChecked(true);
+      return undefined;
+    }
     let active = true;
     fetchMe()
       .then((payload) => { if (active) setMe(payload); })

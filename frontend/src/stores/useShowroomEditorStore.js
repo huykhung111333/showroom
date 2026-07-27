@@ -6,6 +6,7 @@ import {
   updateGalleryItem,
   upsertGalleryAsset,
 } from "./mediaGallery.js";
+import { normalizePlacementIdentities } from "../showroom-v2/placementIdentity.js";
 
 // Mirrors just the two draft fields a captured-viewport image can occupy
 // (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
@@ -64,6 +65,7 @@ function normalizeConfig(config) {
     ...source,
     thumbnailAssetId: source.thumbnailAssetId ?? null,
     gallery: normalizeGallery(source.gallery),
+    placements: normalizePlacementIdentities(source.placements),
   };
 }
 

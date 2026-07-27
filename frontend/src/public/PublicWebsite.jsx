@@ -42,7 +42,13 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { ProductDetailPage } from "./ProductDetailPage";
 import { ShowroomDetailPage } from "./ShowroomDetailPage";
-import { buildCatalogApiQuery, MAX_CATALOG_PAGE, readCatalogState, updateCatalogParams } from "./catalogQuery";
+import {
+  buildCatalogApiQuery,
+  MAX_CATALOG_PAGE,
+  mergeCatalogItems,
+  readCatalogState,
+  updateCatalogParams,
+} from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 
 export default function PublicWebsite() {
@@ -389,7 +395,7 @@ function ProductsPage() {
     <section className="public-section public-page-intro public-products-page">
       <ProductsPageHeader />
       <ProductsSearchBar
-        key={catalogState.q}
+        key={`search:${catalogState.q}`}
         onQueryChange={(value) => updateCatalog({ q: value })}
         onSortChange={(value) => updateCatalog({ sort: value })}
         onViewChange={(value) => updateCatalog({ view: value }, { resetPage: false })}
@@ -409,7 +415,7 @@ function ProductsPage() {
       {previewProductId && (
         <ProductQuickViewModal
           catalogSearchParams={searchParams}
-          key={previewProductId}
+          key={`preview:${previewProductId}`}
           onClose={handleClosePreview}
           product={previewProduct}
           productId={previewProductId}
@@ -1116,7 +1122,7 @@ function useCatalogPages(fetcher, catalogState) {
     if (state.filterKey === filterKey && page === state.loadedPage + 1) {
       fetcher({ signal: controller.signal, query: buildCatalogApiQuery({ q, sort, type }, page - 1) })
         .then((result) => setState((current) => ({
-          items: [...current.items, ...result.data],
+          items: mergeCatalogItems(current.items, result.data),
           total: result.total,
           error: null,
           loadedPage: page,
@@ -1132,7 +1138,7 @@ function useCatalogPages(fetcher, catalogState) {
         ),
       )
         .then((pages) => setState({
-          items: pages.flatMap((batch) => batch.data),
+          items: mergeCatalogItems(...pages.map((batch) => batch.data)),
           total: pages.at(-1)?.total ?? 0,
           error: null,
           loadedPage: page,
