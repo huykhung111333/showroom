@@ -75,8 +75,6 @@ export function LightingPanel({
   const [presetName, setPresetName] = useState("");
   const [presets, setPresets] = useState(readPresets);
   const [confirmDistribute, setConfirmDistribute] = useState(false);
-  const [openSection, setOpenSection] = useState("ceiling");
-  const [openBaseLight, setOpenBaseLight] = useState("ambient");
 
   const ambientEnabled = lightingConfig?.ambientEnabled !== false;
   const ambientIntensity = lightingConfig?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
@@ -134,18 +132,6 @@ export function LightingPanel({
     writePresets(next);
   }
 
-  function handleSectionToggle(section, nextOpen) {
-    setOpenSection((current) => (
-      nextOpen ? section : current === section ? null : current
-    ));
-  }
-
-  function handleBaseLightToggle(light, nextOpen) {
-    setOpenBaseLight((current) => (
-      nextOpen ? light : current === light ? null : current
-    ));
-  }
-
   return (
     <div className="v2-lighting-panel">
       {isLegacyLighting && (
@@ -172,180 +158,122 @@ export function LightingPanel({
         className="v2-lighting-modern-controls"
         disabled={isLegacyLighting && !previewModernLighting}
       >
-      <LightingDisclosure
-        open={openSection === "base"}
-        onOpenChange={(nextOpen) => handleSectionToggle("base", nextOpen)}
-        title={t("lighting.baseLighting")}
-        summary={t("lighting.baseLightingSummary", {
-          count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
-        })}
-        flush
-      >
-      <LightingSubsection
-        open={openBaseLight === "ambient"}
-        onOpenChange={(nextOpen) => handleBaseLightToggle("ambient", nextOpen)}
-        title={t("lighting.ambient")}
-        summary={ambientEnabled ? Number(ambientIntensity).toFixed(2) : t("lighting.sourceOff")}
-      >
-        <label className="v2-toggle v2-toggle--compact">
-          <input
-            type="checkbox"
+        <section className="v2-lighting-quick">
+          <div className="v2-lighting-quick__header">
+            <strong>{t("lighting.quickControls")}</strong>
+            <span>{t("lighting.baseLightingSummary", {
+              count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
+            })}</span>
+          </div>
+          <QuickLightControl
             checked={ambientEnabled}
-            onChange={(e) => onLighting({ ambientEnabled: e.target.checked })}
+            disabled={!ambientEnabled}
+            label={t("lighting.ambientShort")}
+            value={ambientIntensity}
+            onEnabledChange={(enabled) => onLighting({ ambientEnabled: enabled })}
+            onValueChange={(value) => onLighting({ ambientIntensity: value })}
           />
-          {t("lighting.enabled")}
-        </label>
-        <div className="v2-compact-field-grid">
-          <label className="v2-prop-group">
-            <span>{t("lighting.intensity")}</span>
-            <input
-              type="number" step={0.05} min={0} max={3}
-              disabled={!ambientEnabled}
-              value={ambientIntensity}
-              onChange={(e) => onLighting({ ambientIntensity: Number(e.target.value) })}
-            />
-          </label>
-          <label className="v2-prop-group v2-color-row">
-            <span>{t("lighting.skyColor")}</span>
-            <input
-              type="color"
-              disabled={!ambientEnabled}
-              value={ambientSkyColor}
-              onChange={(e) => onLighting({ ambientSkyColor: e.target.value })}
-            />
-          </label>
-          <label className="v2-prop-group v2-color-row">
-            <span>{t("lighting.groundColor")}</span>
-            <input
-              type="color"
-              disabled={!ambientEnabled}
-              value={ambientGroundColor}
-              onChange={(e) => onLighting({ ambientGroundColor: e.target.value })}
-            />
-          </label>
-        </div>
-      </LightingSubsection>
-
-      <LightingSubsection
-        open={openBaseLight === "key"}
-        onOpenChange={(nextOpen) => handleBaseLightToggle("key", nextOpen)}
-        title={t("lighting.keyLight")}
-        summary={dirEnabled ? Number(dirIntensity).toFixed(2) : t("lighting.sourceOff")}
-      >
-        <label className="v2-toggle v2-toggle--compact">
-          <input
-            type="checkbox"
+          <QuickLightControl
             checked={dirEnabled}
-            onChange={(e) => onLighting({ dirEnabled: e.target.checked })}
+            disabled={!dirEnabled}
+            label={t("lighting.keyLight")}
+            value={dirIntensity}
+            onEnabledChange={(enabled) => onLighting({ dirEnabled: enabled })}
+            onValueChange={(value) => onLighting({ dirIntensity: value })}
           />
-          {t("lighting.enabled")}
-        </label>
-        <div className="v2-compact-field-grid">
-          <label className="v2-prop-group">
-            <span>{t("lighting.intensity")}</span>
-            <input
-              type="number" step={0.05} min={0} max={3}
-              disabled={!dirEnabled}
-              value={dirIntensity}
-              onChange={(e) => onLighting({ dirIntensity: Number(e.target.value) })}
-            />
-          </label>
-          <label className="v2-prop-group v2-color-row">
-            <span>{t("lighting.color")}</span>
-            <input
-              type="color"
-              disabled={!dirEnabled}
-              value={dirColor}
-              onChange={(e) => onLighting({ dirColor: e.target.value })}
-            />
-          </label>
-        </div>
-        <VectorField
-          label={t("lighting.position")}
-          value={dirPosition}
-          step={0.5}
-          disabled={!dirEnabled}
-          onChange={(next) => onLighting({ dirPosition: next })}
-        />
-      </LightingSubsection>
-
-      <LightingSubsection
-        open={openBaseLight === "fill"}
-        onOpenChange={(nextOpen) => handleBaseLightToggle("fill", nextOpen)}
-        title={t("lighting.fillLight")}
-        summary={fillEnabled ? Number(fillIntensity).toFixed(2) : t("lighting.sourceOff")}
-      >
-        <label className="v2-toggle v2-toggle--compact">
-          <input
-            type="checkbox"
+          <QuickLightControl
             checked={fillEnabled}
-            onChange={(e) => onLighting({ fillEnabled: e.target.checked })}
+            disabled={!fillEnabled}
+            label={t("lighting.fillLight")}
+            value={fillIntensity}
+            onEnabledChange={(enabled) => onLighting({ fillEnabled: enabled })}
+            onValueChange={(value) => onLighting({ fillIntensity: value })}
           />
-          {t("lighting.enabled")}
-        </label>
-        <div className="v2-compact-field-grid">
-          <label className="v2-prop-group">
-            <span>{t("lighting.intensity")}</span>
-            <input
-              type="number" step={0.05} min={0} max={3}
-              disabled={!fillEnabled}
-              value={fillIntensity}
-              onChange={(e) => onLighting({ fillIntensity: Number(e.target.value) })}
-            />
-          </label>
-          <label className="v2-prop-group v2-color-row">
-            <span>{t("lighting.color")}</span>
-            <input
-              type="color"
-              disabled={!fillEnabled}
-              value={fillColor}
-              onChange={(e) => onLighting({ fillColor: e.target.value })}
-            />
-          </label>
-        </div>
-        <VectorField
-          label={t("lighting.position")}
-          value={fillPosition}
-          step={0.5}
-          disabled={!fillEnabled}
-          onChange={(next) => onLighting({ fillPosition: next })}
-        />
-      </LightingSubsection>
-      </LightingDisclosure>
+          <div className="v2-lighting-render-row">
+            <label className="v2-prop-group">
+              <span>{t("lighting.exposure")}</span>
+              <input
+                type="number" step={0.05} min={0.1} max={3}
+                value={exposure}
+                onChange={(e) => onLighting({ exposure: Number(e.target.value) })}
+              />
+            </label>
+            <label className="v2-toggle v2-toggle--compact">
+              <input
+                type="checkbox"
+                checked={shadowEnabled}
+                onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
+              />
+              {t("lighting.shadows")}
+            </label>
+          </div>
+        </section>
 
-      <LightingDisclosure
-        open={openSection === "rendering"}
-        onOpenChange={(nextOpen) => handleSectionToggle("rendering", nextOpen)}
-        title={t("lighting.exposureAndShadows")}
-        summary={t("lighting.renderingSummary", {
-          exposure: Number(exposure).toFixed(2),
-          shadows: shadowEnabled ? t("lighting.shadowsOn") : t("lighting.shadowsOff"),
-        })}
-      >
-        <div className="v2-lp-section-header">
-          <span>{t("lighting.renderingControls")}</span>
-        </div>
-        <label className="v2-toggle v2-toggle--compact">
-          <input
-            type="checkbox"
-            checked={shadowEnabled}
-            onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
-          />
-          {t("lighting.shadows")}
-          <InfoHint text={t("lighting.shadowsHint")} />
-        </label>
-        <div className="v2-compact-field-grid">
-          <label className="v2-prop-group">
-            <span>
-              {t("lighting.exposure")}
-              <InfoHint text={t("lighting.exposureHint")} />
-            </span>
-            <input
-              type="number" step={0.05} min={0.1} max={3}
-              value={exposure}
-              onChange={(e) => onLighting({ exposure: Number(e.target.value) })}
+        <LightingDisclosure
+          title={t("lighting.advancedLighting")}
+          summary={t("lighting.colorsAndPositions")}
+        >
+          <section className="v2-lighting-advanced-group">
+            <strong>{t("lighting.ambientShort")}</strong>
+            <div className="v2-compact-field-grid">
+              <label className="v2-prop-group v2-color-row">
+                <span>{t("lighting.skyColor")}</span>
+                <input
+                  type="color"
+                  disabled={!ambientEnabled}
+                  value={ambientSkyColor}
+                  onChange={(e) => onLighting({ ambientSkyColor: e.target.value })}
+                />
+              </label>
+              <label className="v2-prop-group v2-color-row">
+                <span>{t("lighting.groundColor")}</span>
+                <input
+                  type="color"
+                  disabled={!ambientEnabled}
+                  value={ambientGroundColor}
+                  onChange={(e) => onLighting({ ambientGroundColor: e.target.value })}
+                />
+              </label>
+            </div>
+          </section>
+          <section className="v2-lighting-advanced-group">
+            <strong>{t("lighting.keyLight")}</strong>
+            <label className="v2-prop-group v2-color-row">
+              <span>{t("lighting.color")}</span>
+              <input
+                type="color"
+                disabled={!dirEnabled}
+                value={dirColor}
+                onChange={(e) => onLighting({ dirColor: e.target.value })}
+              />
+            </label>
+            <VectorField
+              label={t("lighting.position")}
+              value={dirPosition}
+              step={0.5}
+              disabled={!dirEnabled}
+              onChange={(next) => onLighting({ dirPosition: next })}
             />
-          </label>
+          </section>
+          <section className="v2-lighting-advanced-group">
+            <strong>{t("lighting.fillLight")}</strong>
+            <label className="v2-prop-group v2-color-row">
+              <span>{t("lighting.color")}</span>
+              <input
+                type="color"
+                disabled={!fillEnabled}
+                value={fillColor}
+                onChange={(e) => onLighting({ fillColor: e.target.value })}
+              />
+            </label>
+            <VectorField
+              label={t("lighting.position")}
+              value={fillPosition}
+              step={0.5}
+              disabled={!fillEnabled}
+              onChange={(next) => onLighting({ fillPosition: next })}
+            />
+          </section>
           <label className="v2-prop-group">
             <span>
               {t("lighting.studioEnvironmentIntensity")}
@@ -357,16 +285,14 @@ export function LightingPanel({
               onChange={(e) => onLighting({ studioEnvironmentIntensity: Number(e.target.value) })}
             />
           </label>
-        </div>
-      </LightingDisclosure>
+        </LightingDisclosure>
       </fieldset>
 
-      <LightingDisclosure
-        open={openSection === "ceiling"}
-        onOpenChange={(nextOpen) => handleSectionToggle("ceiling", nextOpen)}
-        title={t("lighting.ceilingLights")}
-        summary={`${ceilingLights.length}/${MAX_CEILING_LIGHTS}`}
-      >
+      <section className="v2-lighting-ceiling-workflow">
+        <div className="v2-lighting-ceiling-workflow__header">
+          <strong>{t("lighting.ceilingLights")}</strong>
+          <span>{ceilingLights.length}/{MAX_CEILING_LIGHTS}</span>
+        </div>
         <div className="v2-light-actions">
           <button
             type="button"
@@ -451,11 +377,9 @@ export function LightingPanel({
           />
           <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
         </div>
-      </LightingDisclosure>
+      </section>
 
       <LightingDisclosure
-        open={openSection === "distribution"}
-        onOpenChange={(nextOpen) => handleSectionToggle("distribution", nextOpen)}
         title={t("lighting.autoDistribute")}
         summary={`${autoCount} · ${autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot") : t("lighting.panel")}`}
       >
@@ -516,8 +440,6 @@ export function LightingPanel({
       </LightingDisclosure>
 
       <LightingDisclosure
-        open={openSection === "presets"}
-        onOpenChange={(nextOpen) => handleSectionToggle("presets", nextOpen)}
         title={t("lighting.presets")}
         summary={t("lighting.presetsSummary", { count: presets.length })}
       >
@@ -567,39 +489,57 @@ export function LightingPanel({
   );
 }
 
-function LightingDisclosure({ children, flush = false, onOpenChange, open, summary, title }) {
+function LightingDisclosure({ children, summary, title }) {
+  const [open, setOpen] = useState(false);
   return (
     <details
       className="v2-lighting-disclosure"
       open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
         <span className="v2-lighting-disclosure__title">{title}</span>
         <span className="v2-lighting-disclosure__meta">{summary}</span>
         <ChevronDown aria-hidden="true" size={14} />
       </summary>
-      <div className={`v2-lighting-disclosure__body${flush ? " is-flush" : ""}`}>
+      <div className="v2-lighting-disclosure__body">
         {children}
       </div>
     </details>
   );
 }
 
-function LightingSubsection({ children, onOpenChange, open, summary, title }) {
+function QuickLightControl({
+  checked,
+  disabled,
+  label,
+  onEnabledChange,
+  onValueChange,
+  value,
+}) {
   return (
-    <details
-      className="v2-lp-subsection"
-      open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
-    >
-      <summary>
-        <span>{title}</span>
-        <small>{summary}</small>
-        <ChevronDown aria-hidden="true" size={13} />
-      </summary>
-      <div className="v2-lp-subsection__body">{children}</div>
-    </details>
+    <div className="v2-lighting-quick-row">
+      <label className="v2-lighting-quick-row__toggle">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onEnabledChange(event.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+      <label className="v2-lighting-quick-row__value">
+        <span className="sr-only">{label}</span>
+        <input
+          type="number"
+          step={0.05}
+          min={0}
+          max={3}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onValueChange(Number(event.target.value))}
+        />
+      </label>
+    </div>
   );
 }
 

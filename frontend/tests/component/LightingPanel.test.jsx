@@ -53,22 +53,20 @@ describe("LightingPanel", () => {
     expect(screen.getAllByRole("checkbox").length).toBeGreaterThanOrEqual(4);
   });
 
-  test("keeps the inspector compact with one top-level and one base-light section open", async () => {
+  test("keeps frequent lighting controls and ceiling authoring visible without opening disclosures", async () => {
     render(<LightingPanel {...baseProps()} />);
-    const topLevelSections = Array.from(document.querySelectorAll(".v2-lighting-disclosure"));
-    expect(topLevelSections.map((section) => section.open)).toEqual([false, false, true, false, false]);
+    const ambientIntensity = Array.from(document.querySelectorAll('input[type="number"]'))
+      .find((input) => input.value === "0.6");
+    const ceilingPlacement = screen.getByRole("button", { name: "Panel on ceiling" });
 
-    fireEvent.click(screen.getByText("Base lighting"));
-    await waitFor(() => {
-      expect(topLevelSections.map((section) => section.open)).toEqual([true, false, false, false, false]);
-    });
+    expect(ambientIntensity?.closest("details")).toBeNull();
+    expect(ceilingPlacement.closest("details")).toBeNull();
 
-    const baseSections = Array.from(document.querySelectorAll(".v2-lp-subsection"));
-    expect(baseSections.map((section) => section.open)).toEqual([true, false, false]);
-    fireEvent.click(screen.getByText("Key light"));
-    await waitFor(() => {
-      expect(baseSections.map((section) => section.open)).toEqual([false, true, false]);
-    });
+    const advanced = screen.getByText("Advanced lighting").closest("details");
+    expect(advanced).toBeTruthy();
+    expect(advanced.open).toBe(false);
+    fireEvent.click(screen.getByText("Advanced lighting"));
+    await waitFor(() => expect(advanced.open).toBe(true));
   });
 
   test("toggling ambient off calls onLighting with ambientEnabled: false", () => {
