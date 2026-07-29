@@ -62,3 +62,23 @@ test("embedded GLB textures may be fetched from generated blob URLs", () => {
     "connect-src must allow blob: because GLTFLoader fetches embedded textures through generated blob URLs",
   );
 });
+
+test("Three.js decoders may compile WebAssembly without enabling general eval", () => {
+  const csp = headersForEveryRoute().get("content-security-policy");
+  const scriptSrc = csp
+    ?.split(";")
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith("script-src "));
+
+  assert.ok(scriptSrc, "CSP must define script-src");
+  const sources = scriptSrc.split(/\s+/);
+  assert.ok(
+    sources.includes("'wasm-unsafe-eval'"),
+    "script-src must allow WebAssembly compilation for Three.js decoders",
+  );
+  assert.equal(
+    sources.includes("'unsafe-eval'"),
+    false,
+    "script-src must not enable general JavaScript eval",
+  );
+});
