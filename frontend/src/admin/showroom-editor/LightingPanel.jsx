@@ -2,6 +2,21 @@ import { Bookmark, Copy, LayoutGrid, MousePointer2, Plus, Trash2 } from "lucide-
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
+import { VectorField } from "./InspectorFields";
+import { useDebouncedCommit } from "./useDebouncedCommit";
+import {
+  DEFAULT_AMBIENT_GROUND_COLOR,
+  DEFAULT_AMBIENT_INTENSITY,
+  DEFAULT_AMBIENT_SKY_COLOR,
+  DEFAULT_DIR_INTENSITY,
+  DEFAULT_FILL_LIGHT_COLOR,
+  DEFAULT_FILL_LIGHT_INTENSITY,
+  DEFAULT_FILL_LIGHT_POSITION,
+  DEFAULT_KEY_LIGHT_COLOR,
+  DEFAULT_KEY_LIGHT_POSITION,
+  DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+  RENDERER_EXPOSURE,
+} from "../../canvas/sceneRenderDefaults";
 import {
   CEILING_LIGHT_TYPES,
   MAX_CEILING_LIGHTS,
@@ -51,10 +66,29 @@ export function LightingPanel({
   const [presets, setPresets] = useState(readPresets);
   const [confirmDistribute, setConfirmDistribute] = useState(false);
 
-  const ambientIntensity = lightingConfig?.ambientIntensity ?? 0.8;
-  const dirIntensity = lightingConfig?.dirIntensity ?? 1.2;
+  const ambientEnabled = lightingConfig?.ambientEnabled !== false;
+  const ambientIntensity = lightingConfig?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
+  const ambientSkyColor = lightingConfig?.ambientSkyColor ?? DEFAULT_AMBIENT_SKY_COLOR;
+  const ambientGroundColor = lightingConfig?.ambientGroundColor ?? DEFAULT_AMBIENT_GROUND_COLOR;
+
+  const dirEnabled = lightingConfig?.dirEnabled !== false;
+  const dirIntensity = lightingConfig?.dirIntensity ?? DEFAULT_DIR_INTENSITY;
+  const dirColor = lightingConfig?.dirColor ?? DEFAULT_KEY_LIGHT_COLOR;
+  const dirPosition = lightingConfig?.dirPosition ?? DEFAULT_KEY_LIGHT_POSITION;
+
+  const fillEnabled = lightingConfig?.fillEnabled !== false;
+  const fillIntensity = lightingConfig?.fillIntensity ?? DEFAULT_FILL_LIGHT_INTENSITY;
+  const fillColor = lightingConfig?.fillColor ?? DEFAULT_FILL_LIGHT_COLOR;
+  const fillPosition = lightingConfig?.fillPosition ?? DEFAULT_FILL_LIGHT_POSITION;
+
   const shadowEnabled = lightingConfig?.shadowEnabled !== false;
+  const exposure = lightingConfig?.exposure ?? RENDERER_EXPOSURE;
+  const studioEnvironmentIntensity = lightingConfig?.studioEnvironmentIntensity ?? DEFAULT_STUDIO_ENVIRONMENT_INTENSITY;
   const ceilingIntensityScale = lightingConfig?.ceilingIntensityScale ?? 1;
+  const [ceilingScaleDraft, handleCeilingScaleChange] = useDebouncedCommit(
+    ceilingIntensityScale,
+    (value) => onLighting({ ceilingIntensityScale: value }),
+  );
 
   function handleDistribute() {
     if (ceilingLights.length > 0 && !confirmDistribute) {
@@ -86,31 +120,141 @@ export function LightingPanel({
     <div className="v2-lighting-panel">
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
-          <span>{t("lighting.global")}</span>
+          <span>
+            {t("lighting.ambient")}
+            <InfoHint text={t("lighting.ambientHint")} />
+          </span>
         </div>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            checked={ambientEnabled}
+            onChange={(e) => onLighting({ ambientEnabled: e.target.checked })}
+          />
+          {t("lighting.enabled")}
+        </label>
         <div className="v2-compact-field-grid">
           <label className="v2-prop-group">
-            <span>
-              {t("lighting.ambient")}
-              <InfoHint text={t("lighting.ambientHint")} />
-            </span>
+            <span>{t("lighting.intensity")}</span>
             <input
               type="number" step={0.05} min={0} max={3}
+              disabled={!ambientEnabled}
               value={ambientIntensity}
               onChange={(e) => onLighting({ ambientIntensity: Number(e.target.value) })}
             />
           </label>
+          <label className="v2-prop-group v2-color-row">
+            <span>{t("lighting.skyColor")}</span>
+            <input
+              type="color"
+              disabled={!ambientEnabled}
+              value={ambientSkyColor}
+              onChange={(e) => onLighting({ ambientSkyColor: e.target.value })}
+            />
+          </label>
+          <label className="v2-prop-group v2-color-row">
+            <span>{t("lighting.groundColor")}</span>
+            <input
+              type="color"
+              disabled={!ambientEnabled}
+              value={ambientGroundColor}
+              onChange={(e) => onLighting({ ambientGroundColor: e.target.value })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="v2-lp-section">
+        <div className="v2-lp-section-header">
+          <span>
+            {t("lighting.keyLight")}
+            <InfoHint text={t("lighting.keyLightHint")} />
+          </span>
+        </div>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            checked={dirEnabled}
+            onChange={(e) => onLighting({ dirEnabled: e.target.checked })}
+          />
+          {t("lighting.enabled")}
+        </label>
+        <div className="v2-compact-field-grid">
           <label className="v2-prop-group">
-            <span>
-              {t("lighting.keyLight")}
-              <InfoHint text={t("lighting.keyLightHint")} />
-            </span>
+            <span>{t("lighting.intensity")}</span>
             <input
               type="number" step={0.05} min={0} max={3}
+              disabled={!dirEnabled}
               value={dirIntensity}
               onChange={(e) => onLighting({ dirIntensity: Number(e.target.value) })}
             />
           </label>
+          <label className="v2-prop-group v2-color-row">
+            <span>{t("lighting.color")}</span>
+            <input
+              type="color"
+              disabled={!dirEnabled}
+              value={dirColor}
+              onChange={(e) => onLighting({ dirColor: e.target.value })}
+            />
+          </label>
+        </div>
+        <VectorField
+          label={t("lighting.position")}
+          value={dirPosition}
+          step={0.5}
+          disabled={!dirEnabled}
+          onChange={(next) => onLighting({ dirPosition: next })}
+        />
+      </section>
+
+      <section className="v2-lp-section">
+        <div className="v2-lp-section-header">
+          <span>
+            {t("lighting.fillLight")}
+            <InfoHint text={t("lighting.fillLightHint")} />
+          </span>
+        </div>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            checked={fillEnabled}
+            onChange={(e) => onLighting({ fillEnabled: e.target.checked })}
+          />
+          {t("lighting.enabled")}
+        </label>
+        <div className="v2-compact-field-grid">
+          <label className="v2-prop-group">
+            <span>{t("lighting.intensity")}</span>
+            <input
+              type="number" step={0.05} min={0} max={3}
+              disabled={!fillEnabled}
+              value={fillIntensity}
+              onChange={(e) => onLighting({ fillIntensity: Number(e.target.value) })}
+            />
+          </label>
+          <label className="v2-prop-group v2-color-row">
+            <span>{t("lighting.color")}</span>
+            <input
+              type="color"
+              disabled={!fillEnabled}
+              value={fillColor}
+              onChange={(e) => onLighting({ fillColor: e.target.value })}
+            />
+          </label>
+        </div>
+        <VectorField
+          label={t("lighting.position")}
+          value={fillPosition}
+          step={0.5}
+          disabled={!fillEnabled}
+          onChange={(next) => onLighting({ fillPosition: next })}
+        />
+      </section>
+
+      <section className="v2-lp-section">
+        <div className="v2-lp-section-header">
+          <span>{t("lighting.exposureAndShadows")}</span>
         </div>
         <label className="v2-toggle v2-toggle--compact">
           <input
@@ -119,7 +263,32 @@ export function LightingPanel({
             onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
           />
           {t("lighting.shadows")}
+          <InfoHint text={t("lighting.shadowsHint")} />
         </label>
+        <div className="v2-compact-field-grid">
+          <label className="v2-prop-group">
+            <span>
+              {t("lighting.exposure")}
+              <InfoHint text={t("lighting.exposureHint")} />
+            </span>
+            <input
+              type="number" step={0.05} min={0.1} max={3}
+              value={exposure}
+              onChange={(e) => onLighting({ exposure: Number(e.target.value) })}
+            />
+          </label>
+          <label className="v2-prop-group">
+            <span>
+              {t("lighting.studioEnvironmentIntensity")}
+              <InfoHint text={t("lighting.studioEnvironmentIntensityHint")} />
+            </span>
+            <input
+              type="number" step={0.05} min={0} max={3}
+              value={studioEnvironmentIntensity}
+              onChange={(e) => onLighting({ studioEnvironmentIntensity: Number(e.target.value) })}
+            />
+          </label>
+        </div>
         <div className="v2-lp-scale-row">
           <span className="v2-lp-scale-label">
             {t("lighting.ceilingScale")}
@@ -127,11 +296,11 @@ export function LightingPanel({
           </span>
           <input
             type="range" min={0} max={3} step={0.05}
-            value={ceilingIntensityScale}
+            value={ceilingScaleDraft}
             className="v2-lp-scale-slider"
-            onChange={(e) => onLighting({ ceilingIntensityScale: Number(e.target.value) })}
+            onChange={(e) => handleCeilingScaleChange(Number(e.target.value))}
           />
-          <span className="v2-lp-scale-value">{ceilingIntensityScale.toFixed(2)}×</span>
+          <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
         </div>
       </section>
 

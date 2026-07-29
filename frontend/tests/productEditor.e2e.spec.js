@@ -293,7 +293,11 @@ test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
   await expect(page.locator(".pe-mode-tab--active")).toContainText(/annotations/i);
 });
 
-test("dirty editor stays open when immediate autosave fails before navigation", async ({ page, expectCoreApiFailure }) => {
+test("dirty editor stays open when immediate autosave fails before navigation", async ({
+  page,
+  expectCoreApiFailure,
+  expectConsoleError,
+}) => {
   await openEditor(page, "chair");
 
   expectCoreApiFailure({
@@ -301,6 +305,7 @@ test("dirty editor stays open when immediate autosave fails before navigation", 
     pathname: "/api/admin/products/chair/draft",
     status: 500,
   });
+  expectConsoleError("Failed to load resource: the server responded with a status of 500 (Internal Server Error)");
   await page.route("**/api/admin/products/chair/draft", async (route) => {
     if (route.request().method() === "PATCH") {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "save failed" }) });
@@ -407,7 +412,15 @@ test("editor exposes persistent inspector, resizable panels, focus canvas, and c
 // timeout actually fires in a real browser tab.
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("a never-settling model reaches failed within its budget and offers in-place retry, no reload", async ({ page }) => {
+test("a never-settling model reaches failed within its budget and offers in-place retry, no reload", async ({
+  page,
+  expectConsoleError,
+  expectPageError,
+}) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 404 (Not Found)");
+  expectPageError(
+    `Could not load ${BACKEND}/storage/models/product.glb?__retry=1: fetch for "${BACKEND}/storage/models/product.glb?__retry=1" responded with 404: Not Found`,
+  );
   let modelRequests = 0;
   await page.route("**/storage/models/**", async (route) => {
     modelRequests += 1;
@@ -437,6 +450,11 @@ test("a never-settling model reaches failed within its budget and offers in-plac
   await expect.poll(() => modelRequests, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   await expect(page.locator(".pe-canvas-no-model")).toBeVisible();
   await expect(retryButton).toBeVisible();
+
+  // The first request is intentionally left unresolved to exercise the app's
+  // timeout budget. Close the page explicitly so Playwright does not wait on
+  // that synthetic route forever during fixture teardown.
+  await page.close();
 });
 
 test("a never-settling HDR degrades within its budget while the model stays interactive", async ({ page }) => {

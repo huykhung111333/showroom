@@ -68,7 +68,7 @@ export const Inspector = memo(function Inspector({
   }
 
   const roomSummary = config.spaceType === "BOUNDED_ROOM"
-    ? t("inspector.boundedRoomSummary", { width: config.roomConfig?.width ?? 12, depth: config.roomConfig?.depth ?? 12, height: config.roomConfig?.height ?? 4 })
+    ? t("inspector.boundedRoomSummary", { width: config.roomConfig?.width ?? 12, depth: config.roomConfig?.depth ?? 12 })
     : t("inspector.infiniteStudioSummary", { radius: config.roomConfig?.visitorRadius ?? 50 });
   const placementLocked = Boolean(placement?.editorLocked);
   const placementRole = resolvePlacementRoleState(placement, { locked: placementLocked });

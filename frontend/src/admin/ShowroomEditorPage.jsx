@@ -2,8 +2,10 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls, TransformControls } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Raycaster, Vector3, PCFShadowMap } from "three";
+import { Raycaster, Vector3 } from "three";
 import "../showroom-v2/showroomV2.css";
+import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
+import { useShowroomQuality } from "../quality/useShowroomQuality";
 import { AdminError, useToast } from "./AdminCommon";
 import {
   createProductDraft,
@@ -108,6 +110,7 @@ const AUTOSAVE_MS = 1200;
 export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired, me }) {
   const { t } = useTranslation("showroomEditor");
   const toast = useToast();
+  const quality = useShowroomQuality();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   // Called early (no dependencies) so its setters — setSaveError in
   // particular — are available to refreshChecklist below. The matching
@@ -1333,8 +1336,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           <Canvas
             dpr={1}
             frameloop="demand"
-            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true }}
-            shadows={{ type: PCFShadowMap }}
+            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: config.lightingConfig?.exposure ?? RENDERER_EXPOSURE }}
+            shadows={config.lightingConfig?.shadowEnabled !== false ? { type: SHADOW_MAP_TYPE } : false}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
             onPointerDown={handleCanvasPointerDown}
             onPointerMissed={handlePointerMissed}
@@ -1367,6 +1370,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               onPlacementModelLoad={handlePlacementModelLoad}
               onPlacementObjectRef={handlePlacementObjectRef}
               onPlacementModelRef={handlePlacementModelRef}
+              shadowMapSize={quality.shadowMapSize}
             >
               {selectedObject && !selectedPlacement?.editorLocked && activeTransformMode && (
                 <TransformControls

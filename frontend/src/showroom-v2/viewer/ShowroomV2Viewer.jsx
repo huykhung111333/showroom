@@ -3,11 +3,13 @@ import { PointerLockControls, useProgress } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Vector2, Vector3, PCFShadowMap } from "three";
+import { Vector2, Vector3 } from "three";
 import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { accountLibraryApi } from "../../account/accountLibraryApi.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
+import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
+import { useShowroomQuality } from "../../quality/useShowroomQuality";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
@@ -166,7 +168,7 @@ function openPlacementModal(placementId, guided) {
   store.openProductModal(placementId);
 }
 
-function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLocked }) {
+function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLocked, shadowMapSize }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
@@ -212,6 +214,7 @@ function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLo
         onPlacementClick={(placementId) => openPlacementModal(placementId, guided)}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
         onPlacementModelLoad={onModelLoad}
+        shadowMapSize={shadowMapSize}
       />
     </>
   );
@@ -219,6 +222,7 @@ function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLo
 
 export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const { t } = useTranslation("viewer");
+  const quality = useShowroomQuality();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -352,9 +356,14 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer}>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
-      <Canvas shadows={{ type: PCFShadowMap }} camera={{ fov: 75, near: 0.1, far: 200 }}>
+      <Canvas
+        shadows={showroom?.lightingConfig?.shadowEnabled !== false && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
+        camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
+        gl={{ toneMappingExposure: showroom?.lightingConfig?.exposure ?? RENDERER_EXPOSURE }}
+        dpr={[1, quality.dpr]}
+      >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} />
+        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} />
       </Canvas>
       <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">

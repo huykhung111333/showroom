@@ -77,6 +77,17 @@ function isCanonical(key) {
   return CANONICAL_PREFIXES.some((p) => key.startsWith(p));
 }
 
+// Mirrors every onDelete: Restrict relation from Asset in schema.prisma
+// (modelProducts, hdrEnvironments, showroomPlacements, showroomTemplates) —
+// deleting an asset still referenced by any of these fails at the DB level,
+// so this must stay in sync with the schema's Restrict set.
+function isReferenced(asset) {
+  return asset.modelProducts.length > 0
+    || asset.hdrEnvironments.length > 0
+    || asset.showroomPlacements.length > 0
+    || asset.showroomTemplates.length > 0;
+}
+
 const [{ default: prisma }, { storageProvider }] = await Promise.all([
   import("../src/lib/prisma.js"),
   import("../src/lib/storageProvider.js"),
@@ -117,13 +128,15 @@ const stalePending = await prisma.asset.findMany({
   include: {
     modelProducts: { select: { id: true } },
     hdrEnvironments: { select: { id: true } },
+    showroomPlacements: { select: { id: true } },
+    showroomTemplates: { select: { id: true } },
   },
   orderBy: { createdAt: "asc" },
 });
 
 console.log(`[stale PENDING >  ${PENDING_TTL_HOURS}h]  ${stalePending.length} found`);
 for (const asset of stalePending) {
-  if (asset.modelProducts.length > 0 || asset.hdrEnvironments.length > 0) {
+  if (isReferenced(asset)) {
     totalSkipped++;
     console.log(`  [skip-ref]  ${asset.key}`);
     continue;
@@ -138,13 +151,15 @@ const brokenAssets = await prisma.asset.findMany({
   include: {
     modelProducts: { select: { id: true } },
     hdrEnvironments: { select: { id: true } },
+    showroomPlacements: { select: { id: true } },
+    showroomTemplates: { select: { id: true } },
   },
   orderBy: { updatedAt: "asc" },
 });
 
 console.log(`\n[INVALID / MISSING]  ${brokenAssets.length} found`);
 for (const asset of brokenAssets) {
-  if (asset.modelProducts.length > 0 || asset.hdrEnvironments.length > 0) {
+  if (isReferenced(asset)) {
     totalSkipped++;
     console.log(`  [skip-ref]  ${asset.key}  (${asset.status}, referenced — cannot delete)`);
     continue;
@@ -160,13 +175,13 @@ if (INCLUDE_READY) {
     include: {
       modelProducts: { select: { id: true } },
       hdrEnvironments: { select: { id: true } },
+      showroomPlacements: { select: { id: true } },
+      showroomTemplates: { select: { id: true } },
     },
     orderBy: { updatedAt: "asc" },
   });
 
-  const orphaned = readyAssets.filter(
-    (a) => a.modelProducts.length === 0 && a.hdrEnvironments.length === 0,
-  );
+  const orphaned = readyAssets.filter((a) => !isReferenced(a));
 
   console.log(`\n[orphaned READY]  ${orphaned.length} of ${readyAssets.length} READY assets unreferenced`);
   for (const asset of orphaned) {

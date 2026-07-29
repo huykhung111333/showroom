@@ -153,6 +153,23 @@ test("created showroom is owned by the actor's org", async () => {
   assert.equal(row.organizationId, orgA.id);
 });
 
+test("an ORG_VIEWER cannot create a showroom", async () => {
+  const org = await makeOrg("srViewerCreate");
+  const viewer = await makeOrgUser(org.id, "ORG_VIEWER");
+  const res = await api("/admin/showrooms", { method: "POST", auth: viewer, body: { name: `Viewer SR ${randomUUID()}` } });
+  if (res.status === 201) showroomIds.push((await res.json()).id);
+  assert.equal(res.status, 403, "a viewer may read but not create showrooms");
+});
+
+test("an ORG_VIEWER cannot duplicate a showroom it can read", async () => {
+  const org = await makeOrg("srViewerDup");
+  const viewer = await makeOrgUser(org.id, "ORG_VIEWER");
+  const source = await makeShowroom({ organizationId: org.id });
+  const res = await api(`/admin/showrooms/${source}/duplicate`, { method: "POST", auth: viewer, body: { name: "Viewer copy" } });
+  if (res.status === 201) showroomIds.push((await res.json()).id);
+  assert.equal(res.status, 403, "a viewer may read but not create the duplicate");
+});
+
 test("legacy system admin sees all orgs' showrooms", async () => {
   const orgB = await makeOrg("srB4");
   const ownB = await makeShowroom({ organizationId: orgB.id });

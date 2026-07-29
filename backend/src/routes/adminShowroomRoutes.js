@@ -112,6 +112,7 @@ router.get(
 
 router.post(
   "/",
+  requirePermission(PERMISSIONS.ORG_CONTENT_WRITE),
   validateBody(createSchema),
   asyncHandler(async (req, res) => {
     const body = req.validatedBody;
@@ -377,6 +378,7 @@ router.post(
 
 router.post(
   "/:id/duplicate",
+  requirePermission(PERMISSIONS.ORG_CONTENT_WRITE),
   validateBody(duplicateSchema),
   asyncHandler(async (req, res) => {
     const source = await requireShowroom(req.params.id, req.actor, "read");

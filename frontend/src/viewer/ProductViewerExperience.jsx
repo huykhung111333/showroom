@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PCFShadowMap } from "three";
+import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import { useTranslation } from "react-i18next";
@@ -465,8 +465,8 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
         <Canvas
           camera={{ position: cameraPosition, fov }}
           dpr={[1, quality.profile.dpr]}
-          gl={{ antialias: true, alpha: false }}
-          shadows={quality.profile.shadowEnabled ? { type: PCFShadowMap } : false}
+          gl={{ antialias: true, alpha: false, toneMappingExposure: RENDERER_EXPOSURE }}
+          shadows={quality.profile.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         >
             <CanvasCaptureController captureRef={captureFrameRef} />
             <CameraFovController fov={fov} />

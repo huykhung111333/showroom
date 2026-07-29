@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PCFShadowMap } from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport, useGLTF } from "@react-three/drei";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -8,6 +7,7 @@ import { EditorScene } from "./EditorScene";
 import { CameraMotionController } from "../../camera-motion/CameraMotionController";
 import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { ORBIT_MAX_POLAR_ANGLE } from "../../canvas/orbitConstants";
+import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE } from "../../canvas/sceneRenderDefaults";
 import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
 import { useProductSceneLifecycle } from "../../scene-preparation/useProductSceneLifecycle";
@@ -285,8 +285,8 @@ export function ProductEditorCanvas() {
       <div className={`pe-canvas-stage${isPlacingHotspot ? " is-placing" : ""}`}>
         <Canvas
           camera={{ position: [0, 2, 5], fov: 45 }}
-          shadows={quality.profile.shadowEnabled ? { type: PCFShadowMap } : false}
-          gl={{ antialias: true, alpha: false }}
+          shadows={quality.profile.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
+          gl={{ antialias: true, alpha: false, toneMappingExposure: RENDERER_EXPOSURE }}
           dpr={[1, quality.profile.dpr]}
         >
         <CameraController fov={draftConfig.cameraConfig?.fov} />

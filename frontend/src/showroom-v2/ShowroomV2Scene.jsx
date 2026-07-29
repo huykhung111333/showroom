@@ -6,6 +6,19 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 RectAreaLightUniformsLib.init();
 import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
+import {
+  CONTACT_SHADOW_DEFAULTS,
+  DEFAULT_AMBIENT_GROUND_COLOR,
+  DEFAULT_AMBIENT_INTENSITY,
+  DEFAULT_AMBIENT_SKY_COLOR,
+  DEFAULT_DIR_INTENSITY,
+  DEFAULT_FILL_LIGHT_COLOR,
+  DEFAULT_FILL_LIGHT_INTENSITY,
+  DEFAULT_FILL_LIGHT_POSITION,
+  DEFAULT_KEY_LIGHT_COLOR,
+  DEFAULT_KEY_LIGHT_POSITION,
+  DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+} from "../canvas/sceneRenderDefaults";
 import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
@@ -189,7 +202,7 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
   );
 }
 
-function InfiniteStudio({ hideBackdrop, roomConfig }) {
+function InfiniteStudio({ hideBackdrop, roomConfig, shadowsEnabled = true }) {
   const cfg = getInfiniteStudioConfig(roomConfig);
   const floorSize = cfg.workspaceRadius * 2;
   const floorRoughness = clampFloorRoughness(roomConfig?.floorRoughness);
@@ -209,7 +222,7 @@ function InfiniteStudio({ hideBackdrop, roomConfig }) {
         sizeZ={floorSize}
       />
       <FloorSheen size={floorSize} />
-      <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={cfg.workspaceRadius} blur={2.5} far={8} />
+      {shadowsEnabled && <ContactShadows position={[0, 0.001, 0]} scale={cfg.workspaceRadius} {...CONTACT_SHADOW_DEFAULTS} />}
     </group>
   );
 }
@@ -492,6 +505,7 @@ export function ShowroomV2Scene({
   onPlacementModelRef,
   onLightClick,
   showLightHelpers = true,
+  shadowMapSize = 2048,
   children,
 }) {
   const roomConfig = showroom?.roomConfig ?? {};
@@ -524,27 +538,43 @@ export function ShowroomV2Scene({
     }
     return Math.min(30, Math.max(6, reach + 4));
   }, [placements, spaceType, showroom?.roomConfig]);
+  const shadowsEnabled = lighting.shadowEnabled !== false;
   return (
     <group name="showroom-v2-scene">
-      <ambientLight intensity={lighting.ambientIntensity ?? 0.8} />
-      <directionalLight
-        castShadow
-        position={[5, 10, 5]}
-        intensity={lighting.dirIntensity ?? 1.2}
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.00005}
-        shadow-normalBias={0.03}
-      >
-        {/* Frustum fit to content (see shadowHalfExtent). Constructed via args
-            so the projection recomputes when the extent changes; keyed so the
-            camera is rebuilt rather than mutated in place. */}
-        <orthographicCamera
-          key={shadowHalfExtent}
-          attach="shadow-camera"
-          args={[-shadowHalfExtent, shadowHalfExtent, shadowHalfExtent, -shadowHalfExtent, 1, shadowHalfExtent * 2 + 30]}
+      {lighting.ambientEnabled !== false && (
+        <hemisphereLight
+          intensity={lighting.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY}
+          color={lighting.ambientSkyColor ?? DEFAULT_AMBIENT_SKY_COLOR}
+          groundColor={lighting.ambientGroundColor ?? DEFAULT_AMBIENT_GROUND_COLOR}
         />
-      </directionalLight>
-      <directionalLight position={[-5, 6, -5]} intensity={0.35} />
+      )}
+      {lighting.dirEnabled !== false && (
+        <directionalLight
+          castShadow={shadowsEnabled}
+          position={lighting.dirPosition ?? DEFAULT_KEY_LIGHT_POSITION}
+          color={lighting.dirColor ?? DEFAULT_KEY_LIGHT_COLOR}
+          intensity={lighting.dirIntensity ?? DEFAULT_DIR_INTENSITY}
+          shadow-mapSize={[shadowMapSize, shadowMapSize]}
+          shadow-bias={-0.00005}
+          shadow-normalBias={0.03}
+        >
+          {/* Frustum fit to content (see shadowHalfExtent). Constructed via args
+              so the projection recomputes when the extent changes; keyed so the
+              camera is rebuilt rather than mutated in place. */}
+          <orthographicCamera
+            key={shadowHalfExtent}
+            attach="shadow-camera"
+            args={[-shadowHalfExtent, shadowHalfExtent, shadowHalfExtent, -shadowHalfExtent, 1, shadowHalfExtent * 2 + 30]}
+          />
+        </directionalLight>
+      )}
+      {lighting.fillEnabled !== false && (
+        <directionalLight
+          position={lighting.fillPosition ?? DEFAULT_FILL_LIGHT_POSITION}
+          color={lighting.fillColor ?? DEFAULT_FILL_LIGHT_COLOR}
+          intensity={lighting.fillIntensity ?? DEFAULT_FILL_LIGHT_INTENSITY}
+        />
+      )}
       <CeilingLights
         lights={lighting.ceilingLights}
         intensityScale={lighting.ceilingIntensityScale ?? 1}
@@ -552,10 +582,15 @@ export function ShowroomV2Scene({
         selectedLightId={selectedLightId}
         onLightClick={onLightClick}
         showHelpers={showLightHelpers}
+        shadowsEnabled={shadowsEnabled}
       />
-      <ShowroomEnvironment config={environmentConfig} showBackground={showHdrBackground} />
+      <ShowroomEnvironment
+        config={environmentConfig}
+        showBackground={showHdrBackground}
+        studioIntensity={lighting.studioEnvironmentIntensity ?? DEFAULT_STUDIO_ENVIRONMENT_INTENSITY}
+      />
       {spaceType === "INFINITE_STUDIO" ? (
-        <InfiniteStudio hideBackdrop={showHdrBackground} roomConfig={roomConfig} />
+        <InfiniteStudio hideBackdrop={showHdrBackground} roomConfig={roomConfig} shadowsEnabled={shadowsEnabled} />
       ) : (
         <BlankRoom hideBackdrop={showHdrBackground} roomConfig={roomConfig} />
       )}
@@ -610,7 +645,7 @@ export function ShowroomV2Scene({
   );
 }
 
-function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightClick, showHelpers = true }) {
+function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightClick, showHelpers = true, shadowsEnabled = true }) {
   const normalizedLights = useMemo(() => normalizeCeilingLights(lights), [lights]);
   return (
     <group name="showroom-ceiling-lights">
@@ -623,13 +658,14 @@ function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightC
           selected={light.id === selectedLightId}
           onClick={onLightClick}
           showHelper={showHelpers || light.id === selectedLightId}
+          shadowsEnabled={shadowsEnabled}
         />
       ))}
     </group>
   );
 }
 
-function CeilingLight({ intensityScale, light, mode, selected, onClick, showHelper = true }) {
+function CeilingLight({ intensityScale, light, mode, selected, onClick, showHelper = true, shadowsEnabled = true }) {
   const scaledIntensity = light.intensity * intensityScale;
   if (!light.enabled) {
     return mode === "editor" && showHelper ? <CeilingLightHelper light={light} selected={selected} onClick={onClick} disabled /> : null;
@@ -637,7 +673,7 @@ function CeilingLight({ intensityScale, light, mode, selected, onClick, showHelp
   return (
     <group name={`ceiling-light-${light.id}`}>
       {light.type === CEILING_LIGHT_TYPES.SPOT ? (
-        <SpotCeilingLight light={light} scaledIntensity={scaledIntensity} />
+        <SpotCeilingLight light={light} scaledIntensity={scaledIntensity} shadowsEnabled={shadowsEnabled} />
       ) : (
         <rectAreaLight
           color={light.color}
@@ -653,7 +689,7 @@ function CeilingLight({ intensityScale, light, mode, selected, onClick, showHelp
   );
 }
 
-function SpotCeilingLight({ light, scaledIntensity }) {
+function SpotCeilingLight({ light, scaledIntensity, shadowsEnabled = true }) {
   const lightRef = useRef(null);
   const targetRef = useRef(null);
   useEffect(() => {
@@ -667,7 +703,7 @@ function SpotCeilingLight({ light, scaledIntensity }) {
       <spotLight
         ref={lightRef}
         angle={light.angle}
-        castShadow={light.castShadow}
+        castShadow={shadowsEnabled && light.castShadow}
         color={light.color}
         distance={light.distance}
         intensity={scaledIntensity}
@@ -785,9 +821,9 @@ function makeLineGeometry(points) {
   return geometry;
 }
 
-function ShowroomEnvironment({ config, showBackground }) {
+function ShowroomEnvironment({ config, showBackground, studioIntensity = DEFAULT_STUDIO_ENVIRONMENT_INTENSITY }) {
   const hdrUrl = config?.hdrPublicUrl;
-  if (!hdrUrl || config?.hdrReady === false) return <DefaultStudioEnvironment />;
+  if (!hdrUrl || config?.hdrReady === false) return <DefaultStudioEnvironment intensity={studioIntensity} />;
   return (
     <EnvironmentErrorBoundary url={hdrUrl}>
       <Suspense fallback={null}>

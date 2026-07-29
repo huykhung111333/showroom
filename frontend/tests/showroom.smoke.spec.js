@@ -113,7 +113,8 @@ test("ordered hotspot navigation works via keyboard, on a mobile viewport, after
   await expect(nav).toContainText("1 /");
 });
 
-test("renders the canonical viewer error state when backend is unavailable", async ({ page }) => {
+test("renders the canonical viewer error state when backend is unavailable", async ({ page, expectConsoleError }) => {
+  expectConsoleError("Failed to load resource: net::ERR_FAILED");
   await page.route(`${API_BASE_URL}/api/**`, (route) => route.abort());
 
   await page.goto("/products/chair/view");

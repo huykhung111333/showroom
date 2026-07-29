@@ -871,7 +871,31 @@ function defaultNavigationConfig() {
 }
 
 function defaultLightingConfig() {
-  return { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true, ceilingLights: [] };
+  // Values mirror frontend/src/canvas/sceneRenderDefaults.js — kept as plain
+  // numbers/hex here since the backend doesn't share that module, but they
+  // must not silently drift from it again (this exact drift, 0.8/1.2 here vs.
+  // 0.6/1.0 on the frontend, was a real bug: any showroom with a null
+  // lightingConfig read back flat pre-fix lighting even after the frontend
+  // default was corrected).
+  return {
+    ambientEnabled: true,
+    ambientIntensity: 0.6,
+    ambientSkyColor: "#ffffff",
+    ambientGroundColor: "#3a3f47",
+    dirEnabled: true,
+    dirIntensity: 1.0,
+    dirColor: "#ffffff",
+    dirPosition: [5, 10, 5],
+    fillEnabled: true,
+    fillIntensity: 0.35,
+    fillColor: "#ffffff",
+    fillPosition: [-5, 6, -5],
+    shadowEnabled: true,
+    exposure: 0.9,
+    studioEnvironmentIntensity: 0.35,
+    ceilingIntensityScale: 1,
+    ceilingLights: [],
+  };
 }
 
 function defaultEnvironmentConfig() {
@@ -968,7 +992,7 @@ function issue(code, field, message) {
 // rather than cross-imported because backend and frontend are separate packages.
 // Keep the constants (WALL_THICKNESS, visitor radius, room defaults) in sync if
 // either side changes its movement-bounds rules.
-function validateCeilingLights(lightingConfig, warnings) {
+export function validateCeilingLights(lightingConfig, warnings) {
   const lights = Array.isArray(lightingConfig.ceilingLights) ? lightingConfig.ceilingLights : [];
   if (lights.length > MAX_CEILING_LIGHTS) {
     warnings.push(issue("MANY_CEILING_LIGHTS", "lightingConfig.ceilingLights", `Showroom has ${lights.length} ceiling lights; keep 12 or fewer for performance`));

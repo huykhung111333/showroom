@@ -1,4 +1,7 @@
 import { expect, test } from "./clean-browser.js";
+import process from "node:process";
+
+const BACKEND = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 
 function fulfillShowroomCatalog(route, sourceItems) {
   const url = new URL(route.request().url());
@@ -107,8 +110,8 @@ test("quick preview model-load errors provide a retry action", async ({
 }) => {
   expectConsoleError("Failed to load resource: the server responded with a status of 404 (Not Found)");
   expectPageError(
-    "Could not load http://localhost:4100/storage/models/product.glb: "
-      + "fetch for \"http://localhost:4100/storage/models/product.glb\" responded with 404: Not Found",
+    `Could not load ${BACKEND}/storage/models/product.glb: `
+      + `fetch for "${BACKEND}/storage/models/product.glb" responded with 404: Not Found`,
   );
   let modelAttempts = 0;
   await page.route("**/storage/models/**", (route) => {

@@ -204,7 +204,7 @@
   box-sizing: border-box;
 }
 
-.v2-panel-search:focus { border-color: var(--v2-accent); }
+.v2-panel-search:focus { border-color: var(--v2-accent); box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.25); }
 
 .v2-panel-msg {
   padding: var(--v2-panel-pad);
@@ -811,7 +811,7 @@
   text-align: center;
 }
 
-.v2-snap-input:focus { outline: none; border-color: var(--v2-accent); }
+.v2-snap-input:focus { outline: none; border-color: var(--v2-accent); box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.25); }
 
 /* ── Property panel inputs ───────────────────────────────────────────────── */
 
@@ -856,6 +856,7 @@
 .v2-prop-input input:focus {
   outline: none;
   border-color: var(--v2-accent);
+  box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.25);
 }
 
 .v2-vec3-row {
@@ -1219,7 +1220,7 @@
   outline: none;
 }
 
-.v2-panel-filter:focus { border-color: var(--v2-accent); }
+.v2-panel-filter:focus { border-color: var(--v2-accent); box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.25); }
 
 .v2-outliner,
 .v2-product-list,

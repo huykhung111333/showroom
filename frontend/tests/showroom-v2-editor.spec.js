@@ -226,8 +226,14 @@ test("capturing the viewport as a thumbnail: local storage can't promote it, so 
 // keepMyChanges in ShowroomEditorPage.jsx have no prior E2E coverage despite
 // being the riskiest part of a planned extraction (draft-revision-conflict
 // handling). This locks in current behavior before any refactor touches it.
-test("draft revision conflict: saving after another PATCH elsewhere shows the conflict dialog, and each resolution works", async ({ page, request }) => {
+test("draft revision conflict: saving after another PATCH elsewhere shows the conflict dialog, and each resolution works", async ({
+  page,
+  request,
+  expectConsoleError,
+}) => {
   test.setTimeout(60_000);
+  expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
+  expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
   const showroom = await createShowroom(page, `Conflict E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
 
@@ -311,8 +317,12 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
 // Characterization coverage for X3: a 401 on saveDraft must show the
 // session-expired dialog (handleSessionExpired) and persist the in-flight
 // draft to sessionStorage so it isn't lost — also previously uncovered.
-test("session expiry during save shows the session-expired dialog and persists the unsaved draft", async ({ page }) => {
+test("session expiry during save shows the session-expired dialog and persists the unsaved draft", async ({
+  page,
+  expectConsoleError,
+}) => {
   test.setTimeout(60_000);
+  expectConsoleError("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
   const showroom = await createShowroom(page, `SessionExpiry E2E ${Date.now()}`);
 
   try {

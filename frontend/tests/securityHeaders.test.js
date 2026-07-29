@@ -48,3 +48,17 @@ test("every frontend route applies the approved baseline security headers", () =
     "application config must not override provider-managed HSTS",
   );
 });
+
+test("embedded GLB textures may be fetched from generated blob URLs", () => {
+  const csp = headersForEveryRoute().get("content-security-policy");
+  const connectSrc = csp
+    ?.split(";")
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith("connect-src "));
+
+  assert.ok(connectSrc, "CSP must define connect-src");
+  assert.ok(
+    connectSrc.split(/\s+/).includes("blob:"),
+    "connect-src must allow blob: because GLTFLoader fetches embedded textures through generated blob URLs",
+  );
+});

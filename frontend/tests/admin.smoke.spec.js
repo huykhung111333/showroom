@@ -378,7 +378,8 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
   await assertNoSeriousA11yViolations(page);
 });
 
-test("admin displays backend request IDs", async ({ page }) => {
+test("admin displays backend request IDs", async ({ page, expectConsoleError }) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 400 (Bad Request)");
   await page.route("**/api/admin/environments/studio", async (route) => {
     await route.fulfill({
       status: 400,
@@ -741,7 +742,8 @@ test("asset upload validates files and completes READY with mocked progress", as
   await expect(page.getByText("Asset uploaded.")).toBeVisible();
 });
 
-test("asset upload surfaces INVALID completion and backend request IDs", async ({ page }) => {
+test("asset upload surfaces INVALID completion and backend request IDs", async ({ page, expectConsoleError }) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 400 (Bad Request)");
   await page.route("**/api/admin/uploads/capabilities", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
@@ -880,6 +882,13 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
       body: JSON.stringify({ limit: 50, validated: [] }),
     });
   });
+  await page.route("https://assets.example/**", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  }));
 
   await openAdmin(page, "/admin/assets/upload");
   await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeVisible();
@@ -972,7 +981,8 @@ test("product and environment editors offer only correctly typed assets", async 
   }
 });
 
-test("publish validation explains non-ready model assets", async ({ page }) => {
+test("publish validation explains non-ready model assets", async ({ page, expectConsoleError }) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 400 (Bad Request)");
   const id = `asset-publish-${Date.now()}`;
   const headers = { "x-admin-api-key": "test-admin-key" };
   const create = await page.request.post(`${API_BASE_URL}/api/products/with-config`, {

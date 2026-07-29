@@ -185,8 +185,9 @@ test("published showroom loads and shows top bar, back link, and share button", 
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });
 
-test("nonexistent showroom shows error state", async ({ page }) => {
+test("nonexistent showroom shows error state", async ({ page, expectConsoleError }) => {
   test.setTimeout(30_000);
+  expectConsoleError("Failed to load resource: the server responded with a status of 404 (Not Found)");
 
   await page.goto("/showrooms/nonexistent-id-00000000/enter");
 

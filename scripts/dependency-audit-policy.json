@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedOn": "2026-07-25",
+  "reviewedOn": "2026-07-29",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
@@ -8,65 +8,39 @@
   "findings": [
     {
       "workspace": "backend",
-      "package": "@hono/node-server",
-      "severity": "moderate",
-      "auditScope": "production",
-      "reachability": "Prisma pre-deploy CLI transitive dependency; not imported by the API server",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "The affected static-file middleware is not used by Showroom; upgrade with the Prisma toolchain."
-    },
-    {
-      "workspace": "backend",
       "package": "@prisma/dev",
-      "severity": "moderate",
-      "auditScope": "production",
-      "reachability": "Prisma pre-deploy CLI only; not imported by the API server",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "The package is retained by Prisma's optional peer graph and is used only by trusted deployment tooling."
-    },
-    {
-      "workspace": "backend",
-      "package": "body-parser",
-      "severity": "low",
-      "auditScope": "production",
-      "reachability": "reachable through Express request parsing",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "Showroom supplies fixed parser limits; update through the compatible Express dependency line."
-    },
-    {
-      "workspace": "backend",
-      "package": "fast-uri",
       "severity": "high",
       "auditScope": "production",
-      "reachability": "Ajv inside the Prisma pre-deploy CLI; not reachable from HTTP request handling",
+      "reachability": "Prisma local dev server and Studio tooling only; never imported by the running API server",
       "disposition": "temporary-exception",
-      "owner": "backend-platform",
-      "mitigation": "Only trusted deployment configuration reaches the Prisma CLI; no user-controlled URL is parsed on this path.",
-      "expiresOn": "2026-08-31",
-      "rationale": "npm production audit retains Prisma through an optional peer edge even though the affected path is deployment tooling."
+      "owner": "huykhung111333 (release owner)",
+      "mitigation": "Keep Prisma CLI usage out-of-process and limited to trusted migrate, generate, and Studio workflows.",
+      "expiresOn": "2026-10-23",
+      "rationale": "The vulnerable find-my-way path belongs to Prisma tooling and is not reachable from Showroom HTTP requests."
     },
     {
       "workspace": "backend",
-      "package": "hono",
-      "severity": "moderate",
+      "package": "find-my-way",
+      "severity": "high",
       "auditScope": "production",
-      "reachability": "Prisma pre-deploy CLI transitive dependency; not used as the Showroom HTTP framework",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "Showroom serves Express; the affected Hono adapters and JSX helpers are not application request paths."
+      "reachability": "Router used by @prisma/dev's local HTTP server; never loaded by the running API server",
+      "disposition": "temporary-exception",
+      "owner": "huykhung111333 (release owner)",
+      "mitigation": "Do not expose or import Prisma's local dev server from the production API process; re-check on Prisma upgrades.",
+      "expiresOn": "2026-10-23",
+      "rationale": "The HTTP/2 DDoS advisory is isolated to trusted Prisma development tooling."
     },
     {
       "workspace": "backend",
       "package": "prisma",
-      "severity": "moderate",
+      "severity": "high",
       "auditScope": "production",
       "reachability": "explicit pre-deploy migration and schema generation CLI",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "The advisory chain is isolated to deployment tooling and will be updated with the Prisma toolchain."
+      "disposition": "temporary-exception",
+      "owner": "huykhung111333 (release owner)",
+      "mitigation": "Run Prisma migrate and generate out-of-process only; never import the Prisma CLI into server runtime code.",
+      "expiresOn": "2026-10-23",
+      "rationale": "npm retains the CLI through @prisma/client's peer edge, but the running server does not load the affected tooling chain."
     },
     {
       "workspace": "backend",
@@ -79,16 +53,6 @@
       "rationale": "The affected validation path receives trusted Prisma configuration only."
     },
     {
-      "workspace": "backend",
-      "package": "brace-expansion",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "development and test tooling only",
-      "disposition": "dev-only-reported",
-      "owner": "backend-platform",
-      "rationale": "Absent from npm audit --omit=dev; it is reported separately and cannot reach production requests."
-    },
-    {
       "workspace": "frontend",
       "package": "react-router",
       "severity": "high",
@@ -99,26 +63,6 @@
       "mitigation": "Keep the frontend client-rendered with no RSC or server-action entry point; retain route smoke tests and upgrade after compatibility validation.",
       "expiresOn": "2026-08-31",
       "rationale": "The installed package contains the affected feature, but the vulnerable RSC execution path is absent."
-    },
-    {
-      "workspace": "frontend",
-      "package": "brace-expansion",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "lint and build tooling only",
-      "disposition": "dev-only-reported",
-      "owner": "frontend-platform",
-      "rationale": "Absent from npm audit --omit=dev and not shipped in browser chunks."
-    },
-    {
-      "workspace": "frontend",
-      "package": "postcss",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "Vite build-time CSS processing only",
-      "disposition": "dev-only-reported",
-      "owner": "frontend-platform",
-      "rationale": "The application does not process attacker-controlled source maps at runtime."
     },
     {
       "workspace": "workers/asset-proxy",

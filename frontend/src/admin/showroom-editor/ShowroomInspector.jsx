@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
 import { Field, NumberField, PublishReadinessSummary } from "./InspectorFields";
+import { useDebouncedCommit } from "./useDebouncedCommit";
 
 /**
  * X3 (MAINT-001): the right inspector's "nothing selected" panel (showroom
@@ -22,6 +23,10 @@ export function ShowroomInspector({
   selectedEnvironment,
 }) {
   const { t } = useTranslation("showroomEditor");
+  const [floorRoughnessDraft, handleFloorRoughnessChange] = useDebouncedCommit(
+    config.roomConfig?.floorRoughness ?? 0.9,
+    (value) => onRoom({ floorRoughness: value }),
+  );
   return (
     <div className="v2-showroom-inspector">
       <section className="v2-inspector-card v2-inspector-card--primary">
@@ -140,8 +145,8 @@ export function ShowroomInspector({
           <input
             type="range" min={0} max={1} step={0.05}
             name="floor-roughness"
-            value={config.roomConfig?.floorRoughness ?? 0.9}
-            onChange={(event) => onRoom({ floorRoughness: Number(event.target.value) })}
+            value={floorRoughnessDraft}
+            onChange={(event) => handleFloorRoughnessChange(Number(event.target.value))}
           />
         </label>
         <label className="v2-prop-group">

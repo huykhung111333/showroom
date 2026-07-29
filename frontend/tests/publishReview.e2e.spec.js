@@ -93,6 +93,10 @@ async function getCsrfCookie(context) {
 // transparently so this stays a login helper, not a per-test concern.
 async function loginAs(page, email, password) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
+  // Switching test users clears the httpOnly cookie separately. Clear the
+  // matching client hint once, before the login navigation, without installing
+  // a script that would erase the fresh hint again on every later navigation.
+  await page.evaluate(() => window.localStorage.removeItem("showroom.adminSession")).catch(() => {});
   await page.goto("/admin");
   await page.getByLabel("Username").fill(email);
   await page.getByLabel("Password").fill(password);

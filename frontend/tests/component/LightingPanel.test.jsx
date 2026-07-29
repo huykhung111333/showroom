@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import i18next from "../../src/i18n/index.js";
+import { LightingPanel } from "../../src/admin/showroom-editor/LightingPanel.jsx";
+
+// This is the first component-render test in the repo for the lighting
+// system built in this session (frontend/src/canvas/sceneRenderDefaults.js
+// only covers the constants module — LightingPanel.jsx itself, the actual
+// enable/tune UI, had zero coverage at any tier). Focused on the things a
+// prop-name typo or a wrong `?? DEFAULT` fallback would silently break: every
+// light source's enabled toggle and one representative tunable field each.
+
+function baseProps(overrides = {}) {
+  return {
+    ceilingLights: [],
+    lightingConfig: {},
+    selectedLightId: null,
+    onLighting: vi.fn(),
+    onAddLight: vi.fn(),
+    onSelectLight: vi.fn(),
+    onUpdateLight: vi.fn(),
+    onRemoveLight: vi.fn(),
+    onDuplicateLight: vi.fn(),
+    onAutoDistribute: vi.fn(),
+    onPlaceOnSurface: vi.fn(),
+    placingOnSurface: false,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  // Match assertion strings to a stable language regardless of the local
+  // machine's default/stored language preference.
+  i18next.changeLanguage("en");
+});
+
+afterEach(() => {
+  // vitest.config.js sets globals: false, so @testing-library/react's
+  // auto-cleanup (which detects a global `afterEach`) never registers —
+  // without this, each test's render stays mounted into the next test's DOM,
+  // and getAllByRole("checkbox")-by-index assertions silently pick up
+  // elements left over from a prior test's render.
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("LightingPanel", () => {
+  test("renders all four light-source sections plus ceiling lights", () => {
+    render(<LightingPanel {...baseProps()} />);
+    // One checkbox per independently-toggleable source: ambient, key, fill.
+    expect(screen.getAllByRole("checkbox").length).toBeGreaterThanOrEqual(4);
+  });
+
+  test("toggling ambient off calls onLighting with ambientEnabled: false", () => {
+    const props = baseProps();
+    render(<LightingPanel {...props} />);
+    const checkboxes = screen.getAllByRole("checkbox");
+    fireEvent.click(checkboxes[0]);
+    expect(props.onLighting).toHaveBeenCalledWith({ ambientEnabled: false });
+  });
+
+  test("changing ambient sky color calls onLighting with ambientSkyColor", () => {
+    const props = baseProps();
+    render(<LightingPanel {...props} />);
+    const colorInputs = document.querySelectorAll('input[type="color"]');
+    expect(colorInputs.length).toBeGreaterThan(0);
+    fireEvent.change(colorInputs[0], { target: { value: "#112233" } });
+    expect(props.onLighting).toHaveBeenCalledWith({ ambientSkyColor: "#112233" });
+  });
+
+  test("key light intensity input reads the configured value and commits changes", () => {
+    const props = baseProps({ lightingConfig: { dirIntensity: 1.4 } });
+    render(<LightingPanel {...props} />);
+    const numberInputs = document.querySelectorAll('input[type="number"]');
+    const dirIntensityInput = Array.from(numberInputs).find((el) => el.value === "1.4");
+    expect(dirIntensityInput).toBeTruthy();
+    fireEvent.change(dirIntensityInput, { target: { value: "2" } });
+    expect(props.onLighting).toHaveBeenCalledWith({ dirIntensity: 2 });
+  });
+
+  test("fill light section is present and its enabled checkbox commits fillEnabled", () => {
+    const props = baseProps({ lightingConfig: { fillEnabled: true } });
+    render(<LightingPanel {...props} />);
+    // Fill is the 3rd toggleable source (after ambient, key).
+    const checkboxes = screen.getAllByRole("checkbox");
+    fireEvent.click(checkboxes[2]);
+    expect(props.onLighting).toHaveBeenCalledWith({ fillEnabled: false });
+  });
+
+  test("shadow toggle commits shadowEnabled", () => {
+    const props = baseProps({ lightingConfig: { shadowEnabled: true } });
+    render(<LightingPanel {...props} />);
+    const checkboxes = screen.getAllByRole("checkbox");
+    // ambient, key, fill, then shadows — 4th toggle.
+    fireEvent.click(checkboxes[3]);
+    expect(props.onLighting).toHaveBeenCalledWith({ shadowEnabled: false });
+  });
+
+  test("exposure field reads the configured value and commits changes", () => {
+    const props = baseProps({ lightingConfig: { exposure: 0.9 } });
+    render(<LightingPanel {...props} />);
+    const numberInputs = document.querySelectorAll('input[type="number"]');
+    const exposureInput = Array.from(numberInputs).find((el) => el.value === "0.9");
+    expect(exposureInput).toBeTruthy();
+    fireEvent.change(exposureInput, { target: { value: "1.2" } });
+    expect(props.onLighting).toHaveBeenCalledWith({ exposure: 1.2 });
+  });
+
+  test("add panel / add spotlight buttons call onAddLight with the right type", () => {
+    const props = baseProps();
+    render(<LightingPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add panel light at view center" }));
+    expect(props.onAddLight).toHaveBeenCalledWith("panel");
+    fireEvent.click(screen.getByRole("button", { name: "Add spotlight at view center" }));
+    expect(props.onAddLight).toHaveBeenCalledWith("spot");
+  });
+
+  test("auto-distribute requires a second click to confirm when lights already exist", () => {
+    const existingLight = { id: "l1", type: "panel", label: "Panel", enabled: true, intensity: 3, color: "#ffffff", position: [0, 3, 0], width: 2, height: 1 };
+    const props = baseProps({ ceilingLights: [existingLight] });
+    render(<LightingPanel {...props} />);
+    const distributeBtn = screen.getByRole("button", { name: /distribute/i });
+    fireEvent.click(distributeBtn);
+    expect(props.onAutoDistribute).not.toHaveBeenCalled();
+    fireEvent.click(distributeBtn);
+    expect(props.onAutoDistribute).toHaveBeenCalledTimes(1);
+  });
+
+  test("missing lightingConfig entirely still renders with defaults, no crash", () => {
+    expect(() => render(<LightingPanel {...baseProps({ lightingConfig: null })} />)).not.toThrow();
+  });
+});

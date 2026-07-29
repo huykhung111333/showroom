@@ -7,6 +7,20 @@ import {
   upsertGalleryAsset,
 } from "./mediaGallery.js";
 import { normalizePlacementIdentities } from "../showroom-v2/placementIdentity.js";
+import {
+  DEFAULT_AMBIENT_GROUND_COLOR,
+  DEFAULT_AMBIENT_INTENSITY,
+  DEFAULT_AMBIENT_SKY_COLOR,
+  DEFAULT_DIR_INTENSITY,
+  DEFAULT_FILL_LIGHT_COLOR,
+  DEFAULT_FILL_LIGHT_INTENSITY,
+  DEFAULT_FILL_LIGHT_POSITION,
+  DEFAULT_KEY_LIGHT_COLOR,
+  DEFAULT_KEY_LIGHT_POSITION,
+  DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+  RENDERER_EXPOSURE,
+  SHOWROOM_VIEWER_FOV,
+} from "../canvas/sceneRenderDefaults.js";
 
 // Mirrors just the two draft fields a captured-viewport image can occupy
 // (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
@@ -44,8 +58,26 @@ const DEFAULT_CONFIG = {
     spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
   },
   environmentConfig: { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 },
-  lightingConfig: { ambientIntensity: 0.8, dirIntensity: 1.2, shadowEnabled: true, ceilingIntensityScale: 1, ceilingLights: [] },
-  startCamera: { position: [0, 2, 8], target: [0, 1, 0], fov: 60 },
+  lightingConfig: {
+    ambientEnabled: true,
+    ambientIntensity: DEFAULT_AMBIENT_INTENSITY,
+    ambientSkyColor: DEFAULT_AMBIENT_SKY_COLOR,
+    ambientGroundColor: DEFAULT_AMBIENT_GROUND_COLOR,
+    dirEnabled: true,
+    dirIntensity: DEFAULT_DIR_INTENSITY,
+    dirColor: DEFAULT_KEY_LIGHT_COLOR,
+    dirPosition: [...DEFAULT_KEY_LIGHT_POSITION],
+    fillEnabled: true,
+    fillIntensity: DEFAULT_FILL_LIGHT_INTENSITY,
+    fillColor: DEFAULT_FILL_LIGHT_COLOR,
+    fillPosition: [...DEFAULT_FILL_LIGHT_POSITION],
+    shadowEnabled: true,
+    exposure: RENDERER_EXPOSURE,
+    studioEnvironmentIntensity: DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+    ceilingIntensityScale: 1,
+    ceilingLights: [],
+  },
+  startCamera: { position: [0, 2, 8], target: [0, 1, 0], fov: SHOWROOM_VIEWER_FOV },
   placements: [],
   uiConfig: { showProductList: true, allowScreenshot: true, allowFullscreen: true, allowHideUi: true },
 };
