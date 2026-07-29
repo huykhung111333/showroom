@@ -4,6 +4,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { InfoHint } from "../AdminCommon";
 import { resolvePlacementRoleState } from "../../showroom-v2/placementRole";
 import { normalizeNavigationConfig } from "../../showroom-v2/waypointNavigation";
+import { getMovementBounds } from "../../showroom-v2/roomGeometry";
 import { formatVectorSummary, MIN_PLACEMENT_SCALE, vec3OrDefault } from "../showroomEditorHelpers";
 import { Field, InspectorSection, LockedTransformSummary, VectorField } from "./InspectorFields";
 import { ShowroomInspector } from "./ShowroomInspector";
@@ -22,6 +23,7 @@ import { WaypointInspector } from "./WaypointInspector";
  */
 export const Inspector = memo(function Inspector({
   config,
+  ceilingLights = [],
   light,
   placement,
   waypoint,
@@ -77,6 +79,17 @@ export const Inspector = memo(function Inspector({
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
   const environmentConfig = config.environmentConfig ?? {};
   const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
+  const movementBounds = getMovementBounds(config.spaceType, config.roomConfig, true);
+  const lightOutsideBounds = Boolean(
+    light
+    && movementBounds
+    && (
+      light.position[0] < movementBounds.minX
+      || light.position[0] > movementBounds.maxX
+      || light.position[2] < movementBounds.minZ
+      || light.position[2] > movementBounds.maxZ
+    )
+  );
   const environmentSummary = environmentConfig.id
     ? selectedEnvironment?.name ?? t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })
     : t("inspector.noHdr");
@@ -87,6 +100,8 @@ export const Inspector = memo(function Inspector({
         <LightInspector
           canAimAtSelectedProduct={canAimLightAtSelectedProduct}
           light={light}
+          outsideRoomBounds={lightOutsideBounds}
+          shadowBudgetUsed={ceilingLights.filter((item) => item.type === "spot" && item.castShadow === true).length}
           onAimAtSelectedProduct={() => onAimLightAtSelectedProduct(light.id)}
           onAttachToCeiling={() => onAttachLightToCeiling(light.id)}
           onCenterInView={() => onCenterLightInView(light.id)}

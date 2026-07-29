@@ -47,15 +47,25 @@ function writePresets(presets) {
 
 export function LightingPanel({
   ceilingLights,
+  canAutoDistribute = true,
+  isLegacyLighting,
   lightingConfig,
+  previewModernLighting,
   selectedLightId,
   onLighting,
+  onApplyModernLighting,
+  onAttachAllToCeiling,
+  onCancelModernLightingPreview,
+  onPreviewModernLighting,
   onAddLight,
   onSelectLight,
   onUpdateLight,
   onRemoveLight,
   onDuplicateLight,
   onAutoDistribute,
+  onCancelAutoDistribute = () => {},
+  onPreviewAutoDistribute = () => {},
+  distributionPreviewActive = false,
   onPlaceOnSurface,
   placingOnSurface,
 }) {
@@ -91,12 +101,18 @@ export function LightingPanel({
   );
 
   function handleDistribute() {
-    if (ceilingLights.length > 0 && !confirmDistribute) {
+    if (!confirmDistribute && !distributionPreviewActive) {
       setConfirmDistribute(true);
+      onPreviewAutoDistribute(autoCount, autoType);
       return;
     }
     setConfirmDistribute(false);
     onAutoDistribute(autoCount, autoType);
+  }
+
+  function cancelDistributionPreview() {
+    setConfirmDistribute(false);
+    onCancelAutoDistribute();
   }
 
   function handleSavePreset() {
@@ -118,6 +134,30 @@ export function LightingPanel({
 
   return (
     <div className="v2-lighting-panel">
+      {isLegacyLighting && (
+        <section className="v2-lighting-legacy-banner" aria-live="polite">
+          <strong>{t("lighting.legacyTitle")}</strong>
+          <p>{previewModernLighting ? t("lighting.modernPreviewDescription") : t("lighting.legacyDescription")}</p>
+          <div className="v2-lighting-legacy-banner__actions">
+            {previewModernLighting ? (
+              <button type="button" className="v2-toolbar-btn" onClick={onCancelModernLightingPreview}>
+                {t("lighting.cancelPreview")}
+              </button>
+            ) : (
+              <button type="button" className="v2-toolbar-btn" onClick={onPreviewModernLighting}>
+                {t("lighting.previewModern")}
+              </button>
+            )}
+            <button type="button" className="v2-toolbar-btn v2-toolbar-btn--active" onClick={onApplyModernLighting}>
+              {t("lighting.applyModern")}
+            </button>
+          </div>
+        </section>
+      )}
+      <fieldset
+        className="v2-lighting-modern-controls"
+        disabled={isLegacyLighting && !previewModernLighting}
+      >
       <section className="v2-lp-section">
         <div className="v2-lp-section-header">
           <span>
@@ -289,6 +329,10 @@ export function LightingPanel({
             />
           </label>
         </div>
+      </section>
+      </fieldset>
+
+      <section className="v2-lp-section">
         <div className="v2-lp-scale-row">
           <span className="v2-lp-scale-label">
             {t("lighting.ceilingScale")}
@@ -371,6 +415,11 @@ export function LightingPanel({
             <MousePointer2 size={13} /> {t("lighting.spotOnCeiling")}
           </button>
         </div>
+        {ceilingLights.length > 0 && (
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={onAttachAllToCeiling}>
+            {t("lighting.attachAllToCeiling")}
+          </button>
+        )}
         {placingOnSurface && (
           <p className="v2-lp-warn" style={{ color: "#38bdf8", borderColor: "rgba(56,189,248,0.3)", background: "rgba(56,189,248,0.06)" }}>
             {t("lighting.clickCeilingSurfaceHint")}
@@ -394,27 +443,45 @@ export function LightingPanel({
               onChange={(e) => {
                 setAutoCount(Math.max(1, Math.min(MAX_CEILING_LIGHTS, Number(e.target.value))));
                 setConfirmDistribute(false);
+                onCancelAutoDistribute();
               }}
             />
           </label>
           <label className="v2-prop-group">
             <span>{t("lighting.type")}</span>
-            <select value={autoType} onChange={(e) => { setAutoType(e.target.value); setConfirmDistribute(false); }}>
+            <select value={autoType} onChange={(e) => {
+              setAutoType(e.target.value);
+              setConfirmDistribute(false);
+              onCancelAutoDistribute();
+            }}>
               <option value={CEILING_LIGHT_TYPES.PANEL}>{t("lighting.panel")}</option>
               <option value={CEILING_LIGHT_TYPES.SPOT}>{t("lighting.spot")}</option>
             </select>
           </label>
         </div>
         {confirmDistribute && (
-          <p className="v2-lp-warn">{t("lighting.confirmReplace", { count: ceilingLights.length })}</p>
+          <p className="v2-lp-warn">
+            {ceilingLights.length > 0
+              ? t("lighting.confirmReplace", { count: ceilingLights.length })
+              : t("lighting.distributionPreview")}
+          </p>
         )}
         <button
           type="button"
           className={`v2-toolbar-btn v2-toolbar-btn--wide${confirmDistribute ? " v2-toolbar-btn--danger" : ""}`}
+          disabled={!canAutoDistribute}
           onClick={handleDistribute}
         >
-          <LayoutGrid size={13} /> {t("lighting.distributeLights", { count: autoCount, type: autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot").toLowerCase() : t("lighting.panel").toLowerCase() })}
+          <LayoutGrid size={13} /> {distributionPreviewActive
+            ? t("lighting.applyDistribution")
+            : t("lighting.distributeLights", { count: autoCount, type: autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot").toLowerCase() : t("lighting.panel").toLowerCase() })}
         </button>
+        {distributionPreviewActive && (
+          <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={cancelDistributionPreview}>
+            {t("lighting.cancelDistribution")}
+          </button>
+        )}
+        {!canAutoDistribute && <p className="v2-lp-warn">{t("lighting.invalidDistributionBounds")}</p>}
       </section>
 
       <section className="v2-lp-section">

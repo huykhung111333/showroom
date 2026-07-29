@@ -365,6 +365,58 @@ test("session expiry during save shows the session-expired dialog and persists t
   }
 });
 
+test("ceiling lights place continuously, ignore camera drags, cancel, undo and reload", async ({ page }) => {
+  test.setTimeout(90_000);
+  const showroom = await createShowroom(page, `Ceiling lights E2E ${Date.now()}`);
+  const consoleErrors = collectConsoleErrors(page);
+  const failedResponses = collectFailedResponses(page);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await page.getByRole("tab", { name: "Lights" }).click();
+
+    await page.getByRole("button", { name: "Panel on ceiling" }).click();
+    const toolbar = page.getByRole("region", { name: "Ceiling light placement" });
+    await expect(toolbar).toBeVisible();
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("0/12");
+
+    const canvas = page.locator(".v2-viewport canvas");
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+
+    await canvas.click({ position: { x: box.width * 0.48, y: box.height * 0.58 } });
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("1/12");
+    await canvas.click({ position: { x: box.width * 0.62, y: box.height * 0.56 } });
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("2/12");
+
+    await canvas.hover({ position: { x: box.width * 0.35, y: box.height * 0.55 } });
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45, { steps: 8 });
+    await page.mouse.up();
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("2/12");
+
+    await page.keyboard.press("Escape");
+    await expect(toolbar).toBeHidden();
+    await page.getByRole("toolbar", { name: "Canvas tools" }).getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("1/12", { exact: true })).toBeVisible();
+
+    const saveResponse = waitForDraftSave(page, showroom.id);
+    await page.getByRole("banner").getByRole("button", { name: "Save", exact: true }).click();
+    expect((await saveResponse).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await page.getByRole("tab", { name: "Lights" }).click();
+    await expect(page.getByText("1/12", { exact: true })).toBeVisible();
+
+    expect(failedResponses.values()).toEqual([]);
+    expect(consoleErrors.values()).toEqual([]);
+  } finally {
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
 async function openAdmin(page, path) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);

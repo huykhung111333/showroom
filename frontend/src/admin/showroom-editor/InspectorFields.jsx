@@ -69,10 +69,15 @@ export function Field({ label, value, onChange, disabled = false }) {
 
 export function NumberField({ label, value, onChange, step = 0.1, min, max, disabled = false, hint }) {
   const fieldId = useId();
+  function handleChange(event) {
+    if (event.target.value === "") return;
+    const next = Number(event.target.value);
+    if (Number.isFinite(next)) onChange(next);
+  }
   return (
     <label className="v2-prop-group" htmlFor={fieldId}>
       <span>{label}{hint && <InfoHint text={hint} />}</span>
-      <input id={fieldId} name={fieldId} type="number" step={step} min={min} max={max} disabled={disabled} value={value ?? 0} onChange={(event) => onChange(Number(event.target.value))} />
+      <input id={fieldId} name={fieldId} type="number" step={step} min={min} max={max} disabled={disabled} value={value ?? 0} onChange={handleChange} />
     </label>
   );
 }

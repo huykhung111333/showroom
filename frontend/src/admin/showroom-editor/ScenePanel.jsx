@@ -50,15 +50,25 @@ export const ScenePanel = memo(function ScenePanel({
   onSpawn,
   roomConfig,
   ceilingLights,
+  canAutoDistribute,
+  isLegacyLighting,
   lightingConfig,
+  previewModernLighting,
   selectedLightId,
   onLighting,
+  onApplyModernLighting,
+  onAttachAllToCeiling,
+  onCancelModernLightingPreview,
+  onPreviewModernLighting,
   onAddLight,
   onSelectLight,
   onUpdateLight,
   onRemoveLight,
   onDuplicateLight,
   onAutoDistribute,
+  onCancelAutoDistribute,
+  onPreviewAutoDistribute,
+  distributionPreviewActive,
   onPlaceOnSurface,
   placingOnSurface,
 }) {
@@ -155,16 +165,26 @@ export const ScenePanel = memo(function ScenePanel({
       {tab === "lighting" ? (
         <LightingPanel
           ceilingLights={ceilingLights}
+          canAutoDistribute={canAutoDistribute}
+          isLegacyLighting={isLegacyLighting}
           lightingConfig={lightingConfig}
+          previewModernLighting={previewModernLighting}
           roomConfig={roomConfig}
           selectedLightId={selectedLightId}
           onLighting={onLighting}
+          onApplyModernLighting={onApplyModernLighting}
+          onAttachAllToCeiling={onAttachAllToCeiling}
+          onCancelModernLightingPreview={onCancelModernLightingPreview}
+          onPreviewModernLighting={onPreviewModernLighting}
           onAddLight={onAddLight}
           onSelectLight={onSelectLight}
           onUpdateLight={onUpdateLight}
           onRemoveLight={onRemoveLight}
           onDuplicateLight={onDuplicateLight}
           onAutoDistribute={onAutoDistribute}
+          onCancelAutoDistribute={onCancelAutoDistribute}
+          onPreviewAutoDistribute={onPreviewAutoDistribute}
+          distributionPreviewActive={distributionPreviewActive}
           onPlaceOnSurface={onPlaceOnSurface}
           placingOnSurface={placingOnSurface}
         />

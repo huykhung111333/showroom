@@ -1,5 +1,12 @@
 # Active Todo
 
+## Showroom ceiling lighting
+
+- [x] LIGHT-A Protect legacy color with schema-v2 profiles and one shared runtime resolver.
+- [x] LIGHT-B Add floor-plane projection, continuous placement, snap controls and ghost feedback.
+- [x] LIGHT-C Preserve over-limit drafts, enforce render/publish budgets, and add the read-only audit.
+- [~] LIGHT-D Complete visual baselines, physical-device benchmark and approved staging smoke.
+
 Legend: `[ ]` pending · `[~]` in progress · `[x]` complete · `[!]` blocked by
 approval or an external dependency. Detailed acceptance criteria are in
 `tasks/plan.md`.

@@ -2,67 +2,104 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateCeilingLights } from "../src/lib/showroomService.js";
 
-function codesFrom(lightingConfig) {
+function issuesFrom(lightingConfig) {
+  const errors = [];
   const warnings = [];
-  validateCeilingLights(lightingConfig, warnings);
-  return warnings.map((w) => w.code);
+  validateCeilingLights(lightingConfig, errors, warnings);
+  return {
+    errors: errors.map((item) => item.code),
+    warnings: warnings.map((item) => item.code),
+  };
 }
 
 function panel(overrides = {}) {
-  return { type: "panel", position: [0, 3, 0], intensity: 3, width: 2, height: 1, ...overrides };
+  return {
+    id: "panel-1",
+    type: "panel",
+    position: [0, 3, 0],
+    rotation: [-Math.PI / 2, 0, 0],
+    intensity: 3,
+    width: 2,
+    height: 1,
+    ...overrides,
+  };
 }
 
 function spot(overrides = {}) {
-  return { type: "spot", position: [0, 3, 0], intensity: 3, target: [0, 0, 0], angle: 0.5, penumbra: 0.4, ...overrides };
+  return {
+    id: "spot-1",
+    type: "spot",
+    position: [0, 3, 0],
+    intensity: 3,
+    target: [0, 0, 0],
+    angle: 0.5,
+    penumbra: 0.4,
+    distance: 12,
+    ...overrides,
+  };
 }
 
-test("no warnings for a well-formed set of ceiling lights", () => {
-  assert.deepEqual(codesFrom({ ceilingLights: [panel(), spot()] }), []);
+test("a well-formed set of ceiling lights has no issues", () => {
+  assert.deepEqual(issuesFrom({ ceilingLights: [panel(), spot()] }), { errors: [], warnings: [] });
 });
 
-test("MANY_CEILING_LIGHTS fires past the 12-light cap", () => {
+test("too many lights blocks publish for both legacy and studio profiles", () => {
   const lights = Array.from({ length: 13 }, () => panel());
-  assert.ok(codesFrom({ ceilingLights: lights }).includes("MANY_CEILING_LIGHTS"));
-  assert.ok(!codesFrom({ ceilingLights: Array.from({ length: 12 }, () => panel()) }).includes("MANY_CEILING_LIGHTS"));
+  assert.ok(issuesFrom({ ceilingLights: lights }).errors.includes("TOO_MANY_CEILING_LIGHTS"));
+  assert.ok(issuesFrom({ renderProfile: "studio-v2", ceilingLights: lights }).errors.includes("TOO_MANY_CEILING_LIGHTS"));
+  assert.ok(!issuesFrom({ ceilingLights: Array.from({ length: 12 }, () => panel()) }).errors.includes("TOO_MANY_CEILING_LIGHTS"));
 });
 
-test("MANY_SHADOW_SPOTLIGHTS fires past 2 shadow-casting spotlights", () => {
-  const lights = [spot({ castShadow: true }), spot({ castShadow: true }), spot({ castShadow: true })];
-  assert.ok(codesFrom({ ceilingLights: lights }).includes("MANY_SHADOW_SPOTLIGHTS"));
-  const twoOnly = [spot({ castShadow: true }), spot({ castShadow: true })];
-  assert.ok(!codesFrom({ ceilingLights: twoOnly }).includes("MANY_SHADOW_SPOTLIGHTS"));
+test("more than 2 shadow-casting spotlights blocks publish", () => {
+  const three = [spot({ castShadow: true }), spot({ castShadow: true }), spot({ castShadow: true })];
+  assert.ok(issuesFrom({ ceilingLights: three }).errors.includes("TOO_MANY_SHADOW_SPOTLIGHTS"));
+  const two = [spot({ castShadow: true }), spot({ castShadow: true })];
+  assert.ok(!issuesFrom({ ceilingLights: two }).errors.includes("TOO_MANY_SHADOW_SPOTLIGHTS"));
 });
 
-test("INVALID_CEILING_LIGHT_TYPE fires for a type other than panel/spot", () => {
-  assert.ok(codesFrom({ ceilingLights: [panel({ type: "flood" })] }).includes("INVALID_CEILING_LIGHT_TYPE"));
+test("studio-v2 invalid light fields are publish errors", () => {
+  const result = issuesFrom({
+    renderProfile: "studio-v2",
+    ceilingLights: [
+      panel({ id: "invalid-type", type: "flood" }),
+      panel({ id: "invalid-panel", position: [0, 3], intensity: 25, width: 9, height: 0, rotation: null }),
+      spot({ id: "invalid-spot", target: null, angle: 2, penumbra: 1.5, distance: 60 }),
+    ],
+  });
+  assert.deepEqual(new Set(result.errors), new Set([
+    "INVALID_CEILING_LIGHT_TYPE",
+    "INVALID_CEILING_LIGHT_POSITION",
+    "INVALID_CEILING_LIGHT_INTENSITY",
+    "INVALID_CEILING_LIGHT_WIDTH",
+    "INVALID_CEILING_LIGHT_HEIGHT",
+    "INVALID_CEILING_LIGHT_ROTATION",
+    "INVALID_CEILING_LIGHT_TARGET",
+    "INVALID_CEILING_LIGHT_ANGLE",
+    "INVALID_CEILING_LIGHT_PENUMBRA",
+    "INVALID_CEILING_LIGHT_DISTANCE",
+  ]));
 });
 
-test("INVALID_CEILING_LIGHT_POSITION fires for a non-[x,y,z] position", () => {
-  assert.ok(codesFrom({ ceilingLights: [panel({ position: [0, 3] })] }).includes("INVALID_CEILING_LIGHT_POSITION"));
-  assert.ok(codesFrom({ ceilingLights: [panel({ position: "up" })] }).includes("INVALID_CEILING_LIGHT_POSITION"));
+test("studio-v2 requires present and unique light ids", () => {
+  const result = issuesFrom({
+    renderProfile: "studio-v2",
+    ceilingLights: [
+      panel({ id: "" }),
+      panel({ id: "duplicate" }),
+      spot({ id: "duplicate" }),
+    ],
+  });
+  assert.ok(result.errors.includes("MISSING_CEILING_LIGHT_ID"));
+  assert.ok(result.errors.includes("DUPLICATE_CEILING_LIGHT_ID"));
 });
 
-test("INVALID_CEILING_LIGHT_INTENSITY fires outside the 0-20 range", () => {
-  assert.ok(codesFrom({ ceilingLights: [panel({ intensity: 25 })] }).includes("INVALID_CEILING_LIGHT_INTENSITY"));
-  assert.ok(codesFrom({ ceilingLights: [panel({ intensity: -1 })] }).includes("INVALID_CEILING_LIGHT_INTENSITY"));
+test("legacy invalid fields remain warnings so old snapshots stay readable", () => {
+  const result = issuesFrom({ ceilingLights: [panel({ position: "up" })] });
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.includes("INVALID_CEILING_LIGHT_POSITION"));
 });
 
-test("panel-only checks: INVALID_CEILING_LIGHT_WIDTH / HEIGHT fire outside 0.1-8, and don't fire for spots", () => {
-  assert.ok(codesFrom({ ceilingLights: [panel({ width: 9 })] }).includes("INVALID_CEILING_LIGHT_WIDTH"));
-  assert.ok(codesFrom({ ceilingLights: [panel({ height: 0 })] }).includes("INVALID_CEILING_LIGHT_HEIGHT"));
-  // A spot has no width/height fields at all — must not spuriously trigger the panel-only checks.
-  assert.ok(!codesFrom({ ceilingLights: [spot()] }).includes("INVALID_CEILING_LIGHT_WIDTH"));
-});
-
-test("spot-only checks: INVALID_CEILING_LIGHT_TARGET / ANGLE / PENUMBRA, and don't fire for panels", () => {
-  assert.ok(codesFrom({ ceilingLights: [spot({ target: null })] }).includes("INVALID_CEILING_LIGHT_TARGET"));
-  assert.ok(codesFrom({ ceilingLights: [spot({ angle: 2 })] }).includes("INVALID_CEILING_LIGHT_ANGLE"));
-  assert.ok(codesFrom({ ceilingLights: [spot({ penumbra: 1.5 })] }).includes("INVALID_CEILING_LIGHT_PENUMBRA"));
-  // A panel has no target/angle/penumbra fields at all — must not spuriously trigger the spot-only checks.
-  assert.ok(!codesFrom({ ceilingLights: [panel()] }).includes("INVALID_CEILING_LIGHT_TARGET"));
-});
-
-test("missing/non-array ceilingLights is treated as empty, no crash", () => {
-  assert.deepEqual(codesFrom({}), []);
-  assert.deepEqual(codesFrom({ ceilingLights: null }), []);
+test("missing or non-array ceilingLights is treated as empty", () => {
+  assert.deepEqual(issuesFrom({}), { errors: [], warnings: [] });
+  assert.deepEqual(issuesFrom({ ceilingLights: null }), { errors: [], warnings: [] });
 });

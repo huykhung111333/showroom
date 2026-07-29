@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-07-27.
+Last verified against the local checkout: 2026-07-29.
 
 ## Product and components
 
@@ -120,6 +120,16 @@ deployed without separate evidence.
   READY assets, and domain-specific constraints before writing public state.
 - Showroom lifecycle mutations use the status endpoint; publication always uses
   the validated publish/review path.
+- Showroom snapshot schema v2 includes `lightingConfig.renderProfile`.
+  Missing/v1 profiles resolve to `legacy-v1`; newly created showrooms use
+  `studio-v2`. Editor and public viewer share one lighting runtime resolver, so
+  opening an old draft does not change its exposure or published appearance.
+  Operators may preview `studio-v2`, then apply it as one undoable draft
+  change; the public profile changes only through the normal publish path.
+- Ceiling-light draft normalization preserves every source for repair. The
+  public renderer processes at most 12 lights and grants shadow maps to the
+  first two requested spotlights. Helpers are editor-only and
+  `visibleInViewer` is ignored.
 
 ### Assets and storage
 

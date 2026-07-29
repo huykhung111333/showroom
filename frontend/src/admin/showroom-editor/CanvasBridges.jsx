@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html, useProgress } from "@react-three/drei";
-import { Plane, Raycaster, Vector3 } from "three";
 import { directionToYaw } from "../showroomEditorHelpers";
 import { createActiveRenderSample, updateActiveRenderSample } from "../../showroom-v2/scenePerformance";
 import { WAYPOINT_MARKER_SHAPES } from "../../showroom-v2/waypointNavigation";
@@ -16,8 +15,6 @@ import { readRenderer } from "./canvasGeometryUtils";
  * and only make sense inside it (they call useThree/useFrame/useProgress).
  * See tasks/plan.md Phase 6 for the full X3 sequencing notes.
  */
-const UP_AXIS = Object.freeze(new Vector3(0, 1, 0));
-
 export function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionKey }) {
   const { gl, invalidate } = useThree();
   const sampleRef = useRef(createActiveRenderSample());
@@ -139,31 +136,6 @@ export function SpawnPointGizmo({ direction, eyeHeight, onObjectRef, onSelect, p
       </Html>
     </group>
   );
-}
-
-export function RaycastBridge({ onReady }) {
-  const { camera } = useThree();
-  useEffect(() => {
-    const raycaster = new Raycaster();
-    const plane = new Plane();
-    const planePoint = new Vector3();
-    const api = {
-      // Procedural rooms (BlankRoom/InfiniteStudio) have no real ceiling
-      // mesh to raycast against, so "click to place on ceiling" intersects
-      // the click ray with a virtual horizontal plane at ceiling height
-      // instead. This also sidesteps the studio-backdrop skybox sphere,
-      // which used to get hit by mistake when no closer geometry existed.
-      raycastCeilingPlane(ndcX, ndcY, ceilingY) {
-        raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
-        plane.setFromNormalAndCoplanarPoint(UP_AXIS, planePoint.set(0, ceilingY, 0));
-        const point = new Vector3();
-        return raycaster.ray.intersectPlane(plane, point) ? { point } : null;
-      },
-    };
-    onReady?.(api);
-    return () => onReady?.(null);
-  }, [camera, onReady]);
-  return null;
 }
 
 export function LightGizmoAnchor({ position, onRef }) {

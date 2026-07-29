@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  createStudioLightingConfig,
   LEGACY_LIGHTING_PROFILE,
   MODERN_LIGHTING_PROFILE,
   resolveShowroomLightingRuntime,
 } from "../src/showroom-v2/showroomLightingRuntime.js";
+import {
+  DEFAULT_AMBIENT_INTENSITY,
+  RENDERER_EXPOSURE,
+} from "../src/canvas/sceneRenderDefaults.js";
+
+test("studio upgrade writes explicit defaults while preserving ceiling lights", () => {
+  const ceilingLights = [{ id: "legacy-light", type: "panel" }];
+  const upgraded = createStudioLightingConfig({ ceilingLights, ambientIntensity: 0.8 });
+
+  assert.equal(upgraded.renderProfile, MODERN_LIGHTING_PROFILE);
+  assert.equal(upgraded.ambientIntensity, DEFAULT_AMBIENT_INTENSITY);
+  assert.equal(upgraded.exposure, RENDERER_EXPOSURE);
+  assert.deepEqual(upgraded.ceilingLights, ceilingLights);
+});
 
 test("missing renderProfile resolves to the legacy lighting pipeline", () => {
   const runtime = resolveShowroomLightingRuntime({});

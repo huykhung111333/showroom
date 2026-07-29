@@ -19,6 +19,30 @@ const LEGACY_AMBIENT_INTENSITY = 0.8;
 const LEGACY_KEY_INTENSITY = 1.2;
 const LEGACY_EXPOSURE = 1;
 
+export function createStudioLightingConfig(lightingConfig) {
+  const lighting = lightingConfig && typeof lightingConfig === "object" ? lightingConfig : {};
+  return {
+    ...lighting,
+    renderProfile: MODERN_LIGHTING_PROFILE,
+    ambientEnabled: true,
+    ambientIntensity: DEFAULT_AMBIENT_INTENSITY,
+    ambientSkyColor: DEFAULT_AMBIENT_SKY_COLOR,
+    ambientGroundColor: DEFAULT_AMBIENT_GROUND_COLOR,
+    dirEnabled: true,
+    dirIntensity: DEFAULT_DIR_INTENSITY,
+    dirColor: DEFAULT_KEY_LIGHT_COLOR,
+    dirPosition: [...DEFAULT_KEY_LIGHT_POSITION],
+    fillEnabled: true,
+    fillIntensity: DEFAULT_FILL_LIGHT_INTENSITY,
+    fillColor: DEFAULT_FILL_LIGHT_COLOR,
+    fillPosition: [...DEFAULT_FILL_LIGHT_POSITION],
+    shadowEnabled: true,
+    exposure: RENDERER_EXPOSURE,
+    studioEnvironmentIntensity: DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+    ceilingIntensityScale: lighting.ceilingIntensityScale ?? 1,
+  };
+}
+
 export function normalizeLightingProfile(value) {
   return value === MODERN_LIGHTING_PROFILE ? MODERN_LIGHTING_PROFILE : LEGACY_LIGHTING_PROFILE;
 }

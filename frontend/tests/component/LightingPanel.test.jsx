@@ -131,4 +131,24 @@ describe("LightingPanel", () => {
   test("missing lightingConfig entirely still renders with defaults, no crash", () => {
     expect(() => render(<LightingPanel {...baseProps({ lightingConfig: null })} />)).not.toThrow();
   });
+
+  test("legacy controls stay locked until local modern preview is active", () => {
+    const previewProps = baseProps({
+      isLegacyLighting: true,
+      previewModernLighting: false,
+      onPreviewModernLighting: vi.fn(),
+      onApplyModernLighting: vi.fn(),
+    });
+    const { rerender } = render(<LightingPanel {...previewProps} />);
+    expect(document.querySelector(".v2-lighting-modern-controls")?.disabled).toBe(true);
+
+    rerender(
+      <LightingPanel
+        {...previewProps}
+        previewModernLighting
+        onCancelModernLightingPreview={vi.fn()}
+      />,
+    );
+    expect(document.querySelector(".v2-lighting-modern-controls")?.disabled).toBe(false);
+  });
 });

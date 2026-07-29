@@ -4,6 +4,7 @@ export const CEILING_LIGHT_TYPES = Object.freeze({
 });
 
 export const MAX_CEILING_LIGHTS = 12;
+export const MAX_SHADOW_SPOTLIGHTS = 2;
 export const DEFAULT_CEILING_HEIGHT = 3.85;
 
 const PANEL_DEFAULTS = Object.freeze({
@@ -53,8 +54,31 @@ export function createCeilingLight(type = CEILING_LIGHT_TYPES.PANEL, options = {
 
 export function normalizeCeilingLights(lights) {
   return (Array.isArray(lights) ? lights : [])
-    .slice(0, MAX_CEILING_LIGHTS)
     .map((light, index) => normalizeCeilingLight(light, index));
+}
+
+export function selectRenderableCeilingLights(
+  lights,
+  { maxLights = MAX_CEILING_LIGHTS, maxShadowSpotlights = MAX_SHADOW_SPOTLIGHTS } = {},
+) {
+  let shadowCount = 0;
+  return normalizeCeilingLights(lights)
+    .slice(0, Math.max(0, maxLights))
+    .map((light) => {
+      if (light.type !== CEILING_LIGHT_TYPES.SPOT || !light.castShadow) return light;
+      shadowCount += 1;
+      return shadowCount <= maxShadowSpotlights ? light : { ...light, castShadow: false };
+    });
+}
+
+export function applyCeilingLightShadowBudget(
+  lights,
+  maxShadowSpotlights = MAX_SHADOW_SPOTLIGHTS,
+) {
+  return selectRenderableCeilingLights(lights, {
+    maxLights: Number.MAX_SAFE_INTEGER,
+    maxShadowSpotlights,
+  });
 }
 
 export function normalizeCeilingLight(light, index = 0) {
@@ -160,20 +184,34 @@ export function duplicateCeilingLight(lights, lightId) {
 
 export function autoDistributeCeilingLights(count, type, roomConfig) {
   const safeCount = Math.max(1, Math.min(MAX_CEILING_LIGHTS, Math.round(count)));
-  const width = Number(roomConfig?.width) > 0 ? Number(roomConfig.width) : 12;
-  const depth = Number(roomConfig?.depth) > 0 ? Number(roomConfig.depth) : 12;
+  const width = Number(roomConfig?.width);
+  const depth = Number(roomConfig?.depth);
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(depth) || depth <= 0) {
+    return [];
+  }
   const ceilingY = ceilingHeightFromRoom(roomConfig);
   const cols = Math.ceil(Math.sqrt(safeCount));
   const rows = Math.ceil(safeCount / cols);
+  const insetX = width * 0.1;
+  const insetZ = depth * 0.1;
+  const minX = -width / 2 + insetX;
+  const maxX = width / 2 - insetX;
+  const minZ = -depth / 2 + insetZ;
+  const maxZ = depth / 2 - insetZ;
   const labelBase = type === CEILING_LIGHT_TYPES.SPOT ? "Spotlight" : "Panel";
   const lights = [];
   let placed = 0;
   for (let row = 0; row < rows && placed < safeCount; row++) {
     for (let col = 0; col < cols && placed < safeCount; col++) {
-      const x = -width / 2 + (width / (cols + 1)) * (col + 1);
-      const z = -depth / 2 + (depth / (rows + 1)) * (row + 1);
+      const x = cols === 1 ? 0 : minX + ((maxX - minX) * col) / (cols - 1);
+      const z = rows === 1 ? 0 : minZ + ((maxZ - minZ) * row) / (rows - 1);
       lights.push(createCeilingLight(type, {
-        patch: { position: [x, ceilingY, z], label: `${labelBase} ${placed + 1}` },
+        roomConfig,
+        patch: {
+          position: [x, ceilingY, z],
+          label: `${labelBase} ${placed + 1}`,
+          ...(type === CEILING_LIGHT_TYPES.SPOT ? { target: [0, 0, 0] } : {}),
+        },
       }));
       placed++;
     }

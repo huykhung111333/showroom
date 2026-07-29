@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 const {
   CEILING_LIGHT_TYPES,
   MAX_CEILING_LIGHTS,
+  MAX_SHADOW_SPOTLIGHTS,
   attachCeilingLightToCeiling,
   autoDistributeCeilingLights,
   ceilingHeightFromRoom,
@@ -11,6 +12,7 @@ const {
   duplicateCeilingLight,
   kelvinToHex,
   normalizeCeilingLights,
+  selectRenderableCeilingLights,
   removeCeilingLight,
   targetFromBounds,
   updateCeilingLight,
@@ -88,9 +90,23 @@ describe("ceiling light helpers", () => {
     assert.equal(ceilingHeightFromRoom({ height: 0.3 }), 0.25); // just above the 0.2 threshold
   });
 
-  it("truncates to MAX_CEILING_LIGHTS when given more than the max", () => {
+  it("normalizes every light without silently truncating repairable draft data", () => {
     const tooMany = Array.from({ length: 15 }, (_, i) => ({ id: `light-${i}`, type: "panel" }));
-    assert.equal(normalizeCeilingLights(tooMany).length, MAX_CEILING_LIGHTS);
+    assert.equal(normalizeCeilingLights(tooMany).length, 15);
+  });
+
+  it("limits public rendering and grants shadow budget to the first requested spotlights", () => {
+    const lights = [
+      { id: "spot-1", type: "spot", castShadow: true },
+      { id: "panel-1", type: "panel" },
+      { id: "spot-2", type: "spot", castShadow: true },
+      { id: "spot-3", type: "spot", castShadow: true },
+      ...Array.from({ length: 12 }, (_, index) => ({ id: `panel-${index + 2}`, type: "panel" })),
+    ];
+    const renderable = selectRenderableCeilingLights(lights);
+    assert.equal(renderable.length, MAX_CEILING_LIGHTS);
+    assert.equal(renderable.filter((light) => light.castShadow).length, MAX_SHADOW_SPOTLIGHTS);
+    assert.equal(renderable.find((light) => light.id === "spot-3").castShadow, false);
   });
 
   it("duplicates a light with offset position and copy label", () => {
@@ -128,14 +144,14 @@ describe("ceiling light helpers", () => {
     const lights = autoDistributeCeilingLights(4, CEILING_LIGHT_TYPES.PANEL, { width: 12, depth: 12 });
     assert.equal(lights.length, 4);
     assert.ok(lights.every((l) => l.position[1] === 3.85));
-    assert.equal(lights[0].position[0], -2);
-    assert.equal(lights[0].position[2], -2);
-    assert.equal(lights[1].position[0], 2);
-    assert.equal(lights[1].position[2], -2);
-    assert.equal(lights[2].position[0], -2);
-    assert.equal(lights[2].position[2], 2);
-    assert.equal(lights[3].position[0], 2);
-    assert.equal(lights[3].position[2], 2);
+    assert.equal(lights[0].position[0], -4.8);
+    assert.equal(lights[0].position[2], -4.8);
+    assert.equal(lights[1].position[0], 4.8);
+    assert.equal(lights[1].position[2], -4.8);
+    assert.equal(lights[2].position[0], -4.8);
+    assert.equal(lights[2].position[2], 4.8);
+    assert.equal(lights[3].position[0], 4.8);
+    assert.equal(lights[3].position[2], 4.8);
     assert.equal(lights[0].label, "Panel 1");
     assert.equal(lights[3].label, "Panel 4");
   });
@@ -145,13 +161,23 @@ describe("ceiling light helpers", () => {
     assert.equal(lights[0].label, "Spotlight 1");
     assert.equal(lights[1].label, "Spotlight 2");
     assert.ok(lights.every((l) => l.type === CEILING_LIGHT_TYPES.SPOT));
+    assert.ok(lights.every((l) => l.target[0] === 0 && l.target[2] === 0));
   });
 
   it("autoDistributeCeilingLights clamps count to [1, MAX_CEILING_LIGHTS]", () => {
-    assert.equal(autoDistributeCeilingLights(0, CEILING_LIGHT_TYPES.PANEL, {}).length, 1);
+    const room = { width: 12, depth: 12 };
+    assert.equal(autoDistributeCeilingLights(0, CEILING_LIGHT_TYPES.PANEL, room).length, 1);
     assert.equal(
-      autoDistributeCeilingLights(100, CEILING_LIGHT_TYPES.PANEL, {}).length,
+      autoDistributeCeilingLights(100, CEILING_LIGHT_TYPES.PANEL, room).length,
       MAX_CEILING_LIGHTS,
+    );
+  });
+
+  it("autoDistributeCeilingLights rejects missing or invalid bounds", () => {
+    assert.deepEqual(autoDistributeCeilingLights(4, CEILING_LIGHT_TYPES.PANEL, {}), []);
+    assert.deepEqual(
+      autoDistributeCeilingLights(4, CEILING_LIGHT_TYPES.PANEL, { width: 12, depth: 0 }),
+      [],
     );
   });
 

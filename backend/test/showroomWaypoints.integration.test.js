@@ -141,8 +141,8 @@ test("validation and publish reject duplicate scene IDs with actionable sanitize
       lightingConfig: {
         ...config.lightingConfig,
         ceilingLights: [
-          { id: duplicateId, type: "panel", position: [0, 2.95, 0], intensity: 1 },
-          { id: duplicateId, type: "panel", position: [1, 2.95, 0], intensity: 1 },
+          { id: duplicateId, type: "panel", position: [0, 2.95, 0], rotation: [-Math.PI / 2, 0, 0], intensity: 1 },
+          { id: duplicateId, type: "panel", position: [1, 2.95, 0], rotation: [-Math.PI / 2, 0, 0], intensity: 1 },
         ],
       },
     }),

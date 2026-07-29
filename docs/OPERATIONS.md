@@ -593,6 +593,23 @@ finds missing or duplicate scene IDs. Archive the report as deployment evidence
 outside the repository, review every affected snapshot, and authorize any
 repair as a separate operation.
 
+Before a lighting rollout, run the read-only showroom lighting audit:
+
+```powershell
+cd backend
+npm run showroom:lighting-audit
+
+# Production requires explicit read-only acknowledgement:
+$env:TARGET_ENVIRONMENT="production"
+npm run showroom:lighting-audit -- --confirm-production-read-only
+```
+
+It reports missing profiles, legacy/modern counts, snapshots over 12 lights,
+snapshots over two shadow spotlights, and draft/published profile mismatches.
+It never updates snapshots. Any repair is a separate, staging-first operation
+requiring approval. Roll back by redeploying previous frontend/backend
+artifacts; never delete or down-migrate schema-v2 snapshots.
+
 Public-origin availability is audited separately from R2/provider validation:
 
 ```powershell

@@ -53,6 +53,8 @@ import {
 import {
   CEILING_LIGHT_TYPES,
   MAX_CEILING_LIGHTS,
+  MAX_SHADOW_SPOTLIGHTS,
+  attachCeilingLightToCeiling,
   autoDistributeCeilingLights,
   ceilingHeightFromRoom,
   createCeilingLight,
@@ -62,7 +64,12 @@ import {
   targetFromBounds,
   updateCeilingLight,
 } from "../showroom-v2/ceilingLights";
-import { resolveShowroomLightingRuntime } from "../showroom-v2/showroomLightingRuntime";
+import {
+  createStudioLightingConfig,
+  LEGACY_LIGHTING_PROFILE,
+  normalizeLightingProfile,
+  resolveShowroomLightingRuntime,
+} from "../showroom-v2/showroomLightingRuntime";
 import {
   addWaypoint,
   analyzeWaypointGraph,
@@ -76,6 +83,10 @@ import {
   updateWaypoint,
 } from "../showroom-v2/waypointNavigation";
 import { EditorCameraController } from "./showroom-editor/cameraControls";
+import {
+  CeilingLightPlacementController,
+  CeilingLightPlacementToolbar,
+} from "./showroom-editor/CeilingLightPlacementController";
 import { useShowroomDraftActions, useShowroomDraftState } from "./showroom-editor/useShowroomDraftController";
 import { useLocalCapturePromotion } from "./showroom-editor/useLocalCapturePromotion";
 import { EditorDialogs } from "./showroom-editor/EditorDialogs";
@@ -88,7 +99,6 @@ import {
   EditorWaypointConnections,
   EditorWaypointMarker,
   LightGizmoAnchor,
-  RaycastBridge,
   SpawnPointGizmo,
   WaypointGizmoAnchor,
 } from "./showroom-editor/CanvasBridges";
@@ -162,6 +172,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const [selectedLightObject, setSelectedLightObject] = useState(null);
   const [selectedWaypointObject, setSelectedWaypointObject] = useState(null);
   const [placingLightOnSurface, setPlacingLightOnSurface] = useState(false);
+  const [placingLightType, setPlacingLightType] = useState(CEILING_LIGHT_TYPES.PANEL);
+  const [lightPlacementSnapEnabled, setLightPlacementSnapEnabled] = useState(true);
+  const [lightPlacementSnapStep, setLightPlacementSnapStep] = useState(0.5);
+  const [lightingPreview, setLightingPreview] = useState({ showroomId: null, config: null });
+  const [distributionPreview, setDistributionPreview] = useState({ showroomId: null, lights: null });
   const [placingWaypoint, setPlacingWaypoint] = useState(false);
   const [selectedWaypointId, setSelectedWaypointId] = useState(null);
   const [selectedLightId, setSelectedLightId] = useState(null);
@@ -176,10 +191,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const pointerIntentRef = useRef(null);
   const spawnRef = useRef(null);
   const viewportRef = useRef(null);
-  const raycastApiRef = useRef(null);
   const clickRaycasterRef = useRef(null);
-  const suppressMissedRef = useRef(false);
-  const placingLightTypeRef = useRef(null);
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
   const checklist = useShowroomEditorStore((state) => state.checklist);
@@ -272,9 +284,33 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     [navigation.waypoints, selectedWaypointId],
   );
   const ceilingLights = useMemo(() => normalizeCeilingLights(config.lightingConfig?.ceilingLights), [config.lightingConfig?.ceilingLights]);
+  const isLegacyLighting = normalizeLightingProfile(config.lightingConfig?.renderProfile) === LEGACY_LIGHTING_PROFILE;
+  const previewModernLighting = isLegacyLighting
+    && lightingPreview.showroomId === showroomId
+    && Boolean(lightingPreview.config);
+  const previewDistributionLights = distributionPreview.showroomId === showroomId
+    && Array.isArray(distributionPreview.lights)
+    ? distributionPreview.lights
+    : null;
+  const renderedLightingConfig = useMemo(
+    () => {
+      const profileConfig = previewModernLighting
+        ? lightingPreview.config
+        : config.lightingConfig;
+      return previewDistributionLights
+        ? { ...profileConfig, ceilingLights: previewDistributionLights }
+        : profileConfig;
+    },
+    [
+      config.lightingConfig,
+      lightingPreview.config,
+      previewDistributionLights,
+      previewModernLighting,
+    ],
+  );
   const lightingRuntime = useMemo(
-    () => resolveShowroomLightingRuntime(config.lightingConfig),
-    [config.lightingConfig],
+    () => resolveShowroomLightingRuntime(renderedLightingConfig),
+    [renderedLightingConfig],
   );
   const selectedLight = useMemo(
     () => ceilingLights.find((light) => light.id === selectedLightId) ?? null,
@@ -307,6 +343,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   ].filter(Boolean).join(" ");
   const sceneConfig = useMemo(() => ({
     ...config,
+    lightingConfig: renderedLightingConfig,
     environmentConfig: {
       ...(config.environmentConfig ?? {}),
       hdrUrl: selectedEnvironment?.hdrUrl ?? config.environmentConfig?.hdrUrl ?? null,
@@ -314,7 +351,49 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
       hdrReady: Boolean(selectedEnvironment),
       name: selectedEnvironment?.name ?? config.environmentConfig?.name ?? null,
     },
-  }), [config, selectedEnvironment]);
+  }), [config, renderedLightingConfig, selectedEnvironment]);
+
+  const handlePreviewModernLighting = useCallback(() => {
+    setLightingPreview({
+      showroomId,
+      config: createStudioLightingConfig(config.lightingConfig),
+    });
+    invalidateCanvasRef.current?.();
+  }, [config.lightingConfig, showroomId]);
+
+  const handleCancelModernLightingPreview = useCallback(() => {
+    setLightingPreview({ showroomId: null, config: null });
+    invalidateCanvasRef.current?.();
+  }, []);
+
+  const handleUpdateModernLightingPreview = useCallback((patch) => {
+    setLightingPreview((current) => {
+      if (current.showroomId !== showroomId || !current.config) return current;
+      return {
+        ...current,
+        config: {
+          ...current.config,
+          ...patch,
+        },
+      };
+    });
+    invalidateCanvasRef.current?.();
+  }, [showroomId]);
+
+  const handleApplyModernLighting = useCallback(() => {
+    updateLightingConfig(
+      previewModernLighting
+        ? lightingPreview.config
+        : createStudioLightingConfig(config.lightingConfig),
+    );
+    setLightingPreview({ showroomId: null, config: null });
+    invalidateCanvasRef.current?.();
+  }, [
+    config.lightingConfig,
+    lightingPreview.config,
+    previewModernLighting,
+    updateLightingConfig,
+  ]);
   const spawnPoint = useMemo(() => getSpawnPoint(config.roomConfig), [config.roomConfig]);
   const eyeHeight = getEyeHeight(config.roomConfig);
   const sceneHealth = useMemo(
@@ -629,6 +708,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const clearEditorSelection = useCallback(() => {
     setSelectedWaypointId(null);
     setSelectedLightId(null);
+    setSelectedLightObject(null);
     selectPlacement(null);
   }, [selectPlacement]);
 
@@ -695,6 +775,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const handleSelectPlacement = useCallback((placementId) => {
     setSelectedWaypointId(null);
     setSelectedLightId(null);
+    setSelectedLightObject(null);
     if (placementId) setLightAimPlacementId(placementId);
     selectPlacement(placementId);
   }, [selectPlacement]);
@@ -739,6 +820,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const handleSelectWaypoint = useCallback((waypointId) => {
     selectPlacement(null);
     setSelectedLightId(null);
+    setSelectedLightObject(null);
     setSelectedWaypointId(waypointId);
     focusWaypoint(waypointId);
   }, [focusWaypoint, selectPlacement]);
@@ -746,6 +828,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const handleSelectLight = useCallback((lightId) => {
     selectPlacement(null);
     setSelectedWaypointId(null);
+    setSelectedLightObject(null);
     setSelectedLightId(lightId);
     if (lightId) {
       setLeftPanelTab("lighting");
@@ -756,18 +839,27 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const handleSelectLightNoFocus = useCallback((lightId) => {
     selectPlacement(null);
     setSelectedWaypointId(null);
+    setSelectedLightObject(null);
     setSelectedLightId(lightId);
   }, [selectPlacement]);
 
   const handleStartPlaceLightOnSurface = useCallback((type) => {
-    placingLightTypeRef.current = type;
+    setPlacingLightType(type === CEILING_LIGHT_TYPES.SPOT ? CEILING_LIGHT_TYPES.SPOT : CEILING_LIGHT_TYPES.PANEL);
     setPlacingLightOnSurface(true);
+    setCanvasTool(CANVAS_TOOLS.SELECT);
     clearEditorSelection();
-  }, [clearEditorSelection]);
+  }, [clearEditorSelection, setCanvasTool]);
+
+  const stopLightPlacement = useCallback(() => {
+    setPlacingLightOnSurface(false);
+  }, []);
 
   const handlePlaceLightAtPoint = useCallback((point) => {
-    const type = placingLightTypeRef.current ?? CEILING_LIGHT_TYPES.PANEL;
-    const nextLight = createCeilingLight(type, {
+    if (ceilingLights.length >= MAX_CEILING_LIGHTS) {
+      stopLightPlacement();
+      return;
+    }
+    const nextLight = createCeilingLight(placingLightType, {
       patch: { position: [point.x, point.y - 0.02, point.z] },
     });
     const nextLights = normalizeCeilingLights([...(ceilingLights ?? []), nextLight]);
@@ -775,13 +867,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     setLeftPanelTab("lighting");
     handleSelectLightNoFocus(nextLight.id);
     invalidateCanvas();
-    setPlacingLightOnSurface(false);
-    placingLightTypeRef.current = null;
-  }, [ceilingLights, handleSelectLightNoFocus, invalidateCanvas, updateLightingConfig]);
-
-  const handleRaycastReady = useCallback((api) => {
-    raycastApiRef.current = api;
-  }, []);
+    if (nextLights.length >= MAX_CEILING_LIGHTS) stopLightPlacement();
+  }, [ceilingLights, handleSelectLightNoFocus, invalidateCanvas, placingLightType, stopLightPlacement, updateLightingConfig]);
 
   const handleAddCeilingLight = useCallback((type) => {
     if (ceilingLights.length >= MAX_CEILING_LIGHTS) return;
@@ -794,9 +881,21 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   }, [ceilingLights, config.roomConfig, handleSelectLight, invalidateCanvas, updateLightingConfig]);
 
   const handleUpdateCeilingLight = useCallback((lightId, patch) => {
+    if (patch?.castShadow === true) {
+      const selectedAlreadyUsesShadow = ceilingLights.some(
+        (light) => light.id === lightId && light.type === CEILING_LIGHT_TYPES.SPOT && light.castShadow === true,
+      );
+      const shadowCount = ceilingLights.filter(
+        (light) => light.type === CEILING_LIGHT_TYPES.SPOT && light.castShadow === true,
+      ).length;
+      if (!selectedAlreadyUsesShadow && shadowCount >= MAX_SHADOW_SPOTLIGHTS) {
+        toast?.(t("toasts.shadowBudgetReached", { max: MAX_SHADOW_SPOTLIGHTS }));
+        return;
+      }
+    }
     updateLightingConfig({ ceilingLights: updateCeilingLight(ceilingLights, lightId, patch) });
     invalidateCanvas();
-  }, [ceilingLights, invalidateCanvas, updateLightingConfig]);
+  }, [ceilingLights, invalidateCanvas, t, toast, updateLightingConfig]);
 
   const setTransformFromLight = useCallback(() => {
     if (!selectedLightObject || !selectedLightId) return;
@@ -806,7 +905,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const handleRemoveCeilingLight = useCallback((lightId) => {
     updateLightingConfig({ ceilingLights: removeCeilingLight(ceilingLights, lightId) });
-    if (selectedLightId === lightId) setSelectedLightId(null);
+    if (selectedLightId === lightId) {
+      setSelectedLightId(null);
+      setSelectedLightObject(null);
+    }
     invalidateCanvas();
   }, [ceilingLights, invalidateCanvas, selectedLightId, updateLightingConfig]);
 
@@ -820,11 +922,32 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   }, [ceilingLights, handleSelectLight, invalidateCanvas, updateLightingConfig]);
 
   const handleAutoDistribute = useCallback((count, type) => {
-    const nextLights = autoDistributeCeilingLights(count, type, config.roomConfig);
+    const nextLights = previewDistributionLights
+      ?? autoDistributeCeilingLights(count, type, config.roomConfig);
+    if (nextLights.length === 0) return;
     updateLightingConfig({ ceilingLights: nextLights });
+    setDistributionPreview({ showroomId: null, lights: null });
     setSelectedLightId(null);
+    setSelectedLightObject(null);
     invalidateCanvas();
-  }, [config.roomConfig, invalidateCanvas, updateLightingConfig]);
+  }, [
+    config.roomConfig,
+    invalidateCanvas,
+    previewDistributionLights,
+    updateLightingConfig,
+  ]);
+
+  const handlePreviewAutoDistribute = useCallback((count, type) => {
+    const nextLights = autoDistributeCeilingLights(count, type, config.roomConfig);
+    if (nextLights.length === 0) return;
+    setDistributionPreview({ showroomId, lights: nextLights });
+    invalidateCanvas();
+  }, [config.roomConfig, invalidateCanvas, showroomId]);
+
+  const handleCancelAutoDistribute = useCallback(() => {
+    setDistributionPreview({ showroomId: null, lights: null });
+    invalidateCanvas();
+  }, [invalidateCanvas]);
 
   const handleAttachLightToCeiling = useCallback((lightId) => {
     const light = ceilingLights.find((item) => item.id === lightId);
@@ -833,6 +956,13 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     const y = ceilingHeightFromRoom(config.roomConfig);
     handleUpdateCeilingLight(lightId, { position: [lx, y, lz] });
   }, [ceilingLights, config.roomConfig, handleUpdateCeilingLight]);
+
+  const handleAttachAllLightsToCeiling = useCallback(() => {
+    updateLightingConfig({
+      ceilingLights: ceilingLights.map((light) => attachCeilingLightToCeiling(light, config.roomConfig)),
+    });
+    invalidateCanvas();
+  }, [ceilingLights, config.roomConfig, invalidateCanvas, updateLightingConfig]);
 
   const handleCenterLightInView = useCallback((lightId) => {
     if (!orbitRef.current) return;
@@ -863,38 +993,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   const handleCanvasPointerUp = useCallback((event) => {
     if (!pointerIntentRef.current) return;
-    const down = pointerIntentRef.current;
-    down.lastUp = { clientX: event.clientX, clientY: event.clientY };
-    if (placingLightOnSurface && event.button === 0 && !modifierState.dragging) {
-      const dx = event.clientX - down.clientX;
-      const dy = event.clientY - down.clientY;
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-        const ceilingY = ceilingHeightFromRoom(config.roomConfig);
-        const hit = raycastApiRef.current?.raycastCeilingPlane(ndcX, ndcY, ceilingY);
-        if (hit) {
-          const bounds = getMovementBounds(config.spaceType, config.roomConfig, true);
-          if (bounds) {
-            hit.point.x = Math.max(bounds.minX, Math.min(bounds.maxX, hit.point.x));
-            hit.point.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, hit.point.z));
-          }
-          handlePlaceLightAtPoint(hit.point);
-          suppressMissedRef.current = true;
-        } else {
-          toast?.(t("toasts.couldNotFindCeilingPoint"));
-        }
-      }
-    }
-  }, [config.roomConfig, config.spaceType, handlePlaceLightAtPoint, modifierState.dragging, placingLightOnSurface, t, toast]);
+    pointerIntentRef.current.lastUp = { clientX: event.clientX, clientY: event.clientY };
+  }, []);
 
   const handlePointerMissed = useCallback((event) => {
-    if (suppressMissedRef.current) {
-      suppressMissedRef.current = false;
-      pointerIntentRef.current = null;
-      return;
-    }
     if (placingLightOnSurface) {
       pointerIntentRef.current = null;
       return;
@@ -947,6 +1049,15 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
 
   useEffect(() => {
     function handleKeyDown(event) {
+      if (
+        placingLightOnSurface
+        && event.key === "Enter"
+        && !event.target?.closest?.("input, textarea, select, [contenteditable='true']")
+      ) {
+        event.preventDefault();
+        stopLightPlacement();
+        return;
+      }
       const shortcut = resolveCanvasShortcut(event, { cameraNavigationActive });
       if (!shortcut) return;
       if (shortcut.action !== "camera-key") event.preventDefault();
@@ -956,8 +1067,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
         focusSelectedCanvasItem();
       } else if (shortcut.action === "escape") {
         if (placingLightOnSurface) {
-          setPlacingLightOnSurface(false);
-          placingLightTypeRef.current = null;
+          stopLightPlacement();
         } else if (placingWaypoint) {
           setPlacingWaypoint(false);
         } else if (activeCanvasTool === CANVAS_TOOLS.CAMERA) {
@@ -969,7 +1079,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingLightOnSurface, placingWaypoint, setCanvasTool]);
+  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingLightOnSurface, placingWaypoint, setCanvasTool, stopLightPlacement]);
 
   const resetCameraView = useCallback(() => {
     if (!orbitRef.current) return;
@@ -1292,21 +1402,55 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             onSetSpawnFromCamera={setSpawnFromCamera}
             onSpawn={handleSpawnPatch}
             roomConfig={config.roomConfig}
+            canAutoDistribute={
+              config.spaceType === "INFINITE_STUDIO"
+              || (
+                Number.isFinite(Number(config.roomConfig?.width))
+                && Number(config.roomConfig.width) > 0
+                && Number.isFinite(Number(config.roomConfig?.depth))
+                && Number(config.roomConfig.depth) > 0
+              )
+            }
             ceilingLights={ceilingLights}
-            lightingConfig={config.lightingConfig}
+            lightingConfig={renderedLightingConfig}
+            isLegacyLighting={isLegacyLighting}
+            previewModernLighting={previewModernLighting}
             selectedLightId={selectedLightId}
-            onLighting={updateLightingConfig}
+            onLighting={
+              previewModernLighting
+                ? handleUpdateModernLightingPreview
+                : updateLightingConfig
+            }
+            onApplyModernLighting={handleApplyModernLighting}
+            onAttachAllToCeiling={handleAttachAllLightsToCeiling}
+            onCancelModernLightingPreview={handleCancelModernLightingPreview}
+            onPreviewModernLighting={handlePreviewModernLighting}
             onAddLight={handleAddCeilingLight}
             onSelectLight={handleSelectLightNoFocus}
             onUpdateLight={handleUpdateCeilingLight}
             onRemoveLight={handleRemoveCeilingLight}
             onDuplicateLight={handleDuplicateCeilingLight}
             onAutoDistribute={handleAutoDistribute}
+            onCancelAutoDistribute={handleCancelAutoDistribute}
+            onPreviewAutoDistribute={handlePreviewAutoDistribute}
+            distributionPreviewActive={Boolean(previewDistributionLights)}
             onPlaceOnSurface={handleStartPlaceLightOnSurface}
             placingOnSurface={placingLightOnSurface}
           />
         </aside>
         <main className={`v2-viewport ${viewportInteractionClass}`} ref={viewportRef}>
+          <CeilingLightPlacementToolbar
+            active={placingLightOnSurface}
+            count={ceilingLights.length}
+            lightType={placingLightType}
+            max={MAX_CEILING_LIGHTS}
+            onDone={stopLightPlacement}
+            onLightTypeChange={setPlacingLightType}
+            onSnapEnabledChange={setLightPlacementSnapEnabled}
+            onSnapStepChange={setLightPlacementSnapStep}
+            snapEnabled={lightPlacementSnapEnabled}
+            snapStep={lightPlacementSnapStep}
+          />
           <FloatingCanvasToolbar
             activeTool={activeCanvasTool}
             canFocusSelected={Boolean(selectedPlacement || selectedWaypoint || selectedLight)}
@@ -1354,7 +1498,20 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               onMetrics={handleSceneMetrics}
             />
             <SceneWarmupBridge active={combinedLoading} invalidate={invalidateCanvas} onReady={handleSceneReady} />
-            <RaycastBridge onReady={handleRaycastReady} />
+            {placingLightOnSurface && (
+              <CeilingLightPlacementController
+                active
+                cameraGestureActive={modifierState.dragging || modifierState.altKey || modifierState.spaceKey}
+                existingLights={ceilingLights}
+                lightType={placingLightType}
+                onInvalid={() => toast?.(t("toasts.couldNotFindCeilingPoint"))}
+                onPlace={handlePlaceLightAtPoint}
+                roomConfig={config.roomConfig}
+                snapEnabled={lightPlacementSnapEnabled}
+                snapStep={lightPlacementSnapStep}
+                spaceType={config.spaceType}
+              />
+            )}
             <ShowroomV2Scene
               boundsByPlacementId={boundsByPlacementId}
               editorDisplay={display}
@@ -1366,7 +1523,11 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               hoveredPlacementId={hoveredPlacementId}
               showLightHelpers={leftPanelTab === "lighting"}
               onLightClick={(lightId) => {
-                if (activeCanvasTool !== CANVAS_TOOLS.CAMERA && !modifierState.dragging) handleSelectLight(lightId);
+                if (
+                  !placingLightOnSurface
+                  && activeCanvasTool !== CANVAS_TOOLS.CAMERA
+                  && !modifierState.dragging
+                ) handleSelectLight(lightId);
               }}
               onPlacementBounds={handlePlacementBounds}
               onPlacementClick={handleCanvasPlacementClick}
@@ -1443,7 +1604,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
                   onRef={(obj) => setSelectedLightObject((cur) => cur === obj ? cur : obj)}
                 />
               )}
-              {selectedLightObject && !selectedPlacement && !selectedWaypoint && (
+              {selectedLight && selectedLightObject && !selectedPlacement && !selectedWaypoint && (
                 <TransformControls
                   object={selectedLightObject}
                   mode="translate"
@@ -1546,6 +1707,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
               makeDefault
               maxPolarAngle={ORBIT_MAX_POLAR_ANGLE}
               onChange={invalidateCanvas}
+              onEnd={() => setModifierState((current) => ({ ...current, dragging: false }))}
+              onStart={() => setModifierState((current) => ({ ...current, dragging: true }))}
             />
             <EditorCameraController
               activeTool={activeCanvasTool}
@@ -1571,7 +1734,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           )}
           {sceneReady && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
           <CanvasGuidance
-            empty={placements.length === 0}
+            empty={placements.length === 0 && !placingLightOnSurface}
             onBrowseAssets={handleBrowseAssets}
           />
           <div className="v2-statusbar" tabIndex={0} aria-label={t("shell.statusBar")}>
@@ -1584,6 +1747,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             <span>{t("shell.callsCount", { count: sceneMetrics.drawCalls })}</span>
             <span>{t("shell.trisCount", { count: formatMetric(sceneMetrics.triangles) })}</span>
             <span>{t("shell.texturesCount", { count: sceneMetrics.textures })}</span>
+            <span>{t("shell.lightCounts", {
+              count: ceilingLights.length,
+              shadows: ceilingLights.filter((light) => light.type === CEILING_LIGHT_TYPES.SPOT && light.castShadow === true).length,
+            })}</span>
             <span className="v2-statusbar-sep" />
             <span>{sceneMetrics.p95FrameTimeMs == null ? t("shell.msDash") : t("shell.msP95", { value: sceneMetrics.p95FrameTimeMs })}</span>
             <span className="v2-statusbar-sep" />
@@ -1616,6 +1783,7 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
             />
           ) : (
             <Inspector
+              ceilingLights={ceilingLights}
               config={config}
               placement={selectedPlacement}
               waypoint={selectedWaypoint}

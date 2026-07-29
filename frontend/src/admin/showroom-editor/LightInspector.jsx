@@ -15,11 +15,13 @@ import { Field, InspectorSection, NumberField } from "./InspectorFields";
 export function LightInspector({
   canAimAtSelectedProduct,
   light,
+  shadowBudgetUsed,
   onAimAtSelectedProduct,
   onAttachToCeiling,
   onCenterInView,
   onRemove,
   onUpdate,
+  outsideRoomBounds,
 }) {
   const { t } = useTranslation("showroomEditor");
   const [openSections, setOpenSections] = useState({
@@ -55,6 +57,7 @@ export function LightInspector({
       </InspectorSection>
 
       <InspectorSection id="light-position" title={t("lightInspector.position")} summary={formatVectorSummary(light.position)} open={openSections["light-position"]} onToggle={toggleSection}>
+        {outsideRoomBounds && <p className="v2-lp-warn">{t("lightInspector.outsideRoomBounds")}</p>}
         <div className="v2-compact-field-grid">
           <NumberField label="X" value={light.position[0]} step={0.1} onChange={(value) => updateVector("position", 0, value)} />
           <NumberField label="Y" value={light.position[1]} step={0.1} onChange={(value) => updateVector("position", 1, value)} />
@@ -76,12 +79,12 @@ export function LightInspector({
           <input type="color" value={light.color} onChange={(event) => onUpdate({ color: event.target.value })} />
         </label>
         <KelvinPicker color={light.color} onUpdate={onUpdate} />
-        <NumberField label={t("lightInspector.intensity")} value={light.intensity} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
+        <NumberField label={t("lightInspector.intensity")} value={light.intensity} min={0} max={20} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
         {light.type === CEILING_LIGHT_TYPES.PANEL ? (
           <>
             <div className="v2-compact-field-grid">
-              <NumberField label={t("lightInspector.width")} value={light.width} step={0.1} onChange={(width) => onUpdate({ width })} />
-              <NumberField label={t("lightInspector.height")} value={light.height} step={0.1} onChange={(height) => onUpdate({ height })} />
+              <NumberField label={t("lightInspector.width")} value={light.width} min={0.1} max={8} step={0.1} onChange={(width) => onUpdate({ width })} />
+              <NumberField label={t("lightInspector.height")} value={light.height} min={0.1} max={8} step={0.1} onChange={(height) => onUpdate({ height })} />
             </div>
             <NumberField
               label={t("lightInspector.yaw")}
@@ -102,6 +105,8 @@ export function LightInspector({
               <NumberField
                 label={t("lightInspector.angle")}
                 value={light.angle}
+                min={0.1}
+                max={1.2}
                 step={0.05}
                 onChange={(angle) => onUpdate({ angle })}
                 hint={t("lightInspector.angleHint")}
@@ -109,6 +114,8 @@ export function LightInspector({
               <NumberField
                 label={t("lightInspector.penumbra")}
                 value={light.penumbra}
+                min={0}
+                max={1}
                 step={0.05}
                 onChange={(penumbra) => onUpdate({ penumbra })}
                 hint={t("lightInspector.penumbraHint")}
@@ -116,6 +123,8 @@ export function LightInspector({
               <NumberField
                 label={t("lightInspector.distance")}
                 value={light.distance}
+                min={0}
+                max={50}
                 step={0.5}
                 onChange={(distance) => onUpdate({ distance })}
                 hint={t("lightInspector.distanceHint")}
@@ -125,6 +134,7 @@ export function LightInspector({
               <input type="checkbox" checked={light.castShadow === true} onChange={(event) => onUpdate({ castShadow: event.target.checked })} />
               {t("lightInspector.castShadow")}
             </label>
+            <p className="v2-panel-msg">{t("lightInspector.shadowBudget", { count: shadowBudgetUsed, max: 2 })}</p>
             <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" disabled={!canAimAtSelectedProduct} onClick={onAimAtSelectedProduct}>
               {t("lightInspector.aimAtSelectedProduct")}
             </button>

@@ -24,6 +24,7 @@
     "content:audit": "node scripts/auditProductionContent.js",
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
     "scene:identity-audit": "node scripts/auditSceneIdentities.js",
+    "showroom:lighting-audit": "node scripts/auditShowroomLighting.js",
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",
     "config-snapshot:backfill": "node scripts/backfillConfigSnapshotVersion.js",
     "asset-usage:backfill": "node scripts/assetUsageProjection.js backfill",

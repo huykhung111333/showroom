@@ -30,7 +30,9 @@ the current contract is in `PROJECT.md`.
   save/publish, keyboard flow, scale boundary, telemetry and thumbnail fallback.
   Run final screenshot, axe, Lighthouse, console and network review.
 - Benchmark Showroom scene budgets on accepted devices with representative
-  light/medium/heavy scenes. Current thresholds remain advisory.
+  light/medium/heavy scenes, including 0/4/8/12 ceiling lights and 0/1/2 shadow
+  spotlights at high/balanced/constrained quality. Keep the 12-light and
+  two-shadow limits until physical-device evidence supports changing them.
 - Run real GLB floor-clamp, local-import reload/recovery, promotion fault
   injection, and 200/500-placement performance matrices.
 - Finish Guided Tour migration: audit approved environments, resolve class C
@@ -43,8 +45,6 @@ the current contract is in `PROJECT.md`.
 
 ## P2 — Architecture and scale
 
-- Implement snapshot `schemaVersion`, read normalizers, old-snapshot migration,
-  and Product/Showroom round-trip contract tests.
 - Implement an indexable `AssetUsage` projection with schema, idempotent backfill,
   transactional writers, reconciliation, scoped indexes, and a delete-guard
   rollout that retains authoritative scanning until parity is proven.

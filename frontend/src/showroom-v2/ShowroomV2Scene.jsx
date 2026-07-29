@@ -20,7 +20,11 @@ import {
   shouldShowEditorHelpers,
 } from "./scenePerformance";
 import { createPaddedBounds, resolvePlacementBounds } from "./editorInteraction";
-import { CEILING_LIGHT_TYPES, normalizeCeilingLights } from "./ceilingLights";
+import {
+  applyCeilingLightShadowBudget,
+  CEILING_LIGHT_TYPES,
+  selectRenderableCeilingLights,
+} from "./ceilingLights";
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 
 const noopRaycast = () => null;
@@ -502,7 +506,10 @@ export function ShowroomV2Scene({
 }) {
   const roomConfig = showroom?.roomConfig ?? {};
   const environmentConfig = showroom?.environmentConfig ?? {};
-  const lighting = showroom?.lightingConfig ?? {};
+  const lighting = useMemo(
+    () => showroom?.lightingConfig ?? {},
+    [showroom?.lightingConfig],
+  );
   const lightingRuntime = useMemo(() => resolveShowroomLightingRuntime(lighting), [lighting]);
   const spaceType = showroom?.spaceType ?? "INFINITE_STUDIO";
   const display = normalizeEditorDisplay(editorDisplay);
@@ -645,12 +652,17 @@ export function ShowroomV2Scene({
 }
 
 function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightClick, showHelpers = true, shadowsEnabled = true }) {
-  const normalizedLights = useMemo(() => normalizeCeilingLights(lights), [lights]);
+  const normalizedLights = useMemo(
+    () => mode === "viewer"
+      ? selectRenderableCeilingLights(lights)
+      : applyCeilingLightShadowBudget(lights),
+    [lights, mode],
+  );
   return (
     <group name="showroom-ceiling-lights">
-      {normalizedLights.map((light) => (
+      {normalizedLights.map((light, index) => (
         <CeilingLight
-          key={light.id}
+          key={`${light.id}-${index}`}
           intensityScale={intensityScale}
           light={light}
           mode={mode}

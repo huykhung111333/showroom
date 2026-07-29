@@ -9,6 +9,10 @@ history.
   deployed before dependent code.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
+- Existing showrooms retain the `legacy-v1` lighting pipeline until an operator
+  explicitly applies `studio-v2` in the editor and publishes normally. Modern
+  preview is local state and does not dirty the draft. Rollback keeps schema-v2
+  snapshots intact; it never down-migrates lighting data.
 - Snapshot changes use optimistic revision where implemented. Every
   ProductDraft/ProductPublishedConfig/ShowroomDraft/ShowroomPublishedConfig
   write is stamped with an explicit `schemaVersion` (2026-07-26, X1/DATA-002:

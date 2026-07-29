@@ -1,6 +1,21 @@
 # Active Completion Plan
 
-Last updated: 2026-07-25.
+Last updated: 2026-07-29.
+
+## Showroom ceiling lighting completion
+
+The local implementation uses snapshot schema v2 and a shared
+`legacy-v1`/`studio-v2` runtime contract. Legacy preview remains local; applying
+modern lighting is one undoable draft command and normal publish remains the
+only public cutover. Placement projects the pointer ray onto the floor, mounts
+the source at room ceiling height, rejects out-of-bounds points, supports
+0.25/0.5/1 m session snap, and distinguishes clicks from camera gestures.
+
+Draft normalization retains all lights for repair. Viewer rendering and publish
+validation enforce 12 lights and two shadow spotlights. The read-only
+`showroom:lighting-audit` supplies rollout evidence. Remaining external work is
+the accepted-device visual/performance matrix and staging smoke; production
+deployment is not authorized by this implementation task.
 
 This is the only active execution plan. It tracks unfinished work from
 `docs/ROADMAP.md`; completed specs, audits and task diaries stay in Git history.

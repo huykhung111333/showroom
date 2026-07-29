@@ -260,7 +260,7 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
     validateWaypointGraph(roomConfig.navigation, config.spaceType, roomConfig, errors, warnings);
   }
 
-  validateCeilingLights(objectOrEmpty(config.lightingConfig), warnings);
+  validateCeilingLights(objectOrEmpty(config.lightingConfig), errors, warnings);
 
   const environmentConfig = objectOrEmpty(config.environmentConfig);
   if (environmentConfig.id) {
@@ -993,45 +993,61 @@ function issue(code, field, message) {
 // rather than cross-imported because backend and frontend are separate packages.
 // Keep the constants (WALL_THICKNESS, visitor radius, room defaults) in sync if
 // either side changes its movement-bounds rules.
-export function validateCeilingLights(lightingConfig, warnings) {
+export function validateCeilingLights(lightingConfig, errors, warnings) {
   const lights = Array.isArray(lightingConfig.ceilingLights) ? lightingConfig.ceilingLights : [];
+  const validationIssues = lightingConfig.renderProfile === "studio-v2" ? errors : warnings;
   if (lights.length > MAX_CEILING_LIGHTS) {
-    warnings.push(issue("MANY_CEILING_LIGHTS", "lightingConfig.ceilingLights", `Showroom has ${lights.length} ceiling lights; keep 12 or fewer for performance`));
+    errors.push(issue("TOO_MANY_CEILING_LIGHTS", "lightingConfig.ceilingLights", `Showroom has ${lights.length} ceiling lights; 12 is the publish limit`));
   }
 
   const shadowSpotCount = lights.filter((light) => light?.type === "spot" && light.castShadow === true).length;
   if (shadowSpotCount > 2) {
-    warnings.push(issue("MANY_SHADOW_SPOTLIGHTS", "lightingConfig.ceilingLights", "Multiple shadow-casting spotlights can reduce FPS"));
+    errors.push(issue("TOO_MANY_SHADOW_SPOTLIGHTS", "lightingConfig.ceilingLights", "At most 2 spotlights may request shadows"));
   }
 
+  const lightIds = new Set();
   lights.forEach((light, index) => {
     const prefix = `lightingConfig.ceilingLights[${index}]`;
+    const lightId = typeof light?.id === "string" ? light.id.trim() : "";
+    if (!lightId) {
+      validationIssues.push(issue("MISSING_CEILING_LIGHT_ID", `${prefix}.id`, "Ceiling light id is required"));
+    } else if (lightIds.has(lightId)) {
+      validationIssues.push(issue("DUPLICATE_CEILING_LIGHT_ID", `${prefix}.id`, "Ceiling light ids must be unique"));
+    } else {
+      lightIds.add(lightId);
+    }
     if (!["panel", "spot"].includes(light?.type)) {
-      warnings.push(issue("INVALID_CEILING_LIGHT_TYPE", `${prefix}.type`, "Ceiling light type should be panel or spot"));
+      validationIssues.push(issue("INVALID_CEILING_LIGHT_TYPE", `${prefix}.type`, "Ceiling light type must be panel or spot"));
     }
     if (!isVec3(light?.position)) {
-      warnings.push(issue("INVALID_CEILING_LIGHT_POSITION", `${prefix}.position`, "Ceiling light position should be [x,y,z]"));
+      validationIssues.push(issue("INVALID_CEILING_LIGHT_POSITION", `${prefix}.position`, "Ceiling light position must be [x,y,z]"));
     }
     if (light?.intensity !== undefined && !isNumberInRange(light.intensity, 0, 20)) {
-      warnings.push(issue("INVALID_CEILING_LIGHT_INTENSITY", `${prefix}.intensity`, "Ceiling light intensity should be between 0 and 20"));
+      validationIssues.push(issue("INVALID_CEILING_LIGHT_INTENSITY", `${prefix}.intensity`, "Ceiling light intensity must be between 0 and 20"));
     }
     if (light?.type === "panel") {
       if (light.width !== undefined && !isNumberInRange(light.width, 0.1, 8)) {
-        warnings.push(issue("INVALID_CEILING_LIGHT_WIDTH", `${prefix}.width`, "Panel light width should be between 0.1 and 8"));
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_WIDTH", `${prefix}.width`, "Panel light width must be between 0.1 and 8"));
       }
       if (light.height !== undefined && !isNumberInRange(light.height, 0.1, 8)) {
-        warnings.push(issue("INVALID_CEILING_LIGHT_HEIGHT", `${prefix}.height`, "Panel light height should be between 0.1 and 8"));
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_HEIGHT", `${prefix}.height`, "Panel light height must be between 0.1 and 8"));
+      }
+      if (!isVec3(light.rotation)) {
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_ROTATION", `${prefix}.rotation`, "Panel light rotation must be [x,y,z]"));
       }
     }
     if (light?.type === "spot") {
       if (!isVec3(light.target)) {
-        warnings.push(issue("INVALID_CEILING_LIGHT_TARGET", `${prefix}.target`, "Spotlight target should be [x,y,z]"));
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_TARGET", `${prefix}.target`, "Spotlight target must be [x,y,z]"));
       }
       if (light.angle !== undefined && !isNumberInRange(light.angle, 0.1, 1.2)) {
-        warnings.push(issue("INVALID_CEILING_LIGHT_ANGLE", `${prefix}.angle`, "Spotlight angle should be between 0.1 and 1.2"));
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_ANGLE", `${prefix}.angle`, "Spotlight angle must be between 0.1 and 1.2"));
       }
       if (light.penumbra !== undefined && !isNumberInRange(light.penumbra, 0, 1)) {
-        warnings.push(issue("INVALID_CEILING_LIGHT_PENUMBRA", `${prefix}.penumbra`, "Spotlight penumbra should be between 0 and 1"));
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_PENUMBRA", `${prefix}.penumbra`, "Spotlight penumbra must be between 0 and 1"));
+      }
+      if (light.distance !== undefined && !isNumberInRange(light.distance, 0, 50)) {
+        validationIssues.push(issue("INVALID_CEILING_LIGHT_DISTANCE", `${prefix}.distance`, "Spotlight distance must be between 0 and 50"));
       }
     }
   });

@@ -27,6 +27,29 @@ function placement() {
   return getState().draftConfig.placements.find((item) => item.assetId === ASSET.id);
 }
 
+describe("showroom lighting profile state", () => {
+  it("does not inject studio-v2 into a loaded legacy lighting config", () => {
+    getState().init("legacy", null, {
+      version: 1,
+      configSnapshot: { placements: [], lightingConfig: { ambientIntensity: 0.8 } },
+    }, null);
+    assert.equal(getState().draftConfig.lightingConfig.renderProfile, undefined);
+    assert.equal(getState().isDirty, false);
+  });
+
+  it("profile upgrade is one undoable command", () => {
+    getState().init("legacy", null, {
+      version: 1,
+      configSnapshot: { placements: [], lightingConfig: { renderProfile: "legacy-v1" } },
+    }, null);
+    getState().updateLightingConfig({ renderProfile: "studio-v2", exposure: 0.9 });
+    assert.equal(getState().draftConfig.lightingConfig.renderProfile, "studio-v2");
+    assert.equal(getState().undoStack.length, 1);
+    getState().undo();
+    assert.deepEqual(getState().draftConfig.lightingConfig, { renderProfile: "legacy-v1" });
+  });
+});
+
 describe("showroom editor autosave lost-update guard", () => {
   beforeEach(() => {
     getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);

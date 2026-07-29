@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { SHOWROOM_CONFIG_SCHEMA_VERSION } from "../src/lib/configSnapshotVersioning.js";
 
 process.env.NODE_ENV = "test";
 
@@ -52,12 +53,12 @@ test("write-time stamping: a fresh product draft carries schemaVersion 1 without
   assert.equal(draft.configSnapshot.schemaVersion, 1);
 });
 
-test("write-time stamping: a fresh showroom draft carries schemaVersion 1 without a backfill", async () => {
+test("write-time stamping: a fresh showroom draft carries the current schemaVersion without a backfill", async () => {
   const [{ createShowroomDraft }] = await Promise.all([import("../src/lib/showroomService.js")]);
   const showroom = await prisma.showroom.create({ data: { name: "Fresh Draft Showroom" } });
   showroomIds.push(showroom.id);
   const draft = await createShowroomDraft(showroom.id, {});
-  assert.equal(draft.configSnapshot.schemaVersion, 1);
+  assert.equal(draft.configSnapshot.schemaVersion, SHOWROOM_CONFIG_SCHEMA_VERSION);
 });
 
 test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps legacy rows and preserves every field", async () => {
@@ -82,7 +83,7 @@ test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps 
   assert.equal(migratedProductDraft.configSnapshot.legacyField, "kept", "backfill must not drop existing fields");
 
   const migratedShowroomDraft = await prisma.showroomDraft.findUnique({ where: { id: legacyShowroomDraft.id } });
-  assert.equal(migratedShowroomDraft.configSnapshot.schemaVersion, 1);
+  assert.equal(migratedShowroomDraft.configSnapshot.schemaVersion, SHOWROOM_CONFIG_SCHEMA_VERSION);
   assert.equal(migratedShowroomDraft.configSnapshot.legacyField, "kept");
 
   // Idempotent at the table level: a second apply run finds nothing left for
