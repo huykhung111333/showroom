@@ -28,7 +28,13 @@ import {
   validateProductForm,
 } from "./productEditorModel";
 
-export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }) {
+export function ProductEditorPage({
+  adminApiKey,
+  onDocumentTitleChange,
+  onNavigate,
+  productId,
+  search,
+}) {
   const { t, i18n } = useTranslation("admin");
   const [form, setForm] = useState(createEmptyProductForm);
   const [state, setState] = useState({ loading: true, saving: false, deleting: false, error: null });
@@ -52,6 +58,9 @@ export function ProductEditorPage({ adminApiKey, onNavigate, productId, search }
   // Keep formRef current so the auto-save interval captures the latest form
   // without resetting its 30-second window on every keystroke.
   useEffect(() => { formRef.current = form; }, [form]);
+  useEffect(() => {
+    onDocumentTitleChange?.(!state.loading ? form.name : null);
+  }, [form.name, onDocumentTitleChange, state.loading]);
   const { pendingPath, confirmLeave, cancelLeave } = useNavigationGuard(isDirty, onNavigate);
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
   const modelUploadKey = useMemo(

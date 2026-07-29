@@ -374,6 +374,7 @@ test("ceiling lights place continuously, ignore camera drags, cancel, undo and r
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
     await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expect(page).toHaveTitle(`Edit: ${showroom.name} | Showroom Admin`);
     await page.getByRole("tab", { name: "Lights" }).click();
 
     await page.getByRole("button", { name: "Panel on ceiling" }).click();

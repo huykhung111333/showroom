@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/ui/Button";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
+import { useDocumentTitle } from "../metadata/documentTitle.js";
 import { AccountAuthPage } from "./AccountAuthPages.jsx";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./AccountRecoveryPages.jsx";
 import { ProfilePage } from "./ProfilePage.jsx";
@@ -17,6 +18,7 @@ import "./account.css";
 export default function AccountApp({ pathname }) {
   const { t, i18n } = useTranslation("account");
   const route = parseAccountRoute(pathname) ?? { kind: "not-found" };
+  useDocumentTitle({ pageTitle: t(`documentTitles.${route.kind}`) });
   const [boot, setBoot] = useState({ status: "loading", capabilities: null, me: null, error: null });
   const [loggingOut, setLoggingOut] = useState(false);
 

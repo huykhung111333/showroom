@@ -13,6 +13,11 @@ const ACCOUNT_ROUTES = new Map([
   ["/account/privacy", "privacy"],
 ]);
 
+export const ACCOUNT_ROUTE_KINDS = Object.freeze([
+  ...new Set(ACCOUNT_ROUTES.values()),
+  "not-found",
+]);
+
 export function parseAccountRoute(pathname) {
   const kind = ACCOUNT_ROUTES.get(pathname);
   if (kind) return { kind };

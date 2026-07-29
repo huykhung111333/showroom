@@ -8,6 +8,7 @@ import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedProduct } from "./publicApi";
+import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
 
 // Route element stays a thin wrapper so the `key={id}` forces a full remount
@@ -23,8 +24,13 @@ function ProductDetailPageContent({ productId }) {
   const { t } = useTranslation("public");
   const [state, setState] = useState({ product: null, loading: true, error: null });
   const [galleryIndex, setGalleryIndex] = useState(0);
+  const pageTitle = state.loading
+    ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.product}`)
+    : state.error || !state.product
+      ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.productNotFound}`)
+      : state.product.name;
   useDocumentMeta({
-    title: state.product?.name,
+    title: pageTitle,
     description: state.product?.description || t("productDetail.fallbackDescription"),
     path: `/products/${encodeURIComponent(productId)}`,
     image: state.product?.thumbnailUrl || undefined,

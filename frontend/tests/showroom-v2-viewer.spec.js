@@ -154,8 +154,7 @@ test("published showroom loads and shows top bar, back link, and share button", 
   const apiResponse = await showroomApiResponse;
   expect(apiResponse.ok()).toBe(true);
 
-  // Showroom name injected into document title
-  await expect(page).toHaveTitle(/Viewer E2E Showroom/, { timeout: 10_000 });
+  await expect(page).toHaveTitle("Tham quan: Viewer E2E Showroom | Showroom 3D", { timeout: 10_000 });
 
   // Top bar visible with showroom name centred
   await expect(page.locator(".v2-top-bar")).toBeVisible({ timeout: 10_000 });
@@ -170,11 +169,6 @@ test("published showroom loads and shows top bar, back link, and share button", 
   // Back link now points to the Detail page, not the Catalog.
   await expect(page.locator(".v2-back-link")).toBeVisible();
   await expect(page.locator(".v2-back-link")).toHaveAttribute("href", `/showrooms/${showroomId}`);
-
-  // Note: this used to also assert an og:title meta tag here. Confirmed via
-  // repo-wide grep that no code anywhere sets og: meta tags - ShowroomV2Viewer
-  // only sets document.title. Not re-implementing that as part of this fix;
-  // dropped the assertion rather than testing a feature that doesn't exist.
 
   // Viewer shell carries data-space-type so CSS can apply space-specific backgrounds
   const spaceType = await page.locator(".v2-viewer-shell").getAttribute("data-space-type");

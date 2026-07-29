@@ -118,7 +118,14 @@ import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 const AUTOSAVE_MS = 1200;
 
 
-export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSessionExpired, me }) {
+export function ShowroomEditorPage({
+  showroomId,
+  adminApiKey,
+  onDocumentTitleChange,
+  onNavigate,
+  onSessionExpired,
+  me,
+}) {
   const { t } = useTranslation("showroomEditor");
   const toast = useToast();
   const quality = useShowroomQuality();
@@ -202,6 +209,9 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
   const isDirty = useShowroomEditorStore((state) => state.isDirty);
   const autosaveStatus = useShowroomEditorStore((state) => state.autosaveStatus);
   const showroomMeta = useShowroomEditorStore((state) => state.showroomMeta);
+  useEffect(() => {
+    onDocumentTitleChange?.(!loadState.loading && !loadState.error ? showroomMeta?.name : null);
+  }, [loadState.error, loadState.loading, onDocumentTitleChange, showroomMeta?.name]);
   const undoCount = useShowroomEditorStore((state) => state.undoStack.length);
   const redoCount = useShowroomEditorStore((state) => state.redoStack.length);
   const initEditor = useShowroomEditorStore((state) => state.init);

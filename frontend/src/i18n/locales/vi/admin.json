@@ -1,4 +1,28 @@
 {
+  "documentTitles": {
+    "profile": "Hồ sơ của tôi",
+    "security": "Bảo mật",
+    "ops-overview": "Tổng quan",
+    "products-list": "Sản phẩm",
+    "product-edit": "Chỉnh sửa sản phẩm",
+    "product-visual-editor": "Trình chỉnh sửa sản phẩm",
+    "showrooms-list": "Showroom",
+    "showroom-editor": "Trình chỉnh sửa showroom",
+    "environments-list": "Môi trường",
+    "assets-list": "Tài sản",
+    "asset-create": "Tạo tài sản",
+    "asset-upload": "Tải tài sản lên",
+    "asset-edit": "Chỉnh sửa tài sản",
+    "audit-events": "Nhật ký hoạt động",
+    "organizations-list": "Tổ chức",
+    "users-list": "Người dùng",
+    "publish-reviews": "Duyệt xuất bản",
+    "not-found": "Không tìm thấy trang",
+    "loading": "Đang tải",
+    "login": "Đăng nhập Admin",
+    "changePassword": "Đổi mật khẩu",
+    "editEntity": "Chỉnh sửa: {{name}}"
+  },
   "nav": {
     "profile": "Hồ sơ của tôi",
     "ariaLabel": "Điều hướng quản trị",

@@ -1,4 +1,9 @@
 import { useEffect } from "react";
+import {
+  PUBLIC_BRAND,
+  sanitizeDocumentText,
+  useDocumentTitle,
+} from "../metadata/documentTitle.js";
 
 // META-002: route-specific title/description/canonical/Open Graph metadata
 // for public list/detail routes. This is a client-side SPA — a crawler that
@@ -6,7 +11,6 @@ import { useEffect } from "react";
 // Adopting SSR/prerendering to close that gap is a separate, not-yet-made
 // architecture decision (spec §4/§12) — out of scope here.
 
-const SITE_NAME = "FORM / SPACE Showroom";
 const DEFAULT_DESCRIPTION =
   "Explore interactive 3D products and immersive multi-product showrooms in your browser.";
 
@@ -14,22 +18,21 @@ const DEFAULT_DESCRIPTION =
 // input and must be sanitized before landing in metadata: strip any
 // HTML-like tags, collapse whitespace, and bound length to a normal OG
 // description size.
-export function sanitizeMetaText(value, maxLength = 160) {
-  if (!value) return "";
-  const stripped = String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  if (!stripped) return "";
-  return stripped.length > maxLength ? `${stripped.slice(0, maxLength - 1)}…` : stripped;
-}
+export const sanitizeMetaText = sanitizeDocumentText;
 
-export function useDocumentMeta({ title, description, path, image, type = "website" }) {
+export function useDocumentMeta({
+  title,
+  description,
+  path,
+  image,
+  type = "website",
+  brand = PUBLIC_BRAND,
+}) {
+  const fullTitle = useDocumentTitle({ pageTitle: title, brand });
+
   useEffect(() => {
-    const safeTitle = sanitizeMetaText(title, 70);
-    const fullTitle = safeTitle ? `${safeTitle} · ${SITE_NAME}` : SITE_NAME;
     const safeDescription = sanitizeMetaText(description) || DEFAULT_DESCRIPTION;
     const canonicalUrl = `${window.location.origin}${path ?? window.location.pathname}`;
-
-    const previousTitle = document.title;
-    document.title = fullTitle;
 
     const cleanups = [
       upsertMeta("description", safeDescription),
@@ -42,10 +45,9 @@ export function useDocumentMeta({ title, description, path, image, type = "websi
     ].filter(Boolean);
 
     return () => {
-      document.title = previousTitle;
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [title, description, path, image, type]);
+  }, [description, path, image, type, fullTitle]);
 }
 
 // Reuses an existing tag if present (e.g. index.html's static description

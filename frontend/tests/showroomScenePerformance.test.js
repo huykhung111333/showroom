@@ -9,6 +9,7 @@ const {
   groupPlacementsForRendering,
   nextEditorViewMode,
   normalizeEditorDisplay,
+  resolveEditorEnvironmentVisibility,
   shouldShowEditorBounds,
   shouldShowEditorGrid,
   shouldShowEditorHelpers,
@@ -104,6 +105,25 @@ describe("showroom scene performance helpers", () => {
     assert.equal(shouldShowEditorGrid({ mode: "Preview", grid: true }), false);
     assert.equal(shouldShowEditorBounds({ mode: "Studio", bounds: true }), true);
     assert.equal(shouldShowEditorHelpers({ mode: "Technical", helpers: true }), true);
+  });
+
+  it("keeps the visitor boundary independent from the editor grid", () => {
+    assert.deepEqual(
+      resolveEditorEnvironmentVisibility({ mode: "Studio", grid: false, helpers: true }, "INFINITE_STUDIO"),
+      { grid: false, visitorBoundary: true },
+    );
+    assert.deepEqual(
+      resolveEditorEnvironmentVisibility({ mode: "Studio", grid: true, helpers: false }, "INFINITE_STUDIO"),
+      { grid: true, visitorBoundary: false },
+    );
+    assert.deepEqual(
+      resolveEditorEnvironmentVisibility({ mode: "Preview", grid: true, helpers: true }, "INFINITE_STUDIO"),
+      { grid: false, visitorBoundary: false },
+    );
+    assert.deepEqual(
+      resolveEditorEnvironmentVisibility({ mode: "Studio", grid: true, helpers: true }, "BOUNDED_ROOM"),
+      { grid: true, visitorBoundary: false },
+    );
   });
 
   it("collects unique visible model URLs for loading progress", () => {

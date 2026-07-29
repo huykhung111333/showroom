@@ -1,4 +1,18 @@
 {
+  "documentTitles": {
+    "home": "Showroom 3D | Sản phẩm và không gian tương tác",
+    "products": "Sản phẩm",
+    "showrooms": "Showroom",
+    "product": "Sản phẩm",
+    "showroom": "Showroom",
+    "viewProduct": "Xem sản phẩm 3D",
+    "viewProductNamed": "Xem 3D: {{name}}",
+    "visitShowroom": "Tham quan showroom",
+    "visitShowroomNamed": "Tham quan: {{name}}",
+    "productNotFound": "Không tìm thấy sản phẩm",
+    "showroomNotFound": "Không tìm thấy showroom",
+    "pageNotFound": "Không tìm thấy trang"
+  },
   "nav": {
     "mainNavigation": "Điều hướng chính",
     "skipToContent": "Bỏ qua đến nội dung chính",

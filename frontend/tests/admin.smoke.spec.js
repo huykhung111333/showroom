@@ -178,6 +178,7 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
 test("structured product editors render and protect references and JSON state", async ({ page }) => {
   await openAdmin(page, "/admin/products/chair/edit");
   await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
+  await expect(page).toHaveTitle(/^Edit: .+ \| Showroom Admin$/);
 
   const colors = page.getByRole("group", { name: "Colors" });
   const materials = page.getByRole("group", { name: "Materials" });

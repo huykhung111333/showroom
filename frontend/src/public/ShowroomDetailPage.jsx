@@ -7,6 +7,7 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
 import { fetchPublishedShowroom } from "./publicApi";
+import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
 
 // Route element stays a thin wrapper so `key={id}` forces a full remount on
@@ -19,8 +20,13 @@ export function ShowroomDetailPage() {
 function ShowroomDetailPageContent({ showroomId }) {
   const { t } = useTranslation("public");
   const [state, setState] = useState({ showroom: null, loading: true, error: null });
+  const pageTitle = state.loading
+    ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.showroom}`)
+    : state.error || !state.showroom
+      ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.showroomNotFound}`)
+      : state.showroom.name;
   useDocumentMeta({
-    title: state.showroom?.name,
+    title: pageTitle,
     description: state.showroom?.description || t("showrooms.description"),
     path: `/showrooms/${encodeURIComponent(showroomId)}`,
     image: state.showroom?.thumbnailUrl || undefined,

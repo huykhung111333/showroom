@@ -1,4 +1,18 @@
 {
+  "documentTitles": {
+    "home": "Account",
+    "login": "Sign in",
+    "register": "Create account",
+    "verify-email": "Verify email",
+    "forgot-password": "Forgot password",
+    "reset-password": "Reset password",
+    "profile": "Profile",
+    "security": "Security",
+    "favorites": "Favorites",
+    "recently-viewed": "Recently viewed",
+    "privacy": "Privacy",
+    "not-found": "Account page not found"
+  },
   "shell": { "loading": "Loading your account…", "loadError": "We could not load the account service. Please try again later.", "staffSession": "This sign-in belongs to a staff account. Open the Admin workspace to continue.", "footer": "Private customer account area" },
   "home": { "eyebrow": "Customer account", "title": "Your showroom, remembered.", "description": "Sign in to manage your profile and, as features become available, keep favorite products and recently viewed showrooms in one place.", "login": "Sign in", "register": "Create account" },
   "login": { "eyebrow": "Welcome back", "title": "Sign in", "description": "Use your customer email and password. Staff accounts continue through Admin.", "rememberMe": "Keep me signed in", "forgotPassword": "Forgot password?", "submit": "Sign in", "submitting": "Signing in…", "switchPrompt": "New to Showroom?", "switchAction": "Create an account" },

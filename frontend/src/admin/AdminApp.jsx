@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ListLoadingState, ShortcutHelp, ToastProvider } from "./AdminCommon";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
+import { ADMIN_BRAND, useDocumentTitle } from "../metadata/documentTitle.js";
 import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
 import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
@@ -32,6 +33,7 @@ import { AdminProfileMenu } from "./AdminProfileMenu.jsx";
 import { OrganizationsPage, UsersPage } from "./AccountPages.jsx";
 import { ADMIN_SIDEBAR_MODES, readAdminSidebarMode, writeAdminSidebarMode } from "./sidebarPreference.js";
 import { SHOWROOM_EDITOR_VIEWPORT_QUERY } from "./showroomEditorViewport.js";
+import { ADMIN_ROUTE_TITLE_KEYS } from "./adminDocumentTitles.js";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
 // mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
@@ -114,6 +116,24 @@ export function AdminApp({ location, navigate }) {
   const adminApiKey = SESSION_SENTINEL;
   const route = useMemo(() => parseAdminRoute(location.pathname), [location.pathname]);
   const routeKey = `${location.pathname}${location.search}`;
+  const [entityDocumentTitle, setEntityDocumentTitle] = useState({ routeKey: null, name: null });
+  const handleDocumentTitleChange = useCallback((name) => {
+    setEntityDocumentTitle({ routeKey, name: name || null });
+  }, [routeKey]);
+  const routeTitleKey = ADMIN_ROUTE_TITLE_KEYS[route.kind] ?? ADMIN_ROUTE_TITLE_KEYS["not-found"];
+  const currentEntityName = entityDocumentTitle.routeKey === routeKey
+    ? entityDocumentTitle.name
+    : null;
+  const pageTitle = !authChecked
+    ? t("documentTitles.loading")
+    : !me
+      ? t("documentTitles.login")
+      : me.user.status === "PENDING_PASSWORD_CHANGE"
+        ? t("documentTitles.changePassword")
+        : currentEntityName
+          ? t("documentTitles.editEntity", { name: currentEntityName })
+          : t(`documentTitles.${routeTitleKey}`);
+  useDocumentTitle({ pageTitle, brand: ADMIN_BRAND });
   const mainRef = useRef(null);
   const handleProfileUpdated = useCallback((payload) => {
     setMe((current) => current ? { ...current, ...payload, user: { ...current.user, ...payload.user } } : current);
@@ -198,7 +218,15 @@ export function AdminApp({ location, navigate }) {
     return (
       <ToastProvider>
         <Suspense fallback={<AdminRouteLoading label={t("routeLoading.productEditor")} />}>
-          <ProductVisualEditorPage key={routeKey} productId={route.id} adminApiKey={adminApiKey} onNavigate={navigate} search={location.search} me={me} />
+          <ProductVisualEditorPage
+            key={routeKey}
+            productId={route.id}
+            adminApiKey={adminApiKey}
+            onDocumentTitleChange={handleDocumentTitleChange}
+            onNavigate={navigate}
+            search={location.search}
+            me={me}
+          />
         </Suspense>
       </ToastProvider>
     );
@@ -212,6 +240,7 @@ export function AdminApp({ location, navigate }) {
             key={routeKey}
             showroomId={route.id}
             adminApiKey={adminApiKey}
+            onDocumentTitleChange={handleDocumentTitleChange}
             onNavigate={navigate}
             onSessionExpired={() => setMe(null)}
             me={me}
@@ -349,7 +378,17 @@ export function AdminApp({ location, navigate }) {
           <Suspense fallback={<AdminRouteLoading />}>
           {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
           {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "product-edit" && <ProductEditorPage key={routeKey} adminApiKey={adminApiKey} mode="edit" productId={route.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "product-edit" && (
+            <ProductEditorPage
+              key={routeKey}
+              adminApiKey={adminApiKey}
+              mode="edit"
+              productId={route.id}
+              search={location.search}
+              onDocumentTitleChange={handleDocumentTitleChange}
+              onNavigate={navigate}
+            />
+          )}
           {route.kind === "showrooms-list" && <ShowroomsPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "assets-list" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}

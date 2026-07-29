@@ -47,6 +47,7 @@ async function openEditor(page, productId) {
   // Skeleton must disappear and the topbar must be visible before we interact
   await page.locator(".pe-skeleton-shell").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
   await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
+  await expect(page).toHaveTitle(/^Edit: .+ \| Showroom Admin$/);
 }
 
 /** POST /api/admin/products (create draft) using the test-only admin API key. */

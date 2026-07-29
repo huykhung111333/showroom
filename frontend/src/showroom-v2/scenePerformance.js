@@ -95,6 +95,13 @@ export function shouldShowEditorBounds(display) {
   return normalized.bounds && normalized.mode !== "Preview";
 }
 
+export function resolveEditorEnvironmentVisibility(display, spaceType) {
+  return {
+    grid: shouldShowEditorGrid(display),
+    visitorBoundary: spaceType === "INFINITE_STUDIO" && shouldShowEditorHelpers(display),
+  };
+}
+
 export function visibleEditorPlacements(placements, { selectedPlacementId = null, isolateSelected = false } = {}) {
   const list = Array.isArray(placements) ? placements : [];
   if (!isolateSelected || !selectedPlacementId) return list;

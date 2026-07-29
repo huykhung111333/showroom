@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher.jsx";
+import { useDocumentTitle } from "../metadata/documentTitle.js";
 // Lazy-loaded so the landing/catalog routes don't pull the Three.js runtime
 // (three-vendor, ~400 KB gzip) into the initial bundle — it loads only when a
 // visitor actually opens a 3D product/showroom experience (T18).
@@ -51,6 +52,7 @@ import {
   updateCatalogParams,
 } from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
+import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
 
 export default function PublicWebsite() {
@@ -198,7 +200,12 @@ function PublicHeader() {
 
 function LandingPage() {
   const { t } = useTranslation("public");
-  useDocumentMeta({ title: t("landing.heroTitle"), description: t("landing.heroDescription"), path: "/" });
+  useDocumentMeta({
+    title: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.home}`),
+    description: t("landing.heroDescription"),
+    path: "/",
+    brand: "",
+  });
   const productsState = usePublishedProducts(3);
   const showroomsState = usePublishedShowroomsList(3);
   const navigate = useNavigate();
@@ -376,7 +383,11 @@ function FeatureCard({ description, icon: Icon, title, wide = false }) {
 
 function ProductsPage() {
   const { t } = useTranslation("public");
-  useDocumentMeta({ title: t("products.title"), description: t("products.description"), path: "/products" });
+  useDocumentMeta({
+    title: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.products}`),
+    description: t("products.description"),
+    path: "/products",
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const catalogState = readCatalogState(searchParams);
   const catalog = useCatalogPages(fetchPublishedProducts, catalogState);
@@ -492,7 +503,11 @@ function ProductsSearchBar({ onQueryChange, onSortChange, onViewChange, query, s
 
 function ShowroomsPage() {
   const { t } = useTranslation("public");
-  useDocumentMeta({ title: t("showrooms.title"), description: t("showrooms.description"), path: "/showrooms" });
+  useDocumentMeta({
+    title: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.showrooms}`),
+    description: t("showrooms.description"),
+    path: "/showrooms",
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const catalogState = readCatalogState(searchParams, { showroom: true });
   const catalog = useCatalogPages(fetchPublishedShowrooms, catalogState);
@@ -686,6 +701,12 @@ function ShowroomCatalogCard({ showroom }) {
 function PublicProductViewerPage({ productId, previewToken }) {
   const { t } = useTranslation("public");
   const [state, setState] = useState({ product: null, loading: true, error: null });
+  const pageTitle = state.loading
+    ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.viewProduct}`)
+    : state.error || !state.product
+      ? t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.productNotFound}`)
+      : t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.viewProductNamed}`, { name: state.product.name });
+  useDocumentTitle({ pageTitle });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1041,6 +1062,9 @@ function appendUrlParam(value, key, paramValue) {
 
 function NotFoundPage() {
   const { t } = useTranslation("public");
+  useDocumentTitle({
+    pageTitle: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.pageNotFound}`),
+  });
   return (
     <section className="public-section public-not-found">
       <span className="public-not-found__code" aria-hidden="true">404</span>

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { VSMShadowMap } from "three";
 import {
-  CONTACT_SHADOW_DEFAULTS,
   DEFAULT_AMBIENT_GROUND_COLOR,
   DEFAULT_AMBIENT_INTENSITY,
   DEFAULT_AMBIENT_SKY_COLOR,
@@ -13,9 +12,11 @@ import {
   DEFAULT_KEY_LIGHT_COLOR,
   DEFAULT_KEY_LIGHT_POSITION,
   DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+  EDITOR_STUDIO_BACKDROP_RADIUS,
   RENDERER_EXPOSURE,
   SHADOW_MAP_TYPE,
   SHOWROOM_VIEWER_FOV,
+  STUDIO_BACKDROP_RADIUS,
 } from "../src/canvas/sceneRenderDefaults.js";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -31,16 +32,15 @@ test("showroom viewer FOV stays within a human eye-level range", () => {
   assert.ok(SHOWROOM_VIEWER_FOV >= 55 && SHOWROOM_VIEWER_FOV <= 70);
 });
 
+test("studio backdrop contains the maximum editor orbit without crossing the viewer far plane", () => {
+  assert.ok(EDITOR_STUDIO_BACKDROP_RADIUS > 160);
+  assert.ok(STUDIO_BACKDROP_RADIUS < EDITOR_STUDIO_BACKDROP_RADIUS);
+  assert.ok(STUDIO_BACKDROP_RADIUS < 200);
+});
+
 test("ambient/directional defaults match the product-side values they were unified with", () => {
   assert.equal(DEFAULT_AMBIENT_INTENSITY, 0.6);
   assert.equal(DEFAULT_DIR_INTENSITY, 1.0);
-});
-
-test("contact shadow defaults are frozen and produce a visible, grounded shadow", () => {
-  assert.ok(Object.isFrozen(CONTACT_SHADOW_DEFAULTS));
-  assert.ok(CONTACT_SHADOW_DEFAULTS.opacity > 0 && CONTACT_SHADOW_DEFAULTS.opacity <= 1);
-  assert.ok(CONTACT_SHADOW_DEFAULTS.blur > 0);
-  assert.ok(CONTACT_SHADOW_DEFAULTS.far > 0);
 });
 
 test("hemisphere (ambient) sky/ground colors are valid hex and distinct", () => {

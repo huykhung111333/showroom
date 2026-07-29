@@ -37,13 +37,11 @@ export const DEFAULT_DIR_INTENSITY = 1.0;
 // noticeably wider than what the editor itself previews with.
 export const SHOWROOM_VIEWER_FOV = 60;
 
-// Shared <ContactShadows> tuning for the showroom-v2 InfiniteStudio room
-// shell's grounding shadow.
-export const CONTACT_SHADOW_DEFAULTS = Object.freeze({
-  opacity: 0.45,
-  blur: 1.5,
-  far: 8,
-});
+// Keep the public backdrop compact enough for its 200-unit camera far plane.
+// The editor can orbit out to 160 units, so its Infinite Studio needs a larger
+// sphere to keep the renderer clear color out of view at maximum zoom.
+export const STUDIO_BACKDROP_RADIUS = 60;
+export const EDITOR_STUDIO_BACKDROP_RADIUS = 180;
 
 // ── Fully-tunable showroom lighting rig ─────────────────────────────────────
 // Every showroom-v2 light source (ambient/hemisphere, key, fill, and the

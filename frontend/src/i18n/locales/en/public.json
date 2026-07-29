@@ -1,4 +1,18 @@
 {
+  "documentTitles": {
+    "home": "Showroom 3D | Interactive products and spaces",
+    "products": "Products",
+    "showrooms": "Showrooms",
+    "product": "Product",
+    "showroom": "Showroom",
+    "viewProduct": "View product in 3D",
+    "viewProductNamed": "View 3D: {{name}}",
+    "visitShowroom": "Visit showroom",
+    "visitShowroomNamed": "Visit: {{name}}",
+    "productNotFound": "Product not found",
+    "showroomNotFound": "Showroom not found",
+    "pageNotFound": "Page not found"
+  },
   "nav": {
     "mainNavigation": "Main navigation",
     "skipToContent": "Skip to main content",

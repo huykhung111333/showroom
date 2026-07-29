@@ -64,7 +64,14 @@ function EditorSkeleton() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, search = "", me }) {
+export function ProductVisualEditorPage({
+  productId,
+  adminApiKey,
+  onDocumentTitleChange,
+  onNavigate,
+  search = "",
+  me,
+}) {
   const { t } = useTranslation("editor");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -98,6 +105,10 @@ export function ProductVisualEditorPage({ productId, adminApiKey, onNavigate, se
     name: productMeta?.name,
     modelUrl: productMeta?.modelUrl ?? null,
   }), [productMeta?.modelUrl, productMeta?.name, storeProductId]);
+
+  useEffect(() => {
+    onDocumentTitleChange?.(!loading && !loadError ? productMeta?.name : null);
+  }, [loadError, loading, onDocumentTitleChange, productMeta?.name]);
 
   useEffect(() => {
     const controller = new AbortController();

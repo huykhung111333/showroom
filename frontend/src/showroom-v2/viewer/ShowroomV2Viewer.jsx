@@ -6,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Vector2, Vector3 } from "three";
 import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
+import { PUBLIC_DOCUMENT_TITLE_KEYS } from "../../public/publicDocumentTitles.js";
 import { accountLibraryApi } from "../../account/accountLibraryApi.js";
+import { useDocumentTitle } from "../../metadata/documentTitle.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../../quality/useShowroomQuality";
@@ -223,6 +225,7 @@ function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLo
 
 export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const { t } = useTranslation("viewer");
+  const { t: tPublic } = useTranslation("public");
   const quality = useShowroomQuality();
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
@@ -237,6 +240,12 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const recentViewRecordedRef = useRef(false);
   const init = useShowroomV2ViewerStore((state) => state.init);
   const showroom = useShowroomV2ViewerStore((state) => state.showroom);
+  const pageTitle = loadState.loading
+    ? tPublic(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.visitShowroom}`)
+    : loadState.error || !showroom
+      ? tPublic(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.showroomNotFound}`)
+      : tPublic(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.visitShowroomNamed}`, { name: showroom.name });
+  useDocumentTitle({ pageTitle });
   const lightingRuntime = useMemo(
     () => resolveShowroomLightingRuntime(showroom?.lightingConfig),
     [showroom?.lightingConfig],
@@ -284,7 +293,6 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       .then((data) => {
         init(data);
         setLoadState({ loading: false, error: null });
-        document.title = data.name ? `${data.name} - Showroom` : "Showroom";
       })
       .catch((error) => {
         if (error.name !== "AbortError") setLoadState({ loading: false, error });

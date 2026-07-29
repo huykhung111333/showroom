@@ -1,4 +1,4 @@
-import { ContactShadows, Edges, Environment, Grid, Html, useGLTF, useTexture } from "@react-three/drei";
+import { Edges, Environment, Grid, Html, useGLTF, useTexture } from "@react-three/drei";
 import { Component, memo, Suspense, useEffect, useMemo, useRef } from "react";
 import { BackSide, Box3, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
@@ -7,16 +7,18 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 RectAreaLightUniformsLib.init();
 import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import {
-  CONTACT_SHADOW_DEFAULTS,
   DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
+  EDITOR_STUDIO_BACKDROP_RADIUS,
+  STUDIO_BACKDROP_RADIUS,
 } from "../canvas/sceneRenderDefaults";
+import { enableModelShadows } from "../canvas/modelShadows";
 import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
   normalizeEditorDisplay,
   placementModelUrl,
+  resolveEditorEnvironmentVisibility,
   shouldShowEditorBounds,
-  shouldShowEditorGrid,
   shouldShowEditorHelpers,
 } from "./scenePerformance";
 import { createPaddedBounds, resolvePlacementBounds } from "./editorInteraction";
@@ -28,11 +30,16 @@ import {
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 
 const noopRaycast = () => null;
+const PLACEMENT_SELECTED_COLOR = "#06b6d4";
+const PLACEMENT_HOVER_COLOR = "#38bdf8";
+const PLACEMENT_LOCKED_COLOR = "#94a3b8";
+const PLACEMENT_HIDDEN_COLOR = "#f59e0b";
 
 function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, url }) {
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => {
     const next = clone(scene);
+    enableModelShadows(next);
     if (disableRaycast) {
       next.traverse((child) => {
         if (child.isMesh) child.raycast = noopRaycast;
@@ -70,7 +77,7 @@ function ImagePlane({ disableRaycast = false, onBounds, onLoad, url, width = IMA
     onLoad?.(url);
   }, [height, onBounds, onLoad, url, width]);
   return (
-    <mesh position={[0, height / 2, 0]} raycast={disableRaycast ? noopRaycast : undefined}>
+    <mesh castShadow receiveShadow position={[0, height / 2, 0]} raycast={disableRaycast ? noopRaycast : undefined}>
       <planeGeometry args={[width, height]} />
       <meshBasicMaterial map={texture} transparent />
     </mesh>
@@ -153,7 +160,6 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
   const dims = getRoomDimensions(roomConfig);
   const floorColor = roomConfig?.floorColor ?? roomConfig?.floorConfig?.color ?? "#ffffff";
   const wallColor = roomConfig?.wallColor ?? "#f3f4f6";
-  const floorSize = Math.max(dims.width, dims.depth);
   const floorRoughness = clampFloorRoughness(roomConfig?.floorRoughness);
   const floorPattern = roomConfig?.floorPattern === "grid" ? "grid" : "solid";
   const floorGridColor = roomConfig?.floorGridColor ?? "#64748b";
@@ -174,7 +180,6 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
             sizeX={dims.width}
             sizeZ={dims.depth}
           />
-          <FloorSheen size={floorSize} bounded />
         </>
       )}
       {wallsVisible && (
@@ -198,7 +203,7 @@ function BlankRoom({ hideBackdrop, roomConfig }) {
   );
 }
 
-function InfiniteStudio({ hideBackdrop, roomConfig, shadowsEnabled = true }) {
+function InfiniteStudio({ hideBackdrop, mode, roomConfig }) {
   const cfg = getInfiniteStudioConfig(roomConfig);
   const floorSize = cfg.workspaceRadius * 2;
   const floorRoughness = clampFloorRoughness(roomConfig?.floorRoughness);
@@ -207,7 +212,13 @@ function InfiniteStudio({ hideBackdrop, roomConfig, shadowsEnabled = true }) {
   const floorGridSize = Number(roomConfig?.floorGridSize) > 0 ? Number(roomConfig.floorGridSize) : 1;
   return (
     <group name="infinite-studio">
-      {!hideBackdrop && <StudioBackdrop bottom={roomConfig?.backgroundColor ?? "#eef4fb"} top="#fbfdff" />}
+      {!hideBackdrop && (
+        <StudioBackdrop
+          bottom={roomConfig?.backgroundColor ?? "#eef4fb"}
+          radius={mode === "editor" ? EDITOR_STUDIO_BACKDROP_RADIUS : STUDIO_BACKDROP_RADIUS}
+          top="#fbfdff"
+        />
+      )}
       <FloorSurface
         color={roomConfig?.floorColor ?? "#ffffff"}
         gridColor={floorGridColor}
@@ -217,14 +228,13 @@ function InfiniteStudio({ hideBackdrop, roomConfig, shadowsEnabled = true }) {
         sizeX={floorSize}
         sizeZ={floorSize}
       />
-      <FloorSheen size={floorSize} />
-      {shadowsEnabled && <ContactShadows position={[0, 0.001, 0]} scale={cfg.workspaceRadius} {...CONTACT_SHADOW_DEFAULTS} />}
     </group>
   );
 }
 
 function EditorEnvironment({ display, roomConfig, spaceType }) {
-  if (!shouldShowEditorGrid(display)) return null;
+  const visibility = resolveEditorEnvironmentVisibility(display, spaceType);
+  if (!visibility.grid && !visibility.visitorBoundary) return null;
   const normalized = normalizeEditorDisplay(display);
   const technical = normalized.mode === "Technical";
   const size = spaceType === "BOUNDED_ROOM"
@@ -232,8 +242,8 @@ function EditorEnvironment({ display, roomConfig, spaceType }) {
     : getInfiniteStudioConfig(roomConfig).workspaceRadius * 2;
   return (
     <group name="editor-environment">
-      <EditorGrid size={size} technical={technical} />
-      {spaceType === "INFINITE_STUDIO" && <VisitorBoundaryGizmo roomConfig={roomConfig} />}
+      {visibility.grid && <EditorGrid size={size} technical={technical} />}
+      {visibility.visitorBoundary && <VisitorBoundaryGizmo roomConfig={roomConfig} />}
     </group>
   );
 }
@@ -281,12 +291,6 @@ const Placement = memo(function Placement({
         onPointerOver={onPointerOver}
         placementId={placement.id}
       />
-      {selected && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} userData={{ floorSnapHelper: true }}>
-          <ringGeometry args={[0.7, 0.85, 48]} />
-          <meshBasicMaterial color={placement.editorLocked ? "#94a3b8" : "#2563eb"} transparent opacity={0.8} depthWrite={false} />
-        </mesh>
-      )}
       {showBounds && <PlacementBounds bounds={bounds} hidden={hidden} hovered={hovered} locked={placement.editorLocked} selected={selected} />}
       {selected && shouldShowEditorHelpers(display) && <PivotMarker />}
       {placement.editorLocked && shouldShowEditorHelpers(display) && <PlacementBadge bounds={bounds} label="Locked" tone="locked" />}
@@ -468,12 +472,6 @@ function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleC
         onPointerOver={onPointerOver}
         placementId={placement.id}
       />
-      {selected && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} userData={{ floorSnapHelper: true }}>
-          <ringGeometry args={[0.7, 0.85, 48]} />
-          <meshBasicMaterial color={placement.editorLocked ? "#94a3b8" : "#2563eb"} transparent opacity={0.8} depthWrite={false} />
-        </mesh>
-      )}
       {shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked) && (
         <PlacementBounds bounds={bounds} hovered={hovered} locked={placement.editorLocked} selected={selected} />
       )}
@@ -596,7 +594,7 @@ export function ShowroomV2Scene({
         studioIntensity={lightingRuntime.studioEnvironmentIntensity}
       />
       {spaceType === "INFINITE_STUDIO" ? (
-        <InfiniteStudio hideBackdrop={showHdrBackground} roomConfig={roomConfig} shadowsEnabled={shadowsEnabled} />
+        <InfiniteStudio hideBackdrop={showHdrBackground} mode={mode} roomConfig={roomConfig} />
       ) : (
         <BlankRoom hideBackdrop={showHdrBackground} roomConfig={roomConfig} />
       )}
@@ -869,10 +867,10 @@ class EnvironmentErrorBoundary extends Component {
   }
 }
 
-function StudioBackdrop({ bottom, top }) {
+function StudioBackdrop({ bottom, radius = STUDIO_BACKDROP_RADIUS, top }) {
   return (
     <mesh name="studio-backdrop" position={[0, 16, 0]}>
-      <sphereGeometry args={[60, 32, 16]} />
+      <sphereGeometry args={[radius, 32, 16]} />
       <shaderMaterial
         side={BackSide}
         depthWrite={false}
@@ -880,15 +878,6 @@ function StudioBackdrop({ bottom, top }) {
         vertexShader="varying vec3 vWorldPosition; void main() { vec4 worldPosition = modelMatrix * vec4(position, 1.0); vWorldPosition = worldPosition.xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }"
         fragmentShader="uniform vec3 topColor; uniform vec3 bottomColor; varying vec3 vWorldPosition; void main() { float h = normalize(vWorldPosition).y * 0.5 + 0.5; gl_FragColor = vec4(mix(bottomColor, topColor, smoothstep(0.0, 0.9, h)), 1.0); }"
       />
-    </mesh>
-  );
-}
-
-function FloorSheen({ bounded = false, size }) {
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
-      <ringGeometry args={[bounded ? Math.max(0.2, size * 0.08) : Math.max(1, size * 0.12), Math.max(2, size * 0.5), 96]} />
-      <meshBasicMaterial color="#dbeafe" transparent opacity={bounded ? 0.04 : 0.055} depthWrite={false} />
     </mesh>
   );
 }
@@ -914,15 +903,15 @@ function RoomBaseboard({ dims }) {
 }
 
 function EditorGrid({ size, technical }) {
-  const major = useMemo(() => createGridGeometry(size, technical ? 1 : 2), [size, technical]);
-  const minor = useMemo(() => createGridGeometry(size, technical ? 0.25 : 0.5, technical ? 1 : 2), [size, technical]);
+  const major = useMemo(() => createGridGeometry(size, technical ? 1 : 5), [size, technical]);
+  const minor = useMemo(() => createGridGeometry(size, technical ? 0.25 : 1, technical ? 1 : 5), [size, technical]);
   return (
     <group name="editor-grid" position={[0, 0.006, 0]}>
       <lineSegments geometry={minor}>
-        <lineBasicMaterial color="#94a3b8" transparent opacity={technical ? 0.2 : 0.12} depthWrite={false} />
+        <lineBasicMaterial color="#94a3b8" transparent opacity={technical ? 0.15 : 0.045} depthWrite={false} />
       </lineSegments>
       <lineSegments geometry={major}>
-        <lineBasicMaterial color="#64748b" transparent opacity={technical ? 0.38 : 0.22} depthWrite={false} />
+        <lineBasicMaterial color="#64748b" transparent opacity={technical ? 0.32 : 0.13} depthWrite={false} />
       </lineSegments>
       <AxisLine axis="x" size={size} />
       <AxisLine axis="z" size={size} />
@@ -939,9 +928,9 @@ const VISITOR_BOUNDARY_COLOR = "#fb923c";
 function VisitorBoundaryGizmo({ roomConfig }) {
   const { visitorRadius } = getInfiniteStudioConfig(roomConfig);
   const shape = getVisitorShape(roomConfig);
-  const thickness = Math.min(0.6, Math.max(0.15, visitorRadius * 0.015));
+  const thickness = Math.min(0.24, Math.max(0.06, visitorRadius * 0.004));
   const material = (
-    <meshBasicMaterial color={VISITOR_BOUNDARY_COLOR} transparent opacity={0.85} depthWrite={false} side={DoubleSide} />
+    <meshBasicMaterial color={VISITOR_BOUNDARY_COLOR} transparent opacity={0.6} depthWrite={false} side={DoubleSide} />
   );
   if (shape === "circle") {
     return (
@@ -985,20 +974,26 @@ function AxisLine({ axis, size }) {
   }, [axis, size]);
   return (
     <lineSegments geometry={geometry}>
-      <lineBasicMaterial color={axis === "x" ? "#ef4444" : "#2563eb"} transparent opacity={0.42} depthWrite={false} />
+      <lineBasicMaterial color={axis === "x" ? "#ef4444" : "#2563eb"} transparent opacity={0.3} depthWrite={false} />
     </lineSegments>
   );
 }
 
 function PlacementBounds({ bounds, hidden = false, hovered = false, locked = false, selected = false }) {
   const resolved = resolveBounds(bounds);
-  const color = hidden ? "#f59e0b" : locked ? "#94a3b8" : selected ? "#2563eb" : "#38bdf8";
+  const color = hidden
+    ? PLACEMENT_HIDDEN_COLOR
+    : locked
+      ? PLACEMENT_LOCKED_COLOR
+      : selected
+        ? PLACEMENT_SELECTED_COLOR
+        : PLACEMENT_HOVER_COLOR;
   return (
     <mesh position={resolved.center}>
       <boxGeometry args={resolved.size} />
       <meshBasicMaterial transparent opacity={hidden ? 0.055 : 0} depthWrite={false} color={color} />
       <Edges color={color} />
-      {hovered && !selected && <Edges color="#60a5fa" />}
+      {hovered && !selected && <Edges color={PLACEMENT_HOVER_COLOR} />}
     </mesh>
   );
 }
@@ -1008,7 +1003,7 @@ function PivotMarker() {
     <group name="placement-pivot" position={[0, 0.05, 0]}>
       <mesh>
         <sphereGeometry args={[0.07, 16, 8]} />
-        <meshBasicMaterial color="#2563eb" />
+        <meshBasicMaterial color={PLACEMENT_SELECTED_COLOR} />
       </mesh>
     </group>
   );
@@ -1019,7 +1014,7 @@ function HiddenPlacementGhost({ bounds }) {
   return (
     <mesh position={resolved.center}>
       <boxGeometry args={resolved.size} />
-      <meshBasicMaterial color="#f59e0b" transparent opacity={0.08} depthWrite={false} />
+      <meshBasicMaterial color={PLACEMENT_HIDDEN_COLOR} transparent opacity={0.08} depthWrite={false} />
     </mesh>
   );
 }
@@ -1043,12 +1038,14 @@ function createInstancePlan(scene) {
       supported = false;
       return;
     }
+    // Instanced meshes bypass Model's cloned-scene preparation, so apply the
+    // same showroom shadow policy explicitly instead of trusting asset flags.
     meshes.push({
-      castShadow: child.castShadow,
+      castShadow: true,
       geometry: child.geometry,
       material: child.material,
       matrix: child.matrixWorld.clone(),
-      receiveShadow: child.receiveShadow,
+      receiveShadow: true,
     });
   });
   return { supported: supported && meshes.length > 0, meshes };

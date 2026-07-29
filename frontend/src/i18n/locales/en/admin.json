@@ -1,4 +1,28 @@
 {
+  "documentTitles": {
+    "profile": "My profile",
+    "security": "Security",
+    "ops-overview": "Overview",
+    "products-list": "Products",
+    "product-edit": "Edit product",
+    "product-visual-editor": "Product editor",
+    "showrooms-list": "Showrooms",
+    "showroom-editor": "Showroom editor",
+    "environments-list": "Environments",
+    "assets-list": "Assets",
+    "asset-create": "Create asset",
+    "asset-upload": "Upload asset",
+    "asset-edit": "Edit asset",
+    "audit-events": "Audit log",
+    "organizations-list": "Organizations",
+    "users-list": "Users",
+    "publish-reviews": "Publish reviews",
+    "not-found": "Page not found",
+    "loading": "Loading",
+    "login": "Admin sign in",
+    "changePassword": "Change password",
+    "editEntity": "Edit: {{name}}"
+  },
   "nav": {
     "profile": "My Profile",
     "ariaLabel": "Admin navigation",

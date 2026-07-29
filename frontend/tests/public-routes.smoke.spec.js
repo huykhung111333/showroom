@@ -131,6 +131,7 @@ test("quick preview model-load errors provide a retry action", async ({
 
 test("product detail remains available and leads into the full 3D viewer", async ({ page }) => {
   await page.goto("/products/chair");
+  await expect(page).toHaveTitle("Modern Chair | Showroom 3D");
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
   await expect(page.getByText("Demo showroom product")).toBeVisible();
   await expect(page.locator(".pd-media .pv-gallery")).toBeVisible();
@@ -139,6 +140,7 @@ test("product detail remains available and leads into the full 3D viewer", async
 
   await page.getByRole("link", { name: "Xem trong không gian 3D" }).click();
   await expect(page).toHaveURL(/\/products\/chair\/view$/);
+  await expect(page).toHaveTitle("Xem 3D: Modern Chair | Showroom 3D");
   await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
   await expect(page.locator(".public-product-viewer .pv-gallery")).toBeVisible();

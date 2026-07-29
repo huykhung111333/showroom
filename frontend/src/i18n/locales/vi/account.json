@@ -1,4 +1,18 @@
 {
+  "documentTitles": {
+    "home": "Tài khoản",
+    "login": "Đăng nhập",
+    "register": "Đăng ký",
+    "verify-email": "Xác minh email",
+    "forgot-password": "Quên mật khẩu",
+    "reset-password": "Đặt lại mật khẩu",
+    "profile": "Hồ sơ",
+    "security": "Bảo mật",
+    "favorites": "Yêu thích",
+    "recently-viewed": "Đã xem gần đây",
+    "privacy": "Quyền riêng tư",
+    "not-found": "Không tìm thấy trang tài khoản"
+  },
   "shell": { "loading": "Đang tải tài khoản…", "loadError": "Không thể tải dịch vụ tài khoản. Vui lòng thử lại sau.", "staffSession": "Phiên đăng nhập này thuộc tài khoản nhân viên. Hãy mở khu vực Quản trị để tiếp tục.", "footer": "Khu vực tài khoản khách hàng riêng tư" },
   "home": { "eyebrow": "Tài khoản khách hàng", "title": "Showroom ghi nhớ lựa chọn của bạn.", "description": "Đăng nhập để quản lý hồ sơ và lưu sản phẩm yêu thích, showroom đã xem gần đây khi các tính năng này được mở.", "login": "Đăng nhập", "register": "Tạo tài khoản" },
   "login": { "eyebrow": "Chào mừng trở lại", "title": "Đăng nhập", "description": "Dùng email và mật khẩu khách hàng. Tài khoản nhân viên tiếp tục đăng nhập tại khu vực Quản trị.", "rememberMe": "Duy trì đăng nhập", "forgotPassword": "Quên mật khẩu?", "submit": "Đăng nhập", "submitting": "Đang đăng nhập…", "switchPrompt": "Bạn mới dùng Showroom?", "switchAction": "Tạo tài khoản" },
