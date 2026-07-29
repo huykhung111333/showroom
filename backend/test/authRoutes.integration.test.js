@@ -5,9 +5,16 @@ import bcrypt from "bcryptjs";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
 
-const [{ default: prisma }, { SESSION_COOKIE_NAME }, { CSRF_COOKIE_NAME }, { shutdownServer, startServer }] =
+const [
+  { default: prisma },
+  { createSession },
+  { SESSION_COOKIE_NAME },
+  { CSRF_COOKIE_NAME },
+  { shutdownServer, startServer },
+] =
   await Promise.all([
     import("../src/lib/prisma.js"),
+    import("../src/lib/authService.js"),
     import("../src/lib/sessionService.js"),
     import("../src/lib/csrf.js"),
     import("../src/server.js"),
@@ -19,9 +26,10 @@ let base;
 const userIds = [];
 const orgIds = [];
 
-async function makeUser({ status = "ACTIVE", system = true } = {}) {
+async function makeUser({ accountType = "STAFF", status = "ACTIVE", system = true } = {}) {
   const user = await prisma.user.create({
     data: {
+      accountType,
       email: `login-${randomUUID()}@example.com`,
       displayName: "Login User",
       passwordHash: bcrypt.hashSync(PASSWORD, 10),
@@ -76,6 +84,80 @@ after(async () => {
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   await shutdownServer(server);
+});
+
+test("CSRF bootstrap returns a no-store token and matching short-lived httpOnly cookie", async () => {
+  const res = await fetch(`${base}/csrf`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+
+  const body = await res.json();
+  assert.match(body.csrfToken, /^[A-Za-z0-9_-]{40,}$/);
+
+  const csrfCookie = res.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith(`${CSRF_COOKIE_NAME}=`));
+  assert.ok(csrfCookie, "issues a CSRF cookie");
+  assert.match(csrfCookie, /HttpOnly/i);
+  assert.match(csrfCookie, /Max-Age=600/i);
+  assert.match(csrfCookie, new RegExp(`^${CSRF_COOKIE_NAME}=${body.csrfToken};`));
+});
+
+test("an invalid session cookie is cleared together with its CSRF cookie before returning 401", async () => {
+  const res = await fetch(`${base}/me`, {
+    headers: {
+      Cookie: `${SESSION_COOKIE_NAME}=expired-session; ${CSRF_COOKIE_NAME}=stale-csrf`,
+    },
+  });
+  assert.equal(res.status, 401);
+
+  const cookies = res.headers.getSetCookie();
+  assert.ok(
+    cookies.some((cookie) => cookie.startsWith(`${SESSION_COOKIE_NAME}=;`)),
+    "clears the invalid session cookie",
+  );
+  assert.ok(
+    cookies.some((cookie) => cookie.startsWith(`${CSRF_COOKIE_NAME}=;`)),
+    "clears the stale CSRF cookie",
+  );
+});
+
+test("a valid CUSTOMER session remains intact when it is rejected by the Admin boundary", async () => {
+  const customer = await makeUser({ accountType: "CUSTOMER", system: false });
+  const { token } = await createSession(customer.id, { maxAgeMs: 60_000 });
+  const res = await fetch(`${base}/me`, {
+    headers: {
+      Cookie: `${SESSION_COOKIE_NAME}=${token}; ${CSRF_COOKIE_NAME}=customer-csrf`,
+    },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(
+    res.headers.getSetCookie().some((cookie) =>
+      cookie.startsWith(`${SESSION_COOKIE_NAME}=;`) || cookie.startsWith(`${CSRF_COOKIE_NAME}=;`)),
+    false,
+  );
+});
+
+test("CSRF bootstrap lets login replace a stale session cookie", async () => {
+  const user = await makeUser();
+  const bootstrap = await fetch(`${base}/csrf`);
+  const bootstrapBody = await bootstrap.json();
+  const bootstrapCookie = bootstrap.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith(`${CSRF_COOKIE_NAME}=`))
+    .split(";", 1)[0];
+
+  const res = await fetch(`${base}/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: `${SESSION_COOKIE_NAME}=expired-session; ${bootstrapCookie}`,
+      "X-CSRF-Token": bootstrapBody.csrfToken,
+    },
+    body: JSON.stringify({ emailOrUsername: user.email, password: PASSWORD }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).user.email, user.email);
 });
 
 test("login succeeds, sets an httpOnly cookie, and never returns a token", async () => {

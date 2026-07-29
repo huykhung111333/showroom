@@ -46,6 +46,10 @@ history.
 
 - Runtime Admin auth is username/password to an httpOnly server session with
   CSRF, not localStorage JWT/API keys. API-key compatibility is test-only.
+- Admin boot always probes `/api/admin/auth/me`; localStorage is not an auth
+  signal. Before submitting credentials, the SPA obtains a short-lived
+  double-submit token from `/api/admin/auth/csrf`. Invalid or revoked session
+  cookies are cleared with their CSRF cookie on the definitive `401`.
 - STAFF and CUSTOMER identities share session primitives but remain strict
   account-type boundaries. CUSTOMER never receives Admin permissions.
 - CUSTOMER capabilities are default-off, dependency-validated feature flags.

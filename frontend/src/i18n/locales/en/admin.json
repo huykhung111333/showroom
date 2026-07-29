@@ -225,6 +225,13 @@
     "signingIn": "Signing in…",
     "signIn": "Sign in"
   },
+  "authState": {
+    "unavailableTitle": "Unable to verify your session",
+    "unavailableDescription": "We could not verify your admin session. Check your connection and try again.",
+    "customerTitle": "A customer session is active",
+    "customerDescription": "This customer session cannot access the Admin workspace. Sign out of the customer account before using a staff account.",
+    "retry": "Try again"
+  },
   "changePassword": {
     "title": "Change Your Password",
     "tagline": "Your account was created with a temporary password. Set a new one to continue.",

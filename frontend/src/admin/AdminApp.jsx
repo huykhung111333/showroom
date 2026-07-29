@@ -24,7 +24,6 @@ import { ADMIN_BRAND, useDocumentTitle } from "../metadata/documentTitle.js";
 import { ThemeSwitcher } from "./ThemeSwitcher.jsx";
 import { initAdminTheme } from "./theme.js";
 import { changePassword, fetchMe, loginAdmin, logoutAdmin } from "./adminApi";
-import { hasAdminSessionHint } from "./adminSessionHint.js";
 import { clearLegacyAdminTokens } from "./adminAuth";
 import { SESSION_SENTINEL } from "./authHeaders";
 import { getCsrfToken } from "./csrfToken.js";
@@ -103,10 +102,8 @@ export function AdminApp({ location, navigate }) {
   const { t } = useTranslation("admin");
   const { t: tAccount } = useTranslation("account");
   const [me, setMe] = useState(null);
-  // No session hint means there's nothing to verify, so start already-checked
-  // instead of flipping it synchronously inside the effect below (which
-  // would trigger an extra render pass for a value known at mount time).
-  const [authChecked, setAuthChecked] = useState(() => !hasAdminSessionHint());
+  const [authStatus, setAuthStatus] = useState("checking");
+  const [authProbeNonce, setAuthProbeNonce] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMode, setSidebarMode] = useState(readAdminSidebarMode);
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
@@ -124,9 +121,9 @@ export function AdminApp({ location, navigate }) {
   const currentEntityName = entityDocumentTitle.routeKey === routeKey
     ? entityDocumentTitle.name
     : null;
-  const pageTitle = !authChecked
+  const pageTitle = authStatus === "checking"
     ? t("documentTitles.loading")
-    : !me
+    : authStatus !== "authenticated" || !me
       ? t("documentTitles.login")
       : me.user.status === "PENDING_PASSWORD_CHANGE"
         ? t("documentTitles.changePassword")
@@ -138,7 +135,10 @@ export function AdminApp({ location, navigate }) {
   const handleProfileUpdated = useCallback((payload) => {
     setMe((current) => current ? { ...current, ...payload, user: { ...current.user, ...payload.user } } : current);
   }, []);
-  const handleProfileSessionExpired = useCallback(() => setMe(null), []);
+  const handleProfileSessionExpired = useCallback(() => {
+    setMe(null);
+    setAuthStatus("anonymous");
+  }, []);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
   );
@@ -148,14 +148,20 @@ export function AdminApp({ location, navigate }) {
 
   useEffect(() => {
     clearLegacyAdminTokens();
-    if (!hasAdminSessionHint()) return undefined;
     let active = true;
     fetchMe()
-      .then((payload) => { if (active) setMe(payload); })
-      .catch(() => { if (active) setMe(null); })
-      .finally(() => { if (active) setAuthChecked(true); });
+      .then((payload) => {
+        if (!active) return;
+        setMe(payload);
+        setAuthStatus("authenticated");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setMe(null);
+        setAuthStatus(error?.status === 401 ? "anonymous" : error?.status === 403 ? "forbidden" : "error");
+      });
     return () => { active = false; };
-  }, []);
+  }, [authProbeNonce]);
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow;
@@ -202,16 +208,40 @@ export function AdminApp({ location, navigate }) {
     return <ShowroomEditorViewportGate />;
   }
 
-  if (!authChecked) {
+  if (authStatus === "checking") {
     return <AdminRouteLoading label={t("routeLoading.default", "Loading…")} />;
   }
 
-  if (!me) {
-    return <AdminLoginScreen onLogin={setMe} />;
+  if (authStatus === "error" || authStatus === "forbidden") {
+    return (
+      <AdminAuthErrorScreen
+        kind={authStatus}
+        onRetry={() => {
+          setAuthStatus("checking");
+          setAuthProbeNonce((value) => value + 1);
+        }}
+      />
+    );
+  }
+
+  if (authStatus === "anonymous" || !me) {
+    return (
+      <AdminLoginScreen
+        onLogin={(payload) => {
+          setMe(payload);
+          setAuthStatus("authenticated");
+        }}
+      />
+    );
   }
 
   if (me.user.status === "PENDING_PASSWORD_CHANGE") {
-    return <ForcedPasswordChangeScreen onChanged={setMe} onLogout={() => logoutAdmin().catch(() => {}).finally(() => setMe(null))} />;
+    return (
+      <ForcedPasswordChangeScreen
+        onChanged={setMe}
+        onLogout={() => logoutAdmin().catch(() => {}).finally(handleProfileSessionExpired)}
+      />
+    );
   }
 
   if (route.kind === "product-visual-editor") {
@@ -242,7 +272,7 @@ export function AdminApp({ location, navigate }) {
             adminApiKey={adminApiKey}
             onDocumentTitleChange={handleDocumentTitleChange}
             onNavigate={navigate}
-            onSessionExpired={() => setMe(null)}
+            onSessionExpired={handleProfileSessionExpired}
             me={me}
           />
         </Suspense>
@@ -251,7 +281,7 @@ export function AdminApp({ location, navigate }) {
   }
 
   function logout() {
-    logoutAdmin().catch(() => {}).finally(() => setMe(null));
+    logoutAdmin().catch(() => {}).finally(handleProfileSessionExpired);
   }
 
   function handleNavLink(href) {
@@ -448,6 +478,32 @@ function AccountRoutePages({ routeKind, adminApiKey, me, search, onNavigate }) {
         </div>
       )}
     </>
+  );
+}
+
+function AdminAuthErrorScreen({ kind, onRetry }) {
+  const { t } = useTranslation("admin");
+  const forbidden = kind === "forbidden";
+  return (
+    <div className="admin-login-screen">
+      <section className="admin-auth-state" aria-labelledby="admin-auth-state-title">
+        <div className="admin-login-card__toolbar">
+          <LanguageSwitcher />
+        </div>
+        <Monitor aria-hidden="true" />
+        <div className="admin-login-form-header">
+          <h1 id="admin-auth-state-title">
+            {t(forbidden ? "authState.customerTitle" : "authState.unavailableTitle")}
+          </h1>
+          <p role="alert">
+            {t(forbidden ? "authState.customerDescription" : "authState.unavailableDescription")}
+          </p>
+        </div>
+        <button type="button" className="admin-login-submit" onClick={onRetry}>
+          {t("authState.retry")}
+        </button>
+      </section>
+    </div>
   );
 }
 

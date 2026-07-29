@@ -23,6 +23,7 @@ import {
 } from "../lib/authService.js";
 
 const router = express.Router();
+const CSRF_BOOTSTRAP_TTL_MS = 10 * 60 * 1000;
 
 const loginSchema = z
   .object({
@@ -31,6 +32,21 @@ const loginSchema = z
     rememberMe: z.boolean().optional(),
   })
   .strict();
+
+// Re-arm double-submit CSRF before the cross-site SPA submits credentials.
+// This also recovers a browser that still carries an expired/revoked session
+// cookie: the global Admin CSRF middleware can validate this fresh pair and
+// allow /login to replace the stale session.
+router.get("/csrf", (req, res) => {
+  const csrfToken = generateCsrfToken();
+  res.cookie(
+    CSRF_COOKIE_NAME,
+    csrfToken,
+    buildCsrfCookieOptions({ maxAgeMs: CSRF_BOOTSTRAP_TTL_MS }),
+  );
+  res.set("Cache-Control", "no-store");
+  res.status(200).json({ csrfToken });
+});
 
 // Session login: verify credentials, apply lockout/throttle, set an httpOnly
 // session cookie, and return the sanitized /me payload (never a token).

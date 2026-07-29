@@ -478,6 +478,34 @@
   color: var(--adm-text);
 }
 
+.admin-auth-state {
+  display: grid;
+  width: min(440px, calc(100% - 3rem));
+  min-height: 100%;
+  margin: 0 auto;
+  padding: clamp(2rem, 7vh, 5rem) 0;
+  align-content: center;
+  gap: 1.5rem;
+  box-sizing: border-box;
+}
+
+.admin-auth-state > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--adm-accent);
+}
+
+.admin-auth-state .admin-login-card__toolbar {
+  position: absolute;
+  top: 2rem;
+  right: 2rem;
+  margin: 0;
+}
+
+.admin-auth-state .admin-login-submit {
+  width: 100%;
+}
+
 .admin-login-layout {
   display: grid;
   grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);

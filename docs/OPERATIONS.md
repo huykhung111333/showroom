@@ -234,6 +234,20 @@ Worker domain (no reachable product data from an unlisted CORS origin); a
 staging pass after the next real deploy is the natural place to confirm that
 path, per SEC-001's report-only-first guidance if a violation turns up.
 
+The Admin SPA uses the API as the session source of truth: it probes
+`GET /api/admin/auth/me` on every Admin boot, then obtains a short-lived CSRF
+pair from `GET /api/admin/auth/csrf` immediately before posting credentials.
+The API clears both auth cookies when an expired, revoked, or unknown session
+token reaches a protected Admin route. Deploy the backend endpoint before the
+frontend that consumes it, then smoke-test a fresh login, a stale-cookie login,
+and a reload of the resulting session. A valid CUSTOMER session remains intact
+and is rejected from Admin with `403`.
+
+Production `connect-src` includes the Sentry global, US, and EU ingest hosts.
+`vercel.live` is intentionally absent from `script-src`; disable Vercel
+Toolbar/Feedback for production instead of weakening CSP if its injected script
+creates console noise.
+
 ## Public API projections (API-001, API-002)
 
 `GET /api/showrooms` (list) uses a dedicated card projection

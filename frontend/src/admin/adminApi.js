@@ -2,7 +2,6 @@ import { validateProductsResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
 import { buildAuthHeaders } from "./authHeaders";
 import { getCsrfToken, setCsrfToken } from "./csrfToken";
-import { setAdminSessionHint } from "./adminSessionHint.js";
 
 const API_BASE_URL = normalizeBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -10,25 +9,24 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 // Session login: sets an httpOnly cookie server-side and returns the /me
 // payload plus a CSRF token. No token is stored in client-side storage.
 export async function loginAdmin(emailOrUsername, password, rememberMe = false) {
+  const bootstrap = await fetchJson("/admin/auth/csrf");
+  if (!bootstrap?.csrfToken) {
+    throw new Error("Admin CSRF bootstrap response missing csrfToken");
+  }
+  setCsrfToken(bootstrap.csrfToken);
+
   const me = await fetchJson("/admin/auth/login", {
     method: "POST",
     body: JSON.stringify({ emailOrUsername, password, rememberMe }),
   });
   setCsrfToken(me?.csrfToken);
-  setAdminSessionHint(true);
   return me;
 }
 
 export async function fetchMe() {
-  try {
-    const me = await fetchJson("/admin/auth/me");
-    setCsrfToken(me?.csrfToken);
-    setAdminSessionHint(true);
-    return me;
-  } catch (error) {
-    if (error?.status === 401) setAdminSessionHint(false);
-    throw error;
-  }
+  const me = await fetchJson("/admin/auth/me");
+  setCsrfToken(me?.csrfToken);
+  return me;
 }
 
 export async function logoutAdmin() {
@@ -36,7 +34,6 @@ export async function logoutAdmin() {
     await fetchJson("/admin/auth/logout", { method: "POST" });
   } finally {
     setCsrfToken(null);
-    setAdminSessionHint(false);
   }
 }
 

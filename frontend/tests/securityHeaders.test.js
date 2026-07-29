@@ -82,3 +82,22 @@ test("Three.js decoders may compile WebAssembly without enabling general eval", 
     "script-src must not enable general JavaScript eval",
   );
 });
+
+test("production monitoring allows the configured Sentry EU ingest origin without enabling Vercel Feedback", () => {
+  const csp = headersForEveryRoute().get("content-security-policy");
+  const directives = csp
+    .split(";")
+    .map((directive) => directive.trim());
+  const connectSrc = directives.find((directive) => directive.startsWith("connect-src "));
+  const scriptSrc = directives.find((directive) => directive.startsWith("script-src "));
+
+  assert.ok(
+    connectSrc.split(/\s+/).includes("https://*.ingest.de.sentry.io"),
+    "connect-src must allow the Sentry EU ingest host used in production",
+  );
+  assert.equal(
+    scriptSrc.split(/\s+/).includes("https://vercel.live"),
+    false,
+    "Vercel Feedback must remain blocked by the production script policy",
+  );
+});

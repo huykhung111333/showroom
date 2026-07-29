@@ -5,7 +5,11 @@ import { assertNoSeriousA11yViolations } from "./a11y.js";
 
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
 
-async function openAdmin(page, path) {
+async function openAdmin(page, path, expectConsoleError) {
+  // AdminApp intentionally treats /me as the source of truth. Anonymous boots
+  // therefore produce two expected 401 resource messages under React StrictMode.
+  expectConsoleError?.("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
+  expectConsoleError?.("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
   // This suite asserts on hardcoded English text throughout; pin the app to
   // English so it doesn't break now that vi is the i18n default. Dedicated
   // vi-default + language-switch coverage lives in public-routes.smoke.spec.js
@@ -18,7 +22,40 @@ async function openAdmin(page, path) {
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
-test("ops overview renders operational summary and shortcut filters", async ({ page }) => {
+test("admin login recovers from a stale session cookie and reload restores the new session", async ({
+  context,
+  expectConsoleError,
+  page,
+}) => {
+  await context.addCookies([{
+    name: "showroom_session",
+    value: "expired-session",
+    url: API_BASE_URL,
+  }]);
+  const authRequests = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/admin/auth/")) authRequests.push(request);
+  });
+
+  await openAdmin(page, "/admin", expectConsoleError);
+
+  const csrfIndex = authRequests.findIndex((request) => request.url().endsWith("/api/admin/auth/csrf"));
+  const loginIndex = authRequests.findIndex((request) => request.url().endsWith("/api/admin/auth/login"));
+  expect(csrfIndex).toBeGreaterThanOrEqual(0);
+  expect(loginIndex).toBeGreaterThan(csrfIndex);
+  expect(authRequests[loginIndex].headers()["x-csrf-token"]).toBeTruthy();
+
+  const sessionCookie = (await context.cookies(API_BASE_URL))
+    .find((cookie) => cookie.name === "showroom_session");
+  expect(sessionCookie?.value).toBeTruthy();
+  expect(sessionCookie?.value).not.toBe("expired-session");
+
+  await page.reload();
+  await expect(page.locator(".admin-login-screen")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+});
+
+test("ops overview renders operational summary and shortcut filters", async ({ page, expectConsoleError }) => {
   const products = [
     { id: "chair", name: "Chair", status: "PUBLISHED", modelAsset: { status: "READY" }, updatedAt: "2026-07-01T10:00:00.000Z" },
     { id: "draft-table", name: "Draft Table", status: "DRAFT", modelAsset: { status: "INVALID" }, updatedAt: "2026-06-20T10:00:00.000Z" },
@@ -147,7 +184,7 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
     });
   });
 
-  await openAdmin(page, "/admin");
+  await openAdmin(page, "/admin", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Asset issues/ })).toContainText("1");
   await expect(page.getByText("Invalid asset is referenced")).toBeVisible();
@@ -175,8 +212,8 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   await expect(page).toHaveURL(/\/admin\/products\?status=DRAFT/);
 });
 
-test("structured product editors render and protect references and JSON state", async ({ page }) => {
-  await openAdmin(page, "/admin/products/chair/edit");
+test("structured product editors render and protect references and JSON state", async ({ page, expectConsoleError }) => {
+  await openAdmin(page, "/admin/products/chair/edit", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Edit Product: chair" })).toBeVisible();
   await expect(page).toHaveTitle(/^Edit: .+ \| Showroom Admin$/);
 
@@ -229,7 +266,7 @@ test("structured product editors render and protect references and JSON state", 
   await expect(tourSteps.locator(".admin-record")).toHaveCount(3);
 });
 
-test("environment admin catalog matches asset admin patterns", async ({ page }) => {
+test("environment admin catalog matches asset admin patterns", async ({ page, expectConsoleError }) => {
   const readyHdr = {
     id: "asset-hdr-ready",
     key: "environments/studio.hdr",
@@ -346,7 +383,7 @@ test("environment admin catalog matches asset admin patterns", async ({ page }) 
     await route.fulfill({ contentType: "application/json", body: JSON.stringify(environments[1]) });
   });
 
-  await openAdmin(page, "/admin/environments");
+  await openAdmin(page, "/admin/environments", expectConsoleError);
   const table = page.locator(".admin-environments-table");
   await expect(table.locator("tbody tr")).toHaveCount(2);
   await expect(table.locator("tbody tr", { hasText: "Studio" }).locator("img")).toHaveCount(1);
@@ -388,11 +425,11 @@ test("admin displays backend request IDs", async ({ page, expectConsoleError }) 
       body: JSON.stringify({ message: "Backend validation failed", requestId: "request-e2e-123" }),
     });
   });
-  await openAdmin(page, "/admin/environments?edit=studio");
+  await openAdmin(page, "/admin/environments?edit=studio", expectConsoleError);
   await expect(page.getByText(/Request ID:/).locator("..")).toContainText("request-e2e-123");
 });
 
-test("audit log is authenticated, read-only, and supports filters and pagination", async ({ page }) => {
+test("audit log is authenticated, read-only, and supports filters and pagination", async ({ page, expectConsoleError }) => {
   await page.route("**/api/admin/audit-events**", (route) => {
     expect(route.request().method()).toBe("GET");
     // Auth is now the httpOnly session cookie rather than a Bearer header.
@@ -416,7 +453,7 @@ test("audit log is authenticated, read-only, and supports filters and pagination
       }),
     });
   });
-  await openAdmin(page, "/admin/audit-events");
+  await openAdmin(page, "/admin/audit-events", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible();
   const auditRow = page.getByRole("row", { name: /product.publish/ });
   await expect(auditRow).toContainText("request-audit-1");
@@ -437,12 +474,12 @@ test("audit log is authenticated, read-only, and supports filters and pagination
   await assertNoSeriousA11yViolations(page);
 });
 
-test("organization admin: create, search by URL, sort, and disable/enable", async ({ page }) => {
+test("organization admin: create, search by URL, sort, and disable/enable", async ({ page, expectConsoleError }) => {
   const suffix = Date.now();
   const nameA = `Zeta Org ${suffix}`;
   const nameB = `Alpha Org ${suffix}`;
 
-  await openAdmin(page, "/admin/organizations");
+  await openAdmin(page, "/admin/organizations", expectConsoleError);
   await expect(page.getByRole("button", { name: "Create organization" }).first()).toBeVisible();
 
   for (const name of [nameA, nameB]) {
@@ -479,7 +516,7 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
   await assertNoSeriousA11yViolations(page);
 });
 
-test("account navigation keeps the sticky toolbar fixed while the next list loads", async ({ page }) => {
+test("account navigation keeps the sticky toolbar fixed while the next list loads", async ({ page, expectConsoleError }) => {
   const organizations = Array.from({ length: 20 }, (_, index) => ({
     id: `layout-org-${index}`,
     name: `Layout Organization ${index}`,
@@ -512,7 +549,7 @@ test("account navigation keeps the sticky toolbar fixed while the next list load
     });
   });
 
-  await openAdmin(page, "/admin/organizations");
+  await openAdmin(page, "/admin/organizations", expectConsoleError);
   await expect(page.locator(".admin-organizations-table tbody tr")).toHaveCount(20);
   await expect.poll(() => usersRequestCount).toBeGreaterThan(0);
   const preloadedUsersRequestCount = usersRequestCount;
@@ -559,11 +596,11 @@ test("account navigation keeps the sticky toolbar fixed while the next list load
   await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
-test("user admin: create, edit, and disable/enable via the action menu", async ({ page }) => {
+test("user admin: create, edit, and disable/enable via the action menu", async ({ page, expectConsoleError }) => {
   const suffix = Date.now();
   const email = `e2e-user-${suffix}@example.com`;
 
-  await openAdmin(page, "/admin/users");
+  await openAdmin(page, "/admin/users", expectConsoleError);
   await expect(page.getByRole("button", { name: "Create user" })).toBeVisible();
 
   await page.getByRole("button", { name: "Create user" }).click();
@@ -597,7 +634,7 @@ test("user admin: create, edit, and disable/enable via the action menu", async (
   await assertNoSeriousA11yViolations(page);
 });
 
-test("showroom admin: list search, sort, and the row action menu", async ({ page }) => {
+test("showroom admin: list search, sort, and the row action menu", async ({ page, expectConsoleError }) => {
   const suffix = Date.now();
   const nameA = `Zeta Showroom ${suffix}`;
   const nameB = `Alpha Showroom ${suffix}`;
@@ -611,7 +648,7 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
       ids.push((await res.json()).id);
     }
 
-    await openAdmin(page, "/admin/showrooms");
+    await openAdmin(page, "/admin/showrooms", expectConsoleError);
     await page.getByPlaceholder("Search by name, slug, or ID...").fill(String(suffix));
     await expect(page).toHaveURL(new RegExp(`q=${suffix}`));
     await expect(page.getByRole("row", { name: nameA })).toBeVisible();
@@ -651,9 +688,9 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
   }
 });
 
-test("asset admin create, validate, edit, list, and delete flow", async ({ page }) => {
+test("asset admin create, validate, edit, list, and delete flow", async ({ page, expectConsoleError }) => {
   const key = `models/e2e-missing-${Date.now()}.glb`;
-  await openAdmin(page, "/admin/assets/new");
+  await openAdmin(page, "/admin/assets/new", expectConsoleError);
   await page.getByLabel("Storage key").fill(key);
   await page.getByLabel("Kind").selectOption("MODEL");
   await page.getByLabel("Status").selectOption("PENDING");
@@ -688,13 +725,13 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page 
   await expect(page.getByText("Asset deleted.")).toBeVisible();
 });
 
-test("asset upload shows unsupported local provider message", async ({ page }) => {
-  await openAdmin(page, "/admin/assets/upload");
+test("asset upload shows unsupported local provider message", async ({ page, expectConsoleError }) => {
+  await openAdmin(page, "/admin/assets/upload", expectConsoleError);
   await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeVisible();
   await expect(page.getByText(/Direct upload is not available with the local storage provider/)).toBeVisible();
 });
 
-test("asset upload validates files and completes READY with mocked progress", async ({ page }) => {
+test("asset upload validates files and completes READY with mocked progress", async ({ page, expectConsoleError }) => {
   const asset = uploadAsset("READY");
   await page.route("**/api/admin/uploads/capabilities", (route) => route.fulfill({
     contentType: "application/json",
@@ -728,7 +765,7 @@ test("asset upload validates files and completes READY with mocked progress", as
     body: JSON.stringify(asset),
   }));
 
-  await openAdmin(page, "/admin/assets/upload");
+  await openAdmin(page, "/admin/assets/upload", expectConsoleError);
   const uploadDialog = page.getByRole("dialog", { name: "Upload Asset" });
   await expect(uploadDialog).toBeVisible();
   await uploadDialog.getByLabel("File").setInputFiles({
@@ -754,7 +791,7 @@ test("asset upload surfaces INVALID completion and backend request IDs", async (
       presignedUploadTtlSeconds: 900,
     }),
   }));
-  await openAdmin(page, "/admin/assets/upload");
+  await openAdmin(page, "/admin/assets/upload", expectConsoleError);
   const uploadDialog = page.getByRole("dialog", { name: "Upload Asset" });
   await expect(uploadDialog).toBeVisible();
   await uploadDialog.getByLabel("File").setInputFiles({
@@ -778,7 +815,7 @@ test("asset upload surfaces INVALID completion and backend request IDs", async (
   await expect(uploadDialog.getByRole("alert")).toContainText("upload-request-123");
 });
 
-test("asset admin renders upload and edit as modals, supports table filters, image preview, and validate-all progress", async ({ page }) => {
+test("asset admin renders upload and edit as modals, supports table filters, image preview, and validate-all progress", async ({ page, expectConsoleError }) => {
   const assets = [
     {
       id: "asset-image",
@@ -891,7 +928,7 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
     ),
   }));
 
-  await openAdmin(page, "/admin/assets/upload");
+  await openAdmin(page, "/admin/assets/upload", expectConsoleError);
   await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/assets$/);
@@ -937,7 +974,7 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await assertNoSeriousA11yViolations(page);
 });
 
-test("product and environment editors offer only correctly typed assets", async ({ page }) => {
+test("product and environment editors offer only correctly typed assets", async ({ page, expectConsoleError }) => {
   const headers = { "x-admin-api-key": "test-admin-key" };
   const envId = `typed-assets-${Date.now()}`;
   const hdrKey = "environments/studio.hdr";
@@ -962,7 +999,7 @@ test("product and environment editors offer only correctly typed assets", async 
   });
   expect(environment.ok()).toBe(true);
 
-  await openAdmin(page, "/admin/products/chair/edit");
+  await openAdmin(page, "/admin/products/chair/edit", expectConsoleError);
   try {
     const modelSelect = page.getByLabel("Select MODEL asset");
     await expect(modelSelect.locator("option").first()).toContainText("Enter a key manually");
@@ -993,7 +1030,7 @@ test("publish validation explains non-ready model assets", async ({ page, expect
   expect(create.ok()).toBe(true);
   const createdProduct = await create.json();
   try {
-    await openAdmin(page, "/admin/products");
+    await openAdmin(page, "/admin/products", expectConsoleError);
     const row = page.locator("tr", { hasText: id });
     // Publish is a secondary row action behind the overflow menu — only
     // "Open visual editor" is the row's one directly visible CTA (Phase 4
@@ -1008,8 +1045,8 @@ test("publish validation explains non-ready model assets", async ({ page, expect
   }
 });
 
-test("theme switcher persists the chosen theme across reload", async ({ page }) => {
-  await openAdmin(page, "/admin");
+test("theme switcher persists the chosen theme across reload", async ({ page, expectConsoleError }) => {
+  await openAdmin(page, "/admin", expectConsoleError);
   const html = page.locator("html");
   // Default (no stored override) resolves against the OS preference; Playwright's
   // default color-scheme emulation is "light", so the shell should start light.
@@ -1022,11 +1059,11 @@ test("theme switcher persists the chosen theme across reload", async ({ page }) 
   await expect(html).toHaveAttribute("data-admin-theme", "dark");
 });
 
-test("rebuilt admin shell renders cleanly across themes and desktop breakpoints", async ({ page }) => {
+test("rebuilt admin shell renders cleanly across themes and desktop breakpoints", async ({ page, expectConsoleError }) => {
   // Organizations is the representative screen here: it has the fullest set
   // of Phase 4 primitives (PageHeader, search, filters, SortableHeader,
   // DataTable, EmptyState, dialogs) of any single rebuilt screen.
-  await openAdmin(page, "/admin/organizations");
+  await openAdmin(page, "/admin/organizations", expectConsoleError);
 
   for (const theme of ["light", "dark"]) {
     await page.evaluate((value) => window.localStorage.setItem("showroom.adminTheme", value), theme);
@@ -1041,7 +1078,9 @@ test("rebuilt admin shell renders cleanly across themes and desktop breakpoints"
   }
 });
 
-test("below 1024px every admin route shows the desktop-only gate instead of content", async ({ page }) => {
+test("below 1024px every admin route shows the desktop-only gate instead of content", async ({ page, expectConsoleError }) => {
+  expectConsoleError("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
+  expectConsoleError("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
   await page.setViewportSize({ width: 800, height: 900 });
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto("/admin");

@@ -225,6 +225,13 @@
     "signingIn": "Đang đăng nhập…",
     "signIn": "Đăng nhập"
   },
+  "authState": {
+    "unavailableTitle": "Không thể xác minh phiên đăng nhập",
+    "unavailableDescription": "Hệ thống không thể xác minh phiên quản trị. Hãy kiểm tra kết nối và thử lại.",
+    "customerTitle": "Đang có phiên khách hàng hoạt động",
+    "customerDescription": "Phiên khách hàng này không thể truy cập khu vực Admin. Hãy đăng xuất tài khoản khách hàng trước khi dùng tài khoản nhân sự.",
+    "retry": "Thử lại"
+  },
   "changePassword": {
     "title": "Đổi Mật Khẩu",
     "tagline": "Tài khoản của bạn được tạo bằng mật khẩu tạm. Hãy đặt mật khẩu mới để tiếp tục.",

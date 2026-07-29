@@ -9,7 +9,7 @@
     "test:editor-modes": "node --test tests/productEditorModes.test.js",
     "test:asset-availability": "node --test tests/assetPublicAvailability.test.js",
     "test:admin-login": "node --test tests/adminLoginLayout.test.js",
-    "pretest:unit": "node --test tests/adminSessionHint.test.js tests/assetPublicAvailability.test.js tests/bundleGraph.test.js tests/cameraMotionState.test.js tests/cameraMotionRuntime.test.js tests/cameraTrack.test.js tests/cleanBrowser.test.js tests/productionServer.test.js tests/scenePreparationState.test.js tests/rendererPreparation.test.js tests/productQuality.test.js tests/securityHeaders.test.js tests/showroomCatalogResponse.test.js",
+    "pretest:unit": "node --test tests/assetPublicAvailability.test.js tests/bundleGraph.test.js tests/cameraMotionState.test.js tests/cameraMotionRuntime.test.js tests/cameraTrack.test.js tests/cleanBrowser.test.js tests/productionServer.test.js tests/scenePreparationState.test.js tests/rendererPreparation.test.js tests/productQuality.test.js tests/securityHeaders.test.js tests/showroomCatalogResponse.test.js",
     "test:landing": "node --test tests/landingPage.test.js tests/catalogQuery.test.js",
     "build": "vite build",
     "build:staging": "vite build",

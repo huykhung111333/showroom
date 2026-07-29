@@ -17,6 +17,204 @@ validation enforce 12 lights and two shadow spotlights. The read-only
 the accepted-device visual/performance matrix and staging smoke; production
 deployment is not authorized by this implementation task.
 
+## Proposed feature plan — daylight and cinematic interior lighting
+
+Status: investigation and planning only. Implementation, schema migration,
+staging and production changes are not authorized by this plan.
+
+### Investigation findings
+
+- The renderer currently makes every model mesh cast and receive shadows. This
+  includes transparent window panes, so exterior directional light can be
+  blocked even when the room visibly has a window.
+- The audited asset `models/studio-2-5b5b734c-3a2480d3.glb` has one opaque and
+  one `BLEND` material. Both are double-sided, metallic `1`, roughness `1`;
+  neither has occlusion, emissive or physical transmission data. Both materials
+  have the same name, so material-name heuristics are unsafe.
+- The directional light points at Three.js's default origin. The editor exposes
+  its position but not its target or shadow density/softness.
+- `RectAreaLight` is already used by panels and is suitable for soft window/lamp
+  fill, but cannot cast shadows. Point lights are not represented by the current
+  snapshot or editor.
+- There is no AO, bloom or composer pipeline. R3F currently applies
+  `ACESFilmicToneMapping`; showroom exposure is configurable. A composer must
+  retain ACES/output conversion, demand-loop idling and renderer metrics.
+- `three@0.184.0` already supplies `EffectComposer`, `GTAOPass`,
+  `UnrealBloomPass` and `OutputPass`. Prefer these addons to another dependency.
+
+### Target contract
+
+Existing snapshots must render identically after migration. Add a snapshot-v3
+upgrade whose defaults preserve the v2 result:
+
+- `transparentShadowMode: "legacy" | "pass-through"`; default `legacy`.
+- `dirTarget: [x, y, z]`; default `[0, 0, 0]`.
+- Bounded directional-shadow density and softness; defaults match the current
+  renderer.
+- A disabled-by-default `postProcessing` object for GTAO and bloom.
+- Add `POINT` to the existing light collection for compatibility. Point lights
+  are free-positioned, have bounded intensity/range and decay `2`, and have no
+  shadow option while the renderer uses VSM.
+
+Do not rename the persisted `ceilingLights` field in this project. The editor
+may present it as “local lights”, but retaining the field avoids a broad,
+low-value migration. Do not introduce real-time global illumination.
+
+### Dependency graph
+
+```text
+DLT-0 baseline and v3 contract
+  ├─ DLT-1 material-aware window shadows ─ DLT-2 sun targeting/controls
+  ├─ DLT-3 free point lights
+  └─ DLT-4 post-processing config ─ DLT-5 composer/quality/metrics
+
+DLT-1 + DLT-2 + DLT-3 + DLT-5 ─ DLT-6 parity, visual and performance gate
+```
+
+### DLT-0 — Baseline, fixtures and snapshot-v3 contract
+
+Add pure normalizers and a v2-to-v3 upgrade before rendering changes. Keep new
+features disabled or at their current value for upgraded snapshots, and add
+strict backend range/type validation.
+
+**Likely files:** `frontend/src/showroom-v2/showroomLightingRuntime.js`,
+`backend/src/lib/configSnapshotVersioning.js`,
+`backend/src/lib/showroomService.js`, plus focused tests.
+
+**Acceptance criteria:**
+
+- A v2 snapshot upgraded to v3 resolves to the same lights; effects remain off.
+- Invalid targets, shadow/effect values and point-light fields fail publish
+  validation with sanitized errors.
+- Save, undo/redo, reload and publish retain all new fields.
+
+### DLT-1 — Let daylight pass through transparent window surfaces
+
+Extend `enableModelShadows` with an opt-in property-based policy, and apply it to
+normal and instanced showroom models. Opaque and alpha-tested materials remain
+casters. Transparent, partially opaque or transmissive materials pass light.
+Product editor/viewer callers retain legacy behavior.
+
+**Likely files:** `frontend/src/canvas/modelShadows.js`,
+`frontend/src/showroom-v2/ShowroomV2Scene.jsx`, plus focused tests.
+
+**Acceptance criteria:**
+
+- With `pass-through`, the room's `BLEND` panes do not enter the shadow map,
+  while opaque walls and window-frame primitives still cast shadows.
+- `alphaTest` cutouts keep their silhouette.
+- Material arrays, cloned meshes and instances use the same rule.
+- Disabling all shadows is no longer necessary to illuminate the room.
+
+### DLT-2 — Aim and shape the sun
+
+Create an explicit directional-light target object, add it to the scene, and
+expose target, shadow density and softness in the lighting panel. Add a “Window
+daylight” preset that opts into pass-through shadows and uses warm sun with
+restrained hemisphere/fill lighting.
+
+**Likely files:** `frontend/src/showroom-v2/ShowroomV2Scene.jsx`,
+`frontend/src/showroom-v2/showroomLightingRuntime.js`,
+`frontend/src/admin/showroom-editor/LightingPanel.jsx`, and editor i18n files.
+
+**Acceptance criteria:**
+
+- Target changes alter ray direction and persist through reload/publish.
+- A window-frame fixture projects a clear grid without leaking through walls.
+- Shadow-map bounds follow showroom bounds; controls cannot allocate an
+  unbounded shadow map.
+
+### DLT-3 — Add practical lamp lighting
+
+Add non-shadowing `POINT` lights with free placement, intensity, color, distance
+and fixed physical decay. Reuse current light IDs, selection, undo/redo and
+publish budgets. Keep panel/spot behavior compatible; update UI wording where
+“ceiling light” is no longer accurate.
+
+**Likely files:** `frontend/src/showroom-v2/ceilingLights.js`,
+`frontend/src/showroom-v2/ShowroomV2Scene.jsx`,
+`frontend/src/admin/showroom-editor/LightInspector.jsx`,
+`backend/src/lib/showroomService.js`, plus focused tests.
+
+**Acceptance criteria:**
+
+- A point light can be put inside a lamp, saved, reloaded and rendered equally
+  in editor and public viewer.
+- Distance is bounded and decay remains `2`; point shadows are unavailable.
+- Current 12-light and two-shadow-spot budgets remain enforced.
+
+### DLT-4 — Define cinematic settings and quality policy
+
+Add a pure showroom-only quality resolver. Start with GTAO plus bloom on `high`,
+bloom only on `balanced`, and both off on `constrained`; confirm or reduce this
+matrix after benchmarks. Effects remain globally off until an operator applies
+the cinematic preset.
+
+**Likely files:** a new
+`frontend/src/showroom-v2/showroomLightingQuality.js`, shared quality definitions
+only if required, plus focused resolver tests.
+
+**Acceptance criteria:**
+
+- Quality caps deterministically override unsafe draft settings.
+- Product-quality behavior is unchanged.
+- Bloom and GTAO inputs are normalized to bounded values.
+
+### DLT-5 — Add a demand-loop-safe post-processing bridge
+
+Lazy-load a showroom-only native composer:
+`RenderPass -> GTAOPass (optional) -> UnrealBloomPass (optional) -> OutputPass`.
+Take render ownership only while enabled, invalidate on setting/viewport changes,
+resize and dispose every pass/target, and make metrics include all passes.
+
+**Likely files:** a new
+`frontend/src/showroom-v2/ShowroomPostProcessing.jsx`,
+`frontend/src/showroom-v2/ShowroomV2Scene.jsx`,
+`frontend/src/admin/ShowroomEditorPage.jsx`,
+`frontend/src/showroom-v2/viewer/ShowroomV2Viewer.jsx`, plus performance tests.
+
+**Acceptance criteria:**
+
+- Disabled mode uses direct rendering and adds no continuous frame loop.
+- Enabled mode retains ACES tone mapping and final sRGB output.
+- Bloom affects only pixels above threshold; GTAO does not darken the background
+  or transparent panes.
+- Resize, route exit and effect toggles release GPU resources.
+- Catalog routes do not eagerly download the composer chunk.
+
+### DLT-6 — Editor/viewer parity and release gate
+
+Add final controls/preset, Vietnamese/English copy, E2E coverage, controlled
+visual baselines and bundle/performance evidence. Update canonical docs only
+when implementation actually changes the contract.
+
+**Acceptance criteria:**
+
+- At 1280×720 and 1440×900, editor and public viewer match: sun crosses the
+  transparent pane, the opaque lattice casts its pattern, local lamps add warm
+  pools, and bloom/AO remain restrained.
+- Save/reload, undo/redo, preview, publish and public-view E2E paths pass.
+- Run the 0/4/8/12-light and 0/1/2 shadow-spot matrix with effects off/on for
+  high, balanced and constrained tiers. Record GPU frame time, render calls,
+  triangles and demand-loop idle behavior.
+- Targeted suites, bundle check and `npm run release:verify` pass before merge.
+  Physical-device acceptance remains external evidence if devices are absent.
+
+### Asset-authoring track and non-goals
+
+Runtime code can fix shadow casting, aim the sun, add local lights and supply
+AO/bloom. It cannot reconstruct missing material data. To reach the reference
+quality, re-author this GLB separately:
+
+- use realistic metalness/roughness for architectural surfaces;
+- author actual glass transmission or intentional transparency;
+- bake ambient occlusion into the glTF occlusion channel;
+- give lamp shades/bulbs emissive materials or textures;
+- verify normals, wall thickness and UVs.
+
+Do not implement real-time GI, path tracing, arbitrary per-mesh material
+overrides or automatic material-name guessing in this scope.
+
 This is the only active execution plan. It tracks unfinished work from
 `docs/ROADMAP.md`; completed specs, audits and task diaries stay in Git history.
 

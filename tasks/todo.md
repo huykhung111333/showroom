@@ -1,5 +1,18 @@
 # Active Todo
 
+## Proposed daylight and cinematic lighting
+
+Planning only; no implementation or deployment is authorized yet.
+
+- [ ] DLT-0 Capture visual/performance baselines and add the behavior-preserving snapshot-v3 contract.
+- [ ] DLT-1 Add opt-in pass-through shadows for transparent showroom materials.
+- [ ] DLT-2 Add sun targeting, bounded shadow controls and a window-daylight preset.
+- [ ] DLT-3 Add bounded, non-shadowing free-positioned point lights.
+- [ ] DLT-4 Add normalized GTAO/bloom settings and showroom quality caps.
+- [ ] DLT-5 Add a lazy, disposable, demand-loop-safe composer and accurate metrics.
+- [ ] DLT-6 Prove editor/viewer parity, visual quality, bundle isolation and performance.
+- [ ] ASSET-1 Re-author this room's PBR, glass, AO and emissive materials outside runtime code.
+
 ## Showroom ceiling lighting
 
 - [x] LIGHT-A Protect legacy color with schema-v2 profiles and one shared runtime resolver.

@@ -1,5 +1,7 @@
 import { ApiError } from "./errors.js";
 import { resolveSessionActor, SESSION_COOKIE_NAME } from "../lib/sessionService.js";
+import { buildSessionCookieOptions } from "../lib/sessionCookie.js";
+import { CSRF_COOKIE_NAME, buildCsrfCookieOptions } from "../lib/csrf.js";
 import { legacySystemActor } from "../lib/authz.js";
 
 // Test helper auth predates real user accounts; treat it as a full system admin
@@ -52,6 +54,11 @@ async function verifyAdminAuth(req, res, next) {
         req.adminActor = actor.email; // keep audit attribution working
         return next();
       }
+      // The browser can retain an httpOnly token after the backing session is
+      // expired or revoked. Clear both cookies on the definitive 401 so the
+      // next login is not mistaken for a cookie-authenticated mutation.
+      res.clearCookie(SESSION_COOKIE_NAME, buildSessionCookieOptions());
+      res.clearCookie(CSRF_COOKIE_NAME, buildCsrfCookieOptions());
     } catch (error) {
       return next(error);
     }
