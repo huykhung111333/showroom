@@ -1,4 +1,4 @@
-import { Bookmark, Copy, LayoutGrid, MousePointer2, Plus, Trash2 } from "lucide-react";
+import { Bookmark, ChevronDown, Copy, LayoutGrid, MousePointer2, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
@@ -75,6 +75,8 @@ export function LightingPanel({
   const [presetName, setPresetName] = useState("");
   const [presets, setPresets] = useState(readPresets);
   const [confirmDistribute, setConfirmDistribute] = useState(false);
+  const [openSection, setOpenSection] = useState("ceiling");
+  const [openBaseLight, setOpenBaseLight] = useState("ambient");
 
   const ambientEnabled = lightingConfig?.ambientEnabled !== false;
   const ambientIntensity = lightingConfig?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
@@ -132,6 +134,18 @@ export function LightingPanel({
     writePresets(next);
   }
 
+  function handleSectionToggle(section, nextOpen) {
+    setOpenSection((current) => (
+      nextOpen ? section : current === section ? null : current
+    ));
+  }
+
+  function handleBaseLightToggle(light, nextOpen) {
+    setOpenBaseLight((current) => (
+      nextOpen ? light : current === light ? null : current
+    ));
+  }
+
   return (
     <div className="v2-lighting-panel">
       {isLegacyLighting && (
@@ -158,13 +172,21 @@ export function LightingPanel({
         className="v2-lighting-modern-controls"
         disabled={isLegacyLighting && !previewModernLighting}
       >
-      <section className="v2-lp-section">
-        <div className="v2-lp-section-header">
-          <span>
-            {t("lighting.ambient")}
-            <InfoHint text={t("lighting.ambientHint")} />
-          </span>
-        </div>
+      <LightingDisclosure
+        open={openSection === "base"}
+        onOpenChange={(nextOpen) => handleSectionToggle("base", nextOpen)}
+        title={t("lighting.baseLighting")}
+        summary={t("lighting.baseLightingSummary", {
+          count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
+        })}
+        flush
+      >
+      <LightingSubsection
+        open={openBaseLight === "ambient"}
+        onOpenChange={(nextOpen) => handleBaseLightToggle("ambient", nextOpen)}
+        title={t("lighting.ambient")}
+        summary={ambientEnabled ? Number(ambientIntensity).toFixed(2) : t("lighting.sourceOff")}
+      >
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
@@ -202,15 +224,14 @@ export function LightingPanel({
             />
           </label>
         </div>
-      </section>
+      </LightingSubsection>
 
-      <section className="v2-lp-section">
-        <div className="v2-lp-section-header">
-          <span>
-            {t("lighting.keyLight")}
-            <InfoHint text={t("lighting.keyLightHint")} />
-          </span>
-        </div>
+      <LightingSubsection
+        open={openBaseLight === "key"}
+        onOpenChange={(nextOpen) => handleBaseLightToggle("key", nextOpen)}
+        title={t("lighting.keyLight")}
+        summary={dirEnabled ? Number(dirIntensity).toFixed(2) : t("lighting.sourceOff")}
+      >
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
@@ -246,15 +267,14 @@ export function LightingPanel({
           disabled={!dirEnabled}
           onChange={(next) => onLighting({ dirPosition: next })}
         />
-      </section>
+      </LightingSubsection>
 
-      <section className="v2-lp-section">
-        <div className="v2-lp-section-header">
-          <span>
-            {t("lighting.fillLight")}
-            <InfoHint text={t("lighting.fillLightHint")} />
-          </span>
-        </div>
+      <LightingSubsection
+        open={openBaseLight === "fill"}
+        onOpenChange={(nextOpen) => handleBaseLightToggle("fill", nextOpen)}
+        title={t("lighting.fillLight")}
+        summary={fillEnabled ? Number(fillIntensity).toFixed(2) : t("lighting.sourceOff")}
+      >
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
@@ -290,11 +310,20 @@ export function LightingPanel({
           disabled={!fillEnabled}
           onChange={(next) => onLighting({ fillPosition: next })}
         />
-      </section>
+      </LightingSubsection>
+      </LightingDisclosure>
 
-      <section className="v2-lp-section">
+      <LightingDisclosure
+        open={openSection === "rendering"}
+        onOpenChange={(nextOpen) => handleSectionToggle("rendering", nextOpen)}
+        title={t("lighting.exposureAndShadows")}
+        summary={t("lighting.renderingSummary", {
+          exposure: Number(exposure).toFixed(2),
+          shadows: shadowEnabled ? t("lighting.shadowsOn") : t("lighting.shadowsOff"),
+        })}
+      >
         <div className="v2-lp-section-header">
-          <span>{t("lighting.exposureAndShadows")}</span>
+          <span>{t("lighting.renderingControls")}</span>
         </div>
         <label className="v2-toggle v2-toggle--compact">
           <input
@@ -329,72 +358,15 @@ export function LightingPanel({
             />
           </label>
         </div>
-      </section>
+      </LightingDisclosure>
       </fieldset>
 
-      <section className="v2-lp-section">
-        <div className="v2-lp-scale-row">
-          <span className="v2-lp-scale-label">
-            {t("lighting.ceilingScale")}
-            <InfoHint text={t("lighting.ceilingScaleHint")} />
-          </span>
-          <input
-            type="range" min={0} max={3} step={0.05}
-            value={ceilingScaleDraft}
-            className="v2-lp-scale-slider"
-            onChange={(e) => handleCeilingScaleChange(Number(e.target.value))}
-          />
-          <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
-        </div>
-      </section>
-
-      <section className="v2-lp-section">
-        <div className="v2-lp-section-header">
-          <span>
-            {t("lighting.ceilingLights")}
-            <InfoHint text={t("lighting.ceilingLightsHint")} />
-          </span>
-          <div className="v2-lp-header-actions">
-            <small>{ceilingLights.length}/{MAX_CEILING_LIGHTS}</small>
-            <button
-              type="button"
-              className="v2-lp-header-add is-panel"
-              disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
-              onClick={() => onAddLight(CEILING_LIGHT_TYPES.PANEL)}
-              aria-label={t("lighting.addPanelLight")}
-              title={t("lighting.addPanelLight")}
-            >
-              <Plus size={12} />
-            </button>
-            <button
-              type="button"
-              className="v2-lp-header-add is-spot"
-              disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
-              onClick={() => onAddLight(CEILING_LIGHT_TYPES.SPOT)}
-              aria-label={t("lighting.addSpotlight")}
-              title={t("lighting.addSpotlight")}
-            >
-              <Plus size={12} />
-            </button>
-          </div>
-        </div>
-        {ceilingLights.length === 0 && (
-          <p className="v2-ceiling-empty">{t("lighting.addLightsHint")}</p>
-        )}
-        <div className="v2-lp-light-list">
-          {ceilingLights.map((light) => (
-            <LightRow
-              key={light.id}
-              light={light}
-              selected={light.id === selectedLightId}
-              canDuplicate={ceilingLights.length < MAX_CEILING_LIGHTS}
-              onSelect={() => onSelectLight(light.id)}
-              onToggleEnabled={() => onUpdateLight(light.id, { enabled: !light.enabled })}
-              onDuplicate={() => onDuplicateLight(light.id)}
-              onRemove={() => onRemoveLight(light.id)}
-            />
-          ))}
-        </div>
+      <LightingDisclosure
+        open={openSection === "ceiling"}
+        onOpenChange={(nextOpen) => handleSectionToggle("ceiling", nextOpen)}
+        title={t("lighting.ceilingLights")}
+        summary={`${ceilingLights.length}/${MAX_CEILING_LIGHTS}`}
+      >
         <div className="v2-light-actions">
           <button
             type="button"
@@ -415,19 +387,78 @@ export function LightingPanel({
             <MousePointer2 size={13} /> {t("lighting.spotOnCeiling")}
           </button>
         </div>
+        <div className="v2-lp-center-actions">
+          <span>
+            {t("lighting.addAtViewCenter")}
+            <InfoHint text={t("lighting.ceilingLightsHint")} />
+          </span>
+          <button
+            type="button"
+            className="v2-toolbar-btn"
+            disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
+            onClick={() => onAddLight(CEILING_LIGHT_TYPES.PANEL)}
+            aria-label={t("lighting.addPanelLight")}
+          >
+            <Plus size={12} /> {t("lighting.panel")}
+          </button>
+          <button
+            type="button"
+            className="v2-toolbar-btn"
+            disabled={ceilingLights.length >= MAX_CEILING_LIGHTS}
+            onClick={() => onAddLight(CEILING_LIGHT_TYPES.SPOT)}
+            aria-label={t("lighting.addSpotlight")}
+          >
+            <Plus size={12} /> {t("lighting.spot")}
+          </button>
+        </div>
+        {ceilingLights.length === 0 && (
+          <p className="v2-ceiling-empty">{t("lighting.addLightsHint")}</p>
+        )}
+        <div className="v2-lp-light-list">
+          {ceilingLights.map((light) => (
+            <LightRow
+              key={light.id}
+              light={light}
+              selected={light.id === selectedLightId}
+              canDuplicate={ceilingLights.length < MAX_CEILING_LIGHTS}
+              onSelect={() => onSelectLight(light.id)}
+              onToggleEnabled={() => onUpdateLight(light.id, { enabled: !light.enabled })}
+              onDuplicate={() => onDuplicateLight(light.id)}
+              onRemove={() => onRemoveLight(light.id)}
+            />
+          ))}
+        </div>
         {ceilingLights.length > 0 && (
           <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={onAttachAllToCeiling}>
             {t("lighting.attachAllToCeiling")}
           </button>
         )}
         {placingOnSurface && (
-          <p className="v2-lp-warn" style={{ color: "#38bdf8", borderColor: "rgba(56,189,248,0.3)", background: "rgba(56,189,248,0.06)" }}>
+          <p className="v2-lp-warn is-info">
             {t("lighting.clickCeilingSurfaceHint")}
           </p>
         )}
-      </section>
+        <div className="v2-lp-scale-row">
+          <span className="v2-lp-scale-label">
+            {t("lighting.ceilingScale")}
+            <InfoHint text={t("lighting.ceilingScaleHint")} />
+          </span>
+          <input
+            type="range" min={0} max={3} step={0.05}
+            value={ceilingScaleDraft}
+            className="v2-lp-scale-slider"
+            onChange={(e) => handleCeilingScaleChange(Number(e.target.value))}
+          />
+          <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
+        </div>
+      </LightingDisclosure>
 
-      <section className="v2-lp-section">
+      <LightingDisclosure
+        open={openSection === "distribution"}
+        onOpenChange={(nextOpen) => handleSectionToggle("distribution", nextOpen)}
+        title={t("lighting.autoDistribute")}
+        summary={`${autoCount} · ${autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot") : t("lighting.panel")}`}
+      >
         <div className="v2-lp-section-header">
           <span>
             {t("lighting.autoDistribute")}
@@ -482,9 +513,14 @@ export function LightingPanel({
           </button>
         )}
         {!canAutoDistribute && <p className="v2-lp-warn">{t("lighting.invalidDistributionBounds")}</p>}
-      </section>
+      </LightingDisclosure>
 
-      <section className="v2-lp-section">
+      <LightingDisclosure
+        open={openSection === "presets"}
+        onOpenChange={(nextOpen) => handleSectionToggle("presets", nextOpen)}
+        title={t("lighting.presets")}
+        summary={t("lighting.presetsSummary", { count: presets.length })}
+      >
         <div className="v2-lp-section-header">
           <span>{t("lighting.presets")}</span>
         </div>
@@ -526,8 +562,44 @@ export function LightingPanel({
             </div>
           ))}
         </div>
-      </section>
+      </LightingDisclosure>
     </div>
+  );
+}
+
+function LightingDisclosure({ children, flush = false, onOpenChange, open, summary, title }) {
+  return (
+    <details
+      className="v2-lighting-disclosure"
+      open={open}
+      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="v2-lighting-disclosure__title">{title}</span>
+        <span className="v2-lighting-disclosure__meta">{summary}</span>
+        <ChevronDown aria-hidden="true" size={14} />
+      </summary>
+      <div className={`v2-lighting-disclosure__body${flush ? " is-flush" : ""}`}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+function LightingSubsection({ children, onOpenChange, open, summary, title }) {
+  return (
+    <details
+      className="v2-lp-subsection"
+      open={open}
+      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+    >
+      <summary>
+        <span>{title}</span>
+        <small>{summary}</small>
+        <ChevronDown aria-hidden="true" size={13} />
+      </summary>
+      <div className="v2-lp-subsection__body">{children}</div>
+    </details>
   );
 }
 
