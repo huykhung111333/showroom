@@ -878,6 +878,7 @@ function defaultLightingConfig() {
   // lightingConfig read back flat pre-fix lighting even after the frontend
   // default was corrected).
   return {
+    renderProfile: "studio-v2",
     ambientEnabled: true,
     ambientIntensity: 0.6,
     ambientSkyColor: "#ffffff",

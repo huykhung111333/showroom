@@ -8,15 +8,6 @@ RectAreaLightUniformsLib.init();
 import { DefaultStudioEnvironment } from "../canvas/DefaultStudioEnvironment";
 import {
   CONTACT_SHADOW_DEFAULTS,
-  DEFAULT_AMBIENT_GROUND_COLOR,
-  DEFAULT_AMBIENT_INTENSITY,
-  DEFAULT_AMBIENT_SKY_COLOR,
-  DEFAULT_DIR_INTENSITY,
-  DEFAULT_FILL_LIGHT_COLOR,
-  DEFAULT_FILL_LIGHT_INTENSITY,
-  DEFAULT_FILL_LIGHT_POSITION,
-  DEFAULT_KEY_LIGHT_COLOR,
-  DEFAULT_KEY_LIGHT_POSITION,
   DEFAULT_STUDIO_ENVIRONMENT_INTENSITY,
 } from "../canvas/sceneRenderDefaults";
 import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
@@ -30,6 +21,7 @@ import {
 } from "./scenePerformance";
 import { createPaddedBounds, resolvePlacementBounds } from "./editorInteraction";
 import { CEILING_LIGHT_TYPES, normalizeCeilingLights } from "./ceilingLights";
+import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 
 const noopRaycast = () => null;
 
@@ -511,6 +503,7 @@ export function ShowroomV2Scene({
   const roomConfig = showroom?.roomConfig ?? {};
   const environmentConfig = showroom?.environmentConfig ?? {};
   const lighting = showroom?.lightingConfig ?? {};
+  const lightingRuntime = useMemo(() => resolveShowroomLightingRuntime(lighting), [lighting]);
   const spaceType = showroom?.spaceType ?? "INFINITE_STUDIO";
   const display = normalizeEditorDisplay(editorDisplay);
   const showHdrBackground = Boolean(environmentConfig?.hdrPublicUrl) && environmentConfig?.hdrReady !== false && environmentConfig?.showBackground === true;
@@ -538,22 +531,28 @@ export function ShowroomV2Scene({
     }
     return Math.min(30, Math.max(6, reach + 4));
   }, [placements, spaceType, showroom?.roomConfig]);
-  const shadowsEnabled = lighting.shadowEnabled !== false;
+  const shadowsEnabled = lightingRuntime.shadowsEnabled;
   return (
     <group name="showroom-v2-scene">
-      {lighting.ambientEnabled !== false && (
-        <hemisphereLight
-          intensity={lighting.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY}
-          color={lighting.ambientSkyColor ?? DEFAULT_AMBIENT_SKY_COLOR}
-          groundColor={lighting.ambientGroundColor ?? DEFAULT_AMBIENT_GROUND_COLOR}
+      {lightingRuntime.ambient.enabled && lightingRuntime.ambient.kind === "ambient" && (
+        <ambientLight
+          intensity={lightingRuntime.ambient.intensity}
+          color={lightingRuntime.ambient.color}
         />
       )}
-      {lighting.dirEnabled !== false && (
+      {lightingRuntime.ambient.enabled && lightingRuntime.ambient.kind === "hemisphere" && (
+        <hemisphereLight
+          intensity={lightingRuntime.ambient.intensity}
+          color={lightingRuntime.ambient.color}
+          groundColor={lightingRuntime.ambient.groundColor}
+        />
+      )}
+      {lightingRuntime.key.enabled && (
         <directionalLight
           castShadow={shadowsEnabled}
-          position={lighting.dirPosition ?? DEFAULT_KEY_LIGHT_POSITION}
-          color={lighting.dirColor ?? DEFAULT_KEY_LIGHT_COLOR}
-          intensity={lighting.dirIntensity ?? DEFAULT_DIR_INTENSITY}
+          position={lightingRuntime.key.position}
+          color={lightingRuntime.key.color}
+          intensity={lightingRuntime.key.intensity}
           shadow-mapSize={[shadowMapSize, shadowMapSize]}
           shadow-bias={-0.00005}
           shadow-normalBias={0.03}
@@ -568,16 +567,16 @@ export function ShowroomV2Scene({
           />
         </directionalLight>
       )}
-      {lighting.fillEnabled !== false && (
+      {lightingRuntime.fill.enabled && (
         <directionalLight
-          position={lighting.fillPosition ?? DEFAULT_FILL_LIGHT_POSITION}
-          color={lighting.fillColor ?? DEFAULT_FILL_LIGHT_COLOR}
-          intensity={lighting.fillIntensity ?? DEFAULT_FILL_LIGHT_INTENSITY}
+          position={lightingRuntime.fill.position}
+          color={lightingRuntime.fill.color}
+          intensity={lightingRuntime.fill.intensity}
         />
       )}
       <CeilingLights
         lights={lighting.ceilingLights}
-        intensityScale={lighting.ceilingIntensityScale ?? 1}
+        intensityScale={lightingRuntime.ceilingIntensityScale}
         mode={mode}
         selectedLightId={selectedLightId}
         onLightClick={onLightClick}
@@ -587,7 +586,7 @@ export function ShowroomV2Scene({
       <ShowroomEnvironment
         config={environmentConfig}
         showBackground={showHdrBackground}
-        studioIntensity={lighting.studioEnvironmentIntensity ?? DEFAULT_STUDIO_ENVIRONMENT_INTENSITY}
+        studioIntensity={lightingRuntime.studioEnvironmentIntensity}
       />
       {spaceType === "INFINITE_STUDIO" ? (
         <InfiniteStudio hideBackdrop={showHdrBackground} roomConfig={roomConfig} shadowsEnabled={shadowsEnabled} />

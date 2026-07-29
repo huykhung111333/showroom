@@ -54,3 +54,38 @@ for (const [label, normalize, currentVersion] of [
     }
   });
 }
+
+test("showroom: v1 snapshots opt into the legacy lighting profile without losing lighting fields", () => {
+  const snapshot = {
+    schemaVersion: 1,
+    name: "Legacy room",
+    lightingConfig: {
+      ambientIntensity: 0.72,
+      ceilingLights: [{ id: "light-1", type: "panel" }],
+    },
+  };
+
+  const result = normalizeShowroomConfigSnapshot(snapshot);
+
+  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.lightingConfig.renderProfile, "legacy-v1");
+  assert.equal(result.lightingConfig.ambientIntensity, 0.72);
+  assert.deepEqual(result.lightingConfig.ceilingLights, snapshot.lightingConfig.ceilingLights);
+});
+
+test("showroom: v1 snapshots keep an explicit render profile", () => {
+  const result = normalizeShowroomConfigSnapshot({
+    schemaVersion: 1,
+    lightingConfig: { renderProfile: "studio-v2", exposure: 0.9 },
+  });
+
+  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.lightingConfig.renderProfile, "studio-v2");
+  assert.equal(result.lightingConfig.exposure, 0.9);
+});
+
+test("showroom: a v1 snapshot without lightingConfig is explicitly legacy", () => {
+  const result = normalizeShowroomConfigSnapshot({ schemaVersion: 1, name: "Old room" });
+
+  assert.deepEqual(result.lightingConfig, { renderProfile: "legacy-v1" });
+});

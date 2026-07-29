@@ -15,7 +15,7 @@
 // migration (the pattern Guided Tour → Hotspot Navigation had to use).
 
 export const PRODUCT_CONFIG_SCHEMA_VERSION = 1;
-export const SHOWROOM_CONFIG_SCHEMA_VERSION = 1;
+export const SHOWROOM_CONFIG_SCHEMA_VERSION = 2;
 
 const PRODUCT_UPGRADES = {
   0: (snapshot) => snapshot,
@@ -23,6 +23,15 @@ const PRODUCT_UPGRADES = {
 
 const SHOWROOM_UPGRADES = {
   0: (snapshot) => snapshot,
+  1: (snapshot) => ({
+    ...snapshot,
+    lightingConfig: {
+      ...(snapshot?.lightingConfig && typeof snapshot.lightingConfig === "object"
+        ? snapshot.lightingConfig
+        : {}),
+      renderProfile: snapshot?.lightingConfig?.renderProfile ?? "legacy-v1",
+    },
+  }),
 };
 
 function normalize(snapshot, upgrades, currentVersion) {

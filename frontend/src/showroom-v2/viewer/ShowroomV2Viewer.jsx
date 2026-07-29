@@ -8,8 +8,9 @@ import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { accountLibraryApi } from "../../account/accountLibraryApi.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
+import { SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../../quality/useShowroomQuality";
+import { resolveShowroomLightingRuntime } from "../showroomLightingRuntime";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
@@ -236,6 +237,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const recentViewRecordedRef = useRef(false);
   const init = useShowroomV2ViewerStore((state) => state.init);
   const showroom = useShowroomV2ViewerStore((state) => state.showroom);
+  const lightingRuntime = useMemo(
+    () => resolveShowroomLightingRuntime(showroom?.lightingConfig),
+    [showroom?.lightingConfig],
+  );
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const hoveredWaypoint = useShowroomV2ViewerStore((state) => state.hoveredWaypoint);
@@ -357,9 +362,9 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas
-        shadows={showroom?.lightingConfig?.shadowEnabled !== false && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
+        shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
-        gl={{ toneMappingExposure: showroom?.lightingConfig?.exposure ?? RENDERER_EXPOSURE }}
+        gl={{ toneMappingExposure: lightingRuntime.exposure }}
         dpr={[1, quality.dpr]}
       >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />

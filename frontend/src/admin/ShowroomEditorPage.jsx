@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Raycaster, Vector3 } from "three";
 import "../showroom-v2/showroomV2.css";
-import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
+import { SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../quality/useShowroomQuality";
 import { AdminError, useToast } from "./AdminCommon";
 import {
@@ -62,6 +62,7 @@ import {
   targetFromBounds,
   updateCeilingLight,
 } from "../showroom-v2/ceilingLights";
+import { resolveShowroomLightingRuntime } from "../showroom-v2/showroomLightingRuntime";
 import {
   addWaypoint,
   analyzeWaypointGraph,
@@ -271,6 +272,10 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     [navigation.waypoints, selectedWaypointId],
   );
   const ceilingLights = useMemo(() => normalizeCeilingLights(config.lightingConfig?.ceilingLights), [config.lightingConfig?.ceilingLights]);
+  const lightingRuntime = useMemo(
+    () => resolveShowroomLightingRuntime(config.lightingConfig),
+    [config.lightingConfig],
+  );
   const selectedLight = useMemo(
     () => ceilingLights.find((light) => light.id === selectedLightId) ?? null,
     [ceilingLights, selectedLightId],
@@ -1336,8 +1341,8 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
           <Canvas
             dpr={1}
             frameloop="demand"
-            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: config.lightingConfig?.exposure ?? RENDERER_EXPOSURE }}
-            shadows={config.lightingConfig?.shadowEnabled !== false ? { type: SHADOW_MAP_TYPE } : false}
+            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: lightingRuntime.exposure }}
+            shadows={lightingRuntime.shadowsEnabled ? { type: SHADOW_MAP_TYPE } : false}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
             onPointerDown={handleCanvasPointerDown}
             onPointerMissed={handlePointerMissed}
@@ -1652,4 +1657,3 @@ export function ShowroomEditorPage({ showroomId, adminApiKey, onNavigate, onSess
     </div>
   );
 }
-

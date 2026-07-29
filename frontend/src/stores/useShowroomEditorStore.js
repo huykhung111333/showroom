@@ -59,6 +59,7 @@ const DEFAULT_CONFIG = {
   },
   environmentConfig: { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 },
   lightingConfig: {
+    renderProfile: "studio-v2",
     ambientEnabled: true,
     ambientIntensity: DEFAULT_AMBIENT_INTENSITY,
     ambientSkyColor: DEFAULT_AMBIENT_SKY_COLOR,
