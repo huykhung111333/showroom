@@ -53,6 +53,11 @@ describe("waypoint marker display controls field mapping", () => {
     }
   });
 
+  it("applies the marker-shape glow policy before rendering the additive sprite", () => {
+    assert.ok(viewerMarkerSource.includes("shouldRenderMarkerGlow(config)"));
+    assert.ok(viewerMarkerSource.includes("{renderGlow && ("));
+  });
+
   it("editor marker previews color/shape for WYSIWYG (light intensity is runtime-only, not previewed)", () => {
     for (const field of ["markerColor", "markerShape"]) {
       assert.ok(editorSource.includes(field), `editor EditorWaypointMarker must read ${field}`);

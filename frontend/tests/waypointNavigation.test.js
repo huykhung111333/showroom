@@ -21,6 +21,7 @@ const {
   interpolateFacingYawDeg,
   interpolatePitchDeg,
   computeMarkerOpacity,
+  shouldRenderMarkerGlow,
   shouldHideForOcclusion,
   yawPitchToDirection,
   clampPitchDeg,
@@ -336,6 +337,15 @@ describe("waypoint transition math", () => {
 });
 
 describe("marker display option helpers", () => {
+  it("keeps the grounded ring marker free of an additive glow halo", () => {
+    assert.equal(shouldRenderMarkerGlow({ markerShape: WAYPOINT_MARKER_SHAPES.RING }), false);
+  });
+
+  it("retains the glow halo for elevated orb and diamond markers", () => {
+    assert.equal(shouldRenderMarkerGlow({ markerShape: WAYPOINT_MARKER_SHAPES.ORB }), true);
+    assert.equal(shouldRenderMarkerGlow({ markerShape: WAYPOINT_MARKER_SHAPES.DIAMOND }), true);
+  });
+
   it("computeMarkerOpacity is fully opaque when distance fade is disabled, regardless of distance", () => {
     const navigation = normalizeNavigationConfig({ markerDistanceFadeEnabled: false, markerDistanceFadeRadius: 10 });
     assert.equal(computeMarkerOpacity(0, navigation), 1);

@@ -25,11 +25,8 @@ export const DEFAULT_NAVIGATION_CONFIG = {
   markerOcclusionBehavior: "hide_when_occluded",
   markerShape: WAYPOINT_MARKER_SHAPES.ORB,
   markerColor: "#facc15",
-  // Relative multiplier on the marker's point light, applied on top of the
-  // existing hover/idle-pulse intensity curve; 0 disables the light (the
-  // glow sprite still renders — this only toggles the light that actually
-  // shines onto nearby floor/walls, which is the part that costs real GPU
-  // time per additional waypoint).
+  // Relative multiplier on the marker's point light; 0 disables illumination
+  // of nearby geometry. Decorative glow remains shape-dependent.
   markerLightIntensity: 1,
   introMode: "start_at_entry",
 };
@@ -261,6 +258,13 @@ export function computeMarkerOpacity(distance, navigation) {
   if (distance <= fadeStart) return 1;
   if (distance >= radius) return 0;
   return 1 - (distance - fadeStart) / (radius - fadeStart);
+}
+
+// A ring sits directly on the floor, so an additive billboard behind it reads
+// like a fake light pool. Elevated orb and diamond markers keep the halo to
+// remain discoverable without requiring a real point light.
+export function shouldRenderMarkerGlow(navigation) {
+  return normalizeNavigationConfig(navigation).markerShape !== WAYPOINT_MARKER_SHAPES.RING;
 }
 
 // closestBlockingDistance is the distance to the nearest scene-geometry hit

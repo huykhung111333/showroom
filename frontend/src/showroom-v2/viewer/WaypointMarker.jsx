@@ -2,7 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdditiveBlending, CanvasTexture, DoubleSide, Raycaster, Vector3 } from "three";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
-import { computeMarkerOpacity, normalizeNavigationConfig, shouldHideForOcclusion, WAYPOINT_MARKER_SHAPES } from "../waypointNavigation";
+import { computeMarkerOpacity, normalizeNavigationConfig, shouldHideForOcclusion, shouldRenderMarkerGlow, WAYPOINT_MARKER_SHAPES } from "../waypointNavigation";
 
 const IDLE_PULSE_SPEED = 1.6;
 const IDLE_PULSE_DEPTH = 0.18;
@@ -42,6 +42,7 @@ export function WaypointMarker({ navigation, onClick, waypoint }) {
   const config = normalizeNavigationConfig(navigation);
   const markerColor = config.markerColor || "#facc15";
   const lightMultiplier = Math.max(0, Number(config.markerLightIntensity ?? 1));
+  const renderGlow = shouldRenderMarkerGlow(config);
   const { camera, scene } = useThree();
   const groupRef = useRef(null);
   const glowRef = useRef(null);
@@ -150,18 +151,20 @@ export function WaypointMarker({ navigation, onClick, waypoint }) {
           <meshBasicMaterial ref={entryRingMaterialRef} color={ENTRY_ACCENT_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} side={DoubleSide} />
         </mesh>
       )}
-      <sprite ref={glowRef} position={[0, 0.2, 0]}>
-        <spriteMaterial
-          ref={glowMaterialRef}
-          map={glowTexture}
-          color={markerColor}
-          transparent
-          opacity={0.7}
-          depthWrite={false}
-          blending={AdditiveBlending}
-          toneMapped={false}
-        />
-      </sprite>
+      {renderGlow && (
+        <sprite ref={glowRef} position={[0, 0.2, 0]}>
+          <spriteMaterial
+            ref={glowMaterialRef}
+            map={glowTexture}
+            color={markerColor}
+            transparent
+            opacity={0.7}
+            depthWrite={false}
+            blending={AdditiveBlending}
+            toneMapped={false}
+          />
+        </sprite>
+      )}
       {config.markerShape === WAYPOINT_MARKER_SHAPES.RING ? (
         <mesh ref={coreRef} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.1, 0.16, 32]} />
