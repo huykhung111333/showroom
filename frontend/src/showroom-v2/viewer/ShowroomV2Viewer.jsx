@@ -266,7 +266,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(placements), [placements]);
   const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
   const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
-  const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
+  const hasUnreportedModelLoads = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
   // resourceProgress comes from drei's useProgress(), which is backed by
   // THREE.DefaultLoadingManager — a page-wide singleton shared with
   // ProductModalOverlay's own separate <Canvas>. Opening a product modal
@@ -276,8 +276,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   // SceneWarmupBridge below and snapping the visitor's camera back to the
   // spawn point every time they close a product. The room's own placements
   // never change after the initial load (no live editing in the public
-  // viewer), so assetLoading alone is a reliable, room-scoped signal once
-  // the room has warmed up once.
+  // viewer), so callbacks remain useful for room-scoped progress but must not
+  // keep the screen blocked after the manager has reported every request
+  // settled. Instanced GLTF paths can finish loading without delivering every
+  // per-model effect before that idle transition.
+  const assetLoading = hasUnreportedModelLoads && resourceProgress.active;
   const combinedLoading = assetLoading || (!warmedUp && resourceProgress.active);
   const sceneReady = warmedUp && !combinedLoading;
   const loadingPercent = expectedModelUrls.length > 0
