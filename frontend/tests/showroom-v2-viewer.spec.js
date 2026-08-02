@@ -175,6 +175,16 @@ test("published showroom loads and shows top bar, back link, and share button", 
   expect(spaceType).toBeTruthy();
   expect(["BOUNDED_ROOM", "INFINITE_STUDIO", "TEMPLATE"]).toContain(spaceType);
 
+  // A centered absolute title has no safe horizontal space between the back
+  // link and both actions on a narrow phone. Hide only that redundant label;
+  // the document title still carries the showroom name.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".v2-top-bar-title")).toBeHidden();
+  const mobileActions = page.locator(".v2-share-btn");
+  await expect(mobileActions).toHaveCount(2);
+  await expect(mobileActions.first()).toBeVisible();
+  await expect(mobileActions.last()).toBeVisible();
+
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });

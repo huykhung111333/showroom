@@ -4166,6 +4166,12 @@
   margin-left: auto;
 }
 
+@media (max-width: 600px) {
+  .v2-top-bar-title {
+    display: none;
+  }
+}
+
 .v2-environment-select {
   display: inline-flex;
   align-items: center;
