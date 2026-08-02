@@ -45,6 +45,19 @@ async function createLegacyShowroomDraft(name) {
   return { showroom, draft };
 }
 
+async function createV2ShowroomDraft(name) {
+  const showroom = await prisma.showroom.create({ data: { name } });
+  showroomIds.push(showroom.id);
+  const draft = await prisma.showroomDraft.create({
+    data: {
+      id: randomUUID(),
+      showroomId: showroom.id,
+      configSnapshot: { name, schemaVersion: 2, lightingConfig: { renderProfile: "studio-v2" } },
+    },
+  });
+  return { showroom, draft };
+}
+
 test("write-time stamping: a fresh product draft carries schemaVersion 1 without a backfill", async () => {
   const [{ upsertDraft }] = await Promise.all([import("../src/lib/productDraftService.js")]);
   const product = await prisma.product.create({ data: { id: randomUUID(), name: "Fresh Draft Product", modelUrl: "x.glb" } });
@@ -64,6 +77,7 @@ test("write-time stamping: a fresh showroom draft carries the current schemaVers
 test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps legacy rows and preserves every field", async () => {
   const { draft: legacyProductDraft } = await createLegacyProductDraft(`${randomUUID()} legacy product`);
   const { draft: legacyShowroomDraft } = await createLegacyShowroomDraft(`${randomUUID()} legacy showroom`);
+  const { draft: v2ShowroomDraft } = await createV2ShowroomDraft(`${randomUUID()} v2 showroom`);
 
   const dry = await runConfigSnapshotBackfill({ client: prisma, dryRun: true });
   assert.ok(dry.ProductDraft.scanned >= 1);
@@ -85,6 +99,9 @@ test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps 
   const migratedShowroomDraft = await prisma.showroomDraft.findUnique({ where: { id: legacyShowroomDraft.id } });
   assert.equal(migratedShowroomDraft.configSnapshot.schemaVersion, SHOWROOM_CONFIG_SCHEMA_VERSION);
   assert.equal(migratedShowroomDraft.configSnapshot.legacyField, "kept");
+  const migratedV2ShowroomDraft = await prisma.showroomDraft.findUnique({ where: { id: v2ShowroomDraft.id } });
+  assert.equal(migratedV2ShowroomDraft.configSnapshot.schemaVersion, SHOWROOM_CONFIG_SCHEMA_VERSION);
+  assert.deepEqual(migratedV2ShowroomDraft.configSnapshot.lightingConfig.localLights, []);
 
   // Idempotent at the table level: a second apply run finds nothing left for
   // these specific rows (they're no longer unversioned).

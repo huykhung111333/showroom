@@ -17,6 +17,7 @@ const {
   updateActiveRenderSample,
   visibleEditorPlacements,
 } = await import("../src/showroom-v2/scenePerformance.js");
+const { mergeSceneMetrics } = await import("../src/showroom-v2/sceneMetrics.js");
 
 function placement(id, assetId = "asset-1") {
   return {
@@ -41,6 +42,38 @@ function imagePlacement(id, assetId = "image-asset-1") {
     visible: true,
   };
 }
+
+describe("scene metric state", () => {
+  it("returns the same object for an idle report with no visible metric change", () => {
+    const current = {
+      drawCalls: 4,
+      fps: null,
+      geometries: 2,
+      p95FrameTimeMs: null,
+      renderer: "GPU",
+      textures: 3,
+      triangles: 120,
+    };
+    assert.equal(mergeSceneMetrics(current, { ...current }), current);
+  });
+
+  it("merges a real timing or renderer change", () => {
+    const current = {
+      drawCalls: 4,
+      fps: null,
+      geometries: 2,
+      p95FrameTimeMs: null,
+      renderer: "GPU",
+      textures: 3,
+      triangles: 120,
+    };
+    assert.deepEqual(mergeSceneMetrics(current, { fps: 58, p95FrameTimeMs: 21.4 }), {
+      ...current,
+      fps: 58,
+      p95FrameTimeMs: 21.4,
+    });
+  });
+});
 
 describe("showroom scene performance helpers", () => {
   it("groups repeated unselected assets for instancing", () => {

@@ -81,6 +81,22 @@ export function validatePublicRouteIsolation(manifest) {
   return errors;
 }
 
+export function validateProductViewerPostProcessingIsolation(manifest) {
+  const productViewer = VIEWER_ENTRIES[0];
+  const viewerKey = findChunkKey(manifest, productViewer);
+  if (!viewerKey) return [`Build manifest is missing ${productViewer.source}`];
+  const staticGraph = collectStaticImports(manifest, [viewerKey]);
+  return [...staticGraph].flatMap((key) => {
+    const chunk = manifest[key] ?? {};
+    const identity = [key, chunk.file, chunk.name, chunk.src]
+      .filter(Boolean)
+      .join(" ");
+    return /showroom-postprocessing|ShowroomPostProcessingPipeline/i.test(identity)
+      ? [`Product viewer static graph includes showroom post-processing chunk ${chunk.file ?? key}`]
+      : [];
+  });
+}
+
 export function measureInitialPublicJavaScript(manifest, gzipSizesByFile) {
   const publicKey = findSourceKey(manifest, PUBLIC_ENTRY);
   if (!publicKey) {

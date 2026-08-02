@@ -1,6 +1,6 @@
 import { Edges, Environment, Grid, Html, useGLTF, useTexture } from "@react-three/drei";
-import { Component, memo, Suspense, useEffect, useMemo, useRef } from "react";
-import { BackSide, Box3, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
+import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BackSide, Box3, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Object3D, Quaternion, Vector3 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 
@@ -11,7 +11,7 @@ import {
   EDITOR_STUDIO_BACKDROP_RADIUS,
   STUDIO_BACKDROP_RADIUS,
 } from "../canvas/sceneRenderDefaults";
-import { enableModelShadows } from "../canvas/modelShadows";
+import { enableModelShadows, resolveMeshShadowFlags } from "../canvas/modelShadows";
 import { getInfiniteStudioConfig, getRoomDimensions, getVisitorShape } from "./roomGeometry";
 import {
   groupPlacementsForRendering,
@@ -27,6 +27,11 @@ import {
   CEILING_LIGHT_TYPES,
   selectRenderableCeilingLights,
 } from "./ceilingLights";
+import {
+  normalizeLocalLights,
+  selectRenderableLocalLights,
+} from "./localLights";
+import { computeDirectionalShadowFrustum } from "./directionalShadowFit";
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 
 const noopRaycast = () => null;
@@ -35,18 +40,18 @@ const PLACEMENT_HOVER_COLOR = "#38bdf8";
 const PLACEMENT_LOCKED_COLOR = "#94a3b8";
 const PLACEMENT_HIDDEN_COLOR = "#f59e0b";
 
-function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, url }) {
+function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, transparentShadowMode, url }) {
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => {
     const next = clone(scene);
-    enableModelShadows(next);
+    enableModelShadows(next, { transparentShadowMode });
     if (disableRaycast) {
       next.traverse((child) => {
         if (child.isMesh) child.raycast = noopRaycast;
       });
     }
     return next;
-  }, [disableRaycast, scene]);
+  }, [disableRaycast, scene, transparentShadowMode]);
   useEffect(() => {
     onModelRef?.(cloned);
     onBounds?.(measureLocalBounds(scene));
@@ -248,6 +253,52 @@ function EditorEnvironment({ display, roomConfig, spaceType }) {
   );
 }
 
+function DirectionalKeyLight({
+  lighting,
+  shadowFrustum,
+  shadowMapSize,
+  shadowsEnabled,
+}) {
+  const targetObject = useMemo(() => new Object3D(), []);
+  return (
+    <>
+      <primitive object={targetObject} position={lighting.target} />
+      <directionalLight
+        castShadow={shadowsEnabled}
+        position={lighting.position}
+        color={lighting.color}
+        intensity={lighting.intensity}
+        target={targetObject}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
+        shadow-bias={-0.00005}
+        shadow-normalBias={0.03}
+        shadow-intensity={lighting.shadowIntensity}
+        shadow-blurSamples={lighting.shadowBlurSamples}
+      >
+        <orthographicCamera
+          key={[
+            shadowFrustum.left,
+            shadowFrustum.right,
+            shadowFrustum.top,
+            shadowFrustum.bottom,
+            shadowFrustum.near,
+            shadowFrustum.far,
+          ].join(":")}
+          attach="shadow-camera"
+          args={[
+            shadowFrustum.left,
+            shadowFrustum.right,
+            shadowFrustum.top,
+            shadowFrustum.bottom,
+            shadowFrustum.near,
+            shadowFrustum.far,
+          ]}
+        />
+      </directionalLight>
+    </>
+  );
+}
+
 const Placement = memo(function Placement({
   bounds,
   display,
@@ -263,6 +314,7 @@ const Placement = memo(function Placement({
   onPointerOver,
   placement,
   selected,
+  transparentShadowMode,
 }) {
   const hidden = placement.visible === false;
   if (hidden && !(mode === "editor" && selected)) return null;
@@ -319,6 +371,7 @@ const Placement = memo(function Placement({
               onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
               onLoad={onModelLoad}
               onModelRef={(object) => onModelRef?.(placement.id, object)}
+              transparentShadowMode={transparentShadowMode}
               url={url}
             />
           )}
@@ -345,7 +398,7 @@ function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPoin
     <mesh
       name={`placement-hit-${placementId}`}
       position={hitBounds.center}
-      userData={{ placementHitProxy: true, placementId }}
+      userData={{ excludeFromGtao: true, placementHitProxy: true, placementId }}
       onClick={(event) => {
         if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
         event.stopPropagation();
@@ -373,9 +426,12 @@ function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPoin
   );
 }
 
-function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredPlacementId, mode, onBounds, onClick, onDoubleClick, onModelLoad, onPointerOut, onPointerOver, onObjectRef, selectedPlacementId }) {
+function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredPlacementId, mode, onBounds, onClick, onDoubleClick, onModelLoad, onPointerOut, onPointerOver, onObjectRef, selectedPlacementId, transparentShadowMode }) {
   const { scene } = useGLTF(group.url);
-  const instancePlan = useMemo(() => createInstancePlan(scene), [scene]);
+  const instancePlan = useMemo(
+    () => createInstancePlan(scene, { transparentShadowMode }),
+    [scene, transparentShadowMode],
+  );
   const groupBounds = useMemo(() => measureLocalBounds(scene), [scene]);
 
   useEffect(() => {
@@ -400,6 +456,7 @@ function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredP
         onPointerOver={onPointerOver}
         placement={placement}
         selected={placement.id === selectedPlacementId}
+        transparentShadowMode={transparentShadowMode}
       />
     ));
   }
@@ -500,15 +557,29 @@ export function ShowroomV2Scene({
   onLightClick,
   showLightHelpers = true,
   shadowMapSize = 2048,
+  allowShadows = true,
   children,
 }) {
-  const roomConfig = showroom?.roomConfig ?? {};
+  const [measuredBoundsByPlacementId, setMeasuredBoundsByPlacementId] = useState({});
+  const roomConfig = useMemo(() => showroom?.roomConfig ?? {}, [showroom?.roomConfig]);
   const environmentConfig = showroom?.environmentConfig ?? {};
   const lighting = useMemo(
     () => showroom?.lightingConfig ?? {},
     [showroom?.lightingConfig],
   );
   const lightingRuntime = useMemo(() => resolveShowroomLightingRuntime(lighting), [lighting]);
+  const effectiveBoundsByPlacementId = useMemo(
+    () => ({ ...measuredBoundsByPlacementId, ...boundsByPlacementId }),
+    [boundsByPlacementId, measuredBoundsByPlacementId],
+  );
+  const handlePlacementBounds = useCallback((placementId, nextBounds) => {
+    setMeasuredBoundsByPlacementId((current) => (
+      boundsMatch(current[placementId], nextBounds)
+        ? current
+        : { ...current, [placementId]: nextBounds }
+    ));
+    onPlacementBounds?.(placementId, nextBounds);
+  }, [onPlacementBounds]);
   const spaceType = showroom?.spaceType ?? "INFINITE_STUDIO";
   const display = normalizeEditorDisplay(editorDisplay);
   const showHdrBackground = Boolean(environmentConfig?.hdrPublicUrl) && environmentConfig?.hdrReady !== false && environmentConfig?.showBackground === true;
@@ -517,26 +588,27 @@ export function ShowroomV2Scene({
     [placements, selectedPlacementId],
   );
   const clearHover = useMemo(() => () => onPlacementHover?.(null), [onPlacementHover]);
-  // Fit the shadow camera to where content actually is. Unlike the single-
-  // product scenes (models are ~2 units), showroom models sit at real scale in
-  // a room of variable size, so a fixed frustum would either waste resolution
-  // (infinite studio's 100-unit floor) or clip (large placements). Size a
-  // symmetric, origin-centred frustum to the placement reach plus the room
-  // floor, clamped so a lone small product still gets crisp shadows and a
-  // sprawling scene never tanks shadow-map resolution / FPS.
-  const shadowHalfExtent = useMemo(() => {
-    let reach = 0;
-    for (const placement of placements ?? []) {
-      const [x, , z] = vec3(placement.position, [0, 0, 0]);
-      reach = Math.max(reach, Math.abs(x), Math.abs(z));
-    }
-    if (spaceType !== "INFINITE_STUDIO") {
-      const dims = getRoomDimensions(showroom?.roomConfig);
-      reach = Math.max(reach, dims.width / 2, dims.depth / 2);
-    }
-    return Math.min(30, Math.max(6, reach + 4));
-  }, [placements, spaceType, showroom?.roomConfig]);
-  const shadowsEnabled = lightingRuntime.shadowsEnabled;
+  // Fit in the key light's coordinate system, not around world origin. This
+  // keeps off-axis window light and off-origin rooms inside the shadow map.
+  const shadowFrustum = useMemo(
+    () => computeDirectionalShadowFrustum({
+      boundsByPlacementId: effectiveBoundsByPlacementId,
+      lightPosition: lightingRuntime.key.position,
+      lightTarget: lightingRuntime.key.target,
+      placements,
+      roomConfig,
+      spaceType,
+    }),
+    [
+      effectiveBoundsByPlacementId,
+      lightingRuntime.key.position,
+      lightingRuntime.key.target,
+      placements,
+      roomConfig,
+      spaceType,
+    ],
+  );
+  const shadowsEnabled = lightingRuntime.shadowsEnabled && allowShadows;
   return (
     <group name="showroom-v2-scene">
       {lightingRuntime.ambient.enabled && lightingRuntime.ambient.kind === "ambient" && (
@@ -553,24 +625,12 @@ export function ShowroomV2Scene({
         />
       )}
       {lightingRuntime.key.enabled && (
-        <directionalLight
-          castShadow={shadowsEnabled}
-          position={lightingRuntime.key.position}
-          color={lightingRuntime.key.color}
-          intensity={lightingRuntime.key.intensity}
-          shadow-mapSize={[shadowMapSize, shadowMapSize]}
-          shadow-bias={-0.00005}
-          shadow-normalBias={0.03}
-        >
-          {/* Frustum fit to content (see shadowHalfExtent). Constructed via args
-              so the projection recomputes when the extent changes; keyed so the
-              camera is rebuilt rather than mutated in place. */}
-          <orthographicCamera
-            key={shadowHalfExtent}
-            attach="shadow-camera"
-            args={[-shadowHalfExtent, shadowHalfExtent, shadowHalfExtent, -shadowHalfExtent, 1, shadowHalfExtent * 2 + 30]}
-          />
-        </directionalLight>
+        <DirectionalKeyLight
+          lighting={lightingRuntime.key}
+          shadowFrustum={shadowFrustum}
+          shadowMapSize={shadowMapSize}
+          shadowsEnabled={shadowsEnabled}
+        />
       )}
       {lightingRuntime.fill.enabled && (
         <directionalLight
@@ -588,6 +648,13 @@ export function ShowroomV2Scene({
         showHelpers={showLightHelpers}
         shadowsEnabled={shadowsEnabled}
       />
+      <LocalLights
+        lights={lighting.localLights}
+        mode={mode}
+        onLightClick={onLightClick}
+        selectedLightId={selectedLightId}
+        showHelpers={showLightHelpers}
+      />
       <ShowroomEnvironment
         config={environmentConfig}
         showBackground={showHdrBackground}
@@ -602,13 +669,13 @@ export function ShowroomV2Scene({
       {clonePlacements.map((placement) => (
         <Placement
           key={placement.id}
-          bounds={resolvePlacementBounds(placement, boundsByPlacementId[placement.id])}
+          bounds={resolvePlacementBounds(placement, effectiveBoundsByPlacementId[placement.id])}
           display={display}
           mode={mode}
           placement={placement}
           selected={placement.id === selectedPlacementId}
           hovered={placement.id === hoveredPlacementId}
-          onBounds={onPlacementBounds}
+          onBounds={handlePlacementBounds}
           onClick={onPlacementClick}
           onDoubleClick={onPlacementDoubleClick}
           onPointerOver={onPlacementHover}
@@ -616,6 +683,7 @@ export function ShowroomV2Scene({
           onModelLoad={onPlacementModelLoad}
           onObjectRef={onPlacementObjectRef}
           onModelRef={onPlacementModelRef}
+          transparentShadowMode={lightingRuntime.transparentShadowMode}
         />
       ))}
       {instancedGroups.map((group) => (
@@ -628,12 +696,12 @@ export function ShowroomV2Scene({
           )}
         >
           <InstancedPlacementGroup
-            boundsByPlacementId={boundsByPlacementId}
+            boundsByPlacementId={effectiveBoundsByPlacementId}
             display={display}
             group={group}
             hoveredPlacementId={hoveredPlacementId}
             mode={mode}
-            onBounds={onPlacementBounds}
+            onBounds={handlePlacementBounds}
             onClick={onPlacementClick}
             onDoubleClick={onPlacementDoubleClick}
             onModelLoad={onPlacementModelLoad}
@@ -641,6 +709,7 @@ export function ShowroomV2Scene({
             onPointerOut={clearHover}
             onPointerOver={onPlacementHover}
             selectedPlacementId={selectedPlacementId}
+            transparentShadowMode={lightingRuntime.transparentShadowMode}
           />
         </Suspense>
       ))}
@@ -670,6 +739,66 @@ function CeilingLights({ intensityScale, lights, mode, selectedLightId, onLightC
           shadowsEnabled={shadowsEnabled}
         />
       ))}
+    </group>
+  );
+}
+
+function LocalLights({ lights, mode, selectedLightId, onLightClick, showHelpers = true }) {
+  const normalizedLights = useMemo(
+    () => mode === "viewer" ? selectRenderableLocalLights(lights) : normalizeLocalLights(lights),
+    [lights, mode],
+  );
+  return (
+    <group name="showroom-local-lights">
+      {normalizedLights.map((light, index) => {
+        const selected = light.id === selectedLightId;
+        const showHelper = mode === "editor" && (showHelpers || selected);
+        return (
+          <group key={`${light.id}-${index}`} name={`local-light-${light.id}`}>
+            {light.enabled && (
+              <pointLight
+                castShadow={false}
+                color={light.color}
+                decay={light.decay}
+                distance={light.distance}
+                intensity={light.intensity}
+                position={light.position}
+              />
+            )}
+            {showHelper && (
+              <LocalLightHelper
+                disabled={!light.enabled}
+                light={light}
+                onClick={onLightClick}
+                selected={selected}
+              />
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function LocalLightHelper({ disabled, light, onClick, selected }) {
+  const color = disabled ? "#64748b" : "#fb923c";
+  return (
+    <group name={`local-light-helper-${light.id}`}>
+      <mesh
+        position={light.position}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClick?.(light.id, "local");
+        }}
+      >
+        <sphereGeometry args={[selected ? 0.13 : 0.1, 16, 12]} />
+        <meshBasicMaterial color={color} transparent opacity={selected ? 1 : 0.8} />
+      </mesh>
+      <Html center distanceFactor={8} position={[light.position[0], light.position[1] + 0.2, light.position[2]]}>
+        <div className={`v2-light-marker${selected ? " selected" : ""}${disabled ? " is-disabled" : ""}`}>
+          {light.label}
+        </div>
+      </Html>
     </group>
   );
 }
@@ -809,7 +938,7 @@ function CeilingLightHelper({ disabled = false, light, selected, onClick }) {
         position={light.position}
         onClick={(event) => {
           event.stopPropagation();
-          onClick?.(light.id);
+          onClick?.(light.id, "ceiling");
         }}
       >
         <sphereGeometry args={[selected ? 0.12 : 0.09, 16, 12]} />
@@ -1028,7 +1157,7 @@ function PlacementBadge({ bounds, label, tone }) {
   );
 }
 
-function createInstancePlan(scene) {
+function createInstancePlan(scene, { transparentShadowMode } = {}) {
   const meshes = [];
   let supported = true;
   scene.updateWorldMatrix?.(true, true);
@@ -1040,12 +1169,13 @@ function createInstancePlan(scene) {
     }
     // Instanced meshes bypass Model's cloned-scene preparation, so apply the
     // same showroom shadow policy explicitly instead of trusting asset flags.
+    const shadowFlags = resolveMeshShadowFlags(child.material, { transparentShadowMode });
     meshes.push({
-      castShadow: true,
+      castShadow: shadowFlags.castShadow,
       geometry: child.geometry,
       material: child.material,
       matrix: child.matrixWorld.clone(),
-      receiveShadow: true,
+      receiveShadow: shadowFlags.receiveShadow,
     });
   });
   return { supported: supported && meshes.length > 0, meshes };
@@ -1107,4 +1237,15 @@ function clampNumber(value, min, max, fallback) {
 
 function vec3(value, fallback) {
   return Array.isArray(value) && value.length === 3 ? value : fallback;
+}
+
+function boundsMatch(left, right) {
+  if (!left || !right) return left === right;
+  return ["center", "size"].every((key) => (
+    Array.isArray(left[key])
+    && Array.isArray(right[key])
+    && left[key].length === 3
+    && right[key].length === 3
+    && left[key].every((value, index) => Math.abs(value - right[key][index]) < 0.0001)
+  ));
 }

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Crosshair, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "../AdminCommon";
 import { CEILING_LIGHT_TYPES } from "../../showroom-v2/ceilingLights";
+import { LOCAL_LIGHT_TYPES } from "../../showroom-v2/localLights";
 import { KelvinPicker } from "./LightingPanel";
 import { formatVectorSummary } from "../showroomEditorHelpers";
 import { Field, InspectorSection, NumberField } from "./InspectorFields";
@@ -24,6 +25,7 @@ export function LightInspector({
   outsideRoomBounds,
 }) {
   const { t } = useTranslation("showroomEditor");
+  const isPointLight = light.type === LOCAL_LIGHT_TYPES.POINT;
   const [openSections, setOpenSections] = useState({
     "light-identity": true,
     "light-position": true,
@@ -45,9 +47,15 @@ export function LightInspector({
         <Field label={t("inspector.label")} value={light.label} onChange={(label) => onUpdate({ label })} />
         <label className="v2-prop-group">
           <span>{t("lightInspector.type")}</span>
-          <select value={light.type} onChange={(event) => onUpdate({ type: event.target.value })}>
-            <option value={CEILING_LIGHT_TYPES.PANEL}>{t("lightInspector.panelLight")}</option>
-            <option value={CEILING_LIGHT_TYPES.SPOT}>{t("lightInspector.spotlight")}</option>
+          <select value={light.type} disabled={isPointLight} onChange={(event) => onUpdate({ type: event.target.value })}>
+            {isPointLight ? (
+              <option value={LOCAL_LIGHT_TYPES.POINT}>{t("lightInspector.pointLight")}</option>
+            ) : (
+              <>
+                <option value={CEILING_LIGHT_TYPES.PANEL}>{t("lightInspector.panelLight")}</option>
+                <option value={CEILING_LIGHT_TYPES.SPOT}>{t("lightInspector.spotlight")}</option>
+              </>
+            )}
           </select>
         </label>
         <label className="v2-toggle">
@@ -67,20 +75,43 @@ export function LightInspector({
           <button type="button" className="v2-toolbar-btn" onClick={onCenterInView} title={t("lightInspector.centerInViewTitle")}>
             <Crosshair size={13} /> {t("lightInspector.centerInView")}
           </button>
-          <button type="button" className="v2-toolbar-btn" onClick={onAttachToCeiling} title={t("lightInspector.attachToCeilingTitle")}>
-            {t("lightInspector.attachToCeiling")}
-          </button>
+          {!isPointLight && (
+            <button type="button" className="v2-toolbar-btn" onClick={onAttachToCeiling} title={t("lightInspector.attachToCeilingTitle")}>
+              {t("lightInspector.attachToCeiling")}
+            </button>
+          )}
         </div>
       </InspectorSection>
 
       <InspectorSection id="light-quality" title={t("lightInspector.light")} summary={t("lightInspector.intensitySummary", { value: light.intensity })} open={openSections["light-quality"]} onToggle={toggleSection}>
-        <label className="v2-prop-group v2-color-row">
-          <span>{t("lightInspector.color")}</span>
-          <input type="color" value={light.color} onChange={(event) => onUpdate({ color: event.target.value })} />
-        </label>
-        <KelvinPicker color={light.color} onUpdate={onUpdate} />
-        <NumberField label={t("lightInspector.intensity")} value={light.intensity} min={0} max={20} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
-        {light.type === CEILING_LIGHT_TYPES.PANEL ? (
+        <div className="v2-light-color-control">
+          <span className="v2-light-color-label">{t("lightInspector.color")}</span>
+          <label className="v2-light-color-picker">
+            <input
+              type="color"
+              value={light.color}
+              aria-label={t("lightInspector.colorValue", { value: light.color.toUpperCase() })}
+              onChange={(event) => onUpdate({ color: event.target.value })}
+            />
+            <span className="v2-light-color-value">{light.color.toUpperCase()}</span>
+          </label>
+          <KelvinPicker color={light.color} onUpdate={onUpdate} />
+        </div>
+        <NumberField label={t("lightInspector.intensity")} value={light.intensity} min={0} max={isPointLight ? 50 : 20} step={0.1} onChange={(intensity) => onUpdate({ intensity })} />
+        {isPointLight ? (
+          <>
+            <NumberField
+              label={t("lightInspector.distance")}
+              value={light.distance}
+              min={0}
+              max={50}
+              step={0.5}
+              onChange={(distance) => onUpdate({ distance })}
+              hint={t("lightInspector.pointDistanceHint")}
+            />
+            <p className="v2-panel-msg">{t("lightInspector.pointLightNoShadows")}</p>
+          </>
+        ) : light.type === CEILING_LIGHT_TYPES.PANEL ? (
           <>
             <div className="v2-compact-field-grid">
               <NumberField label={t("lightInspector.width")} value={light.width} min={0.1} max={8} step={0.1} onChange={(width) => onUpdate({ width })} />

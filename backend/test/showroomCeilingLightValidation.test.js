@@ -89,8 +89,8 @@ test("studio-v2 requires present and unique light ids", () => {
       spot({ id: "duplicate" }),
     ],
   });
-  assert.ok(result.errors.includes("MISSING_CEILING_LIGHT_ID"));
-  assert.ok(result.errors.includes("DUPLICATE_CEILING_LIGHT_ID"));
+  assert.ok(result.errors.includes("CEILING_LIGHT_MISSING_ID"));
+  assert.ok(result.errors.includes("CEILING_LIGHT_DUPLICATE_ID"));
 });
 
 test("legacy invalid fields remain warnings so old snapshots stay readable", () => {
@@ -102,4 +102,86 @@ test("legacy invalid fields remain warnings so old snapshots stay readable", () 
 test("missing or non-array ceilingLights is treated as empty", () => {
   assert.deepEqual(issuesFrom({}), { errors: [], warnings: [] });
   assert.deepEqual(issuesFrom({ ceilingLights: null }), { errors: [], warnings: [] });
+});
+
+test("studio-v2 rejects invalid daylight and post-processing fields", () => {
+  const result = issuesFrom({
+    renderProfile: "studio-v2",
+    transparentShadowMode: "material-name",
+    dirTarget: [0, 1],
+    dirShadowIntensity: 2,
+    dirShadowBlurSamples: 4.5,
+    postProcessing: {
+      enabled: "yes",
+      ambientOcclusion: { enabled: true, intensity: -1 },
+      bloom: { enabled: false, strength: 3, radius: 2, threshold: -1 },
+    },
+  });
+
+  assert.deepEqual(new Set(result.errors), new Set([
+    "INVALID_TRANSPARENT_SHADOW_MODE",
+    "INVALID_DIRECTIONAL_LIGHT_TARGET",
+    "INVALID_DIRECTIONAL_SHADOW_INTENSITY",
+    "INVALID_DIRECTIONAL_SHADOW_BLUR_SAMPLES",
+    "INVALID_POST_PROCESSING_ENABLED",
+    "INVALID_AMBIENT_OCCLUSION_INTENSITY",
+    "INVALID_BLOOM_STRENGTH",
+    "INVALID_BLOOM_RADIUS",
+    "INVALID_BLOOM_THRESHOLD",
+  ]));
+});
+
+test("legacy invalid cinematic-lighting fields remain warnings", () => {
+  const result = issuesFrom({
+    transparentShadowMode: "unknown",
+    dirTarget: "origin",
+  });
+
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.includes("INVALID_TRANSPARENT_SHADOW_MODE"));
+  assert.ok(result.warnings.includes("INVALID_DIRECTIONAL_LIGHT_TARGET"));
+});
+
+test("studio-v2 accepts bounded cinematic-lighting fields", () => {
+  const result = issuesFrom({
+    renderProfile: "studio-v2",
+    transparentShadowMode: "pass-through",
+    dirTarget: [3, 1, -2],
+    dirShadowIntensity: 0.65,
+    dirShadowBlurSamples: 12,
+    postProcessing: {
+      enabled: true,
+      ambientOcclusion: { enabled: true, intensity: 0.8 },
+      bloom: { enabled: true, strength: 0.4, radius: 0.25, threshold: 0.9 },
+    },
+  });
+
+  assert.deepEqual(result, { errors: [], warnings: [] });
+});
+
+test("studio-v2 rejects numeric strings and a zero-length directional vector", () => {
+  const errors = [];
+  validateCeilingLights({
+    renderProfile: "studio-v2",
+    dirPosition: [1, 2, 3],
+    dirTarget: [1, 2, 3],
+    dirShadowIntensity: "0.5",
+    postProcessing: {
+      ambientOcclusion: { intensity: "0.8" },
+      bloom: { strength: "0.2", radius: "0.2", threshold: "1" },
+    },
+  }, errors, []);
+  assert.ok(errors.some((entry) => entry.code === "INVALID_DIRECTIONAL_LIGHT_DIRECTION"));
+  assert.ok(errors.some((entry) => entry.code === "INVALID_DIRECTIONAL_SHADOW_INTENSITY"));
+  assert.ok(errors.some((entry) => entry.code === "INVALID_AMBIENT_OCCLUSION_INTENSITY"));
+  assert.ok(errors.some((entry) => entry.code === "INVALID_BLOOM_STRENGTH"));
+});
+
+test("studio-v2 rejects a target equal to the effective default directional position", () => {
+  const errors = [];
+  validateCeilingLights({
+    renderProfile: "studio-v2",
+    dirTarget: [5, 10, 5],
+  }, errors, []);
+  assert.ok(errors.some((entry) => entry.code === "INVALID_DIRECTIONAL_LIGHT_DIRECTION"));
 });

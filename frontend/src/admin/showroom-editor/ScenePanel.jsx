@@ -50,21 +50,30 @@ export const ScenePanel = memo(function ScenePanel({
   onSpawn,
   roomConfig,
   ceilingLights,
+  localLights,
   canAutoDistribute,
   isLegacyLighting,
   lightingConfig,
+  qualityPreviewTier,
+  resolvedQualityTier,
   previewModernLighting,
   selectedLightId,
   onLighting,
+  onQualityPreviewTierChange,
   onApplyModernLighting,
   onAttachAllToCeiling,
   onCancelModernLightingPreview,
   onPreviewModernLighting,
   onAddLight,
   onSelectLight,
+  onSelectLocalLight,
   onUpdateLight,
   onRemoveLight,
   onDuplicateLight,
+  onAddLocalLight,
+  onUpdateLocalLight,
+  onRemoveLocalLight,
+  onDuplicateLocalLight,
   onAutoDistribute,
   onCancelAutoDistribute,
   onPreviewAutoDistribute,
@@ -165,22 +174,31 @@ export const ScenePanel = memo(function ScenePanel({
       {tab === "lighting" ? (
         <LightingPanel
           ceilingLights={ceilingLights}
+          localLights={localLights}
           canAutoDistribute={canAutoDistribute}
           isLegacyLighting={isLegacyLighting}
           lightingConfig={lightingConfig}
+          qualityPreviewTier={qualityPreviewTier}
+          resolvedQualityTier={resolvedQualityTier}
           previewModernLighting={previewModernLighting}
           roomConfig={roomConfig}
           selectedLightId={selectedLightId}
           onLighting={onLighting}
+          onQualityPreviewTierChange={onQualityPreviewTierChange}
           onApplyModernLighting={onApplyModernLighting}
           onAttachAllToCeiling={onAttachAllToCeiling}
           onCancelModernLightingPreview={onCancelModernLightingPreview}
           onPreviewModernLighting={onPreviewModernLighting}
           onAddLight={onAddLight}
           onSelectLight={onSelectLight}
+          onSelectLocalLight={onSelectLocalLight}
           onUpdateLight={onUpdateLight}
           onRemoveLight={onRemoveLight}
           onDuplicateLight={onDuplicateLight}
+          onAddLocalLight={onAddLocalLight}
+          onUpdateLocalLight={onUpdateLocalLight}
+          onRemoveLocalLight={onRemoveLocalLight}
+          onDuplicateLocalLight={onDuplicateLocalLight}
           onAutoDistribute={onAutoDistribute}
           onCancelAutoDistribute={onCancelAutoDistribute}
           onPreviewAutoDistribute={onPreviewAutoDistribute}

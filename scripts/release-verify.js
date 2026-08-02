@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
@@ -164,9 +165,9 @@ async function loadLocalDatabaseUrl() {
 
 function run(command, args, cwd = ".") {
   return new Promise((resolve, reject) => {
-    const useNpmCli = command === "npm" && process.env.npm_execpath;
-    const executable = useNpmCli ? process.execPath : command;
-    const commandArgs = useNpmCli ? [process.env.npm_execpath, ...args] : args;
+    const npmCliPath = resolveNpmCliPath(command);
+    const executable = npmCliPath ? process.execPath : command;
+    const commandArgs = npmCliPath ? [npmCliPath, ...args] : args;
     const child = spawn(executable, commandArgs, {
       cwd: path.join(root, cwd),
       env: process.env,
@@ -178,6 +179,13 @@ function run(command, args, cwd = ".") {
       else reject(new Error(`${command} ${args.join(" ")} exited with code ${code}`));
     });
   });
+}
+
+function resolveNpmCliPath(command) {
+  if (command !== "npm") return null;
+  if (process.env.npm_execpath) return process.env.npm_execpath;
+  const bundledNpmCli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  return existsSync(bundledNpmCli) ? bundledNpmCli : null;
 }
 
 function capture(command, args) {

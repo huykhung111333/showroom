@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import i18next from "../../src/i18n/index.js";
-import { LightingPanel } from "../../src/admin/showroom-editor/LightingPanel.jsx";
+import { KelvinPicker, LightingPanel } from "../../src/admin/showroom-editor/LightingPanel.jsx";
+import { kelvinToHex } from "../../src/showroom-v2/ceilingLights.js";
 
 // This is the first component-render test in the repo for the lighting
 // system built in this session (frontend/src/canvas/sceneRenderDefaults.js
@@ -166,5 +167,47 @@ describe("LightingPanel", () => {
       />,
     );
     expect(document.querySelector(".v2-lighting-modern-controls")?.disabled).toBe(false);
+  });
+
+  test("device quality preview is editor-local and reports the resolved automatic tier", async () => {
+    const props = baseProps({
+      qualityPreviewTier: "auto",
+      resolvedQualityTier: "balanced",
+      onQualityPreviewTierChange: vi.fn(),
+    });
+    render(<LightingPanel {...props} />);
+
+    fireEvent.click(screen.getByText("Post-processing"));
+    const disclosure = screen.getByText("Post-processing").closest("details");
+    await waitFor(() => expect(disclosure.open).toBe(true));
+    const qualitySelect = screen.getByRole("combobox", { name: /Device quality preview/ });
+    expect(screen.getByRole("option", { name: "Auto (currently: Balanced)" })).toBeTruthy();
+
+    fireEvent.change(qualitySelect, { target: { value: "constrained" } });
+    expect(props.onQualityPreviewTierChange).toHaveBeenCalledWith("constrained");
+  });
+
+  test("labels the ceiling-light scale slider for assistive technology", () => {
+    render(<LightingPanel {...baseProps()} />);
+
+    expect(screen.getByRole("slider", { name: "Ceiling scale" })).toBeTruthy();
+  });
+});
+
+describe("KelvinPicker", () => {
+  test("presents Kelvin values as presets that replace the current custom color", () => {
+    const onUpdate = vi.fn();
+    const { rerender } = render(<KelvinPicker color="#800080" onUpdate={onUpdate} />);
+    const warmPreset = screen.getByRole("button", { name: "3K" });
+
+    expect(screen.getByText("Custom color")).toBeTruthy();
+    expect(warmPreset.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(warmPreset);
+    expect(onUpdate).toHaveBeenCalledWith({ color: kelvinToHex(3000) });
+
+    rerender(<KelvinPicker color={kelvinToHex(3000).toUpperCase()} onUpdate={onUpdate} />);
+    expect(screen.queryByText("Custom color")).toBeNull();
+    expect(screen.getByRole("button", { name: "3K" }).getAttribute("aria-pressed")).toBe("true");
   });
 });

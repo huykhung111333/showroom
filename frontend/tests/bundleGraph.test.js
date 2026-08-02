@@ -5,6 +5,7 @@ import {
   collectStaticImports,
   measureInitialPublicJavaScript,
   validateInitialPublicJavaScript,
+  validateProductViewerPostProcessingIsolation,
   validatePublicRouteIsolation,
 } from "../scripts/bundleGraph.js";
 
@@ -56,6 +57,17 @@ test("static graph traversal excludes dependencies behind dynamic imports", () =
 
 test("public catalog graph keeps both viewers in separate lazy boundaries", () => {
   assert.deepEqual(validatePublicRouteIsolation(healthyManifest), []);
+  assert.deepEqual(validateProductViewerPostProcessingIsolation(healthyManifest), []);
+});
+
+test("product viewer rejects an eager showroom post-processing edge", () => {
+  const manifest = structuredClone(healthyManifest);
+  manifest["_post.js"] = {
+    file: "assets/ShowroomPostProcessingPipeline.js",
+    name: "ShowroomPostProcessingPipeline",
+  };
+  manifest["src/viewer/ProductViewerExperience.jsx"].imports.push("_post.js");
+  assert.ok(validateProductViewerPostProcessingIsolation(manifest).length > 0);
 });
 
 test("viewer lookup supports generated shared chunks without a source field", () => {

@@ -1,5 +1,44 @@
 import { useMemo } from "react";
-import { detectProductCapability, getProductQualityProfile, selectProductQualityTier } from "./productQuality";
+import {
+  detectProductCapability,
+  getProductQualityProfile,
+  selectProductQualityTier,
+} from "./productQuality.js";
+
+export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
+  high: Object.freeze({
+    postProcessingEnabled: true,
+    ambientOcclusionEnabled: true,
+    bloomEnabled: true,
+    postProcessingSamples: 16,
+  }),
+  balanced: Object.freeze({
+    postProcessingEnabled: true,
+    ambientOcclusionEnabled: false,
+    bloomEnabled: true,
+    postProcessingSamples: 8,
+  }),
+  constrained: Object.freeze({
+    postProcessingEnabled: false,
+    ambientOcclusionEnabled: false,
+    bloomEnabled: false,
+    postProcessingSamples: 4,
+  }),
+});
+
+export function getShowroomQualityProfile(tier) {
+  const resolvedTier = Object.hasOwn(SHOWROOM_EFFECT_QUALITY, tier) ? tier : "balanced";
+  return {
+    ...getProductQualityProfile(resolvedTier),
+    ...SHOWROOM_EFFECT_QUALITY[resolvedTier],
+    tier: resolvedTier,
+  };
+}
+
+export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
+  if (Object.hasOwn(SHOWROOM_EFFECT_QUALITY, previewTier)) return previewTier;
+  return Object.hasOwn(SHOWROOM_EFFECT_QUALITY, detectedTier) ? detectedTier : "balanced";
+}
 
 // Showroom-v2 (both the public viewer and the admin editor) had zero
 // device-capability-based scaling — every visitor/admin got dpr=uncapped (or
@@ -12,8 +51,9 @@ import { detectProductCapability, getProductQualityProfile, selectProductQuality
 // metric to pass in, so tiering is device-capability-only (no
 // triangle/texture-count downgrade), which still covers the gap that was
 // actually flagged: nothing scaled with device at all.
-export function useShowroomQuality() {
+export function useShowroomQuality({ previewTier = "auto" } = {}) {
   const capability = useMemo(() => detectProductCapability(), []);
-  const tier = useMemo(() => selectProductQualityTier({ capability }), [capability]);
-  return useMemo(() => getProductQualityProfile(tier), [tier]);
+  const detectedTier = useMemo(() => selectProductQualityTier({ capability }), [capability]);
+  const tier = resolveShowroomQualityTier({ detectedTier, previewTier });
+  return useMemo(() => getShowroomQualityProfile(tier), [tier]);
 }

@@ -22,6 +22,15 @@ export default defineConfig({
             return 'react-vendor';
           }
           if (
+            id.includes('/three/examples/jsm/postprocessing/') ||
+            /\/three\/examples\/jsm\/shaders\/(?:GTAO|PoissonDenoise|Copy|LuminosityHighPass|Output)Shader\.js$/.test(id)
+          ) {
+            // Keep these modules in the dynamic showroom pipeline's own
+            // generated chunk. Assigning a manual chunk here makes the shared
+            // Three vendor import that chunk, leaking it into Product Viewer.
+            return undefined;
+          }
+          if (
             id.includes('/three/') ||
             id.includes('/@react-three/fiber/') ||
             id.includes('/@react-three/drei/')

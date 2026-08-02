@@ -17,6 +17,7 @@ import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpa
 import { uniqueVisibleModelUrls } from "../scenePerformance";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
+import { ShowroomPostProcessing } from "../ShowroomPostProcessing";
 import { ProductModalOverlay } from "./ProductModalOverlay";
 import { WaypointNavigation } from "./WaypointNavigation";
 
@@ -171,7 +172,7 @@ function openPlacementModal(placementId, guided) {
   store.openProductModal(placementId);
 }
 
-function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLocked, shadowMapSize }) {
+function ViewerScene({ allowShadows, entered, onModelLoad, showroom, placements, locked, setLocked, shadowMapSize }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
@@ -211,6 +212,7 @@ function ViewerScene({ entered, onModelLoad, showroom, placements, locked, setLo
         </>
       )}
       <ShowroomV2Scene
+        allowShadows={allowShadows}
         showroom={showroom}
         placements={placements}
         hoveredPlacementId={hoveredPlacementId}
@@ -376,7 +378,12 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         dpr={[1, quality.dpr]}
       >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} />
+        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
+        <ShowroomPostProcessing
+          effects={lightingRuntime.postProcessing}
+          quality={quality}
+          transparentShadowMode={lightingRuntime.transparentShadowMode}
+        />
       </Canvas>
       <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">

@@ -19,8 +19,15 @@ deployment is not authorized by this implementation task.
 
 ## Proposed feature plan — daylight and cinematic interior lighting
 
-Status: investigation and planning only. Implementation, schema migration,
-staging and production changes are not authorized by this plan.
+Status: local runtime implementation and verification complete. The compatible
+schema-v3 writer, material-aware shadows, daylight controls, local lights and
+bounded post-processing are implemented. Physical-device/staging acceptance and
+production deployment remain separately authorized operational work.
+
+A production read-only lighting audit on 2026-07-30 found 6 showrooms and 11
+snapshots: all resolve through legacy compatibility, all 11 lack an explicit
+profile, and none exceed light/shadow budgets or have a draft/published profile
+mismatch. No production snapshot was mutated.
 
 ### Investigation findings
 
@@ -52,13 +59,15 @@ upgrade whose defaults preserve the v2 result:
 - Bounded directional-shadow density and softness; defaults match the current
   renderer.
 - A disabled-by-default `postProcessing` object for GTAO and bloom.
-- Add `POINT` to the existing light collection for compatibility. Point lights
-  are free-positioned, have bounded intensity/range and decay `2`, and have no
-  shadow option while the renderer uses VSM.
+- Add a separate `localLights` collection whose first supported type is
+  lowercase `"point"`. Keeping it separate from legacy `ceilingLights` means a
+  rollback reader ignores point lamps instead of coercing them into panels.
+  Point lights are free-positioned, have bounded intensity/range and decay `2`,
+  and have no shadow option while the renderer uses VSM.
 
-Do not rename the persisted `ceilingLights` field in this project. The editor
-may present it as “local lights”, but retaining the field avoids a broad,
-low-value migration. Do not introduce real-time global illumination.
+Do not rename the persisted `ceilingLights` field. Existing panel/spot helpers
+remain ceiling-specific; generic lamp controls operate on `localLights`. Do not
+introduce real-time global illumination.
 
 ### Dependency graph
 
@@ -73,9 +82,31 @@ DLT-1 + DLT-2 + DLT-3 + DLT-5 ─ DLT-6 parity, visual and performance gate
 
 ### DLT-0 — Baseline, fixtures and snapshot-v3 contract
 
-Add pure normalizers and a v2-to-v3 upgrade before rendering changes. Keep new
-features disabled or at their current value for upgraded snapshots, and add
-strict backend range/type validation.
+Use a two-phase contract rollout. First make readers, validation and rendering
+forward-compatible with every v3 field while writers still produce v2. Only
+after rollback tests prove a previous runtime preserves/ignores the new fields
+should writes/backfill stamp v3. Keep new features disabled or at their current
+value for upgraded snapshots, and add strict backend range/type validation.
+
+The persisted shape is:
+
+```json
+{
+  "transparentShadowMode": "legacy | pass-through",
+  "dirTarget": [0, 0, 0],
+  "dirShadowIntensity": 1,
+  "dirShadowBlurSamples": 8,
+  "postProcessing": {
+    "enabled": false,
+    "ambientOcclusion": { "enabled": false, "intensity": 1 },
+    "bloom": { "enabled": false, "strength": 0.3, "radius": 0.2, "threshold": 1 }
+  },
+  "localLights": []
+}
+```
+
+Ranges: shadow intensity `0..1`, VSM blur samples integer `1..16`, AO intensity
+`0..2`, bloom strength/threshold `0..2`, bloom radius `0..1`.
 
 **Likely files:** `frontend/src/showroom-v2/showroomLightingRuntime.js`,
 `backend/src/lib/configSnapshotVersioning.js`,
@@ -84,6 +115,8 @@ strict backend range/type validation.
 **Acceptance criteria:**
 
 - A v2 snapshot upgraded to v3 resolves to the same lights; effects remain off.
+- A v3 snapshot opened and resaved by the previous reader preserves unknown
+  fields and never converts a point light into a panel.
 - Invalid targets, shadow/effect values and point-light fields fail publish
   validation with sanitized errors.
 - Save, undo/redo, reload and publish retain all new fields.
@@ -93,7 +126,9 @@ strict backend range/type validation.
 Extend `enableModelShadows` with an opt-in property-based policy, and apply it to
 normal and instanced showroom models. Opaque and alpha-tested materials remain
 casters. Transparent, partially opaque or transmissive materials pass light.
-Product editor/viewer callers retain legacy behavior.
+  Product editor/viewer callers retain legacy behavior. A mixed-material mesh
+  remains a caster unless all effective materials are pass-through; selective
+  per-group casting is explicitly outside this scope.
 
 **Likely files:** `frontend/src/canvas/modelShadows.js`,
 `frontend/src/showroom-v2/ShowroomV2Scene.jsx`, plus focused tests.
@@ -103,7 +138,8 @@ Product editor/viewer callers retain legacy behavior.
 - With `pass-through`, the room's `BLEND` panes do not enter the shadow map,
   while opaque walls and window-frame primitives still cast shadows.
 - `alphaTest` cutouts keep their silhouette.
-- Material arrays, cloned meshes and instances use the same rule.
+- Material arrays, cloned meshes and instances use the conservative all-material
+  rule consistently.
 - Disabling all shadows is no longer necessary to illuminate the room.
 
 ### DLT-2 — Aim and shape the sun
@@ -121,18 +157,20 @@ restrained hemisphere/fill lighting.
 
 - Target changes alter ray direction and persist through reload/publish.
 - A window-frame fixture projects a clear grid without leaking through walls.
-- Shadow-map bounds follow showroom bounds; controls cannot allocate an
-  unbounded shadow map.
+- The world-space content box is fitted into directional-light camera space,
+  including placement bounds/scales and the room shell; controls cannot allocate
+  an unbounded shadow map.
 
 ### DLT-3 — Add practical lamp lighting
 
-Add non-shadowing `POINT` lights with free placement, intensity, color, distance
-and fixed physical decay. Reuse current light IDs, selection, undo/redo and
-publish budgets. Keep panel/spot behavior compatible; update UI wording where
-“ceiling light” is no longer accurate.
+Add non-shadowing lowercase `"point"` entries under `localLights`, with free
+placement, intensity, color, distance and fixed physical decay. Reuse current
+selection and undo/redo patterns but keep attach/distribute-to-ceiling actions
+strictly limited to `ceilingLights`.
 
-**Likely files:** `frontend/src/showroom-v2/ceilingLights.js`,
+**Likely files:** a new `frontend/src/showroom-v2/localLights.js`,
 `frontend/src/showroom-v2/ShowroomV2Scene.jsx`,
+`frontend/src/admin/showroom-editor/LightingPanel.jsx`,
 `frontend/src/admin/showroom-editor/LightInspector.jsx`,
 `backend/src/lib/showroomService.js`, plus focused tests.
 
@@ -141,14 +179,18 @@ publish budgets. Keep panel/spot behavior compatible; update UI wording where
 - A point light can be put inside a lamp, saved, reloaded and rendered equally
   in editor and public viewer.
 - Distance is bounded and decay remains `2`; point shadows are unavailable.
-- Current 12-light and two-shadow-spot budgets remain enforced.
+- Point lights have a separate bounded budget. Current 12 ceiling-light and
+  two-shadow-spot budgets remain enforced.
+- Ceiling attach/distribution never moves a point light.
 
 ### DLT-4 — Define cinematic settings and quality policy
 
-Add a pure showroom-only quality resolver. Start with GTAO plus bloom on `high`,
-bloom only on `balanced`, and both off on `constrained`; confirm or reduce this
-matrix after benchmarks. Effects remain globally off until an operator applies
-the cinematic preset.
+First build a disposable benchmark spike using the existing representative
+scene, then keep only effects that have measured headroom. The candidate matrix
+is GTAO plus bloom on `high`, bloom only on `balanced`, and both off on
+`constrained`; bloom-only or no post-processing is a valid outcome. Expose the
+resolved quality tier—not only the profile—to a showroom-only resolver. Effects
+remain globally off until an operator applies the cinematic preset.
 
 **Likely files:** a new
 `frontend/src/showroom-v2/showroomLightingQuality.js`, shared quality definitions
@@ -164,8 +206,10 @@ only if required, plus focused resolver tests.
 
 Lazy-load a showroom-only native composer:
 `RenderPass -> GTAOPass (optional) -> UnrealBloomPass (optional) -> OutputPass`.
-Take render ownership only while enabled, invalidate on setting/viewport changes,
-resize and dispose every pass/target, and make metrics include all passes.
+In the editor, take render ownership only while enabled and preserve demand
+idling. In the continuously-rendering public viewer, replace its direct render
+with one composer render without adding a second render. Resize and dispose
+every pass/target, and aggregate renderer counters across all passes.
 
 **Likely files:** a new
 `frontend/src/showroom-v2/ShowroomPostProcessing.jsx`,
@@ -190,13 +234,17 @@ when implementation actually changes the contract.
 
 **Acceptance criteria:**
 
-- At 1280×720 and 1440×900, editor and public viewer match: sun crosses the
+- At 1280×720 and 1440×900, editor and public viewer match at the explicitly
+  selected `high` tier: sun crosses the
   transparent pane, the opaque lattice casts its pattern, local lamps add warm
   pools, and bloom/AO remain restrained.
+- Constrained-tier tests explicitly expect shadows/effects to degrade according
+  to the public quality policy; the editor can preview that same tier.
 - Save/reload, undo/redo, preview, publish and public-view E2E paths pass.
 - Run the 0/4/8/12-light and 0/1/2 shadow-spot matrix with effects off/on for
-  high, balanced and constrained tiers. Record GPU frame time, render calls,
-  triangles and demand-loop idle behavior.
+  high, balanced and constrained tiers. Record p95 frame interval, render calls,
+  triangles and editor demand-loop idle behavior. GPU timing is not claimed
+  without guarded disjoint-timer-query instrumentation.
 - Targeted suites, bundle check and `npm run release:verify` pass before merge.
   Physical-device acceptance remains external evidence if devices are absent.
 
@@ -204,13 +252,24 @@ when implementation actually changes the contract.
 
 Runtime code can fix shadow casting, aim the sun, add local lights and supply
 AO/bloom. It cannot reconstruct missing material data. To reach the reference
-quality, re-author this GLB separately:
+quality, re-author this GLB separately under a new safe relative asset key:
 
 - use realistic metalness/roughness for architectural surfaces;
 - author actual glass transmission or intentional transparency;
 - bake ambient occlusion into the glTF occlusion channel;
 - give lamp shades/bulbs emissive materials or textures;
 - verify normals, wall thickness and UVs.
+
+Never overwrite the existing storage object. Validate the new Asset row, compare
+visual/complexity output, update draft references, publish normally, and retain
+the prior asset for rollback until the cutover is accepted.
+
+Local authoring is complete for
+`models/studio-2-cinematic-v9.glb`: the source texture pixels are fingerprinted
+before acceptance, AO uses UV1, glass uses transmission/IOR, ceiling emitters
+use emissive strength, and model-complexity validation reports `recommended`.
+The public R2 upload, real draft reference update and publish are intentionally
+not performed without provider and release authorization.
 
 Do not implement real-time GI, path tracing, arbitrary per-mesh material
 overrides or automatic material-name guessing in this scope.
@@ -1390,6 +1449,12 @@ proposing removal — this session cannot shortcut that. Table/route removal
 was not attempted (out of scope even once the above closes — it needs its own
 separate reversible migration plan per this criterion).
 
+**Interim read-only evidence, 2026-07-30:** the production count report returned
+`new=1`, `legacy-adapter=0`, `legacy=0`. Zero legacy events is directionally
+correct, but one total runtime event is insufficient evidence for fallback
+removal. The owner must approve either a minimum observation duration or sample
+count before the removal proposal can be considered evidence-backed.
+
 ## Phase 6 — Post-baseline architecture projects (deferred by owner)
 
 These do not block the preceding release baseline and must be planned as separate
@@ -2101,17 +2166,17 @@ Per `tasks/production-readiness-spec.md` §10, gates are cumulative and must
 pass in order.
 
 - [x] **Gate 1** (release candidate allowed): C1, L3, S1, S2 complete —
-      local evidence only; live Render/Vercel config still needs deploy
-      approval before Gate 1 is true in production, not just in the repo.
+      Vercel headers are verified live. Render read-only verification on
+      2026-07-30 found no health-check path and no pre-deploy migration command,
+      so applying the tracked Blueprint still needs deploy approval before
+      Gate 1 is true in production.
 - [~] **Gate 2** (anonymous production release allowed): Gate 1 plus R1, R2,
-      R3, E3 complete (local evidence). O4 partially closed — SLO sign-off,
-      production content-inventory execution, and real iOS/Android/
-      integrated-GPU device evidence remain and require the release owner.
-- [~] **Gate 3** (CUSTOMER account rollout allowed): ACC-002/ACC-003/ACC-004
-      (A2b, A2c) implemented and locally verified, but not yet exercised
-      against a real email provider or in staging. A2 (avatar isolation
-      smoke) and A3 (staged flag rollout) still need explicit staging
-      approval; monitoring evidence and the final human sign-off remain.
+      R3 and E3 are complete. OPS-001 SLOs are approved and OPS-003 production
+      content inventory has run; real iOS/Android/integrated-GPU evidence is
+      the remaining O4 requirement.
+- [x] **Gate 3** (CUSTOMER account rollout allowed): ACC-002/ACC-003/ACC-004,
+      A2 avatar isolation, real Resend delivery and the ordered A3 production
+      rollout are complete with staging/production evidence recorded above.
 - [~] **Gate 4** (production maturity): X1–X7, delivered incrementally, none
       blocking Gate 2 unless measurement shows otherwise. X7 closed
       2026-07-25; X1, X2, X3, X5, X6 closed 2026-07-26 (local evidence
@@ -2120,6 +2185,9 @@ pass in order.
       separation (`ShowroomEditorPage.jsx` 4,681 → 1,650 lines;
       `index.css`'s eager public-route CSS cost cut from 46.4 KB to
       20.2 KB gzip). X4 blocked on device access, same constraint as O4.
-- [ ] Provider, backup, monitoring and rollout evidence is current (O1–O3).
+- [~] Provider, backup, monitoring and rollout evidence is current (O1–O3).
+      Vercel and Render PostgreSQL facts were refreshed read-only on 2026-07-30;
+      recurring backup ownership, an uptime destination and named incident/
+      alert recipients remain open.
 - [ ] No unapproved production mutation occurred.
 - [ ] A human owner makes the final GO/NO-GO decision.

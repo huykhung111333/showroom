@@ -2,16 +2,20 @@
 
 ## Proposed daylight and cinematic lighting
 
-Planning only; no implementation or deployment is authorized yet.
+Runtime implementation and local verification are complete. Deployment and
+physical-device acceptance remain separately authorized operational work.
+Production read-only audit on 2026-07-30 found 6 showrooms/11 snapshots, all
+legacy with no explicit profile, no light/shadow budget violations and no
+draft/published mismatch; no snapshot was changed.
 
-- [ ] DLT-0 Capture visual/performance baselines and add the behavior-preserving snapshot-v3 contract.
-- [ ] DLT-1 Add opt-in pass-through shadows for transparent showroom materials.
-- [ ] DLT-2 Add sun targeting, bounded shadow controls and a window-daylight preset.
-- [ ] DLT-3 Add bounded, non-shadowing free-positioned point lights.
-- [ ] DLT-4 Add normalized GTAO/bloom settings and showroom quality caps.
-- [ ] DLT-5 Add a lazy, disposable, demand-loop-safe composer and accurate metrics.
-- [ ] DLT-6 Prove editor/viewer parity, visual quality, bundle isolation and performance.
-- [ ] ASSET-1 Re-author this room's PBR, glass, AO and emissive materials outside runtime code.
+- [x] DLT-0 Add forward-compatible readers, rollback tests, then enable the behavior-preserving snapshot-v3 writer.
+- [x] DLT-1 Add opt-in pass-through shadows for transparent showroom materials.
+- [x] DLT-2 Add sun targeting, bounded shadow controls and a window-daylight preset.
+- [x] DLT-3 Add bounded point lights in a rollback-safe `localLights` collection.
+- [x] DLT-4 Benchmark a disposable GTAO/bloom spike, then codify measured quality caps.
+- [x] DLT-5 Add a lazy, disposable, demand-loop-safe composer and accurate metrics.
+- [x] DLT-6 Prove editor/viewer parity, visual quality, bundle isolation and performance.
+- [!] ASSET-1 Re-author this room's PBR, glass, AO and emissive materials outside runtime code. Local derivative v9 is authored, texture-preservation checked, Asset-validated and visually smoke-tested; approved R2 upload, draft cutover and publish remain external.
 
 ## Showroom ceiling lighting
 
@@ -73,7 +77,7 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] P1 Record production preview audit findings and exact repair candidates. Closed 2026-07-26: ran `preview:audit` against live production (read-only) — `{"audited": 0, "findings": []}`, zero findings, matching the earlier local dry-run. Saved to `docs/production-preview-audit-2026-07-26.txt`.
 - [x] P2 Await P1 findings and a backup/reference inventory before any production repair. P1 found zero findings, so there is nothing for P2 to repair — closed as a no-op, not skipped.
 - [x] P3 Confirm single preview-worker owner, make claim/output writes idempotent, expose queue depth and oldest-job age (REL-002). Closed 2026-07-26 — no infra change needed (the `render.yaml` worker was never provisioned; GH Actions' hourly cron is already the sole consumer). Found and fixed a real idempotency gap: completion writes weren't guarded against a stale-watchdog-reset job's late result clobbering a fresher one. `npm run preview:queue:report` exposes queue depth/oldest-job age. See `tasks/plan.md` P3 and `docs/OPERATIONS.md`.
-- [~] O1 Verify provider domains, CORS, lifecycle, ownership, SLO and device matrix (Render/R2/Worker partially verified; Vercel, PostgreSQL retention and owner decisions remain). **Acknowledged by release owner 2026-07-27 — deferred to a later session.** Needs: Vercel dashboard login to verify domain/settings directly, PostgreSQL provider retention-policy confirmation, and a named incident owner for production. Device-matrix portion overlaps O4/X4 below.
+- [~] O1 Verify provider domains, CORS, lifecycle, ownership, SLO and device matrix. Vercel project/domain/live headers, Render service/database settings, and R2 CORS/lifecycle/Worker headers were verified read-only on 2026-07-30. Render production has configuration drift: no health path or pre-deploy migration despite the tracked Blueprint. The database is on `free`, so provider PITR/logical exports are unavailable. Applying Render settings, choosing recurring backup/paid plan and naming an incident owner remain. Device-matrix work overlaps O4/X4.
 - [x] O2 Obtain infrastructure approval for backup/restore drill. Closed 2026-07-26 — release owner granted approval.
 - [x] O2 Restore to disposable DB and reconcile core content records. Closed 2026-07-26: `pg_dump` from live production (via a disposable `postgres:17` Docker container — this environment has no `pg_dump`/`psql` installed) restored into a fresh disposable local database; row counts reconciled exactly against production (Product 24/24, Showroom 8/8, Asset 73/73, User 1/1, Organization 0/0). Dump file and disposable DB deleted after verification. See `docs/OPERATIONS.md`.
 - [~] O3 Error monitoring live 2026-07-26: release owner created the Sentry account/project (the one part that needed a third-party signup) and provided backend + frontend DSNs. `SENTRY_DSN`/`SENTRY_ENVIRONMENT` set on Render production and staging (both redeployed, `/api/health` ok); `VITE_SENTRY_DSN` set on Vercel production+preview (redeployed, confirmed aliased to the live domain). See `docs/OPERATIONS.md` OPS-002/O3. Still open: no uptime-monitor destination configured, and no live error has been deliberately watched landing in the Sentry dashboard end-to-end (the capture wiring itself is unit-tested). **Acknowledged by release owner 2026-07-27 — deferred to a later session.** Needs: pick an uptime-monitor service (UptimeRobot/Better Uptime/Pingdom/etc. — a tool + possibly a paid-plan choice only the owner can make) covering `/api/live` and `/api/ready`; decide whether to deliberately trigger a real production 5xx to confirm end-to-end Sentry delivery; name who receives upload/preview/publish/audit-write failure alerts.
@@ -101,7 +105,7 @@ approval or an external dependency. Detailed acceptance criteria are in
 - [x] G2 Instrument new/adapter/legacy runtime-path counts. Closed 2026-07-26 — count-only `TourRuntimeModeCount` table + `POST /api/products/:id/runtime-mode` + `npm run tour:runtime-mode:report`, mirroring the existing hotspot-click-analytics pattern. Verified by backend tests and a real E2E network assertion. See `tasks/plan.md` G2.
 - [x] G2 Canary approved products across required device/input/load scenarios. Automated-emulation canary added 2026-07-26 (Playwright: keyboard nav, mobile viewport, slow load, reload) — real device coverage remains blocked on device access, same as OPS-004/X4, but the release owner explicitly approved this automated-emulation canary as sufficient ("duyệt") 2026-07-26.
 - [x] G3 Obtain product approval before default switch and legacy removal proposal. Default-switch code shipped 2026-07-26 (new products default to `hotspotNavigation.enabled: true`, existing products unaffected); release owner approved 2026-07-26.
-- [~] G3 Observe zero legacy usage before planning reversible removal. Observation window formally started 2026-07-26 (release owner: "start counting now, understanding real time is needed") — the `tour:runtime-mode:report` counters are live in production as of this date; a future session needs to re-run the report after real traffic has accumulated before any removal is proposed. Cannot be completed in this session; no elapsed time can be fabricated. **Acknowledged by release owner 2026-07-27.** No action needed yet — purely time-gated; ask for `npm run tour:runtime-mode:report` to be re-run once enough real traffic has passed, then propose the removal migration.
+- [~] G3 Observe zero legacy usage before planning reversible removal. Interim production report on 2026-07-30, four days after counters went live: `new=1`, `legacy-adapter=0`, `legacy=0`. This is encouraging but only one observed runtime event, so it is not yet strong enough to justify removing the fallback. Re-run after a release-owner-approved minimum window/sample threshold, then write the separate reversible removal migration.
 
 ## Phase 6 — Separate architecture projects (deferred by owner)
 
@@ -121,7 +125,9 @@ Gates are cumulative — see `tasks/plan.md`'s Final release checkpoint.
 - [x] Gate 1 code items from before this spec (C1) are green; L3/S1/S2 remain.
 - [x] Gate 1 fully closed (L3, S1, S2 added) — local evidence only; deploying
       `render.yaml`'s `preDeployCommand` and `frontend/vercel.json`'s headers
-      to live Render/Vercel needs explicit deploy approval.
+      to live Render/Vercel needs explicit deploy approval. Read-only provider
+      verification on 2026-07-30 confirmed Vercel headers are live but Render
+      still has no health-check path or pre-deploy migration command.
 - [~] Gate 2 code items closed (R1, R2, R3, E3); O4 partially closed — SLO
       sign-off and real-device (iOS/Android/integrated-GPU) evidence remain
       and require the release owner. O3 (error monitoring) is now live —

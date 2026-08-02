@@ -11,7 +11,7 @@ history.
   public state. Relational fields are projections for query/index/join use.
 - Existing showrooms retain the `legacy-v1` lighting pipeline until an operator
   explicitly applies `studio-v2` in the editor and publishes normally. Modern
-  preview is local state and does not dirty the draft. Rollback keeps schema-v2
+  preview is local state and does not dirty the draft. Rollback keeps schema-v3
   snapshots intact; it never down-migrates lighting data.
 - Snapshot changes use optimistic revision where implemented. Every
   ProductDraft/ProductPublishedConfig/ShowroomDraft/ShowroomPublishedConfig
@@ -19,9 +19,12 @@ history.
   `backend/src/lib/configSnapshotVersioning.js`); a real future shape change
   registers an upgrade step there instead of an ad-hoc dual-read migration.
   Old rows are converged via a one-time, bounded-batch, dry-run-capable
-  backfill (`npm run config-snapshot:backfill`), not a permanent read-time
-  cost — no route reads `schemaVersion` itself yet, since nothing has needed
-  to branch on it.
+  backfill (`npm run config-snapshot:backfill`) that selects every snapshot
+  below its target version, not only unversioned rows. Showroom responses
+  normalize snapshots to the current reader schema, while
+  `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2 during
+  the reader-first v3 rollout; this avoids requiring a permanent dual-read
+  branch after convergence.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 

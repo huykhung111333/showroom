@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { resolveShowroomPostProcessing } from "../src/showroom-v2/showroomPostProcessingPolicy.js";
+import {
+  createGtaoVisibilityController,
+  shouldExcludeMeshFromGtao,
+} from "../src/showroom-v2/postProcessingVisibility.js";
+import {
+  disposePipeline,
+  resizePipeline,
+} from "../src/showroom-v2/postProcessingLifecycle.js";
+
+test("post-processing obeys both saved config and device quality", () => {
+  const effects = {
+    enabled: true,
+    ambientOcclusion: { enabled: true, intensity: 0.8 },
+    bloom: { enabled: true, strength: 0.2, radius: 0.3, threshold: 1.1 },
+  };
+  assert.deepEqual(resolveShowroomPostProcessing(effects, {
+    postProcessingEnabled: true,
+    ambientOcclusionEnabled: true,
+    bloomEnabled: false,
+    postProcessingSamples: 8,
+  }), {
+    enabled: true,
+    ambientOcclusion: { enabled: true, intensity: 0.8, samples: 8 },
+    bloom: { enabled: false, strength: 0.2, radius: 0.3, threshold: 1.1 },
+  });
+  assert.equal(resolveShowroomPostProcessing(effects, {
+    postProcessingEnabled: false,
+  }).enabled, false);
+});
+
+test("editor and viewer mount the same post-processing pipeline and quality shadow gate", () => {
+  const editor = readFileSync(new URL("../src/admin/ShowroomEditorPage.jsx", import.meta.url), "utf8");
+  const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
+  for (const source of [editor, viewer]) {
+    assert.match(source, /<ShowroomPostProcessing/);
+    assert.match(source, /allowShadows=\{quality\.shadowEnabled\}/);
+  }
+});
+
+test("AO bridge excludes glass and invisible hit proxies independent of shadow mode", () => {
+  const glass = fakeObject({ isMesh: true, material: { transparent: true, opacity: 0.4 } });
+  const wall = fakeObject({ isMesh: true, material: { transparent: false, opacity: 1 } });
+  const hitProxy = fakeObject({
+    isMesh: true,
+    material: { visible: false },
+    userData: { placementHitProxy: true },
+  });
+  const scene = fakeObject({ children: [glass, wall, hitProxy] });
+  const controller = createGtaoVisibilityController(scene);
+
+  assert.equal(shouldExcludeMeshFromGtao(glass), true);
+  assert.equal(shouldExcludeMeshFromGtao(hitProxy), true);
+  assert.equal(shouldExcludeMeshFromGtao(wall), false);
+  assert.throws(() => controller.render(() => {
+    assert.equal(glass.visible, false);
+    assert.equal(wall.visible, true);
+    assert.equal(hitProxy.visible, false);
+    throw new Error("render failed");
+  }), /render failed/);
+  assert.equal(glass.visible, true);
+  assert.equal(wall.visible, true);
+  assert.equal(hitProxy.visible, true);
+  controller.dispose();
+});
+
+test("AO bridge caches exclusions and observes added scene nodes without a per-frame traversal", () => {
+  const glass = fakeObject({ isMesh: true, material: { transparent: true, opacity: 0.5 } });
+  const scene = fakeObject({ children: [glass] });
+  const controller = createGtaoVisibilityController(scene);
+  const traversalsAfterSetup = scene.traversalCount;
+
+  controller.render(() => assert.equal(glass.visible, false));
+  controller.render(() => assert.equal(glass.visible, false));
+  assert.equal(scene.traversalCount, traversalsAfterSetup);
+
+  const addedProxy = fakeObject({
+    isMesh: true,
+    material: { visible: false },
+    userData: { placementHitProxy: true },
+  });
+  scene.children.push(addedProxy);
+  scene.dispatch("childadded", { child: addedProxy });
+  controller.render(() => assert.equal(addedProxy.visible, false));
+  controller.dispose();
+});
+
+test("post-processing resize updates DPR before allocating the new composer size", () => {
+  const calls = [];
+  const composer = {
+    setPixelRatio(value) {
+      calls.push(["pixelRatio", value]);
+    },
+    setSize(width, height) {
+      calls.push(["size", width, height]);
+    },
+  };
+
+  resizePipeline({ composer }, { getPixelRatio: () => 1.5 }, { width: 1280, height: 720 });
+
+  assert.deepEqual(calls, [
+    ["pixelRatio", 1.5],
+    ["size", 1280, 720],
+  ]);
+});
+
+test("post-processing cleanup releases visibility hooks, passes and composer targets once", () => {
+  const disposed = [];
+  const disposable = (name) => ({ dispose: () => disposed.push(name) });
+  const pipeline = {
+    ambientOcclusionPass: disposable("ao"),
+    bloomPass: disposable("bloom"),
+    composer: disposable("composer"),
+    gtaoVisibilityController: disposable("visibility"),
+    outputPass: disposable("output"),
+  };
+
+  disposePipeline(pipeline);
+
+  assert.deepEqual(disposed, ["visibility", "ao", "bloom", "output", "composer"]);
+});
+
+function fakeObject({
+  children = [],
+  isMesh = false,
+  material,
+  userData = {},
+} = {}) {
+  const listeners = new Map();
+  return {
+    children,
+    isMesh,
+    material,
+    traversalCount: 0,
+    userData,
+    visible: true,
+    addEventListener(type, listener) {
+      const entries = listeners.get(type) ?? new Set();
+      entries.add(listener);
+      listeners.set(type, entries);
+    },
+    dispatch(type, event) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    traverse(visit) {
+      this.traversalCount += 1;
+      visit(this);
+      for (const child of this.children) child.traverse(visit);
+    },
+  };
+}

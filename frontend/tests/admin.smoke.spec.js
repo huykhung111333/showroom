@@ -382,6 +382,20 @@ test("environment admin catalog matches asset admin patterns", async ({ page, ex
   await page.route("**/api/admin/environments/legacy-warning", async (route) => {
     await route.fulfill({ contentType: "application/json", body: JSON.stringify(environments[1]) });
   });
+  await page.route("https://assets.example/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith(".png")) {
+      await route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      });
+      return;
+    }
+    await route.fulfill({ status: 204 });
+  });
 
   await openAdmin(page, "/admin/environments", expectConsoleError);
   const table = page.locator(".admin-environments-table");

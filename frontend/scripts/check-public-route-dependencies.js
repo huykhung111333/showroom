@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import {
   INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES,
   validateInitialPublicJavaScript,
+  validateProductViewerPostProcessingIsolation,
   validatePublicRouteIsolation,
 } from "./bundleGraph.js";
 
@@ -20,6 +21,7 @@ for (const chunk of Object.values(manifest)) {
 const budget = validateInitialPublicJavaScript(manifest, gzipSizesByFile);
 const errors = [
   ...validatePublicRouteIsolation(manifest),
+  ...validateProductViewerPostProcessingIsolation(manifest),
   ...budget.errors,
 ];
 

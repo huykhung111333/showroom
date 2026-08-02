@@ -7,16 +7,21 @@ import { assertShowroomDraftReferencesAccessible } from "./showroomReferenceAcce
 import { createPreviewToken } from "./previewTokenService.js";
 import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
 import { ApiError } from "../middleware/errors.js";
-import { normalizeShowroomConfigSnapshot } from "./configSnapshotVersioning.js";
+import {
+  normalizeShowroomConfigSnapshot,
+  prepareShowroomConfigSnapshotForWrite,
+} from "./configSnapshotVersioning.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
 const MANY_WAYPOINTS_WARNING = 20;
 const MAX_CEILING_LIGHTS = 12;
+const MAX_LOCAL_LIGHTS = 8;
 const WALL_THICKNESS = 0.3;
 const DEFAULT_VISITOR_RADIUS = 50;
 const DEFAULT_ROOM_WIDTH = 20;
 const DEFAULT_ROOM_DEPTH = 20;
+const DEFAULT_DIRECTIONAL_POSITION = Object.freeze([5, 10, 5]);
 
 // Top-level config keys the editor always sends. A draft patch missing them is a
 // client bug that would otherwise silently wipe whole sub-objects on merge.
@@ -82,7 +87,10 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
     return client.showroomDraft.update({
       where: { showroomId },
       data: {
-        configSnapshot: normalizeShowroomConfigSnapshot({ ...current, ...configPatch }),
+        configSnapshot: prepareShowroomConfigSnapshotForWrite(
+          { ...current, ...configPatch },
+          { storedSchemaVersion: current.schemaVersion },
+        ),
         version: { increment: 1 },
       },
     });
@@ -97,7 +105,7 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
     data: {
       id: randomUUID(),
       showroomId,
-      configSnapshot: normalizeShowroomConfigSnapshot({ ...createDefaultShowroomConfig(showroom), ...configPatch }),
+      configSnapshot: prepareShowroomConfigSnapshotForWrite({ ...createDefaultShowroomConfig(showroom), ...configPatch }),
       ...createPreviewToken(),
     },
   });
@@ -147,7 +155,10 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
   return client.showroomDraft.update({
     where: { showroomId },
     data: {
-      configSnapshot: normalizeShowroomConfigSnapshot(nextConfig),
+      configSnapshot: prepareShowroomConfigSnapshotForWrite(
+        nextConfig,
+        { storedSchemaVersion: current.schemaVersion },
+      ),
       version: { increment: 1 },
     },
   });
@@ -176,7 +187,7 @@ export async function transitionShowroomStatus(showroomId, targetStatus, client 
             id: randomUUID(),
             showroomId,
             ...createPreviewToken(),
-            configSnapshot: createDefaultShowroomConfig(showroom),
+            configSnapshot: prepareShowroomConfigSnapshotForWrite(createDefaultShowroomConfig(showroom)),
           },
         });
       }
@@ -198,9 +209,9 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
   });
   if (!showroom) throw new ApiError(404, "Showroom not found");
 
-  const config = showroom.draft?.configSnapshot
+  const config = normalizeShowroomConfigSnapshot(showroom.draft?.configSnapshot
     ? objectOrEmpty(showroom.draft.configSnapshot)
-    : createDefaultShowroomConfig(showroom);
+    : createDefaultShowroomConfig(showroom));
 
   await assertShowroomDraftReferencesAccessible(actor, config, client);
 
@@ -218,11 +229,6 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
       path: "gallery",
       label: "Gallery item",
       codePrefix: "GALLERY_ITEM",
-    }),
-    ...validateSceneCollectionIds(config.lightingConfig?.ceilingLights, {
-      path: "lightingConfig.ceilingLights",
-      label: "Ceiling light",
-      codePrefix: "CEILING_LIGHT",
     }),
     ...validateSceneCollectionIds(config.roomConfig?.navigation?.waypoints, {
       path: "roomConfig.navigation.waypoints",
@@ -261,6 +267,7 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
   }
 
   validateCeilingLights(objectOrEmpty(config.lightingConfig), errors, warnings);
+  validateLocalLights(objectOrEmpty(config.lightingConfig), errors);
 
   const environmentConfig = objectOrEmpty(config.environmentConfig);
   if (environmentConfig.id) {
@@ -410,9 +417,9 @@ export async function publishShowroomDraft(showroomId, actor, client = prisma) {
     include: showroomInclude,
   });
   if (!showroom) throw new ApiError(404, "Showroom not found");
-  const config = showroom.draft?.configSnapshot
+  const config = normalizeShowroomConfigSnapshot(showroom.draft?.configSnapshot
     ? objectOrEmpty(showroom.draft.configSnapshot)
-    : createDefaultShowroomConfig(showroom);
+    : createDefaultShowroomConfig(showroom));
 
   return client.$transaction(async (tx) => {
     const liveFields = extractShowroomLiveFields(config);
@@ -427,7 +434,9 @@ export async function publishShowroomDraft(showroomId, actor, client = prisma) {
         })),
       });
     }
-    const publishedSnapshot = normalizeShowroomConfigSnapshot(config);
+    const publishedSnapshot = prepareShowroomConfigSnapshotForWrite(config, {
+      storedSchemaVersion: showroom.draft?.configSnapshot?.schemaVersion,
+    });
     await tx.showroomPublishedConfig.upsert({
       where: { showroomId },
       create: {
@@ -516,7 +525,7 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
 }
 
 export async function serializeShowroomConfig(req, config, environmentCache = new Map()) {
-  const snapshot = objectOrEmpty(config);
+  const snapshot = normalizeShowroomConfigSnapshot(objectOrEmpty(config));
   const [thumbnailUrl, gallery] = await Promise.all([
     snapshot.thumbnailAssetId
       ? resolveImageAssetPublicUrl(req, snapshot.thumbnailAssetId)
@@ -886,7 +895,7 @@ function defaultLightingConfig() {
     dirEnabled: true,
     dirIntensity: 1.0,
     dirColor: "#ffffff",
-    dirPosition: [5, 10, 5],
+    dirPosition: [...DEFAULT_DIRECTIONAL_POSITION],
     fillEnabled: true,
     fillIntensity: 0.35,
     fillColor: "#ffffff",
@@ -976,8 +985,10 @@ function findInvalidPlacementScale(placements) {
 }
 
 function isNumberInRange(value, min, max) {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= min && number <= max;
+  return typeof value === "number"
+    && Number.isFinite(value)
+    && value >= min
+    && value <= max;
 }
 
 function horizontalLength(value) {
@@ -996,6 +1007,155 @@ function issue(code, field, message) {
 export function validateCeilingLights(lightingConfig, errors, warnings) {
   const lights = Array.isArray(lightingConfig.ceilingLights) ? lightingConfig.ceilingLights : [];
   const validationIssues = lightingConfig.renderProfile === "studio-v2" ? errors : warnings;
+  errors.push(...validateSceneCollectionIds(lights, {
+    path: "lightingConfig.ceilingLights",
+    label: "Ceiling light",
+    codePrefix: "CEILING_LIGHT",
+  }));
+  if (
+    lightingConfig.transparentShadowMode !== undefined
+    && !["legacy", "pass-through"].includes(lightingConfig.transparentShadowMode)
+  ) {
+    validationIssues.push(issue(
+      "INVALID_TRANSPARENT_SHADOW_MODE",
+      "lightingConfig.transparentShadowMode",
+      "Transparent shadow mode must be legacy or pass-through",
+    ));
+  }
+  if (lightingConfig.dirTarget !== undefined && !isVec3(lightingConfig.dirTarget)) {
+    validationIssues.push(issue(
+      "INVALID_DIRECTIONAL_LIGHT_TARGET",
+      "lightingConfig.dirTarget",
+      "Directional light target must be [x,y,z]",
+    ));
+  }
+  const effectiveDirectionalPosition = isVec3(lightingConfig.dirPosition)
+    ? lightingConfig.dirPosition
+    : DEFAULT_DIRECTIONAL_POSITION;
+  if (
+    isVec3(lightingConfig.dirTarget)
+    && Math.hypot(
+      lightingConfig.dirTarget[0] - effectiveDirectionalPosition[0],
+      lightingConfig.dirTarget[1] - effectiveDirectionalPosition[1],
+      lightingConfig.dirTarget[2] - effectiveDirectionalPosition[2],
+    ) < 0.001
+  ) {
+    validationIssues.push(issue(
+      "INVALID_DIRECTIONAL_LIGHT_DIRECTION",
+      "lightingConfig.dirTarget",
+      "Directional light target must differ from its position",
+    ));
+  }
+  if (
+    lightingConfig.dirShadowIntensity !== undefined
+    && !isNumberInRange(lightingConfig.dirShadowIntensity, 0, 1)
+  ) {
+    validationIssues.push(issue(
+      "INVALID_DIRECTIONAL_SHADOW_INTENSITY",
+      "lightingConfig.dirShadowIntensity",
+      "Directional shadow intensity must be between 0 and 1",
+    ));
+  }
+  if (
+    lightingConfig.dirShadowBlurSamples !== undefined
+    && (
+      !Number.isInteger(lightingConfig.dirShadowBlurSamples)
+      || !isNumberInRange(lightingConfig.dirShadowBlurSamples, 1, 16)
+    )
+  ) {
+    validationIssues.push(issue(
+      "INVALID_DIRECTIONAL_SHADOW_BLUR_SAMPLES",
+      "lightingConfig.dirShadowBlurSamples",
+      "Directional shadow blur samples must be an integer between 1 and 16",
+    ));
+  }
+
+  if (lightingConfig.postProcessing !== undefined) {
+    const postProcessing = lightingConfig.postProcessing;
+    if (!postProcessing || typeof postProcessing !== "object" || Array.isArray(postProcessing)) {
+      validationIssues.push(issue(
+        "INVALID_POST_PROCESSING",
+        "lightingConfig.postProcessing",
+        "Post-processing settings must be an object",
+      ));
+    } else {
+      if (postProcessing.enabled !== undefined && typeof postProcessing.enabled !== "boolean") {
+        validationIssues.push(issue(
+          "INVALID_POST_PROCESSING_ENABLED",
+          "lightingConfig.postProcessing.enabled",
+          "Post-processing enabled must be a boolean",
+        ));
+      }
+      const ambientOcclusion = postProcessing.ambientOcclusion;
+      if (ambientOcclusion !== undefined) {
+        if (!ambientOcclusion || typeof ambientOcclusion !== "object" || Array.isArray(ambientOcclusion)) {
+          validationIssues.push(issue(
+            "INVALID_AMBIENT_OCCLUSION",
+            "lightingConfig.postProcessing.ambientOcclusion",
+            "Ambient occlusion settings must be an object",
+          ));
+        } else {
+          if (ambientOcclusion.enabled !== undefined && typeof ambientOcclusion.enabled !== "boolean") {
+            validationIssues.push(issue(
+              "INVALID_AMBIENT_OCCLUSION_ENABLED",
+              "lightingConfig.postProcessing.ambientOcclusion.enabled",
+              "Ambient occlusion enabled must be a boolean",
+            ));
+          }
+          if (
+            ambientOcclusion.intensity !== undefined
+            && !isNumberInRange(ambientOcclusion.intensity, 0, 2)
+          ) {
+            validationIssues.push(issue(
+              "INVALID_AMBIENT_OCCLUSION_INTENSITY",
+              "lightingConfig.postProcessing.ambientOcclusion.intensity",
+              "Ambient occlusion intensity must be between 0 and 2",
+            ));
+          }
+        }
+      }
+      const bloom = postProcessing.bloom;
+      if (bloom !== undefined) {
+        if (!bloom || typeof bloom !== "object" || Array.isArray(bloom)) {
+          validationIssues.push(issue(
+            "INVALID_BLOOM",
+            "lightingConfig.postProcessing.bloom",
+            "Bloom settings must be an object",
+          ));
+        } else {
+          if (bloom.enabled !== undefined && typeof bloom.enabled !== "boolean") {
+            validationIssues.push(issue(
+              "INVALID_BLOOM_ENABLED",
+              "lightingConfig.postProcessing.bloom.enabled",
+              "Bloom enabled must be a boolean",
+            ));
+          }
+          if (bloom.strength !== undefined && !isNumberInRange(bloom.strength, 0, 2)) {
+            validationIssues.push(issue(
+              "INVALID_BLOOM_STRENGTH",
+              "lightingConfig.postProcessing.bloom.strength",
+              "Bloom strength must be between 0 and 2",
+            ));
+          }
+          if (bloom.radius !== undefined && !isNumberInRange(bloom.radius, 0, 1)) {
+            validationIssues.push(issue(
+              "INVALID_BLOOM_RADIUS",
+              "lightingConfig.postProcessing.bloom.radius",
+              "Bloom radius must be between 0 and 1",
+            ));
+          }
+          if (bloom.threshold !== undefined && !isNumberInRange(bloom.threshold, 0, 2)) {
+            validationIssues.push(issue(
+              "INVALID_BLOOM_THRESHOLD",
+              "lightingConfig.postProcessing.bloom.threshold",
+              "Bloom threshold must be between 0 and 2",
+            ));
+          }
+        }
+      }
+    }
+  }
+
   if (lights.length > MAX_CEILING_LIGHTS) {
     errors.push(issue("TOO_MANY_CEILING_LIGHTS", "lightingConfig.ceilingLights", `Showroom has ${lights.length} ceiling lights; 12 is the publish limit`));
   }
@@ -1005,17 +1165,8 @@ export function validateCeilingLights(lightingConfig, errors, warnings) {
     errors.push(issue("TOO_MANY_SHADOW_SPOTLIGHTS", "lightingConfig.ceilingLights", "At most 2 spotlights may request shadows"));
   }
 
-  const lightIds = new Set();
   lights.forEach((light, index) => {
     const prefix = `lightingConfig.ceilingLights[${index}]`;
-    const lightId = typeof light?.id === "string" ? light.id.trim() : "";
-    if (!lightId) {
-      validationIssues.push(issue("MISSING_CEILING_LIGHT_ID", `${prefix}.id`, "Ceiling light id is required"));
-    } else if (lightIds.has(lightId)) {
-      validationIssues.push(issue("DUPLICATE_CEILING_LIGHT_ID", `${prefix}.id`, "Ceiling light ids must be unique"));
-    } else {
-      lightIds.add(lightId);
-    }
     if (!["panel", "spot"].includes(light?.type)) {
       validationIssues.push(issue("INVALID_CEILING_LIGHT_TYPE", `${prefix}.type`, "Ceiling light type must be panel or spot"));
     }
@@ -1049,6 +1200,73 @@ export function validateCeilingLights(lightingConfig, errors, warnings) {
       if (light.distance !== undefined && !isNumberInRange(light.distance, 0, 50)) {
         validationIssues.push(issue("INVALID_CEILING_LIGHT_DISTANCE", `${prefix}.distance`, "Spotlight distance must be between 0 and 50"));
       }
+    }
+  });
+}
+
+export function validateLocalLights(lightingConfig, errors) {
+  if (lightingConfig.localLights !== undefined && !Array.isArray(lightingConfig.localLights)) {
+    errors.push(issue(
+      "INVALID_LOCAL_LIGHTS",
+      "lightingConfig.localLights",
+      "Local lights must be an array",
+    ));
+    return;
+  }
+  const lights = Array.isArray(lightingConfig.localLights) ? lightingConfig.localLights : [];
+  const ceilingLightIds = new Set(
+    (Array.isArray(lightingConfig.ceilingLights) ? lightingConfig.ceilingLights : [])
+      .map((light) => typeof light?.id === "string" ? light.id.trim() : "")
+      .filter(Boolean),
+  );
+  if (lights.length > MAX_LOCAL_LIGHTS) {
+    errors.push(issue(
+      "TOO_MANY_LOCAL_LIGHTS",
+      "lightingConfig.localLights",
+      `Showroom has ${lights.length} local lights; ${MAX_LOCAL_LIGHTS} is the publish limit`,
+    ));
+  }
+
+  const lightIds = new Set();
+  lights.forEach((light, index) => {
+    const prefix = `lightingConfig.localLights[${index}]`;
+    const lightId = typeof light?.id === "string" ? light.id.trim() : "";
+    if (!lightId) {
+      errors.push(issue("MISSING_LOCAL_LIGHT_ID", `${prefix}.id`, "Local light id is required"));
+    } else if (lightIds.has(lightId)) {
+      errors.push(issue("DUPLICATE_LOCAL_LIGHT_ID", `${prefix}.id`, "Local light ids must be unique"));
+    } else if (ceilingLightIds.has(lightId)) {
+      errors.push(issue(
+        "DUPLICATE_LIGHT_ID_ACROSS_COLLECTIONS",
+        `${prefix}.id`,
+        "Ceiling and local light ids must be unique across the showroom",
+      ));
+    } else {
+      lightIds.add(lightId);
+    }
+    if (light?.type !== "point") {
+      errors.push(issue("INVALID_LOCAL_LIGHT_TYPE", `${prefix}.type`, "Local light type must be point"));
+    }
+    if (light?.enabled !== undefined && typeof light.enabled !== "boolean") {
+      errors.push(issue("INVALID_LOCAL_LIGHT_ENABLED", `${prefix}.enabled`, "Local light enabled must be a boolean"));
+    }
+    if (!isVec3(light?.position)) {
+      errors.push(issue("INVALID_LOCAL_LIGHT_POSITION", `${prefix}.position`, "Local light position must be [x,y,z]"));
+    }
+    if (light?.color !== undefined && !/^#[0-9a-f]{6}$/i.test(String(light.color))) {
+      errors.push(issue("INVALID_LOCAL_LIGHT_COLOR", `${prefix}.color`, "Local light color must be a six-digit hex color"));
+    }
+    if (light?.intensity !== undefined && !isNumberInRange(light.intensity, 0, 50)) {
+      errors.push(issue("INVALID_LOCAL_LIGHT_INTENSITY", `${prefix}.intensity`, "Local light intensity must be between 0 and 50"));
+    }
+    if (light?.distance !== undefined && !isNumberInRange(light.distance, 0, 50)) {
+      errors.push(issue("INVALID_LOCAL_LIGHT_DISTANCE", `${prefix}.distance`, "Local light distance must be between 0 and 50"));
+    }
+    if (light?.decay !== undefined && light.decay !== 2) {
+      errors.push(issue("INVALID_LOCAL_LIGHT_DECAY", `${prefix}.decay`, "Local point-light decay must be 2"));
+    }
+    if (light?.castShadow !== undefined && light.castShadow !== false) {
+      errors.push(issue("LOCAL_LIGHT_SHADOW_UNSUPPORTED", `${prefix}.castShadow`, "Local point-light shadows are not supported"));
     }
   });
 }

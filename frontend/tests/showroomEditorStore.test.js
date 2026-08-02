@@ -186,6 +186,26 @@ describe("showroom editor undo coalescing", () => {
     getState().undo();
     assert.equal(getState().draftConfig.roomConfig.eyeHeight, initialEyeHeight);
   });
+
+  it("keeps atomic lighting actions as separate undo entries", () => {
+    const before = getState().undoStack.length;
+    const initialProfile = getState().draftConfig.lightingConfig.renderProfile;
+    getState().updateLightingConfig(
+      { renderProfile: "studio-v2" },
+      "apply_window_daylight",
+    );
+    getState().updateLightingConfig(
+      { localLights: [{ id: "point-1", type: "point" }] },
+      "add_local_light",
+    );
+
+    assert.equal(getState().undoStack.length, before + 2);
+    getState().undo();
+    assert.deepEqual(getState().draftConfig.lightingConfig.localLights, undefined);
+    assert.equal(getState().draftConfig.lightingConfig.renderProfile, "studio-v2");
+    getState().undo();
+    assert.equal(getState().draftConfig.lightingConfig.renderProfile, initialProfile);
+  });
 });
 
 describe("showroom editor room shell placement role", () => {

@@ -22,6 +22,14 @@ import {
   MAX_CEILING_LIGHTS,
   kelvinToHex,
 } from "../../showroom-v2/ceilingLights";
+import {
+  createWindowDaylightLightingConfig,
+  TRANSPARENT_SHADOW_MODES,
+} from "../../showroom-v2/showroomLightingRuntime";
+import {
+  LOCAL_LIGHT_TYPES,
+  MAX_LOCAL_LIGHTS,
+} from "../../showroom-v2/localLights";
 
 const KELVIN_PRESETS = [
   { label: "2.7K", value: 2700 },
@@ -47,21 +55,30 @@ function writePresets(presets) {
 
 export function LightingPanel({
   ceilingLights,
+  localLights = [],
   canAutoDistribute = true,
   isLegacyLighting,
   lightingConfig,
+  qualityPreviewTier = "auto",
+  resolvedQualityTier = "balanced",
   previewModernLighting,
   selectedLightId,
   onLighting,
+  onQualityPreviewTierChange,
   onApplyModernLighting,
   onAttachAllToCeiling,
   onCancelModernLightingPreview,
   onPreviewModernLighting,
   onAddLight,
   onSelectLight,
+  onSelectLocalLight,
   onUpdateLight,
   onRemoveLight,
   onDuplicateLight,
+  onAddLocalLight,
+  onUpdateLocalLight,
+  onRemoveLocalLight,
+  onDuplicateLocalLight,
   onAutoDistribute,
   onCancelAutoDistribute = () => {},
   onPreviewAutoDistribute = () => {},
@@ -85,6 +102,13 @@ export function LightingPanel({
   const dirIntensity = lightingConfig?.dirIntensity ?? DEFAULT_DIR_INTENSITY;
   const dirColor = lightingConfig?.dirColor ?? DEFAULT_KEY_LIGHT_COLOR;
   const dirPosition = lightingConfig?.dirPosition ?? DEFAULT_KEY_LIGHT_POSITION;
+  const dirTarget = lightingConfig?.dirTarget ?? [0, 0, 0];
+  const dirShadowIntensity = lightingConfig?.dirShadowIntensity ?? 1;
+  const dirShadowBlurSamples = lightingConfig?.dirShadowBlurSamples ?? 8;
+  const transparentShadowMode = lightingConfig?.transparentShadowMode ?? TRANSPARENT_SHADOW_MODES.LEGACY;
+  const postProcessing = lightingConfig?.postProcessing ?? {};
+  const ambientOcclusion = postProcessing.ambientOcclusion ?? {};
+  const bloom = postProcessing.bloom ?? {};
 
   const fillEnabled = lightingConfig?.fillEnabled !== false;
   const fillIntensity = lightingConfig?.fillIntensity ?? DEFAULT_FILL_LIGHT_INTENSITY;
@@ -165,6 +189,16 @@ export function LightingPanel({
               count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
             })}</span>
           </div>
+          <button
+            type="button"
+            className="v2-toolbar-btn v2-toolbar-btn--wide"
+            onClick={() => onLighting(
+              createWindowDaylightLightingConfig(lightingConfig),
+              "apply_window_daylight",
+            )}
+          >
+            {t("lighting.windowDaylightPreset")}
+          </button>
           <QuickLightControl
             checked={ambientEnabled}
             disabled={!ambientEnabled}
@@ -222,6 +256,128 @@ export function LightingPanel({
 
         <LightingDisclosure
           compact
+          title={t("lighting.postProcessing")}
+          summary={postProcessing.enabled ? t("lighting.postProcessingOn") : t("lighting.postProcessingOff")}
+        >
+          <label className="v2-prop-group">
+            <span>{t("lighting.previewQualityTier")}</span>
+            <select
+              value={qualityPreviewTier}
+              onChange={(event) => onQualityPreviewTierChange?.(event.target.value)}
+            >
+              <option value="auto">
+                {t("lighting.previewQualityAuto", {
+                  tier: t(`lighting.qualityTier.${resolvedQualityTier}`),
+                })}
+              </option>
+              <option value="high">{t("lighting.qualityTier.high")}</option>
+              <option value="balanced">{t("lighting.qualityTier.balanced")}</option>
+              <option value="constrained">{t("lighting.qualityTier.constrained")}</option>
+            </select>
+            <small>{t("lighting.previewQualityTierHint")}</small>
+          </label>
+          <label className="v2-toggle">
+            <input
+              type="checkbox"
+              checked={postProcessing.enabled === true}
+              onChange={(event) => onLighting({
+                postProcessing: { ...postProcessing, enabled: event.target.checked },
+              })}
+            />
+            {t("lighting.enablePostProcessing")}
+          </label>
+          <label className="v2-toggle">
+            <input
+              type="checkbox"
+              disabled={postProcessing.enabled !== true}
+              checked={ambientOcclusion.enabled === true}
+              onChange={(event) => onLighting({
+                postProcessing: {
+                  ...postProcessing,
+                  ambientOcclusion: {
+                    ...ambientOcclusion,
+                    enabled: event.target.checked,
+                  },
+                },
+              })}
+            />
+            {t("lighting.ambientOcclusion")}
+          </label>
+          <label className="v2-prop-group">
+            <span>{t("lighting.ambientOcclusionIntensity")}</span>
+            <input
+              type="number"
+              min={0}
+              max={2}
+              step={0.05}
+              disabled={postProcessing.enabled !== true || ambientOcclusion.enabled !== true}
+              value={ambientOcclusion.intensity ?? 1}
+              onChange={(event) => onLighting({
+                postProcessing: {
+                  ...postProcessing,
+                  ambientOcclusion: {
+                    ...ambientOcclusion,
+                    intensity: Number(event.target.value),
+                  },
+                },
+              })}
+            />
+          </label>
+          <label className="v2-toggle">
+            <input
+              type="checkbox"
+              disabled={postProcessing.enabled !== true}
+              checked={bloom.enabled === true}
+              onChange={(event) => onLighting({
+                postProcessing: {
+                  ...postProcessing,
+                  bloom: { ...bloom, enabled: event.target.checked },
+                },
+              })}
+            />
+            {t("lighting.bloom")}
+          </label>
+          <div className="v2-compact-field-grid">
+            <label className="v2-prop-group">
+              <span>{t("lighting.bloomStrength")}</span>
+              <input
+                type="number"
+                min={0}
+                max={2}
+                step={0.05}
+                disabled={postProcessing.enabled !== true || bloom.enabled !== true}
+                value={bloom.strength ?? 0.3}
+                onChange={(event) => onLighting({
+                  postProcessing: {
+                    ...postProcessing,
+                    bloom: { ...bloom, strength: Number(event.target.value) },
+                  },
+                })}
+              />
+            </label>
+            <label className="v2-prop-group">
+              <span>{t("lighting.bloomThreshold")}</span>
+              <input
+                type="number"
+                min={0}
+                max={2}
+                step={0.05}
+                disabled={postProcessing.enabled !== true || bloom.enabled !== true}
+                value={bloom.threshold ?? 1}
+                onChange={(event) => onLighting({
+                  postProcessing: {
+                    ...postProcessing,
+                    bloom: { ...bloom, threshold: Number(event.target.value) },
+                  },
+                })}
+              />
+            </label>
+          </div>
+          <p className="v2-panel-msg">{t("lighting.postProcessingQualityHint")}</p>
+        </LightingDisclosure>
+
+        <LightingDisclosure
+          compact
           title={t("lighting.advancedLighting")}
           summary={t("lighting.colorsAndPositions")}
         >
@@ -264,6 +420,58 @@ export function LightingPanel({
               disabled={!dirEnabled}
               onChange={(next) => onLighting({ dirPosition: next })}
             />
+            <VectorField
+              label={t("lighting.target")}
+              value={dirTarget}
+              step={0.5}
+              disabled={!dirEnabled}
+              onChange={(next) => onLighting({ dirTarget: next })}
+            />
+            <label className="v2-prop-group">
+              <span>{t("lighting.shadowIntensity")}</span>
+              <input
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                disabled={!dirEnabled || !shadowEnabled}
+                value={dirShadowIntensity}
+                onChange={(event) => onLighting({
+                  dirShadowIntensity: Number(event.target.value),
+                })}
+              />
+            </label>
+            <label className="v2-prop-group">
+              <span>{t("lighting.shadowSoftness")}</span>
+              <input
+                type="number"
+                min={1}
+                max={16}
+                step={1}
+                disabled={!dirEnabled || !shadowEnabled}
+                value={dirShadowBlurSamples}
+                onChange={(event) => onLighting({
+                  dirShadowBlurSamples: Math.round(Number(event.target.value)),
+                })}
+              />
+            </label>
+            <label className="v2-prop-group">
+              <span>{t("lighting.transparentShadowMode")}</span>
+              <select
+                value={transparentShadowMode}
+                disabled={!dirEnabled || !shadowEnabled}
+                onChange={(event) => onLighting({
+                  transparentShadowMode: event.target.value,
+                })}
+              >
+                <option value={TRANSPARENT_SHADOW_MODES.LEGACY}>
+                  {t("lighting.transparentShadowLegacy")}
+                </option>
+                <option value={TRANSPARENT_SHADOW_MODES.PASS_THROUGH}>
+                  {t("lighting.transparentShadowPassThrough")}
+                </option>
+              </select>
+            </label>
           </section>
           <section className="v2-lighting-advanced-group is-vector">
             <strong>{t("lighting.advancedFillLabel")}</strong>
@@ -355,6 +563,35 @@ export function LightingPanel({
             {t("lighting.attachAllToCeiling")}
           </button>
         )}
+        <div className="v2-lp-section-header">
+          <span>
+            {t("lighting.localLights")}
+            <InfoHint text={t("lighting.localLightsHint")} />
+          </span>
+          <span>{localLights.length}/{MAX_LOCAL_LIGHTS}</span>
+        </div>
+        <button
+          type="button"
+          className="v2-toolbar-btn v2-toolbar-btn--wide"
+          disabled={localLights.length >= MAX_LOCAL_LIGHTS}
+          onClick={onAddLocalLight}
+        >
+          <Plus size={12} /> {t("lighting.addPointLight")}
+        </button>
+        <div className="v2-lp-light-list">
+          {localLights.map((light) => (
+            <LightRow
+              key={light.id}
+              light={light}
+              selected={light.id === selectedLightId}
+              canDuplicate={localLights.length < MAX_LOCAL_LIGHTS}
+              onSelect={() => onSelectLocalLight(light.id)}
+              onToggleEnabled={() => onUpdateLocalLight(light.id, { enabled: !light.enabled })}
+              onDuplicate={() => onDuplicateLocalLight(light.id)}
+              onRemove={() => onRemoveLocalLight(light.id)}
+            />
+          ))}
+        </div>
         {placingOnSurface && (
           <p className="v2-lp-warn is-info">
             {t("lighting.clickCeilingSurfaceHint")}
@@ -369,6 +606,7 @@ export function LightingPanel({
             type="range" min={0} max={3} step={0.05}
             value={ceilingScaleDraft}
             className="v2-lp-scale-slider"
+            aria-label={t("lighting.ceilingScale")}
             onChange={(e) => handleCeilingScaleChange(Number(e.target.value))}
           />
           <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
@@ -541,6 +779,11 @@ function QuickLightControl({
 
 function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, onDuplicate, onRemove }) {
   const { t } = useTranslation("showroomEditor");
+  const typeLabel = light.type === LOCAL_LIGHT_TYPES.POINT
+    ? t("lighting.point")
+    : light.type === CEILING_LIGHT_TYPES.SPOT
+      ? t("lighting.spot")
+      : t("lighting.panel");
   return (
     <div className={`v2-lp-light-row${selected ? " is-selected" : ""}${!light.enabled ? " is-disabled" : ""}`}>
       <button
@@ -556,7 +799,7 @@ function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, on
       </button>
       <button type="button" className="v2-lp-light-label" onClick={onSelect}>
         <span>{light.label}</span>
-        <small>{light.type === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot") : t("lighting.panel")} · {light.intensity.toFixed(1)}</small>
+        <small>{typeLabel} · {light.intensity.toFixed(1)}</small>
       </button>
       <button
         type="button"
@@ -581,26 +824,39 @@ function LightRow({ canDuplicate, light, selected, onSelect, onToggleEnabled, on
 
 export function KelvinPicker({ color, onUpdate }) {
   const { t } = useTranslation("showroomEditor");
+  const normalizedColor = color?.toLowerCase();
+  const selectedPreset = KELVIN_PRESETS.find(({ value }) => (
+    kelvinToHex(value).toLowerCase() === normalizedColor
+  ));
+
   return (
     <div className="v2-kelvin-row">
-      <span className="v2-kelvin-label">{t("lighting.colorTemp")}</span>
-      <div className="v2-kelvin-presets">
+      <div className="v2-kelvin-heading">
+        <span className="v2-kelvin-label">{t("lighting.colorTemperaturePresets")}</span>
+        {!selectedPreset && (
+          <span className="v2-kelvin-custom">{t("lighting.customColor")}</span>
+        )}
+      </div>
+      <div className="v2-kelvin-presets" role="group" aria-label={t("lighting.colorTemperaturePresets")}>
         {KELVIN_PRESETS.map(({ label, value }) => {
           const hex = kelvinToHex(value);
+          const isSelected = hex.toLowerCase() === normalizedColor;
           return (
             <button
               key={value}
               type="button"
-              className={`v2-kelvin-chip${hex === color ? " is-selected" : ""}`}
-              style={{ background: hex }}
-              title={`${value}K`}
+              className={`v2-kelvin-chip${isSelected ? " is-selected" : ""}`}
+              aria-pressed={isSelected}
+              title={t("lighting.colorTemperaturePresetTitle", { value })}
               onClick={() => onUpdate({ color: hex })}
             >
+              <span className="v2-kelvin-chip-swatch" style={{ backgroundColor: hex }} aria-hidden="true" />
               {label}
             </button>
           );
         })}
       </div>
+      <p className="v2-kelvin-hint">{t("lighting.colorTemperatureHint")}</p>
     </div>
   );
 }

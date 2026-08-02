@@ -220,6 +220,21 @@ test("reports showroom editor 100-placement interaction performance", async ({ p
   }
 });
 
+for (const lightCount of [0, 4, 8, 12]) {
+  test(`records the cinematic lighting budget matrix for ${lightCount} lights`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    await runLightingMatrixForCount({
+      lightCount,
+      page,
+      request,
+      testInfo,
+    });
+  });
+}
+
 test("records public catalog web vitals on the approved network profiles", async ({ page }, testInfo) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
@@ -341,12 +356,164 @@ async function collectResourceMetrics(page) {
   );
 }
 
+async function runLightingMatrixForCount({
+  lightCount,
+  page,
+  request,
+  testInfo,
+}) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const showroom = await createShowroom(page, `Lighting Matrix ${lightCount} ${Date.now()}`);
+  let draftVersion = showroom.draft.version;
+  try {
+    const productResponse = await page.request.get(`${API_BASE_URL}/api/products/chair`);
+    expect(productResponse.ok(), `load representative chair fixture: ${await productResponse.text()}`).toBe(true);
+    const { modelAsset } = await productResponse.json();
+    const representativePlacements = [{
+      localId: "lighting-matrix-chair",
+      assetId: modelAsset.id,
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: true,
+    }];
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    const environment = await inspectGraphicsEnvironment(page);
+    const results = [];
+    const renderScenarios = createLightingRenderScenarios()
+      .filter((scenario) => scenario.lightCount === lightCount);
+
+    for (const scenario of renderScenarios) {
+      const saved = await request.patch(
+        `${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`,
+        {
+          headers: ADMIN_HEADERS,
+          data: {
+            version: draftVersion,
+            config: {
+              ...showroom.draft.configSnapshot,
+              placements: representativePlacements,
+              lightingConfig: {
+                ...showroom.draft.configSnapshot.lightingConfig,
+                renderProfile: "studio-v2",
+                shadowEnabled: true,
+                ceilingLights: createMatrixLights(scenario.lightCount, scenario.shadowSpotCount),
+                postProcessing: {
+                  enabled: scenario.effectsEnabled,
+                  ambientOcclusion: { enabled: scenario.effectsEnabled, intensity: 0.75 },
+                  bloom: {
+                    enabled: scenario.effectsEnabled,
+                    strength: 0.12,
+                    radius: 0.2,
+                    threshold: 1.1,
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      expect(saved.ok(), `save lighting matrix scenario ${scenario.id}: ${await saved.text()}`).toBe(true);
+      const savedBody = await saved.json();
+      draftVersion = savedBody.version;
+
+      await page.reload();
+      await page.getByRole("tab", { name: "Lights" }).click();
+      await page.getByText("Post-processing", { exact: true }).click();
+      const canvas = page.locator("canvas");
+      await canvas.waitFor({ state: "visible", timeout: 30_000 });
+      const box = await canvas.boundingBox();
+      expect(box).toBeTruthy();
+      for (const qualityTier of ["high", "balanced", "constrained"]) {
+        await page.getByRole("combobox", { name: /Device quality preview/ })
+          .selectOption(qualityTier);
+        await page.waitForTimeout(250);
+        const renderCountBefore = Number(await canvas.getAttribute("data-render-count"));
+        await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5);
+        await page.mouse.down();
+        const interactionDeadline = Date.now() + 800;
+        let interactionDirection = 1;
+        while (Date.now() < interactionDeadline) {
+          const x = interactionDirection > 0 ? 0.6 : 0.4;
+          await page.mouse.move(box.x + box.width * x, box.y + box.height * 0.5, { steps: 6 });
+          interactionDirection *= -1;
+        }
+        await page.mouse.up();
+        await expect.poll(
+          async () => Number(await canvas.getAttribute("data-render-count")),
+          { message: `R3F render count for ${scenario.id}-${qualityTier}` },
+        ).toBeGreaterThan(renderCountBefore);
+        const activeStatus = await readEditorStatusMetrics(page);
+        const idle = await waitForRenderIdle(page, canvas);
+        const frameMetrics = {
+          p95FrameTimeMs: activeStatus.p95FrameTimeMs,
+          renderedFrames: activeStatus.renderCount - renderCountBefore,
+        };
+        results.push({
+          ...scenario,
+          id: `${scenario.id}-${qualityTier}`,
+          qualityTier,
+          frameMetrics,
+          idle,
+          status: activeStatus,
+        });
+      }
+    }
+
+    const evidence = { environment, results };
+    console.log(`[cinematic-lighting-matrix:${lightCount}] ${JSON.stringify(evidence, null, 2)}`);
+    expect(results).toHaveLength(renderScenarios.length * 3);
+    expect(results.every((result) => result.frameMetrics.renderedFrames > 0)).toBe(true);
+    expect(results.every((result) => Number.isFinite(result.frameMetrics.p95FrameTimeMs))).toBe(true);
+    expect(results.every((result) => result.idle.settled)).toBe(true);
+    await testInfo.attach(`cinematic-lighting-matrix-${lightCount}.json`, {
+      body: JSON.stringify(evidence, null, 2),
+      contentType: "application/json",
+    });
+  } finally {
+    await request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, {
+      headers: ADMIN_HEADERS,
+    });
+  }
+}
+
 async function sampleFps(page) {
+  return sampleFpsFor(page, FPS_SAMPLE_MS);
+}
+
+async function sampleFpsFor(page, sampleMs) {
   return page.evaluate((sampleMs) => new Promise((resolve) => {
     const intervals = [];
     let previous;
     let started;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      const sorted = intervals.toSorted((a, b) => a - b);
+      const average = intervals.length > 0
+        ? intervals.reduce((sum, value) => sum + value, 0) / intervals.length
+        : null;
+      const percentile = (ratio) => sorted[
+        Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))
+      ];
+      resolve({
+        average: average ? Math.round(1000 / average) : 0,
+        p50: sorted.length > 0 ? Math.round(1000 / percentile(0.5)) : 0,
+        p95FrameTimeMs: sorted.length > 0
+          ? Math.round(percentile(0.95) * 10) / 10
+          : null,
+        frames: intervals.length,
+      });
+    };
+    // Chromium may aggressively throttle requestAnimationFrame when multiple
+    // benchmark pages run in parallel. Always settle so a throttled worker is
+    // reported as zero frames instead of hanging until Playwright's test timeout.
+    const deadline = setTimeout(finish, sampleMs + 2_000);
     const frame = (timestamp) => {
+      if (settled) return;
       started ??= timestamp;
       if (previous !== undefined) intervals.push(timestamp - previous);
       previous = timestamp;
@@ -354,18 +521,62 @@ async function sampleFps(page) {
         requestAnimationFrame(frame);
         return;
       }
-      const sorted = intervals.toSorted((a, b) => a - b);
-      const average = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
-      const percentile = (ratio) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))];
-      resolve({
-        average: Math.round(1000 / average),
-        p50: Math.round(1000 / percentile(0.5)),
-        p95FrameTimeMs: Math.round(percentile(0.95) * 10) / 10,
-        frames: intervals.length,
-      });
+      finish();
     };
     requestAnimationFrame(frame);
-  }), FPS_SAMPLE_MS);
+  }), sampleMs);
+}
+
+function createLightingRenderScenarios() {
+  const scenarios = [];
+  for (const lightCount of [0, 4, 8, 12]) {
+    for (const shadowSpotCount of [0, 1, 2]) {
+      if (shadowSpotCount > lightCount) continue;
+      for (const effectsEnabled of [false, true]) {
+        scenarios.push({
+          id: `${lightCount}-lights-${shadowSpotCount}-shadows-${effectsEnabled ? "effects" : "direct"}`,
+          lightCount,
+          shadowSpotCount,
+          effectsEnabled,
+        });
+      }
+    }
+  }
+  return scenarios;
+}
+
+function createMatrixLights(lightCount, shadowSpotCount) {
+  return Array.from({ length: lightCount }, (_, index) => {
+    const isShadowSpot = index < shadowSpotCount;
+    const position = [(index % 4) * 2 - 3, 3.8, Math.floor(index / 4) * 2 - 2];
+    return isShadowSpot
+      ? {
+          id: `matrix-spot-${index}`,
+          type: "spot",
+          label: `Matrix spot ${index + 1}`,
+          enabled: true,
+          position,
+          target: [0, 0, 0],
+          color: "#ffd7a3",
+          intensity: 4,
+          angle: 0.55,
+          penumbra: 0.45,
+          distance: 12,
+          castShadow: true,
+        }
+      : {
+          id: `matrix-panel-${index}`,
+          type: "panel",
+          label: `Matrix panel ${index + 1}`,
+          enabled: true,
+          position,
+          color: "#ffffff",
+          intensity: 3,
+          width: 2,
+          height: 1,
+          rotation: [-Math.PI / 2, 0, 0],
+        };
+  });
 }
 
 async function collectProductionChunks() {
@@ -407,8 +618,47 @@ function findDuration(resources, pattern) {
 }
 
 async function readEditorStatusMetrics(page) {
-  const text = await page.locator(".v2-statusbar").innerText();
-  return { text };
+  return page.locator(".v2-statusbar").evaluate((element) => ({
+    text: element.innerText,
+  })).then(async (status) => {
+    const metrics = await page.locator("canvas").evaluate((element) => ({
+      drawCalls: Number(element.dataset.drawCalls),
+      p95FrameTimeMs: element.dataset.p95FrameTimeMs === ""
+      ? null
+      : Number(element.dataset.p95FrameTimeMs),
+      renderCount: Number(element.dataset.renderCount),
+      triangles: Number(element.dataset.triangles),
+    }));
+    return { ...status, ...metrics };
+  });
+}
+
+async function waitForRenderIdle(page, canvas, timeoutMs = 5_000) {
+  const startedAt = Date.now();
+  const initialRenderCount = Number(await canvas.getAttribute("data-render-count"));
+  let previousRenderCount = initialRenderCount;
+  let stableWindows = 0;
+  while (Date.now() - startedAt < timeoutMs) {
+    await page.waitForTimeout(500);
+    const renderCount = Number(await canvas.getAttribute("data-render-count"));
+    if (renderCount === previousRenderCount) stableWindows += 1;
+    else stableWindows = 0;
+    previousRenderCount = renderCount;
+    if (stableWindows >= 2) {
+      return {
+        initialRenderCount,
+        settled: true,
+        settledAfterMs: Date.now() - startedAt,
+        settledRenderCount: renderCount,
+      };
+    }
+  }
+  return {
+    initialRenderCount,
+    settled: false,
+    settledAfterMs: Date.now() - startedAt,
+    settledRenderCount: previousRenderCount,
+  };
 }
 
 async function createShowroom(page, name) {
@@ -425,6 +675,7 @@ async function deleteShowroom(page, showroomId) {
 }
 
 async function openAdmin(page, path) {
+  await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);
   await page.getByLabel("Username").fill("testadmin");
   await page.getByLabel("Password").fill("testpassword");

@@ -209,6 +209,34 @@ Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
 provider settings match the repository.
 
+Provider facts were re-verified read-only on 2026-07-30:
+
+- Vercel project `showroom` is a Vite project rooted at `frontend`, tracks
+  production branch `main`, and has the verified production domain
+  `showroom-rho-inky.vercel.app`. A live `HEAD /` returned `200` with the
+  tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
+  Permissions-Policy headers.
+- Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
+  is live on the `free` plan in Singapore. Its live settings currently have no
+  `healthCheckPath` and no pre-deploy command; this differs from
+  `render.yaml` (`/api/ready` and `npm run prisma:migrate:deploy`). Treat this
+  as unresolved production configuration drift and do not assume Blueprint
+  values have been applied.
+- Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
+  `free` plan. Render's current backup contract provides no PITR or logical
+  backup export for free instances. The successful manual `pg_dump` restore
+  drill below proves recoverability at that point in time, but it is not a
+  recurring backup. Until the database is upgraded or an external scheduled
+  backup is approved, provider retention is effectively zero.
+- The production incident owner and the destination for availability/queue
+  alerts are still unset. Do not infer either from repository or provider
+  account ownership.
+- R2 bucket `showroom-production-assets` allows `GET`, `PUT` and `HEAD` from
+  the production Vercel origin plus the documented local origins. Its only
+  lifecycle rule aborts incomplete multipart uploads after seven days. The
+  public Worker returned the expected cross-origin/range/cache headers for the
+  production room GLB.
+
 ## Frontend security headers (SEC-001, SEC-002)
 
 `frontend/vercel.json` sets a `Content-Security-Policy` (including
@@ -621,8 +649,64 @@ npm run showroom:lighting-audit -- --confirm-production-read-only
 It reports missing profiles, legacy/modern counts, snapshots over 12 lights,
 snapshots over two shadow spotlights, and draft/published profile mismatches.
 It never updates snapshots. Any repair is a separate, staging-first operation
-requiring approval. Roll back by redeploying previous frontend/backend
-artifacts; never delete or down-migrate schema-v2 snapshots.
+requiring approval. For the reader-first schema-v3 rollout, first deploy the
+new backend with `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION=2`; its response path
+normalizes old snapshots for v3-capable readers while storage writes remain
+v2. After the compatible frontend and backend are healthy, set the variable to
+`3`, deploy/restart the backend, and only then enable cinematic-lighting
+authoring and run `npm run config-snapshot:backfill` (dry-run before apply).
+Roll back by restoring the compatible artifacts and pinning writes to `2`;
+the writer keeps already-stored v3 rows at v3 while preventing new v2 rows
+from being upgraded. Never delete or down-migrate schema-v3 snapshots already
+stored.
+
+For local cinematic-lighting verification, build first, then run the headed
+matrix serially so GPU/browser work from parallel workers cannot contaminate
+the samples:
+
+```powershell
+cd frontend
+npm run build
+$env:PERF_DEBUG="1"
+$env:PERF_HEADED="1"
+npx playwright test tests/performance.debug.spec.js `
+  --grep "cinematic lighting budget matrix" `
+  --headed --workers=1 --retries=0 --reporter=line
+```
+
+The attached evidence records the WebGL renderer, active R3F render count,
+p95 frame interval, draw calls, triangles, and whether demand rendering becomes
+idle for the 0/4/8/12-light matrix. It is frame-interval evidence, not GPU
+timing. A headless or SwiftShader result is useful for functional regression
+only; physical-device acceptance still requires approved headed checks on the
+target integrated-GPU laptop and mobile device.
+
+### Re-authoring a room asset for cinematic lighting
+
+Room material repair is an offline asset-authoring step, not a runtime material
+override. Keep the original object immutable and export to a new safe relative
+key. With Blender 4.5 LTS available locally:
+
+```powershell
+cd backend
+npm run asset:reauthor-room -- `
+  --input storage/models/<source>.glb `
+  --output storage/models/<new-derived-key>.glb `
+  --blender C:\path\to\blender.exe `
+  --ao-size 2048 `
+  --report ..\artifacts\lighting-qa\<new-derived-key>-authoring.json
+```
+
+The command creates a dedicated AO UV set, physical glass and bounded emissive
+fixtures, then rejects the output unless required glTF extensions and UV1 AO are
+present. It also compares decoded source/output pixels for base-color, normal
+and metallic-roughness textures so a Cycles bake cannot silently overwrite the
+source maps. Run normal Asset validation against the derived file and visually
+compare it in a disposable local showroom before any upload.
+
+Uploading the new key to R2, changing a real draft reference and publishing are
+separate authorized actions. Retain the previous Asset/key for rollback until
+the cutover is explicitly accepted; never overwrite the existing object.
 
 Public-origin availability is audited separately from R2/provider validation:
 

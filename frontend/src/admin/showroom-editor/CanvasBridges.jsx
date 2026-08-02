@@ -20,6 +20,8 @@ export function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionK
   const sampleRef = useRef(createActiveRenderSample());
   const idleTimerRef = useRef(null);
   const lastRendererMetricsRef = useRef(null);
+  const renderCountRef = useRef(0);
+  const canvasElementRef = useRef(null);
 
   useEffect(() => {
     onInvalidateReady?.(invalidate);
@@ -32,8 +34,10 @@ export function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionK
   }, [invalidate, versionKey]);
 
   useEffect(() => {
+    canvasElementRef.current = gl.domElement;
     const markIdle = () => {
       sampleRef.current = createActiveRenderSample();
+      if (canvasElementRef.current) canvasElementRef.current.dataset.p95FrameTimeMs = "";
       if (lastRendererMetricsRef.current) {
         onMetrics?.({ ...lastRendererMetricsRef.current, fps: null, p95FrameTimeMs: null });
       }
@@ -45,10 +49,12 @@ export function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionK
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+      canvasElementRef.current = null;
     };
-  }, [onMetrics]);
+  }, [gl, onMetrics]);
 
   useFrame(() => {
+    renderCountRef.current += 1;
     const timing = updateActiveRenderSample(sampleRef.current, performance.now());
     sampleRef.current = timing.sample;
     const renderer = readRenderer(gl);
@@ -59,15 +65,27 @@ export function CanvasPerformanceBridge({ onInvalidateReady, onMetrics, versionK
       textures: gl.info.memory.textures,
       triangles: gl.info.render.triangles,
     };
+    const canvasElement = canvasElementRef.current;
+    if (canvasElement) {
+      canvasElement.dataset.drawCalls = String(rendererMetrics.drawCalls);
+      canvasElement.dataset.renderCount = String(renderCountRef.current);
+      canvasElement.dataset.triangles = String(rendererMetrics.triangles);
+    }
     lastRendererMetricsRef.current = rendererMetrics;
 
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
     idleTimerRef.current = window.setTimeout(() => {
       sampleRef.current = createActiveRenderSample();
+      if (canvasElementRef.current) canvasElementRef.current.dataset.p95FrameTimeMs = "";
       onMetrics?.({ ...lastRendererMetricsRef.current, fps: null, p95FrameTimeMs: null });
     }, 750);
 
-    if (timing.metrics) onMetrics?.({ ...rendererMetrics, ...timing.metrics });
+    if (timing.metrics) {
+      if (canvasElementRef.current) {
+        canvasElementRef.current.dataset.p95FrameTimeMs = String(timing.metrics.p95FrameTimeMs);
+      }
+      onMetrics?.({ ...rendererMetrics, ...timing.metrics });
+    }
   });
 
   return null;

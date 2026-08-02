@@ -8,6 +8,7 @@
     "asset:verify-r2": "node scripts/verifyR2Assets.js",
     "asset:availability-audit": "node scripts/auditAssetPublicAvailability.js",
     "asset:sync-development-r2": "node scripts/syncDevelopmentFromR2.js",
+    "asset:reauthor-room": "node scripts/reauthorRoomAsset.js",
     "env:backfill": "node scripts/backfillEnvironmentsFromReadyHdrAssets.js",
     "product:environment-audit": "node scripts/auditProductEnvironments.js",
     "hdr:sync": "node scripts/hdr-sync.js",

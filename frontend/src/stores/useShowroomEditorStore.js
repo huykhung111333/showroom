@@ -323,8 +323,8 @@ export const useShowroomEditorStore = create((set, get) => ({
     }));
   },
 
-  updateLightingConfig(patch) {
-    pushCommand(set, "update_lighting", (state) => ({
+  updateLightingConfig(patch, label = "update_lighting") {
+    pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
         lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(patch) },
