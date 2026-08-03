@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from "./clean-browser.js";
+import AxeBuilder from "@axe-core/playwright";
 import process from "node:process";
 
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
@@ -265,9 +266,40 @@ test("published showroom loads and shows top bar, back link, and share button", 
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });
 
+test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ];
+  await page.setViewportSize(viewports[0]);
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(".v2-viewer-shell")).toBeVisible();
+    await expect(page.locator("canvas")).toBeVisible();
+    await expect(page.locator(".v2-top-bar-actions")).toBeVisible();
+    if (viewport.width === 390) await expect(page.locator(".v2-top-bar-title")).toBeHidden();
+    await testInfo.attach(`showroom-viewer-${viewport.width}x${viewport.height}`, {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  }
+
+  const results = await new AxeBuilder({ page })
+    .include(".v2-viewer-shell")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
 test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
   test.setTimeout(60_000);
-  await page.setViewportSize({ width: 1892, height: 980 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`/showrooms/${showroomId}/enter`);
 
   const productsButton = page.getByRole("button", { name: "Sản phẩm", exact: true });
