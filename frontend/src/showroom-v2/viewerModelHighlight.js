@@ -1,8 +1,9 @@
 import { Color } from "three";
 
 const PRODUCT_HIGHLIGHT_COLOR = new Color("#38bdf8");
-const PRODUCT_COLOR_MIX = 0.14;
-const PRODUCT_EMISSIVE_INTENSITY = 0.22;
+const PRODUCT_COLOR_MIX = 0.08;
+const PRODUCT_EMISSIVE_MIX = 0.35;
+const PRODUCT_EMISSIVE_INTENSITY = 0.07;
 
 export function cloneViewerHighlightMaterials(root) {
   const clonesBySource = new Map();
@@ -33,10 +34,11 @@ export function applyViewerModelHighlight(bindings, highlighted) {
     const { material } = binding;
     if (binding.baseColor && material.color) {
       material.color.copy(binding.baseColor);
-      if (highlighted && !binding.baseEmissive) material.color.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_COLOR_MIX);
+      if (highlighted) material.color.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_COLOR_MIX);
     }
     if (binding.baseEmissive && material.emissive) {
-      material.emissive.copy(highlighted ? PRODUCT_HIGHLIGHT_COLOR : binding.baseEmissive);
+      material.emissive.copy(binding.baseEmissive);
+      if (highlighted) material.emissive.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_EMISSIVE_MIX);
       material.emissiveIntensity = highlighted
         ? Math.max(binding.baseEmissiveIntensity, PRODUCT_EMISSIVE_INTENSITY)
         : binding.baseEmissiveIntensity;

@@ -8,7 +8,7 @@ import {
 } from "../src/showroom-v2/viewerModelHighlight.js";
 
 test("interactive highlight clones shared materials before modifying them", () => {
-  const shared = new MeshStandardMaterial({ color: "#663300", emissive: "#000000", emissiveIntensity: 0.25 });
+  const shared = new MeshStandardMaterial({ color: "#663300", emissive: "#000000", emissiveIntensity: 0.05 });
   const root = new Object3D();
   const mesh = new Mesh(undefined, shared);
   root.add(mesh);
@@ -18,10 +18,11 @@ test("interactive highlight clones shared materials before modifying them", () =
   applyViewerModelHighlight(bindings, true);
   assert.equal(shared.emissive.getHexString(), "000000");
   assert.notEqual(mesh.material.emissive.getHexString(), "000000");
+  assert.ok(mesh.material.emissiveIntensity <= 0.1, "hover highlight must stay subtle enough for realistic materials");
 
   applyViewerModelHighlight(bindings, false);
   assert.equal(mesh.material.emissive.getHexString(), "000000");
-  assert.equal(mesh.material.emissiveIntensity, 0.25);
+  assert.equal(mesh.material.emissiveIntensity, 0.05);
   disposeViewerHighlightMaterials(bindings);
 });
 
