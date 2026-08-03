@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { normalizePlacementIdentities } from "../showroom-v2/placementIdentity.js";
+import { isViewerProductPlacement } from "../showroom-v2/viewerInteractionPolicy.js";
 
 const initialState = {
   showroom: null,
@@ -46,7 +47,7 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
 
   openProductModal(placementId) {
     const placement = get().placements.find((item) => item.id === placementId);
-    if (!placement || placement.isInteractive === false || !placement.linkedProductId) {
+    if (!isViewerProductPlacement(placement)) {
       return;
     }
     // Pointer lock hides the OS cursor and turns mousemove into raw look
@@ -82,7 +83,8 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
   },
 
   setHoveredPlacement(placementId) {
-    set({ hoveredPlacementId: placementId ?? null });
+    const placement = get().placements.find((item) => item.id === placementId);
+    set({ hoveredPlacementId: isViewerProductPlacement(placement) ? placement.id : null });
   },
 
   clearHover() {

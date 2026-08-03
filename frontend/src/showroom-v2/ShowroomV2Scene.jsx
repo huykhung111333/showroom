@@ -33,6 +33,7 @@ import {
 } from "./localLights";
 import { computeDirectionalShadowFrustum } from "./directionalShadowFit";
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
+import { isViewerProductPlacement } from "./viewerInteractionPolicy";
 
 const noopRaycast = () => null;
 const PLACEMENT_SELECTED_COLOR = "#06b6d4";
@@ -318,7 +319,7 @@ const Placement = memo(function Placement({
 }) {
   const hidden = placement.visible === false;
   if (hidden && !(mode === "editor" && selected)) return null;
-  const canInteract = mode === "editor" || placement.isInteractive !== false;
+  const canInteract = mode === "editor" || isViewerProductPlacement(placement);
   const position = vec3(placement.position, [0, 0, 0]);
   const rotation = vec3(placement.rotation, [0, 0, 0]);
   const scale = vec3(placement.scale, [1, 1, 1]);
@@ -508,7 +509,7 @@ function PlacementInstances({ entry, placements }) {
 }
 
 function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleClick, onObjectRef, onPointerOut, onPointerOver, placement, selected }) {
-  const canInteract = mode === "editor" || placement.isInteractive !== false;
+  const canInteract = mode === "editor" || isViewerProductPlacement(placement);
   const position = vec3(placement.position, [0, 0, 0]);
   const rotation = vec3(placement.rotation, [0, 0, 0]);
   const scale = vec3(placement.scale, [1, 1, 1]);

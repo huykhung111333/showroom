@@ -132,6 +132,41 @@ describe("showroomV2ViewerStore — needsRelockPrompt", () => {
       globalThis.document = previousDocument;
     }
   });
+
+  it("openProductModal() ignores a legacy interactive decoration without a linked product", () => {
+    useShowroomV2ViewerStore.setState({
+      placements: [{ id: "decoration-1", linkedProductId: null, isInteractive: true }],
+    });
+    let exitCalls = 0;
+    const previousDocument = globalThis.document;
+    globalThis.document = { pointerLockElement: {}, exitPointerLock: () => { exitCalls += 1; } };
+    try {
+      getState().openProductModal("decoration-1");
+      assert.equal(exitCalls, 0);
+      assert.equal(getState().activePlacementId, null);
+    } finally {
+      globalThis.document = previousDocument;
+    }
+  });
+});
+
+describe("showroomV2ViewerStore — product hover eligibility", () => {
+  beforeEach(() => {
+    getState().init(makeShowroom({
+      placements: [
+        makeInteractivePlacement("product-1"),
+        { id: "decoration-1", linkedProductId: null, isInteractive: true },
+      ],
+    }));
+  });
+
+  it("accepts a linked product and clears hover for an ineligible decoration", () => {
+    getState().setHoveredPlacement("product-1");
+    assert.equal(getState().hoveredPlacementId, "product-1");
+
+    getState().setHoveredPlacement("decoration-1");
+    assert.equal(getState().hoveredPlacementId, null);
+  });
 });
 
 describe("showroomV2ViewerStore — hasDraggedLook", () => {

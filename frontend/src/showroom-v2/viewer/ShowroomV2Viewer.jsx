@@ -12,6 +12,7 @@ import { useDocumentTitle } from "../../metadata/documentTitle.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../../quality/useShowroomQuality";
+import { isViewerProductPlacement } from "../viewerInteractionPolicy";
 import { resolveShowroomLightingRuntime } from "../showroomLightingRuntime";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
@@ -133,7 +134,7 @@ function CenterRaycaster({ placements, enabled }) {
       // name/"No modal" hint and let a click try to open a product modal
       // that doesn't exist), matching PlacementHitProxy's canInteract gating
       // used for mouse-hover selection elsewhere.
-      if (placement.isInteractive === false) return;
+      if (!isViewerProductPlacement(placement)) return;
       const group = scene.getObjectByName(`placement-${placement.id}`);
       group?.traverse((object) => {
         if (object.isMesh) pairs.push({ id: placement.id, object });
