@@ -422,11 +422,13 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", cancel);
+    window.addEventListener("lostpointercapture", cancel);
     window.addEventListener("blur", reset);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("lostpointercapture", cancel);
       window.removeEventListener("blur", reset);
       pointerIntent.reset();
     };
