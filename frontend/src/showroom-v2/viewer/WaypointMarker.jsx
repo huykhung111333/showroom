@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AdditiveBlending, CanvasTexture, DoubleSide, Raycaster, Vector3 } from "three";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { computeMarkerOpacity, normalizeNavigationConfig, shouldHideForOcclusion, shouldRenderMarkerGlow, WAYPOINT_MARKER_SHAPES } from "../waypointNavigation";
+import { waypointPointerTarget } from "../viewerPointerIntent";
 
 const IDLE_PULSE_SPEED = 1.6;
 const IDLE_PULSE_DEPTH = 0.18;
@@ -38,7 +39,7 @@ function getGlowTexture() {
   return sharedGlowTexture;
 }
 
-export function WaypointMarker({ navigation, onClick, waypoint }) {
+export function WaypointMarker({ navigation, onClick, pointerIntent, waypoint }) {
   const config = normalizeNavigationConfig(navigation);
   const markerColor = config.markerColor || "#facc15";
   const lightMultiplier = Math.max(0, Number(config.markerLightIntensity ?? 1));
@@ -116,9 +117,12 @@ export function WaypointMarker({ navigation, onClick, waypoint }) {
       name={`viewer-waypoint-${waypoint.id}`}
       position={[waypoint.position[0], waypoint.position[1], waypoint.position[2]]}
       visible={visible}
+      onPointerDown={(event) => {
+        pointerIntent?.setDownTarget(event.pointerId, waypointPointerTarget(waypoint.id));
+      }}
       onClick={(event) => {
         event.stopPropagation();
-        onClick(waypoint.id);
+        if (pointerIntent?.consumeActivation(waypointPointerTarget(waypoint.id))) onClick(waypoint.id);
       }}
       onPointerOver={(event) => {
         event.stopPropagation();

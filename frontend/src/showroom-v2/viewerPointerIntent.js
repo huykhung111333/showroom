@@ -4,6 +4,14 @@ export const VIEWER_POINTER_DRAG_THRESHOLD_PX = Object.freeze({
   touch: 10,
 });
 
+export function productPointerTarget(placementId) {
+  return placementId ? `product:${placementId}` : null;
+}
+
+export function waypointPointerTarget(waypointId) {
+  return waypointId ? `waypoint:${waypointId}` : null;
+}
+
 function finiteCoordinate(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -19,6 +27,13 @@ export function createViewerPointerIntentTracker({
 } = {}) {
   let active = null;
   let completed = null;
+
+  function recordMove(event) {
+    if (!active || active.pointerId !== Number(event?.pointerId ?? 1)) return;
+    const dx = finiteCoordinate(event?.clientX) - active.startX;
+    const dy = finiteCoordinate(event?.clientY) - active.startY;
+    active.maxDistanceSquared = Math.max(active.maxDistanceSquared, dx * dx + dy * dy);
+  }
 
   function reset() {
     active = null;
@@ -52,10 +67,7 @@ export function createViewerPointerIntentTracker({
     },
 
     move(event) {
-      if (!active || active.pointerId !== Number(event?.pointerId ?? 1)) return;
-      const dx = finiteCoordinate(event?.clientX) - active.startX;
-      const dy = finiteCoordinate(event?.clientY) - active.startY;
-      active.maxDistanceSquared = Math.max(active.maxDistanceSquared, dx * dx + dy * dy);
+      recordMove(event);
     },
 
     end(event) {
@@ -63,7 +75,7 @@ export function createViewerPointerIntentTracker({
         reset();
         return;
       }
-      this.move(event);
+      recordMove(event);
       completed = {
         activatable: Boolean(active.downTarget) && active.maxDistanceSquared <= active.thresholdSquared,
         downTarget: active.downTarget,

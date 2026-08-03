@@ -13,6 +13,7 @@ import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../../quality/useShowroomQuality";
 import { isViewerProductPlacement } from "../viewerInteractionPolicy";
+import { createViewerPointerIntentTracker, productPointerTarget } from "../viewerPointerIntent";
 import { resolveShowroomLightingRuntime } from "../showroomLightingRuntime";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
@@ -173,14 +174,14 @@ function openPlacementModal(placementId, guided) {
   store.openProductModal(placementId);
 }
 
-function ViewerScene({ allowShadows, entered, onModelLoad, showroom, placements, locked, setLocked, shadowMapSize }) {
+function ViewerScene({ allowShadows, entered, onModelLoad, pointerIntent, showroom, placements, locked, setLocked, shadowMapSize }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
   return (
     <>
       {guided ? (
-        <WaypointNavigation showroom={showroom} navigation={showroom?.roomConfig?.navigation} />
+        <WaypointNavigation pointerIntent={pointerIntent} showroom={showroom} navigation={showroom?.roomConfig?.navigation} />
       ) : (
         <>
           {!activePlacementId && (
@@ -217,7 +218,14 @@ function ViewerScene({ allowShadows, entered, onModelLoad, showroom, placements,
         showroom={showroom}
         placements={placements}
         hoveredPlacementId={hoveredPlacementId}
-        onPlacementClick={(placementId) => openPlacementModal(placementId, guided)}
+        onPlacementClick={(placementId) => {
+          if (pointerIntent.consumeActivation(productPointerTarget(placementId))) {
+            openPlacementModal(placementId, guided);
+          }
+        }}
+        onPlacementPointerDown={(placementId, event) => {
+          pointerIntent.setDownTarget(event.pointerId, productPointerTarget(placementId));
+        }}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
         onPlacementModelLoad={onModelLoad}
         shadowMapSize={shadowMapSize}
@@ -235,6 +243,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [entered, setEntered] = useState(false);
   const [resourceProgress, setResourceProgress] = useState({ active: false, item: "", loaded: 0, progress: 100, total: 0 });
   const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  const [pointerIntent] = useState(() => createViewerPointerIntentTracker());
   // Only ever latched true by SceneWarmupBridge once it finishes warming up
   // the GPU (shader compile / texture upload / shadow maps) for a load cycle
   // that has already completed — never reset directly. Combined with the live
@@ -320,6 +329,30 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   const guided = isGuidedWaypointsMode(showroom);
 
+  const beginPointerGesture = useCallback((event) => {
+    pointerIntent.begin(event.nativeEvent ?? event, productPointerTarget(
+      useShowroomV2ViewerStore.getState().hoveredPlacementId,
+    ));
+  }, [pointerIntent]);
+
+  useEffect(() => {
+    const move = (event) => pointerIntent.move(event);
+    const end = (event) => pointerIntent.end(event);
+    const cancel = (event) => pointerIntent.cancel(event);
+    const reset = () => pointerIntent.reset();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", reset);
+      pointerIntent.reset();
+    };
+  }, [pointerIntent]);
+
   // Every waypoint's camera pose, pre-rendered once during warm-up so walking
   // to one for the first time isn't also the GPU's first-ever render of that
   // view (see SceneWarmupBridge for why compileAsync alone isn't enough).
@@ -365,14 +398,16 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   function clickViewer(event) {
     if (guided || !locked || !hoveredPlacementId) return;
     if (event.target.closest(".v2-top-bar, .v2-entry-gate, .v2-modal-overlay, .v2-collision-btn")) return;
-    useShowroomV2ViewerStore.getState().openProductModal(hoveredPlacementId);
+    if (pointerIntent.consumeActivation(productPointerTarget(hoveredPlacementId))) {
+      useShowroomV2ViewerStore.getState().openProductModal(hoveredPlacementId);
+    }
   }
 
   if (loadState.loading) return <div className="v2-viewer-status">{t("showroomViewer.loading")}</div>;
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
 
   return (
-    <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer}>
+    <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer} onPointerDownCapture={beginPointerGesture}>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas
@@ -382,7 +417,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         dpr={[1, quality.dpr]}
       >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene entered={entered} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
+        <ViewerScene entered={entered} pointerIntent={pointerIntent} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
         <ShowroomPostProcessing
           effects={lightingRuntime.postProcessing}
           quality={quality}

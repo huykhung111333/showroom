@@ -313,6 +313,7 @@ const Placement = memo(function Placement({
   onObjectRef,
   onPointerOut,
   onPointerOver,
+  onPointerDown,
   placement,
   selected,
   transparentShadowMode,
@@ -342,6 +343,7 @@ const Placement = memo(function Placement({
         onDoubleClick={onDoubleClick}
         onPointerOut={onPointerOut}
         onPointerOver={onPointerOver}
+        onPointerDown={onPointerDown}
         placementId={placement.id}
       />
       {showBounds && <PlacementBounds bounds={bounds} hidden={hidden} hovered={hovered} locked={placement.editorLocked} selected={selected} />}
@@ -393,13 +395,17 @@ function rayAlsoHitsWaypointMarker(event) {
   return Boolean(event.intersections?.some((hit) => hit.object?.userData?.waypointMarker));
 }
 
-function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPointerOver, onPointerOut, placementId }) {
+function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPointerDown, onPointerOver, onPointerOut, placementId }) {
   const hitBounds = createPaddedBounds(bounds);
   return (
     <mesh
       name={`placement-hit-${placementId}`}
       position={hitBounds.center}
       userData={{ excludeFromGtao: true, placementHitProxy: true, placementId }}
+      onPointerDown={(event) => {
+        if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
+        onPointerDown?.(placementId, event);
+      }}
       onClick={(event) => {
         if (!canInteract || rayAlsoHitsWaypointMarker(event)) return;
         event.stopPropagation();
@@ -427,7 +433,7 @@ function PlacementHitProxy({ bounds, canInteract, onClick, onDoubleClick, onPoin
   );
 }
 
-function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredPlacementId, mode, onBounds, onClick, onDoubleClick, onModelLoad, onPointerOut, onPointerOver, onObjectRef, selectedPlacementId, transparentShadowMode }) {
+function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredPlacementId, mode, onBounds, onClick, onDoubleClick, onModelLoad, onPointerDown, onPointerOut, onPointerOver, onObjectRef, selectedPlacementId, transparentShadowMode }) {
   const { scene } = useGLTF(group.url);
   const instancePlan = useMemo(
     () => createInstancePlan(scene, { transparentShadowMode }),
@@ -455,6 +461,7 @@ function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredP
         onObjectRef={onObjectRef}
         onPointerOut={onPointerOut}
         onPointerOver={onPointerOver}
+        onPointerDown={onPointerDown}
         placement={placement}
         selected={placement.id === selectedPlacementId}
         transparentShadowMode={transparentShadowMode}
@@ -479,6 +486,7 @@ function InstancedPlacementGroup({ boundsByPlacementId, display, group, hoveredP
           onObjectRef={onObjectRef}
           onPointerOut={onPointerOut}
           onPointerOver={onPointerOver}
+          onPointerDown={onPointerDown}
           placement={placement}
           selected={placement.id === selectedPlacementId}
         />
@@ -508,7 +516,7 @@ function PlacementInstances({ entry, placements }) {
   );
 }
 
-function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleClick, onObjectRef, onPointerOut, onPointerOver, placement, selected }) {
+function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleClick, onObjectRef, onPointerDown, onPointerOut, onPointerOver, placement, selected }) {
   const canInteract = mode === "editor" || isViewerProductPlacement(placement);
   const position = vec3(placement.position, [0, 0, 0]);
   const rotation = vec3(placement.rotation, [0, 0, 0]);
@@ -528,6 +536,7 @@ function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleC
         onDoubleClick={onDoubleClick}
         onPointerOut={onPointerOut}
         onPointerOver={onPointerOver}
+        onPointerDown={onPointerDown}
         placementId={placement.id}
       />
       {shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked) && (
@@ -552,6 +561,7 @@ export function ShowroomV2Scene({
   onPlacementDoubleClick,
   onPlacementBounds,
   onPlacementHover,
+  onPlacementPointerDown,
   onPlacementModelLoad,
   onPlacementObjectRef,
   onPlacementModelRef,
@@ -681,6 +691,7 @@ export function ShowroomV2Scene({
           onDoubleClick={onPlacementDoubleClick}
           onPointerOver={onPlacementHover}
           onPointerOut={clearHover}
+          onPointerDown={onPlacementPointerDown}
           onModelLoad={onPlacementModelLoad}
           onObjectRef={onPlacementObjectRef}
           onModelRef={onPlacementModelRef}
@@ -709,6 +720,7 @@ export function ShowroomV2Scene({
             onObjectRef={onPlacementObjectRef}
             onPointerOut={clearHover}
             onPointerOver={onPlacementHover}
+            onPointerDown={onPlacementPointerDown}
             selectedPlacementId={selectedPlacementId}
             transparentShadowMode={lightingRuntime.transparentShadowMode}
           />

@@ -75,7 +75,7 @@ function useFreeLook(enabled) {
   return { yawRef, pitchRef };
 }
 
-export function WaypointNavigation({ navigation, showroom }) {
+export function WaypointNavigation({ navigation, pointerIntent, showroom }) {
   const { camera } = useThree();
   const config = normalizeNavigationConfig(navigation);
   const waypointsById = useMemo(() => new Map(config.waypoints.map((w) => [w.id, w])), [config.waypoints]);
@@ -163,7 +163,7 @@ export function WaypointNavigation({ navigation, showroom }) {
       {currentWaypoint.connectsTo.map((targetId) => {
         const target = waypointsById.get(targetId);
         if (!target) return null;
-        return <WaypointMarker key={targetId} navigation={config} waypoint={target} onClick={startTransition} />;
+        return <WaypointMarker key={targetId} navigation={config} pointerIntent={pointerIntent} waypoint={target} onClick={startTransition} />;
       })}
     </>
   );
