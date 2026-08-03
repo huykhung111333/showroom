@@ -4320,45 +4320,10 @@
   background: var(--v2-accent, #3b82f6);
 }
 
-/* ── Hover product label ────────────────────────────────────────────────── */
+/* ── Product hover affordance ───────────────────────────────────────────── */
 
 .v2-viewer-shell.is-hovering-product canvas {
   cursor: pointer;
-}
-
-.v2-hover-label {
-  position: fixed;
-  top: calc(50% - 60px);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 14px;
-  border-left: 2px solid var(--v2-accent, #3b82f6);
-  border-radius: 6px;
-  background: rgba(13, 17, 23, 0.85);
-  color: #e2e8f0;
-  font-size: 0.85rem;
-  font-weight: 500;
-  pointer-events: none;
-  white-space: nowrap;
-  z-index: 11;
-  backdrop-filter: blur(6px);
-  animation: v2-label-in 0.12s ease;
-  transition: opacity 0.1s ease;
-}
-
-@keyframes v2-label-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
-  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
-.v2-hover-hint {
-  color: rgba(226, 232, 240, 0.55);
-  font-size: 0.72rem;
-  font-weight: 400;
 }
 
 /* Guided-tour corner notifications (waypoint "click to walk here" / product

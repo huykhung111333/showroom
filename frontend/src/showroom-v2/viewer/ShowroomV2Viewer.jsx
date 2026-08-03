@@ -130,13 +130,12 @@ function CenterRaycaster({ placements, enabled }) {
     raycaster.setFromCamera(center, camera);
     const pairs = [];
     placements.forEach((placement) => {
-      // Decoration/Room shell placements aren't clickable — skip them so the
-      // crosshair never treats them as hovered (which otherwise showed their
-      // name/"No modal" hint and let a click try to open a product modal
-      // that doesn't exist), matching PlacementHitProxy's canInteract gating
-      // used for mouse-hover selection elsewhere.
+      // Decoration/room-shell placements are not product targets. Instanced
+      // products expose only their proxy group, while ordinary models expose
+      // the placement group itself; both must participate in center aiming.
       if (!isViewerProductPlacement(placement)) return;
-      const group = scene.getObjectByName(`placement-${placement.id}`);
+      const group = scene.getObjectByName(`placement-${placement.id}`)
+        ?? scene.getObjectByName(`placement-proxy-${placement.id}`);
       group?.traverse((object) => {
         if (object.isMesh) pairs.push({ id: placement.id, object });
       });
@@ -468,18 +467,14 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           : <div className="v2-enter-hint">{t("showroomViewer.resumeExploring")}</div>
       )}
       {guided && effectivelyEntered && !activePlacement && !hasDraggedLook && <div className="v2-enter-hint">{t("showroomViewer.guidedHint")}</div>}
-      {/* Same fixed corner-hint style in both modes (see comment below on why
-          it's fixed rather than 3D-anchored) — free-roam used to also show
-          a screen-center ".v2-hover-label" here, which sat almost exactly on
-          top of the object's own 3D-anchored label (ShowroomV2Scene's
-          Placement) because in FPS mode the crosshair IS screen-center, i.e.
-          exactly where a centered/aimed-at object renders. */}
+      {/* One fixed hint plus the material highlight identifies the product
+          without placing duplicate HTML labels over the 3D model. */}
       {((guided && effectivelyEntered) || (!guided && locked)) && hovered && !activePlacement && (
         <div className="v2-corner-hint v2-corner-hint--product">
           <span className="v2-corner-hint-icon"><Package size={13} /></span>
           <span className="v2-corner-hint-text">
             <strong>{hovered.instanceLabel || hovered.linkedProduct?.name}</strong>
-            <span>{hovered.linkedProductId ? t("showroomViewer.clickToOpen") : t("showroomViewer.noModal")}</span>
+            <span>{t("showroomViewer.clickToOpen")}</span>
           </span>
         </div>
       )}

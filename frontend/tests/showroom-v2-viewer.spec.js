@@ -3,7 +3,7 @@
  *
  * NOTE: Pointer lock cannot be acquired in headless Playwright (browser security
  * requires a real user gesture). Tests therefore do not assert on .v2-crosshair
- * appearance. Movement, hover-label, and relock-prompt behavior are verified via
+ * appearance. Movement, product-highlight, and relock-prompt behavior are verified via
  * unit tests in tests/viewerStore.test.js instead.
  */
 

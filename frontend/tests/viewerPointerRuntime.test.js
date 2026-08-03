@@ -18,6 +18,10 @@ test("product activation consumes the tracked product gesture", () => {
   assert.match(viewer, /consumeActivation\(productPointerTarget\(placementId\)\)/);
 });
 
+test("free-roam center raycasting includes instanced placement proxies", () => {
+  assert.match(viewer, /placement-proxy-\$\{placement\.id\}/);
+});
+
 test("waypoint activation consumes the tracked waypoint gesture", () => {
   assert.match(waypointNavigation, /pointerIntent=\{pointerIntent\}/);
   assert.match(waypointMarker, /consumeActivation\(waypointPointerTarget\(waypoint\.id\)\)/);
