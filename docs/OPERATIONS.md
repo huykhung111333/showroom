@@ -254,13 +254,15 @@ still injects correctly.
 Because Vercel's static `headers` config cannot read environment variables,
 `connect-src`/`img-src`/`media-src` hardcode the current production API
 (`https://showroom-api-gzdy.onrender.com`) and asset Worker
-(`https://showroom-production-assets.huykhug98.workers.dev`) origins. **Update
-`vercel.json` if either domain changes** (custom domain migration, Worker
-redeploy under a new name, etc.) — there is no automatic sync. The local
-verification above did not exercise real GLB/texture fetches from the
-Worker domain (no reachable product data from an unlisted CORS origin); a
-staging pass after the next real deploy is the natural place to confirm that
-path, per SEC-001's report-only-first guidance if a violation turns up.
+(`https://showroom-production-assets.huykhug98.workers.dev`) origins.
+`connect-src` additionally hardcodes the exact private R2 bucket origin used by
+Admin presigned PUT uploads; it is not added to `script-src`, `img-src`, or
+`media-src`. **Update `vercel.json` if the API or Worker domain, R2 account, or
+R2 bucket changes** — there is no automatic sync. The local verification above
+did not exercise real GLB/texture fetches from the Worker domain (no reachable
+product data from an unlisted CORS origin); a staging pass after the next real
+deploy is the natural place to confirm that path, per SEC-001's
+report-only-first guidance if a violation turns up.
 
 The Admin SPA uses the API as the session source of truth: it probes
 `GET /api/admin/auth/me` on every Admin boot, then obtains a short-lived CSRF
