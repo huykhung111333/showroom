@@ -10,8 +10,10 @@ test("viewer captures pointer gestures and cleans up global completion listeners
   assert.match(viewer, /onPointerDownCapture=\{beginPointerGesture\}/);
   assert.match(viewer, /window\.addEventListener\("pointermove"/);
   assert.match(viewer, /window\.addEventListener\("pointerup"/);
+  assert.match(viewer, /window\.addEventListener\("lostpointercapture"/);
   assert.match(viewer, /window\.removeEventListener\("pointermove"/);
   assert.match(viewer, /window\.removeEventListener\("pointerup"/);
+  assert.match(viewer, /window\.removeEventListener\("lostpointercapture"/);
 });
 
 test("product activation consumes the tracked product gesture", () => {
