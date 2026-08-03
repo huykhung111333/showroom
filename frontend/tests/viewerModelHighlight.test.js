@@ -55,3 +55,22 @@ test("black default emissive does not inherit MeshStandardMaterial intensity 1 d
   assert.equal(bindings[0].material.emissiveIntensity, 1);
   disposeViewerHighlightMaterials(bindings);
 });
+
+test("transparent materials keep their authored color and emission during hover", () => {
+  const material = new MeshStandardMaterial({
+    color: "#88ccff",
+    emissive: "#112233",
+    emissiveIntensity: 0.2,
+    opacity: 0.45,
+    transparent: true,
+  });
+  const root = new Object3D();
+  root.add(new Mesh(undefined, material));
+  const bindings = cloneViewerHighlightMaterials(root);
+
+  applyViewerModelHighlight(bindings, true);
+  assert.equal(bindings[0].material.color.getHexString(), "88ccff");
+  assert.equal(bindings[0].material.emissive.getHexString(), "112233");
+  assert.equal(bindings[0].material.emissiveIntensity, 0.2);
+  disposeViewerHighlightMaterials(bindings);
+});
