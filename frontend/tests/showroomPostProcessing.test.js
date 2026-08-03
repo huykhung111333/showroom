@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { resolveShowroomPostProcessing } from "../src/showroom-v2/showroomPostProcessingPolicy.js";
+import { resolveComposerSamples, resolveShowroomPostProcessing } from "../src/showroom-v2/showroomPostProcessingPolicy.js";
 import {
   createGtaoVisibilityController,
   shouldExcludeMeshFromGtao,
@@ -21,15 +21,36 @@ test("post-processing obeys both saved config and device quality", () => {
     postProcessingEnabled: true,
     ambientOcclusionEnabled: true,
     bloomEnabled: false,
+    composerSamples: 4,
     postProcessingSamples: 8,
   }), {
     enabled: true,
+    composerSamples: 4,
     ambientOcclusion: { enabled: true, intensity: 0.8, samples: 8 },
     bloom: { enabled: false, strength: 0.2, radius: 0.3, threshold: 1.1 },
   });
   assert.equal(resolveShowroomPostProcessing(effects, {
     postProcessingEnabled: false,
   }).enabled, false);
+});
+
+test("no-op post-processing is bypassed so the canvas keeps native MSAA", () => {
+  assert.equal(resolveShowroomPostProcessing({
+    enabled: true,
+    ambientOcclusion: { enabled: false },
+    bloom: { enabled: false },
+  }, {
+    postProcessingEnabled: true,
+    ambientOcclusionEnabled: true,
+    bloomEnabled: true,
+  }).enabled, false);
+});
+
+test("composer MSAA is finite, non-negative, integral, and GPU-capped", () => {
+  assert.equal(resolveComposerSamples(8, 4), 4);
+  assert.equal(resolveComposerSamples(3.8, 8), 4);
+  assert.equal(resolveComposerSamples(-2, 8), 0);
+  assert.equal(resolveComposerSamples(Number.NaN, 8), 0);
 });
 
 test("editor and viewer mount the same post-processing pipeline and quality shadow gate", () => {
@@ -39,6 +60,14 @@ test("editor and viewer mount the same post-processing pipeline and quality shad
     assert.match(source, /<ShowroomPostProcessing/);
     assert.match(source, /allowShadows=\{quality\.shadowEnabled\}/);
   }
+});
+
+test("viewer explicitly requests native antialiasing and composer creates an MSAA render target", () => {
+  const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
+  const pipeline = readFileSync(new URL("../src/showroom-v2/ShowroomPostProcessingPipeline.jsx", import.meta.url), "utf8");
+  assert.match(viewer, /gl=\{\{ antialias: true, alpha: false,/);
+  assert.match(pipeline, /new WebGLRenderTarget/);
+  assert.match(pipeline, /samples:\s*resolveComposerSamples/);
 });
 
 test("AO bridge excludes glass and invisible hit proxies independent of shadow mode", () => {

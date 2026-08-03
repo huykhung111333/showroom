@@ -413,7 +413,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       <Canvas
         shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
-        gl={{ toneMappingExposure: lightingRuntime.exposure }}
+        gl={{ antialias: true, alpha: false, toneMappingExposure: lightingRuntime.exposure }}
         dpr={[1, quality.dpr]}
       >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />

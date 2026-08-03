@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Vector2 } from "three";
+import { HalfFloatType, Vector2, WebGLRenderTarget } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -11,6 +11,7 @@ import {
   resizePipeline,
 } from "./postProcessingLifecycle";
 import { createGtaoVisibilityController } from "./postProcessingVisibility";
+import { resolveComposerSamples } from "./showroomPostProcessingPolicy";
 
 export function ShowroomPostProcessingPipeline({
   settings,
@@ -78,7 +79,12 @@ function createPipeline({
   settings,
   size,
 }) {
-  const composer = new EffectComposer(gl);
+  const renderTarget = new WebGLRenderTarget(size.width, size.height, {
+    type: HalfFloatType,
+    samples: resolveComposerSamples(settings.composerSamples, gl.capabilities.maxSamples),
+  });
+  renderTarget.texture.name = "ShowroomPostProcessing.rt1";
+  const composer = new EffectComposer(gl, renderTarget);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 

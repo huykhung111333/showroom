@@ -11,18 +11,21 @@ export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
     ambientOcclusionEnabled: true,
     bloomEnabled: true,
     postProcessingSamples: 16,
+    composerSamples: 4,
   }),
   balanced: Object.freeze({
     postProcessingEnabled: true,
     ambientOcclusionEnabled: false,
     bloomEnabled: true,
     postProcessingSamples: 8,
+    composerSamples: 2,
   }),
   constrained: Object.freeze({
     postProcessingEnabled: false,
     ambientOcclusionEnabled: false,
     bloomEnabled: false,
     postProcessingSamples: 4,
+    composerSamples: 0,
   }),
 });
 

@@ -21,6 +21,7 @@ test("showroom quality policy deterministically caps effects by tier", () => {
     resolveShowroomPostProcessing(cinematicEffects, high),
     {
       enabled: true,
+      composerSamples: 4,
       ambientOcclusion: { enabled: true, intensity: 0.8, samples: 16 },
       bloom: { enabled: true, strength: 0.2, radius: 0.3, threshold: 1.1 },
     },
@@ -28,6 +29,9 @@ test("showroom quality policy deterministically caps effects by tier", () => {
   assert.equal(resolveShowroomPostProcessing(cinematicEffects, balanced).ambientOcclusion.enabled, false);
   assert.equal(resolveShowroomPostProcessing(cinematicEffects, balanced).bloom.enabled, true);
   assert.equal(resolveShowroomPostProcessing(cinematicEffects, constrained).enabled, false);
+  assert.equal(high.composerSamples, 4);
+  assert.equal(balanced.composerSamples, 2);
+  assert.equal(constrained.composerSamples, 0);
   assert.equal(constrained.shadowEnabled, false);
 });
 
