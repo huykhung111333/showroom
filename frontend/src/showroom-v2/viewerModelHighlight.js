@@ -2,8 +2,12 @@ import { Color } from "three";
 
 const PRODUCT_HIGHLIGHT_COLOR = new Color("#38bdf8");
 const PRODUCT_COLOR_MIX = 0.08;
-const PRODUCT_EMISSIVE_MIX = 0.35;
-const PRODUCT_EMISSIVE_INTENSITY = 0.07;
+const PRODUCT_EMISSIVE_MIX = 0.1;
+const PRODUCT_EMISSIVE_INTENSITY = 0.035;
+
+function hasVisibleEmission(color) {
+  return Boolean(color && Math.max(color.r, color.g, color.b) > 0.001);
+}
 
 export function cloneViewerHighlightMaterials(root) {
   const clonesBySource = new Map();
@@ -15,10 +19,12 @@ export function cloneViewerHighlightMaterials(root) {
       if (!source?.clone) return source;
       if (clonesBySource.has(source)) return clonesBySource.get(source);
       const material = source.clone();
+      const baseEmissive = material.emissive?.clone?.() ?? null;
       bindings.push({
         material,
         baseColor: material.color?.clone?.() ?? null,
-        baseEmissive: material.emissive?.clone?.() ?? null,
+        baseEmissive,
+        hasBaseEmission: hasVisibleEmission(baseEmissive),
         baseEmissiveIntensity: Number(material.emissiveIntensity ?? 0),
       });
       clonesBySource.set(source, material);
@@ -38,10 +44,17 @@ export function applyViewerModelHighlight(bindings, highlighted) {
     }
     if (binding.baseEmissive && material.emissive) {
       material.emissive.copy(binding.baseEmissive);
-      if (highlighted) material.emissive.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_EMISSIVE_MIX);
-      material.emissiveIntensity = highlighted
-        ? Math.max(binding.baseEmissiveIntensity, PRODUCT_EMISSIVE_INTENSITY)
-        : binding.baseEmissiveIntensity;
+      if (highlighted) {
+        if (binding.hasBaseEmission) {
+          material.emissive.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_EMISSIVE_MIX);
+          material.emissiveIntensity = binding.baseEmissiveIntensity;
+        } else {
+          material.emissive.copy(PRODUCT_HIGHLIGHT_COLOR);
+          material.emissiveIntensity = PRODUCT_EMISSIVE_INTENSITY;
+        }
+      } else {
+        material.emissiveIntensity = binding.baseEmissiveIntensity;
+      }
     }
     material.needsUpdate = true;
   }

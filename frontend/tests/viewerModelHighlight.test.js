@@ -41,3 +41,17 @@ test("highlight supports material arrays and softly tints non-emissive materials
   assert.equal(bindings[1].material.color.getHexString(), "333333");
   disposeViewerHighlightMaterials(bindings);
 });
+
+test("black default emissive does not inherit MeshStandardMaterial intensity 1 during hover", () => {
+  const material = new MeshStandardMaterial({ color: "#777777", emissive: "#000000" });
+  const root = new Object3D();
+  root.add(new Mesh(undefined, material));
+  const bindings = cloneViewerHighlightMaterials(root);
+
+  assert.equal(bindings[0].baseEmissiveIntensity, 1);
+  applyViewerModelHighlight(bindings, true);
+  assert.ok(bindings[0].material.emissiveIntensity <= 0.05);
+  applyViewerModelHighlight(bindings, false);
+  assert.equal(bindings[0].material.emissiveIntensity, 1);
+  disposeViewerHighlightMaterials(bindings);
+});
