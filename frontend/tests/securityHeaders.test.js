@@ -63,6 +63,22 @@ test("embedded GLB textures may be fetched from generated blob URLs", () => {
   );
 });
 
+test("production Admin may upload directly to the presigned R2 bucket origin", () => {
+  const csp = headersForEveryRoute().get("content-security-policy");
+  const connectSrc = csp
+    ?.split(";")
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith("connect-src "));
+
+  assert.ok(connectSrc, "CSP must define connect-src");
+  assert.ok(
+    connectSrc.split(/\s+/).includes(
+      "https://showroom-production-assets.a5f8cccbc0d7b5533b5ae7075ab2f2d1.r2.cloudflarestorage.com",
+    ),
+    "connect-src must allow the exact production R2 origin used by presigned PUT uploads",
+  );
+});
+
 test("Three.js decoders may compile WebAssembly without enabling general eval", () => {
   const csp = headersForEveryRoute().get("content-security-policy");
   const scriptSrc = csp
