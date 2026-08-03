@@ -16,6 +16,7 @@ const headers = { "x-admin-api-key": "test-admin-key" };
 // ── Shared state ───────────────────────────────────────────────────────────────
 
 let showroomId;
+let interactionShowroomId;
 let emptyShowroomId;
 let emptyPreviewToken;
 
@@ -73,6 +74,54 @@ test.beforeAll(async ({ request }) => {
   );
   expect(published.ok(), `publish showroom: ${await published.text()}`).toBe(true);
 
+  const interactionCreated = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
+    headers,
+    data: { name: "Viewer Interaction E2E Showroom" },
+  });
+  expect(interactionCreated.ok(), `create interaction showroom: ${await interactionCreated.text()}`).toBe(true);
+  const interactionShowroom = await interactionCreated.json();
+  interactionShowroomId = interactionShowroom.id;
+  const interactionDraftPatch = await request.patch(
+    `${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/draft`,
+    {
+      headers,
+      data: {
+        config: {
+          ...interactionShowroom.draft.configSnapshot,
+          roomConfig: {
+            ...interactionShowroom.draft.configSnapshot.roomConfig,
+            navigation: {
+              mode: "guided_waypoints",
+              markerOcclusionBehavior: "always_visible",
+              waypoints: [
+                { id: "waypoint-entry", position: [0, 0, 6], facingYaw: 0, label: "Entry", isEntry: true, connectsTo: ["waypoint-next"] },
+                { id: "waypoint-next", position: [4, 0, 0], facingYaw: 0, label: "Next stop", isEntry: false, connectsTo: ["waypoint-entry"] },
+              ],
+            },
+          },
+          placements: [
+            { localId: "linked-product", assetId: modelAsset.id, position: [0, 0, 0], rotation: [0, 0, 0], scale: [3, 3, 3], visible: true, isInteractive: true, linkedProductId: chairProductId },
+            { localId: "legacy-decoration", assetId: modelAsset.id, position: [-3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, isInteractive: true, linkedProductId: null },
+            { localId: "explicit-decoration", assetId: modelAsset.id, position: [3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, isInteractive: false, linkedProductId: null },
+          ],
+        },
+        version: interactionShowroom.draft.version,
+      },
+    },
+  );
+  expect(interactionDraftPatch.ok(), `save interaction fixture: ${await interactionDraftPatch.text()}`).toBe(true);
+  const interactionPublished = await request.post(
+    `${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/publish`,
+    { headers },
+  );
+  expect(interactionPublished.ok(), `publish interaction fixture: ${await interactionPublished.text()}`).toBe(true);
+  const publicInteractionResponse = await request.get(`${API_BASE_URL}/api/showrooms/${interactionShowroomId}`);
+  expect(publicInteractionResponse.ok(), `fetch interaction fixture: ${await publicInteractionResponse.text()}`).toBe(true);
+  const publicInteractionShowroom = await publicInteractionResponse.json();
+  expect(publicInteractionShowroom.placements.filter((placement) => placement.linkedProductId)).toHaveLength(1);
+  expect(publicInteractionShowroom.roomConfig?.navigation?.mode).toBe("guided_waypoints");
+  expect(publicInteractionShowroom.roomConfig?.navigation?.waypoints).toHaveLength(2);
+
   // Showroom B: intentionally left as a 0-placement draft, never published -
   // publishing an empty showroom is disallowed by design (see above). Reached
   // through its draft preview token instead, which returns the working-copy
@@ -98,6 +147,16 @@ test.afterAll(async ({ request }) => {
       data: { status: "ARCHIVED" },
     });
     await request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroomId}`, {
+      headers,
+      timeout: 5_000,
+    });
+  }
+  if (interactionShowroomId) {
+    await request.post(`${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/status`, {
+      headers,
+      data: { status: "ARCHIVED" },
+    });
+    await request.delete(`${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}`, {
       headers,
       timeout: 5_000,
     });
@@ -134,6 +193,22 @@ function trackFailedResponses(page, { allowPatterns = [] } = {}) {
     failures.push(`${response.status()} ${response.url()}`);
   });
   return failures;
+}
+
+async function hoverCanvasCandidate(page, fractions, visibleSelector) {
+  const canvas = page.locator("canvas");
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  for (const [xFraction, yFraction] of fractions) {
+    const point = {
+      x: box.x + box.width * xFraction,
+      y: box.y + box.height * yFraction,
+    };
+    await page.mouse.move(point.x, point.y);
+    await page.waitForTimeout(20);
+    if (await page.locator(visibleSelector).isVisible()) return point;
+  }
+  throw new Error(`Could not find ${visibleSelector} at the expected canvas positions`);
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -266,6 +341,63 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
   await page.goBack();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+});
+
+test("linked products activate only after a completed click gesture", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+
+  const productsButton = page.locator(".v2-products-btn");
+  await expect(productsButton).toBeVisible();
+  await productsButton.click();
+  const productList = page.locator(".v2-product-list-dialog");
+  await expect(productList).toBeVisible();
+  await expect(productList.locator("li > button")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  const productPoint = await hoverCanvasCandidate(page, [
+    [0.5, 0.5],
+    [0.5, 0.55],
+    [0.5, 0.6],
+  ], ".v2-target-hint");
+  await page.mouse.down();
+  await page.mouse.move(productPoint.x + 40, productPoint.y);
+  await page.mouse.move(productPoint.x, productPoint.y);
+  await page.mouse.up();
+  await expect(page.locator(".v2-modal-overlay")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+
+  await page.mouse.click(productPoint.x, productPoint.y);
+  await expect(page.locator(".v2-modal-overlay")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".v2-modal-overlay")).toBeHidden();
+});
+
+test("waypoints ignore drag-return gestures and activate on click", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+  const waypointPoint = await hoverCanvasCandidate(
+    page,
+    [[0.878, 0.718], [0.88, 0.72], [0.9, 0.7]],
+    ".v2-corner-hint--waypoint",
+  );
+  await expect(page.locator(".v2-corner-hint--waypoint")).toContainText("Next stop");
+  await page.mouse.down();
+  await page.mouse.move(waypointPoint.x + 40, waypointPoint.y);
+  await page.mouse.move(waypointPoint.x, waypointPoint.y);
+  await page.mouse.up();
+  const canvasBox = await page.locator("canvas").boundingBox();
+  expect(canvasBox).toBeTruthy();
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+  await page.mouse.move(waypointPoint.x, waypointPoint.y);
+  await expect(page.locator(".v2-corner-hint--waypoint")).toContainText("Next stop");
+
+  await page.mouse.click(waypointPoint.x, waypointPoint.y);
+  await expect(page.locator(".v2-corner-hint--waypoint")).toBeHidden();
 });
 
 test("nonexistent showroom shows error state", async ({ page, expectConsoleError }) => {
