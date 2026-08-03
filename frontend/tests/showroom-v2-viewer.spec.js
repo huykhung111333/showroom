@@ -28,7 +28,7 @@ test.beforeAll(async ({ request }) => {
   // "chair" product's model asset.
   const chairProduct = await request.get(`${API_BASE_URL}/api/products/chair`);
   expect(chairProduct.ok(), `fetch chair product: ${await chairProduct.text()}`).toBe(true);
-  const { modelAsset } = await chairProduct.json();
+  const { id: chairProductId, modelAsset } = await chairProduct.json();
 
   const created = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
@@ -54,6 +54,7 @@ test.beforeAll(async ({ request }) => {
               scale: [1, 1, 1],
               visible: true,
               isInteractive: true,
+              linkedProductId: chairProductId,
             },
           ],
         },
@@ -181,12 +182,90 @@ test("published showroom loads and shows top bar, back link, and share button", 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".v2-top-bar-title")).toBeHidden();
   const mobileActions = page.locator(".v2-share-btn");
-  await expect(mobileActions).toHaveCount(2);
+  await expect(mobileActions).toHaveCount(3);
   await expect(mobileActions.first()).toBeVisible();
   await expect(mobileActions.last()).toBeVisible();
 
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
+});
+
+test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1892, height: 980 });
+  await page.goto(`/showrooms/${showroomId}/enter`);
+
+  const productsButton = page.getByRole("button", { name: "Sản phẩm", exact: true });
+  await expect(productsButton).toBeVisible({ timeout: 15_000 });
+  await productsButton.click();
+
+  const productList = page.getByRole("dialog", { name: "Sản phẩm trong showroom" });
+  await expect(productList).toBeVisible();
+  await productList.getByRole("button", { name: /^Mở /i }).click();
+
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(async () => {
+    const contentBox = await page.locator(".v2-modal-content").boundingBox();
+    const controlsBox = await page.locator(".pv-left-panel").boundingBox();
+    const canvasBox = await page.locator(".pv-canvas").boundingBox();
+    const infoBox = await page.locator(".pv-info-panel").boundingBox();
+    if (!contentBox || !controlsBox || !canvasBox || !infoBox) return false;
+    return Math.abs(controlsBox.x - contentBox.x) <= 2
+      && Math.abs(controlsBox.x + controlsBox.width - canvasBox.x) <= 2
+      && Math.abs(canvasBox.x + canvasBox.width - infoBox.x) <= 2
+      && Math.abs(infoBox.x + infoBox.width - contentBox.x - contentBox.width) <= 2
+      && Math.abs(controlsBox.height - contentBox.height) <= 2;
+  }).toBe(true);
+
+  await expect.poll(async () => {
+    const controlsBox = await page.locator(".pv-left-panel").boundingBox();
+    const firstModeButtonBox = await page.locator(".pv-left-panel .pv-segmented button").first().boundingBox();
+    const lastGroupBox = await page.locator(".pv-left-panel .pv-control-group").last().boundingBox();
+    if (!controlsBox || !firstModeButtonBox || !lastGroupBox) return false;
+    return firstModeButtonBox.height <= 48
+      && lastGroupBox.y + lastGroupBox.height - controlsBox.y <= 320;
+  }).toBe(true);
+
+  const selectedViewMode = page.locator(".pv-segmented button.is-active");
+  await expect(selectedViewMode).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => selectedViewMode.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
+  await expect.poll(async () => page.locator(".pv-gallery-frame img").evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
+
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await expect.poll(async () => page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  await expect.poll(async () => {
+    const modeTarget = await selectedViewMode.boundingBox();
+    const toolbarTarget = await page.locator(".pv-toolbar button").first().boundingBox();
+    return Boolean(modeTarget && toolbarTarget
+      && modeTarget.height >= 44
+      && toolbarTarget.width >= 44
+      && toolbarTarget.height >= 44);
+  }).toBe(true);
+
+  const modalBeforeCollapse = await page.locator(".v2-modal-overlay").boundingBox();
+  const canvasBeforeCollapse = await page.locator(".pv-canvas").boundingBox();
+  await page.locator(".pv-left-panel__header button").click();
+  await expect.poll(async () => (await page.locator(".pv-left-panel").boundingBox())?.width).toBeLessThanOrEqual(51);
+  const modalAfterCollapse = await page.locator(".v2-modal-overlay").boundingBox();
+  const canvasAfterCollapse = await page.locator(".pv-canvas").boundingBox();
+  expect(Math.abs(modalAfterCollapse.x - modalBeforeCollapse.x)).toBeLessThan(1);
+  expect(Math.abs(modalAfterCollapse.width - modalBeforeCollapse.width)).toBeLessThan(1);
+  expect(canvasAfterCollapse.width).toBeGreaterThan(canvasBeforeCollapse.width);
+  await expect(page).toHaveURL(/(?:\?|&)product=[^&]+(?:&|$)/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+  await expect(productsButton).toBeFocused();
+
+  await productsButton.click();
+  await page.getByRole("dialog", { name: "Sản phẩm trong showroom" })
+    .getByRole("button", { name: /^Mở /i })
+    .click();
+  await expect(page).toHaveURL(/(?:\?|&)product=[^&]+(?:&|$)/);
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
 });
 
 test("nonexistent showroom shows error state", async ({ page, expectConsoleError }) => {

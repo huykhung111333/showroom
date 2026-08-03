@@ -17,10 +17,13 @@ import { createViewerPointerIntentTracker, productPointerTarget } from "../viewe
 import { resolveShowroomLightingRuntime } from "../showroomLightingRuntime";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
 import { uniqueVisibleModelUrls } from "../scenePerformance";
+import { shouldActivateViewerTarget } from "../viewerKeyboardInteraction";
+import { readProductPlacementId, updateProductPlacementUrl } from "../viewerUrlState";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ShowroomPostProcessing } from "../ShowroomPostProcessing";
 import { ProductModalOverlay } from "./ProductModalOverlay";
+import { ShowroomProductListDialog } from "./ShowroomProductListDialog";
 import { WaypointNavigation } from "./WaypointNavigation";
 
 // Rendered outside <Canvas> so useProgress()'s Zustand updates don't fire
@@ -120,31 +123,28 @@ function FpsMovement({ showroom, enabled }) {
   return null;
 }
 
-function CenterRaycaster({ placements, enabled }) {
-  const { raycaster, camera, scene } = useThree();
+function CenterRaycaster({ enabled, targetsRef }) {
+  const { raycaster, camera } = useThree();
   const center = useMemo(() => new Vector2(0, 0), []);
-  const lastHit = useRef(null);
+  const lastTargetKey = useRef("none");
+
+  useEffect(() => {
+    if (enabled || lastTargetKey.current === "none") return;
+    lastTargetKey.current = "none";
+    useShowroomV2ViewerStore.getState().clearHover();
+  }, [enabled]);
 
   useFrame(() => {
     if (!enabled) return;
     raycaster.setFromCamera(center, camera);
-    const pairs = [];
-    placements.forEach((placement) => {
-      // Decoration/room-shell placements are not product targets. Instanced
-      // products expose only their proxy group, while ordinary models expose
-      // the placement group itself; both must participate in center aiming.
-      if (!isViewerProductPlacement(placement)) return;
-      const group = scene.getObjectByName(`placement-${placement.id}`)
-        ?? scene.getObjectByName(`placement-proxy-${placement.id}`);
-      group?.traverse((object) => {
-        if (object.isMesh) pairs.push({ id: placement.id, object });
-      });
-    });
-    const hits = raycaster.intersectObjects(pairs.map((pair) => pair.object), false);
-    const hit = hits[0]?.distance <= 8 ? pairs.find((pair) => pair.object === hits[0].object)?.id ?? null : null;
-    if (hit !== lastHit.current) {
-      lastHit.current = hit;
-      useShowroomV2ViewerStore.getState().setHoveredPlacement(hit);
+    const hits = raycaster.intersectObjects(targetsRef.current, false);
+    const targetHit = hits.find((candidate) => candidate.object.userData?.placementHitProxy);
+    const placementId = targetHit?.distance <= 12 ? targetHit.object.userData.placementId : null;
+    const inRange = Boolean(placementId && targetHit.distance <= 8);
+    const targetKey = placementId ? `${placementId}:${inRange ? "near" : "far"}` : "none";
+    if (targetKey !== lastTargetKey.current) {
+      lastTargetKey.current = targetKey;
+      useShowroomV2ViewerStore.getState().setAimedPlacement(placementId, inRange);
     }
   });
   return null;
@@ -164,26 +164,42 @@ function CenterRaycaster({ placements, enabled }) {
 // of reopening the modal. Guided-waypoints showrooms don't use pointer lock
 // at all, so there's no such race there — skip the guard for them so a
 // visitor never has to double-click a product after the first one closes.
-function openPlacementModal(placementId, guided) {
+function openPlacementModal(placementId, guided, onOpen) {
   const store = useShowroomV2ViewerStore.getState();
   if (!guided && store.needsRelockPrompt) {
     store.setRelockPrompt(false);
     return;
   }
-  store.openProductModal(placementId);
+  if (onOpen) onOpen(placementId);
+  else store.openProductModal(placementId);
 }
 
-function ViewerScene({ allowShadows, entered, onModelLoad, pointerIntent, showroom, placements, locked, setLocked, shadowMapSize }) {
+function ViewerScene({ allowShadows, entered, interactionPaused, onModelLoad, onOpenProduct, pointerIntent, showroom, placements, locked, setLocked, shadowMapSize }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
+  const raycastTargetsRef = useRef([]);
+  const raycastTargetsByPlacementRef = useRef(new Map());
+  const interactivePlacementIds = useMemo(
+    () => new Set(placements.filter(isViewerProductPlacement).map((placement) => placement.id)),
+    [placements],
+  );
+  const handlePlacementObjectRef = useCallback((placementId, object) => {
+    const targetsByPlacement = raycastTargetsByPlacementRef.current;
+    const target = interactivePlacementIds.has(placementId)
+      ? object?.getObjectByName(`placement-hit-${placementId}`)
+      : null;
+    if (target) targetsByPlacement.set(placementId, target);
+    else targetsByPlacement.delete(placementId);
+    raycastTargetsRef.current = [...targetsByPlacement.values()];
+  }, [interactivePlacementIds]);
   return (
     <>
       {guided ? (
         <WaypointNavigation pointerIntent={pointerIntent} showroom={showroom} navigation={showroom?.roomConfig?.navigation} />
       ) : (
         <>
-          {!activePlacementId && (
+          {!activePlacementId && !interactionPaused && (
             <PointerLockControls
               pointerSpeed={getLookSensitivity(showroom?.roomConfig)}
               // Without a selector, drei's own click-to-lock listener binds
@@ -205,11 +221,16 @@ function ViewerScene({ allowShadows, entered, onModelLoad, pointerIntent, showro
                 // very next, unrelated product click swallowed too.
                 useShowroomV2ViewerStore.getState().setRelockPrompt(false);
               }}
-              onUnlock={() => setLocked(false)}
+              onUnlock={() => {
+                setLocked(false);
+                const store = useShowroomV2ViewerStore.getState();
+                store.clearHover();
+                if (entered && !store.activePlacementId) store.setRelockPrompt(true);
+              }}
             />
           )}
-          <FpsMovement showroom={showroom} enabled={locked && !activePlacementId} />
-          <CenterRaycaster placements={placements} enabled={locked && !activePlacementId} />
+          <FpsMovement showroom={showroom} enabled={locked && !activePlacementId && !interactionPaused} />
+          <CenterRaycaster targetsRef={raycastTargetsRef} enabled={locked && !activePlacementId && !interactionPaused} />
         </>
       )}
       <ShowroomV2Scene
@@ -219,7 +240,7 @@ function ViewerScene({ allowShadows, entered, onModelLoad, pointerIntent, showro
         hoveredPlacementId={hoveredPlacementId}
         onPlacementClick={(placementId) => {
           if (pointerIntent.consumeActivation(productPointerTarget(placementId))) {
-            openPlacementModal(placementId, guided);
+            openPlacementModal(placementId, guided, onOpenProduct);
           }
         }}
         onPlacementPointerDown={(placementId, event) => {
@@ -227,6 +248,7 @@ function ViewerScene({ allowShadows, entered, onModelLoad, pointerIntent, showro
         }}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
         onPlacementModelLoad={onModelLoad}
+        onPlacementObjectRef={handlePlacementObjectRef}
         shadowMapSize={shadowMapSize}
       />
     </>
@@ -240,6 +262,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [productListOpen, setProductListOpen] = useState(false);
   const [resourceProgress, setResourceProgress] = useState({ active: false, item: "", loaded: 0, progress: 100, total: 0 });
   const [loadedModelUrls, setLoadedModelUrls] = useState([]);
   const [pointerIntent] = useState(() => createViewerPointerIntentTracker());
@@ -249,6 +272,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   // combinedLoading value below to derive the actual "safe to reveal" state.
   const [warmedUp, setWarmedUp] = useState(false);
   const recentViewRecordedRef = useRef(false);
+  const deepLinkAppliedRef = useRef(false);
+  const modalHistoryEntryRef = useRef(false);
+  const resumeButtonRef = useRef(null);
+  const viewerShellRef = useRef(null);
   const init = useShowroomV2ViewerStore((state) => state.init);
   const showroom = useShowroomV2ViewerStore((state) => state.showroom);
   const pageTitle = loadState.loading
@@ -263,6 +290,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   );
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
+  const distantPlacementId = useShowroomV2ViewerStore((state) => state.distantPlacementId);
   const hoveredWaypoint = useShowroomV2ViewerStore((state) => state.hoveredWaypoint);
   const needsRelockPrompt = useShowroomV2ViewerStore((state) => state.needsRelockPrompt);
   const hasDraggedLook = useShowroomV2ViewerStore((state) => state.hasDraggedLook);
@@ -270,7 +298,33 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const closeProductModal = useShowroomV2ViewerStore((state) => state.closeProductModal);
 
   const hovered = placements.find((placement) => placement.id === hoveredPlacementId);
+  const distantTarget = placements.find((placement) => placement.id === distantPlacementId);
+  const aimedTarget = hovered ?? distantTarget;
   const activePlacement = placements.find((placement) => placement.id === activePlacementId);
+  const interactiveProducts = useMemo(
+    () => placements.filter(isViewerProductPlacement),
+    [placements],
+  );
+
+  const openViewerProduct = useCallback((placementId) => {
+    const currentUrl = window.location.href;
+    if (readProductPlacementId(currentUrl) !== placementId) {
+      window.history.pushState({ showroomProduct: placementId }, "", updateProductPlacementUrl(currentUrl, placementId));
+      modalHistoryEntryRef.current = true;
+    }
+    useShowroomV2ViewerStore.getState().openProductModal(placementId);
+  }, []);
+
+  const closeViewerProduct = useCallback(() => {
+    const currentUrl = window.location.href;
+    closeProductModal();
+    if (modalHistoryEntryRef.current && readProductPlacementId(currentUrl)) {
+      modalHistoryEntryRef.current = false;
+      window.history.back();
+      return;
+    }
+    window.history.replaceState(window.history.state, "", updateProductPlacementUrl(currentUrl, null));
+  }, [closeProductModal]);
 
   const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(placements), [placements]);
   const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
@@ -326,6 +380,32 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     accountLibraryApi.recordRecentView("SHOWROOM", showroom.id).catch(() => {});
   }, [loadState.error, loadState.loading, previewToken, showroom?.id]);
 
+  useEffect(() => {
+    if (loadState.loading || loadState.error || deepLinkAppliedRef.current) return;
+    deepLinkAppliedRef.current = true;
+    const placementId = readProductPlacementId(window.location.href);
+    if (!placementId) return;
+    if (interactiveProducts.some((placement) => placement.id === placementId)) {
+      useShowroomV2ViewerStore.getState().openProductModal(placementId);
+      return;
+    }
+    window.history.replaceState(window.history.state, "", updateProductPlacementUrl(window.location.href, null));
+  }, [interactiveProducts, loadState.error, loadState.loading]);
+
+  useEffect(() => {
+    const syncProductFromHistory = () => {
+      modalHistoryEntryRef.current = false;
+      const placementId = readProductPlacementId(window.location.href);
+      if (placementId && interactiveProducts.some((placement) => placement.id === placementId)) {
+        useShowroomV2ViewerStore.getState().openProductModal(placementId);
+      } else if (useShowroomV2ViewerStore.getState().activePlacementId) {
+        closeProductModal();
+      }
+    };
+    window.addEventListener("popstate", syncProductFromHistory);
+    return () => window.removeEventListener("popstate", syncProductFromHistory);
+  }, [closeProductModal, interactiveProducts]);
+
   const guided = isGuidedWaypointsMode(showroom);
 
   const beginPointerGesture = useCallback((event) => {
@@ -351,6 +431,26 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       pointerIntent.reset();
     };
   }, [pointerIntent]);
+
+  const handleViewerKeyDown = useCallback((event) => {
+    if (!shouldActivateViewerTarget(event, {
+      hasTarget: Boolean(hoveredPlacementId),
+      modalOpen: Boolean(activePlacementId) || productListOpen,
+    })) return;
+    event.preventDefault();
+    openPlacementModal(hoveredPlacementId, guided, openViewerProduct);
+  }, [activePlacementId, guided, hoveredPlacementId, openViewerProduct, productListOpen]);
+
+  useEffect(() => {
+    window.addEventListener("keydown", handleViewerKeyDown);
+    return () => window.removeEventListener("keydown", handleViewerKeyDown);
+  }, [handleViewerKeyDown]);
+
+  useEffect(() => {
+    if (!needsRelockPrompt || activePlacementId || guided) return undefined;
+    const frame = window.requestAnimationFrame(() => resumeButtonRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [activePlacementId, guided, needsRelockPrompt]);
 
   // Every waypoint's camera pose, pre-rendered once during warm-up so walking
   // to one for the first time isn't also the GPU's first-ever render of that
@@ -384,6 +484,22 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     if (!guided) document.querySelector(".v2-viewer-shell canvas")?.requestPointerLock?.();
   }
 
+  function resumeExploring() {
+    viewerShellRef.current?.focus({ preventScroll: true });
+    document.querySelector(".v2-viewer-shell canvas")?.requestPointerLock?.();
+  }
+
+  function openProductList() {
+    document.exitPointerLock?.();
+    window.setTimeout(() => document.exitPointerLock?.(), 0);
+    setProductListOpen(true);
+  }
+
+  function selectProductFromList(placementId) {
+    setProductListOpen(false);
+    openViewerProduct(placementId);
+  }
+
   // Guided-waypoints showrooms never call requestPointerLock (they use
   // WaypointNavigation, not PointerLockControls - see ViewerScene above), so
   // there's no user-gesture requirement blocking entry. The Detail page
@@ -398,7 +514,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     if (guided || !locked || !hoveredPlacementId) return;
     if (event.target.closest(".v2-top-bar, .v2-entry-gate, .v2-modal-overlay, .v2-collision-btn")) return;
     if (pointerIntent.consumeActivation(productPointerTarget(hoveredPlacementId))) {
-      useShowroomV2ViewerStore.getState().openProductModal(hoveredPlacementId);
+      openViewerProduct(hoveredPlacementId);
     }
   }
 
@@ -406,17 +522,28 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
 
   return (
-    <div className={`v2-viewer-shell${hovered ? " is-hovering-product" : ""}`} data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer} onPointerDownCapture={beginPointerGesture}>
+    <div
+      aria-describedby="v2-viewer-keyboard-help"
+      aria-label={t("showroomViewer.accessibleLabel", { name: showroom?.name })}
+      className={`v2-viewer-shell${hovered ? " is-hovering-product" : ""}`}
+      data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"}
+      onClick={clickViewer}
+      onPointerDownCapture={beginPointerGesture}
+      ref={viewerShellRef}
+      tabIndex={0}
+    >
+      <span className="sr-only" id="v2-viewer-keyboard-help">{t("showroomViewer.keyboardInstructions")}</span>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas
+        frameloop={activePlacementId || productListOpen ? "demand" : "always"}
         shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
         gl={{ antialias: true, alpha: false, toneMappingExposure: lightingRuntime.exposure }}
         dpr={[1, quality.dpr]}
       >
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene entered={entered} pointerIntent={pointerIntent} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
+        <ViewerScene entered={entered} interactionPaused={productListOpen} onOpenProduct={openViewerProduct} pointerIntent={pointerIntent} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
         <ShowroomPostProcessing
           effects={lightingRuntime.postProcessing}
           quality={quality}
@@ -444,8 +571,13 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         <a href={`/showrooms/${encodeURIComponent(slugOrId)}`} className="v2-back-link">{t("showroomViewer.backToShowrooms")}</a>
         <span className="v2-top-bar-title">{showroom?.name}</span>
         <div className="v2-top-bar-actions">
-          <button type="button" className="v2-share-btn" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 size={13} /> {t("showroomViewer.share")}</button>
-          <button type="button" className="v2-share-btn" onClick={() => document.documentElement.requestFullscreen?.()}><Maximize2 size={13} /> {t("info.fullscreen")}</button>
+          {interactiveProducts.length > 0 && (
+            <button aria-label={t("showroomViewer.products")} type="button" className="v2-share-btn v2-products-btn" onClick={openProductList}>
+              <Package aria-hidden="true" size={15} /> <span>{t("showroomViewer.products")}</span>
+            </button>
+          )}
+          <button type="button" className="v2-share-btn" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 aria-hidden="true" size={15} /> {t("showroomViewer.share")}</button>
+          <button type="button" className="v2-share-btn" onClick={() => document.documentElement.requestFullscreen?.()}><Maximize2 aria-hidden="true" size={15} /> {t("info.fullscreen")}</button>
         </div>
       </div>
       {/* Name/description used to be repeated here - now only on
@@ -460,21 +592,26 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           </div>
         </div>
       )}
-      {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}`}><span /><span /></div>}
+      {!guided && locked && <div className={`v2-crosshair${hovered ? " v2-crosshair--active" : ""}${distantTarget ? " v2-crosshair--distant" : ""}`}><span /><span /></div>}
       {!guided && !locked && entered && !activePlacement && (
         needsRelockPrompt
-          ? <div className="v2-relock-hint"><p>{t("showroomViewer.relockPrompt")}</p></div>
+          ? (
+              <button className="v2-relock-hint" onClick={resumeExploring} ref={resumeButtonRef} type="button">
+                <Navigation aria-hidden="true" size={18} />
+                <span>{t("showroomViewer.relockPrompt")}</span>
+              </button>
+            )
           : <div className="v2-enter-hint">{t("showroomViewer.resumeExploring")}</div>
       )}
       {guided && effectivelyEntered && !activePlacement && !hasDraggedLook && <div className="v2-enter-hint">{t("showroomViewer.guidedHint")}</div>}
       {/* One fixed hint plus the material highlight identifies the product
           without placing duplicate HTML labels over the 3D model. */}
-      {((guided && effectivelyEntered) || (!guided && locked)) && hovered && !activePlacement && (
-        <div className="v2-corner-hint v2-corner-hint--product">
-          <span className="v2-corner-hint-icon"><Package size={13} /></span>
-          <span className="v2-corner-hint-text">
-            <strong>{hovered.instanceLabel || hovered.linkedProduct?.name}</strong>
-            <span>{t("showroomViewer.clickToOpen")}</span>
+      {((guided && effectivelyEntered) || (!guided && locked)) && aimedTarget && !activePlacement && (
+        <div aria-live="polite" className={`v2-target-hint${distantTarget ? " v2-target-hint--distant" : ""}`} role="status">
+          <span className="v2-target-hint-icon"><Package aria-hidden="true" size={14} /></span>
+          <span className="v2-target-hint-text">
+            <strong>{aimedTarget.instanceLabel || aimedTarget.linkedProduct?.name}</strong>
+            <span>{t(distantTarget ? "showroomViewer.moveCloser" : "showroomViewer.pressToOpen")}</span>
           </span>
         </div>
       )}
@@ -492,7 +629,14 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         </div>
       )}
       {placements.length === 0 && <div className="v2-empty-hint">{t("showroomViewer.emptyHint")}</div>}
-      {activePlacement && <ProductModalOverlay placement={activePlacement} onClose={closeProductModal} />}
+      {productListOpen && (
+        <ShowroomProductListDialog
+          onClose={() => setProductListOpen(false)}
+          onSelect={selectProductFromList}
+          placements={interactiveProducts}
+        />
+      )}
+      {activePlacement && <ProductModalOverlay key={activePlacement.id} placement={activePlacement} onClose={closeViewerProduct} />}
     </div>
   );
 }

@@ -46,6 +46,10 @@ export function reduceScenePreparation(state, event) {
     const resourceStatus = event.type === "RESOURCE_READY"
       ? "ready"
       : event.type === "RESOURCE_TIMEOUT" ? "timed_out" : "failed";
+    const currentStatus = state.resources[entry.id];
+    if (["ready", "failed", "timed_out"].includes(currentStatus) && currentStatus !== resourceStatus) {
+      return state;
+    }
     const reason = resourceStatus === "ready" ? undefined : (event.reason
       ?? `${entry.id}_${event.type === "RESOURCE_TIMEOUT" ? "timeout" : "failed"}`);
 

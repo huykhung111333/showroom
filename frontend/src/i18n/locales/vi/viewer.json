@@ -83,9 +83,19 @@
     "share": "Chia sẻ",
     "enterShowroom": "Vào showroom",
     "resumeExploring": "Nhấn để tiếp tục khám phá",
-    "relockPrompt": "Nhấn để tiếp tục xem",
+    "relockPrompt": "Tiếp tục khám phá",
+    "accessibleLabel": "Showroom 3D tương tác: {{name}}",
+    "keyboardInstructions": "Di chuyển bằng W A S D. Nhìn vào sản phẩm, sau đó nhấn chuột, phím E hoặc Enter để mở. Nhấn Escape để hiện lại con trỏ.",
     "guidedHint": "Kéo để nhìn xung quanh · Nhấn vào điểm sáng để di chuyển",
     "clickToOpen": "Nhấn để mở",
+    "pressToOpen": "Nhấn chuột hoặc phím E để mở",
+    "moveCloser": "Hãy đến gần hơn để tương tác",
+    "products": "Sản phẩm",
+    "productsTitle": "Sản phẩm trong showroom",
+    "productsDescription": "Chọn một sản phẩm để mở trình xem tương tác.",
+    "closeProducts": "Đóng danh sách sản phẩm",
+    "openNamedProduct": "Mở {{name}}",
+    "unnamedProduct": "Sản phẩm",
     "noModal": "Không có cửa sổ chi tiết",
     "startSuffix": " · Bắt đầu",
     "clickToWalkHere": "Nhấn để di chuyển đến đây",
@@ -95,6 +105,7 @@
     "ariaLabel": "Showroom sản phẩm",
     "close": "Đóng showroom sản phẩm",
     "loading": "Đang tải sản phẩm...",
-    "loadError": "Không thể tải sản phẩm."
+    "loadError": "Không thể tải sản phẩm.",
+    "retry": "Thử lại"
   }
 }

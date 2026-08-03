@@ -520,6 +520,9 @@
     "tourStepsCount_other": "{{count}} tour steps",
     "noModelAssigned": "No model assigned — select a 3D asset in the Assets tab",
     "modelFileNotFound": "Model file not found on storage — upload a new model in the Assets tab",
+    "modelLoadTimeout": "The model took too long to load — try again.",
+    "modelLoadNetwork": "The model could not be loaded from storage — check the connection and try again.",
+    "modelFileInvalid": "The model file is invalid or uses an unsupported format.",
     "retryModelLoad": "Retry",
     "modelDegraded": "Model ready (degraded — using fallback environment or renderer path)",
     "environmentDegraded": "Environment degraded — showing Default Studio"

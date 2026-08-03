@@ -25,6 +25,14 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
   let reported = false;
   let disposed = false;
 
+  function clearResourceTimer(id, attemptId) {
+    const key = `${id}:${attemptId}`;
+    const timer = timers.get(key);
+    if (!timer) return;
+    clearTimeout(timer);
+    timers.delete(key);
+  }
+
   function notify() {
     for (const listener of listeners) listener(state);
   }
@@ -62,6 +70,9 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
 
   function dispatch(event) {
     if (disposed) return;
+    if (event.type === "RESOURCE_READY" || event.type === "RESOURCE_FAILED") {
+      clearResourceTimer(event.id, event.attemptId ?? 0);
+    }
     const wasTerminal = TERMINAL_STATUSES.includes(state.status);
     const next = reduceScenePreparation(state, event);
     if (next === state) return;
