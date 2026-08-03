@@ -1,6 +1,7 @@
 # Implementation Plan: Showroom Viewer Interaction and Anti-aliasing
 
-Last updated: 2026-08-03. Status: ready for implementation.
+Last updated: 2026-08-03. Status: local implementation and verification complete;
+production work excluded by instruction, performance budget remains open.
 
 ## Objective
 
@@ -12,6 +13,32 @@ breaking the existing quality tiers or frame budget.
 
 This plan covers the public viewer and the target production Demo showroom. It
 does not replace or re-author product models.
+
+## Local execution result
+
+- Phases 1-3 are implemented and covered by focused unit and headed browser
+  tests. The final review added lost-pointer-capture cancellation and protected
+  transparent/low-opacity materials from hover tinting.
+- The deterministic browser fixture contains one linked product, one legacy
+  unlinked interactive placement, one explicit decoration and two connected
+  waypoints. Drag-return and normal-click behavior are tested for both products
+  and waypoints.
+- The required viewport matrix (1920x1080, 1440x900, 1366x768 and 390x844) and
+  automated WCAG A/AA checks pass locally.
+- Focused tests, the frontend unit suite, i18n check, lint, build, bundle gate,
+  headed Viewer E2E and the root `npm run release:verify` gate pass. The clean
+  root gate completed in 893.8 seconds.
+- The headed RTX 3060/WebGL2 performance matrix completed all four cases, but
+  measured active-frame p95 was approximately 71-112 ms. This exceeds the
+  33 ms definition-of-done budget. There is no trustworthy pre-change trace for
+  a regression comparison, so further tuning must be based on a new controlled
+  baseline rather than speculative quality reduction.
+- Existing runtime/toolchain warnings remain (`THREE.Clock` deprecation,
+  unavailable `KHR_parallel_shader_compile` in some test contexts, Node
+  `DEP0190`, and a `pg` query deprecation). No new warning was attributed to the
+  Viewer changes during review.
+- No production deployment, Demo draft mutation, publication or production
+  smoke test was performed. Phase 4 remains intentionally pending.
 
 ## Verified findings
 
