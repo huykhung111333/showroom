@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-07-29.
+Last verified against the local checkout: 2026-08-03.
 
 ## Product and components
 
@@ -45,6 +45,12 @@ Implemented and covered in the current checkout:
 - Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
   publishing, room types, environment/lighting, IMAGE placements, local GLB
   imports, lifecycle transitions, scale validation, and active-render telemetry.
+  The public viewer exposes linked products through pointer/reticle targeting,
+  `E`/`Enter`, and an accessible product-list dialog. Product detail uses a
+  native modal dialog with loading/error/retry states, focus restoration, and
+  URL state through `?product=<placement-id>` so browser Back closes the modal
+  before leaving the showroom. Background scene rendering and interaction pause
+  while a product surface is open.
 - Admin Operations Console with light/dark theme, desktop gate, shared list/form
   primitives, URL-backed server queries, triage overview, audit, users,
   organizations, assets, environments, products, showrooms, and reviews.

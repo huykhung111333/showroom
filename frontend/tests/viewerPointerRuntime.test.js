@@ -19,7 +19,13 @@ test("product activation consumes the tracked product gesture", () => {
 });
 
 test("free-roam center raycasting includes instanced placement proxies", () => {
-  assert.match(viewer, /placement-proxy-\$\{placement\.id\}/);
+  assert.match(viewer, /raycastTargetsRef/);
+  assert.match(viewer, /onPlacementObjectRef=/);
+  assert.match(viewer, /placementHitProxy/);
+});
+
+test("viewer pauses its background render loop while a product surface is open", () => {
+  assert.match(viewer, /frameloop=\{activePlacementId \|\| productListOpen \? "demand" : "always"\}/);
 });
 
 test("waypoint activation consumes the tracked waypoint gesture", () => {

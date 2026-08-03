@@ -32,7 +32,8 @@ describe("Task 3.3 — hover label", () => {
   const sceneSource = readFileSync(join(__dir, "../src/showroom-v2/ShowroomV2Scene.jsx"), "utf8");
 
   it("uses one fixed product hint and removes the duplicate 3D title", () => {
-    assert.ok(viewerSource.includes("v2-corner-hint--product"));
+    assert.ok(viewerSource.includes("v2-target-hint"));
+    assert.ok(viewerSource.includes('role="status"'));
     assert.ok(!sceneSource.includes("v2-hover-label"));
   });
 

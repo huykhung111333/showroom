@@ -505,6 +505,9 @@
     "tourStepsCount": "{{count}} bước tham quan",
     "noModelAssigned": "Chưa gán mô hình — chọn một tài nguyên 3D trong tab Tài nguyên",
     "modelFileNotFound": "Không tìm thấy file mô hình trên lưu trữ — tải lên mô hình mới trong tab Tài nguyên",
+    "modelLoadTimeout": "Mô hình tải quá thời gian cho phép — hãy thử lại.",
+    "modelLoadNetwork": "Không thể tải mô hình từ lưu trữ — kiểm tra kết nối rồi thử lại.",
+    "modelFileInvalid": "File mô hình không hợp lệ hoặc dùng định dạng chưa được hỗ trợ.",
     "retryModelLoad": "Thử lại",
     "modelDegraded": "Mô hình đã sẵn sàng (chế độ suy giảm — dùng môi trường hoặc renderer dự phòng)",
     "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio"

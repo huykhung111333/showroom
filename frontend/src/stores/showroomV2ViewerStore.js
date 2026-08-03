@@ -7,6 +7,7 @@ const initialState = {
   placements: [],
   activePlacementId: null,
   hoveredPlacementId: null,
+  distantPlacementId: null,
   // { label, isEntry } of the waypoint marker currently under the pointer, or
   // null — rendered as a fixed corner hint outside the canvas rather than a
   // 3D-anchored tooltip (see WaypointMarker.jsx / ShowroomV2Viewer.jsx).
@@ -38,6 +39,7 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
       placements: resolvePlacements(showroom),
       activePlacementId: null,
       hoveredPlacementId: null,
+      distantPlacementId: null,
       hoveredWaypoint: null,
       needsRelockPrompt: false,
       collisionEnabled: showroom?.roomConfig?.collisionDefault ?? true,
@@ -84,11 +86,23 @@ export const useShowroomV2ViewerStore = create((set, get) => ({
 
   setHoveredPlacement(placementId) {
     const placement = get().placements.find((item) => item.id === placementId);
-    set({ hoveredPlacementId: isViewerProductPlacement(placement) ? placement.id : null });
+    set({
+      hoveredPlacementId: isViewerProductPlacement(placement) ? placement.id : null,
+      distantPlacementId: null,
+    });
+  },
+
+  setAimedPlacement(placementId, inRange) {
+    const placement = get().placements.find((item) => item.id === placementId);
+    const eligibleId = isViewerProductPlacement(placement) ? placement.id : null;
+    set({
+      hoveredPlacementId: inRange ? eligibleId : null,
+      distantPlacementId: inRange ? null : eligibleId,
+    });
   },
 
   clearHover() {
-    set({ hoveredPlacementId: null });
+    set({ hoveredPlacementId: null, distantPlacementId: null });
   },
 
   setHoveredWaypoint(waypoint) {

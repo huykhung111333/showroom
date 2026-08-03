@@ -167,6 +167,20 @@ describe("showroomV2ViewerStore — product hover eligibility", () => {
     getState().setHoveredPlacement("decoration-1");
     assert.equal(getState().hoveredPlacementId, null);
   });
+
+  it("keeps an out-of-range product target separate from an actionable hover", () => {
+    getState().setAimedPlacement("product-1", false);
+    assert.equal(getState().hoveredPlacementId, null);
+    assert.equal(getState().distantPlacementId, "product-1");
+
+    getState().setAimedPlacement("product-1", true);
+    assert.equal(getState().hoveredPlacementId, "product-1");
+    assert.equal(getState().distantPlacementId, null);
+
+    getState().setAimedPlacement("decoration-1", false);
+    assert.equal(getState().hoveredPlacementId, null);
+    assert.equal(getState().distantPlacementId, null);
+  });
 });
 
 describe("showroomV2ViewerStore — hasDraggedLook", () => {
