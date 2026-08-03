@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D } from "three";
+import {
+  applyViewerModelHighlight,
+  cloneViewerHighlightMaterials,
+  disposeViewerHighlightMaterials,
+} from "../src/showroom-v2/viewerModelHighlight.js";
+
+test("interactive highlight clones shared materials before modifying them", () => {
+  const shared = new MeshStandardMaterial({ color: "#663300", emissive: "#000000", emissiveIntensity: 0.25 });
+  const root = new Object3D();
+  const mesh = new Mesh(undefined, shared);
+  root.add(mesh);
+
+  const bindings = cloneViewerHighlightMaterials(root);
+  assert.notEqual(mesh.material, shared);
+  applyViewerModelHighlight(bindings, true);
+  assert.equal(shared.emissive.getHexString(), "000000");
+  assert.notEqual(mesh.material.emissive.getHexString(), "000000");
+
+  applyViewerModelHighlight(bindings, false);
+  assert.equal(mesh.material.emissive.getHexString(), "000000");
+  assert.equal(mesh.material.emissiveIntensity, 0.25);
+  disposeViewerHighlightMaterials(bindings);
+});
+
+test("highlight supports material arrays and softly tints non-emissive materials", () => {
+  const standard = new MeshStandardMaterial({ color: "#ffffff" });
+  const basic = new MeshBasicMaterial({ color: "#333333" });
+  const root = new Object3D();
+  const mesh = new Mesh(undefined, [standard, basic]);
+  root.add(mesh);
+
+  const bindings = cloneViewerHighlightMaterials(root);
+  applyViewerModelHighlight(bindings, true);
+  assert.equal(bindings.length, 2);
+  assert.notEqual(bindings[1].material.color.getHexString(), "333333");
+  applyViewerModelHighlight(bindings, false);
+  assert.equal(bindings[1].material.color.getHexString(), "333333");
+  disposeViewerHighlightMaterials(bindings);
+});

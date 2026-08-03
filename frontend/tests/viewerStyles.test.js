@@ -28,22 +28,19 @@ function ruleBlock(selector) {
 }
 
 describe("Task 3.3 — hover label", () => {
-  it(".v2-hover-label has a fade-in transition", () => {
-    const block = ruleBlock(".v2-hover-label");
-    assert.ok(block, ".v2-hover-label rule not found in index.css");
-    assert.match(block, /transition/, ".v2-hover-label must have a transition property for smooth fade-in");
+  const viewerSource = readFileSync(join(__dir, "../src/showroom-v2/viewer/ShowroomV2Viewer.jsx"), "utf8");
+  const sceneSource = readFileSync(join(__dir, "../src/showroom-v2/ShowroomV2Scene.jsx"), "utf8");
+
+  it("uses one fixed product hint and removes the duplicate 3D title", () => {
+    assert.ok(viewerSource.includes("v2-corner-hint--product"));
+    assert.ok(!sceneSource.includes("v2-hover-label"));
   });
 
-  it(".v2-hover-label top offset is at least 48 px above center", () => {
-    const block = ruleBlock(".v2-hover-label");
-    assert.ok(block, ".v2-hover-label rule not found in index.css");
-    const match = block.match(/top:\s*calc\(50%\s*-\s*(\d+)px\)/);
-    assert.ok(match, ".v2-hover-label must use calc(50% - Npx) for top");
-    const offset = parseInt(match[1], 10);
-    assert.ok(
-      offset >= 48,
-      `top offset should be >= 48 px to clear the crosshair; got ${offset} px`,
-    );
+  it("shows a pointer cursor only while an eligible product is hovered", () => {
+    assert.ok(viewerSource.includes("is-hovering-product"));
+    const block = ruleBlock(".v2-viewer-shell.is-hovering-product canvas");
+    assert.ok(block);
+    assert.match(block, /cursor:\s*pointer/);
   });
 });
 

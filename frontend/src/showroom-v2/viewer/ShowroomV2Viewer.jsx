@@ -407,7 +407,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
 
   return (
-    <div className="v2-viewer-shell" data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer} onPointerDownCapture={beginPointerGesture}>
+    <div className={`v2-viewer-shell${hovered ? " is-hovering-product" : ""}`} data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"} onClick={clickViewer} onPointerDownCapture={beginPointerGesture}>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
       <Canvas

@@ -34,6 +34,7 @@ import {
 import { computeDirectionalShadowFrustum } from "./directionalShadowFit";
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 import { isViewerProductPlacement } from "./viewerInteractionPolicy";
+import { applyViewerModelHighlight, cloneViewerHighlightMaterials, disposeViewerHighlightMaterials } from "./viewerModelHighlight";
 
 const noopRaycast = () => null;
 const PLACEMENT_SELECTED_COLOR = "#06b6d4";
@@ -41,9 +42,9 @@ const PLACEMENT_HOVER_COLOR = "#38bdf8";
 const PLACEMENT_LOCKED_COLOR = "#94a3b8";
 const PLACEMENT_HIDDEN_COLOR = "#f59e0b";
 
-function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, transparentShadowMode, url }) {
+function Model({ disableRaycast = false, highlighted = false, highlightable = false, onBounds, onLoad, onModelRef, transparentShadowMode, url }) {
   const { scene } = useGLTF(url);
-  const cloned = useMemo(() => {
+  const model = useMemo(() => {
     const next = clone(scene);
     enableModelShadows(next, { transparentShadowMode });
     if (disableRaycast) {
@@ -51,15 +52,25 @@ function Model({ disableRaycast = false, onBounds, onLoad, onModelRef, transpare
         if (child.isMesh) child.raycast = noopRaycast;
       });
     }
-    return next;
-  }, [disableRaycast, scene, transparentShadowMode]);
+    return {
+      object: next,
+      highlightBindings: highlightable ? cloneViewerHighlightMaterials(next) : [],
+    };
+  }, [disableRaycast, highlightable, scene, transparentShadowMode]);
   useEffect(() => {
-    onModelRef?.(cloned);
+    applyViewerModelHighlight(model.highlightBindings, highlighted);
+  }, [highlighted, model]);
+  useEffect(() => {
+    onModelRef?.(model.object);
     onBounds?.(measureLocalBounds(scene));
     onLoad?.(url);
     return () => onModelRef?.(null);
-  }, [cloned, onBounds, onLoad, onModelRef, scene, url]);
-  return <primitive object={cloned} />;
+  }, [model, onBounds, onLoad, onModelRef, scene, url]);
+  useEffect(
+    () => () => disposeViewerHighlightMaterials(model.highlightBindings),
+    [model],
+  );
+  return <primitive object={model.object} />;
 }
 
 const IMAGE_PLANE_DEFAULT_WIDTH = 2;
@@ -71,7 +82,7 @@ const IMAGE_PLANE_DEFAULT_WIDTH = 2;
 // across the whole app, so if two placements share the same image asset
 // they share one texture instance. Disposing it when the first placement
 // unmounts would break every other placement still rendering that texture.
-function ImagePlane({ disableRaycast = false, onBounds, onLoad, url, width = IMAGE_PLANE_DEFAULT_WIDTH }) {
+function ImagePlane({ disableRaycast = false, highlighted = false, onBounds, onLoad, url, width = IMAGE_PLANE_DEFAULT_WIDTH }) {
   const texture = useTexture(url);
   const height = useMemo(() => {
     const image = texture.image;
@@ -85,7 +96,7 @@ function ImagePlane({ disableRaycast = false, onBounds, onLoad, url, width = IMA
   return (
     <mesh castShadow receiveShadow position={[0, height / 2, 0]} raycast={disableRaycast ? noopRaycast : undefined}>
       <planeGeometry args={[width, height]} />
-      <meshBasicMaterial map={texture} transparent />
+      <meshBasicMaterial color={highlighted ? "#d9f3ff" : "#ffffff"} map={texture} transparent />
     </mesh>
   );
 }
@@ -326,7 +337,6 @@ const Placement = memo(function Placement({
   const scale = vec3(placement.scale, [1, 1, 1]);
   const label = placement.instanceLabel || placement.linkedProduct?.name || placement.asset?.key || "Placement";
   const url = placementModelUrl(placement);
-  const showLabel = mode !== "editor" && hovered;
   const showBounds = mode === "editor" && shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked || hidden);
   return (
     <group
@@ -350,20 +360,12 @@ const Placement = memo(function Placement({
       {selected && shouldShowEditorHelpers(display) && <PivotMarker />}
       {placement.editorLocked && shouldShowEditorHelpers(display) && <PlacementBadge bounds={bounds} label="Locked" tone="locked" />}
       {hidden && <HiddenPlacementGhost bounds={bounds} />}
-      {showLabel && (
-        // No distanceFactor — that scales the label's size with camera
-        // distance (drei's Html defaults distanceFactor=undefined to a
-        // constant, unscaled size), which read as the name growing/shrinking
-        // pointlessly as the visitor moved rather than staying legible.
-        <Html center position={[0, 1.8, 0]}>
-          <div className="v2-hover-label">{label}</div>
-        </Html>
-      )}
       {!hidden && url ? (
         <Suspense fallback={<ModelFallback />}>
           {placement.asset?.kind === "IMAGE" ? (
             <ImagePlane
               disableRaycast={mode === "editor"}
+              highlighted={mode !== "editor" && hovered}
               onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
               onLoad={onModelLoad}
               url={url}
@@ -371,6 +373,8 @@ const Placement = memo(function Placement({
           ) : (
             <Model
               disableRaycast={mode === "editor"}
+              highlighted={mode !== "editor" && hovered}
+              highlightable={mode !== "editor" && canInteract}
               onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
               onLoad={onModelLoad}
               onModelRef={(object) => onModelRef?.(placement.id, object)}
@@ -594,9 +598,10 @@ export function ShowroomV2Scene({
   const spaceType = showroom?.spaceType ?? "INFINITE_STUDIO";
   const display = normalizeEditorDisplay(editorDisplay);
   const showHdrBackground = Boolean(environmentConfig?.hdrPublicUrl) && environmentConfig?.hdrReady !== false && environmentConfig?.showBackground === true;
+  const instancingExclusionId = selectedPlacementId ?? (mode !== "editor" ? hoveredPlacementId : null);
   const { clonePlacements, instancedGroups } = useMemo(
-    () => groupPlacementsForRendering(placements, { selectedPlacementId }),
-    [placements, selectedPlacementId],
+    () => groupPlacementsForRendering(placements, { selectedPlacementId: instancingExclusionId }),
+    [instancingExclusionId, placements],
   );
   const clearHover = useMemo(() => () => onPlacementHover?.(null), [onPlacementHover]);
   // Fit in the key light's coordinate system, not around world origin. This

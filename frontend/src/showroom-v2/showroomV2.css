@@ -4322,6 +4322,10 @@
 
 /* ── Hover product label ────────────────────────────────────────────────── */
 
+.v2-viewer-shell.is-hovering-product canvas {
+  cursor: pointer;
+}
+
 .v2-hover-label {
   position: fixed;
   top: calc(50% - 60px);
