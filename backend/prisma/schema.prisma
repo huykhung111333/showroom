@@ -62,6 +62,32 @@ enum AssetUploadSessionStatus {
   EXPIRED
 }
 
+enum AssetCleanupOperationStatus {
+  PLANNED
+  RUNNING
+  FAILED
+  ROLLBACK_REQUIRED
+  COMPLETED
+  ROLLED_BACK
+}
+
+enum AssetCleanupCandidateType {
+  ASSET_ROW
+  FINAL_OBJECT
+  STAGING_OBJECT
+}
+
+enum AssetCleanupJournalEventType {
+  REGISTERED
+  PRECONDITIONS_VERIFIED
+  QUARANTINE_VERIFIED
+  STORAGE_DELETE_VERIFIED
+  DATABASE_DELETE_VERIFIED
+  FAILED
+  RESUME_REQUESTED
+  COMPLETED
+}
+
 enum AssetPreviewPurpose {
   PRIMARY_PREVIEW
 }
@@ -354,6 +380,43 @@ model AssetUploadCapability {
 
   @@unique([sessionId, generation])
   @@index([expiresAt])
+}
+
+model AssetCleanupOperation {
+  id                String                      @id @default(uuid())
+  manifestId        String                      @unique
+  manifestDigest    String
+  inventoryDigest   String
+  targetEnvironment String
+  executionMode     String
+  maxCleanupUnits   Int
+  approverIdentity  String
+  executorIdentity  String
+  executableDigest  String
+  status            AssetCleanupOperationStatus @default(PLANNED)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  journalEvents     AssetCleanupJournalEvent[]
+
+  @@index([status, createdAt])
+}
+
+model AssetCleanupJournalEvent {
+  id                String                       @id @default(uuid())
+  sequence          BigInt                       @unique @default(autoincrement())
+  operationId       String
+  operation         AssetCleanupOperation        @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  candidateType     AssetCleanupCandidateType
+  candidateIdentity String
+  eventType         AssetCleanupJournalEventType
+  evidenceDigest    String?
+  errorCode         String?
+  metadata          Json?
+  createdAt         DateTime                     @default(now())
+
+  @@index([operationId, candidateType, candidateIdentity, sequence])
 }
 
 model Environment {
