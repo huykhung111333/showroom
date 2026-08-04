@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { parseStorageConfig } from "../src/lib/storageConfig.js";
 import { createPublicR2StorageProvider } from "../src/lib/storageProviders/publicR2StorageProvider.js";
@@ -263,6 +265,58 @@ test("R2 upload-session promotion rejects a changed source before writing final"
     (error) => error.code === "STORAGE_OBJECT_GENERATION_CHANGED",
   );
   assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand"]);
+});
+
+test("R2 cleanup quarantine streams an exact generation and verifies destination bytes", async () => {
+  const commands = [];
+  const sourceBody = Buffer.from("source bytes");
+  let quarantinedBody = null;
+  const operationId = randomUUID();
+  const sourceKey = "models/source.glb";
+  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        commands.push(command);
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
+          assert.equal(command.input.IfMatch, '"source-etag"');
+          return {
+            Body: Readable.from([sourceBody]),
+            ContentLength: sourceBody.length,
+            ContentType: "model/gltf-binary",
+            Metadata: { purpose: "test" },
+          };
+        }
+        if (command.constructor.name === "PutObjectCommand") {
+          assert.equal(command.input.Key, quarantineKey);
+          assert.equal(command.input.IfNoneMatch, "*");
+          const chunks = [];
+          for await (const chunk of command.input.Body) chunks.push(Buffer.from(chunk));
+          quarantinedBody = Buffer.concat(chunks);
+          return { ETag: '"quarantine-etag"' };
+        }
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
+          assert.equal(command.input.IfMatch, '"quarantine-etag"');
+          return { Body: Readable.from([quarantinedBody]), ContentLength: quarantinedBody.length };
+        }
+        throw new Error("unexpected storage command");
+      },
+    },
+  });
+
+  const result = await provider.quarantineObject(sourceKey, quarantineKey, {
+    sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
+  });
+  assert.deepEqual(commands.map((command) => command.constructor.name), [
+    "GetObjectCommand",
+    "PutObjectCommand",
+    "GetObjectCommand",
+  ]);
+  assert.deepEqual(quarantinedBody, sourceBody);
+  assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
+  assert.equal(result.etag, "quarantine-etag");
+  assert.equal(provider.capabilities.verifiedQuarantine, true);
 });
 
 test("R2 provider exposes one bounded listing page with an opaque continuation cursor", async () => {
