@@ -5,9 +5,14 @@ import { after, before, test } from "node:test";
 process.env.ADMIN_API_KEY ??= "test-admin-key";
 process.env.PUBLIC_STORAGE_BASE_URL ??= "http://cdn.example/storage";
 
-const [{ default: prisma }, { shutdownServer, startServer }] = await Promise.all([
+const [
+  { default: prisma },
+  { shutdownServer, startServer },
+  { ASSET_REFERENCE_SHAPES, ASSET_REFERENCE_SHAPE_MATRIX_VERSION, buildExtraAssetReferenceMap },
+] = await Promise.all([
   import("../src/lib/prisma.js"),
   import("../src/server.js"),
+  import("../src/lib/assetService.js"),
 ]);
 
 let server;
@@ -41,6 +46,74 @@ async function request(pathname, options = {}) {
 async function createImageAsset(key) {
   return prisma.asset.create({ data: { key, kind: "IMAGE", status: "READY" } });
 }
+
+test("reference matrix is versioned and collector output is stable by asset/type/id", async () => {
+  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 2);
+  assert.deepEqual(ASSET_REFERENCE_SHAPES, [
+    "relational-asset-ids",
+    "showroom-snapshot-placements",
+    "snapshot-thumbnails",
+    "product-snapshot-modelAssetId",
+    "gallery-assetId-imageAssetId-key-url-publicUrl-thumbnailUrl",
+    "product-preset-thumbnail",
+    "product-hotspot-media-key",
+    "preview-source-output-jobs",
+    "legacy-product-modelUrl",
+    "legacy-environment-hdrUrl",
+    "showroom-environment-hdr-key-url",
+  ]);
+
+  const referenceMap = await buildExtraAssetReferenceMap(prisma);
+  const assetIds = [...referenceMap.keys()];
+  assert.deepEqual(assetIds, [...assetIds].sort((left, right) => left.localeCompare(right)));
+  for (const references of referenceMap.values()) {
+    const identities = references.map((ref) => `${ref.type}\0${ref.id}`);
+    assert.deepEqual(identities, [...identities].sort((left, right) => left.localeCompare(right)));
+  }
+});
+
+test("product draft and published snapshots protect their modelAssetId references", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const draftProductId = `draft-model-ref-${suffix}`;
+  const publishedProductId = `published-model-ref-${suffix}`;
+  const relationalModel = await prisma.asset.create({
+    data: { key: `models/relational-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const draftModel = await prisma.asset.create({
+    data: { key: `models/draft-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const publishedModel = await prisma.asset.create({
+    data: { key: `models/published-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+
+  try {
+    await prisma.product.createMany({ data: [
+      { id: draftProductId, name: "Draft model ref", modelUrl: relationalModel.key, modelAssetId: relationalModel.id },
+      { id: publishedProductId, name: "Published model ref", modelUrl: relationalModel.key, modelAssetId: relationalModel.id },
+    ] });
+    await prisma.productDraft.create({
+      data: { productId: draftProductId, configSnapshot: { modelAssetId: draftModel.id } },
+    });
+    await prisma.productPublishedConfig.create({
+      data: { productId: publishedProductId, configSnapshot: { modelAssetId: publishedModel.id } },
+    });
+
+    const referenceMap = await buildExtraAssetReferenceMap(prisma);
+    assert.deepEqual(referenceMap.get(draftModel.id), [
+      { type: "PRODUCT_MODEL", id: draftProductId, name: "Draft model ref" },
+    ]);
+    assert.deepEqual(referenceMap.get(publishedModel.id), [
+      { type: "PRODUCT_MODEL", id: publishedProductId, name: "Published model ref" },
+    ]);
+    assert.equal((await request(`/admin/assets/${draftModel.id}`, { method: "DELETE" })).response.status, 409);
+    assert.equal((await request(`/admin/assets/${publishedModel.id}`, { method: "DELETE" })).response.status, 409);
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId: draftProductId } });
+    await prisma.productPublishedConfig.deleteMany({ where: { productId: publishedProductId } });
+    await prisma.product.deleteMany({ where: { id: { in: [draftProductId, publishedProductId] } } });
+    await prisma.asset.deleteMany({ where: { id: { in: [relationalModel.id, draftModel.id, publishedModel.id] } } });
+  }
+});
 
 // This is the correctness gap Phase 2 closes: gallery images embedded as JSON
 // (ProductPublishedConfig/ProductDraft.configSnapshot.gallery) have no Prisma
@@ -228,13 +301,193 @@ test("asset referenced by a ProductPreset thumbnail cannot be deleted, and shows
   }
 });
 
-test("a truly unreferenced image asset can be deleted", async () => {
+test("asset referenced only by a showroom draft placement cannot be deleted", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const placementAsset = await prisma.asset.create({
+    data: { key: `models/showroom-draft-placement-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const showroom = await prisma.showroom.create({ data: { name: `Draft Placement Showroom ${suffix}` } });
+
+  try {
+    await prisma.showroomDraft.create({
+      data: {
+        showroomId: showroom.id,
+        configSnapshot: {
+          placements: [{ id: `placement-${suffix}`, assetId: placementAsset.id }],
+        },
+      },
+    });
+
+    const deleteResult = await request(`/admin/assets/${placementAsset.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409, "draft-only placement asset must not be deletable");
+
+    const remaining = await prisma.asset.findUnique({ where: { id: placementAsset.id } });
+    assert.ok(remaining, "the referenced asset must remain present");
+  } finally {
+    await prisma.showroomDraft.deleteMany({ where: { showroomId: showroom.id } });
+    await prisma.showroom.deleteMany({ where: { id: showroom.id } });
+    await prisma.asset.deleteMany({ where: { id: placementAsset.id } });
+  }
+});
+
+test("asset used as a pending preview source cannot be deleted", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const sourceAsset = await prisma.asset.create({
+    data: { key: `models/preview-source-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+
+  try {
+    await prisma.assetPreviewJob.create({
+      data: {
+        sourceAssetId: sourceAsset.id,
+        sourceKind: "MODEL",
+        status: "PENDING",
+      },
+    });
+
+    const deleteResult = await request(`/admin/assets/${sourceAsset.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409, "active preview source asset must not be deletable");
+
+    const remaining = await prisma.asset.findUnique({ where: { id: sourceAsset.id } });
+    assert.ok(remaining, "the active preview source must remain present");
+  } finally {
+    await prisma.assetPreviewJob.deleteMany({ where: { sourceAssetId: sourceAsset.id } });
+    await prisma.asset.deleteMany({ where: { id: sourceAsset.id } });
+  }
+});
+
+test("legacy product, environment, and showroom HDR keys remain deletion references", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const modelAsset = await prisma.asset.create({
+    data: { key: `models/legacy-model-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const environmentAsset = await prisma.asset.create({
+    data: { key: `environments/legacy-environment-${suffix}.hdr`, kind: "HDR", status: "READY" },
+  });
+  const showroomHdrAsset = await prisma.asset.create({
+    data: { key: `environments/showroom-environment-${suffix}.hdr`, kind: "HDR", status: "READY" },
+  });
+  const productId = `legacy-model-ref-${suffix}`;
+  const environmentId = `legacy-hdr-ref-${suffix}`;
+  const showroom = await prisma.showroom.create({
+    data: {
+      name: `Legacy HDR Showroom ${suffix}`,
+      environmentConfig: { hdrUrl: showroomHdrAsset.key },
+    },
+  });
+
+  try {
+    await prisma.product.create({
+      data: { id: productId, name: "Legacy Model Product", modelUrl: modelAsset.key },
+    });
+    await prisma.environment.create({
+      data: { id: environmentId, name: "Legacy HDR Environment", hdrUrl: environmentAsset.key },
+    });
+
+    for (const asset of [modelAsset, environmentAsset, showroomHdrAsset]) {
+      const deleteResult = await request(`/admin/assets/${asset.id}`, { method: "DELETE" });
+      assert.equal(deleteResult.response.status, 409, `${asset.key} must remain protected by its legacy key reference`);
+    }
+  } finally {
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.environment.deleteMany({ where: { id: environmentId } });
+    await prisma.showroom.deleteMany({ where: { id: showroom.id } });
+    await prisma.asset.deleteMany({
+      where: { id: { in: [modelAsset.id, environmentAsset.id, showroomHdrAsset.id] } },
+    });
+  }
+});
+
+test("gallery imageAssetId, key, publicUrl, and thumbnailUrl aliases remain deletion references", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const aliases = ["imageAssetId", "key", "publicUrl", "thumbnailUrl"];
+  const assets = await Promise.all(aliases.map((alias) => prisma.asset.create({
+    data: { key: `images/gallery-${alias}-${suffix}.png`, kind: "IMAGE", status: "READY" },
+  })));
+  const productId = `gallery-alias-ref-${suffix}`;
+
+  try {
+    await prisma.product.create({
+      data: { id: productId, name: "Gallery Alias Product", modelUrl: `models/${productId}.glb` },
+    });
+    await prisma.productDraft.create({
+      data: {
+        productId,
+        configSnapshot: {
+          gallery: assets.map((asset, index) => {
+            const alias = aliases[index];
+            const value = alias === "imageAssetId"
+              ? asset.id
+              : alias === "key"
+                ? asset.key
+                : `${process.env.PUBLIC_STORAGE_BASE_URL}/${asset.key}`;
+            return { id: `${alias}-${suffix}`, [alias]: value };
+          }),
+        },
+      },
+    });
+
+    for (const asset of assets) {
+      const deleteResult = await request(`/admin/assets/${asset.id}`, { method: "DELETE" });
+      assert.equal(deleteResult.response.status, 409, `${asset.key} must remain protected by its gallery alias`);
+    }
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.asset.deleteMany({ where: { id: { in: assets.map((asset) => asset.id) } } });
+  }
+});
+
+test("an unknown or malformed snapshot shape fails the deletion scan closed", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const candidate = await createImageAsset(`images/fail-closed-${suffix}.png`);
+  const futureShowroom = await prisma.showroom.create({ data: { name: `Future Snapshot ${suffix}` } });
+  const malformedProductId = `malformed-snapshot-${suffix}`;
+
+  try {
+    await prisma.showroomDraft.create({
+      data: {
+        showroomId: futureShowroom.id,
+        configSnapshot: { schemaVersion: 999, placements: [] },
+      },
+    });
+
+    let deleteResult = await request(`/admin/assets/${candidate.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409);
+    assert.equal(deleteResult.body.details?.code, "ASSET_REFERENCE_SCAN_INCOMPLETE");
+
+    await prisma.showroomDraft.deleteMany({ where: { showroomId: futureShowroom.id } });
+    await prisma.product.create({
+      data: { id: malformedProductId, name: "Malformed Snapshot", modelUrl: `models/${malformedProductId}.glb` },
+    });
+    await prisma.productDraft.create({
+      data: { productId: malformedProductId, configSnapshot: { schemaVersion: 1, gallery: "not-an-array" } },
+    });
+
+    deleteResult = await request(`/admin/assets/${candidate.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409);
+    assert.equal(deleteResult.body.details?.code, "ASSET_REFERENCE_SCAN_INCOMPLETE");
+
+    const remaining = await prisma.asset.findUnique({ where: { id: candidate.id } });
+    assert.ok(remaining, "an incomplete scan must never delete a candidate");
+  } finally {
+    await prisma.showroomDraft.deleteMany({ where: { showroomId: futureShowroom.id } });
+    await prisma.productDraft.deleteMany({ where: { productId: malformedProductId } });
+    await prisma.product.deleteMany({ where: { id: malformedProductId } });
+    await prisma.showroom.deleteMany({ where: { id: futureShowroom.id } });
+    await prisma.asset.deleteMany({ where: { id: candidate.id } });
+  }
+});
+
+test("a truly unreferenced image asset remains protected until approved cleanup is available", async () => {
   const suffix = randomUUID().slice(0, 8);
   const asset = await createImageAsset(`images/unreferenced-${suffix}.png`);
 
   const deleteResult = await request(`/admin/assets/${asset.id}`, { method: "DELETE" });
-  assert.equal(deleteResult.response.status, 204);
+  assert.equal(deleteResult.response.status, 503);
+  assert.equal(deleteResult.body.details?.code, "ASSET_DELETION_REQUIRES_APPROVED_CLEANUP");
 
   const remaining = await prisma.asset.findUnique({ where: { id: asset.id } });
-  assert.equal(remaining, null);
+  assert.ok(remaining);
+  await prisma.asset.delete({ where: { id: asset.id } });
 });

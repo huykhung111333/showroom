@@ -1,44 +1,70 @@
-# Showroom Viewer Interaction Todo
+# Controlled Asset Cleanup Todo
 
-Last updated: 2026-08-03. Local code complete; production and the 33 ms
-performance budget remain pending.
+Last updated: 2026-08-04. Local implementation is in progress; no production
+mutation or provider change is authorized.
 
-## Baseline
+## Evidence and recovery
 
-- [x] Add deterministic linked-product, legacy-decoration, decoration and waypoint fixtures.
-- [x] Preserve the drag-release regression as headed product and waypoint browser tests.
-- [ ] Capture a trustworthy pre-change render-path, MSAA, screenshot and active-frame baseline.
+- [ ] Verify active Render, PostgreSQL, R2, Worker, GitHub workflow, deployed revision, and owners. (Runtime/revisions verified; incident/alert owner remains unset.)
+- [ ] Take, checksum, restore, hash/reconcile, and selectively rollback-test a fresh production DB backup. (Fresh restore/hash reconciliation passed; selective graph rollback remains.)
+- [x] Generate the current 79-row typed DB/final/staging/preview/public/audit manifest; it is correctly incomplete before the upload-session migration and AssetUsage parity.
+- [x] Inventory the global `uploads/` prefix read-only with cursor and hard total/page/time caps (zero objects observed in the captured production scan).
+- [x] Run read-only AssetUsage reconciliation: 209 live references were missing from the projection, so projection parity blocks cleanup authorization.
+- [ ] Agree maintenance window, rollback owner, and retention policy.
+- [ ] Select/provision the external append-only evidence authority and prove append/read-back, overwrite/delete denial, credential separation, and DB-restore independence.
 
-## Interaction contract
+## Tooling safety
 
-- [x] Add and test one viewer-product eligibility predicate.
-- [x] Make unlinked/hidden/room-shell/decoration placements inert in every viewer path.
-- [x] Add the per-pointer maximum-displacement gesture classifier.
-- [x] Route product, viewer-shell and waypoint activation through the classifier.
-- [x] Verify mouse, pen/touch, cancel, lost capture, target mismatch and duplicate-event cases.
+- [x] Build a corrected reference collector covering draft placements, legacy/key galleries, and preview jobs.
+- [x] Report DB, final, staging, preview, upload-session, quarantine, and public-repair candidates separately.
+- [ ] Discover lost staging keys through bounded `uploads/<assetId>/` listings.
+- [x] Require exact manifest/inventory checksum, allowlisted IDs/keys, live drift recheck, runtime revision bindings, and bounded evidence scans.
+- [x] Require fresh inventory plus explicit write quiescence/presign freeze in approval; the apply executor and external lock authority remain unimplemented.
+- [ ] Stop presign issuance, verify the production maximum TTL, wait through TTL plus skew/in-flight grace (or prove revocation), then repeat the complete `uploads/` inventory.
+- [ ] Add late-PUT tests across final precheck, quarantine, R2 delete, and DB delete; any resurrected/new object must halt the batch.
+- [ ] Add cleanup operation/approver/executor identity and transactional per-candidate audit.
+- [x] Bind approval to executable, collector/reference matrix, schema, DB/storage identity, and deployed backend/Worker revisions.
+- [ ] Persist signed evidence to append-only storage outside the DB rollback domain.
+- [ ] Verify quarantine/restore integrity with streamed SHA-256, not ETag alone.
+- [ ] Add quarantine/soft-delete and mechanically tested rollback.
+- [x] Fix full-library validation to cover 82+ rows with progress and per-item failures.
+- [ ] Pass focused tests, full release verification, and staging apply/rollback rehearsal. (Final safety suites pass 32/32; the last broad backend run passed 778/778 before the final two guarded policy edits. The clean-branch root release gate and staging apply/rollback remain.)
 
-## Hover and focus feedback
+## Current production cleanup
 
-- [x] Add reversible material hover/pressed state on actual product meshes.
-- [x] Prevent state bleed across cloned and instanced placements.
-- [x] Remove the model-anchored duplicate title.
-- [x] Keep one compact accessible hint plus cursor/crosshair feedback.
-- [x] Verify decoration never highlights or displays a product affordance.
+- [ ] Diagnose and repair the referenced `room1-thumbnail` public 404; do not delete it.
+- [ ] Obtain complete/retry/discard decisions for all seven incomplete uploads.
+- [ ] Record independent dispositions for each PENDING row's DB row, every staging attempt, final key, preview source/output, quarantine copy, and public cache; block on any unapproved section.
+- [ ] Recompute live references and storage facts for all ten MISSING rows.
+- [ ] Approve an exact MISSING canary candidate and expected side effects.
+- [ ] Execute one canary, reconcile, and run public/Admin smoke.
+- [ ] Execute remaining approved candidates in batches of at most five with a stop gate after each.
+- [ ] Reconcile every original baseline ID into retained/repaired/discarded/deleted, then validate every post-cleanup active-manifest ID exactly once in a separately approved, journaled canary/batch operation.
+- [ ] Drain previews as a separately approved, journaled R2-writing canary/batch operation.
+- [ ] Produce and checksum the post-cleanup manifest; retain rollback artifacts through the grace period.
 
-## Anti-aliasing
+## Recurrence prevention
 
-- [x] Skip the composer when no allowed AO/bloom effect is active.
-- [x] Explicitly request renderer antialiasing in editor and viewer.
-- [x] Add separate capability-capped composer MSAA quality values.
-- [x] Verify resize/DPR/disposal lifecycle and capture browser screenshots.
-- [x] Keep SMAA out until controlled evidence shows MSAA fails the visual gate.
+- [x] Add a first-class `AssetUpload` session and additive migration.
+- [x] Add DB-enforced scoped idempotency and unique session-to-Asset constraints, payload-conflict behavior, and persisted presigned expiry/generation per attempt.
+- [x] Create the durable Asset only after successful validation/promotion.
+- [x] Make create/complete/cancel/expire/retry idempotent and concurrency-safe.
+- [ ] Update every frontend upload surface to resume the same session across retry/reload.
+- [x] Add a bounded server-owned expiry sweeper.
+- [x] Gate sweeper eligibility on terminal state, no hold/recovery, all signed capabilities expired plus grace, and unchanged object generation; perform a delayed resurrection rescan.
+- [ ] Implement a DB-backed presign freeze, drain all capabilities plus grace, and prove held/recovery objects survive controlled R2 cleanup. R2 has no atomic conditional delete; HEAD→DELETE and age-only lifecycle remain forbidden outside the freeze.
+- [ ] Activate reversible Asset soft deletion plus guarded hard-delete retention.
+- [ ] Surface tenant-safe duplicate reuse without automatic ETag merging.
+- [ ] Add upload/staging/validation/public/preview metrics, alerts, owner, and runbook.
+- [ ] Keep the production avatar/profile rollout disabled until the R2 presign-freeze cleanup executor, queue monitor, and staging cleanup/rollback proof exist.
+- [ ] Update canonical docs for the final contracts and provider procedure.
 
-## Production and completion
+## Final gates
 
-- [ ] Repair the eight unlinked Demo placements to Decoration in the draft.
-- [ ] Meet the 33 ms p95 performance budget (focused unit/E2E, lint, build and bundle already pass).
-- [x] Pass `npm run release:verify` locally.
-- [ ] Deploy exact frontend revision and verify preview at all viewports/waypoints.
-- [ ] Publish through authenticated Admin and smoke the no-token public URL.
-- [ ] Confirm no console errors, failed assets, material leaks or >10% performance regression.
-- [ ] Retain and verify content/code rollback references.
+- [ ] Interrupted/cancelled/expired/retried upload E2E tests leave no garbage.
+- [x] JSON-only and relational reference deletion guards pass, including draft/published product model snapshots; legacy HTTP deletion is disabled.
+- [ ] Partial R2/DB failures are retryable and recoverable.
+- [ ] Presign freeze, expiry/grace drain, repeated inventory, and late-PUT resurrection tests pass.
+- [ ] Staging schedule/lifecycle failure triggers an observable alert.
+- [ ] Backend, frontend, Worker, and `npm run release:verify` pass on the clean release candidate.
+- [ ] Human review approves exact production manifests and rollback proof before GO.

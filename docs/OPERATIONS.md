@@ -201,9 +201,10 @@ PostgreSQL client tools on the host.
 (DEP-002). A failed migration fails the deploy and leaves the previous
 instance serving; `startCommand` (`node src/server.js`) intentionally does
 not also run migrations, so this pre-deploy step is production's only
-migration path. `backend/package.json`'s `start` script still runs
-`prisma migrate deploy` too, but that script is not what Render invokes — it
-remains only for non-Render invocations (e.g. a manual `npm start`).
+migration path. `backend/package.json`'s `start` script runs only
+`node src/server.js`; neither Render nor a manual `npm start` applies a
+migration. Every deployment must run `npm run prisma:migrate:deploy` as a
+separate pre-deploy step and verify it before the new process receives traffic.
 
 Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
@@ -378,6 +379,24 @@ required, is a scheduled retention concern (DATA-003/X5), not part of this
 immediate-closure action. Closing one account never deletes a Product or
 Showroom it referenced (favorites/history only ever reference content the
 customer never owned).
+
+Avatar completion deliberately preserves the original client-writable staging
+object until the later of upload expiry or the capability expiry persisted after
+provider signing, plus five minutes. The periodic profile-media queue then
+deletes completed staging objects. A process that dies after creating the
+server-only final object leaves a fenced `PROCESSING` claim; the watchdog must
+win a stale-claim CAS before scheduling cleanup. Final deletion rechecks both
+the persisted SHA-256 and absence of a live `UserProfile.avatarKey` reference.
+Operators must not delete these keys earlier or substitute an age-only R2
+lifecycle rule.
+The R2 profile-media adapter intentionally refuses queued deletion because a
+GET/checksum followed by DeleteObject is still non-atomic. Queue growth must be
+monitored and drained only by the approved presign-freeze maintenance executor;
+the local provider continues to process the queue directly.
+Keep the production avatar/profile feature flag disabled until that executor,
+queue monitoring, and a staging cleanup/rollback rehearsal exist. The reserved
+`user-content/avatars/` and `user-content/avatar-uploads/` prefixes must never be
+registered as ordinary Asset keys or passed to raw Asset cleanup.
 
 Verified end-to-end with a real browser (chrome-devtools) against a local
 dev server: register → check-email → verify → login, and separately
@@ -604,6 +623,21 @@ reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
+New Admin uploads use `POST /api/admin/uploads/sessions`. The browser keeps only
+the idempotency key/session ID in session storage (never a signed URL or admin
+credential), PUTs to the exact session staging key, then calls the session
+complete endpoint. An Asset is created only after validation and promotion.
+Deploy migration `20260804123000_add_asset_upload_sessions` and the backend
+before deploying the frontend that calls this endpoint. The old
+`POST /api/admin/uploads` path remains available only for retrying an existing
+INVALID/MISSING upload Asset during the additive migration.
+
+The Admin “Validate all” action creates or resumes an `AssetValidationRun` and
+processes at most 50 snapshot members per request. Continue with the returned
+`runId` until `complete=true`; cumulative `processed/succeeded/failed/remaining`
+are durable DB counts, not page-local estimates. Migration
+`20260804110000_add_asset_validation_runs` must be applied first.
+
 ```powershell
 cd backend
 npm run preview:worker
@@ -812,10 +846,60 @@ authored content or PII). This is what should feed an eventual O3/OPS-002
 alert once an uptime/alerting destination exists; today it's a manual
 check, not a subscribed alert.
 
+### Upload-session expiry sweep
+
+Apply migration `20260804133000_add_upload_session_sweeper` before enabling the
+sweep. The command processes at most 50 total session candidates per invocation
+across expiry and terminal reconciliation, and is read-only by default:
+
+```powershell
+cd backend
+npm run upload-session:sweep:dry-run
+$env:TARGET_ENVIRONMENT="staging"
+npm run upload-session:sweep
+```
+
+Execute mode additionally requires `DATABASE_URL`, exact agreement between
+`TARGET_ENVIRONMENT` and `SHOWROOM_ENVIRONMENT`, and—for staging/production—
+independently supplied expected DB/storage/public-endpoint fingerprints plus
+backend and Worker revisions. Production also requires
+`--allow-production-cleanup --confirm-production-cleanup` on the underlying
+script. A session is not eligible until both its session TTL and the maximum
+persisted presigned-capability expiry have elapsed plus five minutes of grace.
+`cleanupHold`, `recoveryRequired`, or an active cleanup claim always blocks a
+new cleanup attempt. Expired/cancelled/failed sessions are eligible only without
+an Asset. A completed session is eligible only with its Asset link intact, and
+only its exact staging key is reconciled; the final key and Asset row are never
+mutated by this sweep. Cancel and staged validation failure intentionally retain
+bytes until these conditions are met.
+
+The sweeper never falls back to ordinary `deleteObject`. It deletes staging
+bytes only through a provider's verified `deleteObjectIfMatch` contract using
+the exact observed generation/ETag. Before HEAD/delete it acquires a unique,
+durable cleanup claim with a compare-and-set over terminal state, hold,
+recovery, Asset link and row version. An interrupted claim is not automatically
+reaped: it requires operator reconciliation because blindly retrying an
+unknown storage step could delete a changed generation. After deletion the
+sweeper immediately confirms absence, then checks again after 15 minutes. A
+reappearing object is retained and the session enters `recoveryRequired`.
+The current R2 adapter intentionally has no conditional delete implementation,
+so an R2 object produces `CONDITIONAL_DELETE_UNAVAILABLE` and process exit code
+2. This reflects the provider contract: Cloudflare's current S3 compatibility
+table lists conditionals for GET/HEAD/PUT but not DeleteObject, and the Workers
+binding exposes `delete(key)` without `onlyIf`. Do not emulate a conditional
+delete with HEAD→DELETE. An age-only lifecycle rule is also not approved, even
+on `uploads/sessions/`, because provider lifecycle cannot observe DB
+`cleanupHold`/`recoveryRequired` and could erase recovery evidence. R2 staging
+bytes therefore remain fail-closed until a real presign-freeze authority drains
+every capability plus grace and a separately approved maintenance executor
+performs deletion while that freeze is held, or the provider exposes an atomic
+conditional delete primitive. Staging negative controls, provider read-back and
+alert rehearsal remain mandatory before any production deletion.
+
 ## Data retention (DATA-003)
 
 `backend/src/lib/retentionService.js` defines explicit, bounded-batch
-retention for the six categories DATA-003 requires. Each category deletes at
+retention for the bounded categories below. Each category deletes at
 most one bounded batch (`RETENTION_BATCH_LIMIT = 500` rows) per invocation —
 draining a large backlog means running the script repeatedly (e.g. on a
 schedule), not widening the batch.
@@ -828,6 +912,7 @@ schedule), not widening the batch.
 | `accountToken` | 30 days | used, or expired, more than N days ago |
 | `closedAccount` | 90 days | an ACC-004-anonymized `CUSTOMER` row (`status: DISABLED`, email matching `closed-*@closed.invalid`) whose `updatedAt` (the closure timestamp — there is no separate `closedAt` column) is more than N days old. Scoped tight enough that a STAFF account an admin merely disabled can never match. |
 | `previewJob` | 30 days | a terminal (`READY`/`FAILED`) `AssetPreviewJob` bookkeeping row, more than N days past `completedAt`. The referenced output *asset* is never touched here — see `preview:cleanup` above for orphaned preview assets, which is judged by reference, not age. |
+| `assetValidationRun` | 30 days | a completed full-library validation run more than N days past `completedAt`; child results cascade. PENDING/RUNNING runs are never removed by retention. |
 | `softDeletedRecord` | 30 days | an Asset/Product/Showroom row with `deletedAt` set, more than N days ago. Nothing in the app sets `deletedAt` yet (grep confirms it exists only as a read-side filter), so this is currently a no-op — it exists so a future soft-delete write path has a tested hard-delete counterpart from day one. Assets get an extra reference check before hard-delete (mirrors `cleanup-assets.js`) and are skipped, not deleted, if still referenced. |
 
 Every window is a deliberate policy choice, not a technical constraint, and
@@ -845,10 +930,43 @@ delete`/sample ids per category. `retention:cleanup` (`--execute
 --confirm-delete`) requires an explicit `TARGET_ENVIRONMENT=local|staging|
 production` and refuses to run against a production-looking `DATABASE_URL`
 unless `TARGET_ENVIRONMENT=production` plus `--allow-production-delete
---confirm-production-delete` are also passed — the same safety rails as
-`cleanup-assets.js`. Always run the dry-run first and keep its output for
-comparison with the applied run, same as the preview-cleanup convention
-above.
+--confirm-production-delete` are also passed. Always run the dry-run first and
+keep its output for comparison with the applied run, same as the
+preview-cleanup convention above.
+
+`scripts/cleanup-assets.js` is now a read-only legacy classifier. Its old
+`--execute` path is deliberately disabled because it cannot provide an exact
+approved manifest, durable per-candidate journal, quarantine integrity proof,
+or DB/R2 crash recovery. Do not substitute direct SQL or R2 deletion. Asset
+cleanup writes remain unavailable until the manifest-driven executor in
+`tasks/plan.md` passes focused tests and staging apply/rollback rehearsal.
+The Admin `DELETE /api/admin/assets/:id` and `POST
+/api/admin/assets/delete-invalid` paths are also fail-closed with
+`ASSET_DELETION_REQUIRES_APPROVED_CLEANUP`; the Admin UI does not expose these
+actions. Legacy provisional-Asset upload create/complete/cancel endpoints are
+also disabled outside tests with `LEGACY_ASSET_UPLOAD_DISABLED`, and their retry
+panel is hidden; operator triage must not re-enable their unfenced write path.
+The implemented core can build a bounded typed inventory, canonicalize
+and SHA-256 a versioned cleanup manifest, and fail a dry-run on exact live
+inventory digest, runtime binding, live-reference, AssetUsage reconciliation,
+row-version, upload-session ownership/capability state, private object identity,
+or live public HEAD+Range identity uncertainty. Approval also rejects inventory
+older than five minutes, incomplete per-Asset coverage, AssetUsage cardinality
+drift, missing write-lock/presign-freeze evidence, and batches above five cleanup
+units (the production canary is exactly one). Database scans stop at a hard
+10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
+object/public probes use fixed concurrency and abort timed-out private HEADs. It deliberately
+does not expose an apply command: append-only external approval/journaling,
+upload quiescence/late-PUT proof, quarantine restore proof, and production
+authorization are still mandatory blockers.
+
+Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
+revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), and
+`ASSET_WORKER_REVISION`. DB and storage identities are emitted only as SHA-256
+fingerprints. Staging must use the separate `showroom-staging-assets` R2 bucket
+and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
+with `npm run deploy:staging:dry-run`, then create/bind/deploy only after
+Cloudflare authentication and provider read-back.
 
 ## External smoke and rollback
 
@@ -859,6 +977,13 @@ npm run staging:read
 npm run staging:account
 npm run staging:write
 ```
+
+`staging:write` is currently intentionally fail-closed before any mutation.
+The retired smoke used the legacy provisional-Asset upload API and depended on
+the disabled hard-delete endpoint, so it could not prove self-cleanup. Re-enable
+this gate only after its replacement uses `AssetUploadSession`, requires the
+dedicated staging Worker URL, and cleans through the approved
+manifest/journal/quarantine executor with verified rollback.
 
 External writes, migrations, backfills, R2 repair, push/deploy, and final GO need
 explicit authorization. Rollback application code independently from additive

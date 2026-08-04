@@ -5,13 +5,16 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:staging:dry-run": "wrangler deploy --env staging --dry-run",
     "dev": "wrangler dev",
     "test": "node --test"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.118.0"
   },
   "overrides": {
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "undici": "7.29.0"
   }
 }

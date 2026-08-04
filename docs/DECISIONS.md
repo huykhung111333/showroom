@@ -31,13 +31,65 @@ history.
 ## Assets and delivery
 
 - Asset identity is a validated relative key, never a public URL.
+- `user-content/avatars/` and `user-content/avatar-uploads/` are reserved
+  profile-media namespaces. Asset create/update/upload validation rejects them,
+  and legacy raw Asset cleanup excludes any row or stored upload locator in
+  those namespaces as defense in depth.
 - Storage provider is selectable local or R2. Direct R2 uploads bypass backend
   file transfer but completion revalidates the stored object.
+- A new upload is represented by an `AssetUploadSession`, scoped by owner/tenant
+  and a unique idempotency key. No Asset row exists until staged bytes validate
+  and promotion succeeds; a replay with different payload data is a conflict.
+  Existing provisional-Asset upload records remain readable for triage, but
+  their create/complete/cancel write endpoints and Admin retry UI are disabled
+  outside tests; only `AssetUploadSession` is an active Admin upload path.
+- Validation/completion owns a unique claim token. A stale validator must prove
+  it still owns that token immediately before promotion and again in the Asset
+  linking transaction, so it cannot overwrite a newer completed attempt.
+- Cancel and staged validation failure are DB state transitions only; neither
+  performs an unconditional staging delete while a PUT capability may remain
+  valid. After capability drain the sweeper reconciles staging for terminal
+  failed/cancelled/expired sessions and for completed sessions whose final Asset
+  is already linked. Completed-session cleanup is staging-only.
+- Each presigned upload attempt reserves a monotonic capability generation and
+  conservative expiry before its URL can be returned. Expiry cleanup uses
+  `max(session expiry, capability expiry) + grace`, terminal-state/hold/recovery
+  gates, exact HEAD identity, CAS state writes, and a delayed absence rescan.
+  Unconditional application storage delete is forbidden. Cloudflare's current
+  R2 contracts expose no atomic conditional DeleteObject, so the sweeper may
+  expire/reconcile sessions but reports explicit object deletion as blocked.
+  Age-only lifecycle is also forbidden because it cannot honor DB hold/recovery
+  state. R2 deletion requires a real presign freeze held through capability
+  drain and maintenance execution, or a future atomic provider primitive.
+- “Validate all” is a persistent, bounded snapshot run rather than a single
+  oldest-50 query. Completed run bookkeeping has an explicit 30-day retention.
+- Validation writes are generation-fenced and persistent run results are
+  claim-token-fenced. Upload promotion uses full-UUID final keys plus atomic
+  provider no-clobber (`link` locally, conditional R2 `PutObject`). R2 GET is
+  fenced to the ETag inspected during validation, the promoted final is
+  re-inspected before the Asset transaction, and staging remains until the
+  capability drain/lifecycle path. Legacy Admin asset hard-delete remains disabled
+  until one manifest-driven, journaled, quarantined executor has passed staging
+  apply/rollback rehearsal.
 - Public R2 access is allowlist-based and read-only; no bucket listing.
 - Storage validation and public availability are separate facts. Public-origin
   checks use HEAD, with a bounded Range GET fallback, and publishing may enforce
   a fresh successful public check through an explicit environment flag.
 - New uploads use flat `models/`, `environments/`, and `images/` prefixes.
+- Avatar normalization never writes back to a client-writable presigned key.
+  The server writes normalized bytes directly to its random final key with
+  provider no-clobber, then reads them back byte-for-byte before activation.
+  A lost successful response is reconciled by that readback. The provider's
+  actual capability expiry is persisted after signing. Completion owns a unique
+  processing token, activation is fenced by that token, and the stale watchdog
+  must win its CAS before it can enqueue cleanup. Completed staging and
+  abandoned `PROCESSING` rows are queued only after the later of upload or
+  capability expiry plus five minutes of grace. Final cleanup also requires a
+  persisted SHA-256 match and a fresh no-live-profile-reference check.
+  R2 still has no atomic conditional delete, so profile-media cleanup is queued
+  but its adapter refuses `DeleteObject`; execution waits for the same real
+  presign-freeze maintenance path as other R2 staging cleanup. Local storage may
+  delete because it has no external presigned writer.
 - MODEL/HDR readiness and all referenced resources are validated at publish.
 - Product environment selection uses the Environment catalog as its sole source
   of truth. Public HDR URLs are resolved at response time and Product renderers

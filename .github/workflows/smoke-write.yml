@@ -16,8 +16,8 @@ on:
         required: true
         default: ''
       worker_url:
-        description: 'Staging Worker URL (leave empty to skip Worker verification)'
-        required: false
+        description: 'Dedicated staging Worker URL'
+        required: true
         default: ''
 
 jobs:
@@ -48,7 +48,8 @@ jobs:
           WORKER_URL: ${{ github.event.inputs.worker_url }}
           # Session auth via a least-privilege staging smoke account (not the
           # test-only x-admin-api-key). smoke-write.js refuses to run without
-          # these and cleans up the resources it creates.
+          # these. The script remains fail-closed until the session-based smoke
+          # and approved cleanup executor can prove cleanup.
           ADMIN_USERNAME: ${{ secrets.STAGING_ADMIN_SMOKE_USERNAME }}
           ADMIN_PASSWORD: ${{ secrets.STAGING_ADMIN_SMOKE_PASSWORD }}
           TARGET_ENVIRONMENT: staging

@@ -187,6 +187,27 @@ describe("showroom editor undo coalescing", () => {
     assert.equal(getState().draftConfig.roomConfig.eyeHeight, initialEyeHeight);
   });
 
+  it("keeps rapid discrete lighting additions as separate undo entries", () => {
+    const initialLights = getState().draftConfig.lightingConfig.ceilingLights ?? [];
+    const first = { id: "panel-1", type: "panel" };
+    const second = { id: "panel-2", type: "panel" };
+
+    getState().updateLightingConfig(
+      { ceilingLights: [...initialLights, first] },
+      "place_ceiling_light",
+      { coalesce: false },
+    );
+    getState().updateLightingConfig(
+      { ceilingLights: [...initialLights, first, second] },
+      "place_ceiling_light",
+      { coalesce: false },
+    );
+
+    assert.equal(getState().undoStack.length, 2);
+    getState().undo();
+    assert.deepEqual(getState().draftConfig.lightingConfig.ceilingLights, [first]);
+  });
+
   it("keeps atomic lighting actions as separate undo entries", () => {
     const before = getState().undoStack.length;
     const initialProfile = getState().draftConfig.lightingConfig.renderProfile;

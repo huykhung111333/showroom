@@ -39,6 +39,29 @@ enum AssetPreviewJobStatus {
   FAILED
 }
 
+enum AssetValidationRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+}
+
+enum AssetValidationResultStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum AssetUploadSessionStatus {
+  PENDING
+  UPLOADING
+  VALIDATING
+  COMPLETED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
 enum AssetPreviewPurpose {
   PRIMARY_PREVIEW
 }
@@ -149,6 +172,7 @@ model Asset {
   metadata                   Json?
   validationErrors           Json?
   lastValidatedAt            DateTime?
+  validationGeneration       Int                     @default(0)
   publicAvailability         AssetPublicAvailability @default(UNKNOWN)
   lastPublicVerifiedAt       DateTime?
   publicEtag                 String?
@@ -164,6 +188,7 @@ model Asset {
   previewOutputJobs          AssetPreviewJob[]       @relation("AssetPreviewOutput")
   tags                       AssetTag[]
   usageRecords               AssetUsage[]
+  uploadSession              AssetUploadSession?
   visibility                 AssetVisibility         @default(SYSTEM)
   organizationId             String?
   organization               Organization?           @relation(fields: [organizationId], references: [id], onDelete: SetNull)
@@ -236,6 +261,99 @@ model AssetPreviewJob {
   @@unique([sourceAssetId, purpose])
   @@index([status, requestedAt])
   @@index([outputImageAssetId])
+}
+
+model AssetValidationRun {
+  id              String                   @id @default(uuid())
+  status          AssetValidationRunStatus @default(PENDING)
+  snapshotAt      DateTime                 @default(now())
+  total           Int
+  createdByUserId String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  results         AssetValidationResult[]
+
+  @@index([status, createdAt])
+}
+
+model AssetValidationResult {
+  id          String                      @id @default(cuid())
+  runId       String
+  run         AssetValidationRun          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  assetId     String
+  status      AssetValidationResultStatus @default(PENDING)
+  errorCode   String?
+  claimToken  String?                     @unique
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
+
+  @@unique([runId, assetId])
+  @@index([runId, status, assetId])
+  @@index([assetId])
+}
+
+model AssetUploadSession {
+  id                     String                   @id @default(uuid())
+  scopeKey               String
+  idempotencyKey         String
+  requestHash            String
+  status                 AssetUploadSessionStatus @default(PENDING)
+  organizationId         String?
+  createdByUserId        String?
+  finalKey               String
+  stagingKey             String                   @unique
+  kind                   AssetKind
+  filename               String
+  declaredSizeBytes      BigInt
+  declaredContentType    String
+  name                   String?
+  description            String?
+  tags                   Json?
+  assetId                String?                  @unique
+  asset                  Asset?                   @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  expiresAt              DateTime
+  capabilityExpiresAt    DateTime?
+  capabilityGeneration   Int                      @default(0)
+  capabilities           AssetUploadCapability[]
+  validationToken        String?                  @unique
+  startedValidatingAt    DateTime?
+  completedAt            DateTime?
+  cancelledAt            DateTime?
+  expiredAt              DateTime?
+  cleanupHold            Boolean                  @default(false)
+  recoveryRequired       Boolean                  @default(false)
+  cleanupClaimToken      String?                  @unique
+  cleanupClaimedAt       DateTime?
+  stagingAbsentAt        DateTime?
+  resurrectionCheckDueAt DateTime?
+  resurrectionCheckedAt  DateTime?
+  lastErrorCode          String?
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  @@unique([scopeKey, idempotencyKey])
+  @@index([status, expiresAt])
+  @@index([organizationId, status])
+  @@index([status, resurrectionCheckDueAt])
+}
+
+model AssetUploadCapability {
+  id            String             @id @default(uuid())
+  sessionId     String
+  session       AssetUploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  generation    Int
+  issuedAt      DateTime?
+  expiresAt     DateTime
+  lastErrorCode String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([sessionId, generation])
+  @@index([expiresAt])
 }
 
 model Environment {
@@ -652,32 +770,37 @@ model UserProfile {
 }
 
 model ProfileAvatarUpload {
-  id                String                   @id @default(cuid())
-  userId            String
-  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  stagingKey        String
-  finalKey          String                   @unique
-  contentType       String
-  declaredSizeBytes BigInt
-  state             ProfileAvatarUploadState @default(PENDING)
-  expiresAt         DateTime
-  failureCode       String?
-  createdAt         DateTime                 @default(now())
-  updatedAt         DateTime                 @updatedAt
-  completedAt       DateTime?
+  id                  String                   @id @default(cuid())
+  userId              String
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stagingKey          String
+  finalKey            String                   @unique
+  contentType         String
+  declaredSizeBytes   BigInt
+  state               ProfileAvatarUploadState @default(PENDING)
+  expiresAt           DateTime
+  capabilityExpiresAt DateTime?
+  processingToken     String?                  @unique
+  startedProcessingAt DateTime?
+  finalChecksum       String?
+  failureCode         String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  completedAt         DateTime?
 
   @@index([userId, state, createdAt])
 }
 
 model ProfileMediaCleanup {
-  id            String   @id @default(cuid())
-  objectKey     String   @unique
-  reason        String
-  attempts      Int      @default(0)
-  lastErrorCode String?
-  nextAttemptAt DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id               String   @id @default(cuid())
+  objectKey        String   @unique
+  reason           String
+  expectedChecksum String?
+  attempts         Int      @default(0)
+  lastErrorCode    String?
+  nextAttemptAt    DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@index([nextAttemptAt, createdAt])
 }

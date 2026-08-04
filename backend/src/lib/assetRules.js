@@ -30,6 +30,16 @@ export const ASSET_RULES = {
   },
 };
 
+const RESERVED_NON_ASSET_PREFIXES = [
+  "user-content/avatar-uploads/",
+  "user-content/avatars/",
+];
+
+export function isAssetStorageKeyAllowed(key) {
+  return typeof key === "string"
+    && !RESERVED_NON_ASSET_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
 export function validateUploadDeclaration({
   key,
   kind,
@@ -38,6 +48,9 @@ export function validateUploadDeclaration({
   declaredContentType,
   maxSizeBytes,
 }) {
+  if (!isAssetStorageKeyAllowed(key)) {
+    throw new ApiError(400, "Asset key uses a reserved non-Asset namespace");
+  }
   const extension = path.extname(key).toLowerCase();
   const filenameExtension = path.extname(filename).toLowerCase();
   const rules = ASSET_RULES[kind];

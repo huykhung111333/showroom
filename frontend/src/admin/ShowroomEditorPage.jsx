@@ -913,7 +913,11 @@ export function ShowroomEditorPage({
       patch: { position: [point.x, point.y - 0.02, point.z] },
     });
     const nextLights = normalizeCeilingLights([...(ceilingLights ?? []), nextLight]);
-    updateLightingConfig({ ceilingLights: nextLights });
+    updateLightingConfig(
+      { ceilingLights: nextLights },
+      "place_ceiling_light",
+      { coalesce: false },
+    );
     setLeftPanelTab("lighting");
     handleSelectLightNoFocus(nextLight.id);
     invalidateCanvas();
@@ -924,7 +928,11 @@ export function ShowroomEditorPage({
     if (ceilingLights.length >= MAX_CEILING_LIGHTS) return;
     const nextLight = createCeilingLight(type, { roomConfig: config.roomConfig });
     const nextLights = normalizeCeilingLights([...(ceilingLights ?? []), nextLight]);
-    updateLightingConfig({ ceilingLights: nextLights }, "add_ceiling_light");
+    updateLightingConfig(
+      { ceilingLights: nextLights },
+      "add_ceiling_light",
+      { coalesce: false },
+    );
     setLeftPanelTab("lighting");
     handleSelectLight(nextLight.id);
     invalidateCanvas();

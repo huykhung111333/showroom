@@ -1,6 +1,5 @@
 import path from "node:path";
 import {
-  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -11,6 +10,8 @@ import {
 import { getSignedUrl as awsGetSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   MissingStorageObjectError,
+  StorageObjectAlreadyExistsError,
+  StorageObjectGenerationChangedError,
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
@@ -28,6 +29,16 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     });
   const bucket = config.bucketName;
 
+  async function objectExists(key) {
+    try {
+      await r2Client.send(new HeadObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }));
+      return true;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw sanitizeError("HEAD", error);
+    }
+  }
+
   return {
     name: "r2",
     capabilities: {
@@ -35,6 +46,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       profileMediaWrite: true,
       signedRead: true,
       authenticatedRead: false,
+      safeProfileMediaDelete: false,
     },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {
@@ -46,27 +58,21 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       });
     },
     async exists(key) {
-      try {
-        await r2Client.send(
-          new HeadObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
-        );
-        return true;
-      } catch (error) {
-        if (isMissing(error)) return false;
-        throw sanitizeError("HEAD", error);
-      }
+      return objectExists(key);
     },
-    async inspect(key) {
+    async inspect(key, { signal } = {}) {
       const normalizedKey = validateStorageKey(key);
       const response = await send(
         "HEAD",
         new HeadObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+        { signal },
       );
       return {
         key: normalizedKey,
         extension: path.extname(normalizedKey).toLowerCase(),
         mimeType: response.ContentType ?? "application/octet-stream",
         sizeBytes: Number(response.ContentLength ?? 0),
+        lastModified: response.LastModified ?? null,
         etag: response.ETag?.replace(/^"|"$/g, "") ?? null,
         checksum:
           response.ChecksumSHA256 ??
@@ -162,30 +168,65 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         sizeBytes: body.length,
       };
     },
-    async putObject(key, body, contentType = "application/octet-stream") {
+    async putObject(key, body, contentType = "application/octet-stream", { ifNoneMatch = false } = {}) {
       const normalizedKey = validateStorageKey(key);
-      await send(
-        "put",
-        new PutObjectCommand({
+      try {
+        await r2Client.send(new PutObjectCommand({
           Bucket: bucket,
           Key: normalizedKey,
           Body: body,
           ContentType: contentType,
-        }),
-      );
+          ...(ifNoneMatch ? { IfNoneMatch: "*" } : {}),
+        }));
+      } catch (error) {
+        if (ifNoneMatch && isPreconditionFailed(error)) {
+          throw new StorageObjectAlreadyExistsError(normalizedKey);
+        }
+        throw sanitizeError("put", error);
+      }
       return { key: normalizedKey, contentType, sizeBytes: Buffer.byteLength(body) };
     },
-    async promoteObject(sourceKey, destinationKey) {
+    async promoteObject(sourceKey, destinationKey, { sourceIdentity = null, deleteSource = false } = {}) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
       const normalizedDestinationKey = validateStorageKey(destinationKey);
-      await send(
-        "promote",
-        new CopyObjectCommand({
+      if (!sourceIdentity?.etag) {
+        throw new StorageOperationError("promote source identity");
+      }
+      let source;
+      try {
+        source = await r2Client.send(new GetObjectCommand({
           Bucket: bucket,
-          CopySource: `${bucket}/${encodeCopySourceKey(normalizedSourceKey)}`,
+          Key: normalizedSourceKey,
+          IfMatch: quoteEtag(sourceIdentity.etag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedSourceKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+        throw sanitizeError("read staged upload", error);
+      }
+      if (!source.Body || !Number.isFinite(Number(source.ContentLength))) {
+        throw new StorageOperationError("read staged upload");
+      }
+      if (sourceIdentity && Number(source.ContentLength) !== sourceIdentity.sizeBytes) {
+        throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+      }
+      try {
+        await r2Client.send(new PutObjectCommand({
+          Bucket: bucket,
           Key: normalizedDestinationKey,
-        }),
-      );
+          Body: source.Body,
+          ContentLength: Number(source.ContentLength),
+          ContentType: source.ContentType ?? "application/octet-stream",
+          Metadata: source.Metadata,
+          IfNoneMatch: "*",
+        }));
+      } catch (error) {
+        if (isPreconditionFailed(error)) {
+          throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        }
+        throw sanitizeError("promote", error);
+      }
+      if (!deleteSource) return;
       try {
         await send(
           "delete staged upload",
@@ -204,31 +245,48 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         { missingIsReady: true },
       );
     },
+    listObjectsPage,
     async listObjects(prefix, { maxKeys = 1000 } = {}) {
       const objects = [];
-      let continuationToken;
+      let cursor = null;
       do {
-        const response = await send(
-          "list",
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: prefix,
-            MaxKeys: maxKeys,
-            ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
-          }),
-        );
-        for (const item of response.Contents ?? []) {
-          objects.push({ key: item.Key, size: item.Size ?? 0, lastModified: item.LastModified });
-        }
-        continuationToken = response.NextContinuationToken;
-      } while (continuationToken);
+        const page = await listObjectsPage(prefix, { maxKeys, cursor });
+        objects.push(...page.objects);
+        if (!page.complete && !page.nextCursor) throw new StorageOperationError("list pagination");
+        cursor = page.nextCursor;
+      } while (cursor);
       return objects;
     },
   };
 
+  async function listObjectsPage(prefix, { maxKeys = 1000, cursor = null } = {}) {
+    const normalizedPrefix = normalizeListPrefix(prefix);
+    const boundedMaxKeys = normalizeListPageSize(maxKeys);
+    const normalizedCursor = normalizeListCursor(cursor);
+    const response = await send(
+      "list",
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: normalizedPrefix,
+        MaxKeys: boundedMaxKeys,
+        ...(normalizedCursor ? { ContinuationToken: normalizedCursor } : {}),
+      }),
+    );
+    const nextCursor = response.NextContinuationToken ?? null;
+    return {
+      objects: (response.Contents ?? []).map((item) => ({
+        key: validateStorageKey(item.Key),
+        size: Number(item.Size ?? 0),
+        lastModified: item.LastModified,
+      })),
+      nextCursor,
+      complete: response.IsTruncated !== true && nextCursor === null,
+    };
+  }
+
   async function send(operation, command, options = {}) {
     try {
-      return await r2Client.send(command);
+      return await r2Client.send(command, options.signal ? { abortSignal: options.signal } : undefined);
     } catch (error) {
       if (isMissing(error)) {
         if (options.missingIsReady) return {};
@@ -239,8 +297,28 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
   }
 }
 
-function encodeCopySourceKey(key) {
-  return key.split("/").map(encodeURIComponent).join("/");
+function normalizeListPrefix(prefix) {
+  if (typeof prefix !== "string" || !prefix.trim()) throw new StorageOperationError("list prefix");
+  const trimmed = prefix.trim();
+  const hasTrailingSlash = trimmed.endsWith("/");
+  const normalized = validateStorageKey(trimmed.replace(/\/+$/, ""));
+  return hasTrailingSlash ? `${normalized}/` : normalized;
+}
+
+function normalizeListPageSize(maxKeys) {
+  const parsed = Number(maxKeys);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+    throw new StorageOperationError("list page size");
+  }
+  return parsed;
+}
+
+function normalizeListCursor(cursor) {
+  if (cursor === null || cursor === undefined || cursor === "") return null;
+  if (typeof cursor !== "string" || cursor.length > 4096) {
+    throw new StorageOperationError("list cursor");
+  }
+  return cursor;
 }
 
 function isMissing(error) {
@@ -249,6 +327,15 @@ function isMissing(error) {
     error?.name === "NoSuchKey" ||
     error?.$metadata?.httpStatusCode === 404
   );
+}
+
+function isPreconditionFailed(error) {
+  return error?.name === "PreconditionFailed" || error?.$metadata?.httpStatusCode === 412;
+}
+
+function quoteEtag(etag) {
+  const normalized = String(etag).replace(/^"|"$/g, "");
+  return `"${normalized}"`;
 }
 
 function sanitizeError(operation) {

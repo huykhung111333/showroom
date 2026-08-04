@@ -35,6 +35,7 @@ test("R2 profile media exposes private capabilities and signs GET for exactly 30
     profileMediaWrite: true,
     signedRead: true,
     authenticatedRead: false,
+    safeProfileMediaDelete: false,
   });
   assert.deepEqual(
     await storage.createPresignedRead("user-content/avatars/user-1/current.webp"),
@@ -46,6 +47,11 @@ test("R2 profile media exposes private capabilities and signs GET for exactly 30
     },
   );
   assert.equal(commands.length, 0, "presigning must not fetch the object or expose a public URL");
+  await assert.rejects(
+    () => storage.deleteObject("user-content/avatars/user-1/current.webp"),
+    /not available/i,
+  );
+  assert.equal(commands.length, 0, "unsafe R2 cleanup must fail before DeleteObject");
   assert.equal("resolvePublicUrl" in storage, false);
 });
 
@@ -71,7 +77,7 @@ test("R2 profile media rejects an object above the 5 MiB bound before GET", asyn
   assert.deepEqual(commands.map((command) => command.constructor.name), ["HeadObjectCommand"]);
 });
 
-test("R2 profile media reads bounded bytes and supports stage, promote, and idempotent delete", async () => {
+test("R2 profile media reads bounded bytes and promotes without exposing an unsafe delete", async () => {
   const commands = [];
   const provider = createR2StorageProvider({
     config: r2Config,
@@ -79,10 +85,19 @@ test("R2 profile media reads bounded bytes and supports stage, promote, and idem
       async send(command) {
         commands.push(command);
         if (command.constructor.name === "HeadObjectCommand") {
+          if (command.input.Key === "user-content/avatars/user-1/version.webp") {
+            const error = new Error("missing");
+            error.name = "NotFound";
+            throw error;
+          }
           return { ContentLength: 4, ContentType: "image/png" };
         }
         if (command.constructor.name === "GetObjectCommand") {
-          return { Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3, 4]) } };
+          return {
+            Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3, 4]) },
+            ContentLength: 4,
+            ContentType: "image/png",
+          };
         }
         return {};
       },
@@ -103,15 +118,17 @@ test("R2 profile media reads bounded bytes and supports stage, promote, and idem
     contentType: "image/png",
     sizeBytes: 4,
   });
-  await storage.promoteObject(staged, final);
-  await storage.deleteObject(final);
+  await storage.promoteObject(staged, final, {
+    sourceIdentity: { etag: "source-etag", sizeBytes: 4 },
+    deleteSource: false,
+  });
+  await assert.rejects(() => storage.deleteObject(final), /not available/i);
   assert.deepEqual(commands.map((command) => command.constructor.name), [
     "PutObjectCommand",
     "HeadObjectCommand",
     "GetObjectCommand",
-    "CopyObjectCommand",
-    "DeleteObjectCommand",
-    "DeleteObjectCommand",
+    "GetObjectCommand",
+    "PutObjectCommand",
   ]);
 });
 
@@ -129,6 +146,7 @@ test("local profile media uses authenticated reads and supports stage, promote, 
     profileMediaWrite: true,
     signedRead: false,
     authenticatedRead: true,
+    safeProfileMediaDelete: true,
   });
   await storage.putObject(staged, Buffer.from("avatar"), "image/png");
   assert.equal((await storage.readObject(staged)).body.toString(), "avatar");
@@ -168,6 +186,7 @@ test("public-read-only R2 fails closed for profile media and never resolves a pu
     profileMediaWrite: false,
     signedRead: false,
     authenticatedRead: false,
+    safeProfileMediaDelete: false,
   });
   await assert.rejects(() => storage.putObject("user-content/avatar.webp", Buffer.from("x")), /not available/i);
   await assert.rejects(() => storage.createPresignedRead("user-content/avatar.webp"), /not available/i);
