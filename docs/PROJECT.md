@@ -176,6 +176,10 @@ deployed without separate evidence.
   age-only lifecycle cannot honor DB hold/recovery state. R2 cleanup therefore
   requires a real presign freeze held through capability drain and controlled
   maintenance deletion, or a future atomic provider primitive.
+  Every route that can issue a direct PUT first creates a durable
+  `AssetPresignLease` under the same PostgreSQL advisory lock used to activate
+  cleanup. Cleanup cannot enter `RUNNING` until every recorded lease has passed
+  its conservative TTL plus grace, including unknown outcomes after a crash.
   Cancelled/invalid uploads retain staging until this gate is safe. Completed
   sessions are also checked for a staging key recreated by a late PUT, but the
   sweeper never mutates their promoted final Asset/object.
@@ -190,8 +194,15 @@ deployed without separate evidence.
   every Asset in its initial snapshot. Asset writes use a monotonic validation
   generation and result claims use unique fencing tokens, so a reclaimed stale
   worker cannot commit over its replacement.
-- Legacy Admin hard-delete endpoints are fail-closed until the approved
-  manifest/journal/quarantine executor and staging rollback rehearsal exist.
+- Cleanup approval now has an append-only DB journal/state machine and verified
+  exact-key quarantine copies. Local copies use exclusive file creation and
+  SHA-256 readback; R2 copies fence the source GET by ETag, use conditional PUT,
+  then stream the exact destination generation back through SHA-256. Neither
+  path deletes its source. The local create-only evidence adapter writes
+  canonical, digested records outside the repository and is explicitly refused
+  for production. Legacy Admin hard-delete endpoints remain fail-closed until
+  the apply/resume/rollback executor, all content-writer locks, an external
+  production evidence authority, and staging rollback rehearsal exist.
 - New Admin uploads use `models/`, `environments/`, or `images/`; existing
   allowlisted `products/`, `hdr/`, and `public/` keys remain readable.
 - Public Worker prefixes are `public/`, `images/`, `products/`, `hdr/`,

@@ -28,6 +28,11 @@ the current contract is in `PROJECT.md`.
   Production cleanup remains blocked
   until the staging apply/rollback rehearsal, selective DB graph rollback, and
   external append-only approval/journal authority pass.
+- Complete the cleanup executor after the implemented DB journal, verified
+  local/R2 quarantine copy, and durable presign leases: fence every HTTP and
+  background content/reference writer, persist external approval/journal/result
+  records, implement idempotent apply/compensation and exact-key restore, and
+  prove crash recovery before exposing any staging apply command.
 
 ## P1 — Product and editor completion
 

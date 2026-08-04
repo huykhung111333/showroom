@@ -955,10 +955,28 @@ older than five minutes, incomplete per-Asset coverage, AssetUsage cardinality
 drift, missing write-lock/presign-freeze evidence, and batches above five cleanup
 units (the production canary is exactly one). Database scans stop at a hard
 10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
-object/public probes use fixed concurrency and abort timed-out private HEADs. It deliberately
-does not expose an apply command: append-only external approval/journaling,
-upload quiescence/late-PUT proof, quarantine restore proof, and production
-authorization are still mandatory blockers.
+object/public probes use fixed concurrency and abort timed-out private HEADs.
+Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
+and append-only candidate event journal. Migration
+`20260804154000_add_asset_presign_leases` makes every active Admin upload path
+(upload sessions, legacy compatibility path, and signed avatar uploads) register
+a conservative capability lease before signing. Lease registration and cleanup
+activation share an advisory lock; activation is rejected until all leases have
+passed TTL plus five minutes. Unknown outcomes after a crash remain blocking
+until that drain point.
+
+Local and private R2 providers can create a private
+`cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
+source. The destination is no-clobber and both byte streams must produce the
+same SHA-256; R2 source/destination GETs are additionally generation-fenced by
+ETag. A create-only filesystem evidence adapter writes canonical, digested,
+read-back records outside the repository, but it rejects production and is not
+a substitute for provider WORM/retention controls. There is still deliberately
+no apply command. The remaining mandatory blockers are: an enforced lock/lease
+for every content/reference writer and non-HTTP worker, a production external
+append-only authority, crash-safe apply/compensation and exact-key restore,
+staging late-PUT/apply/rollback rehearsal, selective DB graph rollback, and
+production authorization.
 
 Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
 revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), and
