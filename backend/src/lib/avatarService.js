@@ -5,6 +5,7 @@ import { PROFILE_AVATAR_UPLOAD_TTL_MS } from "./profileAvatarUploadState.js";
 import { logger } from "./logger.js";
 import { StorageOperationError } from "./storageErrors.js";
 import { UPLOAD_CAPABILITY_GRACE_MS } from "./assetUploadSessionSweeper.js";
+import { withAssetPresignLease } from "./assetCleanupMaintenance.js";
 
 const CLEANUP_BATCH_LIMIT = 100;
 const STAGED_CLEANUP_AGE_MS = 24 * 60 * 60 * 1000;
@@ -13,6 +14,21 @@ const LEGACY_PROCESSING_FAILURE = "LEGACY_PROCESSING_REQUIRES_RECONCILIATION";
 
 export async function initiateAvatarUpload(userId, input, { client, storage, now = () => new Date() }) {
   if (!storage.capabilities.profileMediaWrite) throw new ApiError(503, "Avatar uploads are unavailable");
+  if (storage.capabilities.signedRead) {
+    return withAssetPresignLease(client, {
+      scope: "PROFILE_AVATAR_UPLOAD",
+      maxTtlSeconds: 900,
+      now,
+    }, () => initiateAvatarUploadWithin(userId, input, {
+      client,
+      storage,
+      now,
+    }));
+  }
+  return initiateAvatarUploadWithin(userId, input, { client, storage, now });
+}
+
+async function initiateAvatarUploadWithin(userId, input, { client, storage, now }) {
   const id = randomUUID();
   const stagingKey = `user-content/avatar-uploads/${userId}/${id}/source`;
   const finalKey = `user-content/avatars/${userId}/${randomUUID()}.webp`;

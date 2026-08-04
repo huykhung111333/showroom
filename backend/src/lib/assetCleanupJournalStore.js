@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { reduceCleanupJournal } from "./assetCleanupJournal.js";
+import { ASSET_WRITE_MAINTENANCE_LOCK_ID } from "./assetCleanupMaintenance.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -74,6 +75,14 @@ export async function appendCleanupJournalEvent({ client, ...input }) {
   }
 
   return client.$transaction(async (tx) => {
+    if (parsed.eventType === "REGISTERED") {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+      const outstandingLease = await tx.assetPresignLease.findFirst({
+        where: { mayExpireAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (outstandingLease) throw new Error("PRESIGN_LEASE_ACTIVE");
+    }
     const lockIdentity = `${parsed.operationId}:${parsed.candidateType}:${parsed.candidateIdentity}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`;
     const operation = await tx.assetCleanupOperation.findUnique({

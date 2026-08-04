@@ -7,6 +7,7 @@ import { storageConfig, storageProvider } from "./storageProvider.js";
 import { canAccessResource } from "./authz.js";
 import { ApiError } from "../middleware/errors.js";
 import { MissingStorageObjectError } from "./storageErrors.js";
+import { withAssetPresignLease } from "./assetCleanupMaintenance.js";
 import {
   computeUploadSessionCleanupDeadline,
   UPLOAD_CAPABILITY_GRACE_MS,
@@ -21,6 +22,18 @@ export async function createAssetUploadSession(req, input, {
   now = () => new Date(),
 } = {}) {
   assertDirectUpload(storage);
+  return withAssetPresignLease(client, {
+    scope: "ASSET_UPLOAD_SESSION",
+    maxTtlSeconds: storageConfig.presignedUploadTtlSeconds,
+    now,
+  }, () => createAssetUploadSessionWithin(req, input, {
+    client,
+    storage,
+    now,
+  }));
+}
+
+async function createAssetUploadSessionWithin(req, input, { client, storage, now }) {
   const requestedKey = storage.validateKey(input.key);
   validateUploadDeclaration({
     ...input,

@@ -11,6 +11,7 @@ const [{ default: prisma }, {
   import("../src/lib/prisma.js"),
   import("../src/lib/assetCleanupJournalStore.js"),
 ]);
+const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
 
 const operationIds = [];
 
@@ -97,4 +98,39 @@ test("journal append persists only valid ordered transitions", async () => {
     }),
     /evidence digest/,
   );
+  await prisma.assetCleanupOperation.update({
+    where: { id: operation.id },
+    data: { status: "COMPLETED", completedAt: new Date() },
+  });
+});
+
+test("cleanup activation rejects an issued lease until its full TTL and grace drain", async () => {
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval() });
+  operationIds.push(operation.id);
+  let releasePermit;
+  let permitStarted;
+  const started = new Promise((resolve) => { permitStarted = resolve; });
+  const release = new Promise((resolve) => { releasePermit = resolve; });
+  const permit = withAssetPresignLease(prisma, {
+    scope: "TEST_UPLOAD",
+    maxTtlSeconds: 900,
+  }, async () => {
+    permitStarted();
+    await release;
+  });
+  await started;
+
+  const activate = () => appendCleanupJournalEvent({
+    client: prisma, operationId: operation.id, candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-lock-proof", eventType: "REGISTERED",
+  });
+  await assert.rejects(activate(), /PRESIGN_LEASE_ACTIVE/);
+  assert.equal((await prisma.assetCleanupOperation.findUnique({ where: { id: operation.id } })).status, "PLANNED");
+
+  releasePermit();
+  await permit;
+  await assert.rejects(activate(), /PRESIGN_LEASE_ACTIVE/);
+  await prisma.assetPresignLease.updateMany({ data: { mayExpireAt: new Date(0) } });
+  await activate();
+  assert.equal((await prisma.assetCleanupOperation.findUnique({ where: { id: operation.id } })).status, "RUNNING");
 });
