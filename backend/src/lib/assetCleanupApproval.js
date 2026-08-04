@@ -5,6 +5,9 @@ import {
   UPLOAD_CAPABILITY_GRACE_MS,
 } from "./assetUploadSessionSweeper.js";
 import { classifyPublicConsistency } from "./assetInventoryManifest.js";
+import { canonicalJson } from "./canonicalJson.js";
+
+export { canonicalJson } from "./canonicalJson.js";
 
 export const ASSET_CLEANUP_MANIFEST_VERSION = 1;
 export const ASSET_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
@@ -192,10 +195,6 @@ const inventorySchema = z.object({
   }).passthrough(),
 }).passthrough();
 
-export function canonicalJson(value) {
-  return serializeCanonical(value);
-}
-
 export function computeManifestDigest(manifest) {
   return `sha256:${createHash("sha256").update(canonicalJson(manifest)).digest("hex")}`;
 }
@@ -354,22 +353,6 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
       stagingKeys: parsed.candidates.stagingObjects.map((item) => item.key).sort(),
     },
   };
-}
-
-function serializeCanonical(value) {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new TypeError("Canonical JSON requires finite numbers");
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return `[${value.map(serializeCanonical).join(",")}]`;
-  if (typeof value !== "object" || value instanceof Date) throw new TypeError("Unsupported canonical JSON value");
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Canonical JSON requires plain objects");
-  return `{${Object.keys(value).sort().map((key) => {
-    if (value[key] === undefined) throw new TypeError("Canonical JSON rejects undefined");
-    return `${JSON.stringify(key)}:${serializeCanonical(value[key])}`;
-  }).join(",")}}`;
 }
 
 function withoutVolatileTiming(value) {
