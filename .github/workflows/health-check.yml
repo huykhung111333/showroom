@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Check backend health
         run: |
-          RESPONSE=$(curl -sf --max-time 15 \
+          RESPONSE=$(curl -sf --retry 3 --retry-all-errors --retry-delay 5 --max-time 45 \
             https://showroom-api-gzdy.onrender.com/api/health)
           echo "$RESPONSE" | python3 -c "
           import sys, json
@@ -36,7 +36,7 @@ jobs:
 
       - name: Check Worker health
         run: |
-          STATUS=$(curl -sf --max-time 10 \
+          STATUS=$(curl -sf --retry 3 --retry-all-errors --retry-delay 3 --max-time 20 \
             https://showroom-production-assets.huykhug98.workers.dev/healthz \
             | python3 -c "import sys,json; d=json.load(sys.stdin); print('ok' if d.get('success') else 'fail')")
           echo "Worker: $STATUS"
@@ -44,7 +44,7 @@ jobs:
 
       - name: Check frontend loads
         run: |
-          STATUS=$(curl -o /dev/null -s -w "%{http_code}" --max-time 15 \
+          STATUS=$(curl -o /dev/null -s -w "%{http_code}" --retry 3 --retry-all-errors --retry-delay 3 --max-time 20 \
             https://showroom-rho-inky.vercel.app/)
           echo "Frontend: HTTP $STATUS"
           [ "$STATUS" = "200" ] || exit 1

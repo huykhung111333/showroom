@@ -69,8 +69,17 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
   const client = {
     async send(command) {
       commands.push(command);
+      if (command.constructor.name === "HeadObjectCommand" && command.input.Key === "products/vase/promoted.glb") {
+        const error = new Error("missing");
+        error.name = "NotFound";
+        throw error;
+      }
       if (command.constructor.name === "GetObjectCommand") {
-        return { Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) } };
+        return {
+          Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) },
+          ContentLength: 3,
+          ContentType: "model/gltf-binary",
+        };
       }
       return {
         ContentLength: 123,
@@ -98,6 +107,7 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
     extension: ".glb",
     mimeType: "model/gltf-binary",
     sizeBytes: 123,
+    lastModified: null,
     etag: "etag-value",
     checksum: "checksum",
   });
@@ -111,10 +121,14 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
     expiresIn: 900,
   });
   assert.equal(upload.headers["If-None-Match"], "*");
-  await provider.promoteObject("uploads/asset/source.glb", "products/vase/model.glb");
-  assert.equal(commands.at(-2).constructor.name, "CopyObjectCommand");
-  assert.equal(commands.at(-2).input.CopySource, "bucket/uploads/asset/source.glb");
-  assert.equal(commands.at(-2).input.Key, "products/vase/model.glb");
+  await provider.promoteObject("uploads/asset/source.glb", "products/vase/promoted.glb", {
+    sourceIdentity: { etag: "etag-value", sizeBytes: 3 },
+    deleteSource: true,
+  });
+  assert.equal(commands.at(-3).constructor.name, "GetObjectCommand");
+  assert.equal(commands.at(-2).constructor.name, "PutObjectCommand");
+  assert.equal(commands.at(-2).input.Key, "products/vase/promoted.glb");
+  assert.equal(commands.at(-2).input.IfNoneMatch, "*");
   assert.equal(commands.at(-1).constructor.name, "DeleteObjectCommand");
 });
 
@@ -134,6 +148,169 @@ test("R2 provider maps missing and SDK failures without leaking raw errors", asy
     () => failed.inspect("failed.glb"),
     (error) => error.code === "STORAGE_OPERATION_FAILED" && !error.message.includes("secret"),
   );
+});
+
+test("R2 server-side writes can atomically refuse an existing destination", async () => {
+  let observed;
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        observed = command;
+        const error = new Error("already exists");
+        error.$metadata = { httpStatusCode: 412 };
+        throw error;
+      },
+    },
+  });
+  await assert.rejects(
+    () => provider.putObject("user-content/avatars/user/final.webp", Buffer.from("avatar"), "image/webp", { ifNoneMatch: true }),
+    (error) => error.code === "STORAGE_OBJECT_ALREADY_EXISTS",
+  );
+  assert.equal(observed.input.IfNoneMatch, "*");
+});
+
+test("R2 HEAD forwards the caller AbortSignal to the SDK", async () => {
+  const controller = new AbortController();
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command, options) {
+        assert.equal(command.constructor.name, "HeadObjectCommand");
+        assert.equal(options.abortSignal, controller.signal);
+        return { ContentLength: 1, ContentType: "application/octet-stream", ETag: '"etag"' };
+      },
+    },
+  });
+  assert.equal((await provider.inspect("models/abort.glb", { signal: controller.signal })).etag, "etag");
+});
+
+test("R2 promotion atomically refuses a destination created during promotion", async () => {
+  const commands = [];
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        commands.push(command);
+        if (command.constructor.name === "GetObjectCommand") {
+          return { Body: Buffer.from("source"), ContentLength: 6, ContentType: "application/octet-stream" };
+        }
+        if (command.constructor.name === "PutObjectCommand") {
+          assert.equal(command.input.IfNoneMatch, "*");
+          const error = new Error("destination appeared after source read");
+          error.name = "PreconditionFailed";
+          error.$metadata = { httpStatusCode: 412 };
+          throw error;
+        }
+        throw new Error("source delete must not run after collision");
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => provider.promoteObject("uploads/source.glb", "models/existing.glb", {
+      sourceIdentity: { etag: "source-etag", sizeBytes: 6 },
+    }),
+    (error) => error.code === "STORAGE_OBJECT_ALREADY_EXISTS",
+  );
+  assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand", "PutObjectCommand"]);
+});
+
+test("R2 upload-session promotion fences the source generation and preserves staging", async () => {
+  const commands = [];
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        commands.push(command);
+        if (command.constructor.name === "GetObjectCommand") {
+          assert.equal(command.input.IfMatch, '"source-etag"');
+          return { Body: Buffer.from("source"), ContentLength: 6, ContentType: "application/octet-stream" };
+        }
+        if (command.constructor.name === "PutObjectCommand") return {};
+        throw new Error("staging delete must be deferred to the post-capability sweeper");
+      },
+    },
+  });
+
+  await provider.promoteObject("uploads/source.glb", "models/final.glb", {
+    sourceIdentity: { etag: "source-etag", sizeBytes: 6 },
+    deleteSource: false,
+  });
+  assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand", "PutObjectCommand"]);
+});
+
+test("R2 upload-session promotion rejects a changed source before writing final", async () => {
+  const commands = [];
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        commands.push(command);
+        const error = new Error("source changed");
+        error.name = "PreconditionFailed";
+        error.$metadata = { httpStatusCode: 412 };
+        throw error;
+      },
+    },
+  });
+
+  await assert.rejects(
+    provider.promoteObject("uploads/source.glb", "models/final.glb", {
+      sourceIdentity: { etag: "validated-etag", sizeBytes: 6 },
+      deleteSource: false,
+    }),
+    (error) => error.code === "STORAGE_OBJECT_GENERATION_CHANGED",
+  );
+  assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand"]);
+});
+
+test("R2 provider exposes one bounded listing page with an opaque continuation cursor", async () => {
+  const commands = [];
+  const responses = [
+    {
+      Contents: [
+        { Key: "uploads/a/one.glb", Size: 10, LastModified: new Date("2026-08-01T00:00:00Z") },
+        { Key: "uploads/a/two.glb", Size: 20, LastModified: new Date("2026-08-02T00:00:00Z") },
+      ],
+      NextContinuationToken: "opaque-next-token",
+      IsTruncated: true,
+    },
+    {
+      Contents: [{ Key: "uploads/b/three.glb", Size: 30 }],
+      IsTruncated: false,
+    },
+  ];
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        commands.push(command);
+        return responses.shift();
+      },
+    },
+  });
+
+  const first = await provider.listObjectsPage("uploads/", { maxKeys: 2 });
+  assert.deepEqual(first, {
+    objects: [
+      { key: "uploads/a/one.glb", size: 10, lastModified: new Date("2026-08-01T00:00:00Z") },
+      { key: "uploads/a/two.glb", size: 20, lastModified: new Date("2026-08-02T00:00:00Z") },
+    ],
+    nextCursor: "opaque-next-token",
+    complete: false,
+  });
+  assert.equal(commands[0].input.MaxKeys, 2);
+  assert.equal(commands[0].input.ContinuationToken, undefined);
+
+  const second = await provider.listObjectsPage("uploads/", {
+    maxKeys: 2,
+    cursor: first.nextCursor,
+  });
+  assert.equal(commands[1].input.ContinuationToken, "opaque-next-token");
+  assert.deepEqual(second.objects.map((object) => object.key), ["uploads/b/three.glb"]);
+  assert.equal(second.nextCursor, null);
+  assert.equal(second.complete, true);
 });
 
 test("development public R2 provider inspects and reads assets without private credentials", async () => {

@@ -4,13 +4,12 @@ import {
   assertAssetCanBeDeleted,
   assetReferenceInclude,
   buildExtraAssetReferenceMap,
-  deleteInvalidAssets,
   isAssetReferenced,
   serializeAsset,
   serializeBigInt,
-  validateAllAssets,
   validateAsset,
 } from "../lib/assetService.js";
+import { advanceAssetValidationRun } from "../lib/assetValidationRunService.js";
 import {
   attachPrimaryPreviewImage,
   assertPreviewableSourceAsset,
@@ -39,6 +38,7 @@ import {
   assetPreviewBackfillSchema,
   assetPurposeTag,
   assetUpdateSchema,
+  assetValidationRunAdvanceSchema,
 } from "../validation/assetSchemas.js";
 
 const ASSET_STATUSES = ["PENDING", "READY", "INVALID", "MISSING"];
@@ -151,11 +151,39 @@ router.get(
 router.post(
   "/validate-all",
   requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE),
+  validateBody(assetValidationRunAdvanceSchema),
   asyncHandler(async (req, res) => {
-    const result = await validateAllAssets();
+    const result = await advanceAssetValidationRun({
+      runId: req.validatedBody.runId ?? null,
+      createdByUserId: req.actor?.userId ?? null,
+    });
+    req.log?.info({
+      event: "asset_validation_batch_completed",
+      requestId: req.requestId,
+      runId: result.runId,
+      batchProcessed: result.batch.processed,
+      processed: result.processed,
+      total: result.total,
+      failed: result.failed,
+      complete: result.complete,
+    }, "asset validation batch completed");
     res.json({
-      limit: result.limit,
-      validated: result.validated.map((asset) => serializeAsset(req, asset)),
+      runId: result.runId,
+      status: result.status,
+      snapshotAt: result.snapshotAt,
+      total: result.total,
+      processed: result.processed,
+      succeeded: result.succeeded,
+      failed: result.failed,
+      remaining: result.remaining,
+      complete: result.complete,
+      retryAfterMs: result.retryAfterMs,
+      batchLimit: result.batchLimit,
+      batch: result.batch,
+      // Backward-compatible fields for existing API consumers. They describe
+      // this bounded batch, while the additive run fields describe all pages.
+      limit: result.batchLimit,
+      validated: result.validatedAssets.map((asset) => serializeAsset(req, asset)),
     });
   }),
 );
@@ -163,9 +191,10 @@ router.post(
 router.post(
   "/delete-invalid",
   requirePermission(PERMISSIONS.SYSTEM_SHARED_MANAGE),
-  asyncHandler(async (req, res) => {
-    const result = await deleteInvalidAssets();
-    res.json(result);
+  asyncHandler(async () => {
+    throw new ApiError(503, "Asset deletion is temporarily disabled", {
+      code: "ASSET_DELETION_REQUIRES_APPROVED_CLEANUP",
+    });
   }),
 );
 
@@ -413,16 +442,10 @@ router.delete(
   "/:id",
   asyncHandler(async (req, res) => {
     await requireAsset(req.params.id, req.actor, "write");
-    const asset = await assertAssetCanBeDeleted(req.params.id);
-    if (storageProvider.deleteObject) {
-      const uploadKey = asset.metadata?.upload?.uploadKey;
-      if (uploadKey) {
-        await storageProvider.deleteObject(uploadKey);
-      }
-      await storageProvider.deleteObject(asset.key);
-    }
-    await prisma.asset.delete({ where: { id: asset.id } });
-    res.status(204).end();
+    await assertAssetCanBeDeleted(req.params.id);
+    throw new ApiError(503, "Asset deletion is temporarily disabled", {
+      code: "ASSET_DELETION_REQUIRES_APPROVED_CLEANUP",
+    });
   }),
 );
 

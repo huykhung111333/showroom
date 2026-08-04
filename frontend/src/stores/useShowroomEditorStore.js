@@ -323,13 +323,13 @@ export const useShowroomEditorStore = create((set, get) => ({
     }));
   },
 
-  updateLightingConfig(patch, label = "update_lighting") {
+  updateLightingConfig(patch, label = "update_lighting", options) {
     pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
         lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(patch) },
       },
-    }));
+    }), options);
   },
 
   updateEnvironmentConfig(patch) {
@@ -457,7 +457,7 @@ function commandState(state) {
   };
 }
 
-function pushCommand(set, label, mutate) {
+function pushCommand(set, label, mutate, { coalesce: allowCoalesce = true } = {}) {
   set((state) => {
     const before = commandState(state);
     const changed = mutate(state);
@@ -469,6 +469,7 @@ function pushCommand(set, label, mutate) {
     // nothing was undone in between, and it happened within the coalesce window.
     // This keeps the original `before` so one undo reverts the whole burst.
     const coalesce =
+      allowCoalesce &&
       last != null &&
       last.label === label &&
       state.redoStack.length === 0 &&

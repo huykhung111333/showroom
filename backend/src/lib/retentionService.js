@@ -27,6 +27,7 @@ export const DEFAULT_RETENTION_DAYS = Object.freeze({
   closedAccount: 90,
   softDeletedRecord: 30,
   previewJob: 30,
+  assetValidationRun: 30,
 });
 
 export function resolveRetentionDays(env = process.env) {
@@ -121,6 +122,24 @@ export async function cleanupStalePreviewJobs({ client, now, days, limit, dryRun
   return boundedDeleteMany(client, "assetPreviewJob", where, [{ completedAt: "asc" }, { id: "asc" }], limit, dryRun);
 }
 
+// Validation runs retain a bounded, resumable proof for operators without
+// becoming a new source of permanent bookkeeping growth. Results cascade with
+// the parent run. Never delete PENDING/RUNNING work, even if it is old.
+export async function cleanupStaleAssetValidationRuns({ client, now, days, limit, dryRun }) {
+  const where = {
+    status: "COMPLETED",
+    completedAt: { not: null, lt: cutoffDate(now, days) },
+  };
+  return boundedDeleteMany(
+    client,
+    "assetValidationRun",
+    where,
+    [{ completedAt: "asc" }, { id: "asc" }],
+    limit,
+    dryRun,
+  );
+}
+
 // Hard-deletes soft-deleted (`deletedAt` set) Asset/Product/Showroom rows
 // past their grace period. Nothing in the current codebase sets
 // `deletedAt` yet (it exists only as a read-side filter — see
@@ -185,6 +204,7 @@ const CATEGORY_RUNNERS = {
   accountToken: cleanupStaleAccountTokens,
   closedAccount: cleanupClosedAccounts,
   previewJob: cleanupStalePreviewJobs,
+  assetValidationRun: cleanupStaleAssetValidationRuns,
   softDeletedRecord: cleanupSoftDeletedRecords,
 };
 

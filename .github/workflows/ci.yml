@@ -52,15 +52,30 @@ jobs:
             workers/asset-proxy/package-lock.json
 
       - name: Install backend dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep $((attempt * 5))
+          done
         working-directory: backend
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep $((attempt * 5))
+          done
         working-directory: frontend
 
       - name: Install Worker dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep $((attempt * 5))
+          done
         working-directory: workers/asset-proxy
 
       - name: Install Playwright browser

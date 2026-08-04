@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-08-03.
+Last verified against the local checkout: 2026-08-04.
 
 ## Product and components
 
@@ -61,6 +61,15 @@ Implemented and covered in the current checkout:
   submit, stale detection, approve/reject/cancel, and controlled override.
 - CUSTOMER registration/login and shared profile, private avatar lifecycle,
   password/session security, favorites, recent history, and privacy controls.
+  Avatar normalization writes to a server-only random final key using
+  no-clobber and byte-for-byte readback; it never promotes from a key that a
+  still-live client capability can overwrite. Staging cleanup waits for upload
+  expiry plus five minutes of grace. Provider capability expiry is persisted at
+  signing completion. Processing uses a fenced claim; abandoned final cleanup
+  requires the stored SHA-256 and a fresh no-profile-reference check.
+  The R2 adapter remains delete-disabled because provider DeleteObject has no
+  conditional generation contract; queued cleanup is evidence for the future
+  controlled freeze executor, not permission for HEAD/GET-to-delete.
   Five feature flags default to false, so code presence does not expose these
   surfaces without an explicit rollout.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
@@ -77,9 +86,9 @@ Implemented and covered in the current checkout:
   reuse) rather than removing it, so the audit trail's point-in-time actor
   snapshot survives closure unchanged. Closing one account never deletes a
   Product/Showroom it referenced.
-- Asset lifecycle with safe relative keys, local/R2 providers, direct upload,
-  validation, asynchronous MODEL/HDR preview jobs, cleanup/audit scripts, and a
-  public Worker allowlist.
+- Asset lifecycle with safe relative keys, local/R2 providers, idempotent
+  `AssetUploadSession` staging, validation-before-Asset creation, asynchronous
+  MODEL/HDR preview jobs, cleanup/audit scripts, and a public Worker allowlist.
   Asset records also track whether the visitor-facing public origin has been
   verified; this is independent from private storage validation.
 - Vietnamese and English frontend UI. Operator-authored content is stored and
@@ -152,6 +161,37 @@ deployed without separate evidence.
   `environments/studio.hdr`, or `images/hero.png`, never a provider URL.
 - `AssetKind`: MODEL, HDR, IMAGE, OTHER. `AssetStatus`: PENDING, READY, INVALID,
   MISSING. OTHER is not a shortcut for unvalidated video content.
+- New direct uploads first create a scoped, idempotent `AssetUploadSession`.
+  The staging PUT does not create an Asset row; successful server-side inspect
+  and promotion create exactly one READY Asset transactionally. Legacy
+  provisional-Asset write endpoints are disabled outside tests; old
+  INVALID/MISSING rows require controlled operator triage instead of unsafe
+  retry/cancel. The Admin UI no longer offers that retry action.
+  Every issued direct-upload capability has a persisted monotonic generation
+  and conservative expiry. A bounded, dry-run-first sweeper expires abandoned
+  sessions only after the maximum issued expiry plus grace, records exact
+  staging absence, and performs a delayed late-PUT resurrection check. Storage
+  deletion fails closed unless the active provider exposes a verified
+  generation-conditional delete operation. R2 currently exposes none, and an
+  age-only lifecycle cannot honor DB hold/recovery state. R2 cleanup therefore
+  requires a real presign freeze held through capability drain and controlled
+  maintenance deletion, or a future atomic provider primitive.
+  Cancelled/invalid uploads retain staging until this gate is safe. Completed
+  sessions are also checked for a staging key recreated by a late PUT, but the
+  sweeper never mutates their promoted final Asset/object.
+- Final upload keys use a full UUID suffix. Local promotion is atomic
+  no-clobber. R2 promotion streams the staged object into an atomic conditional
+  `PutObject` with `If-None-Match: *`; its source GET is fenced to the ETag
+  inspected during validation and the final object is re-inspected before the
+  DB transaction. An existing final object is never overwritten, and staging
+  is not deleted while a signed PUT capability may still be valid.
+- Full-library validation uses persistent snapshot runs with batches of at most
+  50 Assets. A run survives request loss and records one terminal result for
+  every Asset in its initial snapshot. Asset writes use a monotonic validation
+  generation and result claims use unique fencing tokens, so a reclaimed stale
+  worker cannot commit over its replacement.
+- Legacy Admin hard-delete endpoints are fail-closed until the approved
+  manifest/journal/quarantine executor and staging rollback rehearsal exist.
 - New Admin uploads use `models/`, `environments/`, or `images/`; existing
   allowlisted `products/`, `hdr/`, and `public/` keys remain readable.
 - Public Worker prefixes are `public/`, `images/`, `products/`, `hdr/`,
@@ -204,7 +244,7 @@ The Prisma schema is `backend/prisma/schema.prisma`. Major model groups are:
 - User, organization/membership, system role, session, login attempt and audit.
 - PublishReview.
 - UserProfile, ProfileAvatarUpload, Product/Showroom Favorite and ViewHistory.
-- Asset and AssetPreviewJob.
+- Asset, AssetUploadSession, AssetPreviewJob and AssetValidationRun/Result.
 
 ## Verification baseline
 

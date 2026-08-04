@@ -1,57 +1,11 @@
 {
   "schemaVersion": 1,
-  "reviewedOn": "2026-07-29",
+  "reviewedOn": "2026-08-04",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
   ],
   "findings": [
-    {
-      "workspace": "backend",
-      "package": "@prisma/dev",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "Prisma local dev server and Studio tooling only; never imported by the running API server",
-      "disposition": "temporary-exception",
-      "owner": "huykhung111333 (release owner)",
-      "mitigation": "Keep Prisma CLI usage out-of-process and limited to trusted migrate, generate, and Studio workflows.",
-      "expiresOn": "2026-10-23",
-      "rationale": "The vulnerable find-my-way path belongs to Prisma tooling and is not reachable from Showroom HTTP requests."
-    },
-    {
-      "workspace": "backend",
-      "package": "find-my-way",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "Router used by @prisma/dev's local HTTP server; never loaded by the running API server",
-      "disposition": "temporary-exception",
-      "owner": "huykhung111333 (release owner)",
-      "mitigation": "Do not expose or import Prisma's local dev server from the production API process; re-check on Prisma upgrades.",
-      "expiresOn": "2026-10-23",
-      "rationale": "The HTTP/2 DDoS advisory is isolated to trusted Prisma development tooling."
-    },
-    {
-      "workspace": "backend",
-      "package": "prisma",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "explicit pre-deploy migration and schema generation CLI",
-      "disposition": "temporary-exception",
-      "owner": "huykhung111333 (release owner)",
-      "mitigation": "Run Prisma migrate and generate out-of-process only; never import the Prisma CLI into server runtime code.",
-      "expiresOn": "2026-10-23",
-      "rationale": "npm retains the CLI through @prisma/client's peer edge, but the running server does not load the affected tooling chain."
-    },
-    {
-      "workspace": "backend",
-      "package": "valibot",
-      "severity": "moderate",
-      "auditScope": "production",
-      "reachability": "Prisma pre-deploy CLI transitive dependency; not imported by the API server",
-      "disposition": "monitor",
-      "owner": "backend-platform",
-      "rationale": "The affected validation path receives trusted Prisma configuration only."
-    },
     {
       "workspace": "frontend",
       "package": "react-router",
@@ -63,36 +17,6 @@
       "mitigation": "Keep the frontend client-rendered with no RSC or server-action entry point; retain route smoke tests and upgrade after compatibility validation.",
       "expiresOn": "2026-08-31",
       "rationale": "The installed package contains the affected feature, but the vulnerable RSC execution path is absent."
-    },
-    {
-      "workspace": "workers/asset-proxy",
-      "package": "miniflare",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "local Worker emulation through Wrangler only",
-      "disposition": "dev-only-reported",
-      "owner": "edge-platform",
-      "rationale": "Absent from npm audit --omit=dev and not bundled into the deployed Worker."
-    },
-    {
-      "workspace": "workers/asset-proxy",
-      "package": "sharp",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "nested local-emulation dependency through Miniflare",
-      "disposition": "dev-only-reported",
-      "owner": "edge-platform",
-      "rationale": "Absent from npm audit --omit=dev; the asset proxy does not import image-processing code."
-    },
-    {
-      "workspace": "workers/asset-proxy",
-      "package": "wrangler",
-      "severity": "high",
-      "auditScope": "development",
-      "reachability": "Worker development and deployment CLI only",
-      "disposition": "dev-only-reported",
-      "owner": "edge-platform",
-      "rationale": "Absent from the deployed Worker runtime and reported separately for tooling upgrades."
     }
   ]
 }

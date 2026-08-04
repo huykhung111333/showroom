@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+
+import { parseArgs, resolveRuntimeBindings } from "../scripts/generateAssetInventoryManifest.js";
+
+test("production manifest requires explicit read acknowledgement and an external output path", () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "../..");
+  const externalOutput = path.resolve(repositoryRoot, "../evidence/manifest.json");
+
+  assert.throws(
+    () => parseArgs(["--environment", "production", "--output", externalOutput], { repositoryRoot }),
+    /allow-production-read/,
+  );
+  assert.throws(
+    () => parseArgs([
+      "--environment", "production",
+      "--allow-production-read",
+      "--output", externalOutput,
+    ], { repositoryRoot }),
+    /expected-database-fingerprint/,
+  );
+  assert.throws(
+    () => parseArgs([
+      "--environment", "production",
+      "--allow-production-read",
+      "--output", path.join(repositoryRoot, "manifest.json"),
+    ], { repositoryRoot }),
+    /outside the repository/,
+  );
+
+  const expectedBindings = [
+    "--expected-database-fingerprint", `sha256:${"a".repeat(64)}`,
+    "--expected-storage-fingerprint", `sha256:${"b".repeat(64)}`,
+    "--expected-public-endpoint-fingerprint", `sha256:${"c".repeat(64)}`,
+    "--expected-backend-revision", "backend-rev",
+    "--expected-worker-revision", "worker-rev",
+  ];
+  const parsed = parseArgs([
+    "--environment", "production",
+    "--allow-production-read",
+    "--output", externalOutput,
+    ...expectedBindings,
+  ], { repositoryRoot });
+  assert.equal(parsed.environment, "production");
+  assert.equal(parsed.outputPath, externalOutput);
+  assert.equal(parsed.approvedRuntimeBindings.databaseFingerprint, `sha256:${"a".repeat(64)}`);
+});
+
+test("manifest generator rejects missing or relative output paths", () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "../..");
+  assert.throws(() => parseArgs(["--environment", "local"], { repositoryRoot }), /--output/);
+  assert.throws(
+    () => parseArgs(["--environment", "local", "--output", "manifest.json"], { repositoryRoot }),
+    /absolute/,
+  );
+});
+
+test("runtime bindings are credential-free and bind environment, database, storage, and revisions", () => {
+  const bindings = resolveRuntimeBindings({
+    SHOWROOM_ENVIRONMENT: "staging",
+    DATABASE_URL: "postgresql://secret-user:secret-password@db.example:5432/showroom_staging?sslmode=require",
+    STORAGE_PROVIDER: "r2",
+    R2_ACCOUNT_ID: "account-id",
+    R2_BUCKET_NAME: "showroom-staging-assets",
+    R2_PUBLIC_BASE_URL: "https://showroom-staging-assets.example.workers.dev",
+    RENDER_GIT_COMMIT: "backend-rev",
+    ASSET_WORKER_REVISION: "worker-rev",
+  });
+
+  assert.equal(bindings.environment, "staging");
+  assert.match(bindings.databaseFingerprint, /^sha256:[a-f0-9]{64}$/);
+  assert.match(bindings.storageFingerprint, /^sha256:[a-f0-9]{64}$/);
+  assert.match(bindings.publicEndpointFingerprint, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(bindings.backendRevision, "backend-rev");
+  assert.equal(bindings.workerRevision, "worker-rev");
+  assert.doesNotMatch(JSON.stringify(bindings), /secret|account-id|showroom-staging-assets/);
+});

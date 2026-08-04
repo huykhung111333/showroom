@@ -5,8 +5,9 @@ the current contract is in `PROJECT.md`.
 
 ## P0 — Before staging or production confidence
 
-- Before integration, review worktree ownership, create a clean baseline, and
-  rerun the full gate; never infer push/deploy state from a local checkout.
+- Before integration, preserve the green local full-gate candidate in a clean
+  release branch and require remote CI; never infer push/deploy state from a
+  local checkout.
 - During approved provider review, confirm Render has synchronized the
   `R2_ACCOUNT_ID` variables and uses `/api/ready` for its single routing health
   check. Configure the separate uptime monitor to call `/api/live`.
@@ -19,6 +20,14 @@ the current contract is in `PROJECT.md`.
   incident ownership, traffic/SLOs, and supported device/browser matrix.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
+- Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,
+  issue least-privilege credentials, then prove presign freeze/drain,
+  hold-preservation, late-PUT controls and quarantine restore. Cloudflare R2
+  currently exposes no atomic conditional DeleteObject contract; HEAD→DELETE
+  and age-only lifecycle are both forbidden outside the controlled freeze.
+  Production cleanup remains blocked
+  until the staging apply/rollback rehearsal, selective DB graph rollback, and
+  external append-only approval/journal authority pass.
 
 ## P1 — Product and editor completion
 
@@ -45,9 +54,10 @@ the current contract is in `PROJECT.md`.
 
 ## P2 — Architecture and scale
 
-- Implement an indexable `AssetUsage` projection with schema, idempotent backfill,
-  transactional writers, reconciliation, scoped indexes, and a delete-guard
-  rollout that retains authoritative scanning until parity is proven.
+- Finish the existing indexable `AssetUsage` projection with transactional
+  writers, backfill parity, and a delete-guard rollout that retains authoritative
+  scanning until parity is proven. The current production projection is missing
+  209 live references and cannot authorize deletion.
 - Continue decomposing the 4,000+ line Showroom editor by capability: inspector,
   save/API orchestration, camera/keyboard controller, and layout shell.
 - Migrate Showroom camera ownership and scene preparation to the reusable Product
@@ -58,6 +68,11 @@ the current contract is in `PROJECT.md`.
 - Remove dead/shared base CSS only after page-by-page visual regression exists.
 - Add operational dashboards for API health, failed upload/preview/publish, audit
   failures, and stale content.
+- Finish the `AssetUploadSession` rollout with explicit resume/discard UI and
+  E2E coverage across every upload surface. Add a DB-backed presign-freeze
+  authority, drain all persisted capabilities plus grace, and reconcile staging
+  only while that freeze is held. Preserve hold/recovery objects. Never use
+  HEAD→DELETE or an age-only lifecycle as a substitute for this authority.
 
 ## Future product work
 

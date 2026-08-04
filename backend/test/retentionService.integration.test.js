@@ -14,6 +14,7 @@ const {
   cleanupStaleAuditEvents,
   cleanupStaleLoginAttempts,
   cleanupStalePreviewJobs,
+  cleanupStaleAssetValidationRuns,
   DEFAULT_RETENTION_DAYS,
   resolveRetentionDays,
   runRetentionCleanup,
@@ -29,6 +30,7 @@ const loginAttemptIds = [];
 const auditEventIds = [];
 const accountTokenIds = [];
 const previewJobIds = [];
+const assetValidationRunIds = [];
 const productIds = [];
 const showroomIds = [];
 const assetIds = [];
@@ -39,6 +41,7 @@ after(async () => {
   await prisma.auditEvent.deleteMany({ where: { id: { in: auditEventIds } } });
   await prisma.accountToken.deleteMany({ where: { id: { in: accountTokenIds } } });
   await prisma.assetPreviewJob.deleteMany({ where: { id: { in: previewJobIds } } });
+  await prisma.assetValidationRun.deleteMany({ where: { id: { in: assetValidationRunIds } } });
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
   await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
@@ -180,6 +183,25 @@ test("cleanupStalePreviewJobs deletes only terminal jobs past the grace period, 
   assert.ok(await prisma.assetPreviewJob.findUnique({ where: { id: pending.id } }), "an in-flight job must never be deleted regardless of age");
 });
 
+test("cleanupStaleAssetValidationRuns removes only completed runs past retention", async () => {
+  const stale = await prisma.assetValidationRun.create({
+    data: { status: "COMPLETED", total: 0, createdAt: daysAgo(31), completedAt: daysAgo(31) },
+  });
+  const recent = await prisma.assetValidationRun.create({
+    data: { status: "COMPLETED", total: 0, createdAt: daysAgo(1), completedAt: daysAgo(1) },
+  });
+  const running = await prisma.assetValidationRun.create({
+    data: { status: "RUNNING", total: 1, createdAt: daysAgo(60), startedAt: daysAgo(60) },
+  });
+  assetValidationRunIds.push(stale.id, recent.id, running.id);
+
+  await cleanupStaleAssetValidationRuns({ client: prisma, now: NOW, days: 30, limit: GENEROUS_LIMIT, dryRun: false });
+
+  assert.equal(await prisma.assetValidationRun.findUnique({ where: { id: stale.id } }), null);
+  assert.ok(await prisma.assetValidationRun.findUnique({ where: { id: recent.id } }));
+  assert.ok(await prisma.assetValidationRun.findUnique({ where: { id: running.id } }), "an unfinished run must survive regardless of age");
+});
+
 test("cleanupSoftDeletedRecords hard-deletes aged-out deletedAt rows, but skips a still-referenced Asset even past its grace period", async () => {
   // Push each id right after its own create (not batched at the end) so a
   // mid-test failure still leaves `after()` able to clean up whatever was
@@ -225,7 +247,7 @@ test("cleanupSoftDeletedRecords hard-deletes aged-out deletedAt rows, but skips 
 
 test("runRetentionCleanup runs every category and returns a metrics object even when nothing matches", async () => {
   const results = await runRetentionCleanup({ client: prisma, now: NOW, dryRun: true });
-  for (const category of ["session", "loginAttempt", "auditEvent", "accountToken", "closedAccount", "previewJob"]) {
+  for (const category of ["session", "loginAttempt", "auditEvent", "accountToken", "closedAccount", "previewJob", "assetValidationRun"]) {
     assert.ok(Number.isInteger(results[category].scanned), `${category} must report a scanned count`);
     assert.equal(results[category].deleted, 0, `${category} dry-run must report zero deletions`);
   }

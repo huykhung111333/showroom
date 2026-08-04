@@ -189,14 +189,27 @@ export function loadUploadCapabilities(adminApiKey, options = {}) {
 }
 
 export function createUpload(payload, adminApiKey) {
-  return fetchJson("/admin/uploads", {
-    method: "POST",
-    body: JSON.stringify(payload),
-    adminApiKey,
-  });
+  if (payload.assetId) {
+    return fetchJson("/admin/uploads", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      adminApiKey,
+    });
+  }
+  return createUploadSession(payload, adminApiKey);
 }
 
 export function completeUpload(assetId, adminApiKey) {
+  const uploadId = parseUploadSessionHandle(assetId);
+  if (uploadId) {
+    return fetchJson(`/admin/uploads/sessions/${encodeURIComponent(uploadId)}/complete`, {
+      method: "POST",
+      adminApiKey,
+    }).then((result) => {
+      clearUploadSessionRecord(uploadId);
+      return result.asset;
+    });
+  }
   return fetchJson(`/admin/uploads/${encodeURIComponent(assetId)}/complete`, {
     method: "POST",
     adminApiKey,
@@ -204,6 +217,16 @@ export function completeUpload(assetId, adminApiKey) {
 }
 
 export function cancelUpload(assetId, adminApiKey) {
+  const uploadId = parseUploadSessionHandle(assetId);
+  if (uploadId) {
+    return fetchJson(`/admin/uploads/sessions/${encodeURIComponent(uploadId)}/cancel`, {
+      method: "POST",
+      adminApiKey,
+    }).then((result) => {
+      clearUploadSessionRecord(uploadId);
+      return result.asset ?? { id: assetId, status: result.status };
+    });
+  }
   return fetchJson(`/admin/uploads/${encodeURIComponent(assetId)}/cancel`, {
     method: "POST",
     adminApiKey,
@@ -211,6 +234,10 @@ export function cancelUpload(assetId, adminApiKey) {
 }
 
 export function uploadAssetFile(upload, file, { onProgress, signal } = {}) {
+  if (upload?.alreadyCompleted) {
+    onProgress?.(100);
+    return Promise.resolve();
+  }
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
@@ -283,11 +310,140 @@ export function backfillAssetPreviews(payload, adminApiKey) {
   });
 }
 
-export function validateAllAssets(adminApiKey) {
-  return fetchJson("/admin/assets/validate-all", {
-    method: "POST",
-    adminApiKey,
-  });
+export async function validateAllAssets(adminApiKey, options = {}) {
+  let runId = null;
+  let consecutiveIdleBatches = 0;
+  let requests = 0;
+
+  while (true) {
+    const response = await fetchJson("/admin/assets/validate-all", {
+      method: "POST",
+      body: JSON.stringify(runId ? { runId } : {}),
+      adminApiKey,
+      signal: options.signal,
+    });
+    requests += 1;
+    options.onProgress?.(response);
+
+    // A response without the additive run fields is from an older backend.
+    if (response?.complete !== false) return response;
+    if (!response.runId) throw new Error("Asset validation response is missing runId");
+
+    runId = response.runId;
+    const batchProcessed = Number(response.batch?.processed ?? 0);
+    consecutiveIdleBatches = batchProcessed > 0 ? 0 : consecutiveIdleBatches + 1;
+    if (consecutiveIdleBatches > 5) {
+      throw new Error("Asset validation run did not make progress");
+    }
+
+    const expectedRequests = Math.ceil(
+      Number(response.total ?? 0) / Math.max(1, Number(response.batchLimit ?? 50)),
+    );
+    if (requests > Math.max(10, expectedRequests + 10)) {
+      throw new Error("Asset validation run exceeded its expected batch count");
+    }
+
+    if (batchProcessed === 0) {
+      await wait(Math.min(5000, Math.max(250, Number(response.retryAfterMs ?? 1000))));
+    }
+  }
+}
+
+async function createUploadSession(payload, adminApiKey) {
+  const fingerprint = uploadPayloadFingerprint(payload);
+  const stored = readUploadSessionRecords();
+  const idempotencyKey = stored[fingerprint]?.idempotencyKey ?? createUuid();
+  stored[fingerprint] = { idempotencyKey, uploadId: stored[fingerprint]?.uploadId ?? null };
+  writeUploadSessionRecords(stored);
+
+  let result;
+  try {
+    result = await fetchJson("/admin/uploads/sessions", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, idempotencyKey }),
+      adminApiKey,
+    });
+  } catch (error) {
+    if (error?.status === 409) {
+      delete stored[fingerprint];
+      writeUploadSessionRecords(stored);
+    }
+    throw error;
+  }
+  stored[fingerprint] = { idempotencyKey, uploadId: result.uploadId };
+  writeUploadSessionRecords(stored);
+  return {
+    ...result,
+    asset: {
+      id: uploadSessionHandle(result.uploadId),
+      key: result.asset?.key ?? payload.key,
+      kind: result.asset?.kind ?? payload.kind,
+      status: result.asset?.status ?? "PENDING",
+    },
+    upload: result.asset ? { alreadyCompleted: true } : result.upload,
+  };
+}
+
+const UPLOAD_SESSION_HANDLE_PREFIX = "upload-session:";
+const UPLOAD_SESSION_STORAGE_KEY = "showroom.asset-upload-sessions.v1";
+
+function uploadSessionHandle(uploadId) {
+  return `${UPLOAD_SESSION_HANDLE_PREFIX}${uploadId}`;
+}
+
+function parseUploadSessionHandle(value) {
+  return typeof value === "string" && value.startsWith(UPLOAD_SESSION_HANDLE_PREFIX)
+    ? value.slice(UPLOAD_SESSION_HANDLE_PREFIX.length)
+    : null;
+}
+
+function uploadPayloadFingerprint(payload) {
+  const normalized = {
+    key: payload.key,
+    kind: payload.kind,
+    filename: payload.filename,
+    declaredSizeBytes: payload.declaredSizeBytes,
+    declaredContentType: payload.declaredContentType,
+    name: payload.name ?? null,
+    description: payload.description ?? null,
+    tags: [...(payload.tags ?? [])].sort(),
+  };
+  return JSON.stringify(normalized);
+}
+
+function readUploadSessionRecords() {
+  try {
+    const parsed = JSON.parse(globalThis.sessionStorage?.getItem(UPLOAD_SESSION_STORAGE_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUploadSessionRecords(records) {
+  try {
+    globalThis.sessionStorage?.setItem(UPLOAD_SESSION_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // Storage denial must not make uploading unavailable; the backend's unique
+    // constraint still protects explicit retries carrying the same key.
+  }
+}
+
+function clearUploadSessionRecord(uploadId) {
+  const records = readUploadSessionRecords();
+  for (const [fingerprint, record] of Object.entries(records)) {
+    if (record?.uploadId === uploadId) delete records[fingerprint];
+  }
+  writeUploadSessionRecords(records);
+}
+
+function createUuid() {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  throw new Error("Secure UUID generation is unavailable");
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 export async function deleteAsset(assetId, adminApiKey) {

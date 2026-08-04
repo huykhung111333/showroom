@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { access, mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
+  StorageObjectAlreadyExistsError,
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
@@ -32,6 +33,7 @@ export const localStorageProvider = {
     profileMediaWrite: true,
     signedRead: false,
     authenticatedRead: true,
+    safeProfileMediaDelete: true,
   },
   validateKey,
   resolvePublicUrl,
@@ -44,6 +46,7 @@ export const localStorageProvider = {
   promoteObject,
   deleteObject,
   ensureReady,
+  listObjectsPage() { return { objects: [], nextCursor: null, complete: true }; },
   listObjects() { return []; },
 };
 
@@ -103,6 +106,9 @@ async function inspect(key) {
     extension,
     mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
     sizeBytes: details.size,
+    lastModified: details.mtime,
+    etag: null,
+    checksum: null,
   };
 }
 
@@ -143,11 +149,16 @@ async function readRange(key, offset, length) {
   }
 }
 
-async function putObject(key, body, contentType = null) {
+async function putObject(key, body, contentType = null, { ifNoneMatch = false } = {}) {
   const normalizedKey = validateKey(key);
   const fullPath = resolvePath(normalizedKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
-  await writeFile(fullPath, body);
+  try {
+    await writeFile(fullPath, body, ifNoneMatch ? { flag: "wx" } : undefined);
+  } catch (error) {
+    if (ifNoneMatch && error?.code === "EEXIST") throw new StorageObjectAlreadyExistsError(normalizedKey);
+    throw error;
+  }
   return {
     key: normalizedKey,
     contentType: contentType ?? MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
@@ -189,9 +200,11 @@ async function promoteObject(sourceKey, destinationKey) {
   const destinationPath = resolvePath(normalizedDestinationKey);
   await mkdir(path.dirname(destinationPath), { recursive: true });
   try {
-    await rename(resolvePath(normalizedSourceKey), destinationPath);
+    await link(resolvePath(normalizedSourceKey), destinationPath);
+    await unlink(resolvePath(normalizedSourceKey));
   } catch (error) {
     if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedSourceKey);
+    if (error.code === "EEXIST") throw new StorageOperationError("promote destination collision");
     throw error;
   }
 }

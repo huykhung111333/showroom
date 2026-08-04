@@ -75,6 +75,9 @@ export function createPublicR2StorageProvider({ config, fetchImpl = fetch }) {
     async listObjects() {
       throw new StorageOperationError("public R2 listing");
     },
+    async listObjectsPage() {
+      throw new StorageOperationError("public R2 listing");
+    },
   };
 
   function resolveUrl(key) {

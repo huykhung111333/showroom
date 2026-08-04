@@ -28,6 +28,11 @@ services:
           property: connectionString
       - key: NODE_ENV
         value: production
+      - key: SHOWROOM_ENVIRONMENT
+        value: production
+      # Exact deployed asset-proxy Worker revision used to bind cleanup evidence.
+      - key: ASSET_WORKER_REVISION
+        sync: false
       - key: STORAGE_PROVIDER
         value: r2
       - key: R2_ACCOUNT_ID
@@ -77,6 +82,8 @@ services:
           name: showroom-db
           property: connectionString
       - key: NODE_ENV
+        value: production
+      - key: SHOWROOM_ENVIRONMENT
         value: production
       - key: STORAGE_PROVIDER
         value: r2

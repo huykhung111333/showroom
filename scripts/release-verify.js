@@ -44,6 +44,8 @@ const steps = [
   ["local database prepare", prepareLocalDatabase],
   ["backend tests", () => run("npm", ["test"], "backend")],
   ["Worker tests", () => run("npm", ["test"], "workers/asset-proxy")],
+  ["staging Worker config dry-run", () => run("npm", ["run", "deploy:staging:dry-run"], "workers/asset-proxy")],
+  ["staging write smoke safety", () => run("node", ["--test", "scripts/smoke-write.test.js"])],
   ["frontend unit tests", () => run("npm", ["run", "test:unit"], "frontend")],
   ["frontend i18n", () => run("npm", ["run", "check:i18n"], "frontend")],
   ["frontend lint", () => run("npm", ["run", "lint"], "frontend")],
