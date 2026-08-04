@@ -28,7 +28,7 @@ mutation or provider change is authorized.
 - [ ] Verify quarantine/restore integrity with streamed SHA-256, not ETag alone.
 - [ ] Add quarantine/soft-delete and mechanically tested rollback.
 - [x] Fix full-library validation to cover 82+ rows with progress and per-item failures.
-- [ ] Pass focused tests, full release verification, and staging apply/rollback rehearsal. (Final safety suites pass 32/32; the last broad backend run passed 778/778 before the final two guarded policy edits. The clean-branch root release gate and staging apply/rollback remain.)
+- [ ] Pass focused tests, full release verification, and staging apply/rollback rehearsal. (Final safety suites pass 32/32 and the clean-branch root release gate passed in 873.3 seconds with all 49 migrations; staging apply/rollback remains.)
 
 ## Current production cleanup
 
@@ -66,5 +66,5 @@ mutation or provider change is authorized.
 - [ ] Partial R2/DB failures are retryable and recoverable.
 - [ ] Presign freeze, expiry/grace drain, repeated inventory, and late-PUT resurrection tests pass.
 - [ ] Staging schedule/lifecycle failure triggers an observable alert.
-- [ ] Backend, frontend, Worker, and `npm run release:verify` pass on the clean release candidate.
+- [x] Backend, frontend, Worker, and `npm run release:verify` pass on the clean release candidate.
 - [ ] Human review approves exact production manifests and rollback proof before GO.
