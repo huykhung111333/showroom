@@ -20,5 +20,6 @@ export const storageProvider = {
     profileMediaWrite: selectedStorageProvider.capabilities?.profileMediaWrite === true,
     signedRead: selectedStorageProvider.capabilities?.signedRead === true,
     authenticatedRead: selectedStorageProvider.capabilities?.authenticatedRead === true,
+    verifiedQuarantine: selectedStorageProvider.capabilities?.verifiedQuarantine === true,
   },
 };
