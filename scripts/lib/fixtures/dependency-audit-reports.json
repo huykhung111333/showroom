@@ -5,29 +5,37 @@
       "production": {
         "vulnerabilities": {
           "runtime-package": {
-            "severity": "high"
+            "severity": "high",
+            "range": "<2.0.0",
+            "via": [{ "source": 1001, "title": "runtime advisory" }]
           }
         }
       },
       "full": {
         "vulnerabilities": {
           "runtime-package": {
-            "severity": "high"
+            "severity": "high",
+            "range": "<2.0.0",
+            "via": [{ "source": 1001, "title": "runtime advisory" }]
           },
           "build-package": {
-            "severity": "high"
+            "severity": "high",
+            "range": "<3.0.0",
+            "via": [{ "source": 2002, "title": "build advisory" }]
           }
         }
       }
     }
   ],
   "policy": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "reviewedOn": "2026-07-25",
     "findings": [
       {
         "workspace": "example",
         "package": "runtime-package",
+        "advisoryIds": ["npm:1001"],
+        "range": "<2.0.0",
         "severity": "high",
         "auditScope": "production",
         "reachability": "unreachable optional feature",
@@ -40,6 +48,8 @@
       {
         "workspace": "example",
         "package": "build-package",
+        "advisoryIds": ["npm:2002"],
+        "range": "<3.0.0",
         "severity": "high",
         "auditScope": "development",
         "reachability": "build tooling only",
