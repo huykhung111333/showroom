@@ -68,6 +68,7 @@ test("runtime bindings are credential-free and bind environment, database, stora
     RENDER_GIT_COMMIT: "backend-rev",
     ASSET_PRESIGN_DEPLOYMENT_EPOCH: "11111111-1111-4111-8111-111111111111",
     ASSET_WORKER_REVISION: "worker-rev",
+    ASSET_DATABASE_GENERATION: "database-generation-one",
   }, "22222222-2222-4222-8222-222222222222");
 
   assert.equal(bindings.environment, "staging");
@@ -81,7 +82,10 @@ test("runtime bindings are credential-free and bind environment, database, stora
 });
 
 test("database fingerprint requires and binds the persistent installation identity", () => {
-  const env = { DATABASE_URL: "postgresql://user:secret@db.example/showroom?sslmode=require" };
+  const env = {
+    DATABASE_URL: "postgresql://user:secret@db.example/showroom?sslmode=require",
+    ASSET_DATABASE_GENERATION: "database-generation-one",
+  };
   assert.equal(resolveRuntimeBindings(env).databaseFingerprint, null);
   const first = resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111");
   const second = resolveRuntimeBindings(env, "22222222-2222-4222-8222-222222222222");
@@ -90,6 +94,10 @@ test("database fingerprint requires and binds the persistent installation identi
   assert.notEqual(
     resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111", "1").databaseFingerprint,
     resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111", "2").databaseFingerprint,
+  );
+  assert.notEqual(
+    first.databaseFingerprint,
+    resolveRuntimeBindings({ ...env, ASSET_DATABASE_GENERATION: "database-generation-two" }, "11111111-1111-4111-8111-111111111111").databaseFingerprint,
   );
 });
 

@@ -28,6 +28,7 @@ export function verifiedCleanupDryRun({
   executableDigest = `sha256:${"e".repeat(64)}`,
   now = new Date(),
   runtimeBindings: suppliedRuntimeBindings,
+  manifestTtlMs = 60 * 60 * 1000,
 } = {}) {
   const uniqueAssetIds = [...new Set(assetIds)];
   const actualRuntime = resolveAssetRuntimeBindings(process.env);
@@ -41,7 +42,7 @@ export function verifiedCleanupDryRun({
   };
   const inventoryGeneratedAt = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
   const manifestGeneratedAt = new Date(now.getTime() - 60 * 1000).toISOString();
-  const expiresAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(now.getTime() + manifestTtlMs).toISOString();
   const historicalAt = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const finalByAsset = new Map(finalObjects.map((item) => [item.assetId, item]));
   const assetKey = (assetId) => finalByAsset.get(assetId)?.key ?? `models/${assetId}.glb`;

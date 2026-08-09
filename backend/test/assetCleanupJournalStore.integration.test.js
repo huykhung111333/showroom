@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
+import { Client } from "pg";
 
 process.env.NODE_ENV = "test";
 process.env.SHOWROOM_ENVIRONMENT = "staging";
 process.env.GIT_COMMIT_SHA = "abcdef1";
 process.env.ASSET_PRESIGN_DEPLOYMENT_EPOCH = "cleanup-journal-integration-epoch";
+process.env.ASSET_DATABASE_GENERATION = "cleanup-journal-database-generation";
 delete process.env.RENDER_INSTANCE_ID;
 
 const [{ default: prisma }, {
@@ -17,7 +19,7 @@ const [{ default: prisma }, {
   import("../src/lib/prisma.js"),
   import("../src/lib/assetCleanupJournalStore.js"),
 ]);
-const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
+const { ASSET_WRITE_MAINTENANCE_LOCK_ID, withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
 const { verifiedCleanupDryRun, cleanupTestBindings } = await import("../test-support/assetCleanupApprovalFixture.js");
 const { readVerifiedCleanupDryRunArtifact } = await import("../src/lib/assetCleanupApproval.js");
 const { resolveAssetRuntimeBindingsFromDatabase } = await import("../src/lib/assetRuntimeBindings.js");
@@ -79,6 +81,7 @@ function artifactFor(approvedCandidates = candidates("asset-1"), overrides = {})
     executableDigest: overrides.executableDigest,
     now: overrides.now,
     runtimeBindings: CLEANUP_TEST_BINDINGS,
+    manifestTtlMs: overrides.manifestTtlMs,
   });
 }
 
@@ -199,6 +202,26 @@ test("registration rejects a sealed artifact after its verified freshness window
     now: new Date(Date.now() - 10 * 60 * 1000),
   });
   await assert.rejects(register(expiredArtifact), /expired before registration/);
+});
+
+test("registration uses wall clock after waiting across approval expiry", async () => {
+  const artifact = artifactFor(candidates("asset-registration-lock-expiry"), {
+    maxCleanupUnits: 1,
+    manifestTtlMs: 1_000,
+  });
+  const locker = new Client({ connectionString: process.env.DATABASE_URL });
+  await locker.connect();
+  await locker.query("BEGIN");
+  await locker.query("SELECT pg_advisory_xact_lock($1)", [ASSET_WRITE_MAINTENANCE_LOCK_ID]);
+  const pending = register(artifact);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1_250));
+    await locker.query("COMMIT");
+    await assert.rejects(pending, /expired before registration/);
+  } finally {
+    await locker.query("ROLLBACK").catch(() => {});
+    await locker.end();
+  }
 });
 
 test("journal append persists only valid ordered transitions", async () => {
@@ -434,6 +457,63 @@ test("approval expiry gates only the atomic PLANNED to RUNNING activation", asyn
     await append({ ...base, eventType: "COMPLETED" });
   }
   await finalizeCleanupOperation({ client: prisma, operationId: operation.id });
+});
+
+test("activation uses wall clock after waiting across approval expiry", async () => {
+  const operation = await register(artifactFor(candidates("asset-activation-lock-expiry"), {
+    maxCleanupUnits: 1,
+    manifestTtlMs: 1_000,
+  }));
+  operationIds.push(operation.id);
+  const locker = new Client({ connectionString: process.env.DATABASE_URL });
+  await locker.connect();
+  await locker.query("BEGIN");
+  await locker.query("SELECT pg_advisory_xact_lock($1)", [ASSET_WRITE_MAINTENANCE_LOCK_ID]);
+  const pending = append({
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-activation-lock-expiry",
+    eventType: "REGISTERED",
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1_250));
+    await locker.query("COMMIT");
+    await assert.rejects(pending, /CLEANUP_APPROVAL_EXPIRED/);
+  } finally {
+    await locker.query("ROLLBACK").catch(() => {});
+    await locker.end();
+  }
+});
+
+test("active cleanup rejects every mutation after runtime or database generation changes", async () => {
+  const operation = await register(artifactFor(candidates("asset-active-runtime"), { maxCleanupUnits: 1 }));
+  operationIds.push(operation.id);
+  const base = {
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-active-runtime",
+  };
+  await append({ ...base, eventType: "REGISTERED" });
+  const originalGeneration = process.env.ASSET_DATABASE_GENERATION;
+  process.env.ASSET_DATABASE_GENERATION = "restored-database-generation";
+  await assert.rejects(
+    append({ ...base, eventType: "PRECONDITIONS_VERIFIED", evidenceDigest: `sha256:${"1".repeat(64)}` }),
+    /CLEANUP_RUNTIME_BINDING_MISMATCH/,
+  );
+  await assert.rejects(
+    finalizeCleanupOperation({ client: prisma, operationId: operation.id }),
+    /CLEANUP_RUNTIME_BINDING_MISMATCH/,
+  );
+  process.env.ASSET_DATABASE_GENERATION = originalGeneration;
+  await prisma.assetCleanupBarrier.updateMany({ data: { attestedAt: null } });
+  await assert.rejects(
+    append({ ...base, eventType: "PRECONDITIONS_VERIFIED", evidenceDigest: `sha256:${"1".repeat(64)}` }),
+    /PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED/,
+  );
+  await prisma.assetCleanupBarrier.updateMany({ data: { attestedAt: new Date(0) } });
+  await completeAssetRow(base);
 });
 
 test("cleanup activation rejects a caller-supplied clock", async () => {

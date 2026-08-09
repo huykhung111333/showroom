@@ -211,8 +211,10 @@ deployed without separate evidence.
   operation, deployment barrier, and current process to agree on environment,
   database fingerprint, backend revision, and deployment epoch. The DB
   fingerprint includes the credential-free endpoint/schema, persistent
-  installation UUID, and current database OID; restore procedures rotate the
-  installation UUID before resuming. A later
+  installation UUID, current database OID, and an external provider-held
+  database-generation nonce. Every non-idempotent active-operation mutation
+  rechecks this binding; restore procedures rotate both UUID and external nonce
+  and reconcile copied active operations before resuming. A later
   cross-process executor still requires the
   external signed/WORM approval authority listed below.
   `maxCleanupUnits` counts one logical Asset operation across its row, final,

@@ -1003,11 +1003,16 @@ redeploy (https://render.com/docs/environment-variables). Registration persists
 `approvalValidUntil`, the earlier of manifest expiry and the five-minute
 inventory freshness boundary. A new operation rejects an expired artifact, but
 an exact lost-response retry returns the already committed operation even after
-expiry. The trusted PostgreSQL clock gates the single atomic `PLANNED` to
+expiry. PostgreSQL `clock_timestamp()` is read only after the maintenance lock
+is acquired, so lock contention cannot preserve a stale transaction-start time.
+That trusted wall clock gates the single atomic `PLANNED` to
 `RUNNING` activation; per-candidate registration cannot strand an already
 running multi-candidate operation at the expiry boundary. Activation compares
 the operation and barrier to the current process's environment, DB fingerprint,
-revision, and deployment epoch. Production additionally requires
+revision, and deployment epoch. Every later journal mutation, rollback-state
+change, and non-idempotent finalization rechecks the same runtime binding; a
+restart, deploy, or restore requires separately authorized recovery rather than
+continuing under copied state. Production additionally requires
 `--allow-production-attestation --confirm-production-attestation`. Never roll
 back to a pre-lease signer after attestation. If that occurs, roll forward to
 the lease-aware revision, re-attest, and wait the full drain again. Do not clear
@@ -1042,26 +1047,34 @@ single instance. `RENDER_INSTANCE_ID` identifies only the current instance; a
 multi-instance service requires a separate deployment-wide convergence design.
 
 The database fingerprint hashes the credential-free endpoint/schema together
-with the `AssetRuntimeIdentity.installationId` singleton and current PostgreSQL
-database OID. A logical restore/recreate therefore changes the OID; every
-approved restore must additionally rotate the installation UUID before the API
-or any attestation resumes, then regenerate all runtime evidence:
+with the `AssetRuntimeIdentity.installationId` singleton, current PostgreSQL
+database OID, and external `ASSET_DATABASE_GENERATION` nonce. The nonce lives in
+the provider control plane, outside database backups, is mandatory for cleanup
+evidence, and must be a new random value after every restore/clone/swap. A
+logical restore/recreate also changes the OID. For every approved restore, keep
+the API and all cleanup executors stopped, select the exact target schema from
+`DATABASE_URL?schema=`, rotate both the external nonce and installation UUID,
+and reconcile every `RUNNING`, `FAILED`, or `ROLLBACK_REQUIRED` operation under
+explicit recovery authority before service resumes:
 
 ```sql
 BEGIN;
-LOCK TABLE "AssetRuntimeIdentity" IN ACCESS EXCLUSIVE MODE;
-UPDATE "AssetRuntimeIdentity"
+LOCK TABLE "<target_schema>"."AssetRuntimeIdentity" IN ACCESS EXCLUSIVE MODE;
+UPDATE "<target_schema>"."AssetRuntimeIdentity"
 SET "installationId" = gen_random_uuid()::text
 WHERE "id" = 'primary';
 COMMIT;
 ```
 
-Verify exactly one row changed. Never copy an approval/barrier across that
-rotation. Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
+Verify exactly one row changed and query active cleanup statuses in the same
+qualified schema. Do not resume while any active state is unreconciled. Prove an
+old active operation now fails `CLEANUP_RUNTIME_BINDING_MISMATCH`; never copy an
+approval/barrier across rotation. Manifest collection requires
+`SHOWROOM_ENVIRONMENT`, the deployed backend
 revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source
 (`RENDER_INSTANCE_ID`, or the rotated `ASSET_PRESIGN_DEPLOYMENT_EPOCH`
 fallback), and
-`ASSET_WORKER_REVISION`. DB and storage identities are emitted only as SHA-256
+`ASSET_WORKER_REVISION` plus the external `ASSET_DATABASE_GENERATION`. DB and storage identities are emitted only as SHA-256
 fingerprints; the raw installation UUID and DB OID are not emitted. Staging must use the separate `showroom-staging-assets` R2 bucket
 and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
 with `npm run deploy:staging:dry-run`, then create/bind/deploy only after

@@ -91,11 +91,13 @@ history.
   expiry is not rechecked between candidates after activation. Activation requires the operation and
   attested barrier to match the current process environment, database
   fingerprint, backend revision, and deployment epoch; persisted agreement
-  alone is insufficient after a restart or rollback.
+  alone is insufficient after a restart or rollback. Every non-idempotent
+  journal/rollback/finalization mutation rechecks that runtime binding.
 - Database binding combines the credential-free endpoint/schema with a
-  constrained persistent installation UUID and PostgreSQL database OID. A
-  restore must rotate the installation UUID before service or attestation
-  resumes, invalidating approval and barrier evidence copied in the backup.
+  constrained persistent installation UUID, PostgreSQL database OID, and an
+  external provider-held generation nonce that is not restored with the DB. A
+  restore keeps service stopped, rotates both UUID and nonce, and reconciles all
+  copied active cleanup states before service or attestation resumes.
 - Presign freeze is enforced with durable `AssetPresignLease` rows, not a
   caller-supplied boolean. Lease creation and cleanup activation serialize on a
   PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may

@@ -128,18 +128,27 @@ export async function appendCleanupJournalEvent({ client, ...input }) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`;
     const operation = await tx.assetCleanupOperation.findUnique({
       where: { id: parsed.operationId },
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        targetEnvironment: true,
+        databaseFingerprint: true,
+        backendRevision: true,
+        backendDeploymentEpoch: true,
+        approvalValidUntil: true,
+      },
     });
     if (!operation) throw new Error("Cleanup operation was not found");
     if (TERMINAL_OPERATION_STATUSES.has(operation.status)) {
       throw new Error("Cleanup operation is terminal");
     }
+    await assertCleanupRuntimeBindingAllowed(tx, operation);
     if (parsed.eventType === "REGISTERED") {
       if (!["PLANNED", "RUNNING"].includes(operation.status)) {
         throw new Error("Cleanup operation is not appendable");
       }
       if (operation.status === "PLANNED") {
-        await assertCleanupActivationAllowed(tx, parsed.operationId, await readDatabaseTime(tx));
+        await assertCleanupActivationAllowed(tx, operation, await readDatabaseTime(tx));
       }
     } else if (operation.status !== "RUNNING") {
       throw new Error("Cleanup operation is not running");
@@ -198,6 +207,7 @@ export async function finalizeCleanupOperation({ client, operationId, now = () =
     if (!operation) throw new Error("Cleanup operation was not found");
     if (operation.status === "COMPLETED") return operation;
     if (operation.status !== "RUNNING") throw new Error("Cleanup operation is not running");
+    await assertCleanupRuntimeBindingAllowed(tx, operation);
     const lastEvents = new Map();
     for (const event of operation.journalEvents) {
       lastEvents.set(candidateKey(event), event.eventType);
@@ -224,6 +234,7 @@ export async function markCleanupOperationRollbackRequired({ client, operationId
       },
     });
     if (!operation || operation.status !== "RUNNING") throw new Error("Cleanup operation is not running");
+    await assertCleanupRuntimeBindingAllowed(tx, operation);
     const eventsByCandidate = new Map(operation.candidates.map((candidate) => [candidateKey(candidate), []]));
     for (const event of operation.journalEvents) {
       eventsByCandidate.get(candidateKey(event))?.push({ eventType: event.eventType });
@@ -241,18 +252,8 @@ export async function markCleanupOperationRollbackRequired({ client, operationId
   }, { maxWait: 5_000, timeout: 10_000 });
 }
 
-async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
-  const operationBinding = await tx.assetCleanupOperation.findUnique({
-    where: { id: operationId },
-    select: {
-      targetEnvironment: true,
-      databaseFingerprint: true,
-      backendRevision: true,
-      backendDeploymentEpoch: true,
-      approvalValidUntil: true,
-    },
-  });
-  if (!operationBinding) throw new Error("Cleanup operation was not found");
+async function assertCleanupActivationAllowed(tx, operationBinding, currentTime) {
+  const operationId = operationBinding.id;
   const activeOperation = await tx.assetCleanupOperation.findFirst({
     where: { id: { not: operationId }, status: { in: ACTIVE_OPERATION_STATUSES } },
     select: { id: true },
@@ -283,16 +284,7 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
     }),
   ]);
   if (assetCapability || avatarCapability) throw new Error("UPLOAD_CAPABILITY_ACTIVE");
-  const expectedEnvironment = operationBinding.targetEnvironment === "development"
-    ? "local"
-    : operationBinding.targetEnvironment;
-  const currentRuntime = await resolveAssetRuntimeBindingsFromDatabase(tx, process.env);
-  if (currentRuntime.environment !== expectedEnvironment
-    || currentRuntime.databaseFingerprint !== operationBinding.databaseFingerprint
-    || currentRuntime.backendRevision !== operationBinding.backendRevision
-    || currentRuntime.backendDeploymentEpoch !== operationBinding.backendDeploymentEpoch) {
-    throw new Error("CLEANUP_RUNTIME_BINDING_MISMATCH");
-  }
+  const expectedEnvironment = expectedCleanupEnvironment(operationBinding);
   if (operationBinding.approvalValidUntil <= currentTime) {
     throw new Error("CLEANUP_APPROVAL_EXPIRED");
   }
@@ -306,8 +298,47 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
   if (deploymentBarrier.notBefore > currentTime) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");
 }
 
+async function assertCleanupRuntimeBindingAllowed(tx, operationBinding) {
+  const [currentRuntime, deploymentBarrier, currentTime] = await Promise.all([
+    resolveAssetRuntimeBindingsFromDatabase(tx, process.env),
+    tx.assetCleanupBarrier.findUnique({
+      where: { id: "pre-lease-capability-drain" },
+      select: {
+        notBefore: true,
+        environment: true,
+        databaseFingerprint: true,
+        backendRevision: true,
+        backendDeploymentEpoch: true,
+        attestedAt: true,
+      },
+    }),
+    readDatabaseTime(tx),
+  ]);
+  const expectedEnvironment = expectedCleanupEnvironment(operationBinding);
+  if (currentRuntime.environment !== expectedEnvironment
+    || currentRuntime.databaseFingerprint !== operationBinding.databaseFingerprint
+    || currentRuntime.backendRevision !== operationBinding.backendRevision
+    || currentRuntime.backendDeploymentEpoch !== operationBinding.backendDeploymentEpoch) {
+    throw new Error("CLEANUP_RUNTIME_BINDING_MISMATCH");
+  }
+  if (!deploymentBarrier?.attestedAt
+    || deploymentBarrier.notBefore > currentTime
+    || deploymentBarrier.environment !== expectedEnvironment
+    || deploymentBarrier.databaseFingerprint !== operationBinding.databaseFingerprint
+    || deploymentBarrier.backendRevision !== operationBinding.backendRevision
+    || deploymentBarrier.backendDeploymentEpoch !== operationBinding.backendDeploymentEpoch) {
+    throw new Error("PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED");
+  }
+}
+
+function expectedCleanupEnvironment(operationBinding) {
+  return operationBinding.targetEnvironment === "development"
+    ? "local"
+    : operationBinding.targetEnvironment;
+}
+
 async function readDatabaseTime(tx) {
-  const rows = await tx.$queryRaw`SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS "currentTime"`;
+  const rows = await tx.$queryRaw`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS "currentTime"`;
   const currentTime = rows[0]?.currentTime;
   if (!(currentTime instanceof Date)) throw new Error("Database clock is unavailable");
   return currentTime;

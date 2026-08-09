@@ -5,14 +5,15 @@ export function resolveAssetRuntimeBindings(env = process.env, {
   databaseOid = null,
 } = {}) {
   const databaseUrl = safeUrlIdentity(env.DATABASE_URL);
+  const databaseGeneration = env.ASSET_DATABASE_GENERATION?.trim() || null;
   const storageIdentity = [env.STORAGE_PROVIDER, env.R2_ACCOUNT_ID, env.R2_BUCKET_NAME]
     .map((value) => value?.trim())
     .filter(Boolean)
     .join("|");
   return {
     environment: env.SHOWROOM_ENVIRONMENT?.trim() || null,
-    databaseFingerprint: databaseUrl && databaseInstallationId && databaseOid
-      ? digestIdentity(`${databaseUrl}|installation=${databaseInstallationId}|oid=${databaseOid}`)
+    databaseFingerprint: databaseUrl && databaseInstallationId && databaseOid && databaseGeneration
+      ? digestIdentity(`${databaseUrl}|installation=${databaseInstallationId}|oid=${databaseOid}|generation=${databaseGeneration}`)
       : null,
     storageFingerprint: digestIdentity(storageIdentity),
     publicEndpointFingerprint: digestIdentity(safeUrlIdentity(env.R2_PUBLIC_BASE_URL)),

@@ -21,8 +21,9 @@ the current contract is in `PROJECT.md`.
 - Confirm production domains, Render plan/settings, R2 CORS/lifecycle/token,
   PostgreSQL retention/restore owner, Sentry destinations, uptime alerts,
   incident ownership, traffic/SLOs, and supported device/browser matrix. The
-  restore rehearsal must rotate `AssetRuntimeIdentity.installationId` before
-  service resumes and prove old approval/barrier fingerprints fail closed.
+  restore rehearsal must rotate the external `ASSET_DATABASE_GENERATION` and
+  `AssetRuntimeIdentity.installationId`, reconcile copied active cleanup state
+  before service resumes, and prove old approval/barrier fingerprints fail closed.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
 - Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,

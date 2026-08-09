@@ -15,6 +15,7 @@ const remoteEnv = {
   RENDER_GIT_COMMIT: "backend-rev",
   ASSET_PRESIGN_DEPLOYMENT_EPOCH: "11111111-1111-4111-8111-111111111111",
   ASSET_WORKER_REVISION: "worker-rev",
+  ASSET_DATABASE_GENERATION: "database-generation-one",
 };
 const installationId = "22222222-2222-4222-8222-222222222222";
 

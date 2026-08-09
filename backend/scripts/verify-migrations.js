@@ -83,7 +83,12 @@ try {
   await deploy(cleanupFenceName, preCleanupPrismaDir);
   await verifyCoordinationFenceConcurrency(cleanupFenceName);
   await deploy(cleanupFenceName, preflightOnlyDir);
+  await checkAssetCleanupMigrationState(databaseUrl(cleanupFenceName));
   await assertCleanupInsertFails(cleanupFenceName);
+  await query(cleanupFenceName, 'ALTER TABLE "AssetCleanupOperation" DISABLE TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"');
+  await assertCleanupStateCheckFails(databaseUrl(cleanupFenceName), "PREFLIGHT_FENCE_MISSING");
+  await query(cleanupFenceName, 'ALTER TABLE "AssetCleanupOperation" ENABLE TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"');
+  await checkAssetCleanupMigrationState(databaseUrl(cleanupFenceName));
   await deploy(cleanupFenceName, sourcePrismaDir);
   await verifyCleanupBindingColumns(cleanupFenceName);
 
@@ -99,6 +104,25 @@ try {
   await query(schemaTargetName, 'CREATE SCHEMA "tenant_cleanup"');
   await deploy(schemaTargetName, sourcePrismaDir, "tenant_cleanup");
   const schemaTargetUrl = databaseUrl(schemaTargetName, "tenant_cleanup");
+  await checkAssetCleanupMigrationState(schemaTargetUrl);
+  await query(schemaTargetName, `
+    ALTER TABLE "tenant_cleanup"."AssetRuntimeIdentity"
+    ALTER COLUMN "installationId" SET DEFAULT '11111111-1111-4111-8111-111111111111'
+  `);
+  await assertCleanupStateCheckFails(schemaTargetUrl, "RUNTIME_IDENTITY_SCHEMA_DRIFT");
+  await query(schemaTargetName, `
+    ALTER TABLE "tenant_cleanup"."AssetRuntimeIdentity"
+    ALTER COLUMN "installationId" SET DEFAULT gen_random_uuid()::text;
+    ALTER TABLE "tenant_cleanup"."AssetRuntimeIdentity"
+      DROP CONSTRAINT "AssetRuntimeIdentity_singleton_check",
+      ADD CONSTRAINT "AssetRuntimeIdentity_singleton_check" CHECK ("id" = 'primary' OR true)
+  `);
+  await assertCleanupStateCheckFails(schemaTargetUrl, "RUNTIME_IDENTITY_SCHEMA_DRIFT");
+  await query(schemaTargetName, `
+    ALTER TABLE "tenant_cleanup"."AssetRuntimeIdentity"
+      DROP CONSTRAINT "AssetRuntimeIdentity_singleton_check",
+      ADD CONSTRAINT "AssetRuntimeIdentity_singleton_check" CHECK ("id" = 'primary')
+  `);
   await checkAssetCleanupMigrationState(schemaTargetUrl);
   await query(schemaTargetName, `
     ALTER TABLE "tenant_cleanup"."AssetCleanupOperation"

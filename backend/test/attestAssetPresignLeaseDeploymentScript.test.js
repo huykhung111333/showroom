@@ -11,6 +11,7 @@ const stagingEnv = {
   RENDER_GIT_COMMIT: revision,
   ASSET_PRESIGN_DEPLOYMENT_EPOCH: deploymentNonce,
   DATABASE_URL: "postgresql://user:secret@staging-db.example/showroom?sslmode=require",
+  ASSET_DATABASE_GENERATION: "database-generation-one",
 };
 const installationId = "22222222-2222-4222-8222-222222222222";
 const runtimeBindings = resolveRuntimeBindings(stagingEnv, installationId);

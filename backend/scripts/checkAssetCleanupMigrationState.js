@@ -97,17 +97,31 @@ async function relationPresence(client, schema, names) {
 }
 
 async function hasTemporaryFence(client, schema) {
-  const row = await client.query(`
-    SELECT EXISTS (
-      SELECT 1 FROM pg_trigger t
-      JOIN pg_class c ON c.oid = t.tgrelid
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = $1 AND c.relname = 'AssetCleanupOperation'
-        AND t.tgname = 'AssetCleanupOperation_coordination_upgrade_fence'
-        AND NOT t.tgisinternal
-    ) AS present
+  const result = await client.query(`
+    SELECT t.tgenabled, t.tgtype, p.proname, pn.nspname AS function_schema,
+      l.lanname, p.prosrc
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_proc p ON p.oid = t.tgfoid
+    JOIN pg_namespace pn ON pn.oid = p.pronamespace
+    JOIN pg_language l ON l.oid = p.prolang
+    WHERE n.nspname = $1 AND c.relname = 'AssetCleanupOperation'
+      AND t.tgname = 'AssetCleanupOperation_coordination_upgrade_fence'
+      AND NOT t.tgisinternal
   `, [schema]);
-  return row.rows[0].present;
+  if (result.rowCount !== 1) return false;
+  const row = result.rows[0];
+  return row.tgenabled === "O"
+    && Number(row.tgtype) === 7
+    && row.proname === "reject_asset_cleanup_during_coordination_upgrade"
+    && row.function_schema === schema
+    && row.lanname === "plpgsql"
+    && normalizeSql(row.prosrc) === normalizeSql(`
+      BEGIN
+        RAISE EXCEPTION 'cleanup registration is fenced during coordination upgrade';
+      END;
+    `);
 }
 
 async function inspectRuntimeIdentityContract(client, schema, allColumns) {
@@ -122,31 +136,61 @@ async function inspectRuntimeIdentityContract(client, schema, allColumns) {
   const actual = Object.fromEntries(rows.map((row) => [row.column_name, columnSignature(row)]));
   if (Object.keys(expected).length !== Object.keys(actual).length
     || Object.entries(expected).some(([name, signature]) => actual[name] !== signature)) return false;
+  const installationDefault = rows.find((row) => row.column_name === "installationId")?.column_default;
+  const createdAtDefault = rows.find((row) => row.column_name === "createdAt")?.column_default;
+  if (!/^\(?gen_random_uuid\(\)\)?::text$/.test(normalizeSql(installationDefault))
+    || normalizeSql(createdAtDefault) !== "current_timestamp") return false;
   const identity = await client.query(
     `SELECT "id", "installationId" FROM ${quoteIdentifier(schema)}."AssetRuntimeIdentity"`,
   );
   if (identity.rowCount !== 1 || identity.rows[0].id !== "primary"
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.rows[0].installationId)) return false;
+  const attributes = await client.query(`
+    SELECT attname, attnum FROM pg_attribute a
+    JOIN pg_class r ON r.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = r.relnamespace
+    WHERE n.nspname = $1 AND r.relname = 'AssetRuntimeIdentity'
+      AND a.attnum > 0 AND NOT a.attisdropped
+  `, [schema]);
+  const attnum = Object.fromEntries(attributes.rows.map((row) => [row.attname, Number(row.attnum)]));
   const constraints = await client.query(`
-    SELECT conname, contype, pg_get_constraintdef(c.oid) AS definition
+    SELECT conname, contype, conkey::smallint[] AS keys,
+      pg_get_expr(conbin, conrelid) AS expression
     FROM pg_constraint c
     JOIN pg_class r ON r.oid = c.conrelid
     JOIN pg_namespace n ON n.oid = r.relnamespace
     WHERE n.nspname = $1 AND r.relname = 'AssetRuntimeIdentity'
   `, [schema]);
-  const primary = constraints.rows.some((row) => row.conname === "AssetRuntimeIdentity_pkey" && row.contype === "p");
+  const primary = constraints.rows.some((row) => row.conname === "AssetRuntimeIdentity_pkey"
+    && row.contype === "p" && exactAttributeKeys(row.keys, [attnum.id]));
   const singleton = constraints.rows.some((row) => row.conname === "AssetRuntimeIdentity_singleton_check"
-    && row.contype === "c" && row.definition.includes("'primary'::text"));
+    && row.contype === "c"
+    && normalizeSql(row.expression).replaceAll(" ", "").replaceAll("(", "").replaceAll(")", "") === "id='primary'::text");
   const unique = await client.query(`
-    SELECT EXISTS (
-      SELECT 1 FROM pg_indexes WHERE schemaname = $1
-        AND tablename = 'AssetRuntimeIdentity'
-        AND indexname = 'AssetRuntimeIdentity_installationId_key'
-        AND indexdef LIKE '%UNIQUE INDEX%'
-        AND indexdef LIKE '%("installationId")%'
-    ) AS present
+    SELECT i.indisunique, i.indisvalid, i.indpred IS NULL AS no_predicate,
+      i.indexprs IS NULL AS no_expression, i.indkey::smallint[] AS keys
+    FROM pg_index i
+    JOIN pg_class idx ON idx.oid = i.indexrelid
+    JOIN pg_class tbl ON tbl.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = tbl.relnamespace
+    WHERE n.nspname = $1 AND tbl.relname = 'AssetRuntimeIdentity'
+      AND idx.relname = 'AssetRuntimeIdentity_installationId_key'
   `, [schema]);
-  return primary && singleton && unique.rows[0].present;
+  const uniqueInstallation = unique.rowCount === 1
+    && unique.rows[0].indisunique && unique.rows[0].indisvalid
+    && unique.rows[0].no_predicate && unique.rows[0].no_expression
+    && exactAttributeKeys(unique.rows[0].keys, [attnum.installationId]);
+  return primary && singleton && uniqueInstallation;
+}
+
+function exactAttributeKeys(actual, expected) {
+  return Array.isArray(actual)
+    && actual.length === expected.length
+    && actual.every((value, index) => Number(value) === expected[index]);
+}
+
+function normalizeSql(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function readTargetSchema(connectionString) {

@@ -30,5 +30,6 @@ test("Render API deployment gates migrations on the cleanup schema preflight", (
     apiService,
     /^\s+preDeployCommand: npm run asset-cleanup:migration-preflight && npm run prisma:migrate:deploy$/m,
   );
+  assert.match(apiService, /^\s+- key: ASSET_DATABASE_GENERATION\s+sync: false$/m);
   assert.match(apiService, /^\s+startCommand: npm run start$/m);
 });
