@@ -261,12 +261,23 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
     await page.getByTitle("Navigation").click();
     const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
     const xInput = spawnSection.getByLabel("X").first();
+    const conflictDialog = page.getByRole("dialog", { name: "This showroom changed elsewhere" });
     await xInput.fill("7");
     await xInput.press("Tab");
-    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
-
-    const conflictDialog = page.getByRole("dialog", { name: "This showroom changed elsewhere" });
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // The edit is observable either as the brief dirty state or, when the
+    // 1.2s autosave wins on a loaded software renderer, as the resulting
+    // conflict dialog. Both prove the stale revision was submitted; treating
+    // the intermediate label as mandatory made this test timing-dependent.
+    await expect.poll(async () => {
+      const [dirty, conflicted] = await Promise.all([
+        page.getByText("Unsaved changes", { exact: true }).isVisible(),
+        conflictDialog.isVisible(),
+      ]);
+      return dirty || conflicted;
+    }, { timeout: 5_000 }).toBe(true);
+    if (!await conflictDialog.isVisible()) {
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+    }
     await expect(conflictDialog).toBeVisible();
     await expect(conflictDialog.getByText(/Someone \(or another tab\) saved a newer version/)).toBeVisible();
 
@@ -342,7 +353,16 @@ test("session expiry during save shows the session-expired dialog and persists t
     await xInput.press("Tab");
 
     const sessionDialog = page.getByRole("dialog", { name: "Session expired" });
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const saveButton = page.getByRole("button", { name: "Save", exact: true });
+    // Autosave is itself a saveDraft invocation. On a busy renderer it can
+    // dispatch before this test reaches the manual button, which correctly
+    // disables the button until the intercepted 401 opens the dialog.
+    await expect.poll(async () => (
+      await sessionDialog.isVisible() || await saveButton.isEnabled()
+    ), { timeout: 5_000 }).toBe(true);
+    if (!await sessionDialog.isVisible()) {
+      await saveButton.click();
+    }
     await expect(sessionDialog).toBeVisible();
     await expect(sessionDialog.getByText(/Your unsaved changes have been kept/)).toBeVisible();
 

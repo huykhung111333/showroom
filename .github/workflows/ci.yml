@@ -113,14 +113,17 @@ jobs:
       matrix:
         suite:
           - name: admin-and-product-editor
+            renderer: swiftshader
             files: >-
               tests/document-title.smoke.spec.js tests/admin.smoke.spec.js
               tests/productEditor.e2e.spec.js
           - name: public-and-publish
+            renderer: swiftshader
             files: >-
               tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
               tests/showroom.smoke.spec.js
           - name: showroom-3d
+            renderer: browser-default
             files: >-
               tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
               tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js
@@ -147,6 +150,7 @@ jobs:
       CORS_ORIGIN: http://localhost:4173
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/showroom
       STORAGE_PROVIDER: local
+      E2E_CHROMIUM_RENDERER: ${{ matrix.suite.renderer }}
 
     steps:
       - name: Checkout
