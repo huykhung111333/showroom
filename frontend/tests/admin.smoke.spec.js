@@ -183,6 +183,17 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
       }),
     });
   });
+  // This response deliberately contains a public thumbnail so the overview
+  // exercises its preview rendering. Keep it local to the browser test: the
+  // example host is not resolvable on GitHub-hosted runners, which otherwise
+  // turns a mocked-data test into a DNS-dependent console error.
+  await page.route("https://assets.example/**", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  }));
 
   await openAdmin(page, "/admin", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
