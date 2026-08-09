@@ -12,8 +12,10 @@ const stagingEnv = {
   ASSET_PRESIGN_DEPLOYMENT_EPOCH: deploymentNonce,
   DATABASE_URL: "postgresql://user:secret@staging-db.example/showroom?sslmode=require",
 };
-const databaseFingerprint = resolveRuntimeBindings(stagingEnv).databaseFingerprint;
-const deploymentEpoch = resolveRuntimeBindings(stagingEnv).backendDeploymentEpoch;
+const installationId = "22222222-2222-4222-8222-222222222222";
+const runtimeBindings = resolveRuntimeBindings(stagingEnv, installationId);
+const databaseFingerprint = runtimeBindings.databaseFingerprint;
+const deploymentEpoch = runtimeBindings.backendDeploymentEpoch;
 const approvedArgs = [
   `--expected-backend-revision=${revision}`,
   `--expected-backend-deployment-epoch=${deploymentEpoch}`,
@@ -24,7 +26,7 @@ test("presign deployment attestation binds environment and deployed revision", (
   assert.deepEqual(parsePresignDeploymentAttestation([
     "--confirm-presign-deployment",
     ...approvedArgs,
-  ], stagingEnv), {
+  ], stagingEnv, runtimeBindings), {
     targetEnvironment: "staging",
     databaseFingerprint,
     backendRevision: revision,
@@ -36,21 +38,21 @@ test("presign deployment attestation binds environment and deployed revision", (
       "--expected-backend-revision=1111111",
       `--expected-backend-deployment-epoch=${deploymentEpoch}`,
       `--expected-database-fingerprint=${databaseFingerprint}`,
-    ], stagingEnv),
+    ], stagingEnv, runtimeBindings),
     /does not match/,
   );
   assert.throws(
     () => parsePresignDeploymentAttestation([
       "--confirm-presign-deployment",
       ...approvedArgs.with(1, `--expected-backend-deployment-epoch=sha256:${"f".repeat(64)}`),
-    ], stagingEnv),
+    ], stagingEnv, runtimeBindings),
     /deployment epoch does not match/,
   );
   assert.throws(
     () => parsePresignDeploymentAttestation([
       "--confirm-presign-deployment",
       ...approvedArgs.with(2, `--expected-database-fingerprint=sha256:${"f".repeat(64)}`),
-    ], stagingEnv),
+    ], stagingEnv, runtimeBindings),
     /database does not match/,
   );
 });
@@ -61,7 +63,7 @@ test("production attestation requires two additional confirmations", () => {
     () => parsePresignDeploymentAttestation([
       "--confirm-presign-deployment",
       ...approvedArgs,
-    ], productionEnv),
+    ], productionEnv, { ...runtimeBindings, environment: "production" }),
     /both production confirmations/,
   );
   assert.equal(parsePresignDeploymentAttestation([
@@ -69,5 +71,5 @@ test("production attestation requires two additional confirmations", () => {
     "--allow-production-attestation",
     "--confirm-production-attestation",
     ...approvedArgs,
-  ], productionEnv).backendRevision, revision);
+  ], productionEnv, { ...runtimeBindings, environment: "production" }).backendRevision, revision);
 });

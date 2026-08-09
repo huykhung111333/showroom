@@ -3,11 +3,18 @@ import "dotenv/config";
 
 import { pathToFileURL } from "node:url";
 import { attestAssetPresignLeaseDeployment } from "../src/lib/assetCleanupMaintenance.js";
-import { resolveAssetRuntimeBindings } from "../src/lib/assetRuntimeBindings.js";
+import {
+  resolveAssetRuntimeBindings,
+  resolveAssetRuntimeBindingsFromDatabase,
+} from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
-export function parsePresignDeploymentAttestation(argv, env = process.env) {
+export function parsePresignDeploymentAttestation(
+  argv,
+  env = process.env,
+  bindings = resolveAssetRuntimeBindings(env),
+) {
   if (!argv.includes("--confirm-presign-deployment")) {
     throw new Error("Attestation requires --confirm-presign-deployment");
   }
@@ -19,7 +26,6 @@ export function parsePresignDeploymentAttestation(argv, env = process.env) {
   const expectedRevision = readArg(argv, "--expected-backend-revision");
   const expectedDatabaseFingerprint = readArg(argv, "--expected-database-fingerprint");
   const expectedDeploymentEpoch = readArg(argv, "--expected-backend-deployment-epoch");
-  const bindings = resolveAssetRuntimeBindings(env);
   const actualRevision = bindings.backendRevision ?? "";
   if (!/^[a-f0-9]{7,64}$/i.test(expectedRevision) || actualRevision !== expectedRevision) {
     throw new Error("Deployed backend revision does not match the approved revision");
@@ -45,9 +51,10 @@ export function parsePresignDeploymentAttestation(argv, env = process.env) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  const parsed = parsePresignDeploymentAttestation(argv, env);
   const { default: prisma } = await import("../src/lib/prisma.js");
   try {
+    const bindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, env);
+    const parsed = parsePresignDeploymentAttestation(argv, env, bindings);
     const barrier = await attestAssetPresignLeaseDeployment(prisma, {
       environment: parsed.targetEnvironment,
       databaseFingerprint: parsed.databaseFingerprint,

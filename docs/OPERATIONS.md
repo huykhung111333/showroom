@@ -953,12 +953,19 @@ lock and adds candidate digest/logical-unit, DB fingerprint, backend revision,
 deployment epoch, approval expiry, and attestation fields with idempotent column
 creation for the one recognized interim layout, then removes the temporary
 trigger. Render first runs `npm run asset-cleanup:migration-preflight`, which
-accepts only the exact pre-coordination, historical-checksum, recognized
-interim-checksum, or complete current schema with zero cleanup operations; any
-unknown checksum or column drift fails closed. `verify-migrations.js` proves a
+accepts only recognized ordered states across cleanup migrations `154500`
+through `157000`, requiring zero cleanup operations until the binding migration
+has applied. Current schema may retain durable cleanup history. It binds all four migration
+checksums, the target `DATABASE_URL?schema=`, tracked cleanup-column
+type/nullability/default contracts, the temporary fence, and the runtime
+identity singleton contract. Unknown cleanup checksums or tracked-contract drift
+fail closed; this sentinel is not a general whole-database drift detector.
+Migration `20260804157000_add_asset_runtime_identity` creates a constrained
+singleton installation UUID used in database binding. `verify-migrations.js` proves a
 schema-clean preflight failure and upgrade from an already-applied historical
 `155000` checksum and the recognized interim layout, plus real concurrent insert
-blocking between the zero-row check and committed trigger.
+blocking between the zero-row check and committed trigger. It also deploys into
+a non-`public` target schema and proves a nullable-column drift is rejected.
 
 If `20260804154500_preflight_asset_cleanup_coordination` is recorded failed
 because operations already existed, first preserve evidence and reconcile those
@@ -994,10 +1001,13 @@ non-Render environments derive it from `ASSET_PRESIGN_DEPLOYMENT_EPOCH`, whose
 nonce must change for every deployment/restart, including a rollback or same-SHA
 redeploy (https://render.com/docs/environment-variables). Registration persists
 `approvalValidUntil`, the earlier of manifest expiry and the five-minute
-inventory freshness boundary, and rejects an expired verified artifact while
-holding the maintenance lock. Cleanup activation rechecks that expiry and
-compares the operation and barrier to the current process's environment, DB
-fingerprint, revision, and deployment epoch. Production additionally requires
+inventory freshness boundary. A new operation rejects an expired artifact, but
+an exact lost-response retry returns the already committed operation even after
+expiry. The trusted PostgreSQL clock gates the single atomic `PLANNED` to
+`RUNNING` activation; per-candidate registration cannot strand an already
+running multi-candidate operation at the expiry boundary. Activation compares
+the operation and barrier to the current process's environment, DB fingerprint,
+revision, and deployment epoch. Production additionally requires
 `--allow-production-attestation --confirm-production-attestation`. Never roll
 back to a pre-lease signer after attestation. If that occurs, roll forward to
 the lease-aware revision, re-attest, and wait the full drain again. Do not clear
@@ -1031,12 +1041,28 @@ prove the old Render signer no longer serves traffic and the API remains a
 single instance. `RENDER_INSTANCE_ID` identifies only the current instance; a
 multi-instance service requires a separate deployment-wide convergence design.
 
-Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
+The database fingerprint hashes the credential-free endpoint/schema together
+with the `AssetRuntimeIdentity.installationId` singleton and current PostgreSQL
+database OID. A logical restore/recreate therefore changes the OID; every
+approved restore must additionally rotate the installation UUID before the API
+or any attestation resumes, then regenerate all runtime evidence:
+
+```sql
+BEGIN;
+LOCK TABLE "AssetRuntimeIdentity" IN ACCESS EXCLUSIVE MODE;
+UPDATE "AssetRuntimeIdentity"
+SET "installationId" = gen_random_uuid()::text
+WHERE "id" = 'primary';
+COMMIT;
+```
+
+Verify exactly one row changed. Never copy an approval/barrier across that
+rotation. Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
 revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source
 (`RENDER_INSTANCE_ID`, or the rotated `ASSET_PRESIGN_DEPLOYMENT_EPOCH`
 fallback), and
 `ASSET_WORKER_REVISION`. DB and storage identities are emitted only as SHA-256
-fingerprints. Staging must use the separate `showroom-staging-assets` R2 bucket
+fingerprints; the raw installation UUID and DB OID are not emitted. Staging must use the separate `showroom-staging-assets` R2 bucket
 and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
 with `npm run deploy:staging:dry-run`, then create/bind/deploy only after
 Cloudflare authentication and provider read-back.

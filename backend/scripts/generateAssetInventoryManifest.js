@@ -4,7 +4,10 @@ import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { resolveAssetRuntimeBindings } from "../src/lib/assetRuntimeBindings.js";
+import {
+  resolveAssetRuntimeBindings,
+  resolveAssetRuntimeBindingsFromDatabase,
+} from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
@@ -48,7 +51,7 @@ export async function main(argv = process.argv.slice(2)) {
   ]);
 
   try {
-    const runtimeBindings = resolveRuntimeBindings(process.env);
+    const runtimeBindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, process.env);
     const manifest = await buildAssetInventoryManifest({
       client: prisma,
       storage: storageProvider,
@@ -78,8 +81,8 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-export function resolveRuntimeBindings(env) {
-  return resolveAssetRuntimeBindings(env);
+export function resolveRuntimeBindings(env, databaseInstallationId, databaseOid = "1") {
+  return resolveAssetRuntimeBindings(env, { databaseInstallationId, databaseOid });
 }
 
 function requireArg(argv, name) {

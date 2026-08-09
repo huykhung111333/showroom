@@ -29,6 +29,7 @@ const cleanupConflictName = `showroom_verify_cleanup_conflict_${suffix}`;
 const appliedCoordinationName = `showroom_verify_applied_coordination_${suffix}`;
 const cleanupFenceName = `showroom_verify_cleanup_fence_${suffix}`;
 const interimCoordinationName = `showroom_verify_interim_coordination_${suffix}`;
+const schemaTargetName = `showroom_verify_schema_target_${suffix}`;
 const tempDir = await mkdtemp(path.join(tmpdir(), "showroom-migrations-"));
 
 try {
@@ -38,6 +39,7 @@ try {
   await createDatabase(appliedCoordinationName);
   await createDatabase(cleanupFenceName);
   await createDatabase(interimCoordinationName);
+  await createDatabase(schemaTargetName);
 
   console.log("[migrations] clean database");
   await deploy(cleanName, sourcePrismaDir);
@@ -93,6 +95,17 @@ try {
   await checkAssetCleanupMigrationState(databaseUrl(interimCoordinationName));
   await verifyCleanupBindingColumns(interimCoordinationName);
 
+  console.log("[migrations] target-schema and structural drift preflight");
+  await query(schemaTargetName, 'CREATE SCHEMA "tenant_cleanup"');
+  await deploy(schemaTargetName, sourcePrismaDir, "tenant_cleanup");
+  const schemaTargetUrl = databaseUrl(schemaTargetName, "tenant_cleanup");
+  await checkAssetCleanupMigrationState(schemaTargetUrl);
+  await query(schemaTargetName, `
+    ALTER TABLE "tenant_cleanup"."AssetCleanupOperation"
+    ALTER COLUMN "candidateSetDigest" DROP NOT NULL
+  `);
+  await assertCleanupStateCheckFails(schemaTargetUrl, "BOUND_COORDINATION_SCHEMA_DRIFT");
+
   console.log("[migrations] verification passed");
 } finally {
   await dropDatabase(cleanName).catch(reportCleanupFailure);
@@ -101,6 +114,7 @@ try {
   await dropDatabase(appliedCoordinationName).catch(reportCleanupFailure);
   await dropDatabase(cleanupFenceName).catch(reportCleanupFailure);
   await dropDatabase(interimCoordinationName).catch(reportCleanupFailure);
+  await dropDatabase(schemaTargetName).catch(reportCleanupFailure);
   await rm(tempDir, { recursive: true, force: true });
 }
 
@@ -316,7 +330,7 @@ async function verifyBackendHealth(databaseName) {
   }
 }
 
-async function deploy(databaseName, prismaDir) {
+async function deploy(databaseName, prismaDir, schema = null) {
   await command(process.execPath, [
     path.join(backendDir, "node_modules", "prisma", "build", "index.js"),
     "migrate",
@@ -324,7 +338,7 @@ async function deploy(databaseName, prismaDir) {
     "--schema",
     path.join(prismaDir, "schema.prisma"),
   ], {
-    DATABASE_URL: databaseUrl(databaseName),
+    DATABASE_URL: databaseUrl(databaseName, schema),
   });
 }
 
@@ -368,10 +382,21 @@ async function query(databaseName, sql) {
   }
 }
 
-function databaseUrl(name) {
+function databaseUrl(name, schema = null) {
   const url = new URL(sourceUrl);
   url.pathname = `/${name}`;
+  if (schema) url.searchParams.set("schema", schema);
   return url.toString();
+}
+
+async function assertCleanupStateCheckFails(connectionString, expectedCode) {
+  try {
+    await checkAssetCleanupMigrationState(connectionString);
+  } catch (error) {
+    if (String(error?.message).includes(expectedCode)) return;
+    throw error;
+  }
+  throw new Error(`Asset cleanup migration preflight unexpectedly accepted ${expectedCode}`);
 }
 
 function command(executable, args, extraEnv) {

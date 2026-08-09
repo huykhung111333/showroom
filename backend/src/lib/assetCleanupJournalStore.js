@@ -9,7 +9,7 @@ import {
   digestCleanupJournalCandidates,
 } from "./assetCleanupCandidates.js";
 import { readVerifiedCleanupDryRunArtifact } from "./assetCleanupApproval.js";
-import { resolveAssetRuntimeBindings } from "./assetRuntimeBindings.js";
+import { resolveAssetRuntimeBindingsFromDatabase } from "./assetRuntimeBindings.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -91,14 +91,15 @@ export async function registerCleanupOperation({
 
   return client.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
-    if (parsed.approvalValidUntil <= new Date()) {
-      throw new Error("Cleanup approval artifact expired before registration");
-    }
     const existing = await tx.assetCleanupOperation.findUnique({
       where: { manifestId: parsed.manifestId },
       include: { candidates: true },
     });
     if (existing) return assertRegistrationMatch(existing, parsed, parsedCandidates);
+    const currentTime = await readDatabaseTime(tx);
+    if (parsed.approvalValidUntil <= currentTime) {
+      throw new Error("Cleanup approval artifact expired before registration");
+    }
     return tx.assetCleanupOperation.create({
       data: {
         ...parsed,
@@ -109,7 +110,7 @@ export async function registerCleanupOperation({
   }, { maxWait: 5_000, timeout: 10_000 });
 }
 
-export async function appendCleanupJournalEvent({ client, now = () => new Date(), ...input }) {
+export async function appendCleanupJournalEvent({ client, ...input }) {
   const parsed = appendSchema.parse(input);
   if (EVIDENCE_EVENTS.has(parsed.eventType) && !parsed.evidenceDigest) {
     throw new Error(`${parsed.eventType} requires an evidence digest`);
@@ -123,9 +124,6 @@ export async function appendCleanupJournalEvent({ client, now = () => new Date()
     const replay = await tx.assetCleanupJournalEvent.findUnique({ where: { eventId: parsed.eventId } });
     if (replay) return assertEventReplayMatch(replay, parsed);
 
-    if (parsed.eventType === "REGISTERED") {
-      await assertCleanupActivationAllowed(tx, parsed.operationId, now());
-    }
     const lockIdentity = `${parsed.candidateType}:${parsed.candidateIdentity}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`;
     const operation = await tx.assetCleanupOperation.findUnique({
@@ -139,6 +137,9 @@ export async function appendCleanupJournalEvent({ client, now = () => new Date()
     if (parsed.eventType === "REGISTERED") {
       if (!["PLANNED", "RUNNING"].includes(operation.status)) {
         throw new Error("Cleanup operation is not appendable");
+      }
+      if (operation.status === "PLANNED") {
+        await assertCleanupActivationAllowed(tx, parsed.operationId, await readDatabaseTime(tx));
       }
     } else if (operation.status !== "RUNNING") {
       throw new Error("Cleanup operation is not running");
@@ -285,7 +286,7 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
   const expectedEnvironment = operationBinding.targetEnvironment === "development"
     ? "local"
     : operationBinding.targetEnvironment;
-  const currentRuntime = resolveAssetRuntimeBindings(process.env);
+  const currentRuntime = await resolveAssetRuntimeBindingsFromDatabase(tx, process.env);
   if (currentRuntime.environment !== expectedEnvironment
     || currentRuntime.databaseFingerprint !== operationBinding.databaseFingerprint
     || currentRuntime.backendRevision !== operationBinding.backendRevision
@@ -303,6 +304,13 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
     throw new Error("PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED");
   }
   if (deploymentBarrier.notBefore > currentTime) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");
+}
+
+async function readDatabaseTime(tx) {
+  const rows = await tx.$queryRaw`SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS "currentTime"`;
+  const currentTime = rows[0]?.currentTime;
+  if (!(currentTime instanceof Date)) throw new Error("Database clock is unavailable");
+  return currentTime;
 }
 
 function assertApprovalMatch(operation, approval) {

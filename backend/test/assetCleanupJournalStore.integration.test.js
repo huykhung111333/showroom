@@ -19,7 +19,13 @@ const [{ default: prisma }, {
 ]);
 const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
 const { verifiedCleanupDryRun, cleanupTestBindings } = await import("../test-support/assetCleanupApprovalFixture.js");
-const CLEANUP_TEST_BINDINGS = cleanupTestBindings();
+const { readVerifiedCleanupDryRunArtifact } = await import("../src/lib/assetCleanupApproval.js");
+const { resolveAssetRuntimeBindingsFromDatabase } = await import("../src/lib/assetRuntimeBindings.js");
+const databaseRuntimeBindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, process.env);
+const CLEANUP_TEST_BINDINGS = {
+  ...cleanupTestBindings(),
+  databaseFingerprint: databaseRuntimeBindings.databaseFingerprint,
+};
 
 const operationIds = [];
 
@@ -72,6 +78,7 @@ function artifactFor(approvedCandidates = candidates("asset-1"), overrides = {})
     manifestId: overrides.manifestId,
     executableDigest: overrides.executableDigest,
     now: overrides.now,
+    runtimeBindings: CLEANUP_TEST_BINDINGS,
   });
 }
 
@@ -120,6 +127,26 @@ test("operation registration is exact-idempotent and rejects approval drift", as
     () => artifactFor(candidates("asset-1", "asset-2"), { maxCleanupUnits: 1 }),
     /CLEANUP_BATCH_LIMIT_EXCEEDED/,
   );
+});
+
+test("an exact registration retry returns the committed operation after approval expiry", async () => {
+  const artifact = artifactFor(candidates("asset-registration-replay"), {
+    maxCleanupUnits: 1,
+    now: new Date(Date.now() - 10 * 60 * 1000),
+  });
+  const verified = readVerifiedCleanupDryRunArtifact(artifact);
+  const seeded = await prisma.assetCleanupOperation.create({
+    data: {
+      ...verified.approvedOperation,
+      approverIdentity: "release-approver",
+      executorIdentity: "release-executor",
+      candidates: { create: verified.journalCandidates },
+    },
+    include: { candidates: true },
+  });
+  operationIds.push(seeded.id);
+  const replay = await register(artifact);
+  assert.equal(replay.id, seeded.id);
 });
 
 test("production registration requires separate approver and executor identities", async () => {
@@ -370,6 +397,59 @@ test("cleanup activation binds operation and barrier to the current process runt
       eventType: "REGISTERED",
     }),
     /CLEANUP_APPROVAL_EXPIRED/,
+  );
+});
+
+test("approval expiry gates only the atomic PLANNED to RUNNING activation", async () => {
+  const operation = await register(artifactFor(candidates("asset-expiry-a", "asset-expiry-b"), {
+    maxCleanupUnits: 2,
+  }));
+  operationIds.push(operation.id);
+  await append({
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-expiry-a",
+    eventType: "REGISTERED",
+  });
+  await prisma.assetCleanupOperation.update({
+    where: { id: operation.id },
+    data: { approvalValidUntil: new Date(0) },
+  });
+  await append({
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-expiry-b",
+    eventType: "REGISTERED",
+  });
+  assert.equal(
+    await prisma.assetCleanupJournalEvent.count({ where: { operationId: operation.id, eventType: "REGISTERED" } }),
+    2,
+  );
+  for (const candidateIdentity of ["asset-expiry-a", "asset-expiry-b"]) {
+    const base = { client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity };
+    await append({ ...base, eventType: "PRECONDITIONS_VERIFIED", evidenceDigest: `sha256:${"1".repeat(64)}` });
+    await append({ ...base, eventType: "DATABASE_DELETE_VERIFIED", evidenceDigest: `sha256:${"2".repeat(64)}` });
+    await append({ ...base, eventType: "COMPLETED" });
+  }
+  await finalizeCleanupOperation({ client: prisma, operationId: operation.id });
+});
+
+test("cleanup activation rejects a caller-supplied clock", async () => {
+  const operation = await register(artifactFor(candidates("asset-untrusted-clock"), { maxCleanupUnits: 1 }));
+  operationIds.push(operation.id);
+  await assert.rejects(
+    appendCleanupJournalEvent({
+      client: prisma,
+      eventId: randomUUID(),
+      operationId: operation.id,
+      candidateType: "ASSET_ROW",
+      candidateIdentity: "asset-untrusted-clock",
+      eventType: "REGISTERED",
+      now: () => new Date(0),
+    }),
+    /unrecognized key/i,
   );
 });
 

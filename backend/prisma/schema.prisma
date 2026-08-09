@@ -471,6 +471,12 @@ model AssetCleanupBarrier {
   createdAt DateTime @default(now())
 }
 
+model AssetRuntimeIdentity {
+  id             String   @id
+  installationId String   @unique @default(uuid())
+  createdAt      DateTime @default(now())
+}
+
 model Environment {
   id                   String            @id
   name                 String

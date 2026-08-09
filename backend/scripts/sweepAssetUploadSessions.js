@@ -3,10 +3,11 @@ import "dotenv/config";
 
 import { pathToFileURL } from "node:url";
 import { resolveRuntimeBindings } from "./generateAssetInventoryManifest.js";
+import { resolveAssetRuntimeBindingsFromDatabase } from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
-export function parseSweepExecution(argv, env = process.env) {
+export function parseSweepExecution(argv, env = process.env, runtimeBindings = resolveRuntimeBindings(env)) {
   const execute = argv.includes("--execute");
   const targetEnvironment = env.TARGET_ENVIRONMENT?.trim() ?? "";
   const runtimeEnvironment = env.SHOWROOM_ENVIRONMENT?.trim() ?? "";
@@ -24,7 +25,7 @@ export function parseSweepExecution(argv, env = process.env) {
       throw new Error("Local sweep refuses a non-local DATABASE_URL");
     }
   } else {
-    const actual = resolveRuntimeBindings(env);
+    const actual = runtimeBindings;
     const expected = {
       databaseFingerprint: requireDigestArg(argv, "--expected-database-fingerprint"),
       storageFingerprint: requireDigestArg(argv, "--expected-storage-fingerprint"),
@@ -45,7 +46,6 @@ export function parseSweepExecution(argv, env = process.env) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  const options = parseSweepExecution(argv, env);
   const [
     { default: prisma },
     { storageProvider },
@@ -59,6 +59,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   ]);
 
   try {
+    const runtimeBindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, env);
+    const options = parseSweepExecution(argv, env, runtimeBindings);
     const result = await runAssetUploadSessionSweep({
       client: prisma,
       storage: storageProvider,

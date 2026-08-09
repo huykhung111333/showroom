@@ -16,9 +16,14 @@ const remoteEnv = {
   ASSET_PRESIGN_DEPLOYMENT_EPOCH: "11111111-1111-4111-8111-111111111111",
   ASSET_WORKER_REVISION: "worker-rev",
 };
+const installationId = "22222222-2222-4222-8222-222222222222";
+
+function runtimeFor(env = remoteEnv) {
+  return resolveRuntimeBindings(env, installationId);
+}
 
 function expectedArgs(env = remoteEnv) {
-  const bindings = resolveRuntimeBindings(env);
+  const bindings = runtimeFor(env);
   return [
     "--execute",
     "--confirm-storage-cleanup",
@@ -33,26 +38,26 @@ function expectedArgs(env = remoteEnv) {
 
 test("remote sweep execution requires runtime environment and independently approved identity", () => {
   assert.throws(
-    () => parseSweepExecution(expectedArgs(), { ...remoteEnv, SHOWROOM_ENVIRONMENT: "production" }),
+    () => parseSweepExecution(expectedArgs(), { ...remoteEnv, SHOWROOM_ENVIRONMENT: "production" }, runtimeFor()),
     /matching TARGET_ENVIRONMENT/,
   );
   assert.throws(
-    () => parseSweepExecution(expectedArgs().with(3, `sha256:${"f".repeat(64)}`), remoteEnv),
+    () => parseSweepExecution(expectedArgs().with(3, `sha256:${"f".repeat(64)}`), remoteEnv, runtimeFor()),
     /does not match approved/,
   );
-  assert.equal(parseSweepExecution(expectedArgs(), remoteEnv).targetEnvironment, "staging");
+  assert.equal(parseSweepExecution(expectedArgs(), remoteEnv, runtimeFor()).targetEnvironment, "staging");
 });
 
 test("production sweep requires both production confirmations", () => {
   const productionEnv = { ...remoteEnv, TARGET_ENVIRONMENT: "production", SHOWROOM_ENVIRONMENT: "production" };
   assert.throws(
-    () => parseSweepExecution(expectedArgs(productionEnv), productionEnv),
+    () => parseSweepExecution(expectedArgs(productionEnv), productionEnv, runtimeFor(productionEnv)),
     /allow-production-cleanup/,
   );
   const parsed = parseSweepExecution([
     ...expectedArgs(productionEnv),
     "--allow-production-cleanup",
     "--confirm-production-cleanup",
-  ], productionEnv);
+  ], productionEnv, runtimeFor(productionEnv));
   assert.equal(parsed.targetEnvironment, "production");
 });

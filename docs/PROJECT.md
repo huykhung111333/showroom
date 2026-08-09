@@ -204,10 +204,15 @@ deployed without separate evidence.
 - Cleanup approval derives canonical journal candidates from the verified
   manifest and returns an in-process verified artifact; registration accepts no
   caller-supplied candidate array and binds that artifact's `candidateSetDigest`
-  and freshness deadline to one durable operation. Registration and activation
-  reject expiry under the maintenance lock. Activation also requires the
+  and freshness deadline to one durable operation. New registration and the
+  atomic `PLANNED` to `RUNNING` activation use the trusted DB clock; an exact
+  retry may return an already committed operation after expiry, and expiry is
+  not re-applied between candidates of a running operation. Activation also requires the
   operation, deployment barrier, and current process to agree on environment,
-  database fingerprint, backend revision, and deployment epoch. A later
+  database fingerprint, backend revision, and deployment epoch. The DB
+  fingerprint includes the credential-free endpoint/schema, persistent
+  installation UUID, and current database OID; restore procedures rotate the
+  installation UUID before resuming. A later
   cross-process executor still requires the
   external signed/WORM approval authority listed below.
   `maxCleanupUnits` counts one logical Asset operation across its row, final,

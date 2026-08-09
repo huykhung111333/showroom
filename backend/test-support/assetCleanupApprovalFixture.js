@@ -27,6 +27,7 @@ export function verifiedCleanupDryRun({
   manifestId = randomUUID(),
   executableDigest = `sha256:${"e".repeat(64)}`,
   now = new Date(),
+  runtimeBindings: suppliedRuntimeBindings,
 } = {}) {
   const uniqueAssetIds = [...new Set(assetIds)];
   const actualRuntime = resolveAssetRuntimeBindings(process.env);
@@ -36,6 +37,7 @@ export function verifiedCleanupDryRun({
     backendRevision: actualRuntime.backendRevision ?? fallbackBindings.backendRevision,
     backendDeploymentEpoch: actualRuntime.backendDeploymentEpoch ?? fallbackBindings.backendDeploymentEpoch,
     environment: targetEnvironment === "development" ? "local" : targetEnvironment,
+    ...suppliedRuntimeBindings,
   };
   const inventoryGeneratedAt = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
   const manifestGeneratedAt = new Date(now.getTime() - 60 * 1000).toISOString();

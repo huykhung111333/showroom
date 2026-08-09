@@ -20,7 +20,9 @@ the current contract is in `PROJECT.md`.
   cookie/CSRF isolation before human rollout approval.
 - Confirm production domains, Render plan/settings, R2 CORS/lifecycle/token,
   PostgreSQL retention/restore owner, Sentry destinations, uptime alerts,
-  incident ownership, traffic/SLOs, and supported device/browser matrix.
+  incident ownership, traffic/SLOs, and supported device/browser matrix. The
+  restore rehearsal must rotate `AssetRuntimeIdentity.installationId` before
+  service resumes and prove old approval/barrier fingerprints fail closed.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
 - Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,

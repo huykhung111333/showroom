@@ -85,11 +85,17 @@ history.
   deletion; Asset rows require verified DB deletion. Failure requires an
   explicit resume event, and completed candidates are immutable.
 - A verified cleanup approval has a durable expiry equal to the earlier of its
-  manifest expiry and inventory freshness limit. Registration and activation
-  recheck it under the maintenance lock. Activation requires the operation and
+  manifest expiry and inventory freshness limit. The trusted database clock
+  rejects a new expired registration and gates the single atomic `PLANNED` to
+  `RUNNING` activation. Exact retry returns an already committed operation, and
+  expiry is not rechecked between candidates after activation. Activation requires the operation and
   attested barrier to match the current process environment, database
   fingerprint, backend revision, and deployment epoch; persisted agreement
   alone is insufficient after a restart or rollback.
+- Database binding combines the credential-free endpoint/schema with a
+  constrained persistent installation UUID and PostgreSQL database OID. A
+  restore must rotate the installation UUID before service or attestation
+  resumes, invalidating approval and barrier evidence copied in the backup.
 - Presign freeze is enforced with durable `AssetPresignLease` rows, not a
   caller-supplied boolean. Lease creation and cleanup activation serialize on a
   PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
