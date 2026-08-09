@@ -89,6 +89,22 @@ try {
   await assertCleanupStateCheckFails(databaseUrl(cleanupFenceName), "PREFLIGHT_FENCE_MISSING");
   await query(cleanupFenceName, 'ALTER TABLE "AssetCleanupOperation" ENABLE TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"');
   await checkAssetCleanupMigrationState(databaseUrl(cleanupFenceName));
+  await query(cleanupFenceName, `
+    DROP TRIGGER "AssetCleanupOperation_coordination_upgrade_fence" ON "AssetCleanupOperation";
+    CREATE TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"
+    BEFORE INSERT ON "AssetCleanupOperation"
+    FOR EACH ROW WHEN (false)
+    EXECUTE FUNCTION "reject_asset_cleanup_during_coordination_upgrade"()
+  `);
+  await assertCleanupStateCheckFails(databaseUrl(cleanupFenceName), "PREFLIGHT_FENCE_MISSING");
+  await query(cleanupFenceName, `
+    DROP TRIGGER "AssetCleanupOperation_coordination_upgrade_fence" ON "AssetCleanupOperation";
+    CREATE TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"
+    BEFORE INSERT ON "AssetCleanupOperation"
+    FOR EACH ROW
+    EXECUTE FUNCTION "reject_asset_cleanup_during_coordination_upgrade"()
+  `);
+  await checkAssetCleanupMigrationState(databaseUrl(cleanupFenceName));
   await deploy(cleanupFenceName, sourcePrismaDir);
   await verifyCleanupBindingColumns(cleanupFenceName);
 

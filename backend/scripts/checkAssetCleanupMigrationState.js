@@ -98,7 +98,8 @@ async function relationPresence(client, schema, names) {
 
 async function hasTemporaryFence(client, schema) {
   const result = await client.query(`
-    SELECT t.tgenabled, t.tgtype, p.proname, pn.nspname AS function_schema,
+    SELECT t.tgenabled, t.tgtype, t.tgqual IS NULL AS no_when_clause,
+      t.tgnargs, p.proname, pn.nspname AS function_schema,
       l.lanname, p.prosrc
     FROM pg_trigger t
     JOIN pg_class c ON c.oid = t.tgrelid
@@ -114,6 +115,8 @@ async function hasTemporaryFence(client, schema) {
   const row = result.rows[0];
   return row.tgenabled === "O"
     && Number(row.tgtype) === 7
+    && row.no_when_clause
+    && Number(row.tgnargs) === 0
     && row.proname === "reject_asset_cleanup_during_coordination_upgrade"
     && row.function_schema === schema
     && row.lanname === "plpgsql"
