@@ -200,6 +200,9 @@ test("dry-run accepts only exact candidates whose live evidence still matches", 
   assert.deepEqual(result.eligible.assetIds, ["asset-1"]);
   assert.deepEqual(result.eligible.stagingKeys, ["uploads/asset-1/attempt-1/models/missing.glb"]);
   assert.deepEqual(result.eligible.finalKeys, []);
+  assert.match(result.candidateSetDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(result.journalCandidates.length, 2);
+  assert.equal(new Set(result.journalCandidates.map((item) => item.cleanupUnitIdentity)).size, 1);
 });
 
 test("dry-run fails closed on digest, binding, reference, or object drift", () => {

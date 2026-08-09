@@ -4,6 +4,7 @@ import { ApiError } from "../middleware/errors.js";
 export const ASSET_WRITE_MAINTENANCE_LOCK_ID = 7_342_026_080_400_001n;
 export const ASSET_PRESIGN_LEASE_GRACE_MS = 5 * 60 * 1000;
 export const ASSET_PRESIGN_LEASE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const ASSET_PRELEASE_DEPLOYMENT_DRAIN_MS = 24 * 60 * 60 * 1000 + ASSET_PRESIGN_LEASE_GRACE_MS;
 const MAINTENANCE_BLOCKING_STATUSES = ["RUNNING", "FAILED", "ROLLBACK_REQUIRED"];
 
 export async function assertAssetPresignsAllowed(client) {
@@ -93,6 +94,37 @@ export async function pruneExpiredAssetPresignLeases(client, {
       mayExpireAt: { lte: cutoff },
     },
   });
+}
+
+export async function attestAssetPresignLeaseDeployment(client, {
+  backendRevision,
+  now = () => new Date(),
+} = {}) {
+  if (typeof backendRevision !== "string" || !/^[a-f0-9]{7,64}$/i.test(backendRevision)) {
+    throw maintenanceUnavailable();
+  }
+  const attestedAt = now();
+  const notBefore = new Date(attestedAt.getTime() + ASSET_PRELEASE_DEPLOYMENT_DRAIN_MS);
+  return client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    await assertAssetPresignsAllowed(tx);
+    return tx.assetCleanupBarrier.upsert({
+      where: { id: "pre-lease-capability-drain" },
+      create: {
+        id: "pre-lease-capability-drain",
+        notBefore,
+        reason: "Drain capabilities after the last pre-lease signer was removed",
+        backendRevision,
+        attestedAt,
+      },
+      update: {
+        notBefore,
+        reason: "Drain capabilities after the last pre-lease signer was removed",
+        backendRevision,
+        attestedAt,
+      },
+    });
+  }, { maxWait: 5_000, timeout: 10_000 });
 }
 
 function conservativeCapabilityDeadline(base, maxTtlSeconds) {

@@ -4,6 +4,11 @@ import {
   computeUploadSessionCleanupDeadline,
   UPLOAD_CAPABILITY_GRACE_MS,
 } from "./assetUploadSessionSweeper.js";
+import {
+  buildCleanupJournalCandidates,
+  countCleanupUnits,
+  digestCleanupJournalCandidates,
+} from "./assetCleanupCandidates.js";
 import { classifyPublicConsistency } from "./assetInventoryManifest.js";
 import { canonicalJson } from "./canonicalJson.js";
 
@@ -262,7 +267,8 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     && parsed.execution.maxCleanupUnits !== 1) {
     blockers.push({ code: "PRODUCTION_CANARY_BOUND_INVALID" });
   }
-  const cleanupUnitCount = countCleanupUnits(parsed.candidates);
+  const journalCandidates = buildCleanupJournalCandidates(parsed.candidates);
+  const cleanupUnitCount = countCleanupUnits(journalCandidates);
   if (cleanupUnitCount > parsed.execution.maxCleanupUnits) {
     blockers.push({ code: "CLEANUP_BATCH_LIMIT_EXCEEDED" });
   }
@@ -347,6 +353,8 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     manifestId: parsed.manifestId,
     computedDigest,
     blockers: [],
+    candidateSetDigest: digestCleanupJournalCandidates(journalCandidates),
+    journalCandidates,
     eligible: {
       assetIds: parsed.candidates.assetRows.map((item) => item.assetId).sort(),
       finalKeys: parsed.candidates.finalObjects.map((item) => item.key).sort(),
@@ -461,18 +469,6 @@ function validateInventoryCoverage(inventory, blockers) {
       blockers.push({ code: "PUBLIC_EVIDENCE_NOT_RECONCILED", assetId: asset.id });
     }
   }
-}
-
-function countCleanupUnits(candidates) {
-  const units = new Set();
-  for (const item of candidates.assetRows) units.add(`asset:${item.assetId}`);
-  for (const item of candidates.finalObjects) units.add(item.assetId ? `asset:${item.assetId}` : `final:${item.key}`);
-  for (const item of candidates.stagingObjects) {
-    if (item.assetId) units.add(`asset:${item.assetId}`);
-    else if (item.uploadSessionId) units.add(`session:${item.uploadSessionId}`);
-    else units.add(`staging:${item.key}`);
-  }
-  return units.size;
 }
 
 function sessionUnsafeForCleanup(session, now) {

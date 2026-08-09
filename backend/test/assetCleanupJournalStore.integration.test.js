@@ -14,11 +14,14 @@ const [{ default: prisma }, {
   import("../src/lib/assetCleanupJournalStore.js"),
 ]);
 const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
+const { digestCleanupJournalCandidates } = await import("../src/lib/assetCleanupCandidates.js");
 
 const operationIds = [];
 
 before(async () => {
-  await prisma.assetCleanupBarrier.updateMany({ data: { notBefore: new Date(0) } });
+  await prisma.assetCleanupBarrier.updateMany({
+    data: { notBefore: new Date(0), attestedAt: new Date(0), backendRevision: "abcdef1" },
+  });
 });
 
 after(async () => {
@@ -28,7 +31,7 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-function approval(overrides = {}) {
+function approval(overrides = {}, approvedCandidates = candidates("asset-1")) {
   return {
     manifestId: randomUUID(),
     manifestDigest: `sha256:${"a".repeat(64)}`,
@@ -39,12 +42,17 @@ function approval(overrides = {}) {
     approverIdentity: "release-approver",
     executorIdentity: "release-executor",
     executableDigest: `sha256:${"c".repeat(64)}`,
+    candidateSetDigest: digestCleanupJournalCandidates(approvedCandidates),
     ...overrides,
   };
 }
 
 function candidates(...identities) {
-  return identities.map((candidateIdentity) => ({ candidateType: "ASSET_ROW", candidateIdentity }));
+  return identities.map((candidateIdentity) => ({
+    candidateType: "ASSET_ROW",
+    candidateIdentity,
+    cleanupUnitIdentity: `asset:${candidateIdentity}`,
+  }));
 }
 
 function append(input) {
@@ -81,18 +89,41 @@ test("operation registration is exact-idempotent and rejects approval drift", as
 });
 
 test("production registration requires separate approver and executor identities", async () => {
+  const approvedCandidates = candidates("asset-production");
   await assert.rejects(
     registerCleanupOperation({
       client: prisma,
-      approval: approval({ targetEnvironment: "production", approverIdentity: "same", executorIdentity: "same" }),
-      candidates: candidates("asset-production"),
+      approval: approval({ targetEnvironment: "production", approverIdentity: "same", executorIdentity: "same" }, approvedCandidates),
+      candidates: approvedCandidates,
     }),
     /separate approver and executor/,
   );
 });
 
+test("candidate digest binds membership while quota counts logical cleanup units", async () => {
+  const approvedCandidates = [
+    ...candidates("asset-composite"),
+    {
+      candidateType: "FINAL_OBJECT",
+      candidateIdentity: "models/composite.glb",
+      cleanupUnitIdentity: "asset:asset-composite",
+    },
+  ];
+  const approved = approval({ maxCleanupUnits: 1 }, approvedCandidates);
+  const operation = await registerCleanupOperation({ client: prisma, approval: approved, candidates: approvedCandidates });
+  operationIds.push(operation.id);
+  await assert.rejects(
+    registerCleanupOperation({ client: prisma, approval: approved, candidates: [
+      approvedCandidates[0],
+      { ...approvedCandidates[1], candidateIdentity: "models/tampered.glb" },
+    ] }),
+    /candidateSetDigest/,
+  );
+});
+
 test("journal append persists only valid ordered transitions", async () => {
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: [{ candidateType: "FINAL_OBJECT", candidateIdentity: "models/missing.glb" }] });
+  const approvedCandidates = [{ candidateType: "FINAL_OBJECT", candidateIdentity: "models/missing.glb", cleanupUnitIdentity: "asset:asset-missing" }];
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
   operationIds.push(operation.id);
   const base = {
     client: prisma,
@@ -151,7 +182,8 @@ test("journal append persists only valid ordered transitions", async () => {
 });
 
 test("cleanup activation rejects an issued lease until its full TTL and grace drain", async () => {
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: candidates("asset-lock-proof") });
+  const approvedCandidates = candidates("asset-lock-proof");
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
   operationIds.push(operation.id);
   let releasePermit;
   let permitStarted;
@@ -183,7 +215,8 @@ test("cleanup activation rejects an issued lease until its full TTL and grace dr
 });
 
 test("active leases never age out and pre-existing capabilities must drain", async () => {
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: candidates("asset-drain-proof") });
+  const approvedCandidates = candidates("asset-drain-proof");
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
   operationIds.push(operation.id);
   const lease = await prisma.assetPresignLease.create({
     data: { scope: "TEST_UPLOAD", mayExpireAt: new Date(0), outcome: "ACTIVE" },
@@ -213,8 +246,10 @@ test("active leases never age out and pre-existing capabilities must drain", asy
 });
 
 test("only one cleanup operation can run and finalization requires every approved candidate", async () => {
-  const first = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: candidates("asset-a") });
-  const second = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: candidates("asset-b") });
+  const firstCandidates = candidates("asset-a");
+  const secondCandidates = candidates("asset-b");
+  const first = await registerCleanupOperation({ client: prisma, approval: approval({}, firstCandidates), candidates: firstCandidates });
+  const second = await registerCleanupOperation({ client: prisma, approval: approval({}, secondCandidates), candidates: secondCandidates });
   operationIds.push(first.id, second.id);
   const base = (operationId, candidateIdentity) => ({ client: prisma, operationId, candidateType: "ASSET_ROW", candidateIdentity });
   await append({ ...base(first.id, "asset-a"), eventType: "REGISTERED" });
@@ -228,8 +263,24 @@ test("only one cleanup operation can run and finalization requires every approve
   await completeAssetRow(base(second.id, "asset-b"));
 });
 
+test("a resumed candidate cannot move the operation to rollback-required from historical failure", async () => {
+  const approvedCandidates = candidates("asset-resumed");
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  operationIds.push(operation.id);
+  const base = { client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity: "asset-resumed" };
+  await append({ ...base, eventType: "REGISTERED" });
+  await append({ ...base, eventType: "FAILED", errorCode: "TRANSIENT" });
+  await append({ ...base, eventType: "RESUME_REQUESTED" });
+  await assert.rejects(
+    markCleanupOperationRollbackRequired({ client: prisma, operationId: operation.id }),
+    /currently failed/,
+  );
+  await completeAssetRow(base);
+});
+
 test("a failed candidate explicitly fences the operation for rollback", async () => {
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval(), candidates: candidates("asset-failed") });
+  const approvedCandidates = candidates("asset-failed");
+  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
   operationIds.push(operation.id);
   const base = { client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity: "asset-failed" };
   await append({ ...base, eventType: "REGISTERED" });
@@ -238,5 +289,9 @@ test("a failed candidate explicitly fences the operation for rollback", async ()
   assert.equal(
     (await prisma.assetCleanupOperation.findUnique({ where: { id: operation.id } })).status,
     "ROLLBACK_REQUIRED",
+  );
+  await assert.rejects(
+    append({ ...base, eventType: "RESUME_REQUESTED" }),
+    /not running|not appendable/,
   );
 });

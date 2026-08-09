@@ -4,6 +4,10 @@ import {
   ASSET_PRESIGN_LEASE_GRACE_MS,
   ASSET_WRITE_MAINTENANCE_LOCK_ID,
 } from "./assetCleanupMaintenance.js";
+import {
+  countCleanupUnits,
+  digestCleanupJournalCandidates,
+} from "./assetCleanupCandidates.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -17,6 +21,7 @@ const approvalSchema = z.object({
   approverIdentity: identity.max(191),
   executorIdentity: identity.max(191),
   executableDigest: digest,
+  candidateSetDigest: digest,
 }).strict();
 
 const appendSchema = z.object({
@@ -40,6 +45,7 @@ const appendSchema = z.object({
 const candidateSchema = z.object({
   candidateType: z.enum(["ASSET_ROW", "FINAL_OBJECT", "STAGING_OBJECT"]),
   candidateIdentity: identity,
+  cleanupUnitIdentity: identity,
 }).strict();
 
 const TERMINAL_OPERATION_STATUSES = new Set(["COMPLETED", "ROLLED_BACK"]);
@@ -54,11 +60,14 @@ const ACTIVE_OPERATION_STATUSES = ["RUNNING", "FAILED", "ROLLBACK_REQUIRED"];
 
 export async function registerCleanupOperation({ client, approval, candidates }) {
   const parsed = approvalSchema.parse(approval);
-  const parsedCandidates = z.array(candidateSchema).min(1).max(5).parse(candidates);
-  if (parsedCandidates.length > parsed.maxCleanupUnits) {
+  const parsedCandidates = z.array(candidateSchema).min(1).max(15).parse(candidates);
+  if (countCleanupUnits(parsedCandidates) > parsed.maxCleanupUnits) {
     throw new Error("Approved candidates exceed maxCleanupUnits");
   }
   assertUniqueCandidates(parsedCandidates);
+  if (digestCleanupJournalCandidates(parsedCandidates) !== parsed.candidateSetDigest) {
+    throw new Error("Cleanup candidates do not match the approved candidateSetDigest");
+  }
   if (parsed.targetEnvironment === "production"
     && parsed.approverIdentity === parsed.executorIdentity) {
     throw new Error("Production cleanup requires separate approver and executor identities");
@@ -107,6 +116,13 @@ export async function appendCleanupJournalEvent({ client, now = () => new Date()
     if (!operation) throw new Error("Cleanup operation was not found");
     if (TERMINAL_OPERATION_STATUSES.has(operation.status)) {
       throw new Error("Cleanup operation is terminal");
+    }
+    if (parsed.eventType === "REGISTERED") {
+      if (!["PLANNED", "RUNNING"].includes(operation.status)) {
+        throw new Error("Cleanup operation is not appendable");
+      }
+    } else if (operation.status !== "RUNNING") {
+      throw new Error("Cleanup operation is not running");
     }
     const approvedCandidate = await tx.assetCleanupCandidate.findUnique({
       where: {
@@ -180,11 +196,23 @@ export async function markCleanupOperationRollbackRequired({ client, operationId
   const parsedOperationId = z.string().uuid().parse(operationId);
   return client.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
-    const failed = await tx.assetCleanupJournalEvent.findFirst({
-      where: { operationId: parsedOperationId, eventType: "FAILED" },
-      select: { id: true },
+    const operation = await tx.assetCleanupOperation.findUnique({
+      where: { id: parsedOperationId },
+      include: {
+        candidates: true,
+        journalEvents: { orderBy: { sequence: "asc" }, select: { candidateType: true, candidateIdentity: true, eventType: true } },
+      },
     });
-    if (!failed) throw new Error("Rollback requires a failed cleanup candidate");
+    if (!operation || operation.status !== "RUNNING") throw new Error("Cleanup operation is not running");
+    const eventsByCandidate = new Map(operation.candidates.map((candidate) => [candidateKey(candidate), []]));
+    for (const event of operation.journalEvents) {
+      eventsByCandidate.get(candidateKey(event))?.push({ eventType: event.eventType });
+    }
+    const hasCurrentlyFailedCandidate = operation.candidates.some((candidate) => {
+      const events = eventsByCandidate.get(candidateKey(candidate));
+      return events.length > 0 && reduceCleanupJournal(candidate.candidateType, events).failed;
+    });
+    if (!hasCurrentlyFailedCandidate) throw new Error("Rollback requires a currently failed cleanup candidate");
     const changed = await tx.assetCleanupOperation.updateMany({
       where: { id: parsedOperationId, status: "RUNNING" },
       data: { status: "ROLLBACK_REQUIRED" },
@@ -210,10 +238,16 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
   const [assetCapability, avatarCapability, deploymentBarrier] = await Promise.all([
     tx.assetUploadCapability.findFirst({ where: { expiresAt: { gt: drainCutoff } }, select: { id: true } }),
     tx.profileAvatarUpload.findFirst({ where: { capabilityExpiresAt: { gt: drainCutoff } }, select: { id: true } }),
-    tx.assetCleanupBarrier.findFirst({ where: { notBefore: { gt: currentTime } }, select: { id: true } }),
+    tx.assetCleanupBarrier.findUnique({
+      where: { id: "pre-lease-capability-drain" },
+      select: { id: true, notBefore: true, backendRevision: true, attestedAt: true },
+    }),
   ]);
   if (assetCapability || avatarCapability) throw new Error("UPLOAD_CAPABILITY_ACTIVE");
-  if (deploymentBarrier) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");
+  if (!deploymentBarrier?.attestedAt || !deploymentBarrier.backendRevision) {
+    throw new Error("PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED");
+  }
+  if (deploymentBarrier.notBefore > currentTime) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");
 }
 
 function assertApprovalMatch(operation, approval) {

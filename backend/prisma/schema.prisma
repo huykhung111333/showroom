@@ -399,6 +399,7 @@ model AssetCleanupOperation {
   approverIdentity  String
   executorIdentity  String
   executableDigest  String
+  candidateSetDigest String
   status            AssetCleanupOperationStatus @default(PLANNED)
   startedAt         DateTime?
   completedAt       DateTime?
@@ -416,6 +417,7 @@ model AssetCleanupCandidate {
   operation         AssetCleanupOperation     @relation(fields: [operationId], references: [id], onDelete: Restrict)
   candidateType     AssetCleanupCandidateType
   candidateIdentity String
+  cleanupUnitIdentity String
   createdAt         DateTime                  @default(now())
 
   @@unique([operationId, candidateType, candidateIdentity])
@@ -457,6 +459,8 @@ model AssetCleanupBarrier {
   id        String   @id
   notBefore DateTime
   reason    String
+  backendRevision String?
+  attestedAt DateTime?
   createdAt DateTime @default(now())
 }
 

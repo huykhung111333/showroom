@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertAssetPresignsAllowed,
+  attestAssetPresignLeaseDeployment,
   pruneExpiredAssetPresignLeases,
   withAssetPresignLease,
 } from "../src/lib/assetCleanupMaintenance.js";
@@ -16,6 +17,25 @@ test("asset presigns are allowed only when no cleanup operation is running", asy
     }),
     (error) => error.status === 503 && error.details?.code === "ASSET_MAINTENANCE_ACTIVE",
   );
+});
+
+test("deployment attestation anchors drain after the last approved signer revision", async () => {
+  let stored;
+  const tx = {
+    $executeRaw: async () => {},
+    assetCleanupOperation: { findFirst: async () => null },
+    assetCleanupBarrier: { upsert: async ({ create }) => { stored = create; return create; } },
+  };
+  const result = await attestAssetPresignLeaseDeployment({
+    $transaction: async (work) => work(tx),
+  }, {
+    backendRevision: "abcdef1234567",
+    now: () => new Date("2026-08-09T00:00:00.000Z"),
+  });
+  assert.equal(result.backendRevision, "abcdef1234567");
+  assert.equal(result.attestedAt.toISOString(), "2026-08-09T00:00:00.000Z");
+  assert.equal(result.notBefore.toISOString(), "2026-08-10T00:05:00.000Z");
+  assert.deepEqual(result, stored);
 });
 
 test("lease retention deletes only old successfully persisted leases", async () => {
