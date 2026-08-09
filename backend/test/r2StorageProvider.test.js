@@ -362,6 +362,38 @@ test("R2 cleanup quarantine reconciles an exact destination after a lost PUT res
   assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
 });
 
+test("R2 cleanup quarantine refuses a conflicting destination after a lost PUT response", async () => {
+  const sourceBody = Buffer.from("approved bytes");
+  const conflictingBody = Buffer.from("changed! bytes");
+  const operationId = randomUUID();
+  const sourceKey = "models/conflict.glb";
+  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
+          return { Body: Readable.from([sourceBody]), ContentLength: sourceBody.length, ETag: '"source-etag"' };
+        }
+        if (command.constructor.name === "PutObjectCommand") {
+          for await (const _chunk of command.input.Body) { /* simulate committed request bytes */ }
+          throw new Error("response lost");
+        }
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
+          return { Body: Readable.from([conflictingBody]), ContentLength: conflictingBody.length, ETag: '"conflict"' };
+        }
+        throw new Error("unexpected storage command");
+      },
+    },
+  });
+  await assert.rejects(
+    provider.quarantineObject(sourceKey, quarantineKey, {
+      sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
+    }),
+    (error) => error.code === "STORAGE_OBJECT_ALREADY_EXISTS",
+  );
+});
+
 test("R2 provider exposes one bounded listing page with an opaque continuation cursor", async () => {
   const commands = [];
   const responses = [

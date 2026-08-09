@@ -7,6 +7,7 @@ import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
   StorageObjectAlreadyExistsError,
+  StorageObjectGenerationChangedError,
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
@@ -163,6 +164,9 @@ async function readRange(key, offset, length) {
 
 async function putObject(key, body, contentType = null, { ifNoneMatch = false } = {}) {
   const normalizedKey = validateKey(key);
+  if (isQuarantineKey(normalizedKey)) {
+    throw new InvalidStorageKeyError("Cleanup quarantine writes require quarantineObject");
+  }
   const fullPath = resolvePath(normalizedKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
   try {
@@ -277,8 +281,11 @@ async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = 
   }
 }
 
-async function deleteObject(key) {
+async function deleteObject(key, { allowCleanupQuarantine = false } = {}) {
   const normalizedKey = validateKey(key);
+  if (isQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
+    throw new InvalidStorageKeyError("Cleanup quarantine deletion requires explicit authorization");
+  }
   try {
     await unlink(resolvePath(normalizedKey));
   } catch (error) {
@@ -370,6 +377,10 @@ async function reconcileExistingQuarantine({ sourceHandle, sourceIdentity, desti
       hashHandle(sourceHandle, sourceIdentity.sizeBytes),
       hashHandle(destinationHandle, destination.sizeBytes),
     ]);
+    const currentPathIdentity = await inspect(sourceIdentity.key);
+    if (!matchesLocalIdentity(currentPathIdentity, sourceIdentity)) {
+      throw new StorageObjectGenerationChangedError(sourceIdentity.key);
+    }
     if (sourceChecksum !== destinationChecksum) throw new StorageObjectAlreadyExistsError(destinationKey);
     return quarantineResult(destinationKey, sourceIdentity, destinationChecksum);
   } finally {

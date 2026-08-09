@@ -31,6 +31,7 @@ export const ASSET_RULES = {
 };
 
 const RESERVED_NON_ASSET_PREFIXES = [
+  "cleanup-quarantine/",
   "user-content/avatar-uploads/",
   "user-content/avatars/",
 ];

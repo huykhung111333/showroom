@@ -4,8 +4,9 @@ import { isAssetStorageKeyAllowed, validateUploadDeclaration } from "../src/lib/
 import { resolveAssetForKey } from "../src/lib/assetService.js";
 import { assetCreateSchema, assetUpdateSchema } from "../src/validation/assetSchemas.js";
 
-test("Asset boundaries reserve profile-media namespaces", () => {
+test("Asset boundaries reserve profile-media and cleanup quarantine namespaces", () => {
   for (const key of [
+    "cleanup-quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb",
     "user-content/avatars/user/avatar.webp",
     "user-content/avatar-uploads/user/upload/source",
   ]) {
@@ -24,7 +25,7 @@ test("Asset boundaries reserve profile-media namespaces", () => {
   assert.equal(isAssetStorageKeyAllowed("images/catalog/product.webp"), true);
 });
 
-test("canonical key resolver rejects profile media before database access", async () => {
+test("canonical key resolver rejects reserved keys before database access", async () => {
   let databaseCalls = 0;
   const client = {
     asset: {
@@ -33,7 +34,7 @@ test("canonical key resolver rejects profile media before database access", asyn
     },
   };
   await assert.rejects(
-    () => resolveAssetForKey("user-content/avatars/user/avatar.webp", "IMAGE", client),
+    () => resolveAssetForKey("cleanup-quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb", "MODEL", client),
     (error) => error.status === 400,
   );
   assert.equal(databaseCalls, 0);

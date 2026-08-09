@@ -173,6 +173,9 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async putObject(key, body, contentType = "application/octet-stream", { ifNoneMatch = false } = {}) {
       const normalizedKey = validateStorageKey(key);
+      if (normalizedKey.startsWith("cleanup-quarantine/")) {
+        throw new StorageOperationError("cleanup quarantine writes require quarantineObject");
+      }
       try {
         await r2Client.send(new PutObjectCommand({
           Bucket: bucket,
@@ -336,10 +339,14 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         etag: quarantineEtag,
       };
     },
-    async deleteObject(key) {
+    async deleteObject(key, { allowCleanupQuarantine = false } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      if (normalizedKey.startsWith("cleanup-quarantine/") && !allowCleanupQuarantine) {
+        throw new StorageOperationError("cleanup quarantine deletion requires explicit authorization");
+      }
       await send(
         "delete",
-        new DeleteObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
+        new DeleteObjectCommand({ Bucket: bucket, Key: normalizedKey }),
         { missingIsReady: true },
       );
     },

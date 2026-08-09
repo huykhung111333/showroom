@@ -22,6 +22,7 @@ test("local cleanup evidence is create-only, digested, and read back", async (t)
   assert.match(result.digest, /^sha256:[a-f0-9]{64}$/);
   const stored = JSON.parse(await readFile(result.path, "utf8"));
   assert.equal(stored.digest, result.digest);
+  assert.equal(stored.environment, "local");
   assert.deepEqual(stored.payload, { candidateIdentity: "asset-1", eventType: "REGISTERED" });
   assert.deepEqual(await store.append({
     operationId,
@@ -29,6 +30,16 @@ test("local cleanup evidence is create-only, digested, and read back", async (t)
     recordType: "JOURNAL_EVENT",
     payload: { eventType: "REGISTERED", candidateIdentity: "asset-1" },
   }), result);
+  const stagingStore = createLocalCleanupEvidenceStore({ root, environment: "staging" });
+  await assert.rejects(
+    stagingStore.append({
+      operationId,
+      recordId,
+      recordType: "JOURNAL_EVENT",
+      payload: { eventType: "REGISTERED", candidateIdentity: "asset-1" },
+    }),
+    /idempotency conflict/i,
+  );
   await assert.rejects(
     store.append({ operationId, recordId, recordType: "JOURNAL_EVENT", payload: {} }),
     /idempotency conflict/i,

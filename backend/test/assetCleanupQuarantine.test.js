@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { QUARANTINE_DIRECTORY, STORAGE_DIRECTORY, localStorageProvider } from "../src/lib/storageProviders/localStorageProvider.js";
 import path from "node:path";
-import { access, utimes, writeFile } from "node:fs/promises";
+import { access, readFile, utimes, writeFile } from "node:fs/promises";
 
 test("local cleanup quarantine creates an immutable exact-key copy and preserves the source", async (t) => {
   const operationId = randomUUID();
@@ -11,12 +11,22 @@ test("local cleanup quarantine creates an immutable exact-key copy and preserves
   const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
   const body = Buffer.from("cleanup quarantine proof");
   t.after(async () => {
-    await localStorageProvider.deleteObject(quarantineKey);
+    await localStorageProvider.deleteObject(quarantineKey, { allowCleanupQuarantine: true });
     await localStorageProvider.deleteObject(sourceKey);
   });
 
   await localStorageProvider.putObject(sourceKey, body, "model/gltf-binary", { ifNoneMatch: true });
   const sourceIdentity = await localStorageProvider.inspect(sourceKey);
+
+  assert.throws(
+    () => localStorageProvider.resolvePublicUrl(quarantineKey, { protocol: "http", get: () => "localhost" }),
+    /private/i,
+  );
+  await assert.rejects(
+    localStorageProvider.putObject(quarantineKey, body, "model/gltf-binary"),
+    /quarantine writes/i,
+  );
+  await assert.rejects(localStorageProvider.deleteObject(quarantineKey), /explicit authorization/i);
   const result = await localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity });
 
   assert.equal(await localStorageProvider.exists(sourceKey), true);
@@ -29,6 +39,14 @@ test("local cleanup quarantine creates an immutable exact-key copy and preserves
     await localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity }),
     result,
   );
+  const privatePath = path.join(QUARANTINE_DIRECTORY, operationId, sourceKey);
+  const conflictingBody = Buffer.alloc(body.length, 0x78);
+  await writeFile(privatePath, conflictingBody);
+  await assert.rejects(
+    localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity }),
+    /already exists/i,
+  );
+  assert.deepEqual(await readFile(privatePath), conflictingBody);
 });
 
 test("local quarantine rejects same-size source replacement even when mtime is preserved", async (t) => {
@@ -36,7 +54,7 @@ test("local quarantine rejects same-size source replacement even when mtime is p
   const sourceKey = `models/cleanup-${operationId}.glb`;
   const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
   t.after(async () => {
-    await localStorageProvider.deleteObject(quarantineKey);
+    await localStorageProvider.deleteObject(quarantineKey, { allowCleanupQuarantine: true });
     await localStorageProvider.deleteObject(sourceKey);
   });
   await localStorageProvider.putObject(sourceKey, Buffer.from("first!"), "model/gltf-binary", { ifNoneMatch: true });
