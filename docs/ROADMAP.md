@@ -33,9 +33,11 @@ the current contract is in `PROJECT.md`.
   background content/reference writer, persist external approval/journal/result
   records, implement idempotent apply/compensation, separately fenced recovery
   for crashed active leases, and exact-key restore; prove crash recovery before
-  exposing any staging apply command. Candidate binding, singleton activation,
-  exact journal replay, private/reconcilable quarantine, and pre-lease capability
-  drain are implemented but do not authorize deletion by themselves.
+  exposing any staging apply command. Manifest-derived candidate-set digest
+  binding, logical cleanup-unit limits, singleton activation, exact journal
+  replay, reserved private/reconcilable quarantine, environment-bound evidence,
+  and revision-attested pre-lease capability drain are implemented but do not
+  authorize deletion by themselves.
 
 ## P1 — Product and editor completion
 

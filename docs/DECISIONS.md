@@ -72,8 +72,10 @@ history.
   until one manifest-driven, journaled, quarantined executor has passed staging
   apply/rollback rehearsal.
 - Cleanup operations and per-candidate transitions are durable DB records.
-  Registration persists the exact approved candidate identities and enforces
-  `maxCleanupUnits`; the database permits only one active cleanup operation.
+  Registration derives canonical candidates from the verified manifest, binds
+  their `candidateSetDigest`, and persists each logical `cleanupUnitIdentity`.
+  `maxCleanupUnits` counts logical Asset operations rather than raw row/object
+  records; the database permits only one active cleanup operation.
   Caller-supplied event UUIDs make lost-response retries exact-idempotent, and
   operation completion verifies every approved candidate is `COMPLETED` under
   the same maintenance lock.
@@ -86,14 +88,20 @@ history.
   PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
   still return; settled/unknown deadlines are recomputed after the callback.
   Activation also checks persisted upload/avatar capability expiry plus grace
-  and a one-time 24h05 pre-lease deployment barrier. A crashed `ACTIVE` signer
-  remains fail-closed until a separately fenced recovery procedure exists.
+  and a revision-bound 24h05 pre-lease deployment barrier attested only after
+  all signers run the lease-aware backend. Rollback to a pre-lease signer
+  requires roll-forward, re-attestation, and a new full drain. A crashed
+  `ACTIVE` signer remains fail-closed until a separately fenced recovery
+  procedure exists.
 - Quarantine is exact-key and create-only. Both local and R2 providers retain
   the source and verify SHA-256 over source/destination bytes. Local quarantine
   is outside the public static root and binds inode/device/size/nanosecond time
-  identity; R2 fences source reads by ETag. Exact existing copies are reconciled
-  idempotently after crash/lost response; mismatches remain no-clobber failures.
-  The filesystem evidence adapter is only for local/staging rehearsal and is
+  identity, including a current-path generation recheck after hashing; R2
+  fences source reads by ETag. Exact existing copies are reconciled idempotently
+  after crash/lost response; mismatches remain no-clobber failures. The
+  `cleanup-quarantine/` namespace is reserved from ordinary Asset/provider
+  writes and deletes. The filesystem evidence adapter binds its environment
+  into the canonical digest, is only for local/staging rehearsal, and is
   hard-disabled for production; production still requires an independent
   append-only/WORM authority outside the DB and application R2 rollback domains.
 - Public R2 access is allowlist-based and read-only; no bucket listing.

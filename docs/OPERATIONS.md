@@ -99,42 +99,22 @@ https://vite.dev/guide/backend-integration.html#using-vite-manifest.
 
 ## Dependency vulnerability gate (SEC-003, SEC-004)
 
-Two independently-maintained gates both run as part of `release:verify` —
-kept both after a branch merge rather than guessing which exception set is
-still current without a fresh `npm audit` run to check.
-
-`scripts/audit-gate.js` runs `npm audit --omit=dev` for `backend`,
-`frontend`, and `workers/asset-proxy`. Any high/critical finding in the
-production dependency graph fails the gate unless it matches an approved,
-unexpired entry in `security-exceptions.json` (repo root). Dev/build-only
-findings — present with a plain `npm audit` but not with `--omit=dev` — are
-reported for visibility only and never gate.
-
-Each exception entry must record `package`, `workspace`, `advisory`,
-`reachability` (why the vulnerable code path is not exposed in production),
-`mitigation`, `owner`, `expiry` (ISO date; expired entries fail the gate
-again), and `approved: true`. As of 2026-07-25 seven approved exceptions
-cover: the `sharp`/`ndarray-pixels`/`@gltf-transform/functions` chain
-(vulnerable nested `sharp@0.34.5`, only reachable from the manually-invoked
-`backend/scripts/optimizeAssets.js`, never loaded by the running server) and
-the `prisma`/`@prisma/dev`/`find-my-way` chain (reachable only via
-`@prisma/client`'s `prisma` peerDependency edge, never imported by server
-code); and frontend's `react-router` RSC-mode CSRF advisory (this app never
-enables RSC). All seven expire 2026-10-23 — re-review before then. Fixing any
-of them for real needs a semver-major dependency bump (`@gltf-transform/functions@3.4.2`
-with a representative GLB/texture corpus pass, or `react-router@8` with a
-routing/E2E regression pass) and is tracked separately, not done as part of
-wiring this gate.
-
-`npm run security:audit` (`scripts/verify-dependency-audits.js`) is a second,
-independently-maintained gate against `scripts/dependency-audit-policy.json`
-— the machine-readable reachability inventory for backend, frontend, and
-asset Worker npm advisories. It re-runs both tracked source commands
+`npm run security:audit` (`scripts/verify-dependency-audits.js`) is the single
+canonical dependency gate used by `release:verify`. It evaluates
+`scripts/dependency-audit-policy.json`, the machine-readable reachability
+inventory for backend, frontend, and asset Worker npm advisories. It re-runs
+both tracked source commands
 (`npm audit --omit=dev --json` and `npm audit --json`) in every workspace.
 Runtime high/critical findings must carry a temporary exception with owner,
 mitigation, and unexpired date; unclassified, stale, or still-pending
 remediation entries fail closed. Development-only findings remain separately
 reported.
+
+As verified on 2026-08-09, all workspaces report zero production and zero
+development findings. Frontend's transitive `nanoid` is patched at `3.3.18`,
+and an empty `findings` array is an explicitly valid policy state. The obsolete
+package-level `security-exceptions.json` and `scripts/audit-gate.js` were
+removed so a stale package name cannot silently waive a future advisory.
 
 The backend pins every transitive Sharp edge to the direct patched Sharp line
 through npm's documented `$sharp` override reference:
@@ -142,13 +122,6 @@ https://docs.npmjs.com/files/package.json/#overrides. Do not remove that
 override until `ndarray-pixels` declares a non-vulnerable compatible range.
 After any GLTF/image dependency change, run the dependency-tree assertion and
 the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
-
-**Follow-up (not yet done):** the two gates above overlap significantly —
-`prisma`, `@prisma/dev`, and `react-router` each appear in both exception
-files with different dispositions/expiries, a leftover of merging two
-branches that built this independently. Consolidate into one canonical
-exception file after a fresh `npm audit` run confirms which findings are
-still live.
 
 ## Backup/restore drill (O2) — completed 2026-07-26
 
@@ -953,7 +926,10 @@ row-version, upload-session ownership/capability state, private object identity,
 or live public HEAD+Range identity uncertainty. Approval also rejects inventory
 older than five minutes, incomplete per-Asset coverage, AssetUsage cardinality
 drift, missing write-lock/presign-freeze evidence, and batches above five cleanup
-units (the production canary is exactly one). Database scans stop at a hard
+units (the production canary is exactly one). A cleanup unit is the logical
+Asset plus its approved row/final/staging records, not each raw candidate row;
+the canonical candidate identities are bound to approval by
+`candidateSetDigest`. Database scans stop at a hard
 10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
 object/public probes use fixed concurrency and abort timed-out private HEADs.
 Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
@@ -961,25 +937,44 @@ and append-only candidate event journal. Migration
 `20260804154000_add_asset_presign_leases` makes every active Admin upload path
 (upload sessions, legacy compatibility path, and signed avatar uploads) register
 a conservative capability lease before signing. Migration
-`20260804155000_harden_asset_cleanup_coordination` binds approved candidates,
-adds exact event-id replay, enforces one active operation, indexes lease drain,
-and installs a 24h05 barrier for capabilities issued before lease deployment.
+`20260804155000_harden_asset_cleanup_coordination` binds the approved candidate
+digest and logical unit identities, adds exact event-id replay, enforces one
+active operation, and indexes lease drain. It backfills historical event IDs
+from their immutable row IDs, then deliberately rejects any pre-existing
+cleanup operation: such state must be reconciled before this migration can
+proceed rather than guessed during upgrade.
 Lease registration and cleanup activation share an advisory lock. `ACTIVE`
 leases block indefinitely; settled/unknown deadlines are recomputed after the
 signing callback, and activation also checks persisted upload/avatar capability
-expiry plus five minutes. Do not clear a crashed `ACTIVE` lease manually.
+expiry plus five minutes. After the lease-aware backend revision is live on all
+signers, attest that exact revision and start the 24h05 pre-lease drain with:
+
+```bash
+npm run asset-cleanup:attest-presign-deployment -- --expected-backend-revision=<sha>
+```
+
+`TARGET_ENVIRONMENT` must equal `SHOWROOM_ENVIRONMENT`; the expected SHA must
+equal `RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`. Production additionally requires
+`--allow-production-attestation --confirm-production-attestation`. Never roll
+back to a pre-lease signer after attestation. If that occurs, roll forward to
+the lease-aware revision, re-attest, and wait the full drain again. Do not clear
+a crashed `ACTIVE` lease manually.
 Successful settled leases older than 30 days are pruned only by the explicitly
 confirmed `npm run upload-session:sweep`; `ACTIVE` and `UNKNOWN` evidence is
 never removed by that retention path.
 
 Local and private R2 providers can create a private
 `cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
-source. Local bytes live outside the public `/storage` root and use a strong file
-generation fence. The destination is no-clobber and both byte streams must
-produce the same SHA-256; R2 source GET is additionally ETag-fenced. A retry
+source. `cleanup-quarantine/` is reserved: ordinary Asset keys, provider puts,
+and unprivileged deletes reject it. Local bytes live outside the public
+`/storage` root and use a strong file generation fence; reconciliation
+re-inspects the current source path after hashing. The destination is no-clobber
+and both byte streams must produce the same SHA-256; R2 source GET is additionally
+ETag-fenced. A retry
 reconciles an exact existing copy after crash/lost response and rejects any
 digest drift. A create-only filesystem evidence adapter exact-replays identical
-canonical records, rejects conflicting replay/symlinked boundaries/unknown
+canonical records whose digest also binds the environment, and rejects
+conflicting replay/symlinked boundaries/unknown
 environments, and remains local/staging-only rather than provider WORM. There is still deliberately
 no apply command. The remaining mandatory blockers are: an enforced lock/lease
 for every content/reference writer and non-HTTP worker, a production external

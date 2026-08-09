@@ -181,8 +181,11 @@ deployed without separate evidence.
   cleanup. An in-flight `ACTIVE` lease blocks without a time escape; after the
   callback settles, its conservative deadline is recomputed from settlement
   time. Cleanup cannot enter `RUNNING` until persisted/unknown leases and live
-  upload-session/avatar capabilities have passed expiry plus grace. A migration
-  barrier also drains capabilities issued before lease deployment.
+  upload-session/avatar capabilities have passed expiry plus grace. A deployment
+  barrier is revision-attested only after every signer runs the lease-aware
+  backend, then drains capabilities issued before that deployment for 24h05.
+  Rolling back to a pre-lease signer invalidates the operational premise and
+  requires roll-forward, re-attestation, and a new full drain.
   Cancelled/invalid uploads retain staging until this gate is safe. Completed
   sessions are also checked for a staging key recreated by a late PUT, but the
   sweeper never mutates their promoted final Asset/object.
@@ -197,15 +200,21 @@ deployed without separate evidence.
   every Asset in its initial snapshot. Asset writes use a monotonic validation
   generation and result claims use unique fencing tokens, so a reclaimed stale
   worker cannot commit over its replacement.
-- Cleanup approval now binds a bounded candidate set to one durable operation;
-  the DB enforces one active operation, exact caller event-id replay, ordered
-  per-candidate transitions, and completion only after every approved candidate
-  is terminal. Local quarantine uses a private root outside `/storage`, strong
+- Cleanup approval derives canonical journal candidates from the verified
+  manifest and binds their `candidateSetDigest` to one durable operation.
+  `maxCleanupUnits` counts one logical Asset operation across its row, final,
+  and staging records rather than counting raw candidate rows. The DB enforces
+  one active operation, exact caller event-id replay, ordered per-candidate
+  transitions, and completion only after every approved candidate is
+  `COMPLETED`. Local quarantine uses a private root outside `/storage`, strong
   file generations, exclusive creation, and SHA-256 reconciliation after an
-  ambiguous prior copy. R2 uses conditional PUT and exact-digest reconciliation
-  after a lost response. Neither path deletes its source. The local create-only
-  evidence adapter exact-replays identical records, rejects drift and unsafe
-  path/environment boundaries, and remains unavailable for production. Legacy
+  ambiguous prior copy, including a fresh pathname-generation check after
+  hashing. R2 uses conditional PUT and exact-digest reconciliation after a lost
+  response. Neither path deletes its source. `cleanup-quarantine/` is reserved
+  from ordinary Asset/provider writes and deletes. The local create-only
+  evidence adapter binds the environment into its digest, exact-replays
+  identical records, rejects drift and unsafe path/environment boundaries, and
+  remains unavailable for production. Legacy
   Admin hard-delete endpoints remain fail-closed until
   the apply/resume/rollback executor, all content-writer locks, an external
   production evidence authority, and staging rollback rehearsal exist.
