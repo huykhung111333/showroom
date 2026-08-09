@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-07-29.
+Last verified against the local checkout: 2026-08-04.
 
 ## Product and components
 
@@ -45,6 +45,12 @@ Implemented and covered in the current checkout:
 - Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
   publishing, room types, environment/lighting, IMAGE placements, local GLB
   imports, lifecycle transitions, scale validation, and active-render telemetry.
+  The public viewer exposes linked products through pointer/reticle targeting,
+  `E`/`Enter`, and an accessible product-list dialog. Product detail uses a
+  native modal dialog with loading/error/retry states, focus restoration, and
+  URL state through `?product=<placement-id>` so browser Back closes the modal
+  before leaving the showroom. Background scene rendering and interaction pause
+  while a product surface is open.
 - Admin Operations Console with light/dark theme, desktop gate, shared list/form
   primitives, URL-backed server queries, triage overview, audit, users,
   organizations, assets, environments, products, showrooms, and reviews.
@@ -55,6 +61,15 @@ Implemented and covered in the current checkout:
   submit, stale detection, approve/reject/cancel, and controlled override.
 - CUSTOMER registration/login and shared profile, private avatar lifecycle,
   password/session security, favorites, recent history, and privacy controls.
+  Avatar normalization writes to a server-only random final key using
+  no-clobber and byte-for-byte readback; it never promotes from a key that a
+  still-live client capability can overwrite. Staging cleanup waits for upload
+  expiry plus five minutes of grace. Provider capability expiry is persisted at
+  signing completion. Processing uses a fenced claim; abandoned final cleanup
+  requires the stored SHA-256 and a fresh no-profile-reference check.
+  The R2 adapter remains delete-disabled because provider DeleteObject has no
+  conditional generation contract; queued cleanup is evidence for the future
+  controlled freeze executor, not permission for HEAD/GET-to-delete.
   Five feature flags default to false, so code presence does not expose these
   surfaces without an explicit rollout.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
@@ -71,9 +86,9 @@ Implemented and covered in the current checkout:
   reuse) rather than removing it, so the audit trail's point-in-time actor
   snapshot survives closure unchanged. Closing one account never deletes a
   Product/Showroom it referenced.
-- Asset lifecycle with safe relative keys, local/R2 providers, direct upload,
-  validation, asynchronous MODEL/HDR preview jobs, cleanup/audit scripts, and a
-  public Worker allowlist.
+- Asset lifecycle with safe relative keys, local/R2 providers, idempotent
+  `AssetUploadSession` staging, validation-before-Asset creation, asynchronous
+  MODEL/HDR preview jobs, cleanup/audit scripts, and a public Worker allowlist.
   Asset records also track whether the visitor-facing public origin has been
   verified; this is independent from private storage validation.
 - Vietnamese and English frontend UI. Operator-authored content is stored and
@@ -146,6 +161,80 @@ deployed without separate evidence.
   `environments/studio.hdr`, or `images/hero.png`, never a provider URL.
 - `AssetKind`: MODEL, HDR, IMAGE, OTHER. `AssetStatus`: PENDING, READY, INVALID,
   MISSING. OTHER is not a shortcut for unvalidated video content.
+- New direct uploads first create a scoped, idempotent `AssetUploadSession`.
+  The staging PUT does not create an Asset row; successful server-side inspect
+  and promotion create exactly one READY Asset transactionally. Legacy
+  provisional-Asset write endpoints are disabled outside tests; old
+  INVALID/MISSING rows require controlled operator triage instead of unsafe
+  retry/cancel. The Admin UI no longer offers that retry action.
+  Every issued direct-upload capability has a persisted monotonic generation
+  and conservative expiry. A bounded, dry-run-first sweeper expires abandoned
+  sessions only after the maximum issued expiry plus grace, records exact
+  staging absence, and performs a delayed late-PUT resurrection check. Storage
+  deletion fails closed unless the active provider exposes a verified
+  generation-conditional delete operation. R2 currently exposes none, and an
+  age-only lifecycle cannot honor DB hold/recovery state. R2 cleanup therefore
+  requires a real presign freeze held through capability drain and controlled
+  maintenance deletion, or a future atomic provider primitive.
+  Every route that can issue a direct PUT first creates a durable
+  `AssetPresignLease` under the same PostgreSQL advisory lock used to activate
+  cleanup. An in-flight `ACTIVE` lease blocks without a time escape; after the
+  callback settles, its conservative deadline is recomputed from settlement
+  time. Cleanup cannot enter `RUNNING` until persisted/unknown leases and live
+  upload-session/avatar capabilities have passed expiry plus grace. A deployment
+  barrier binds environment, database fingerprint, backend revision, and a
+  unique backend-instance/deployment epoch only after every signer runs the lease-aware backend,
+  then drains capabilities issued before that deployment for 24h05.
+  Rolling back to a pre-lease signer invalidates the operational premise and
+  requires roll-forward, re-attestation, and a new full drain.
+  Cancelled/invalid uploads retain staging until this gate is safe. Completed
+  sessions are also checked for a staging key recreated by a late PUT, but the
+  sweeper never mutates their promoted final Asset/object.
+- Final upload keys use a full UUID suffix. Local promotion is atomic
+  no-clobber. R2 promotion streams the staged object into an atomic conditional
+  `PutObject` with `If-None-Match: *`; its source GET is fenced to the ETag
+  inspected during validation and the final object is re-inspected before the
+  DB transaction. An existing final object is never overwritten, and staging
+  is not deleted while a signed PUT capability may still be valid.
+- Full-library validation uses persistent snapshot runs with batches of at most
+  50 Assets. A run survives request loss and records one terminal result for
+  every Asset in its initial snapshot. Asset writes use a monotonic validation
+  generation and result claims use unique fencing tokens, so a reclaimed stale
+  worker cannot commit over its replacement.
+- Cleanup approval derives canonical journal candidates from the verified
+  manifest and returns an in-process verified artifact; registration accepts no
+  caller-supplied candidate array and binds that artifact's `candidateSetDigest`
+  and freshness deadline to one durable operation. New registration and the
+  atomic `PLANNED` to `RUNNING` activation use the trusted DB clock; an exact
+  retry may return an already committed operation after expiry, and expiry is
+  not re-applied between candidates of a running operation. Activation also requires the
+  operation, deployment barrier, and current process to agree on environment,
+  database fingerprint, backend revision, and deployment epoch. The DB
+  fingerprint includes the credential-free endpoint/schema, persistent
+  installation UUID, current database OID, and an external provider-held
+  database-generation nonce. Every non-idempotent active-operation mutation
+  rechecks this binding; restore procedures rotate both UUID and external nonce
+  and reconcile copied active operations before resuming. A later
+  cross-process executor still requires the
+  external signed/WORM approval authority listed below.
+  `maxCleanupUnits` counts one logical Asset operation across its row, final,
+  and staging records rather than counting raw candidate rows. The DB enforces
+  one active operation, exact caller event-id replay, ordered per-candidate
+  transitions, and completion only after every approved candidate is
+  `COMPLETED`. Local quarantine uses a private root outside `/storage`, strong
+  file generations, exclusive creation, and SHA-256 reconciliation after an
+  ambiguous prior copy, including a fresh pathname-generation check after
+  hashing. R2 uses conditional PUT and exact-digest reconciliation after a lost
+  response. Neither path deletes its source. `cleanup-quarantine/` is reserved
+  case-insensitively from ordinary Asset/provider puts, signed writes, signed
+  reads, promotions, public URLs, and deletes; quarantine copies require the exact lowercase
+  operation/source mapping. The local schema-v2 create-only evidence adapter
+  binds the environment into its digest, exact-replays
+  identical records, rejects drift and unsafe path/environment boundaries, and
+  remains unavailable for production. Legacy
+  Admin hard-delete endpoints remain fail-closed until
+  the apply/resume/rollback executor, all content-writer locks, an external
+  production evidence authority, and staging rollback rehearsal exist.
 - New Admin uploads use `models/`, `environments/`, or `images/`; existing
   allowlisted `products/`, `hdr/`, and `public/` keys remain readable.
 - Public Worker prefixes are `public/`, `images/`, `products/`, `hdr/`,
@@ -198,7 +287,7 @@ The Prisma schema is `backend/prisma/schema.prisma`. Major model groups are:
 - User, organization/membership, system role, session, login attempt and audit.
 - PublishReview.
 - UserProfile, ProfileAvatarUpload, Product/Showroom Favorite and ViewHistory.
-- Asset and AssetPreviewJob.
+- Asset, AssetUploadSession, AssetPreviewJob and AssetValidationRun/Result.
 
 ## Verification baseline
 

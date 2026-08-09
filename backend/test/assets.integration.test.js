@@ -232,14 +232,29 @@ test("active public records cannot switch to non-ready assets", async () => {
   }
 });
 
-test("validate-all is bounded and public APIs remain URL-compatible", async () => {
-  const result = await request("/admin/assets/validate-all", {
-    method: "POST",
-    headers: adminHeaders,
-  });
-  assert.equal(result.response.status, 200);
-  assert.equal(result.body.limit, 50);
-  assert.ok(result.body.validated.length <= 50);
+test("validate-all persists a bounded run until every snapshot asset has a terminal result", async () => {
+  let runId = null;
+  let summary = null;
+  let requestCount = 0;
+  do {
+    const result = await request("/admin/assets/validate-all", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify(runId ? { runId } : {}),
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.body.batchLimit, 50);
+    assert.ok(result.body.batch.processed <= 50);
+    runId ??= result.body.runId;
+    assert.equal(result.body.runId, runId);
+    summary = result.body;
+    requestCount += 1;
+    assert.ok(requestCount < 10, "validation run must make bounded forward progress");
+  } while (!summary.complete);
+
+  assert.equal(summary.processed, summary.total);
+  assert.equal(summary.succeeded + summary.failed, summary.total);
+  assert.equal(summary.remaining, 0);
 
   const product = await request("/products/chair/config");
   assert.equal(product.body.modelUrl, "http://cdn.example/storage/models/product.glb");

@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from "./clean-browser.js";
+import AxeBuilder from "@axe-core/playwright";
 import process from "node:process";
 
 const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}`;
@@ -16,6 +17,7 @@ const headers = { "x-admin-api-key": "test-admin-key" };
 // ── Shared state ───────────────────────────────────────────────────────────────
 
 let showroomId;
+let interactionShowroomId;
 let emptyShowroomId;
 let emptyPreviewToken;
 
@@ -28,7 +30,7 @@ test.beforeAll(async ({ request }) => {
   // "chair" product's model asset.
   const chairProduct = await request.get(`${API_BASE_URL}/api/products/chair`);
   expect(chairProduct.ok(), `fetch chair product: ${await chairProduct.text()}`).toBe(true);
-  const { modelAsset } = await chairProduct.json();
+  const { id: chairProductId, modelAsset } = await chairProduct.json();
 
   const created = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
@@ -54,6 +56,7 @@ test.beforeAll(async ({ request }) => {
               scale: [1, 1, 1],
               visible: true,
               isInteractive: true,
+              linkedProductId: chairProductId,
             },
           ],
         },
@@ -71,6 +74,54 @@ test.beforeAll(async ({ request }) => {
     { headers },
   );
   expect(published.ok(), `publish showroom: ${await published.text()}`).toBe(true);
+
+  const interactionCreated = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
+    headers,
+    data: { name: "Viewer Interaction E2E Showroom" },
+  });
+  expect(interactionCreated.ok(), `create interaction showroom: ${await interactionCreated.text()}`).toBe(true);
+  const interactionShowroom = await interactionCreated.json();
+  interactionShowroomId = interactionShowroom.id;
+  const interactionDraftPatch = await request.patch(
+    `${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/draft`,
+    {
+      headers,
+      data: {
+        config: {
+          ...interactionShowroom.draft.configSnapshot,
+          roomConfig: {
+            ...interactionShowroom.draft.configSnapshot.roomConfig,
+            navigation: {
+              mode: "guided_waypoints",
+              markerOcclusionBehavior: "always_visible",
+              waypoints: [
+                { id: "waypoint-entry", position: [0, 0, 6], facingYaw: 0, label: "Entry", isEntry: true, connectsTo: ["waypoint-next"] },
+                { id: "waypoint-next", position: [4, 0, 0], facingYaw: 0, label: "Next stop", isEntry: false, connectsTo: ["waypoint-entry"] },
+              ],
+            },
+          },
+          placements: [
+            { localId: "linked-product", assetId: modelAsset.id, position: [0, 0, 0], rotation: [0, 0, 0], scale: [3, 3, 3], visible: true, isInteractive: true, linkedProductId: chairProductId },
+            { localId: "legacy-decoration", assetId: modelAsset.id, position: [-3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, isInteractive: true, linkedProductId: null },
+            { localId: "explicit-decoration", assetId: modelAsset.id, position: [3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, isInteractive: false, linkedProductId: null },
+          ],
+        },
+        version: interactionShowroom.draft.version,
+      },
+    },
+  );
+  expect(interactionDraftPatch.ok(), `save interaction fixture: ${await interactionDraftPatch.text()}`).toBe(true);
+  const interactionPublished = await request.post(
+    `${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/publish`,
+    { headers },
+  );
+  expect(interactionPublished.ok(), `publish interaction fixture: ${await interactionPublished.text()}`).toBe(true);
+  const publicInteractionResponse = await request.get(`${API_BASE_URL}/api/showrooms/${interactionShowroomId}`);
+  expect(publicInteractionResponse.ok(), `fetch interaction fixture: ${await publicInteractionResponse.text()}`).toBe(true);
+  const publicInteractionShowroom = await publicInteractionResponse.json();
+  expect(publicInteractionShowroom.placements.filter((placement) => placement.linkedProductId)).toHaveLength(1);
+  expect(publicInteractionShowroom.roomConfig?.navigation?.mode).toBe("guided_waypoints");
+  expect(publicInteractionShowroom.roomConfig?.navigation?.waypoints).toHaveLength(2);
 
   // Showroom B: intentionally left as a 0-placement draft, never published -
   // publishing an empty showroom is disallowed by design (see above). Reached
@@ -97,6 +148,16 @@ test.afterAll(async ({ request }) => {
       data: { status: "ARCHIVED" },
     });
     await request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroomId}`, {
+      headers,
+      timeout: 5_000,
+    });
+  }
+  if (interactionShowroomId) {
+    await request.post(`${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}/status`, {
+      headers,
+      data: { status: "ARCHIVED" },
+    });
+    await request.delete(`${API_BASE_URL}/api/admin/showrooms/${interactionShowroomId}`, {
       headers,
       timeout: 5_000,
     });
@@ -133,6 +194,22 @@ function trackFailedResponses(page, { allowPatterns = [] } = {}) {
     failures.push(`${response.status()} ${response.url()}`);
   });
   return failures;
+}
+
+async function hoverCanvasCandidate(page, fractions, visibleSelector) {
+  const canvas = page.locator("canvas");
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  for (const [xFraction, yFraction] of fractions) {
+    const point = {
+      x: box.x + box.width * xFraction,
+      y: box.y + box.height * yFraction,
+    };
+    await page.mouse.move(point.x, point.y);
+    await page.waitForTimeout(20);
+    if (await page.locator(visibleSelector).isVisible()) return point;
+  }
+  throw new Error(`Could not find ${visibleSelector} at the expected canvas positions`);
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -181,12 +258,182 @@ test("published showroom loads and shows top bar, back link, and share button", 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".v2-top-bar-title")).toBeHidden();
   const mobileActions = page.locator(".v2-share-btn");
-  await expect(mobileActions).toHaveCount(2);
+  await expect(mobileActions).toHaveCount(3);
   await expect(mobileActions.first()).toBeVisible();
   await expect(mobileActions.last()).toBeVisible();
 
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
+});
+
+test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ];
+  await page.setViewportSize(viewports[0]);
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(".v2-viewer-shell")).toBeVisible();
+    await expect(page.locator("canvas")).toBeVisible();
+    await expect(page.locator(".v2-top-bar-actions")).toBeVisible();
+    if (viewport.width === 390) await expect(page.locator(".v2-top-bar-title")).toBeHidden();
+    await testInfo.attach(`showroom-viewer-${viewport.width}x${viewport.height}`, {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  }
+
+  const results = await new AxeBuilder({ page })
+    .include(".v2-viewer-shell")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/showrooms/${showroomId}/enter`);
+
+  const productsButton = page.getByRole("button", { name: "Sản phẩm", exact: true });
+  await expect(productsButton).toBeVisible({ timeout: 15_000 });
+  await productsButton.click();
+
+  const productList = page.getByRole("dialog", { name: "Sản phẩm trong showroom" });
+  await expect(productList).toBeVisible();
+  await productList.getByRole("button", { name: /^Mở /i }).click();
+
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // The dialog opens before its product-config request resolves. Wait for the
+  // viewer itself, rather than sampling its fixed panels while the loading
+  // state is still mounted on a busy CI runner.
+  await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => {
+    const contentBox = await page.locator(".v2-modal-content").boundingBox();
+    const controlsBox = await page.locator(".pv-left-panel").boundingBox();
+    const canvasBox = await page.locator(".pv-canvas").boundingBox();
+    const infoBox = await page.locator(".pv-info-panel").boundingBox();
+    if (!contentBox || !controlsBox || !canvasBox || !infoBox) return false;
+    return Math.abs(controlsBox.x - contentBox.x) <= 2
+      && Math.abs(controlsBox.x + controlsBox.width - canvasBox.x) <= 2
+      && Math.abs(canvasBox.x + canvasBox.width - infoBox.x) <= 2
+      && Math.abs(infoBox.x + infoBox.width - contentBox.x - contentBox.width) <= 2
+      && Math.abs(controlsBox.height - contentBox.height) <= 2;
+  }, { timeout: 30_000 }).toBe(true);
+
+  await expect.poll(async () => {
+    const controlsBox = await page.locator(".pv-left-panel").boundingBox();
+    const firstModeButtonBox = await page.locator(".pv-left-panel .pv-segmented button").first().boundingBox();
+    const lastGroupBox = await page.locator(".pv-left-panel .pv-control-group").last().boundingBox();
+    if (!controlsBox || !firstModeButtonBox || !lastGroupBox) return false;
+    return firstModeButtonBox.height <= 48
+      && lastGroupBox.y + lastGroupBox.height - controlsBox.y <= 320;
+  }).toBe(true);
+
+  const selectedViewMode = page.locator(".pv-segmented button.is-active");
+  await expect(selectedViewMode).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => selectedViewMode.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
+  await expect.poll(async () => page.locator(".pv-gallery-frame img").evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
+
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await expect.poll(async () => page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  await expect.poll(async () => {
+    const modeTarget = await selectedViewMode.boundingBox();
+    const toolbarTarget = await page.locator(".pv-toolbar button").first().boundingBox();
+    return Boolean(modeTarget && toolbarTarget
+      && modeTarget.height >= 44
+      && toolbarTarget.width >= 44
+      && toolbarTarget.height >= 44);
+  }).toBe(true);
+
+  const modalBeforeCollapse = await page.locator(".v2-modal-overlay").boundingBox();
+  const canvasBeforeCollapse = await page.locator(".pv-canvas").boundingBox();
+  await page.locator(".pv-left-panel__header button").click();
+  await expect.poll(async () => (await page.locator(".pv-left-panel").boundingBox())?.width).toBeLessThanOrEqual(51);
+  const modalAfterCollapse = await page.locator(".v2-modal-overlay").boundingBox();
+  const canvasAfterCollapse = await page.locator(".pv-canvas").boundingBox();
+  expect(Math.abs(modalAfterCollapse.x - modalBeforeCollapse.x)).toBeLessThan(1);
+  expect(Math.abs(modalAfterCollapse.width - modalBeforeCollapse.width)).toBeLessThan(1);
+  expect(canvasAfterCollapse.width).toBeGreaterThan(canvasBeforeCollapse.width);
+  await expect(page).toHaveURL(/(?:\?|&)product=[^&]+(?:&|$)/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+  await expect(productsButton).toBeFocused();
+
+  await productsButton.click();
+  await page.getByRole("dialog", { name: "Sản phẩm trong showroom" })
+    .getByRole("button", { name: /^Mở /i })
+    .click();
+  await expect(page).toHaveURL(/(?:\?|&)product=[^&]+(?:&|$)/);
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+});
+
+test("linked products activate only after a completed click gesture", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+
+  const productsButton = page.locator(".v2-products-btn");
+  await expect(productsButton).toBeVisible();
+  await productsButton.click();
+  const productList = page.locator(".v2-product-list-dialog");
+  await expect(productList).toBeVisible();
+  await expect(productList.locator("li > button")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  const productPoint = await hoverCanvasCandidate(page, [
+    [0.5, 0.5],
+    [0.5, 0.55],
+    [0.5, 0.6],
+  ], ".v2-target-hint");
+  await page.mouse.down();
+  await page.mouse.move(productPoint.x + 40, productPoint.y);
+  await page.mouse.move(productPoint.x, productPoint.y);
+  await page.mouse.up();
+  await expect(page.locator(".v2-modal-overlay")).toBeHidden();
+  await expect(page).not.toHaveURL(/(?:\?|&)product=/);
+
+  await page.mouse.click(productPoint.x, productPoint.y);
+  await expect(page.locator(".v2-modal-overlay")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".v2-modal-overlay")).toBeHidden();
+});
+
+test("waypoints ignore drag-return gestures and activate on click", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(`/showrooms/${interactionShowroomId}/enter`);
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });
+  const waypointPoint = await hoverCanvasCandidate(
+    page,
+    [[0.878, 0.718], [0.88, 0.72], [0.9, 0.7]],
+    ".v2-corner-hint--waypoint",
+  );
+  await expect(page.locator(".v2-corner-hint--waypoint")).toContainText("Next stop");
+  await page.mouse.down();
+  await page.mouse.move(waypointPoint.x + 40, waypointPoint.y);
+  await page.mouse.move(waypointPoint.x, waypointPoint.y);
+  await page.mouse.up();
+  const canvasBox = await page.locator("canvas").boundingBox();
+  expect(canvasBox).toBeTruthy();
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+  await page.mouse.move(waypointPoint.x, waypointPoint.y);
+  await expect(page.locator(".v2-corner-hint--waypoint")).toContainText("Next stop");
+
+  await page.mouse.click(waypointPoint.x, waypointPoint.y);
+  await expect(page.locator(".v2-corner-hint--waypoint")).toBeHidden();
 });
 
 test("nonexistent showroom shows error state", async ({ page, expectConsoleError }) => {

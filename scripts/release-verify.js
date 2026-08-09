@@ -28,14 +28,11 @@ if (!process.env.E2E_FRONTEND_PORT) {
   process.env.E2E_FRONTEND_PORT = String(await findFreePort());
 }
 assertLocalDatabase();
+const skipE2E = process.env.RELEASE_SKIP_E2E === "1";
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
-  // Two independently-maintained gates (different exception files:
-  // security-exceptions.json vs scripts/dependency-audit-policy.json) from a
-  // branch merge — kept both rather than guessing which exception set is
-  // still current without a fresh `npm audit` run to check.
-  ["dependency vulnerability audit", () => run("node", ["scripts/audit-gate.js", "backend", "frontend", "workers/asset-proxy"])],
+  // One advisory-granular policy is the canonical dependency gate.
   ["dependency audits", () => run("npm", ["run", "security:audit"])],
   ["Prisma schema", () => run("npm", ["exec", "--", "prisma", "validate"], "backend")],
   ["Prisma client", () => run("npm", ["run", "prisma:generate"], "backend")],
@@ -44,17 +41,20 @@ const steps = [
   ["local database prepare", prepareLocalDatabase],
   ["backend tests", () => run("npm", ["test"], "backend")],
   ["Worker tests", () => run("npm", ["test"], "workers/asset-proxy")],
+  ["staging Worker config dry-run", () => run("npm", ["run", "deploy:staging:dry-run"], "workers/asset-proxy")],
+  ["staging write smoke safety", () => run("node", ["--test", "scripts/smoke-write.test.js"])],
   ["frontend unit tests", () => run("npm", ["run", "test:unit"], "frontend")],
   ["frontend i18n", () => run("npm", ["run", "check:i18n"], "frontend")],
   ["frontend lint", () => run("npm", ["run", "lint"], "frontend")],
   ["frontend build", () => run("npm", ["run", "build"], "frontend")],
   ["frontend bundle size", () => run("node", ["scripts/check-bundle-size.js", "frontend/dist/assets"])],
   ["frontend initial-route bundle budget", () => run("npm", ["run", "check:bundle"], "frontend")],
-  ["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")],
+  ...(skipE2E ? [] : [["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")]]),
 ];
 
 let failed = false;
 try {
+  if (skipE2E) console.log("[release] Playwright CI smoke is delegated to isolated CI jobs");
   for (const [label, action] of steps) {
     process.stdout.write(`[release] ${label} ... `);
     try {

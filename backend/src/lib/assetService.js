@@ -8,10 +8,28 @@ import {
   MissingStorageObjectError,
 } from "./storageErrors.js";
 import { ApiError } from "../middleware/errors.js";
-import { ASSET_RULES, expectedContentTypes } from "./assetRules.js";
+import { ASSET_RULES, expectedContentTypes, isAssetStorageKeyAllowed } from "./assetRules.js";
 import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
+import {
+  PRODUCT_CONFIG_SCHEMA_VERSION,
+  SHOWROOM_CONFIG_SCHEMA_VERSION,
+} from "./configSnapshotVersioning.js";
 
 const VALIDATE_ALL_LIMIT = 50;
+export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 2;
+export const ASSET_REFERENCE_SHAPES = Object.freeze([
+  "relational-asset-ids",
+  "showroom-snapshot-placements",
+  "snapshot-thumbnails",
+  "product-snapshot-modelAssetId",
+  "gallery-assetId-imageAssetId-key-url-publicUrl-thumbnailUrl",
+  "product-preset-thumbnail",
+  "product-hotspot-media-key",
+  "preview-source-output-jobs",
+  "legacy-product-modelUrl",
+  "legacy-environment-hdrUrl",
+  "showroom-environment-hdr-key-url",
+]);
 export const assetReferenceInclude = {
   modelProducts: { select: { id: true, name: true } },
   productThumbnails: { select: { id: true, name: true } },
@@ -61,7 +79,22 @@ export function serializeAsset(req, asset, extraReferences) {
     previewError: previewJob?.lastError ? sanitizePreviewError(previewJob.lastError) : null,
     previewImageAssetId: previewJob?.outputImageAssetId ?? null,
     previewImage,
-    referencedBy: [
+    referencedBy: collectAssetReferenceEntries(asset, extraReferences),
+    tags: (asset.tags ?? []).map((item) => item.tag),
+    modelProducts: undefined,
+    productThumbnails: undefined,
+    hdrEnvironments: undefined,
+    showroomThumbnails: undefined,
+    showroomPlacements: undefined,
+    showroomTemplates: undefined,
+    showroomTemplateThumbnails: undefined,
+    previewSourceJobs: undefined,
+    previewOutputJobs: undefined,
+  };
+}
+
+export function collectAssetReferenceEntries(asset, extraReferences) {
+  return [
       ...(asset.modelProducts ?? []).map((item) => ({
         type: "PRODUCT_MODEL",
         id: item.id,
@@ -97,23 +130,22 @@ export function serializeAsset(req, asset, extraReferences) {
         id: item.id,
         name: item.name,
       })),
+      ...(asset.previewSourceJobs ?? []).map((item) => ({
+        type: "PREVIEW_SOURCE",
+        id: item.id,
+        name: item.purpose,
+      })),
       ...(extraReferences?.get(asset.id) ?? []),
-    ],
-    tags: (asset.tags ?? []).map((item) => item.tag),
-    modelProducts: undefined,
-    productThumbnails: undefined,
-    hdrEnvironments: undefined,
-    showroomThumbnails: undefined,
-    showroomPlacements: undefined,
-    showroomTemplates: undefined,
-    showroomTemplateThumbnails: undefined,
-    previewSourceJobs: undefined,
-    previewOutputJobs: undefined,
-  };
+    ]
+      .filter((reference) => reference?.type && reference?.id)
+      .sort((left, right) => left.type.localeCompare(right.type) || left.id.localeCompare(right.id));
 }
 
 export async function resolveAssetForKey(key, kind, client = prisma) {
   const normalizedKey = storageProvider.validateKey(key);
+  if (!isAssetStorageKeyAllowed(normalizedKey)) {
+    throw new ApiError(400, "Asset key uses a reserved non-Asset namespace");
+  }
   const existing = await client.asset.findUnique({ where: { key: normalizedKey } });
   if (existing && existing.kind !== kind) {
     throw new ApiError(400, `Asset "${normalizedKey}" is ${existing.kind}, not ${kind}`);
@@ -127,13 +159,22 @@ export async function resolveAssetForKey(key, kind, client = prisma) {
 }
 
 export async function validateAsset(assetId, client = prisma, storageKey = null) {
-  const asset = await client.asset.findUnique({ where: { id: assetId } });
-  if (!asset) throw new ApiError(404, "Asset not found");
+  let asset;
+  try {
+    asset = await client.asset.update({
+      where: { id: assetId },
+      data: { validationGeneration: { increment: 1 } },
+    });
+  } catch (error) {
+    if (error?.code === "P2025") throw new ApiError(404, "Asset not found");
+    throw error;
+  }
+  const validationGeneration = asset.validationGeneration;
 
   const inspectedAt = new Date();
   let update;
   try {
-    const inspection = await inspectAsset(asset, storageKey ?? asset.key);
+    const inspection = await inspectAssetCandidate(asset, storageKey ?? asset.key);
     update = {
       status: inspection.errors.length > 0 ? "INVALID" : "READY",
       mimeType: inspection.mimeType,
@@ -166,9 +207,15 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
       throw error;
     }
   }
-  const validated = await client.asset.update({
-    where: { id: asset.id },
+  const committed = await client.asset.updateMany({
+    where: { id: asset.id, validationGeneration },
     data: update,
+  });
+  if (committed.count !== 1) {
+    throw new ApiError(409, "Asset validation was superseded", { code: "ASSET_VALIDATION_SUPERSEDED" });
+  }
+  const validated = await client.asset.findUniqueOrThrow({
+    where: { id: asset.id },
     include: assetReferenceInclude,
   });
   // Local/test validation must remain offline. Production/staging validates the
@@ -178,14 +225,20 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
     resolvePublicUrl: storageProvider.resolvePublicUrl,
     timeoutMs: storageConfig.publicVerification.timeoutMs,
   });
-  return client.asset.update({
-    where: { id: validated.id },
+  const publicCommitted = await client.asset.updateMany({
+    where: { id: validated.id, validationGeneration },
     data: {
       publicAvailability: publicResult.availability,
       lastPublicVerifiedAt: new Date(),
       publicEtag: publicResult.etag,
       publicVerificationError: publicResult.error,
     },
+  });
+  if (publicCommitted.count !== 1) {
+    throw new ApiError(409, "Asset validation was superseded", { code: "ASSET_VALIDATION_SUPERSEDED" });
+  }
+  return client.asset.findUniqueOrThrow({
+    where: { id: validated.id },
     include: assetReferenceInclude,
   });
 }
@@ -212,12 +265,14 @@ export function isAssetReferenced(asset) {
     (asset.showroomPlacements?.length ?? 0) > 0 ||
     (asset.showroomTemplates?.length ?? 0) > 0 ||
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
+    (asset.previewSourceJobs?.length ?? 0) > 0 ||
     (asset.previewOutputJobs?.length ?? 0) > 0
   );
 }
 
 // Some references live outside assetReferenceInclude/isAssetReferenced:
-//   - Showroom/Product galleries AND draft thumbnails are JSON blobs
+//   - Showroom/Product galleries, draft thumbnails, and draft/published
+//     Showroom placements are JSON blobs
 //     ({Showroom,Product}{Draft,PublishedConfig}.configSnapshot.{gallery,
 //     thumbnailAssetId}), not a Prisma relation. The published thumbnail is
 //     also mirrored onto a real relation (showroomThumbnails/
@@ -231,20 +286,63 @@ export function isAssetReferenced(asset) {
 // nothing here is indexable by assetId at the DB level (JSON containment
 // query would need raw SQL this codebase doesn't otherwise use), so batching
 // is free for a list and just as cheap as a single targeted scan otherwise.
-export async function buildExtraAssetReferenceMap() {
-  const [showroomDrafts, showroomPublished, productDrafts, productPublished, presets] = await Promise.all([
-    prisma.showroomDraft.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } } }),
-    prisma.showroomPublishedConfig.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } } }),
-    prisma.productDraft.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } } }),
-    prisma.productPublishedConfig.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } } }),
-    prisma.productPreset.findMany({ where: { thumbnailAssetId: { not: null } }, select: { id: true, name: true, thumbnailAssetId: true } }),
+export async function buildExtraAssetReferenceMap(client = prisma, {
+  maxRows = null,
+  maxJsonBytes = null,
+  maxJsonRowBytes = null,
+} = {}) {
+  const boundedTake = Number.isInteger(maxRows) && maxRows > 0 ? maxRows + 1 : undefined;
+  const [showroomDrafts, showroomPublished, productDrafts, productPublished, presets, products, environments, showrooms, assets] = await Promise.all([
+    client.showroomDraft.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } }, take: boundedTake }),
+    client.showroomPublishedConfig.findMany({ select: { configSnapshot: true, showroom: { select: { id: true, name: true } } }, take: boundedTake }),
+    client.productDraft.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } }, take: boundedTake }),
+    client.productPublishedConfig.findMany({ select: { configSnapshot: true, product: { select: { id: true, name: true } } }, take: boundedTake }),
+    client.productPreset.findMany({ where: { thumbnailAssetId: { not: null } }, select: { id: true, name: true, thumbnailAssetId: true }, take: boundedTake }),
+    client.product.findMany({ select: { id: true, name: true, modelUrl: true, modelAssetId: true }, take: boundedTake }),
+    client.environment.findMany({ select: { id: true, name: true, hdrUrl: true, hdrAssetId: true }, take: boundedTake }),
+    client.showroom.findMany({ select: { id: true, name: true, environmentConfig: true }, take: boundedTake }),
+    client.asset.findMany({ select: { id: true, key: true }, take: boundedTake }),
   ]);
 
+  if (boundedTake && [showroomDrafts, showroomPublished, productDrafts, productPublished, presets, products, environments, showrooms, assets]
+    .some((rows) => rows.length > maxRows)) failReferenceScan();
+
+  enforceSnapshotByteLimits(
+    [showroomDrafts, showroomPublished, productDrafts, productPublished],
+    { maxJsonBytes, maxJsonRowBytes },
+  );
+
+  assertSnapshotRowsSupported(showroomDrafts, "showroom");
+  assertSnapshotRowsSupported(showroomPublished, "showroom");
+  assertSnapshotRowsSupported(productDrafts, "product");
+  assertSnapshotRowsSupported(productPublished, "product");
+
   const map = new Map();
+  const assetIdByKey = new Map(assets.map((asset) => [asset.key, asset.id]));
+  const assetIdByPublicUrl = new Map();
+  for (const asset of assets) {
+    try {
+      const publicUrl = canonicalPublicUrl(storageProvider.resolvePublicUrl(asset.key));
+      if (publicUrl) assetIdByPublicUrl.set(publicUrl, asset.id);
+    } catch {
+      // A local provider without a configured public base needs an HTTP request
+      // to resolve URLs. Exact safe keys remain fully covered in that mode.
+    }
+  }
   function add(assetId, ref) {
     const list = map.get(assetId) ?? [];
     if (!list.some((existing) => existing.type === ref.type && existing.id === ref.id)) list.push(ref);
     map.set(assetId, list);
+  }
+  function addByLocator(value, ref) {
+    if (typeof value !== "string" || !value.trim()) return;
+    let assetId = null;
+    try {
+      assetId = assetIdByKey.get(storageProvider.validateKey(value));
+    } catch {
+      assetId = assetIdByPublicUrl.get(canonicalPublicUrl(value));
+    }
+    if (assetId) add(assetId, ref);
   }
   function addGalleryRefs(rows, type) {
     for (const row of rows) {
@@ -252,7 +350,12 @@ export async function buildExtraAssetReferenceMap() {
       if (!related) continue;
       const gallery = Array.isArray(row.configSnapshot?.gallery) ? row.configSnapshot.gallery : [];
       for (const item of gallery) {
-        if (item?.assetId) add(item.assetId, { type, id: related.id, name: related.name });
+        const ref = { type, id: related.id, name: related.name };
+        const assetId = item?.assetId ?? item?.imageAssetId;
+        if (assetId) add(assetId, ref);
+        for (const locator of [item?.key, item?.url, item?.publicUrl, item?.thumbnailUrl]) {
+          addByLocator(locator, ref);
+        }
       }
     }
   }
@@ -264,6 +367,38 @@ export async function buildExtraAssetReferenceMap() {
       if (thumbnailAssetId) add(thumbnailAssetId, { type, id: related.id, name: related.name });
     }
   }
+  function addProductModelRefs(rows) {
+    for (const row of rows) {
+      const related = row.product;
+      if (!related) continue;
+      const modelAssetId = row.configSnapshot?.modelAssetId;
+      if (modelAssetId) {
+        add(modelAssetId, { type: "PRODUCT_MODEL", id: related.id, name: related.name });
+      }
+    }
+  }
+  function addShowroomPlacementRefs(rows) {
+    for (const row of rows) {
+      const related = row.showroom;
+      if (!related) continue;
+      const placements = Array.isArray(row.configSnapshot?.placements) ? row.configSnapshot.placements : [];
+      for (const placement of placements) {
+        if (placement?.assetId) {
+          add(placement.assetId, { type: "SHOWROOM_PLACEMENT", id: related.id, name: related.name });
+        }
+      }
+    }
+  }
+  function addShowroomEnvironmentRefs(rows) {
+    for (const row of rows) {
+      const related = row.showroom;
+      if (!related) continue;
+      const config = row.configSnapshot?.environmentConfig;
+      const ref = { type: "SHOWROOM_ENVIRONMENT_HDR", id: related.id, name: related.name };
+      addByLocator(config?.hdrUrl, ref);
+      addByLocator(config?.hdrPublicUrl, ref);
+    }
+  }
   addGalleryRefs(showroomDrafts, "SHOWROOM_GALLERY");
   addGalleryRefs(showroomPublished, "SHOWROOM_GALLERY");
   addGalleryRefs(productDrafts, "PRODUCT_GALLERY");
@@ -272,8 +407,30 @@ export async function buildExtraAssetReferenceMap() {
   addThumbnailRefs(showroomPublished, "SHOWROOM_THUMBNAIL");
   addThumbnailRefs(productDrafts, "PRODUCT_THUMBNAIL");
   addThumbnailRefs(productPublished, "PRODUCT_THUMBNAIL");
+  addProductModelRefs(productDrafts);
+  addProductModelRefs(productPublished);
+  addShowroomPlacementRefs(showroomDrafts);
+  addShowroomPlacementRefs(showroomPublished);
+  addShowroomEnvironmentRefs(showroomDrafts);
+  addShowroomEnvironmentRefs(showroomPublished);
   for (const preset of presets) {
     add(preset.thumbnailAssetId, { type: "PRODUCT_PRESET_THUMBNAIL", id: preset.id, name: preset.name });
+  }
+
+  for (const product of products) {
+    if (!product.modelAssetId) {
+      addByLocator(product.modelUrl, { type: "PRODUCT_MODEL", id: product.id, name: product.name });
+    }
+  }
+  for (const environment of environments) {
+    if (!environment.hdrAssetId) {
+      addByLocator(environment.hdrUrl, { type: "ENVIRONMENT_HDR", id: environment.id, name: environment.name });
+    }
+  }
+  for (const showroom of showrooms) {
+    const ref = { type: "SHOWROOM_ENVIRONMENT_HDR", id: showroom.id, name: showroom.name };
+    addByLocator(showroom.environmentConfig?.hdrUrl, ref);
+    addByLocator(showroom.environmentConfig?.hdrPublicUrl, ref);
   }
 
   // Hotspot action.media.assetKey is a safe relative key, not an assetId, so
@@ -284,32 +441,115 @@ export async function buildExtraAssetReferenceMap() {
   // row at all — see productReferenceAccess.js). Product-only: Showroom V2
   // placement overrides don't carry independent hotspot media of their own.
   const hotspotRows = [...productDrafts, ...productPublished];
-  const hotspotMediaKeys = new Set();
   for (const row of hotspotRows) {
+    const related = row.product;
+    if (!related) continue;
     const hotspots = Array.isArray(row.configSnapshot?.hotspots) ? row.configSnapshot.hotspots : [];
     for (const hotspot of hotspots) {
-      const key = hotspot?.action?.media?.assetKey;
-      if (key && typeof key === "string") hotspotMediaKeys.add(key);
-    }
-  }
-  if (hotspotMediaKeys.size > 0) {
-    const keyedAssets = await prisma.asset.findMany({
-      where: { key: { in: [...hotspotMediaKeys] } },
-      select: { id: true, key: true },
-    });
-    const assetIdByKey = new Map(keyedAssets.map((asset) => [asset.key, asset.id]));
-    for (const row of hotspotRows) {
-      const related = row.product;
-      if (!related) continue;
-      const hotspots = Array.isArray(row.configSnapshot?.hotspots) ? row.configSnapshot.hotspots : [];
-      for (const hotspot of hotspots) {
-        const assetId = assetIdByKey.get(hotspot?.action?.media?.assetKey);
-        if (assetId) add(assetId, { type: "PRODUCT_HOTSPOT_MEDIA", id: related.id, name: related.name });
-      }
+      addByLocator(hotspot?.action?.media?.assetKey, {
+        type: "PRODUCT_HOTSPOT_MEDIA",
+        id: related.id,
+        name: related.name,
+      });
     }
   }
 
-  return map;
+  return new Map(
+    [...map.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([assetId, references]) => [
+        assetId,
+        [...references].sort((left, right) =>
+          left.type.localeCompare(right.type) || left.id.localeCompare(right.id)),
+      ]),
+  );
+}
+
+function enforceSnapshotByteLimits(groups, { maxJsonBytes, maxJsonRowBytes }) {
+  if (!Number.isSafeInteger(maxJsonBytes) || maxJsonBytes < 1
+    || !Number.isSafeInteger(maxJsonRowBytes) || maxJsonRowBytes < 1) return;
+  let total = 0;
+  for (const rows of groups) {
+    for (const row of rows) {
+      const bytes = Buffer.byteLength(JSON.stringify(row.configSnapshot ?? null));
+      if (bytes > maxJsonRowBytes) failReferenceScan();
+      total += bytes;
+      if (total > maxJsonBytes) failReferenceScan();
+    }
+  }
+}
+
+function canonicalPublicUrl(value) {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return null;
+  try {
+    const url = new URL(value.trim());
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function assertSnapshotRowsSupported(rows, kind) {
+  const currentVersion = kind === "showroom"
+    ? SHOWROOM_CONFIG_SCHEMA_VERSION
+    : PRODUCT_CONFIG_SCHEMA_VERSION;
+  for (const row of rows) {
+    const snapshot = row.configSnapshot;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) failReferenceScan();
+    const version = snapshot.schemaVersion;
+    if (version !== undefined && (!Number.isInteger(version) || version < 0 || version > currentVersion)) {
+      failReferenceScan();
+    }
+    assertOptionalString(snapshot.thumbnailAssetId);
+    assertOptionalObjectArray(snapshot.gallery, [
+      "assetId",
+      "imageAssetId",
+      "key",
+      "url",
+      "publicUrl",
+      "thumbnailUrl",
+    ]);
+    if (kind === "showroom") {
+      assertOptionalObjectArray(snapshot.placements, ["assetId"]);
+      assertOptionalObject(snapshot.environmentConfig, ["hdrUrl", "hdrPublicUrl"]);
+    } else {
+      assertOptionalString(snapshot.modelAssetId);
+      assertOptionalObjectArray(snapshot.hotspots, []);
+      for (const hotspot of snapshot.hotspots ?? []) {
+        assertOptionalString(hotspot?.action?.media?.assetKey);
+      }
+    }
+  }
+}
+
+function assertOptionalObjectArray(value, stringFields) {
+  if (value === undefined || value === null) return;
+  if (!Array.isArray(value)) failReferenceScan();
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) failReferenceScan();
+    for (const field of stringFields) assertOptionalString(item[field]);
+  }
+}
+
+function assertOptionalObject(value, stringFields) {
+  if (value === undefined || value === null) return;
+  if (typeof value !== "object" || Array.isArray(value)) failReferenceScan();
+  for (const field of stringFields) assertOptionalString(value[field]);
+}
+
+function assertOptionalString(value) {
+  if (value !== undefined && value !== null && (typeof value !== "string" || !value.trim())) {
+    failReferenceScan();
+  }
+}
+
+function failReferenceScan() {
+  throw new ApiError(409, "Asset reference scan is incomplete", {
+    code: "ASSET_REFERENCE_SCAN_INCOMPLETE",
+    matrixVersion: ASSET_REFERENCE_SHAPE_MATRIX_VERSION,
+  });
 }
 
 export async function assertAssetCanBeDeleted(assetId) {
@@ -318,7 +558,7 @@ export async function assertAssetCanBeDeleted(assetId) {
     include: assetReferenceInclude,
   });
   if (!asset) throw new ApiError(404, "Asset not found");
-  const extraReferences = await buildExtraAssetReferenceMap();
+  const extraReferences = await buildExtraAssetReferenceMap(prisma);
   if (isAssetReferenced(asset) || (extraReferences.get(assetId)?.length ?? 0) > 0) {
     throw new ApiError(409, "Referenced assets cannot be deleted");
   }
@@ -331,8 +571,14 @@ export async function deleteInvalidAssets(client = prisma) {
     include: assetReferenceInclude,
   });
 
-  const extraReferences = await buildExtraAssetReferenceMap();
-  const deletable = candidates.filter((a) => !isAssetReferenced(a) && (extraReferences.get(a.id)?.length ?? 0) === 0);
+  const extraReferences = await buildExtraAssetReferenceMap(client);
+  const deletable = candidates.filter((asset) => {
+    const uploadKey = asset.metadata?.upload?.uploadKey;
+    return !isAssetReferenced(asset)
+      && (extraReferences.get(asset.id)?.length ?? 0) === 0
+      && isAssetStorageKeyAllowed(asset.key)
+      && (!uploadKey || isAssetStorageKeyAllowed(uploadKey));
+  });
 
   for (const asset of deletable) {
     if (storageProvider.deleteObject) {
@@ -443,8 +689,8 @@ export function assertReadyAsset(asset, kind, label) {
   return getAssetPublishIssue(asset, kind, label)?.message ?? null;
 }
 
-async function inspectAsset(asset, storageKey) {
-  const details = await storageProvider.inspect(storageKey);
+export async function inspectAssetCandidate(asset, storageKey, provider = storageProvider) {
+  const details = await provider.inspect(storageKey);
   const errors = [];
   const rules = ASSET_RULES[asset.kind];
   if (rules.extensions && !rules.extensions.includes(details.extension)) {
@@ -474,14 +720,14 @@ async function inspectAsset(asset, storageKey) {
           ? validateImageHeader
           : null;
   if (validateHeader && details.sizeBytes > 0) {
-    const header = await storageProvider.readHeader(storageKey, 128);
+    const header = await provider.readHeader(storageKey, 128);
     errors.push(...validateHeader(header, details.extension, details.sizeBytes));
   }
   let modelComplexity = null;
   let modelComplexityBudget = null;
   if (asset.kind === "MODEL" && errors.length === 0) {
     try {
-      modelComplexity = await inspectModelComplexity(storageProvider, storageKey, details.extension);
+      modelComplexity = await inspectModelComplexity(provider, storageKey, details.extension);
       modelComplexityBudget = evaluateModelComplexity(modelComplexity);
       if (modelComplexityBudget.level === "hard_exceeded") {
         errors.push(validationError(

@@ -16,18 +16,25 @@ services:
     # `npm run start` resolves to `node src/server.js` (backend/package.json)
     # and intentionally does not also run migrations — see
     # backend/test/deploymentScripts.test.js for the pinned contract.
-    preDeployCommand: npm run prisma:migrate:deploy
+    preDeployCommand: npm run asset-cleanup:migration-preflight && npm run prisma:migrate:deploy
     startCommand: npm run start
     # Render supports one HTTP health check; use readiness so a new instance is
     # not routed traffic until its required database dependency is available.
     healthCheckPath: /api/ready
     envVars:
+      - key: ASSET_DATABASE_GENERATION
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: showroom-db
           property: connectionString
       - key: NODE_ENV
         value: production
+      - key: SHOWROOM_ENVIRONMENT
+        value: production
+      # Exact deployed asset-proxy Worker revision used to bind cleanup evidence.
+      - key: ASSET_WORKER_REVISION
+        sync: false
       - key: STORAGE_PROVIDER
         value: r2
       - key: R2_ACCOUNT_ID
@@ -77,6 +84,8 @@ services:
           name: showroom-db
           property: connectionString
       - key: NODE_ENV
+        value: production
+      - key: SHOWROOM_ENVIRONMENT
         value: production
       - key: STORAGE_PROVIDER
         value: r2

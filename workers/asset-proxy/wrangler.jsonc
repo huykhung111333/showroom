@@ -10,5 +10,18 @@
       "binding": "ASSET_BUCKET",
       "bucket_name": "showroom-production-assets"
     }
-  ]
+  ],
+  "env": {
+    "staging": {
+      "name": "showroom-staging-assets",
+      "workers_dev": true,
+      "preview_urls": true,
+      "r2_buckets": [
+        {
+          "binding": "ASSET_BUCKET",
+          "bucket_name": "showroom-staging-assets"
+        }
+      ]
+    }
+  }
 }

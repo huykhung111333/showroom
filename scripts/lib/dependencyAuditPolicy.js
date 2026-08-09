@@ -15,14 +15,14 @@ export function validateDependencyAuditPolicy(
   if (!policy || typeof policy !== "object") {
     return ["policy must be an object"];
   }
-  if (policy.schemaVersion !== 1) {
-    errors.push("schemaVersion must be 1");
+  if (policy.schemaVersion !== 2) {
+    errors.push("schemaVersion must be 2");
   }
   if (!isDateOnly(policy.reviewedOn)) {
     errors.push("reviewedOn must use YYYY-MM-DD");
   }
-  if (!Array.isArray(policy.findings) || policy.findings.length === 0) {
-    errors.push("findings must be a non-empty array");
+  if (!Array.isArray(policy.findings)) {
+    errors.push("findings must be an array");
     return errors;
   }
 
@@ -45,6 +45,14 @@ export function validateDependencyAuditPolicy(
       if (!isNonEmptyString(finding[key])) {
         errors.push(`${label}.${key} is required`);
       }
+    }
+    if (!Array.isArray(finding.advisoryIds) || finding.advisoryIds.length === 0
+      || finding.advisoryIds.some((value) => !isNonEmptyString(value))
+      || new Set(finding.advisoryIds).size !== finding.advisoryIds.length) {
+      errors.push(`${label}.advisoryIds must be a non-empty unique string array`);
+    }
+    if (!isNonEmptyString(finding.range)) {
+      errors.push(`${label}.range is required`);
     }
     if (!SEVERITIES.has(finding.severity)) {
       errors.push(`${label}.severity is invalid`);
@@ -124,6 +132,10 @@ export function evaluateDependencyAuditReports(
       const severity = (productionEntry ?? fullEntry)?.severity;
       const identity = findingIdentity(report.workspace, packageName);
       const finding = policyByIdentity.get(identity);
+      const activeVulnerabilities = productionEntry ? productionVulnerabilities : fullVulnerabilities;
+      const activeEntry = productionEntry ?? fullEntry;
+      const advisoryIds = collectAdvisoryIds(packageName, activeVulnerabilities);
+      const range = activeEntry?.range ?? null;
       const observed = {
         workspace: report.workspace,
         package: packageName,
@@ -132,6 +144,8 @@ export function evaluateDependencyAuditReports(
         disposition: finding?.disposition ?? "unclassified",
         owner: finding?.owner ?? null,
         expiresOn: finding?.expiresOn ?? null,
+        advisoryIds,
+        range,
       };
       (auditScope === "production" ? production : development).push(observed);
       liveIdentities.add(identity);
@@ -139,6 +153,11 @@ export function evaluateDependencyAuditReports(
       if (!finding) {
         errors.push(`${identity} is an unclassified ${auditScope} ${severity} finding`);
         continue;
+      }
+      if (advisoryIds.length === 0 || !range) {
+        errors.push(`${identity} has no stable advisory identity or affected range`);
+      } else if (!sameStrings(finding.advisoryIds, advisoryIds) || finding.range !== range) {
+        errors.push(`${identity} advisory identity or affected range changed`);
       }
       if (finding.auditScope !== auditScope) {
         errors.push(
@@ -178,6 +197,32 @@ export function evaluateDependencyAuditReports(
 
 function findingIdentity(workspace, packageName) {
   return `${workspace}/${packageName}`;
+}
+
+function collectAdvisoryIds(packageName, vulnerabilities, seen = new Set()) {
+  if (seen.has(packageName)) return [];
+  seen.add(packageName);
+  const entry = vulnerabilities?.[packageName];
+  const ids = [];
+  for (const via of entry?.via ?? []) {
+    if (typeof via === "string") {
+      ids.push(...collectAdvisoryIds(via, vulnerabilities, seen));
+    } else if (via && typeof via === "object") {
+      if (via.source !== undefined && via.source !== null) ids.push(`npm:${via.source}`);
+      else if (isNonEmptyString(via.url)) ids.push(via.url.trim());
+    }
+  }
+  return [...new Set(ids)].sort(compareCodeUnits);
+}
+
+function sameStrings(left, right) {
+  if (!Array.isArray(left) || left.length !== right.length) return false;
+  const normalized = [...left].sort(compareCodeUnits);
+  return normalized.every((value, index) => value === right[index]);
+}
+
+function compareCodeUnits(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function sortObserved(findings) {

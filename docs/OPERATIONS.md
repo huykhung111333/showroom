@@ -99,42 +99,24 @@ https://vite.dev/guide/backend-integration.html#using-vite-manifest.
 
 ## Dependency vulnerability gate (SEC-003, SEC-004)
 
-Two independently-maintained gates both run as part of `release:verify` —
-kept both after a branch merge rather than guessing which exception set is
-still current without a fresh `npm audit` run to check.
-
-`scripts/audit-gate.js` runs `npm audit --omit=dev` for `backend`,
-`frontend`, and `workers/asset-proxy`. Any high/critical finding in the
-production dependency graph fails the gate unless it matches an approved,
-unexpired entry in `security-exceptions.json` (repo root). Dev/build-only
-findings — present with a plain `npm audit` but not with `--omit=dev` — are
-reported for visibility only and never gate.
-
-Each exception entry must record `package`, `workspace`, `advisory`,
-`reachability` (why the vulnerable code path is not exposed in production),
-`mitigation`, `owner`, `expiry` (ISO date; expired entries fail the gate
-again), and `approved: true`. As of 2026-07-25 seven approved exceptions
-cover: the `sharp`/`ndarray-pixels`/`@gltf-transform/functions` chain
-(vulnerable nested `sharp@0.34.5`, only reachable from the manually-invoked
-`backend/scripts/optimizeAssets.js`, never loaded by the running server) and
-the `prisma`/`@prisma/dev`/`find-my-way` chain (reachable only via
-`@prisma/client`'s `prisma` peerDependency edge, never imported by server
-code); and frontend's `react-router` RSC-mode CSRF advisory (this app never
-enables RSC). All seven expire 2026-10-23 — re-review before then. Fixing any
-of them for real needs a semver-major dependency bump (`@gltf-transform/functions@3.4.2`
-with a representative GLB/texture corpus pass, or `react-router@8` with a
-routing/E2E regression pass) and is tracked separately, not done as part of
-wiring this gate.
-
-`npm run security:audit` (`scripts/verify-dependency-audits.js`) is a second,
-independently-maintained gate against `scripts/dependency-audit-policy.json`
-— the machine-readable reachability inventory for backend, frontend, and
-asset Worker npm advisories. It re-runs both tracked source commands
+`npm run security:audit` (`scripts/verify-dependency-audits.js`) is the single
+canonical dependency gate used by `release:verify`. It evaluates
+`scripts/dependency-audit-policy.json`, the machine-readable reachability
+inventory for backend, frontend, and asset Worker npm advisories. It re-runs
+both tracked source commands
 (`npm audit --omit=dev --json` and `npm audit --json`) in every workspace.
 Runtime high/critical findings must carry a temporary exception with owner,
 mitigation, and unexpired date; unclassified, stale, or still-pending
 remediation entries fail closed. Development-only findings remain separately
-reported.
+reported. Policy matches the exact npm advisory ID set and affected range for
+each workspace/package; a new advisory on an excepted package is not inherited
+by the old exception.
+
+As verified on 2026-08-09, all workspaces report zero production and zero
+development findings. Frontend's transitive `nanoid` is patched at `3.3.18`,
+and an empty `findings` array is an explicitly valid policy state. The obsolete
+package-level `security-exceptions.json` and `scripts/audit-gate.js` were
+removed so a stale package name cannot silently waive a future advisory.
 
 The backend pins every transitive Sharp edge to the direct patched Sharp line
 through npm's documented `$sharp` override reference:
@@ -142,13 +124,6 @@ https://docs.npmjs.com/files/package.json/#overrides. Do not remove that
 override until `ndarray-pixels` declares a non-vulnerable compatible range.
 After any GLTF/image dependency change, run the dependency-tree assertion and
 the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
-
-**Follow-up (not yet done):** the two gates above overlap significantly —
-`prisma`, `@prisma/dev`, and `react-router` each appear in both exception
-files with different dispositions/expiries, a leftover of merging two
-branches that built this independently. Consolidate into one canonical
-exception file after a fresh `npm audit` run confirms which findings are
-still live.
 
 ## Backup/restore drill (O2) — completed 2026-07-26
 
@@ -183,8 +158,9 @@ PostgreSQL client tools on the host.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Render runs the API service's `npm run prisma:migrate:deploy` as its
-   `preDeployCommand` before starting the new release. A failed migration must
+3. Render runs `npm run asset-cleanup:migration-preflight && npm run
+   prisma:migrate:deploy` as the API service's `preDeployCommand` before
+   starting the new release. A failed preflight or migration must
    fail the deployment and leave the previous release serving traffic.
    `npm start` is schema-read-only; keep migrations additive and backward
    compatible rather than adding migration work back to process startup.
@@ -196,20 +172,23 @@ PostgreSQL client tools on the host.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
-`render.yaml`'s `showroom-api` web service runs `prisma migrate deploy` as a
-`preDeployCommand` — after build, before the new instance receives traffic
+`render.yaml`'s `showroom-api` web service runs the read-only asset-cleanup
+migration preflight followed by `prisma migrate deploy` as a `preDeployCommand`
+— after build, before the new instance receives traffic
 (DEP-002). A failed migration fails the deploy and leaves the previous
 instance serving; `startCommand` (`node src/server.js`) intentionally does
 not also run migrations, so this pre-deploy step is production's only
-migration path. `backend/package.json`'s `start` script still runs
-`prisma migrate deploy` too, but that script is not what Render invokes — it
-remains only for non-Render invocations (e.g. a manual `npm start`).
+migration path. `backend/package.json`'s `start` script runs only
+`node src/server.js`; neither Render nor a manual `npm start` applies a
+migration. Every deployment must run the preflight and migration as a separate
+pre-deploy step and verify both before the new process receives traffic.
 
 Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
 provider settings match the repository.
 
-Provider facts were re-verified read-only on 2026-07-30:
+Provider facts were re-verified on 2026-08-09 (Render API read-back, plus
+production readiness request):
 
 - Vercel project `showroom` is a Vite project rooted at `frontend`, tracks
   production branch `main`, and has the verified production domain
@@ -217,11 +196,19 @@ Provider facts were re-verified read-only on 2026-07-30:
   tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
   Permissions-Policy headers.
 - Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
-  is live on the `free` plan in Singapore. Its live settings currently have no
-  `healthCheckPath` and no pre-deploy command; this differs from
-  `render.yaml` (`/api/ready` and `npm run prisma:migrate:deploy`). Treat this
-  as unresolved production configuration drift and do not assume Blueprint
-  values have been applied.
+  is live on the `free` plan in Singapore. Its read-back settings bind
+  `/api/ready` and retain `npm run asset-cleanup:migration-preflight && npm run
+  prisma:migrate:deploy`; a live readiness request returned `200`. Render
+  documents pre-deploy execution as a paid-service feature, so this retained
+  setting is **not an active migration gate while the service remains free**.
+  The service remains single-instance/free, so it also lacks the required
+  production availability and recovery guarantees.
+- Render service `showroom-api-staging` also has `/api/ready` and its readiness
+  request returned `200` on 2026-08-09, but remains on the `free` plan and its
+  current live deployment is the older `a57aa05` revision. Render did not retain
+  a pre-deploy command for this free service. Do not use it as staging evidence
+  until it is deployed from the candidate under an independently executed
+  migration gate.
 - Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
   `free` plan. Render's current backup contract provides no PITR or logical
   backup export for free instances. The successful manual `pg_dump` restore
@@ -378,6 +365,24 @@ required, is a scheduled retention concern (DATA-003/X5), not part of this
 immediate-closure action. Closing one account never deletes a Product or
 Showroom it referenced (favorites/history only ever reference content the
 customer never owned).
+
+Avatar completion deliberately preserves the original client-writable staging
+object until the later of upload expiry or the capability expiry persisted after
+provider signing, plus five minutes. The periodic profile-media queue then
+deletes completed staging objects. A process that dies after creating the
+server-only final object leaves a fenced `PROCESSING` claim; the watchdog must
+win a stale-claim CAS before scheduling cleanup. Final deletion rechecks both
+the persisted SHA-256 and absence of a live `UserProfile.avatarKey` reference.
+Operators must not delete these keys earlier or substitute an age-only R2
+lifecycle rule.
+The R2 profile-media adapter intentionally refuses queued deletion because a
+GET/checksum followed by DeleteObject is still non-atomic. Queue growth must be
+monitored and drained only by the approved presign-freeze maintenance executor;
+the local provider continues to process the queue directly.
+Keep the production avatar/profile feature flag disabled until that executor,
+queue monitoring, and a staging cleanup/rollback rehearsal exist. The reserved
+`user-content/avatars/` and `user-content/avatar-uploads/` prefixes must never be
+registered as ordinary Asset keys or passed to raw Asset cleanup.
 
 Verified end-to-end with a real browser (chrome-devtools) against a local
 dev server: register → check-email → verify → login, and separately
@@ -604,6 +609,21 @@ reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
+New Admin uploads use `POST /api/admin/uploads/sessions`. The browser keeps only
+the idempotency key/session ID in session storage (never a signed URL or admin
+credential), PUTs to the exact session staging key, then calls the session
+complete endpoint. An Asset is created only after validation and promotion.
+Deploy migration `20260804123000_add_asset_upload_sessions` and the backend
+before deploying the frontend that calls this endpoint. The old
+`POST /api/admin/uploads` path remains available only for retrying an existing
+INVALID/MISSING upload Asset during the additive migration.
+
+The Admin “Validate all” action creates or resumes an `AssetValidationRun` and
+processes at most 50 snapshot members per request. Continue with the returned
+`runId` until `complete=true`; cumulative `processed/succeeded/failed/remaining`
+are durable DB counts, not page-local estimates. Migration
+`20260804110000_add_asset_validation_runs` must be applied first.
+
 ```powershell
 cd backend
 npm run preview:worker
@@ -812,10 +832,60 @@ authored content or PII). This is what should feed an eventual O3/OPS-002
 alert once an uptime/alerting destination exists; today it's a manual
 check, not a subscribed alert.
 
+### Upload-session expiry sweep
+
+Apply migration `20260804133000_add_upload_session_sweeper` before enabling the
+sweep. The command processes at most 50 total session candidates per invocation
+across expiry and terminal reconciliation, and is read-only by default:
+
+```powershell
+cd backend
+npm run upload-session:sweep:dry-run
+$env:TARGET_ENVIRONMENT="staging"
+npm run upload-session:sweep
+```
+
+Execute mode additionally requires `DATABASE_URL`, exact agreement between
+`TARGET_ENVIRONMENT` and `SHOWROOM_ENVIRONMENT`, and—for staging/production—
+independently supplied expected DB/storage/public-endpoint fingerprints plus
+backend and Worker revisions. Production also requires
+`--allow-production-cleanup --confirm-production-cleanup` on the underlying
+script. A session is not eligible until both its session TTL and the maximum
+persisted presigned-capability expiry have elapsed plus five minutes of grace.
+`cleanupHold`, `recoveryRequired`, or an active cleanup claim always blocks a
+new cleanup attempt. Expired/cancelled/failed sessions are eligible only without
+an Asset. A completed session is eligible only with its Asset link intact, and
+only its exact staging key is reconciled; the final key and Asset row are never
+mutated by this sweep. Cancel and staged validation failure intentionally retain
+bytes until these conditions are met.
+
+The sweeper never falls back to ordinary `deleteObject`. It deletes staging
+bytes only through a provider's verified `deleteObjectIfMatch` contract using
+the exact observed generation/ETag. Before HEAD/delete it acquires a unique,
+durable cleanup claim with a compare-and-set over terminal state, hold,
+recovery, Asset link and row version. An interrupted claim is not automatically
+reaped: it requires operator reconciliation because blindly retrying an
+unknown storage step could delete a changed generation. After deletion the
+sweeper immediately confirms absence, then checks again after 15 minutes. A
+reappearing object is retained and the session enters `recoveryRequired`.
+The current R2 adapter intentionally has no conditional delete implementation,
+so an R2 object produces `CONDITIONAL_DELETE_UNAVAILABLE` and process exit code
+2. This reflects the provider contract: Cloudflare's current S3 compatibility
+table lists conditionals for GET/HEAD/PUT but not DeleteObject, and the Workers
+binding exposes `delete(key)` without `onlyIf`. Do not emulate a conditional
+delete with HEAD→DELETE. An age-only lifecycle rule is also not approved, even
+on `uploads/sessions/`, because provider lifecycle cannot observe DB
+`cleanupHold`/`recoveryRequired` and could erase recovery evidence. R2 staging
+bytes therefore remain fail-closed until a real presign-freeze authority drains
+every capability plus grace and a separately approved maintenance executor
+performs deletion while that freeze is held, or the provider exposes an atomic
+conditional delete primitive. Staging negative controls, provider read-back and
+alert rehearsal remain mandatory before any production deletion.
+
 ## Data retention (DATA-003)
 
 `backend/src/lib/retentionService.js` defines explicit, bounded-batch
-retention for the six categories DATA-003 requires. Each category deletes at
+retention for the bounded categories below. Each category deletes at
 most one bounded batch (`RETENTION_BATCH_LIMIT = 500` rows) per invocation —
 draining a large backlog means running the script repeatedly (e.g. on a
 schedule), not widening the batch.
@@ -828,6 +898,7 @@ schedule), not widening the batch.
 | `accountToken` | 30 days | used, or expired, more than N days ago |
 | `closedAccount` | 90 days | an ACC-004-anonymized `CUSTOMER` row (`status: DISABLED`, email matching `closed-*@closed.invalid`) whose `updatedAt` (the closure timestamp — there is no separate `closedAt` column) is more than N days old. Scoped tight enough that a STAFF account an admin merely disabled can never match. |
 | `previewJob` | 30 days | a terminal (`READY`/`FAILED`) `AssetPreviewJob` bookkeeping row, more than N days past `completedAt`. The referenced output *asset* is never touched here — see `preview:cleanup` above for orphaned preview assets, which is judged by reference, not age. |
+| `assetValidationRun` | 30 days | a completed full-library validation run more than N days past `completedAt`; child results cascade. PENDING/RUNNING runs are never removed by retention. |
 | `softDeletedRecord` | 30 days | an Asset/Product/Showroom row with `deletedAt` set, more than N days ago. Nothing in the app sets `deletedAt` yet (grep confirms it exists only as a read-side filter), so this is currently a no-op — it exists so a future soft-delete write path has a tested hard-delete counterpart from day one. Assets get an extra reference check before hard-delete (mirrors `cleanup-assets.js`) and are skipped, not deleted, if still referenced. |
 
 Every window is a deliberate policy choice, not a technical constraint, and
@@ -845,10 +916,178 @@ delete`/sample ids per category. `retention:cleanup` (`--execute
 --confirm-delete`) requires an explicit `TARGET_ENVIRONMENT=local|staging|
 production` and refuses to run against a production-looking `DATABASE_URL`
 unless `TARGET_ENVIRONMENT=production` plus `--allow-production-delete
---confirm-production-delete` are also passed — the same safety rails as
-`cleanup-assets.js`. Always run the dry-run first and keep its output for
-comparison with the applied run, same as the preview-cleanup convention
-above.
+--confirm-production-delete` are also passed. Always run the dry-run first and
+keep its output for comparison with the applied run, same as the
+preview-cleanup convention above.
+
+`scripts/cleanup-assets.js` is now a read-only legacy classifier. Its old
+`--execute` path is deliberately disabled because it cannot provide an exact
+approved manifest, durable per-candidate journal, quarantine integrity proof,
+or DB/R2 crash recovery. Do not substitute direct SQL or R2 deletion. Asset
+cleanup writes remain unavailable until the manifest-driven executor in
+`tasks/plan.md` passes focused tests and staging apply/rollback rehearsal.
+The Admin `DELETE /api/admin/assets/:id` and `POST
+/api/admin/assets/delete-invalid` paths are also fail-closed with
+`ASSET_DELETION_REQUIRES_APPROVED_CLEANUP`; the Admin UI does not expose these
+actions. Legacy provisional-Asset upload create/complete/cancel endpoints are
+also disabled outside tests with `LEGACY_ASSET_UPLOAD_DISABLED`, and their retry
+panel is hidden; operator triage must not re-enable their unfenced write path.
+The implemented core can build a bounded typed inventory, canonicalize
+and SHA-256 a versioned cleanup manifest, and fail a dry-run on exact live
+inventory digest, runtime binding, live-reference, AssetUsage reconciliation,
+row-version, upload-session ownership/capability state, private object identity,
+or live public HEAD+Range identity uncertainty. Approval also rejects inventory
+older than five minutes, incomplete per-Asset coverage, AssetUsage cardinality
+drift, missing write-lock/presign-freeze evidence, and batches above five cleanup
+units (the production canary is exactly one). A cleanup unit is the logical
+Asset plus its approved row/final/staging records, not each raw candidate row;
+the canonical candidate identities are bound to approval by
+`candidateSetDigest`. Database scans stop at a hard
+10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
+object/public probes use fixed concurrency and abort timed-out private HEADs.
+Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
+and application-enforced append-only candidate event journal. Migration
+`20260804154000_add_asset_presign_leases` makes every active Admin upload path
+(upload sessions, legacy compatibility path, and signed avatar uploads) register
+a conservative capability lease before signing. The historical
+`20260804155000_harden_asset_cleanup_coordination` checksum is unchanged.
+Forward preflight `20260804154500_preflight_asset_cleanup_coordination` rejects
+pre-existing operations before coordination DDL and installs a temporary DB
+trigger that fences new registration until hardening finishes. Its transaction
+takes the cleanup advisory lock and a table lock before the zero-row check, so
+registration cannot enter between the check and trigger installation; such
+state must be reconciled rather than guessed. Transactional forward migration
+`20260804156000_bind_asset_cleanup_approval` takes the maintenance advisory
+lock and adds candidate digest/logical-unit, DB fingerprint, backend revision,
+deployment epoch, approval expiry, and attestation fields with idempotent column
+creation for the one recognized interim layout, then removes the temporary
+trigger. Render first runs `npm run asset-cleanup:migration-preflight`, which
+accepts only recognized ordered states across cleanup migrations `154500`
+through `157000`, requiring zero cleanup operations until the binding migration
+has applied. Current schema may retain durable cleanup history. It binds all four migration
+checksums, the target `DATABASE_URL?schema=`, tracked cleanup-column
+type/nullability/default contracts, the temporary fence, and the runtime
+identity singleton contract. Unknown cleanup checksums or tracked-contract drift
+fail closed; this sentinel is not a general whole-database drift detector.
+Migration `20260804157000_add_asset_runtime_identity` creates a constrained
+singleton installation UUID used in database binding. `verify-migrations.js` proves a
+schema-clean preflight failure and upgrade from an already-applied historical
+`155000` checksum and the recognized interim layout, plus real concurrent insert
+blocking between the zero-row check and committed trigger. It also deploys into
+a non-`public` target schema and proves a nullable-column drift is rejected.
+
+If `20260804154500_preflight_asset_cleanup_coordination` is recorded failed
+because operations already existed, first preserve evidence and reconcile those
+operations under explicit authorization. After the read-only preflight reports
+an accepted zero-operation layout, and only then, mark that migration for retry:
+
+```bash
+npx prisma migrate resolve --rolled-back 20260804154500_preflight_asset_cleanup_coordination
+npm run asset-cleanup:migration-preflight
+npm run prisma:migrate:deploy
+```
+
+Never use `migrate resolve` to bypass unreconciled rows, an unknown checksum, or
+schema drift.
+Lease registration and cleanup activation share an advisory lock. `ACTIVE`
+leases block indefinitely; settled/unknown deadlines are recomputed after the
+signing callback, and activation also checks persisted upload/avatar capability
+expiry plus five minutes. After the lease-aware backend revision is live on all
+signers, attest that exact revision and start the 24h05 pre-lease drain with:
+
+```bash
+npm run asset-cleanup:attest-presign-deployment -- \
+  --expected-backend-revision=<sha> \
+  --expected-backend-deployment-epoch=sha256:<digest> \
+  --expected-database-fingerprint=sha256:<digest>
+```
+
+`TARGET_ENVIRONMENT` must equal `SHOWROOM_ENVIRONMENT`; the expected SHA,
+deployment-epoch fingerprint and database fingerprint must match the running
+process and connected `DATABASE_URL`. On the current single-instance Render API,
+the epoch is derived from Render's documented unique `RENDER_INSTANCE_ID`;
+non-Render environments derive it from `ASSET_PRESIGN_DEPLOYMENT_EPOCH`, whose
+nonce must change for every deployment/restart, including a rollback or same-SHA
+redeploy (https://render.com/docs/environment-variables). Registration persists
+`approvalValidUntil`, the earlier of manifest expiry and the five-minute
+inventory freshness boundary. A new operation rejects an expired artifact, but
+an exact lost-response retry returns the already committed operation even after
+expiry. PostgreSQL `clock_timestamp()` is read only after the maintenance lock
+is acquired, so lock contention cannot preserve a stale transaction-start time.
+That trusted wall clock gates the single atomic `PLANNED` to
+`RUNNING` activation; per-candidate registration cannot strand an already
+running multi-candidate operation at the expiry boundary. Activation compares
+the operation and barrier to the current process's environment, DB fingerprint,
+revision, and deployment epoch. Every later journal mutation, rollback-state
+change, and non-idempotent finalization rechecks the same runtime binding; a
+restart, deploy, or restore requires separately authorized recovery rather than
+continuing under copied state. Production additionally requires
+`--allow-production-attestation --confirm-production-attestation`. Never roll
+back to a pre-lease signer after attestation. If that occurs, roll forward to
+the lease-aware revision, re-attest, and wait the full drain again. Do not clear
+a crashed `ACTIVE` lease manually.
+Successful settled leases older than 30 days are pruned only by the explicitly
+confirmed `npm run upload-session:sweep`; `ACTIVE` and `UNKNOWN` evidence is
+never removed by that retention path.
+
+Local and private R2 providers can create a private
+`cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
+source. `cleanup-quarantine/` is reserved: ordinary Asset keys and every generic
+provider put, presigned PUT, presigned read, promotion, public-URL resolution,
+and unprivileged delete reject it, including mixed-case variants.
+`quarantineObject` alone may
+write the exact lowercase `<operation-uuid>/<source-key>` mapping. Local bytes live outside the public
+`/storage` root and use a strong file generation fence; reconciliation
+re-inspects the current source path after hashing. The destination is no-clobber
+and both byte streams must produce the same SHA-256; R2 source GET is additionally
+ETag-fenced. A retry
+reconciles an exact existing copy after crash/lost response and rejects any
+digest drift. The schema-v2 create-only filesystem evidence adapter exact-replays
+identical canonical records whose digest also binds the environment, and rejects
+conflicting replay/symlinked boundaries/unknown
+environments, and remains local/staging-only rather than provider WORM. There is still deliberately
+no apply command. The remaining mandatory blockers are: an enforced lock/lease
+for every content/reference writer and non-HTTP worker, a production external
+append-only authority, crash-safe apply/compensation and exact-key restore,
+staging late-PUT/apply/rollback rehearsal, selective DB graph rollback, and
+production authorization. Before any attestation, provider evidence must also
+prove the old Render signer no longer serves traffic and the API remains a
+single instance. `RENDER_INSTANCE_ID` identifies only the current instance; a
+multi-instance service requires a separate deployment-wide convergence design.
+
+The database fingerprint hashes the credential-free endpoint/schema together
+with the `AssetRuntimeIdentity.installationId` singleton, current PostgreSQL
+database OID, and external `ASSET_DATABASE_GENERATION` nonce. The nonce lives in
+the provider control plane, outside database backups, is mandatory for cleanup
+evidence, and must be a new random value after every restore/clone/swap. A
+logical restore/recreate also changes the OID. For every approved restore, keep
+the API and all cleanup executors stopped, select the exact target schema from
+`DATABASE_URL?schema=`, rotate both the external nonce and installation UUID,
+and reconcile every `RUNNING`, `FAILED`, or `ROLLBACK_REQUIRED` operation under
+explicit recovery authority before service resumes:
+
+```sql
+BEGIN;
+LOCK TABLE "<target_schema>"."AssetRuntimeIdentity" IN ACCESS EXCLUSIVE MODE;
+UPDATE "<target_schema>"."AssetRuntimeIdentity"
+SET "installationId" = gen_random_uuid()::text
+WHERE "id" = 'primary';
+COMMIT;
+```
+
+Verify exactly one row changed and query active cleanup statuses in the same
+qualified schema. Do not resume while any active state is unreconciled. Prove an
+old active operation now fails `CLEANUP_RUNTIME_BINDING_MISMATCH`; never copy an
+approval/barrier across rotation. Manifest collection requires
+`SHOWROOM_ENVIRONMENT`, the deployed backend
+revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source
+(`RENDER_INSTANCE_ID`, or the rotated `ASSET_PRESIGN_DEPLOYMENT_EPOCH`
+fallback), and
+`ASSET_WORKER_REVISION` plus the external `ASSET_DATABASE_GENERATION`. DB and storage identities are emitted only as SHA-256
+fingerprints; the raw installation UUID and DB OID are not emitted. Staging must use the separate `showroom-staging-assets` R2 bucket
+and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
+with `npm run deploy:staging:dry-run`, then create/bind/deploy only after
+Cloudflare authentication and provider read-back.
 
 ## External smoke and rollback
 
@@ -859,6 +1098,13 @@ npm run staging:read
 npm run staging:account
 npm run staging:write
 ```
+
+`staging:write` is currently intentionally fail-closed before any mutation.
+The retired smoke used the legacy provisional-Asset upload API and depended on
+the disabled hard-delete endpoint, so it could not prove self-cleanup. Re-enable
+this gate only after its replacement uses `AssetUploadSession`, requires the
+dedicated staging Worker URL, and cleans through the approved
+manifest/journal/quarantine executor with verified rollback.
 
 External writes, migrations, backfills, R2 repair, push/deploy, and final GO need
 explicit authorization. Rollback application code independently from additive

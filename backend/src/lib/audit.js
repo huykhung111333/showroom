@@ -62,7 +62,7 @@ export const AUDIT_ACTIONS = [
   "organization.enable",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "Product", "Environment", "Showroom", "User", "Organization"];
+export const AUDIT_TARGET_TYPES = ["Asset", "AssetUploadSession", "Product", "Environment", "Showroom", "User", "Organization"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|avatar.?key|bytes|cookie|credential|hash|password|presigned|secret|stack|token|upload.?key|url/i;

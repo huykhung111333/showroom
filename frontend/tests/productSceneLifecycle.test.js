@@ -76,6 +76,46 @@ test("controller reaches ready and prepares the renderer exactly once", () => {
   controller.dispose();
 });
 
+test("a resource that becomes ready cannot be overwritten by its stale timeout", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = createSceneLifecycleController({
+    generation: "g1",
+    manifest: [{ id: "model", required: true, canDegrade: false }],
+    timeouts: { model: 8_000 },
+  });
+  controller.start();
+
+  t.mock.timers.tick(2_000);
+  controller.reportResourceReady("model");
+  controller.completeRendererPreparation("ready");
+  assert.equal(controller.getState().status, "ready");
+
+  t.mock.timers.tick(10_000);
+  assert.equal(controller.getState().status, "ready");
+  assert.equal(controller.getState().resources.model, "ready");
+
+  controller.dispose();
+});
+
+test("a resource failure keeps its original reason after the timeout budget passes", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = createSceneLifecycleController({
+    generation: "g1",
+    manifest: [{ id: "model", required: true, canDegrade: false }],
+    timeouts: { model: 8_000 },
+  });
+  controller.start();
+
+  controller.reportResourceFailed("model", "HTTP_404");
+  t.mock.timers.tick(8_000);
+
+  assert.equal(controller.getState().status, "failed");
+  assert.equal(controller.getState().resources.model, "failed");
+  assert.equal(controller.getState().result, "HTTP_404");
+
+  controller.dispose();
+});
+
 test("a disposed controller ignores every further event, including its own late completion", () => {
   const controller = createSceneLifecycleController({ generation: "g1", manifest });
   controller.start();

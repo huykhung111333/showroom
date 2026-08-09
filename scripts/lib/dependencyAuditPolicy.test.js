@@ -23,20 +23,14 @@ const releaseVerifySource = await readFile(
   "utf8",
 );
 
-test("tracked dependency findings form a valid reachability inventory", () => {
+test("the current empty finding inventory is valid after remediation", () => {
   assert.deepEqual(validateDependencyAuditPolicy(policy), []);
-  assert.deepEqual(
-    [...new Set(policy.findings.map(({ workspace }) => workspace))].sort(),
-    ["backend", "frontend", "workers/asset-proxy"],
-  );
+  assert.deepEqual(policy.findings, []);
 });
 
 test("temporary exceptions require an owner, mitigation, and future expiry", () => {
-  const invalid = structuredClone(policy);
-  const exception = invalid.findings.find(
-    ({ disposition }) => disposition === "temporary-exception",
-  );
-  assert.ok(exception, "fixture policy must exercise temporary exceptions");
+  const invalid = structuredClone(fixture.policy);
+  const exception = invalid.findings.find(({ disposition }) => disposition === "temporary-exception");
   exception.owner = "";
   exception.mitigation = "";
   exception.expiresOn = "2020-01-01";
@@ -50,7 +44,7 @@ test("temporary exceptions require an owner, mitigation, and future expiry", () 
 });
 
 test("production high and critical findings cannot be silently monitored", () => {
-  const invalid = structuredClone(policy);
+  const invalid = structuredClone(fixture.policy);
   const finding = invalid.findings.find(
     ({ auditScope, severity }) =>
       auditScope === "production" && ["high", "critical"].includes(severity),
@@ -115,6 +109,29 @@ test("audit evaluation fails a production high still assigned to remediation", (
       fixture.reports,
       policyWithRemediation,
     ).errors.some((error) => error.includes("remains unapproved")),
+  );
+});
+
+test("an exception cannot waive a different advisory on the same package", () => {
+  const reports = structuredClone(fixture.reports);
+  for (const report of [reports[0].production, reports[0].full]) {
+    report.vulnerabilities["runtime-package"].via.push({ source: 9999, title: "new advisory" });
+  }
+  assert.ok(
+    evaluateDependencyAuditReports(reports, fixture.policy).errors.some(
+      (error) => error.includes("advisory identity") && error.includes("runtime-package"),
+    ),
+  );
+});
+
+test("an exception cannot waive a changed affected range", () => {
+  const reports = structuredClone(fixture.reports);
+  reports[0].production.vulnerabilities["runtime-package"].range = "<4.0.0";
+  reports[0].full.vulnerabilities["runtime-package"].range = "<4.0.0";
+  assert.ok(
+    evaluateDependencyAuditReports(reports, fixture.policy).errors.some(
+      (error) => error.includes("affected range") && error.includes("runtime-package"),
+    ),
   );
 });
 

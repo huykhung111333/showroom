@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { safeStorageKeySchema } from "./productSchemas.js";
+import { isAssetStorageKeyAllowed } from "../lib/assetRules.js";
 
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 const assetStatus = z.enum(["PENDING", "READY", "INVALID", "MISSING"]);
 const previewableAssetKind = z.enum(["MODEL", "HDR"]);
+const assetStorageKeySchema = safeStorageKeySchema.refine(isAssetStorageKeyAllowed, {
+  message: "Asset key uses a reserved non-Asset namespace",
+});
 export const assetPurposeTag = z.enum([
   "PRODUCT_GALLERY",
   "PRODUCT_THUMBNAIL",
@@ -17,7 +21,7 @@ export const assetPurposeTag = z.enum([
 
 export const assetCreateSchema = z
   .object({
-    key: safeStorageKeySchema,
+    key: assetStorageKeySchema,
     kind: assetKind,
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
@@ -28,7 +32,7 @@ export const assetCreateSchema = z
 
 export const assetUpdateSchema = z
   .object({
-    key: safeStorageKeySchema.optional(),
+    key: assetStorageKeySchema.optional(),
     kind: assetKind.optional(),
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
@@ -47,5 +51,11 @@ export const assetPreviewBackfillSchema = z
 export const assetPreviewImageSchema = z
   .object({
     imageAssetId: z.string().trim().min(1),
+  })
+  .strict();
+
+export const assetValidationRunAdvanceSchema = z
+  .object({
+    runId: z.string().uuid().optional(),
   })
   .strict();

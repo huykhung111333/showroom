@@ -10,8 +10,10 @@ test("viewer captures pointer gestures and cleans up global completion listeners
   assert.match(viewer, /onPointerDownCapture=\{beginPointerGesture\}/);
   assert.match(viewer, /window\.addEventListener\("pointermove"/);
   assert.match(viewer, /window\.addEventListener\("pointerup"/);
+  assert.match(viewer, /window\.addEventListener\("lostpointercapture"/);
   assert.match(viewer, /window\.removeEventListener\("pointermove"/);
   assert.match(viewer, /window\.removeEventListener\("pointerup"/);
+  assert.match(viewer, /window\.removeEventListener\("lostpointercapture"/);
 });
 
 test("product activation consumes the tracked product gesture", () => {
@@ -19,7 +21,13 @@ test("product activation consumes the tracked product gesture", () => {
 });
 
 test("free-roam center raycasting includes instanced placement proxies", () => {
-  assert.match(viewer, /placement-proxy-\$\{placement\.id\}/);
+  assert.match(viewer, /raycastTargetsRef/);
+  assert.match(viewer, /onPlacementObjectRef=/);
+  assert.match(viewer, /placementHitProxy/);
+});
+
+test("viewer pauses its background render loop while a product surface is open", () => {
+  assert.match(viewer, /frameloop=\{activePlacementId \|\| productListOpen \? "demand" : "always"\}/);
 });
 
 test("waypoint activation consumes the tracked waypoint gesture", () => {

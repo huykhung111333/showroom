@@ -9,6 +9,7 @@ export function createProfileMediaStorage(provider) {
     profileMediaWrite: provider.capabilities?.profileMediaWrite === true,
     signedRead: provider.capabilities?.signedRead === true,
     authenticatedRead: provider.capabilities?.authenticatedRead === true,
+    safeProfileMediaDelete: provider.capabilities?.safeProfileMediaDelete === true,
   });
 
   return {
@@ -34,21 +35,30 @@ export function createProfileMediaStorage(provider) {
       const boundedMaxBytes = validateMaxBytes(maxBytes);
       return provider.readObject(key, { maxBytes: boundedMaxBytes });
     },
-    async putObject(key, body, contentType) {
+    async putObject(key, body, contentType, options) {
       requireCapability(capabilities.profileMediaWrite, "write");
       requireMethod(provider.putObject, "write");
       if (Buffer.byteLength(body) > PROFILE_MEDIA_MAX_BYTES) {
         throw new StorageOperationError("profile media size validation");
       }
-      return provider.putObject(key, body, contentType);
+      return provider.putObject(key, body, contentType, options);
     },
-    async promoteObject(sourceKey, destinationKey) {
+    async inspect(key) {
+      requireCapability(capabilities.profileMediaWrite, "inspection");
+      requireMethod(provider.inspect, "inspection");
+      return provider.inspect(key);
+    },
+    async promoteObject(sourceKey, destinationKey, options) {
       requireCapability(capabilities.profileMediaWrite, "promotion");
+      if (options?.deleteSource === true) {
+        requireCapability(capabilities.safeProfileMediaDelete, "safe source delete");
+      }
       requireMethod(provider.promoteObject, "promotion");
-      return provider.promoteObject(sourceKey, destinationKey);
+      return provider.promoteObject(sourceKey, destinationKey, options);
     },
     async deleteObject(key) {
       requireCapability(capabilities.profileMediaWrite, "delete");
+      requireCapability(capabilities.safeProfileMediaDelete, "safe delete");
       requireMethod(provider.deleteObject, "delete");
       return provider.deleteObject(key);
     },

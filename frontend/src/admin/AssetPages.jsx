@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   AdminError,
-  ConfirmDialog,
   EmptyState,
   FormSkeleton,
   Modal,
@@ -36,8 +35,6 @@ import {
   completeUpload,
   createAsset,
   createUpload,
-  deleteAsset,
-  deleteInvalidAssets,
   loadAdminAsset,
   loadAdminAssetsPage,
   loadUploadCapabilities,
@@ -114,9 +111,9 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
   const [loadedKey, setLoadedKey] = useState(null);
   const [actionId, setActionId] = useState(null);
   const [error, setError] = useState(null);
-  const [showDeleteInvalidConfirm, setShowDeleteInvalidConfirm] = useState(false);
   const [referenceDialog, setReferenceDialog] = useState(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [validationProgress, setValidationProgress] = useState(null);
   const toast = useToast();
   const loading = loadedKey !== search;
 
@@ -250,29 +247,14 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     setActionId("all");
     setError(null);
     try {
-      const result = await validateAllAssets(adminApiKey);
+      const result = await validateAllAssets(adminApiKey, { onProgress: setValidationProgress });
       await load(listParams);
-      toast?.(t("assets.toastValidatedAll", { count: result.validated.length }));
+      toast?.(t("assets.toastValidatedAll", { count: result.processed ?? result.validated?.length ?? 0 }));
     } catch (err) {
       setActionId(null);
       setError(err);
-    }
-  }
-
-  async function deleteInvalid() {
-    setShowDeleteInvalidConfirm(false);
-    setActionId("delete-invalid");
-    setError(null);
-    try {
-      const result = await deleteInvalidAssets(adminApiKey);
-      await load(listParams);
-      const message = result.skipped > 0
-        ? t("assets.toastDeletedInvalidWithSkipped", { deleted: result.deleted, skipped: result.skipped })
-        : t("assets.toastDeletedInvalid", { deleted: result.deleted });
-      toast?.(message);
-    } catch (err) {
-      setActionId(null);
-      setError(err);
+    } finally {
+      setValidationProgress(null);
     }
   }
 
@@ -311,16 +293,6 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
 
   return (
     <section className="admin-list-page">
-      {showDeleteInvalidConfirm && (
-        <ConfirmDialog
-          title={t("assets.deleteAllInvalidTitle")}
-          description={t("assets.deleteAllInvalidDesc")}
-          confirmLabel={t("assets.deleteInvalidConfirm")}
-          confirmVariant="danger"
-          onConfirm={deleteInvalid}
-          onCancel={() => setShowDeleteInvalidConfirm(false)}
-        />
-      )}
       {referenceDialog && (
         <AssetModalFrame
           title={t("assets.referencedByTitle")}
@@ -396,11 +368,15 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 className="admin-assets-button admin-assets-button--primary"
                 aria-label={t("assets.validateAllAriaLabel")}
                 title={t("assets.validateAllAriaLabel")}
-                disabled={isBatchValidating || actionId === "delete-invalid"}
+                disabled={isBatchValidating}
                 onClick={validateAll}
               >
                 <CheckCheck size={14} />
-                <span className="admin-assets-button__label">{isBatchValidating ? t("assets.validating") : t("assets.validateAll")}</span>
+                <span className="admin-assets-button__label">
+                  {isBatchValidating
+                    ? `${t("assets.validating")}${validationProgress?.total !== undefined ? ` ${validationProgress.processed}/${validationProgress.total}` : ""}`
+                    : t("assets.validateAll")}
+                </span>
               </button>
               <ActionMenu
                 items={[
@@ -410,14 +386,6 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                     icon: RefreshCcw,
                     disabled: isBatchValidating || actionId === "preview-backfill",
                     onSelect: generateMissingPreviews,
-                  },
-                  {
-                    key: "delete-invalid",
-                    label: actionId === "delete-invalid" ? t("assets.deleting") : t("assets.deleteInvalid"),
-                    icon: Trash2,
-                    danger: true,
-                    disabled: isBatchValidating || actionId === "delete-invalid",
-                    onSelect: () => setShowDeleteInvalidConfirm(true),
                   },
                 ]}
               />
@@ -611,7 +579,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
   const [file, setFile] = useState(null);
   const [keySuffix, setKeySuffix] = useState("");
   const [isDragOver, setIsDragOver] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", status: "READY" });
+  const [form, setForm] = useState({ name: "", description: "" });
   const [state, setState] = useState({ phase: "idle", progress: 0, asset: null, error: null });
   const [controller, setController] = useState(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState(null);
@@ -679,20 +647,12 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
         signal: abortController.signal,
         onProgress: (progress) => setState((current) => ({ ...current, progress })),
       });
-      if (form.status === "READY") {
-        setState((current) => ({ ...current, phase: "validating", progress: 100 }));
-        const completed = await completeUpload(prepared.asset.id, adminApiKey);
-        setState({ phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, asset: completed, error: null });
-        if (modal && completed.status === "READY") {
-          closeAfterSuccess = true;
-          successMessage = t("assets.toastUploaded");
-        }
-      } else {
-        setState({ phase: "pending", progress: 100, asset: prepared.asset, error: null });
-        if (modal) {
-          closeAfterSuccess = true;
-          successMessage = t("assets.toastUploadedPending");
-        }
+      setState((current) => ({ ...current, phase: "validating", progress: 100 }));
+      const completed = await completeUpload(prepared.asset.id, adminApiKey);
+      setState({ phase: completed.status === "READY" ? "ready" : "invalid", progress: 100, asset: completed, error: null });
+      if (modal && completed.status === "READY") {
+        closeAfterSuccess = true;
+        successMessage = t("assets.toastUploaded");
       }
     } catch (error) {
       setState((current) => ({ ...current, phase: "failed", error }));
@@ -790,13 +750,6 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
                   <span className="admin-field-label-row">{t("assets.assetNameLabel")} <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
                   <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder={t("assets.assetNamePlaceholder")} />
                 </label>
-                <label>
-                  <span>{t("products.statusLabel")}</span>
-                  <select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}>
-                    <option value="READY">{t("assets.statusReadyOption")}</option>
-                    <option value="PENDING">{t("assets.statusPendingOption")}</option>
-                  </select>
-                </label>
                 <label className="admin-asset-form-grid__full admin-readonly-field">
                   <span>{t("assets.storageKeyLabel")} <span className="admin-asset-readonly-tag">{t("assets.autoTag")}</span></span>
                   <input value={key} readOnly disabled />
@@ -863,7 +816,6 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
   const [form, setForm] = useState({ name: "", description: "", status: "READY", key: "", kind: "MODEL" });
   const [asset, setAsset] = useState(null);
   const [state, setState] = useState({ loading: true, saving: false, validating: false, completing: false, deleting: false, regenerating: false, error: null });
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -965,22 +917,6 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
     }
   }
 
-  async function remove() {
-    setShowDeleteConfirm(false);
-    setState((current) => ({ ...current, deleting: true, error: null }));
-    try {
-      await deleteAsset(asset.id, adminApiKey);
-      if (modal) {
-        toast?.(t("assets.toastDeleted"));
-        onClose?.();
-      } else {
-        onNavigate(`/admin/assets?message=${encodeURIComponent(t("assets.toastDeleted"))}`);
-      }
-    } catch (error) {
-      setState((current) => ({ ...current, deleting: false, error }));
-    }
-  }
-
   const hasStagedUpload = asset?.status === "PENDING" && Boolean(asset?.metadata?.upload?.uploadKey);
   const invalidKey = !form.key.trim() || /^(?:https?:)?\/\//i.test(form.key) || form.key.includes("..") || form.key.includes("\\");
   const previewQueued = ["PENDING", "PROCESSING"].includes(asset?.previewStatus ?? "");
@@ -991,16 +927,6 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
 
   const content = (
     <section className={modal ? "admin-asset-modal-panel" : "admin-card"}>
-      {showDeleteConfirm && (
-        <ConfirmDialog
-          title={t("assets.deleteAssetTitle", { key: asset?.key })}
-          description={t("assets.deleteAssetDesc")}
-          confirmLabel={t("assets.deleteConfirm")}
-          confirmVariant="danger"
-          onConfirm={remove}
-          onCancel={() => setShowDeleteConfirm(false)}
-        />
-      )}
       {!modal && (
         <div className="admin-card-header">
           <div><h2>{t("assets.editHeading")}</h2><p>{asset?.key ?? assetId}</p></div>
@@ -1076,7 +1002,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
                 previewQueued={previewQueued}
                 onCompleteUpload={complete}
                 onValidate={validateCurrent}
-                onDelete={() => setShowDeleteConfirm(true)}
+                onDelete={null}
                 onAssetUpdated={(updated) => {
                   setAsset(updated);
                   setState((current) => ({ ...current, error: null }));
@@ -1241,11 +1167,9 @@ function AssetDetails({
   const references = asset.referencedBy ?? [];
   const showActions = hasStagedUpload || Boolean(onValidate) || Boolean(onDelete);
   const canUploadPreviewImage = Boolean(adminApiKey && onAssetUpdated);
-  const canRetryUpload =
-    Boolean(adminApiKey && onAssetUpdated) &&
-    ["INVALID", "MISSING"].includes(asset.status) &&
-    Boolean(asset.metadata?.upload) &&
-    !references.some((item) => ["PRODUCT_MODEL", "PRODUCT_THUMBNAIL"].includes(item.type));
+  // Provisional-Asset retry is disabled with its unsafe legacy backend path.
+  // New uploads use AssetUploadSession; existing rows require operator triage.
+  const canRetryUpload = false;
   const complexity = asset.metadata?.modelComplexity;
   const complexityBudget = asset.metadata?.modelComplexityBudget;
 

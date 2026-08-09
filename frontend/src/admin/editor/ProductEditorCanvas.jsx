@@ -12,6 +12,7 @@ import { resolveActiveVariant } from "../../canvas/variantMaterials";
 import { ScenePreparationCoordinator } from "../../scene-preparation/ScenePreparationCoordinator";
 import { useProductSceneLifecycle } from "../../scene-preparation/useProductSceneLifecycle";
 import { withRetryCacheBuster } from "../../scene-preparation/resourceRetryUrl";
+import { resolveModelLoadErrorKey } from "../../scene-preparation/modelLoadError";
 import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../../quality/useProductQuality";
 
@@ -263,6 +264,7 @@ export function ProductEditorCanvas() {
 
   const showNoModel = !modelUrl;
   const showLoadError = modelUrl && sceneState.status === "failed";
+  const modelLoadErrorKey = resolveModelLoadErrorKey(sceneState.result);
   const loadingPhase = ["assembled", "preparing"].includes(sceneState.status)
     ? "warming"
     : sceneState.status === "failed"
@@ -414,7 +416,7 @@ export function ProductEditorCanvas() {
       )}
       {showLoadError && (
         <div className="pe-canvas-no-model">
-          <p>{t("productEditorCanvas.modelFileNotFound")}</p>
+          <p>{t(`productEditorCanvas.${modelLoadErrorKey}`)}</p>
           <button type="button" className="pe-canvas-retry-btn" onClick={handleRetryModel}>
             {t("productEditorCanvas.retryModelLoad")}
           </button>

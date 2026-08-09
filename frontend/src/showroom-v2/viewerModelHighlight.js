@@ -26,6 +26,7 @@ export function cloneViewerHighlightMaterials(root) {
         baseEmissive,
         hasBaseEmission: hasVisibleEmission(baseEmissive),
         baseEmissiveIntensity: Number(material.emissiveIntensity ?? 0),
+        highlightable: material.transparent !== true && Number(material.opacity ?? 1) >= 0.98,
       });
       clonesBySource.set(source, material);
       return material;
@@ -40,11 +41,13 @@ export function applyViewerModelHighlight(bindings, highlighted) {
     const { material } = binding;
     if (binding.baseColor && material.color) {
       material.color.copy(binding.baseColor);
-      if (highlighted) material.color.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_COLOR_MIX);
+      if (highlighted && binding.highlightable) {
+        material.color.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_COLOR_MIX);
+      }
     }
     if (binding.baseEmissive && material.emissive) {
       material.emissive.copy(binding.baseEmissive);
-      if (highlighted) {
+      if (highlighted && binding.highlightable) {
         if (binding.hasBaseEmission) {
           material.emissive.lerp(PRODUCT_HIGHLIGHT_COLOR, PRODUCT_EMISSIVE_MIX);
           material.emissiveIntensity = binding.baseEmissiveIntensity;

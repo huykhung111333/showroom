@@ -160,7 +160,8 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   // escaping to cover the full browser viewport, but — unlike admin-preview —
   // it must still count real visitors' hotspot clicks, so it's excluded from
   // the recordHotspotClick skip below.
-  const embedded = mode === "admin-preview" || mode === "showroom-modal";
+  const showroomModal = mode === "showroom-modal";
+  const embedded = mode === "admin-preview" || showroomModal;
   const quickView = mode === "quick-view";
   const introConfig = viewerState.introConfig ?? product.introConfig;
 
@@ -393,14 +394,16 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
         moveTour(-1);
-      } else if (event.key === "Escape") {
+      } else if (event.key === "Escape" && !revealedHotspotId) {
         stopTour();
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
-  }, [quickView, tourEnabled, tourState.active]);
+  }, [quickView, revealedHotspotId, tourEnabled, tourState.active]);
 
   useEffect(() => {
     if (quickView || !hotspotNavigationEnabled || tourState.active) return undefined;
@@ -413,19 +416,33 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
         moveHotspotNavigation(-1);
-      } else if (event.key === "Escape" && activeHotspotNavigationIndex >= 0) {
+      } else if (event.key === "Escape" && activeHotspotNavigationIndex >= 0 && !revealedHotspotId) {
         closeHotspotNavigation();
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // moveHotspotNavigation is refreshed whenever the state it reads below changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, quickView, tourState.active]);
+  }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, quickView, revealedHotspotId, tourState.active]);
 
   function closeHotspotDetail() {
     setRevealedHotspotId(null);
   }
+
+  useEffect(() => {
+    if (quickView || !revealedHotspotId) return undefined;
+    function onKeyDown(event) {
+      if (event.key !== "Escape") return;
+      setRevealedHotspotId(null);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [quickView, revealedHotspotId]);
 
   function handleCameraInteractionStart() {
     pendingHotspotActionRef.current = null;
@@ -456,7 +473,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
 
   return (
     <section
-      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
+      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${showroomModal ? " public-product-viewer--showroom-modal" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
       data-model-ready={modelReady ? "true" : "false"}
       data-scene-preparation={sceneState.status}
       ref={shellRef}
@@ -695,6 +712,7 @@ function ViewerLeftControls({
         <div className="pv-segmented" role="group" aria-label={t("controls.viewModeAriaLabel")}>
           {VIEW_MODES.map((mode) => (
             <button
+              aria-pressed={viewMode === mode.value}
               className={viewMode === mode.value ? "is-active" : ""}
               key={mode.value}
               onClick={() => onState({ viewMode: mode.value })}
@@ -781,6 +799,8 @@ function ViewerLeftControls({
           <div className="pv-swatch-grid">
             {usableColors.map((color) => (
               <button
+                aria-label={color.label || color.value || t("controls.colorsHeading")}
+                aria-pressed={activeColorId === color.id}
                 className={activeColorId === color.id ? "is-active" : ""}
                 key={color.id}
                 onClick={() => onState({ activeColorId: color.id })}
@@ -800,6 +820,7 @@ function ViewerLeftControls({
           <div className="pv-material-grid">
             {usableMaterials.map((material) => (
               <button
+                aria-pressed={activeMaterialId === material.id}
                 className={activeMaterialId === material.id ? "is-active" : ""}
                 key={material.id}
                 onClick={() => onState({ activeMaterialId: material.id })}

@@ -183,6 +183,17 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
       }),
     });
   });
+  // This response deliberately contains a public thumbnail so the overview
+  // exercises its preview rendering. Keep it local to the browser test: the
+  // example host is not resolvable on GitHub-hosted runners, which otherwise
+  // turns a mocked-data test into a DNS-dependent console error.
+  await page.route("https://assets.example/**", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  }));
 
   await openAdmin(page, "/admin", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
@@ -733,10 +744,9 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page,
   // asset" is the row's one directly visible CTA (Phase 4 rebuild).
   await assetRow.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Edit asset" }).click();
-  await page.getByRole("dialog", { name: "Edit Asset" }).getByRole("button", { name: /Delete asset/i }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/assets$/);
-  await expect(page.getByText("Asset deleted.")).toBeVisible();
+  const reopenedDialog = page.getByRole("dialog", { name: "Edit Asset" });
+  await expect(reopenedDialog.getByRole("button", { name: /Delete asset/i })).toHaveCount(0);
+  await reopenedDialog.getByRole("button", { name: "Close" }).click();
 });
 
 test("asset upload shows unsupported local provider message", async ({ page, expectConsoleError }) => {
@@ -756,14 +766,17 @@ test("asset upload validates files and completes READY with mocked progress", as
       presignedUploadTtlSeconds: 900,
     }),
   }));
-  await page.route("**/api/admin/uploads", (route) => {
+  await page.route("**/api/admin/uploads/sessions", (route) => {
     const payload = JSON.parse(route.request().postData() ?? "{}");
     expect(payload.key).toMatch(/^models\/binhhoa-[a-z0-9]{8}\.glb$/);
+    expect(payload.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     return route.fulfill({
     status: 201,
     contentType: "application/json",
     body: JSON.stringify({
-      asset: { ...asset, key: payload.key, publicUrl: `https://assets.example/${payload.key}`, status: "PENDING" },
+      uploadId: "4ff985a3-c9d7-4557-8f0f-e6f81638df4d",
+      status: "UPLOADING",
+      asset: null,
       upload: {
         url: "https://upload.invalid/model",
         method: "PUT",
@@ -774,9 +787,14 @@ test("asset upload validates files and completes READY with mocked progress", as
     });
   });
   await page.route("https://upload.invalid/**", (route) => route.fulfill({ status: 200, body: "" }));
-  await page.route("**/api/admin/uploads/asset-upload/complete", (route) => route.fulfill({
+  await page.route("**/api/admin/uploads/sessions/4ff985a3-c9d7-4557-8f0f-e6f81638df4d/complete", (route) => route.fulfill({
     contentType: "application/json",
-    body: JSON.stringify(asset),
+    body: JSON.stringify({
+      uploadId: "4ff985a3-c9d7-4557-8f0f-e6f81638df4d",
+      status: "COMPLETED",
+      asset,
+      upload: null,
+    }),
   }));
 
   await openAdmin(page, "/admin/assets/upload", expectConsoleError);
@@ -815,7 +833,7 @@ test("asset upload surfaces INVALID completion and backend request IDs", async (
   });
   await expect(uploadDialog.getByRole("alert")).toContainText("configured size limit");
 
-  await page.route("**/api/admin/uploads", (route) => route.fulfill({
+  await page.route("**/api/admin/uploads/sessions", (route) => route.fulfill({
     status: 400,
     contentType: "application/json",
     body: JSON.stringify({ message: "Upload validation failed", requestId: "upload-request-123" }),

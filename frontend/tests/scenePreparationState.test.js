@@ -114,6 +114,21 @@ test("an earlier attempt cannot overwrite a newer attempt's failure with success
   assert.equal(state.status, "failed");
 });
 
+test("a terminal resource outcome is immutable within the same attempt", () => {
+  const solo = [{ id: "model", required: true, canDegrade: false }];
+  let state = createScenePreparationState("g1", solo);
+  state = reduceScenePreparation(state, {
+    type: "RESOURCE_READY", generation: "g1", id: "model", attemptId: 0,
+  });
+
+  const readyState = state;
+  state = reduceScenePreparation(state, {
+    type: "RESOURCE_TIMEOUT", generation: "g1", id: "model", attemptId: 0, reason: "timeout",
+  });
+
+  assert.equal(state, readyState, "a stale timeout cannot overwrite a ready resource in the same attempt");
+});
+
 test("retrying a degradable resource clears its degraded reason until it resettles", () => {
   let state = createScenePreparationState("g1", manifest);
   state = reduceScenePreparation(state, { type: "RESOURCE_READY", generation: "g1", id: "model" });

@@ -35,6 +35,10 @@ function getE2EDatabaseUrl() {
 }
 const E2E_DATABASE_URL = getE2EDatabaseUrl();
 const performanceRun = env.PERF_DEBUG === "1";
+// The normal E2E default stays deterministic across local machines. The
+// dedicated GitHub 3D suite can opt into Chromium's renderer selection to
+// avoid starving R3F interaction flows on a forced SwiftShader backend.
+const useSwiftShader = !performanceRun && env.E2E_CHROMIUM_RENDERER !== "browser-default";
 
 export default defineConfig({
   testDir: "./tests",
@@ -68,7 +72,7 @@ export default defineConfig({
         ...(env.PERF_DPR ? { deviceScaleFactor: Number(env.PERF_DPR) } : {}),
         headless: env.PERF_HEADED === "1" ? false : undefined,
         launchOptions: {
-          args: performanceRun ? [] : ["--use-angle=swiftshader"],
+          args: useSwiftShader ? ["--use-angle=swiftshader"] : [],
         },
       },
     },

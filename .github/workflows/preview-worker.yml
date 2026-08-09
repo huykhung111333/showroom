@@ -33,7 +33,12 @@ jobs:
           cache-dependency-path: backend/package-lock.json
 
       - name: Install backend dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep $((attempt * 5))
+          done
         working-directory: backend
 
       - name: Generate Prisma client
@@ -65,10 +70,19 @@ jobs:
         working-directory: backend
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "PROD_DATABASE_URL secret not configured — skipping."
-            exit 0
+            echo "PROD_DATABASE_URL secret is required; refusing to report a successful preview run."
+            exit 1
           fi
           for i in $(seq 1 10); do
             echo "--- pass $i ---"
-            node scripts/previewWorker.js
+            succeeded=0
+            for attempt in 1 2 3; do
+              if node scripts/previewWorker.js; then
+                succeeded=1
+                break
+              fi
+              echo "Preview pass $i failed transiently (attempt $attempt/3)."
+              [ "$attempt" -lt 3 ] && sleep $((attempt * 5))
+            done
+            [ "$succeeded" -eq 1 ] || exit 1
           done

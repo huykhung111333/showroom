@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * cleanup-assets.js — Identify and remove orphaned, stale, or broken assets.
+ * cleanup-assets.js — Read-only legacy classifier for stale or broken assets.
  *
  * Categories:
  *   PENDING (stale)    — uploads that never completed, older than --pending-ttl hours
@@ -8,16 +8,15 @@
  *   READY (orphaned)   — unreferenced READY assets; only with --include-ready
  *
  * Safety:
- *   - Defaults to dry-run. Deletion requires --execute --confirm-delete.
- *   - Never deletes assets that are referenced by a Product (modelAsset) or
- *     Environment (hdrAsset) — even in --execute mode.
+ *   - Always dry-run. The old execute path is disabled until the manifest-
+ *     driven, journaled, quarantined executor is implemented and rehearsed.
+ *   - Uses the same canonical live-reference authority as the Admin API.
  *   - Skips READY assets in canonical production key prefixes unless
  *     --include-canonical is also passed.
  *
  * Usage:
  *   node scripts/cleanup-assets.js
- *   TARGET_ENVIRONMENT=local node scripts/cleanup-assets.js --execute --confirm-delete
- *   TARGET_ENVIRONMENT=staging node scripts/cleanup-assets.js --include-ready --execute --confirm-delete
+ *   node scripts/cleanup-assets.js --include-ready
  *   node scripts/cleanup-assets.js --pending-ttl 48
  *
  * Environment:
@@ -33,6 +32,11 @@ const CONFIRM_PRODUCTION_DELETE = process.argv.includes("--confirm-production-de
 const TARGET_ENVIRONMENT = process.env.TARGET_ENVIRONMENT ?? "";
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 
+if (EXECUTE) {
+  throw new Error(
+    "Legacy cleanup execution is disabled; use the approved manifest-driven cleanup executor after staging rehearsal",
+  );
+}
 if (EXECUTE && !CONFIRM_DELETE) {
   throw new Error("--execute requires --confirm-delete");
 }
@@ -77,24 +81,24 @@ function isCanonical(key) {
   return CANONICAL_PREFIXES.some((p) => key.startsWith(p));
 }
 
-// Mirrors every onDelete: Restrict relation from Asset in schema.prisma
-// (modelProducts, hdrEnvironments, showroomPlacements, showroomTemplates) —
-// deleting an asset still referenced by any of these fails at the DB level,
-// so this must stay in sync with the schema's Restrict set.
 function isReferenced(asset) {
-  return asset.modelProducts.length > 0
-    || asset.hdrEnvironments.length > 0
-    || asset.showroomPlacements.length > 0
-    || asset.showroomTemplates.length > 0;
+  return canonicalIsAssetReferenced(asset)
+    || (extraReferences.get(asset.id)?.length ?? 0) > 0;
 }
 
-const [{ default: prisma }, { storageProvider }] = await Promise.all([
+const [
+  { default: prisma },
+  { storageProvider },
+  { assetReferenceInclude, buildExtraAssetReferenceMap, isAssetReferenced: canonicalIsAssetReferenced },
+] = await Promise.all([
   import("../src/lib/prisma.js"),
   import("../src/lib/storageProvider.js"),
+  import("../src/lib/assetService.js"),
 ]);
+const extraReferences = await buildExtraAssetReferenceMap(prisma);
 
 console.log(`cleanup-assets — ${new Date().toISOString()}`);
-console.log(`  Mode           : ${EXECUTE ? "EXECUTE (deleting)" : "DRY RUN (pass --execute --confirm-delete to delete)"}`);
+console.log("  Mode           : DRY RUN (legacy execute path disabled)");
 console.log(`  PENDING TTL    : ${PENDING_TTL_HOURS}h`);
 console.log(`  Include READY  : ${INCLUDE_READY}`);
 console.log(`  Include canonical: ${INCLUDE_CANON}`);
@@ -125,12 +129,7 @@ async function processAsset(asset, reason) {
 const pendingCutoff = new Date(Date.now() - PENDING_TTL_HOURS * 3_600_000);
 const stalePending = await prisma.asset.findMany({
   where: { status: "PENDING", createdAt: { lt: pendingCutoff } },
-  include: {
-    modelProducts: { select: { id: true } },
-    hdrEnvironments: { select: { id: true } },
-    showroomPlacements: { select: { id: true } },
-    showroomTemplates: { select: { id: true } },
-  },
+  include: assetReferenceInclude,
   orderBy: { createdAt: "asc" },
 });
 
@@ -148,12 +147,7 @@ for (const asset of stalePending) {
 
 const brokenAssets = await prisma.asset.findMany({
   where: { status: { in: ["INVALID", "MISSING"] } },
-  include: {
-    modelProducts: { select: { id: true } },
-    hdrEnvironments: { select: { id: true } },
-    showroomPlacements: { select: { id: true } },
-    showroomTemplates: { select: { id: true } },
-  },
+  include: assetReferenceInclude,
   orderBy: { updatedAt: "asc" },
 });
 
@@ -172,12 +166,7 @@ for (const asset of brokenAssets) {
 if (INCLUDE_READY) {
   const readyAssets = await prisma.asset.findMany({
     where: { status: "READY" },
-    include: {
-      modelProducts: { select: { id: true } },
-      hdrEnvironments: { select: { id: true } },
-      showroomPlacements: { select: { id: true } },
-      showroomTemplates: { select: { id: true } },
-    },
+    include: assetReferenceInclude,
     orderBy: { updatedAt: "asc" },
   });
 

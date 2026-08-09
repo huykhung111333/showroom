@@ -103,6 +103,30 @@ function describeAuditedMutation(req) {
       metadata: { kind: req.body?.kind, retry: Boolean(req.body?.assetId) },
     });
   }
+  if (req.method === "POST" && path === "/api/admin/uploads/sessions") {
+    return (body) => ({
+      action: "upload.create",
+      targetType: "AssetUploadSession",
+      targetId: body?.uploadId,
+      metadata: { kind: req.body?.kind, idempotent: true },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/uploads\/sessions\/([^/]+)\/complete$/))) {
+    return (body) => ({
+      action: "upload.complete",
+      targetType: body?.asset?.id ? "Asset" : "AssetUploadSession",
+      targetId: body?.asset?.id ?? decode(result[1]),
+      metadata: { resultStatus: body?.status, uploadId: decode(result[1]) },
+    });
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/uploads\/sessions\/([^/]+)\/cancel$/))) {
+    return (body) => ({
+      action: "upload.cancel",
+      targetType: "AssetUploadSession",
+      targetId: decode(result[1]),
+      metadata: { resultStatus: body?.status },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/uploads\/([^/]+)\/complete$/))) {
     return (body) => ({
       action: "upload.complete",

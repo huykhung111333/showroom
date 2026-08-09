@@ -23,3 +23,8 @@ export const uploadCreateSchema = z
     tags: z.array(assetPurposeTag).max(assetPurposeTag.options.length).optional(),
   })
   .strict();
+
+export const assetUploadSessionCreateSchema = uploadCreateSchema
+  .omit({ assetId: true })
+  .extend({ idempotencyKey: z.string().uuid() })
+  .strict();

@@ -113,6 +113,15 @@ async function loginAs(page, email, password) {
   }
 }
 
+async function switchActor(page, context, user) {
+  // Stop the authenticated SPA before revoking its cookie. Otherwise in-flight
+  // editor/queue requests can race the next navigation and emit misleading
+  // 403 resource errors in the clean-browser gate.
+  await page.goto(`${BACKEND}/api/health`);
+  await context.clearCookies();
+  await loginAs(page, user.email, user.password);
+}
+
 test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBLISHED", async ({ page, context }) => {
   const { editor, admin, modelAssetId } = await provisionReviewFixture();
 
@@ -146,8 +155,7 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
 
   // --- ORG_ADMIN: approve it from the publish-reviews queue ---
-  await context.clearCookies();
-  await loginAs(page, admin.email, admin.password);
+  await switchActor(page, context, admin);
 
   await page.goto("/admin/publish-reviews");
   const row = page.locator("tr", { hasText: product.id });
@@ -184,8 +192,7 @@ test("ORG_ADMIN rejects with a comment from the queue — the comment reaches th
   await page.locator(".pe-publish-btn-wrap button").click();
   await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
 
-  await context.clearCookies();
-  await loginAs(page, admin.email, admin.password);
+  await switchActor(page, context, admin);
   await page.goto("/admin/publish-reviews");
   const row = page.locator("tr", { hasText: product.id });
   await expect(row).toBeVisible({ timeout: 10_000 });
@@ -226,8 +233,7 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await expect(page.locator(".pe-publish-btn-wrap")).toContainText("Awaiting review", { timeout: 10_000 });
 
   // --- ORG_ADMIN rejects it ---
-  await context.clearCookies();
-  await loginAs(page, admin.email, admin.password);
+  await switchActor(page, context, admin);
   await page.goto("/admin/publish-reviews");
   const submittedRow = page.locator("tr", { hasText: product.id });
   await expect(submittedRow).toBeVisible({ timeout: 10_000 });
@@ -237,8 +243,7 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   await expect(submittedRow).toBeHidden({ timeout: 10_000 });
 
   // --- SYSTEM_EDITOR force-publishes the rejected review via Override ---
-  await context.clearCookies();
-  await loginAs(page, systemEditor.email, systemEditor.password);
+  await switchActor(page, context, systemEditor);
   await page.goto("/admin/publish-reviews");
   await page.getByLabel("Status").selectOption("REJECTED");
   const rejectedRow = page.locator("tr", { hasText: product.id });
@@ -298,8 +303,7 @@ test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — sho
   await submitBtn.click();
   await expect(page.getByText("Awaiting review")).toBeVisible({ timeout: 10_000 });
 
-  await context.clearCookies();
-  await loginAs(page, admin.email, admin.password);
+  await switchActor(page, context, admin);
 
   await page.goto("/admin/publish-reviews");
   const row = page.locator("tr", { hasText: showroom.id });

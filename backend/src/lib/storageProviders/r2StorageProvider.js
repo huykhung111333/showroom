@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
+import { Readable } from "node:stream";
 import {
-  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -11,9 +12,21 @@ import {
 import { getSignedUrl as awsGetSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   MissingStorageObjectError,
+  StorageObjectAlreadyExistsError,
+  StorageObjectGenerationChangedError,
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
+
+function isReservedQuarantineKey(key) {
+  return /^cleanup-quarantine\//i.test(key);
+}
+
+function assertOrdinaryWritableKey(key) {
+  if (isReservedQuarantineKey(key)) {
+    throw new StorageOperationError("cleanup quarantine writes require quarantineObject");
+  }
+}
 
 export function createR2StorageProvider({ config, client, getSignedUrl = awsGetSignedUrl }) {
   const r2Client =
@@ -28,6 +41,16 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     });
   const bucket = config.bucketName;
 
+  async function objectExists(key) {
+    try {
+      await r2Client.send(new HeadObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }));
+      return true;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw sanitizeError("HEAD", error);
+    }
+  }
+
   return {
     name: "r2",
     capabilities: {
@@ -35,10 +58,14 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       profileMediaWrite: true,
       signedRead: true,
       authenticatedRead: false,
+      safeProfileMediaDelete: false,
+      verifiedQuarantine: true,
     },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {
-      return `${config.publicBaseUrl}/${validateStorageKey(key)}`;
+      const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
+      return `${config.publicBaseUrl}/${normalizedKey}`;
     },
     async ensureReady() {
       await send("readiness check", new HeadObjectCommand({ Bucket: bucket, Key: "__healthcheck__" }), {
@@ -46,27 +73,21 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       });
     },
     async exists(key) {
-      try {
-        await r2Client.send(
-          new HeadObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
-        );
-        return true;
-      } catch (error) {
-        if (isMissing(error)) return false;
-        throw sanitizeError("HEAD", error);
-      }
+      return objectExists(key);
     },
-    async inspect(key) {
+    async inspect(key, { signal } = {}) {
       const normalizedKey = validateStorageKey(key);
       const response = await send(
         "HEAD",
         new HeadObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+        { signal },
       );
       return {
         key: normalizedKey,
         extension: path.extname(normalizedKey).toLowerCase(),
         mimeType: response.ContentType ?? "application/octet-stream",
         sizeBytes: Number(response.ContentLength ?? 0),
+        lastModified: response.LastModified ?? null,
         etag: response.ETag?.replace(/^"|"$/g, "") ?? null,
         checksum:
           response.ChecksumSHA256 ??
@@ -102,6 +123,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedUpload({ key, contentType, expiresIn }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: normalizedKey,
@@ -124,6 +146,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedRead({ key, expiresIn = 300 }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       try {
         return {
           url: await getSignedUrl(
@@ -162,30 +185,68 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         sizeBytes: body.length,
       };
     },
-    async putObject(key, body, contentType = "application/octet-stream") {
+    async putObject(key, body, contentType = "application/octet-stream", { ifNoneMatch = false } = {}) {
       const normalizedKey = validateStorageKey(key);
-      await send(
-        "put",
-        new PutObjectCommand({
+      assertOrdinaryWritableKey(normalizedKey);
+      try {
+        await r2Client.send(new PutObjectCommand({
           Bucket: bucket,
           Key: normalizedKey,
           Body: body,
           ContentType: contentType,
-        }),
-      );
+          ...(ifNoneMatch ? { IfNoneMatch: "*" } : {}),
+        }));
+      } catch (error) {
+        if (ifNoneMatch && isPreconditionFailed(error)) {
+          throw new StorageObjectAlreadyExistsError(normalizedKey);
+        }
+        throw sanitizeError("put", error);
+      }
       return { key: normalizedKey, contentType, sizeBytes: Buffer.byteLength(body) };
     },
-    async promoteObject(sourceKey, destinationKey) {
+    async promoteObject(sourceKey, destinationKey, { sourceIdentity = null, deleteSource = false } = {}) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
       const normalizedDestinationKey = validateStorageKey(destinationKey);
-      await send(
-        "promote",
-        new CopyObjectCommand({
+      assertOrdinaryWritableKey(normalizedSourceKey);
+      assertOrdinaryWritableKey(normalizedDestinationKey);
+      if (!sourceIdentity?.etag) {
+        throw new StorageOperationError("promote source identity");
+      }
+      let source;
+      try {
+        source = await r2Client.send(new GetObjectCommand({
           Bucket: bucket,
-          CopySource: `${bucket}/${encodeCopySourceKey(normalizedSourceKey)}`,
+          Key: normalizedSourceKey,
+          IfMatch: quoteEtag(sourceIdentity.etag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedSourceKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+        throw sanitizeError("read staged upload", error);
+      }
+      if (!source.Body || !Number.isFinite(Number(source.ContentLength))) {
+        throw new StorageOperationError("read staged upload");
+      }
+      if (sourceIdentity && Number(source.ContentLength) !== sourceIdentity.sizeBytes) {
+        throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+      }
+      try {
+        await r2Client.send(new PutObjectCommand({
+          Bucket: bucket,
           Key: normalizedDestinationKey,
-        }),
-      );
+          Body: source.Body,
+          ContentLength: Number(source.ContentLength),
+          ContentType: source.ContentType ?? "application/octet-stream",
+          Metadata: source.Metadata,
+          IfNoneMatch: "*",
+        }));
+      } catch (error) {
+        if (isPreconditionFailed(error)) {
+          throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        }
+        throw sanitizeError("promote", error);
+      }
+      if (!deleteSource) return;
       try {
         await send(
           "delete staged upload",
@@ -197,38 +258,156 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         // removed by the bucket lifecycle policy without invalidating it.
       }
     },
-    async deleteObject(key) {
+    async quarantineObject(sourceKey, destinationKey, { sourceIdentity = null } = {}) {
+      const normalizedSourceKey = validateStorageKey(sourceKey);
+      const normalizedDestinationKey = validateStorageKey(destinationKey);
+      assertOrdinaryWritableKey(normalizedSourceKey);
+      const match = /^cleanup-quarantine\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(.+)$/.exec(normalizedDestinationKey);
+      if (!match || match[2] !== normalizedSourceKey) {
+        throw new StorageOperationError("cleanup quarantine destination");
+      }
+      if (!sourceIdentity?.etag || !Number.isInteger(sourceIdentity.sizeBytes) || sourceIdentity.sizeBytes < 0) {
+        throw new StorageOperationError("cleanup quarantine source identity");
+      }
+
+      let source;
+      try {
+        source = await r2Client.send(new GetObjectCommand({
+          Bucket: bucket,
+          Key: normalizedSourceKey,
+          IfMatch: quoteEtag(sourceIdentity.etag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedSourceKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+        throw sanitizeError("read cleanup source", error);
+      }
+      const sourceLength = Number(source.ContentLength);
+      if (!source.Body || sourceLength !== sourceIdentity.sizeBytes) {
+        throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+      }
+
+      const sourceHash = createHash("sha256");
+      const sourceCounter = { bytes: 0 };
+      let copyResult;
+      try {
+        copyResult = await r2Client.send(new PutObjectCommand({
+          Bucket: bucket,
+          Key: normalizedDestinationKey,
+          Body: Readable.from(hashBodyChunks(source.Body, sourceHash, sourceCounter, sourceLength)),
+          ContentLength: sourceLength,
+          ContentType: source.ContentType ?? "application/octet-stream",
+          Metadata: source.Metadata,
+          IfNoneMatch: "*",
+        }));
+      } catch (error) {
+        source.Body.destroy?.();
+        try {
+          return await reconcileR2Quarantine({
+            client: r2Client,
+            bucket,
+            sourceKey: normalizedSourceKey,
+            destinationKey: normalizedDestinationKey,
+            sourceIdentity,
+          });
+        } catch (reconcileError) {
+          if (reconcileError?.code === "STORAGE_OBJECT_ALREADY_EXISTS") throw reconcileError;
+          if (isPreconditionFailed(error)) throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        }
+        throw sanitizeError("write cleanup quarantine", error);
+      }
+      if (sourceCounter.bytes !== sourceLength || !copyResult?.ETag) {
+        throw new StorageOperationError("cleanup quarantine copy verification");
+      }
+      const sourceChecksum = sourceHash.digest("hex");
+      const quarantineEtag = String(copyResult.ETag).replace(/^"|"$/g, "");
+
+      let copied;
+      try {
+        copied = await r2Client.send(new GetObjectCommand({
+          Bucket: bucket,
+          Key: normalizedDestinationKey,
+          IfMatch: quoteEtag(quarantineEtag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedDestinationKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedDestinationKey);
+        throw sanitizeError("verify cleanup quarantine", error);
+      }
+      const copiedLength = Number(copied.ContentLength);
+      if (!copied.Body || copiedLength !== sourceLength) {
+        throw new StorageObjectGenerationChangedError(normalizedDestinationKey);
+      }
+      const copiedHash = createHash("sha256");
+      const copiedCounter = { bytes: 0 };
+      for await (const _chunk of hashBodyChunks(copied.Body, copiedHash, copiedCounter, sourceLength)) {
+        // Consume the exact destination generation to verify its full digest.
+      }
+      const copiedChecksum = copiedHash.digest("hex");
+      if (copiedCounter.bytes !== sourceLength || copiedChecksum !== sourceChecksum) {
+        throw new StorageOperationError("cleanup quarantine copy verification");
+      }
+      return {
+        key: normalizedDestinationKey,
+        sizeBytes: sourceLength,
+        contentType: source.ContentType ?? "application/octet-stream",
+        checksum: `sha256:${copiedChecksum}`,
+        etag: quarantineEtag,
+      };
+    },
+    async deleteObject(key, { allowCleanupQuarantine = false } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
+        throw new StorageOperationError("cleanup quarantine deletion requires explicit authorization");
+      }
       await send(
         "delete",
-        new DeleteObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
+        new DeleteObjectCommand({ Bucket: bucket, Key: normalizedKey }),
         { missingIsReady: true },
       );
     },
+    listObjectsPage,
     async listObjects(prefix, { maxKeys = 1000 } = {}) {
       const objects = [];
-      let continuationToken;
+      let cursor = null;
       do {
-        const response = await send(
-          "list",
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: prefix,
-            MaxKeys: maxKeys,
-            ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
-          }),
-        );
-        for (const item of response.Contents ?? []) {
-          objects.push({ key: item.Key, size: item.Size ?? 0, lastModified: item.LastModified });
-        }
-        continuationToken = response.NextContinuationToken;
-      } while (continuationToken);
+        const page = await listObjectsPage(prefix, { maxKeys, cursor });
+        objects.push(...page.objects);
+        if (!page.complete && !page.nextCursor) throw new StorageOperationError("list pagination");
+        cursor = page.nextCursor;
+      } while (cursor);
       return objects;
     },
   };
 
+  async function listObjectsPage(prefix, { maxKeys = 1000, cursor = null } = {}) {
+    const normalizedPrefix = normalizeListPrefix(prefix);
+    const boundedMaxKeys = normalizeListPageSize(maxKeys);
+    const normalizedCursor = normalizeListCursor(cursor);
+    const response = await send(
+      "list",
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: normalizedPrefix,
+        MaxKeys: boundedMaxKeys,
+        ...(normalizedCursor ? { ContinuationToken: normalizedCursor } : {}),
+      }),
+    );
+    const nextCursor = response.NextContinuationToken ?? null;
+    return {
+      objects: (response.Contents ?? []).map((item) => ({
+        key: validateStorageKey(item.Key),
+        size: Number(item.Size ?? 0),
+        lastModified: item.LastModified,
+      })),
+      nextCursor,
+      complete: response.IsTruncated !== true && nextCursor === null,
+    };
+  }
+
   async function send(operation, command, options = {}) {
     try {
-      return await r2Client.send(command);
+      return await r2Client.send(command, options.signal ? { abortSignal: options.signal } : undefined);
     } catch (error) {
       if (isMissing(error)) {
         if (options.missingIsReady) return {};
@@ -239,8 +418,28 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
   }
 }
 
-function encodeCopySourceKey(key) {
-  return key.split("/").map(encodeURIComponent).join("/");
+function normalizeListPrefix(prefix) {
+  if (typeof prefix !== "string" || !prefix.trim()) throw new StorageOperationError("list prefix");
+  const trimmed = prefix.trim();
+  const hasTrailingSlash = trimmed.endsWith("/");
+  const normalized = validateStorageKey(trimmed.replace(/\/+$/, ""));
+  return hasTrailingSlash ? `${normalized}/` : normalized;
+}
+
+function normalizeListPageSize(maxKeys) {
+  const parsed = Number(maxKeys);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+    throw new StorageOperationError("list page size");
+  }
+  return parsed;
+}
+
+function normalizeListCursor(cursor) {
+  if (cursor === null || cursor === undefined || cursor === "") return null;
+  if (typeof cursor !== "string" || cursor.length > 4096) {
+    throw new StorageOperationError("list cursor");
+  }
+  return cursor;
 }
 
 function isMissing(error) {
@@ -249,6 +448,15 @@ function isMissing(error) {
     error?.name === "NoSuchKey" ||
     error?.$metadata?.httpStatusCode === 404
   );
+}
+
+function isPreconditionFailed(error) {
+  return error?.name === "PreconditionFailed" || error?.$metadata?.httpStatusCode === 412;
+}
+
+function quoteEtag(etag) {
+  const normalized = String(etag).replace(/^"|"$/g, "");
+  return `"${normalized}"`;
 }
 
 function sanitizeError(operation) {
@@ -302,4 +510,69 @@ async function readBoundedBody(body, maxBytes) {
     throw new StorageOperationError("bounded read");
   }
   return buffer;
+}
+
+async function* hashBodyChunks(body, hash, counter, expectedBytes) {
+  if (!body?.[Symbol.asyncIterator]) throw new StorageOperationError("cleanup quarantine stream");
+  for await (const chunk of body) {
+    const buffer = typeof chunk === "number" ? Buffer.from([chunk]) : Buffer.from(chunk);
+    counter.bytes += buffer.length;
+    if (counter.bytes > expectedBytes) {
+      body.destroy?.();
+      throw new StorageOperationError("cleanup quarantine stream length");
+    }
+    hash.update(buffer);
+    yield buffer;
+  }
+}
+
+async function reconcileR2Quarantine({ client, bucket, sourceKey, destinationKey, sourceIdentity }) {
+  let source;
+  let destination;
+  try {
+    [source, destination] = await Promise.all([
+      client.send(new GetObjectCommand({
+        Bucket: bucket,
+        Key: sourceKey,
+        IfMatch: quoteEtag(sourceIdentity.etag),
+      })),
+      client.send(new GetObjectCommand({ Bucket: bucket, Key: destinationKey })),
+    ]);
+  } catch (error) {
+    if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(sourceKey);
+    if (isMissing(error)) throw error;
+    throw sanitizeError("reconcile cleanup quarantine", error);
+  }
+  const sourceLength = Number(source.ContentLength);
+  const destinationLength = Number(destination.ContentLength);
+  if (!source.Body || !destination.Body
+    || sourceLength !== sourceIdentity.sizeBytes
+    || destinationLength !== sourceLength
+    || !destination.ETag) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  const [sourceChecksum, destinationChecksum] = await Promise.all([
+    hashExactBody(source.Body, sourceLength),
+    hashExactBody(destination.Body, destinationLength),
+  ]);
+  if (sourceChecksum !== destinationChecksum) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  return {
+    key: destinationKey,
+    sizeBytes: sourceLength,
+    contentType: source.ContentType ?? "application/octet-stream",
+    checksum: `sha256:${destinationChecksum}`,
+    etag: String(destination.ETag).replace(/^"|"$/g, ""),
+  };
+}
+
+async function hashExactBody(body, expectedBytes) {
+  const hash = createHash("sha256");
+  const counter = { bytes: 0 };
+  for await (const _chunk of hashBodyChunks(body, hash, counter, expectedBytes)) {
+    // Consume the exact object generation while hashing it.
+  }
+  if (counter.bytes !== expectedBytes) throw new StorageOperationError("cleanup quarantine stream length");
+  return hash.digest("hex");
 }

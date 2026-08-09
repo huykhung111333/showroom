@@ -83,9 +83,19 @@
     "share": "Share",
     "enterShowroom": "Enter showroom",
     "resumeExploring": "Click to resume exploring",
-    "relockPrompt": "Click to keep exploring",
+    "relockPrompt": "Resume exploring",
+    "accessibleLabel": "Interactive 3D showroom: {{name}}",
+    "keyboardInstructions": "Move with W A S D. Look at a product, then click or press E or Enter to open it. Press Escape to release the cursor.",
     "guidedHint": "Drag to look around · Click a glowing marker to move",
     "clickToOpen": "Click to open",
+    "pressToOpen": "Click or press E to open",
+    "moveCloser": "Move closer to interact",
+    "products": "Products",
+    "productsTitle": "Products in this showroom",
+    "productsDescription": "Choose a product to open its interactive viewer.",
+    "closeProducts": "Close product list",
+    "openNamedProduct": "Open {{name}}",
+    "unnamedProduct": "Product",
     "noModal": "No modal",
     "startSuffix": " · Start",
     "clickToWalkHere": "Click to walk here",
@@ -95,6 +105,7 @@
     "ariaLabel": "Product showroom",
     "close": "Close product showroom",
     "loading": "Loading product...",
-    "loadError": "Product could not be loaded."
+    "loadError": "Product could not be loaded.",
+    "retry": "Retry"
   }
 }
