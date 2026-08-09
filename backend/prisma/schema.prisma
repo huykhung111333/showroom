@@ -403,6 +403,7 @@ model AssetCleanupOperation {
   backendRevision   String
   backendDeploymentEpoch String
   databaseFingerprint String
+  approvalValidUntil DateTime
   status            AssetCleanupOperationStatus @default(PLANNED)
   startedAt         DateTime?
   completedAt       DateTime?

@@ -158,8 +158,9 @@ PostgreSQL client tools on the host.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Render runs the API service's `npm run prisma:migrate:deploy` as its
-   `preDeployCommand` before starting the new release. A failed migration must
+3. Render runs `npm run asset-cleanup:migration-preflight && npm run
+   prisma:migrate:deploy` as the API service's `preDeployCommand` before
+   starting the new release. A failed preflight or migration must
    fail the deployment and leave the previous release serving traffic.
    `npm start` is schema-read-only; keep migrations additive and backward
    compatible rather than adding migration work back to process startup.
@@ -171,15 +172,16 @@ PostgreSQL client tools on the host.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
-`render.yaml`'s `showroom-api` web service runs `prisma migrate deploy` as a
-`preDeployCommand` — after build, before the new instance receives traffic
+`render.yaml`'s `showroom-api` web service runs the read-only asset-cleanup
+migration preflight followed by `prisma migrate deploy` as a `preDeployCommand`
+— after build, before the new instance receives traffic
 (DEP-002). A failed migration fails the deploy and leaves the previous
 instance serving; `startCommand` (`node src/server.js`) intentionally does
 not also run migrations, so this pre-deploy step is production's only
 migration path. `backend/package.json`'s `start` script runs only
 `node src/server.js`; neither Render nor a manual `npm start` applies a
-migration. Every deployment must run `npm run prisma:migrate:deploy` as a
-separate pre-deploy step and verify it before the new process receives traffic.
+migration. Every deployment must run the preflight and migration as a separate
+pre-deploy step and verify both before the new process receives traffic.
 
 Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
@@ -942,14 +944,35 @@ a conservative capability lease before signing. The historical
 `20260804155000_harden_asset_cleanup_coordination` checksum is unchanged.
 Forward preflight `20260804154500_preflight_asset_cleanup_coordination` rejects
 pre-existing operations before coordination DDL and installs a temporary DB
-trigger that fences new registration until hardening finishes; such state must
-be reconciled rather than guessed. Transactional forward migration
+trigger that fences new registration until hardening finishes. Its transaction
+takes the cleanup advisory lock and a table lock before the zero-row check, so
+registration cannot enter between the check and trigger installation; such
+state must be reconciled rather than guessed. Transactional forward migration
 `20260804156000_bind_asset_cleanup_approval` takes the maintenance advisory
 lock and adds candidate digest/logical-unit, DB fingerprint, backend revision,
-deployment epoch, and attestation fields, then removes the temporary trigger.
-`verify-migrations.js` proves a
+deployment epoch, approval expiry, and attestation fields with idempotent column
+creation for the one recognized interim layout, then removes the temporary
+trigger. Render first runs `npm run asset-cleanup:migration-preflight`, which
+accepts only the exact pre-coordination, historical-checksum, recognized
+interim-checksum, or complete current schema with zero cleanup operations; any
+unknown checksum or column drift fails closed. `verify-migrations.js` proves a
 schema-clean preflight failure and upgrade from an already-applied historical
-`155000` checksum, plus rejection of inserts between the migrations.
+`155000` checksum and the recognized interim layout, plus real concurrent insert
+blocking between the zero-row check and committed trigger.
+
+If `20260804154500_preflight_asset_cleanup_coordination` is recorded failed
+because operations already existed, first preserve evidence and reconcile those
+operations under explicit authorization. After the read-only preflight reports
+an accepted zero-operation layout, and only then, mark that migration for retry:
+
+```bash
+npx prisma migrate resolve --rolled-back 20260804154500_preflight_asset_cleanup_coordination
+npm run asset-cleanup:migration-preflight
+npm run prisma:migrate:deploy
+```
+
+Never use `migrate resolve` to bypass unreconciled rows, an unknown checksum, or
+schema drift.
 Lease registration and cleanup activation share an advisory lock. `ACTIVE`
 leases block indefinitely; settled/unknown deadlines are recomputed after the
 signing callback, and activation also checks persisted upload/avatar capability
@@ -969,9 +992,12 @@ process and connected `DATABASE_URL`. On the current single-instance Render API,
 the epoch is derived from Render's documented unique `RENDER_INSTANCE_ID`;
 non-Render environments derive it from `ASSET_PRESIGN_DEPLOYMENT_EPOCH`, whose
 nonce must change for every deployment/restart, including a rollback or same-SHA
-redeploy (https://render.com/docs/environment-variables). Cleanup activation
-compares the operation to the barrier's environment, DB fingerprint, revision,
-and deployment epoch. Production additionally requires
+redeploy (https://render.com/docs/environment-variables). Registration persists
+`approvalValidUntil`, the earlier of manifest expiry and the five-minute
+inventory freshness boundary, and rejects an expired verified artifact while
+holding the maintenance lock. Cleanup activation rechecks that expiry and
+compares the operation and barrier to the current process's environment, DB
+fingerprint, revision, and deployment epoch. Production additionally requires
 `--allow-production-attestation --confirm-production-attestation`. Never roll
 back to a pre-lease signer after attestation. If that occurs, roll forward to
 the lease-aware revision, re-attest, and wait the full drain again. Do not clear
@@ -983,8 +1009,9 @@ never removed by that retention path.
 Local and private R2 providers can create a private
 `cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
 source. `cleanup-quarantine/` is reserved: ordinary Asset keys and every generic
-provider put, presigned PUT, promotion, public-URL resolution, and unprivileged
-delete reject it, including mixed-case variants. `quarantineObject` alone may
+provider put, presigned PUT, presigned read, promotion, public-URL resolution,
+and unprivileged delete reject it, including mixed-case variants.
+`quarantineObject` alone may
 write the exact lowercase `<operation-uuid>/<source-key>` mapping. Local bytes live outside the public
 `/storage` root and use a strong file generation fence; reconciliation
 re-inspects the current source path after hashing. The destination is no-clobber
@@ -999,7 +1026,10 @@ no apply command. The remaining mandatory blockers are: an enforced lock/lease
 for every content/reference writer and non-HTTP worker, a production external
 append-only authority, crash-safe apply/compensation and exact-key restore,
 staging late-PUT/apply/rollback rehearsal, selective DB graph rollback, and
-production authorization.
+production authorization. Before any attestation, provider evidence must also
+prove the old Render signer no longer serves traffic and the API remains a
+single instance. `RENDER_INSTANCE_ID` identifies only the current instance; a
+multi-instance service requires a separate deployment-wide convergence design.
 
 Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
 revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source

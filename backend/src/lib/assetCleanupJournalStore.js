@@ -9,6 +9,7 @@ import {
   digestCleanupJournalCandidates,
 } from "./assetCleanupCandidates.js";
 import { readVerifiedCleanupDryRunArtifact } from "./assetCleanupApproval.js";
+import { resolveAssetRuntimeBindings } from "./assetRuntimeBindings.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -26,6 +27,7 @@ const approvalSchema = z.object({
   backendRevision: identity.max(191),
   backendDeploymentEpoch: digest,
   databaseFingerprint: digest,
+  approvalValidUntil: z.date(),
 }).strict();
 
 const appendSchema = z.object({
@@ -89,6 +91,9 @@ export async function registerCleanupOperation({
 
   return client.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    if (parsed.approvalValidUntil <= new Date()) {
+      throw new Error("Cleanup approval artifact expired before registration");
+    }
     const existing = await tx.assetCleanupOperation.findUnique({
       where: { manifestId: parsed.manifestId },
       include: { candidates: true },
@@ -243,6 +248,7 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
       databaseFingerprint: true,
       backendRevision: true,
       backendDeploymentEpoch: true,
+      approvalValidUntil: true,
     },
   });
   if (!operationBinding) throw new Error("Cleanup operation was not found");
@@ -279,6 +285,16 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
   const expectedEnvironment = operationBinding.targetEnvironment === "development"
     ? "local"
     : operationBinding.targetEnvironment;
+  const currentRuntime = resolveAssetRuntimeBindings(process.env);
+  if (currentRuntime.environment !== expectedEnvironment
+    || currentRuntime.databaseFingerprint !== operationBinding.databaseFingerprint
+    || currentRuntime.backendRevision !== operationBinding.backendRevision
+    || currentRuntime.backendDeploymentEpoch !== operationBinding.backendDeploymentEpoch) {
+    throw new Error("CLEANUP_RUNTIME_BINDING_MISMATCH");
+  }
+  if (operationBinding.approvalValidUntil <= currentTime) {
+    throw new Error("CLEANUP_APPROVAL_EXPIRED");
+  }
   if (!deploymentBarrier?.attestedAt
     || deploymentBarrier.environment !== expectedEnvironment
     || deploymentBarrier.databaseFingerprint !== operationBinding.databaseFingerprint
@@ -291,9 +307,14 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
 
 function assertApprovalMatch(operation, approval) {
   if (!operation) throw new Error("Cleanup operation registration race was not recoverable");
-  const matches = Object.entries(approval).every(([key, value]) => operation[key] === value);
+  const matches = Object.entries(approval).every(([key, value]) => sameApprovalValue(operation[key], value));
   if (!matches) throw new Error("Existing cleanup operation approval does not match");
   return operation;
+}
+
+function sameApprovalValue(stored, requested) {
+  if (stored instanceof Date && requested instanceof Date) return stored.getTime() === requested.getTime();
+  return stored === requested;
 }
 
 function assertRegistrationMatch(operation, approval, candidates) {

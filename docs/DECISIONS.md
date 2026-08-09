@@ -84,6 +84,12 @@ history.
   verified quarantine before source deletion; staging objects require verified
   deletion; Asset rows require verified DB deletion. Failure requires an
   explicit resume event, and completed candidates are immutable.
+- A verified cleanup approval has a durable expiry equal to the earlier of its
+  manifest expiry and inventory freshness limit. Registration and activation
+  recheck it under the maintenance lock. Activation requires the operation and
+  attested barrier to match the current process environment, database
+  fingerprint, backend revision, and deployment epoch; persisted agreement
+  alone is insufficient after a restart or rollback.
 - Presign freeze is enforced with durable `AssetPresignLease` rows, not a
   caller-supplied boolean. Lease creation and cleanup activation serialize on a
   PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
@@ -102,7 +108,7 @@ history.
   fences source reads by ETag. Exact existing copies are reconciled idempotently
   after crash/lost response; mismatches remain no-clobber failures. The
   `cleanup-quarantine/` namespace is reserved case-insensitively from ordinary
-  Asset/provider puts, presigns, promotions, public URLs, and deletes; its
+  Asset/provider puts, signed writes, signed reads, promotions, public URLs, and deletes; its
   destination must exactly encode the lowercase operation/source mapping. The
   schema-v2 filesystem evidence adapter binds its environment into the canonical
   digest, is only for local/staging rehearsal, and is

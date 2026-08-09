@@ -3,7 +3,7 @@ import "dotenv/config";
 
 import { pathToFileURL } from "node:url";
 import { attestAssetPresignLeaseDeployment } from "../src/lib/assetCleanupMaintenance.js";
-import { resolveRuntimeBindings } from "./generateAssetInventoryManifest.js";
+import { resolveAssetRuntimeBindings } from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
@@ -19,7 +19,7 @@ export function parsePresignDeploymentAttestation(argv, env = process.env) {
   const expectedRevision = readArg(argv, "--expected-backend-revision");
   const expectedDatabaseFingerprint = readArg(argv, "--expected-database-fingerprint");
   const expectedDeploymentEpoch = readArg(argv, "--expected-backend-deployment-epoch");
-  const bindings = resolveRuntimeBindings(env);
+  const bindings = resolveAssetRuntimeBindings(env);
   const actualRevision = bindings.backendRevision ?? "";
   if (!/^[a-f0-9]{7,64}$/i.test(expectedRevision) || actualRevision !== expectedRevision) {
     throw new Error("Deployed backend revision does not match the approved revision");

@@ -10,7 +10,10 @@ the current contract is in `PROJECT.md`.
   local checkout.
 - During approved provider review, confirm Render has synchronized the
   `R2_ACCOUNT_ID` variables and uses `/api/ready` for its single routing health
-  check. Configure the separate uptime monitor to call `/api/live`.
+  check. Prove the old signer has drained before presign-deployment attestation;
+  `RENDER_INSTANCE_ID` alone identifies only the current instance. Any move to
+  multiple instances first requires deployment-wide convergence evidence.
+  Configure the separate uptime monitor to call `/api/live`.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER

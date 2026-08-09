@@ -280,6 +280,10 @@ test("R2 generic write capabilities cannot enter the cleanup quarantine namespac
     /quarantine writes/i,
   );
   await assert.rejects(
+    provider.createPresignedRead({ key: quarantineKey, expiresIn: 60 }),
+    /quarantine writes/i,
+  );
+  await assert.rejects(
     provider.promoteObject("uploads/source.glb", quarantineKey, { sourceIdentity: { etag: "etag", sizeBytes: 1 } }),
     /quarantine writes/i,
   );

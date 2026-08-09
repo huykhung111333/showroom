@@ -3,6 +3,10 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
 process.env.NODE_ENV = "test";
+process.env.SHOWROOM_ENVIRONMENT = "staging";
+process.env.GIT_COMMIT_SHA = "abcdef1";
+process.env.ASSET_PRESIGN_DEPLOYMENT_EPOCH = "cleanup-journal-integration-epoch";
+delete process.env.RENDER_INSTANCE_ID;
 
 const [{ default: prisma }, {
   appendCleanupJournalEvent,
@@ -14,7 +18,8 @@ const [{ default: prisma }, {
   import("../src/lib/assetCleanupJournalStore.js"),
 ]);
 const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
-const { verifiedCleanupDryRun, CLEANUP_TEST_BINDINGS } = await import("../test-support/assetCleanupApprovalFixture.js");
+const { verifiedCleanupDryRun, cleanupTestBindings } = await import("../test-support/assetCleanupApprovalFixture.js");
+const CLEANUP_TEST_BINDINGS = cleanupTestBindings();
 
 const operationIds = [];
 
@@ -66,6 +71,7 @@ function artifactFor(approvedCandidates = candidates("asset-1"), overrides = {})
     executionMode: overrides.executionMode ?? "BATCH",
     manifestId: overrides.manifestId,
     executableDigest: overrides.executableDigest,
+    now: overrides.now,
   });
 }
 
@@ -158,6 +164,14 @@ test("registration accepts more than fifteen raw candidates when they are one lo
   const operation = await register(approved);
   operationIds.push(operation.id);
   assert.equal(operation.candidates.length, 17);
+});
+
+test("registration rejects a sealed artifact after its verified freshness window", async () => {
+  const expiredArtifact = artifactFor(candidates("asset-expired-registration"), {
+    maxCleanupUnits: 1,
+    now: new Date(Date.now() - 10 * 60 * 1000),
+  });
+  await assert.rejects(register(expiredArtifact), /expired before registration/);
 });
 
 test("journal append persists only valid ordered transitions", async () => {
@@ -324,6 +338,39 @@ test("cleanup activation rejects a stale deployment epoch or database attestatio
     candidateType: "ASSET_ROW",
     candidateIdentity: "asset-attestation-proof",
   });
+});
+
+test("cleanup activation binds operation and barrier to the current process runtime", async () => {
+  const approvedCandidates = candidates("asset-runtime-proof");
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
+  operationIds.push(operation.id);
+  const originalEpoch = process.env.ASSET_PRESIGN_DEPLOYMENT_EPOCH;
+  process.env.ASSET_PRESIGN_DEPLOYMENT_EPOCH = "restarted-backend-instance";
+  await assert.rejects(
+    append({
+      client: prisma,
+      operationId: operation.id,
+      candidateType: "ASSET_ROW",
+      candidateIdentity: "asset-runtime-proof",
+      eventType: "REGISTERED",
+    }),
+    /CLEANUP_RUNTIME_BINDING_MISMATCH/,
+  );
+  process.env.ASSET_PRESIGN_DEPLOYMENT_EPOCH = originalEpoch;
+  await prisma.assetCleanupOperation.update({
+    where: { id: operation.id },
+    data: { approvalValidUntil: new Date(0) },
+  });
+  await assert.rejects(
+    append({
+      client: prisma,
+      operationId: operation.id,
+      candidateType: "ASSET_ROW",
+      candidateIdentity: "asset-runtime-proof",
+      eventType: "REGISTERED",
+    }),
+    /CLEANUP_APPROVAL_EXPIRED/,
+  );
 });
 
 test("only one cleanup operation can run and finalization requires every approved candidate", async () => {

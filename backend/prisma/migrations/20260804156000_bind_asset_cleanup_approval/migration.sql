@@ -10,20 +10,21 @@ BEGIN
 END $$;
 
 ALTER TABLE "AssetCleanupOperation"
-ADD COLUMN "candidateSetDigest" TEXT NOT NULL,
-ADD COLUMN "backendRevision" TEXT NOT NULL,
-ADD COLUMN "backendDeploymentEpoch" TEXT NOT NULL,
-ADD COLUMN "databaseFingerprint" TEXT NOT NULL;
+ADD COLUMN IF NOT EXISTS "candidateSetDigest" TEXT NOT NULL,
+ADD COLUMN IF NOT EXISTS "backendRevision" TEXT NOT NULL,
+ADD COLUMN IF NOT EXISTS "backendDeploymentEpoch" TEXT NOT NULL,
+ADD COLUMN IF NOT EXISTS "databaseFingerprint" TEXT NOT NULL,
+ADD COLUMN IF NOT EXISTS "approvalValidUntil" TIMESTAMP(3) NOT NULL;
 
 ALTER TABLE "AssetCleanupCandidate"
-ADD COLUMN "cleanupUnitIdentity" TEXT NOT NULL;
+ADD COLUMN IF NOT EXISTS "cleanupUnitIdentity" TEXT NOT NULL;
 
 ALTER TABLE "AssetCleanupBarrier"
-ADD COLUMN "environment" TEXT,
-ADD COLUMN "databaseFingerprint" TEXT,
-ADD COLUMN "backendRevision" TEXT,
-ADD COLUMN "backendDeploymentEpoch" TEXT,
-ADD COLUMN "attestedAt" TIMESTAMP(3);
+ADD COLUMN IF NOT EXISTS "environment" TEXT,
+ADD COLUMN IF NOT EXISTS "databaseFingerprint" TEXT,
+ADD COLUMN IF NOT EXISTS "backendRevision" TEXT,
+ADD COLUMN IF NOT EXISTS "backendDeploymentEpoch" TEXT,
+ADD COLUMN IF NOT EXISTS "attestedAt" TIMESTAMP(3);
 
 DROP TRIGGER "AssetCleanupOperation_coordination_upgrade_fence"
 ON "AssetCleanupOperation";

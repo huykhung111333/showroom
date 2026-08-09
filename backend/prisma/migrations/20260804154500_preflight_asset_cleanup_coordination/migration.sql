@@ -3,6 +3,9 @@
 -- journal state before the hardening release.
 BEGIN;
 
+SELECT pg_advisory_xact_lock(7342026080400001);
+LOCK TABLE "AssetCleanupOperation" IN SHARE ROW EXCLUSIVE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM "AssetCleanupOperation") THEN

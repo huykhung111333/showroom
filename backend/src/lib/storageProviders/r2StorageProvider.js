@@ -146,6 +146,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedRead({ key, expiresIn = 300 }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       try {
         return {
           url: await getSignedUrl(

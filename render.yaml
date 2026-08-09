@@ -16,7 +16,7 @@ services:
     # `npm run start` resolves to `node src/server.js` (backend/package.json)
     # and intentionally does not also run migrations — see
     # backend/test/deploymentScripts.test.js for the pinned contract.
-    preDeployCommand: npm run prisma:migrate:deploy
+    preDeployCommand: npm run asset-cleanup:migration-preflight && npm run prisma:migrate:deploy
     startCommand: npm run start
     # Render supports one HTTP health check; use readiness so a new instance is
     # not routed traffic until its required database dependency is available.

@@ -8,6 +8,8 @@ import path from "node:path";
 import process from "node:process";
 import dotenv from "dotenv";
 import { Client } from "pg";
+import { INTERIM_COORDINATION_CHECKSUM } from "../src/lib/assetCleanupMigrationPreflight.js";
+import { checkAssetCleanupMigrationState } from "./checkAssetCleanupMigrationState.js";
 
 const backendDir = path.resolve(import.meta.dirname, "..");
 dotenv.config({ path: path.join(backendDir, ".env") });
@@ -26,6 +28,7 @@ const upgradeName = `showroom_verify_upgrade_${suffix}`;
 const cleanupConflictName = `showroom_verify_cleanup_conflict_${suffix}`;
 const appliedCoordinationName = `showroom_verify_applied_coordination_${suffix}`;
 const cleanupFenceName = `showroom_verify_cleanup_fence_${suffix}`;
+const interimCoordinationName = `showroom_verify_interim_coordination_${suffix}`;
 const tempDir = await mkdtemp(path.join(tmpdir(), "showroom-migrations-"));
 
 try {
@@ -34,9 +37,11 @@ try {
   await createDatabase(cleanupConflictName);
   await createDatabase(appliedCoordinationName);
   await createDatabase(cleanupFenceName);
+  await createDatabase(interimCoordinationName);
 
   console.log("[migrations] clean database");
   await deploy(cleanName, sourcePrismaDir);
+  await checkAssetCleanupMigrationState(databaseUrl(cleanName));
   await deploy(cleanName, sourcePrismaDir);
   await verifyCurrentSchema(cleanName);
   await verifyBackendHealth(cleanName);
@@ -56,6 +61,10 @@ try {
   await insertCleanupOperation(cleanupConflictName);
   await assertDeployFails(cleanupConflictName, sourcePrismaDir);
   await verifyCleanupPreflightLeftSchemaUntouched(cleanupConflictName);
+  await query(cleanupConflictName, 'DELETE FROM "AssetCleanupOperation"');
+  await resolveRolledBack(cleanupConflictName, "20260804154500_preflight_asset_cleanup_coordination");
+  await deploy(cleanupConflictName, sourcePrismaDir);
+  await verifyCleanupBindingColumns(cleanupConflictName);
 
   console.log("[migrations] historical coordination checksum forward upgrade");
   const historicalCoordinationDir = await preparePrismaThrough(
@@ -63,15 +72,26 @@ try {
     { exclude: new Set(["20260804154500_preflight_asset_cleanup_coordination"]) },
   );
   await deploy(appliedCoordinationName, historicalCoordinationDir);
+  await checkAssetCleanupMigrationState(databaseUrl(appliedCoordinationName));
   await deploy(appliedCoordinationName, sourcePrismaDir);
   await verifyCleanupBindingColumns(appliedCoordinationName);
 
   console.log("[migrations] cleanup registration is fenced between coordination migrations");
   const preflightOnlyDir = await preparePrismaThrough("20260804154500_preflight_asset_cleanup_coordination");
+  await deploy(cleanupFenceName, preCleanupPrismaDir);
+  await verifyCoordinationFenceConcurrency(cleanupFenceName);
   await deploy(cleanupFenceName, preflightOnlyDir);
   await assertCleanupInsertFails(cleanupFenceName);
   await deploy(cleanupFenceName, sourcePrismaDir);
   await verifyCleanupBindingColumns(cleanupFenceName);
+
+  console.log("[migrations] interim coordination schema forward upgrade");
+  await deploy(interimCoordinationName, historicalCoordinationDir);
+  await simulateInterimCoordinationSchema(interimCoordinationName);
+  await checkAssetCleanupMigrationState(databaseUrl(interimCoordinationName));
+  await deploy(interimCoordinationName, sourcePrismaDir);
+  await checkAssetCleanupMigrationState(databaseUrl(interimCoordinationName));
+  await verifyCleanupBindingColumns(interimCoordinationName);
 
   console.log("[migrations] verification passed");
 } finally {
@@ -80,6 +100,7 @@ try {
   await dropDatabase(cleanupConflictName).catch(reportCleanupFailure);
   await dropDatabase(appliedCoordinationName).catch(reportCleanupFailure);
   await dropDatabase(cleanupFenceName).catch(reportCleanupFailure);
+  await dropDatabase(interimCoordinationName).catch(reportCleanupFailure);
   await rm(tempDir, { recursive: true, force: true });
 }
 
@@ -110,8 +131,62 @@ async function verifyCleanupBindingColumns(databaseName) {
   }
 }
 
-async function insertCleanupOperation(databaseName) {
+async function simulateInterimCoordinationSchema(databaseName) {
   await query(databaseName, `
+    ALTER TABLE "AssetCleanupOperation" ADD COLUMN "candidateSetDigest" TEXT NOT NULL;
+    ALTER TABLE "AssetCleanupCandidate" ADD COLUMN "cleanupUnitIdentity" TEXT NOT NULL;
+    ALTER TABLE "AssetCleanupBarrier"
+      ADD COLUMN "backendRevision" TEXT,
+      ADD COLUMN "attestedAt" TIMESTAMP(3);
+    UPDATE "_prisma_migrations"
+    SET checksum = '${INTERIM_COORDINATION_CHECKSUM}'
+    WHERE migration_name = '20260804155000_harden_asset_cleanup_coordination';
+  `);
+}
+
+async function insertCleanupOperation(databaseName) {
+  await query(databaseName, cleanupOperationInsertSql());
+}
+
+async function verifyCoordinationFenceConcurrency(databaseName) {
+  const locker = new Client({ connectionString: databaseUrl(databaseName) });
+  const writer = new Client({ connectionString: databaseUrl(databaseName) });
+  await Promise.all([locker.connect(), writer.connect()]);
+  try {
+    await locker.query("BEGIN");
+    await locker.query("SELECT pg_advisory_xact_lock(7342026080400001)");
+    await locker.query('LOCK TABLE "AssetCleanupOperation" IN SHARE ROW EXCLUSIVE MODE');
+    const checked = await locker.query('SELECT COUNT(*) AS count FROM "AssetCleanupOperation"');
+    if (Number(checked.rows[0].count) !== 0) throw new Error("Cleanup fence concurrency fixture was not empty");
+    let settled = false;
+    const attemptedInsert = writer.query(cleanupOperationInsertSql())
+      .then(() => ({ ok: true }), (error) => ({ ok: false, error }))
+      .finally(() => { settled = true; });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (settled) throw new Error("Cleanup insert was not blocked by the migration table lock");
+    await locker.query(`
+      CREATE FUNCTION "test_cleanup_upgrade_fence"() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'test cleanup registration fence'; END; $$;
+      CREATE TRIGGER "test_cleanup_upgrade_fence" BEFORE INSERT ON "AssetCleanupOperation"
+      FOR EACH ROW EXECUTE FUNCTION "test_cleanup_upgrade_fence"();
+    `);
+    await locker.query("COMMIT");
+    const result = await attemptedInsert;
+    if (result.ok || !String(result.error?.message).includes("test cleanup registration fence")) {
+      throw new Error("Blocked cleanup insert did not encounter the committed migration fence");
+    }
+    await query(databaseName, `
+      DROP TRIGGER "test_cleanup_upgrade_fence" ON "AssetCleanupOperation";
+      DROP FUNCTION "test_cleanup_upgrade_fence"();
+    `);
+  } finally {
+    await locker.query("ROLLBACK").catch(() => {});
+    await Promise.all([locker.end(), writer.end()]);
+  }
+}
+
+function cleanupOperationInsertSql() {
+  return `
     INSERT INTO "AssetCleanupOperation" (
       "id", "manifestId", "manifestDigest", "inventoryDigest", "targetEnvironment",
       "executionMode", "maxCleanupUnits", "approverIdentity", "executorIdentity",
@@ -125,7 +200,7 @@ async function insertCleanupOperation(databaseName) {
       'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
       CURRENT_TIMESTAMP
     )
-  `);
+  `;
 }
 
 async function assertCleanupInsertFails(databaseName) {
@@ -251,6 +326,18 @@ async function deploy(databaseName, prismaDir) {
   ], {
     DATABASE_URL: databaseUrl(databaseName),
   });
+}
+
+async function resolveRolledBack(databaseName, migrationName) {
+  await command(process.execPath, [
+    path.join(backendDir, "node_modules", "prisma", "build", "index.js"),
+    "migrate",
+    "resolve",
+    "--rolled-back",
+    migrationName,
+    "--schema",
+    path.join(sourcePrismaDir, "schema.prisma"),
+  ], { DATABASE_URL: databaseUrl(databaseName) });
 }
 
 async function createDatabase(name) {

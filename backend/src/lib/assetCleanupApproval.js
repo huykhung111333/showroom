@@ -250,6 +250,10 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
   const generatedAt = new Date(parsed.generatedAt);
   const expiresAt = new Date(parsed.expiresAt);
   const inventoryGeneratedAt = new Date(inventory.generatedAt);
+  const approvalValidUntil = new Date(Math.min(
+    expiresAt.getTime(),
+    inventoryGeneratedAt.getTime() + ASSET_INVENTORY_MAX_AGE_MS,
+  ));
   if (generatedAt > currentTime || expiresAt <= currentTime || expiresAt <= generatedAt) {
     blockers.push({ code: "MANIFEST_TIME_WINDOW_INVALID" });
   }
@@ -373,6 +377,7 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
       backendRevision: parsed.bindings.backendRevision,
       backendDeploymentEpoch: parsed.bindings.backendDeploymentEpoch,
       databaseFingerprint: inventory.runtimeBindings.databaseFingerprint,
+      approvalValidUntil,
     },
     eligible: {
       assetIds: parsed.candidates.assetRows.map((item) => item.assetId).sort(),

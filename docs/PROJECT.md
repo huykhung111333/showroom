@@ -204,7 +204,11 @@ deployed without separate evidence.
 - Cleanup approval derives canonical journal candidates from the verified
   manifest and returns an in-process verified artifact; registration accepts no
   caller-supplied candidate array and binds that artifact's `candidateSetDigest`
-  to one durable operation. A later cross-process executor still requires the
+  and freshness deadline to one durable operation. Registration and activation
+  reject expiry under the maintenance lock. Activation also requires the
+  operation, deployment barrier, and current process to agree on environment,
+  database fingerprint, backend revision, and deployment epoch. A later
+  cross-process executor still requires the
   external signed/WORM approval authority listed below.
   `maxCleanupUnits` counts one logical Asset operation across its row, final,
   and staging records rather than counting raw candidate rows. The DB enforces
@@ -215,8 +219,8 @@ deployed without separate evidence.
   ambiguous prior copy, including a fresh pathname-generation check after
   hashing. R2 uses conditional PUT and exact-digest reconciliation after a lost
   response. Neither path deletes its source. `cleanup-quarantine/` is reserved
-  case-insensitively from ordinary Asset/provider puts, presigns, promotions,
-  public URLs, and deletes; quarantine copies require the exact lowercase
+  case-insensitively from ordinary Asset/provider puts, signed writes, signed
+  reads, promotions, public URLs, and deletes; quarantine copies require the exact lowercase
   operation/source mapping. The local schema-v2 create-only evidence adapter
   binds the environment into its digest, exact-replays
   identical records, rejects drift and unsafe path/environment boundaries, and

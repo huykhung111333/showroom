@@ -5,16 +5,15 @@ import {
   computeManifestDigest,
   evaluateCleanupDryRun,
 } from "../src/lib/assetCleanupApproval.js";
+import { resolveAssetRuntimeBindings } from "../src/lib/assetRuntimeBindings.js";
 
-const NOW = new Date("2026-08-04T04:00:00.000Z");
-const DEPLOYMENT_EPOCH = `sha256:${"d".repeat(64)}`;
-const bindings = Object.freeze({
+const fallbackBindings = Object.freeze({
   environment: "staging",
   databaseFingerprint: `sha256:${"a".repeat(64)}`,
   storageFingerprint: `sha256:${"b".repeat(64)}`,
   publicEndpointFingerprint: `sha256:${"c".repeat(64)}`,
   backendRevision: "abcdef1",
-  backendDeploymentEpoch: DEPLOYMENT_EPOCH,
+  backendDeploymentEpoch: `sha256:${"d".repeat(64)}`,
   workerRevision: "worker-rev-1",
 });
 
@@ -27,18 +26,27 @@ export function verifiedCleanupDryRun({
   executionMode = "BATCH",
   manifestId = randomUUID(),
   executableDigest = `sha256:${"e".repeat(64)}`,
+  now = new Date(),
 } = {}) {
   const uniqueAssetIds = [...new Set(assetIds)];
+  const actualRuntime = resolveAssetRuntimeBindings(process.env);
   const runtimeBindings = {
-    ...bindings,
+    ...fallbackBindings,
+    databaseFingerprint: actualRuntime.databaseFingerprint ?? fallbackBindings.databaseFingerprint,
+    backendRevision: actualRuntime.backendRevision ?? fallbackBindings.backendRevision,
+    backendDeploymentEpoch: actualRuntime.backendDeploymentEpoch ?? fallbackBindings.backendDeploymentEpoch,
     environment: targetEnvironment === "development" ? "local" : targetEnvironment,
   };
+  const inventoryGeneratedAt = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
+  const manifestGeneratedAt = new Date(now.getTime() - 60 * 1000).toISOString();
+  const expiresAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  const historicalAt = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const finalByAsset = new Map(finalObjects.map((item) => [item.assetId, item]));
   const assetKey = (assetId) => finalByAsset.get(assetId)?.key ?? `models/${assetId}.glb`;
   const inventory = {
     schemaVersion: 1,
     referenceMatrixVersion: 1,
-    generatedAt: "2026-08-04T03:58:00.000Z",
+    generatedAt: inventoryGeneratedAt,
     runtimeBindings,
     complete: true,
     blockers: [],
@@ -50,8 +58,8 @@ export function verifiedCleanupDryRun({
         status: "MISSING",
         organizationId: null,
         createdByUserId: "operator-1",
-        createdAt: "2026-08-01T00:00:00.000Z",
-        updatedAt: "2026-08-03T00:00:00.000Z",
+        createdAt: historicalAt,
+        updatedAt: historicalAt,
         lastValidatedAt: null,
         uploadState: null,
         storedUploadKey: null,
@@ -78,7 +86,7 @@ export function verifiedCleanupDryRun({
         mimeType: "model/gltf-binary",
         etag: `etag-${item.key}`,
         checksum: `sha256:${"d".repeat(64)}`,
-        lastModified: "2026-08-03T01:00:00.000Z",
+        lastModified: historicalAt,
         sources: ["GLOBAL_LIST"],
       })),
       uploadSessions: [],
@@ -98,8 +106,8 @@ export function verifiedCleanupDryRun({
     manifestId,
     action: "ASSET_CLEANUP",
     targetEnvironment,
-    generatedAt: "2026-08-04T03:59:00.000Z",
-    expiresAt: "2026-08-04T05:00:00.000Z",
+    generatedAt: manifestGeneratedAt,
+    expiresAt,
     inventoryDigest: computeInventoryDigest(inventory),
     bindings: {
       executableDigest,
@@ -115,7 +123,7 @@ export function verifiedCleanupDryRun({
         assetId,
         key: assetKey(assetId),
         status: "MISSING",
-        updatedAt: "2026-08-03T00:00:00.000Z",
+        updatedAt: historicalAt,
         disposition: "DELETE_DB_ROW",
       })),
       finalObjects: finalObjects.map((item) => ({
@@ -135,7 +143,7 @@ export function verifiedCleanupDryRun({
         sizeBytes: 1,
         etag: `etag-${item.key}`,
         checksum: `sha256:${"d".repeat(64)}`,
-        lastModified: "2026-08-03T01:00:00.000Z",
+        lastModified: historicalAt,
         uploadSessionId: null,
         disposition: "DELETE_STAGING_OBJECT",
       })),
@@ -164,10 +172,19 @@ export function verifiedCleanupDryRun({
     presentedDigest: computeManifestDigest(manifest),
     inventory,
     runtime,
-    now: NOW,
+    now,
   });
   if (!result.ok) throw new Error(`Invalid cleanup test fixture: ${result.blockers.map((item) => item.code).join(",")}`);
   return result;
 }
 
-export const CLEANUP_TEST_BINDINGS = bindings;
+export function cleanupTestBindings(targetEnvironment = "staging") {
+  const actualRuntime = resolveAssetRuntimeBindings(process.env);
+  return {
+    ...fallbackBindings,
+    databaseFingerprint: actualRuntime.databaseFingerprint ?? fallbackBindings.databaseFingerprint,
+    backendRevision: actualRuntime.backendRevision ?? fallbackBindings.backendRevision,
+    backendDeploymentEpoch: actualRuntime.backendDeploymentEpoch ?? fallbackBindings.backendDeploymentEpoch,
+    environment: targetEnvironment === "development" ? "local" : targetEnvironment,
+  };
+}

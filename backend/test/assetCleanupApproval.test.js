@@ -205,6 +205,7 @@ test("dry-run accepts only exact candidates whose live evidence still matches", 
   assert.deepEqual(result.eligible.stagingKeys, ["uploads/asset-1/attempt-1/models/missing.glb"]);
   assert.deepEqual(result.eligible.finalKeys, []);
   assert.match(result.candidateSetDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(result.approvedOperation.approvalValidUntil.toISOString(), "2026-08-04T04:03:00.000Z");
   assert.equal(result.journalCandidates.length, 2);
   assert.equal(new Set(result.journalCandidates.map((item) => item.cleanupUnitIdentity)).size, 1);
 });
