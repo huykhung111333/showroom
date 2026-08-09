@@ -38,7 +38,7 @@ const RESERVED_NON_ASSET_PREFIXES = [
 
 export function isAssetStorageKeyAllowed(key) {
   return typeof key === "string"
-    && !RESERVED_NON_ASSET_PREFIXES.some((prefix) => key.startsWith(prefix));
+    && !RESERVED_NON_ASSET_PREFIXES.some((prefix) => key.toLowerCase().startsWith(prefix));
 }
 
 export function validateUploadDeclaration({

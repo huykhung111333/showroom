@@ -80,6 +80,22 @@ test("local cleanup quarantine rejects non-private destinations and source ident
     /quarantine destination/,
   );
   await assert.rejects(
+    localStorageProvider.quarantineObject(sourceKey, `Cleanup-Quarantine/${operationId}/${sourceKey}`, { sourceIdentity }),
+    /quarantine destination/,
+  );
+  await assert.rejects(
+    localStorageProvider.quarantineObject(sourceKey, `cleanup-quarantine/${operationId}/models/wrong.glb`, { sourceIdentity }),
+    /quarantine destination/,
+  );
+  await assert.rejects(
+    localStorageProvider.promoteObject(sourceKey, `cleanup-quarantine/${operationId}/${sourceKey}`),
+    /quarantine writes/i,
+  );
+  assert.throws(
+    () => localStorageProvider.resolvePublicUrl(`Cleanup-Quarantine/${operationId}/${sourceKey}`, { protocol: "http", get: () => "localhost" }),
+    /private/i,
+  );
+  await assert.rejects(
     localStorageProvider.quarantineObject(
       sourceKey,
       `cleanup-quarantine/${operationId}/${sourceKey}`,

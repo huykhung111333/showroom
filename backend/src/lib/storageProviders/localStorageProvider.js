@@ -82,7 +82,7 @@ async function ensureReady() {
 
 function resolvePublicUrl(key, req) {
   const normalizedKey = validateKey(key);
-  if (isQuarantineKey(normalizedKey)) {
+  if (isReservedQuarantineKey(normalizedKey)) {
     throw new InvalidStorageKeyError("Cleanup quarantine objects are private");
   }
   const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim().replace(/\/+$/, "");
@@ -164,9 +164,7 @@ async function readRange(key, offset, length) {
 
 async function putObject(key, body, contentType = null, { ifNoneMatch = false } = {}) {
   const normalizedKey = validateKey(key);
-  if (isQuarantineKey(normalizedKey)) {
-    throw new InvalidStorageKeyError("Cleanup quarantine writes require quarantineObject");
-  }
+  assertOrdinaryWritableKey(normalizedKey);
   const fullPath = resolvePath(normalizedKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
   try {
@@ -213,6 +211,8 @@ async function readObject(key, { maxBytes = 5 * 1024 * 1024 } = {}) {
 async function promoteObject(sourceKey, destinationKey) {
   const normalizedSourceKey = validateKey(sourceKey);
   const normalizedDestinationKey = validateKey(destinationKey);
+  assertOrdinaryWritableKey(normalizedSourceKey);
+  assertOrdinaryWritableKey(normalizedDestinationKey);
   const destinationPath = resolvePath(normalizedDestinationKey);
   await mkdir(path.dirname(destinationPath), { recursive: true });
   try {
@@ -228,7 +228,9 @@ async function promoteObject(sourceKey, destinationKey) {
 async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = {}) {
   const normalizedSourceKey = validateKey(sourceKey);
   const normalizedDestinationKey = validateKey(destinationKey);
-  if (!/^cleanup-quarantine\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\//i.test(normalizedDestinationKey)) {
+  assertOrdinaryWritableKey(normalizedSourceKey);
+  const match = /^cleanup-quarantine\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(.+)$/.exec(normalizedDestinationKey);
+  if (!match || match[2] !== normalizedSourceKey) {
     throw new StorageOperationError("cleanup quarantine destination");
   }
   const sourcePath = resolvePath(normalizedSourceKey);
@@ -283,7 +285,7 @@ async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = 
 
 async function deleteObject(key, { allowCleanupQuarantine = false } = {}) {
   const normalizedKey = validateKey(key);
-  if (isQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
+  if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
     throw new InvalidStorageKeyError("Cleanup quarantine deletion requires explicit authorization");
   }
   try {
@@ -399,6 +401,16 @@ function quarantineResult(key, sourceIdentity, checksum) {
 
 function isQuarantineKey(key) {
   return key.startsWith("cleanup-quarantine/");
+}
+
+function isReservedQuarantineKey(key) {
+  return /^cleanup-quarantine\//i.test(key);
+}
+
+function assertOrdinaryWritableKey(key) {
+  if (isReservedQuarantineKey(key)) {
+    throw new InvalidStorageKeyError("Cleanup quarantine writes require quarantineObject");
+  }
 }
 
 function resolvePath(key) {

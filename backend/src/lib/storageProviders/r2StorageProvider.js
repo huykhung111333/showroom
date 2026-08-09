@@ -18,6 +18,16 @@ import {
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
 
+function isReservedQuarantineKey(key) {
+  return /^cleanup-quarantine\//i.test(key);
+}
+
+function assertOrdinaryWritableKey(key) {
+  if (isReservedQuarantineKey(key)) {
+    throw new StorageOperationError("cleanup quarantine writes require quarantineObject");
+  }
+}
+
 export function createR2StorageProvider({ config, client, getSignedUrl = awsGetSignedUrl }) {
   const r2Client =
     client ??
@@ -53,7 +63,9 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {
-      return `${config.publicBaseUrl}/${validateStorageKey(key)}`;
+      const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
+      return `${config.publicBaseUrl}/${normalizedKey}`;
     },
     async ensureReady() {
       await send("readiness check", new HeadObjectCommand({ Bucket: bucket, Key: "__healthcheck__" }), {
@@ -111,6 +123,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedUpload({ key, contentType, expiresIn }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: normalizedKey,
@@ -173,9 +186,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async putObject(key, body, contentType = "application/octet-stream", { ifNoneMatch = false } = {}) {
       const normalizedKey = validateStorageKey(key);
-      if (normalizedKey.startsWith("cleanup-quarantine/")) {
-        throw new StorageOperationError("cleanup quarantine writes require quarantineObject");
-      }
+      assertOrdinaryWritableKey(normalizedKey);
       try {
         await r2Client.send(new PutObjectCommand({
           Bucket: bucket,
@@ -195,6 +206,8 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     async promoteObject(sourceKey, destinationKey, { sourceIdentity = null, deleteSource = false } = {}) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
       const normalizedDestinationKey = validateStorageKey(destinationKey);
+      assertOrdinaryWritableKey(normalizedSourceKey);
+      assertOrdinaryWritableKey(normalizedDestinationKey);
       if (!sourceIdentity?.etag) {
         throw new StorageOperationError("promote source identity");
       }
@@ -247,7 +260,9 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     async quarantineObject(sourceKey, destinationKey, { sourceIdentity = null } = {}) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
       const normalizedDestinationKey = validateStorageKey(destinationKey);
-      if (!/^cleanup-quarantine\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\//i.test(normalizedDestinationKey)) {
+      assertOrdinaryWritableKey(normalizedSourceKey);
+      const match = /^cleanup-quarantine\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(.+)$/.exec(normalizedDestinationKey);
+      if (!match || match[2] !== normalizedSourceKey) {
         throw new StorageOperationError("cleanup quarantine destination");
       }
       if (!sourceIdentity?.etag || !Number.isInteger(sourceIdentity.sizeBytes) || sourceIdentity.sizeBytes < 0) {
@@ -341,7 +356,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async deleteObject(key, { allowCleanupQuarantine = false } = {}) {
       const normalizedKey = validateStorageKey(key);
-      if (normalizedKey.startsWith("cleanup-quarantine/") && !allowCleanupQuarantine) {
+      if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
         throw new StorageOperationError("cleanup quarantine deletion requires explicit authorization");
       }
       await send(

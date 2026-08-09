@@ -267,6 +267,25 @@ test("R2 upload-session promotion rejects a changed source before writing final"
   assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand"]);
 });
 
+test("R2 generic write capabilities cannot enter the cleanup quarantine namespace", async () => {
+  const provider = createR2StorageProvider({
+    config,
+    client: { send: async () => { throw new Error("storage must not be called"); } },
+    getSignedUrl: async () => { throw new Error("presigner must not be called"); },
+  });
+  const operationId = randomUUID();
+  const quarantineKey = `cleanup-quarantine/${operationId}/models/source.glb`;
+  await assert.rejects(
+    provider.createPresignedUpload({ key: quarantineKey, contentType: "model/gltf-binary", expiresIn: 60 }),
+    /quarantine writes/i,
+  );
+  await assert.rejects(
+    provider.promoteObject("uploads/source.glb", quarantineKey, { sourceIdentity: { etag: "etag", sizeBytes: 1 } }),
+    /quarantine writes/i,
+  );
+  assert.throws(() => provider.resolvePublicUrl(`Cleanup-Quarantine/${operationId}/models/source.glb`), /quarantine writes/i);
+});
+
 test("R2 cleanup quarantine streams an exact generation and verifies destination bytes", async () => {
   const commands = [];
   const sourceBody = Buffer.from("source bytes");
@@ -317,6 +336,24 @@ test("R2 cleanup quarantine streams an exact generation and verifies destination
   assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
   assert.equal(result.etag, "quarantine-etag");
   assert.equal(provider.capabilities.verifiedQuarantine, true);
+});
+
+test("R2 cleanup quarantine requires lowercase exact source-key mapping", async () => {
+  const operationId = randomUUID();
+  const sourceKey = "models/source.glb";
+  const provider = createR2StorageProvider({
+    config,
+    client: { send: async () => { throw new Error("storage must not be called"); } },
+  });
+  for (const destinationKey of [
+    `Cleanup-Quarantine/${operationId}/${sourceKey}`,
+    `cleanup-quarantine/${operationId}/models/wrong.glb`,
+  ]) {
+    await assert.rejects(
+      provider.quarantineObject(sourceKey, destinationKey, { sourceIdentity: { etag: "etag", sizeBytes: 1 } }),
+      /quarantine destination/,
+    );
+  }
 });
 
 test("R2 cleanup quarantine reconciles an exact destination after a lost PUT response", async () => {

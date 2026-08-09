@@ -7,6 +7,7 @@ import { assetCreateSchema, assetUpdateSchema } from "../src/validation/assetSch
 test("Asset boundaries reserve profile-media and cleanup quarantine namespaces", () => {
   for (const key of [
     "cleanup-quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb",
+    "Cleanup-Quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb",
     "user-content/avatars/user/avatar.webp",
     "user-content/avatar-uploads/user/upload/source",
   ]) {
