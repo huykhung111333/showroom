@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
-import { access, copyFile, link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -15,6 +15,9 @@ export { InvalidStorageKeyError, MissingStorageObjectError };
 
 export const STORAGE_DIRECTORY = fileURLToPath(
   new URL("../../../storage", import.meta.url),
+);
+export const QUARANTINE_DIRECTORY = fileURLToPath(
+  new URL("../../../storage-private/cleanup-quarantine", import.meta.url),
 );
 
 const MIME_TYPES = {
@@ -71,11 +74,16 @@ export function validateKey(value) {
 
 async function ensureReady() {
   await mkdir(STORAGE_DIRECTORY, { recursive: true });
+  await mkdir(QUARANTINE_DIRECTORY, { recursive: true, mode: 0o700 });
   await access(STORAGE_DIRECTORY, constants.R_OK | constants.W_OK);
+  await access(QUARANTINE_DIRECTORY, constants.R_OK | constants.W_OK);
 }
 
 function resolvePublicUrl(key, req) {
   const normalizedKey = validateKey(key);
+  if (isQuarantineKey(normalizedKey)) {
+    throw new InvalidStorageKeyError("Cleanup quarantine objects are private");
+  }
   const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const base = configuredBase || `${req.protocol}://${req.get("host")}/storage`;
   return `${base}/${normalizedKey}`;
@@ -95,7 +103,7 @@ async function inspect(key) {
   const normalizedKey = validateKey(key);
   let details;
   try {
-    details = await stat(resolvePath(normalizedKey));
+    details = await stat(resolvePath(normalizedKey), { bigint: true });
   } catch (error) {
     if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
     throw error;
@@ -108,8 +116,9 @@ async function inspect(key) {
     key: normalizedKey,
     extension,
     mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
-    sizeBytes: details.size,
-    lastModified: details.mtime,
+    sizeBytes: Number(details.size),
+    lastModified: new Date(Number(details.mtimeNs / 1_000_000n)),
+    generation: localGeneration(details),
     etag: null,
     checksum: null,
   };
@@ -218,39 +227,53 @@ async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = 
   if (!/^cleanup-quarantine\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\//i.test(normalizedDestinationKey)) {
     throw new StorageOperationError("cleanup quarantine destination");
   }
-  const before = await inspect(normalizedSourceKey);
-  if (!matchesLocalIdentity(before, sourceIdentity)) {
-    throw new StorageOperationError("cleanup quarantine source identity");
-  }
-
+  const sourcePath = resolvePath(normalizedSourceKey);
   const destinationPath = resolvePath(normalizedDestinationKey);
   await mkdir(path.dirname(destinationPath), { recursive: true });
+  let sourceHandle;
+  let destinationHandle;
+  let createdDestination = false;
   try {
-    await copyFile(resolvePath(normalizedSourceKey), destinationPath, constants.COPYFILE_EXCL);
-  } catch (error) {
-    if (error?.code === "EEXIST") throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
-    if (error?.code === "ENOENT") throw new MissingStorageObjectError(normalizedSourceKey);
-    throw error;
-  }
+    sourceHandle = await open(sourcePath, "r");
+    const before = await inspectHandle(sourceHandle, normalizedSourceKey);
+    if (!matchesLocalIdentity(before, sourceIdentity)) {
+      throw new StorageOperationError("cleanup quarantine source identity");
+    }
+    try {
+      destinationHandle = await open(destinationPath, "wx+", 0o600);
+      createdDestination = true;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      return await reconcileExistingQuarantine({
+        sourceHandle,
+        sourceIdentity: before,
+        destinationPath,
+        destinationKey: normalizedDestinationKey,
+      });
+    }
 
-  try {
-    const [sourceChecksum, destinationChecksum, after] = await Promise.all([
-      hashFile(resolvePath(normalizedSourceKey)),
-      hashFile(destinationPath),
-      inspect(normalizedSourceKey),
+    const sourceChecksum = await copyAndHashHandle(sourceHandle, destinationHandle, before.sizeBytes);
+    await destinationHandle.sync();
+    const [after, destination] = await Promise.all([
+      inspectHandle(sourceHandle, normalizedSourceKey),
+      inspectHandle(destinationHandle, normalizedDestinationKey),
     ]);
-    if (!matchesLocalIdentity(after, before) || sourceChecksum !== destinationChecksum) {
+    const destinationChecksum = await hashHandle(destinationHandle, destination.sizeBytes);
+    const currentPathIdentity = await inspect(normalizedSourceKey);
+    if (!matchesLocalIdentity(after, before)
+      || !matchesLocalIdentity(currentPathIdentity, before)
+      || destination.sizeBytes !== before.sizeBytes
+      || sourceChecksum !== destinationChecksum) {
       throw new StorageOperationError("cleanup quarantine verification");
     }
-    return {
-      key: normalizedDestinationKey,
-      sizeBytes: after.sizeBytes,
-      checksum: `sha256:${destinationChecksum}`,
-      contentType: after.mimeType,
-    };
+    return quarantineResult(normalizedDestinationKey, before, destinationChecksum);
   } catch (error) {
-    await unlink(destinationPath).catch(() => {});
+    if (error?.code === "ENOENT") throw new MissingStorageObjectError(normalizedSourceKey);
+    if (createdDestination) await unlink(destinationPath).catch(() => {});
     throw error;
+  } finally {
+    await destinationHandle?.close().catch(() => {});
+    await sourceHandle?.close().catch(() => {});
   }
 }
 
@@ -272,17 +295,105 @@ function normalizeProfileMediaReadLimit(maxBytes) {
 }
 
 function matchesLocalIdentity(actual, expected) {
-  if (!expected || actual.sizeBytes !== expected.sizeBytes) return false;
-  if (!expected.lastModified) return false;
-  return new Date(actual.lastModified).getTime() === new Date(expected.lastModified).getTime();
+  return Boolean(expected?.generation)
+    && actual.sizeBytes === expected.sizeBytes
+    && actual.generation === expected.generation;
 }
 
-async function hashFile(filePath) {
+async function inspectHandle(handle, key) {
+  const details = await handle.stat({ bigint: true });
+  if (!details.isFile()) throw new MissingStorageObjectError(key);
+  const extension = path.extname(key).toLowerCase();
+  return {
+    key,
+    extension,
+    mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
+    sizeBytes: Number(details.size),
+    lastModified: new Date(Number(details.mtimeNs / 1_000_000n)),
+    generation: localGeneration(details),
+    etag: null,
+    checksum: null,
+  };
+}
+
+function localGeneration(details) {
+  return [details.dev, details.ino, details.size, details.mtimeNs, details.ctimeNs]
+    .map((value) => value.toString())
+    .join(":");
+}
+
+async function copyAndHashHandle(source, destination, sizeBytes) {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  const buffer = Buffer.alloc(Math.min(1024 * 1024, Math.max(1, sizeBytes)));
+  let position = 0;
+  while (position < sizeBytes) {
+    const length = Math.min(buffer.length, sizeBytes - position);
+    const { bytesRead } = await source.read(buffer, 0, length, position);
+    if (bytesRead !== length) throw new StorageOperationError("cleanup quarantine source read");
+    hash.update(buffer.subarray(0, bytesRead));
+    let written = 0;
+    while (written < bytesRead) {
+      const result = await destination.write(buffer, written, bytesRead - written, position + written);
+      if (result.bytesWritten < 1) throw new StorageOperationError("cleanup quarantine destination write");
+      written += result.bytesWritten;
+    }
+    position += bytesRead;
+  }
   return hash.digest("hex");
 }
 
+async function hashHandle(handle, sizeBytes) {
+  const hash = createHash("sha256");
+  const buffer = Buffer.alloc(Math.min(1024 * 1024, Math.max(1, sizeBytes)));
+  let position = 0;
+  while (position < sizeBytes) {
+    const length = Math.min(buffer.length, sizeBytes - position);
+    const { bytesRead } = await handle.read(buffer, 0, length, position);
+    if (bytesRead !== length) throw new StorageOperationError("cleanup quarantine verification read");
+    hash.update(buffer.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  return hash.digest("hex");
+}
+
+async function reconcileExistingQuarantine({ sourceHandle, sourceIdentity, destinationPath, destinationKey }) {
+  const destinationHandle = await open(destinationPath, "r");
+  try {
+    const [after, destination] = await Promise.all([
+      inspectHandle(sourceHandle, sourceIdentity.key),
+      inspectHandle(destinationHandle, destinationKey),
+    ]);
+    if (!matchesLocalIdentity(after, sourceIdentity) || destination.sizeBytes !== sourceIdentity.sizeBytes) {
+      throw new StorageObjectAlreadyExistsError(destinationKey);
+    }
+    const [sourceChecksum, destinationChecksum] = await Promise.all([
+      hashHandle(sourceHandle, sourceIdentity.sizeBytes),
+      hashHandle(destinationHandle, destination.sizeBytes),
+    ]);
+    if (sourceChecksum !== destinationChecksum) throw new StorageObjectAlreadyExistsError(destinationKey);
+    return quarantineResult(destinationKey, sourceIdentity, destinationChecksum);
+  } finally {
+    await destinationHandle.close();
+  }
+}
+
+function quarantineResult(key, sourceIdentity, checksum) {
+  return {
+    key,
+    sizeBytes: sourceIdentity.sizeBytes,
+    checksum: `sha256:${checksum}`,
+    contentType: sourceIdentity.mimeType,
+  };
+}
+
+function isQuarantineKey(key) {
+  return key.startsWith("cleanup-quarantine/");
+}
+
 function resolvePath(key) {
-  return path.resolve(STORAGE_DIRECTORY, ...validateKey(key).split("/"));
+  const normalizedKey = validateKey(key);
+  if (isQuarantineKey(normalizedKey)) {
+    return path.resolve(QUARANTINE_DIRECTORY, ...normalizedKey.slice("cleanup-quarantine/".length).split("/"));
+  }
+  return path.resolve(STORAGE_DIRECTORY, ...normalizedKey.split("/"));
 }

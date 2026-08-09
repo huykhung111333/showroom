@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -20,12 +21,20 @@ export function createLocalCleanupEvidenceStore({
   environment,
   repositoryRoot = REPOSITORY_ROOT,
 } = {}) {
-  if (environment === "production") {
+  if (!["development", "local", "staging"].includes(environment)) {
     throw new Error("Local cleanup evidence is not a production authority");
   }
   if (!path.isAbsolute(root ?? "")) throw new Error("Cleanup evidence root must be absolute");
-  const resolvedRoot = path.resolve(root);
-  if (isWithin(repositoryRoot, resolvedRoot)) {
+  const requestedRoot = path.resolve(root);
+  if (isWithin(path.resolve(repositoryRoot), requestedRoot)) {
+    throw new Error("Cleanup evidence must stay outside the repository");
+  }
+  if (lstatSync(requestedRoot).isSymbolicLink()) {
+    throw new Error("Cleanup evidence root cannot be a symbolic link");
+  }
+  const resolvedRoot = realpathSync(requestedRoot);
+  const resolvedRepositoryRoot = realpathSync(path.resolve(repositoryRoot));
+  if (isWithin(resolvedRepositoryRoot, resolvedRoot)) {
     throw new Error("Cleanup evidence must stay outside the repository");
   }
 
@@ -50,22 +59,47 @@ export function createLocalCleanupEvidenceStore({
       const directory = path.join(resolvedRoot, parsed.operationId);
       const outputPath = path.join(directory, `${parsed.recordId}.json`);
       await mkdir(directory, { recursive: true, mode: 0o700 });
+      await assertPrivateDirectory(directory, resolvedRoot);
       try {
         await writeFile(outputPath, body, { encoding: "utf8", flag: "wx", mode: 0o600 });
       } catch (error) {
-        if (error?.code === "EEXIST") throw new Error("Cleanup evidence record already exists");
+        if (error?.code === "EEXIST") {
+          return verifyEvidenceRecord(outputPath, unsigned, digest, body);
+        }
         throw error;
       }
-      const readback = JSON.parse(await readFile(outputPath, "utf8"));
-      const readbackDigest = `sha256:${createHash("sha256")
-        .update(canonicalJson(unsignedFrom(readback)))
-        .digest("hex")}`;
-      if (readback.digest !== digest || readbackDigest !== digest) {
-        throw new Error("Cleanup evidence readback verification failed");
-      }
-      return { path: outputPath, digest };
+      return verifyEvidenceRecord(outputPath, unsigned, digest, body);
     },
   });
+}
+
+async function verifyEvidenceRecord(outputPath, unsigned, digest, expectedBody) {
+  const details = await lstat(outputPath);
+  if (!details.isFile() || details.isSymbolicLink()) {
+    throw new Error("Cleanup evidence readback verification failed");
+  }
+  const storedBody = await readFile(outputPath, "utf8");
+  if (storedBody !== expectedBody) throw new Error("Cleanup evidence idempotency conflict");
+  const readback = JSON.parse(storedBody);
+  const readbackDigest = `sha256:${createHash("sha256")
+    .update(canonicalJson(unsignedFrom(readback)))
+    .digest("hex")}`;
+  if (readback.digest !== digest || readbackDigest !== digest
+    || canonicalJson(unsignedFrom(readback)) !== canonicalJson(unsigned)) {
+    throw new Error("Cleanup evidence readback verification failed");
+  }
+  return { path: outputPath, digest };
+}
+
+async function assertPrivateDirectory(directory, root) {
+  const details = await lstat(directory);
+  if (!details.isDirectory() || details.isSymbolicLink()) {
+    throw new Error("Cleanup evidence directory cannot be a symbolic link");
+  }
+  const resolvedDirectory = await realpath(directory);
+  if (!isWithin(root, resolvedDirectory) || resolvedDirectory !== path.resolve(directory)) {
+    throw new Error("Cleanup evidence directory escaped its configured root");
+  }
 }
 
 function unsignedFrom(value) {

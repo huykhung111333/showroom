@@ -319,6 +319,49 @@ test("R2 cleanup quarantine streams an exact generation and verifies destination
   assert.equal(provider.capabilities.verifiedQuarantine, true);
 });
 
+test("R2 cleanup quarantine reconciles an exact destination after a lost PUT response", async () => {
+  const sourceBody = Buffer.from("ambiguous copy");
+  let destinationBody;
+  let sourceReads = 0;
+  const operationId = randomUUID();
+  const sourceKey = "models/ambiguous.glb";
+  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
+          sourceReads += 1;
+          return {
+            Body: Readable.from([sourceBody]), ContentLength: sourceBody.length,
+            ContentType: "model/gltf-binary", ETag: '"source-etag"',
+          };
+        }
+        if (command.constructor.name === "PutObjectCommand") {
+          const chunks = [];
+          for await (const chunk of command.input.Body) chunks.push(Buffer.from(chunk));
+          destinationBody = Buffer.concat(chunks);
+          throw new Error("response lost");
+        }
+        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
+          return {
+            Body: Readable.from([destinationBody]), ContentLength: destinationBody.length,
+            ETag: '"existing-etag"',
+          };
+        }
+        throw new Error("unexpected storage command");
+      },
+    },
+  });
+
+  const result = await provider.quarantineObject(sourceKey, quarantineKey, {
+    sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
+  });
+  assert.equal(sourceReads, 2);
+  assert.equal(result.etag, "existing-etag");
+  assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
+});
+
 test("R2 provider exposes one bounded listing page with an opaque continuation cursor", async () => {
   const commands = [];
   const responses = [

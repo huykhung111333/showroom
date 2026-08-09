@@ -282,7 +282,19 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
           IfNoneMatch: "*",
         }));
       } catch (error) {
-        if (isPreconditionFailed(error)) throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        source.Body.destroy?.();
+        try {
+          return await reconcileR2Quarantine({
+            client: r2Client,
+            bucket,
+            sourceKey: normalizedSourceKey,
+            destinationKey: normalizedDestinationKey,
+            sourceIdentity,
+          });
+        } catch (reconcileError) {
+          if (reconcileError?.code === "STORAGE_OBJECT_ALREADY_EXISTS") throw reconcileError;
+          if (isPreconditionFailed(error)) throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        }
         throw sanitizeError("write cleanup quarantine", error);
       }
       if (sourceCounter.bytes !== sourceLength || !copyResult?.ETag) {
@@ -489,4 +501,55 @@ async function* hashBodyChunks(body, hash, counter, expectedBytes) {
     hash.update(buffer);
     yield buffer;
   }
+}
+
+async function reconcileR2Quarantine({ client, bucket, sourceKey, destinationKey, sourceIdentity }) {
+  let source;
+  let destination;
+  try {
+    [source, destination] = await Promise.all([
+      client.send(new GetObjectCommand({
+        Bucket: bucket,
+        Key: sourceKey,
+        IfMatch: quoteEtag(sourceIdentity.etag),
+      })),
+      client.send(new GetObjectCommand({ Bucket: bucket, Key: destinationKey })),
+    ]);
+  } catch (error) {
+    if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(sourceKey);
+    if (isMissing(error)) throw error;
+    throw sanitizeError("reconcile cleanup quarantine", error);
+  }
+  const sourceLength = Number(source.ContentLength);
+  const destinationLength = Number(destination.ContentLength);
+  if (!source.Body || !destination.Body
+    || sourceLength !== sourceIdentity.sizeBytes
+    || destinationLength !== sourceLength
+    || !destination.ETag) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  const [sourceChecksum, destinationChecksum] = await Promise.all([
+    hashExactBody(source.Body, sourceLength),
+    hashExactBody(destination.Body, destinationLength),
+  ]);
+  if (sourceChecksum !== destinationChecksum) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  return {
+    key: destinationKey,
+    sizeBytes: sourceLength,
+    contentType: source.ContentType ?? "application/octet-stream",
+    checksum: `sha256:${destinationChecksum}`,
+    etag: String(destination.ETag).replace(/^"|"$/g, ""),
+  };
+}
+
+async function hashExactBody(body, expectedBytes) {
+  const hash = createHash("sha256");
+  const counter = { bytes: 0 };
+  for await (const _chunk of hashBodyChunks(body, hash, counter, expectedBytes)) {
+    // Consume the exact object generation while hashing it.
+  }
+  if (counter.bytes !== expectedBytes) throw new StorageOperationError("cleanup quarantine stream length");
+  return hash.digest("hex");
 }

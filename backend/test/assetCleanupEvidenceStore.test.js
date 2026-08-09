@@ -23,9 +23,15 @@ test("local cleanup evidence is create-only, digested, and read back", async (t)
   const stored = JSON.parse(await readFile(result.path, "utf8"));
   assert.equal(stored.digest, result.digest);
   assert.deepEqual(stored.payload, { candidateIdentity: "asset-1", eventType: "REGISTERED" });
+  assert.deepEqual(await store.append({
+    operationId,
+    recordId,
+    recordType: "JOURNAL_EVENT",
+    payload: { eventType: "REGISTERED", candidateIdentity: "asset-1" },
+  }), result);
   await assert.rejects(
     store.append({ operationId, recordId, recordType: "JOURNAL_EVENT", payload: {} }),
-    /already exists/i,
+    /idempotency conflict/i,
   );
 });
 
@@ -40,6 +46,14 @@ test("local evidence store stays outside the repository and rejects production o
     () => createLocalCleanupEvidenceStore({ root: externalRoot, environment: "production" }),
     /not a production authority/,
   );
+  assert.throws(
+    () => createLocalCleanupEvidenceStore({ root: externalRoot }),
+    /not a production authority/,
+  );
+  assert.throws(
+    () => createLocalCleanupEvidenceStore({ root: externalRoot, environment: "prod" }),
+    /not a production authority/,
+  );
   const store = createLocalCleanupEvidenceStore({ root: externalRoot, environment: "staging" });
   await assert.rejects(
     store.append({
@@ -49,5 +63,14 @@ test("local evidence store stays outside the repository and rejects production o
       payload: { presignedUrl: "https://secret.invalid" },
     }),
     /sensitive/,
+  );
+  await assert.rejects(
+    store.append({
+      operationId: randomUUID(),
+      recordId: randomUUID(),
+      recordType: "RESULT",
+      payload: { values: [1, , 3] },
+    }),
+    /sparse arrays/,
   );
 });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
-import { localStorageProvider } from "../src/lib/storageProviders/localStorageProvider.js";
+import { QUARANTINE_DIRECTORY, STORAGE_DIRECTORY, localStorageProvider } from "../src/lib/storageProviders/localStorageProvider.js";
+import path from "node:path";
+import { access, utimes, writeFile } from "node:fs/promises";
 
 test("local cleanup quarantine creates an immutable exact-key copy and preserves the source", async (t) => {
   const operationId = randomUUID();
@@ -19,11 +21,31 @@ test("local cleanup quarantine creates an immutable exact-key copy and preserves
 
   assert.equal(await localStorageProvider.exists(sourceKey), true);
   assert.equal(await localStorageProvider.exists(quarantineKey), true);
+  await assert.doesNotReject(access(path.join(QUARANTINE_DIRECTORY, operationId, sourceKey)));
+  await assert.rejects(access(path.join(STORAGE_DIRECTORY, quarantineKey)));
   assert.equal(result.checksum, `sha256:${createHash("sha256").update(body).digest("hex")}`);
   assert.equal(result.sizeBytes, body.length);
+  assert.deepEqual(
+    await localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity }),
+    result,
+  );
+});
+
+test("local quarantine rejects same-size source replacement even when mtime is preserved", async (t) => {
+  const operationId = randomUUID();
+  const sourceKey = `models/cleanup-${operationId}.glb`;
+  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
+  t.after(async () => {
+    await localStorageProvider.deleteObject(quarantineKey);
+    await localStorageProvider.deleteObject(sourceKey);
+  });
+  await localStorageProvider.putObject(sourceKey, Buffer.from("first!"), "model/gltf-binary", { ifNoneMatch: true });
+  const identity = await localStorageProvider.inspect(sourceKey);
+  await writeFile(path.join(STORAGE_DIRECTORY, sourceKey), Buffer.from("second"));
+  await utimes(path.join(STORAGE_DIRECTORY, sourceKey), identity.lastModified, identity.lastModified);
   await assert.rejects(
-    localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity }),
-    /already exists/i,
+    localStorageProvider.quarantineObject(sourceKey, quarantineKey, { sourceIdentity: identity }),
+    /source identity/,
   );
 });
 
