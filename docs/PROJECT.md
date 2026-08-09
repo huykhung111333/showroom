@@ -178,8 +178,11 @@ deployed without separate evidence.
   maintenance deletion, or a future atomic provider primitive.
   Every route that can issue a direct PUT first creates a durable
   `AssetPresignLease` under the same PostgreSQL advisory lock used to activate
-  cleanup. Cleanup cannot enter `RUNNING` until every recorded lease has passed
-  its conservative TTL plus grace, including unknown outcomes after a crash.
+  cleanup. An in-flight `ACTIVE` lease blocks without a time escape; after the
+  callback settles, its conservative deadline is recomputed from settlement
+  time. Cleanup cannot enter `RUNNING` until persisted/unknown leases and live
+  upload-session/avatar capabilities have passed expiry plus grace. A migration
+  barrier also drains capabilities issued before lease deployment.
   Cancelled/invalid uploads retain staging until this gate is safe. Completed
   sessions are also checked for a staging key recreated by a late PUT, but the
   sweeper never mutates their promoted final Asset/object.
@@ -194,13 +197,16 @@ deployed without separate evidence.
   every Asset in its initial snapshot. Asset writes use a monotonic validation
   generation and result claims use unique fencing tokens, so a reclaimed stale
   worker cannot commit over its replacement.
-- Cleanup approval now has an append-only DB journal/state machine and verified
-  exact-key quarantine copies. Local copies use exclusive file creation and
-  SHA-256 readback; R2 copies fence the source GET by ETag, use conditional PUT,
-  then stream the exact destination generation back through SHA-256. Neither
-  path deletes its source. The local create-only evidence adapter writes
-  canonical, digested records outside the repository and is explicitly refused
-  for production. Legacy Admin hard-delete endpoints remain fail-closed until
+- Cleanup approval now binds a bounded candidate set to one durable operation;
+  the DB enforces one active operation, exact caller event-id replay, ordered
+  per-candidate transitions, and completion only after every approved candidate
+  is terminal. Local quarantine uses a private root outside `/storage`, strong
+  file generations, exclusive creation, and SHA-256 reconciliation after an
+  ambiguous prior copy. R2 uses conditional PUT and exact-digest reconciliation
+  after a lost response. Neither path deletes its source. The local create-only
+  evidence adapter exact-replays identical records, rejects drift and unsafe
+  path/environment boundaries, and remains unavailable for production. Legacy
+  Admin hard-delete endpoints remain fail-closed until
   the apply/resume/rollback executor, all content-writer locks, an external
   production evidence authority, and staging rollback rehearsal exist.
 - New Admin uploads use `models/`, `environments/`, or `images/`; existing

@@ -31,8 +31,11 @@ the current contract is in `PROJECT.md`.
 - Complete the cleanup executor after the implemented DB journal, verified
   local/R2 quarantine copy, and durable presign leases: fence every HTTP and
   background content/reference writer, persist external approval/journal/result
-  records, implement idempotent apply/compensation and exact-key restore, and
-  prove crash recovery before exposing any staging apply command.
+  records, implement idempotent apply/compensation, separately fenced recovery
+  for crashed active leases, and exact-key restore; prove crash recovery before
+  exposing any staging apply command. Candidate binding, singleton activation,
+  exact journal replay, private/reconcilable quarantine, and pre-lease capability
+  drain are implemented but do not authorize deletion by themselves.
 
 ## P1 — Product and editor completion
 

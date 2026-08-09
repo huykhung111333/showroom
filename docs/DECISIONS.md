@@ -72,19 +72,27 @@ history.
   until one manifest-driven, journaled, quarantined executor has passed staging
   apply/rollback rehearsal.
 - Cleanup operations and per-candidate transitions are durable DB records.
+  Registration persists the exact approved candidate identities and enforces
+  `maxCleanupUnits`; the database permits only one active cleanup operation.
+  Caller-supplied event UUIDs make lost-response retries exact-idempotent, and
+  operation completion verifies every approved candidate is `COMPLETED` under
+  the same maintenance lock.
   Candidate state cannot skip its type-specific sequence: final objects require
   verified quarantine before source deletion; staging objects require verified
   deletion; Asset rows require verified DB deletion. Failure requires an
   explicit resume event, and completed candidates are immutable.
 - Presign freeze is enforced with durable `AssetPresignLease` rows, not a
   caller-supplied boolean. Lease creation and cleanup activation serialize on a
-  PostgreSQL advisory lock. Cleanup activation rejects every lease whose
-  conservative capability TTL plus grace is still live, even if normal signing
-  already persisted its capability; an interrupted/unknown signing attempt is
-  therefore fail-closed until time drain.
+  PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
+  still return; settled/unknown deadlines are recomputed after the callback.
+  Activation also checks persisted upload/avatar capability expiry plus grace
+  and a one-time 24h05 pre-lease deployment barrier. A crashed `ACTIVE` signer
+  remains fail-closed until a separately fenced recovery procedure exists.
 - Quarantine is exact-key and create-only. Both local and R2 providers retain
-  the source and verify SHA-256 over source/destination bytes; R2 additionally
-  fences source and destination reads by ETag and refuses destination overwrite.
+  the source and verify SHA-256 over source/destination bytes. Local quarantine
+  is outside the public static root and binds inode/device/size/nanosecond time
+  identity; R2 fences source reads by ETag. Exact existing copies are reconciled
+  idempotently after crash/lost response; mismatches remain no-clobber failures.
   The filesystem evidence adapter is only for local/staging rehearsal and is
   hard-disabled for production; production still requires an independent
   append-only/WORM authority outside the DB and application R2 rollback domains.

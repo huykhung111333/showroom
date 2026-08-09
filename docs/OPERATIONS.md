@@ -960,18 +960,27 @@ Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
 and append-only candidate event journal. Migration
 `20260804154000_add_asset_presign_leases` makes every active Admin upload path
 (upload sessions, legacy compatibility path, and signed avatar uploads) register
-a conservative capability lease before signing. Lease registration and cleanup
-activation share an advisory lock; activation is rejected until all leases have
-passed TTL plus five minutes. Unknown outcomes after a crash remain blocking
-until that drain point.
+a conservative capability lease before signing. Migration
+`20260804155000_harden_asset_cleanup_coordination` binds approved candidates,
+adds exact event-id replay, enforces one active operation, indexes lease drain,
+and installs a 24h05 barrier for capabilities issued before lease deployment.
+Lease registration and cleanup activation share an advisory lock. `ACTIVE`
+leases block indefinitely; settled/unknown deadlines are recomputed after the
+signing callback, and activation also checks persisted upload/avatar capability
+expiry plus five minutes. Do not clear a crashed `ACTIVE` lease manually.
+Successful settled leases older than 30 days are pruned only by the explicitly
+confirmed `npm run upload-session:sweep`; `ACTIVE` and `UNKNOWN` evidence is
+never removed by that retention path.
 
 Local and private R2 providers can create a private
 `cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
-source. The destination is no-clobber and both byte streams must produce the
-same SHA-256; R2 source/destination GETs are additionally generation-fenced by
-ETag. A create-only filesystem evidence adapter writes canonical, digested,
-read-back records outside the repository, but it rejects production and is not
-a substitute for provider WORM/retention controls. There is still deliberately
+source. Local bytes live outside the public `/storage` root and use a strong file
+generation fence. The destination is no-clobber and both byte streams must
+produce the same SHA-256; R2 source GET is additionally ETag-fenced. A retry
+reconciles an exact existing copy after crash/lost response and rejects any
+digest drift. A create-only filesystem evidence adapter exact-replays identical
+canonical records, rejects conflicting replay/symlinked boundaries/unknown
+environments, and remains local/staging-only rather than provider WORM. There is still deliberately
 no apply command. The remaining mandatory blockers are: an enforced lock/lease
 for every content/reference writer and non-HTTP worker, a production external
 append-only authority, crash-safe apply/compensation and exact-key restore,
