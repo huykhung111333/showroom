@@ -405,12 +405,26 @@ model AssetCleanupOperation {
   createdAt         DateTime                    @default(now())
   updatedAt         DateTime                    @updatedAt
   journalEvents     AssetCleanupJournalEvent[]
+  candidates        AssetCleanupCandidate[]
 
   @@index([status, createdAt])
 }
 
+model AssetCleanupCandidate {
+  id                String                    @id @default(uuid())
+  operationId       String
+  operation         AssetCleanupOperation     @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  candidateType     AssetCleanupCandidateType
+  candidateIdentity String
+  createdAt         DateTime                  @default(now())
+
+  @@unique([operationId, candidateType, candidateIdentity])
+  @@index([candidateType, candidateIdentity])
+}
+
 model AssetCleanupJournalEvent {
   id                String                       @id @default(uuid())
+  eventId           String                       @unique
   sequence          BigInt                       @unique @default(autoincrement())
   operationId       String
   operation         AssetCleanupOperation        @relation(fields: [operationId], references: [id], onDelete: Restrict)
@@ -435,6 +449,15 @@ model AssetPresignLease {
   updatedAt   DateTime                 @updatedAt
 
   @@index([settledAt, mayExpireAt])
+  @@index([mayExpireAt])
+  @@index([outcome, mayExpireAt])
+}
+
+model AssetCleanupBarrier {
+  id        String   @id
+  notBefore DateTime
+  reason    String
+  createdAt DateTime @default(now())
 }
 
 model Environment {

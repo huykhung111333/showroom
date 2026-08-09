@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertAssetPresignsAllowed,
+  pruneExpiredAssetPresignLeases,
   withAssetPresignLease,
 } from "../src/lib/assetCleanupMaintenance.js";
 
@@ -15,6 +16,19 @@ test("asset presigns are allowed only when no cleanup operation is running", asy
     }),
     (error) => error.status === 503 && error.details?.code === "ASSET_MAINTENANCE_ACTIVE",
   );
+});
+
+test("lease retention deletes only old successfully persisted leases", async () => {
+  let where;
+  const result = await pruneExpiredAssetPresignLeases({
+    assetPresignLease: {
+      deleteMany: async (input) => { ({ where } = input); return { count: 3 }; },
+    },
+  }, { now: () => new Date("2026-08-04T00:00:00.000Z") });
+  assert.equal(result.count, 3);
+  assert.equal(where.outcome, "CAPABILITY_PERSISTED");
+  assert.deepEqual(where.settledAt, { not: null });
+  assert.ok(where.mayExpireAt.lte < new Date("2026-08-04T00:00:00.000Z"));
 });
 
 test("asset presigns fail closed when maintenance state is unavailable", async () => {
@@ -58,4 +72,25 @@ test("a failed presign remains an unknown lease and preserves the caller's sanit
     (error) => error === expected,
   );
   assert.deepEqual(outcomes, ["UNKNOWN"]);
+});
+
+test("an active presign lease remains blocking even after its conservative deadline", async () => {
+  const calls = [];
+  const tx = {
+    $executeRaw: async () => {},
+    assetCleanupOperation: { findFirst: async () => null },
+    assetPresignLease: { create: async ({ data }) => { calls.push(data); } },
+  };
+  let release;
+  const callback = new Promise((resolve) => { release = resolve; });
+  const permit = withAssetPresignLease({
+    $transaction: async (work) => work(tx),
+    assetPresignLease: { updateMany: async () => ({ count: 1 }) },
+  }, { scope: "TEST_UPLOAD", maxTtlSeconds: 1, now: () => new Date(0) }, () => callback);
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].mayExpireAt instanceof Date);
+  release("ok");
+  assert.equal(await permit, "ok");
 });

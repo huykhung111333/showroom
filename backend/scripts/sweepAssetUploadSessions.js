@@ -45,10 +45,16 @@ export function parseSweepExecution(argv, env = process.env) {
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
   const options = parseSweepExecution(argv, env);
-  const [{ default: prisma }, { storageProvider }, { runAssetUploadSessionSweep }] = await Promise.all([
+  const [
+    { default: prisma },
+    { storageProvider },
+    { runAssetUploadSessionSweep },
+    { pruneExpiredAssetPresignLeases },
+  ] = await Promise.all([
     import("../src/lib/prisma.js"),
     import("../src/lib/storageProvider.js"),
     import("../src/lib/assetUploadSessionSweeper.js"),
+    import("../src/lib/assetCleanupMaintenance.js"),
   ]);
 
   try {
@@ -57,6 +63,9 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       storage: storageProvider,
       dryRun: !options.execute,
     });
+    const prunedPresignLeases = options.execute
+      ? (await pruneExpiredAssetPresignLeases(prisma)).count
+      : 0;
     const counts = summarize(result);
     console.log(JSON.stringify({
       event: "asset_upload_session_sweep",
@@ -65,6 +74,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       mode: options.execute ? "execute" : "dry-run",
       limit: result.limit,
       scanned: result.scanned,
+      prunedPresignLeases,
       counts,
       sampleSessionIds: [...result.expiry, ...result.reconciliation].slice(0, 10).map((item) => item.id),
     }));

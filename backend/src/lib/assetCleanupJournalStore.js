@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { reduceCleanupJournal } from "./assetCleanupJournal.js";
-import { ASSET_WRITE_MAINTENANCE_LOCK_ID } from "./assetCleanupMaintenance.js";
+import {
+  ASSET_PRESIGN_LEASE_GRACE_MS,
+  ASSET_WRITE_MAINTENANCE_LOCK_ID,
+} from "./assetCleanupMaintenance.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -17,6 +20,7 @@ const approvalSchema = z.object({
 }).strict();
 
 const appendSchema = z.object({
+  eventId: z.string().uuid(),
   operationId: z.string().uuid(),
   candidateType: z.enum(["ASSET_ROW", "FINAL_OBJECT", "STAGING_OBJECT"]),
   candidateIdentity: identity,
@@ -33,6 +37,10 @@ const appendSchema = z.object({
   evidenceDigest: digest.nullish(),
   errorCode: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/).nullish(),
 }).strict();
+const candidateSchema = z.object({
+  candidateType: z.enum(["ASSET_ROW", "FINAL_OBJECT", "STAGING_OBJECT"]),
+  candidateIdentity: identity,
+}).strict();
 
 const TERMINAL_OPERATION_STATUSES = new Set(["COMPLETED", "ROLLED_BACK"]);
 const EVIDENCE_EVENTS = new Set([
@@ -42,30 +50,38 @@ const EVIDENCE_EVENTS = new Set([
   "DATABASE_DELETE_VERIFIED",
 ]);
 
-export async function registerCleanupOperation({ client, approval }) {
+const ACTIVE_OPERATION_STATUSES = ["RUNNING", "FAILED", "ROLLBACK_REQUIRED"];
+
+export async function registerCleanupOperation({ client, approval, candidates }) {
   const parsed = approvalSchema.parse(approval);
+  const parsedCandidates = z.array(candidateSchema).min(1).max(5).parse(candidates);
+  if (parsedCandidates.length > parsed.maxCleanupUnits) {
+    throw new Error("Approved candidates exceed maxCleanupUnits");
+  }
+  assertUniqueCandidates(parsedCandidates);
   if (parsed.targetEnvironment === "production"
     && parsed.approverIdentity === parsed.executorIdentity) {
     throw new Error("Production cleanup requires separate approver and executor identities");
   }
 
-  const existing = await client.assetCleanupOperation.findUnique({
-    where: { manifestId: parsed.manifestId },
-  });
-  if (existing) return assertApprovalMatch(existing, parsed);
-
-  try {
-    return await client.assetCleanupOperation.create({ data: parsed });
-  } catch (error) {
-    if (error?.code !== "P2002") throw error;
-    const raced = await client.assetCleanupOperation.findUnique({
+  return client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    const existing = await tx.assetCleanupOperation.findUnique({
       where: { manifestId: parsed.manifestId },
+      include: { candidates: true },
     });
-    return assertApprovalMatch(raced, parsed);
-  }
+    if (existing) return assertRegistrationMatch(existing, parsed, parsedCandidates);
+    return tx.assetCleanupOperation.create({
+      data: {
+        ...parsed,
+        candidates: { create: parsedCandidates },
+      },
+      include: { candidates: true },
+    });
+  }, { maxWait: 5_000, timeout: 10_000 });
 }
 
-export async function appendCleanupJournalEvent({ client, ...input }) {
+export async function appendCleanupJournalEvent({ client, now = () => new Date(), ...input }) {
   const parsed = appendSchema.parse(input);
   if (EVIDENCE_EVENTS.has(parsed.eventType) && !parsed.evidenceDigest) {
     throw new Error(`${parsed.eventType} requires an evidence digest`);
@@ -75,15 +91,14 @@ export async function appendCleanupJournalEvent({ client, ...input }) {
   }
 
   return client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    const replay = await tx.assetCleanupJournalEvent.findUnique({ where: { eventId: parsed.eventId } });
+    if (replay) return assertEventReplayMatch(replay, parsed);
+
     if (parsed.eventType === "REGISTERED") {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
-      const outstandingLease = await tx.assetPresignLease.findFirst({
-        where: { mayExpireAt: { gt: new Date() } },
-        select: { id: true },
-      });
-      if (outstandingLease) throw new Error("PRESIGN_LEASE_ACTIVE");
+      await assertCleanupActivationAllowed(tx, parsed.operationId, now());
     }
-    const lockIdentity = `${parsed.operationId}:${parsed.candidateType}:${parsed.candidateIdentity}`;
+    const lockIdentity = `${parsed.candidateType}:${parsed.candidateIdentity}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`;
     const operation = await tx.assetCleanupOperation.findUnique({
       where: { id: parsed.operationId },
@@ -93,6 +108,17 @@ export async function appendCleanupJournalEvent({ client, ...input }) {
     if (TERMINAL_OPERATION_STATUSES.has(operation.status)) {
       throw new Error("Cleanup operation is terminal");
     }
+    const approvedCandidate = await tx.assetCleanupCandidate.findUnique({
+      where: {
+        operationId_candidateType_candidateIdentity: {
+          operationId: parsed.operationId,
+          candidateType: parsed.candidateType,
+          candidateIdentity: parsed.candidateIdentity,
+        },
+      },
+      select: { id: true },
+    });
+    if (!approvedCandidate) throw new Error("Cleanup candidate was not approved");
 
     const stored = await tx.assetCleanupJournalEvent.findMany({
       where: {
@@ -122,9 +148,105 @@ export async function appendCleanupJournalEvent({ client, ...input }) {
   }, { maxWait: 5_000, timeout: 10_000 });
 }
 
+export async function finalizeCleanupOperation({ client, operationId, now = () => new Date() }) {
+  const parsedOperationId = z.string().uuid().parse(operationId);
+  return client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    const operation = await tx.assetCleanupOperation.findUnique({
+      where: { id: parsedOperationId },
+      include: {
+        candidates: true,
+        journalEvents: { orderBy: { sequence: "asc" }, select: { candidateType: true, candidateIdentity: true, eventType: true } },
+      },
+    });
+    if (!operation) throw new Error("Cleanup operation was not found");
+    if (operation.status === "COMPLETED") return operation;
+    if (operation.status !== "RUNNING") throw new Error("Cleanup operation is not running");
+    const lastEvents = new Map();
+    for (const event of operation.journalEvents) {
+      lastEvents.set(candidateKey(event), event.eventType);
+    }
+    if (operation.candidates.some((candidate) => lastEvents.get(candidateKey(candidate)) !== "COMPLETED")) {
+      throw new Error("Cleanup operation candidates are not completed");
+    }
+    return tx.assetCleanupOperation.update({
+      where: { id: operation.id, status: "RUNNING" },
+      data: { status: "COMPLETED", completedAt: now() },
+    });
+  }, { maxWait: 5_000, timeout: 10_000 });
+}
+
+export async function markCleanupOperationRollbackRequired({ client, operationId }) {
+  const parsedOperationId = z.string().uuid().parse(operationId);
+  return client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ASSET_WRITE_MAINTENANCE_LOCK_ID})`;
+    const failed = await tx.assetCleanupJournalEvent.findFirst({
+      where: { operationId: parsedOperationId, eventType: "FAILED" },
+      select: { id: true },
+    });
+    if (!failed) throw new Error("Rollback requires a failed cleanup candidate");
+    const changed = await tx.assetCleanupOperation.updateMany({
+      where: { id: parsedOperationId, status: "RUNNING" },
+      data: { status: "ROLLBACK_REQUIRED" },
+    });
+    if (changed.count !== 1) throw new Error("Cleanup operation is not running");
+  }, { maxWait: 5_000, timeout: 10_000 });
+}
+
+async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
+  const activeOperation = await tx.assetCleanupOperation.findFirst({
+    where: { id: { not: operationId }, status: { in: ACTIVE_OPERATION_STATUSES } },
+    select: { id: true },
+  });
+  if (activeOperation) throw new Error("CLEANUP_OPERATION_ACTIVE");
+
+  const outstandingLease = await tx.assetPresignLease.findFirst({
+    where: { OR: [{ outcome: "ACTIVE" }, { mayExpireAt: { gt: currentTime } }] },
+    select: { id: true },
+  });
+  if (outstandingLease) throw new Error("PRESIGN_LEASE_ACTIVE");
+
+  const drainCutoff = new Date(currentTime.getTime() - ASSET_PRESIGN_LEASE_GRACE_MS);
+  const [assetCapability, avatarCapability, deploymentBarrier] = await Promise.all([
+    tx.assetUploadCapability.findFirst({ where: { expiresAt: { gt: drainCutoff } }, select: { id: true } }),
+    tx.profileAvatarUpload.findFirst({ where: { capabilityExpiresAt: { gt: drainCutoff } }, select: { id: true } }),
+    tx.assetCleanupBarrier.findFirst({ where: { notBefore: { gt: currentTime } }, select: { id: true } }),
+  ]);
+  if (assetCapability || avatarCapability) throw new Error("UPLOAD_CAPABILITY_ACTIVE");
+  if (deploymentBarrier) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");
+}
+
 function assertApprovalMatch(operation, approval) {
   if (!operation) throw new Error("Cleanup operation registration race was not recoverable");
   const matches = Object.entries(approval).every(([key, value]) => operation[key] === value);
   if (!matches) throw new Error("Existing cleanup operation approval does not match");
   return operation;
+}
+
+function assertRegistrationMatch(operation, approval, candidates) {
+  assertApprovalMatch(operation, approval);
+  const expected = candidates.map(candidateKey).sort();
+  const actual = operation.candidates.map(candidateKey).sort();
+  if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
+    throw new Error("Existing cleanup operation candidates do not match");
+  }
+  return operation;
+}
+
+function assertUniqueCandidates(candidates) {
+  const keys = candidates.map(candidateKey);
+  if (new Set(keys).size !== keys.length) throw new Error("Cleanup candidates must be unique");
+}
+
+function candidateKey(candidate) {
+  return `${candidate.candidateType}\u0000${candidate.candidateIdentity}`;
+}
+
+function assertEventReplayMatch(stored, requested) {
+  const fields = ["operationId", "candidateType", "candidateIdentity", "eventType"];
+  const matches = fields.every((field) => stored[field] === requested[field])
+    && (stored.evidenceDigest ?? null) === (requested.evidenceDigest ?? null)
+    && (stored.errorCode ?? null) === (requested.errorCode ?? null);
+  if (!matches) throw new Error("Cleanup journal event idempotency conflict");
+  return stored;
 }

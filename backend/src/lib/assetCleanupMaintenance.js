@@ -3,6 +3,8 @@ import { ApiError } from "../middleware/errors.js";
 
 export const ASSET_WRITE_MAINTENANCE_LOCK_ID = 7_342_026_080_400_001n;
 export const ASSET_PRESIGN_LEASE_GRACE_MS = 5 * 60 * 1000;
+export const ASSET_PRESIGN_LEASE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const MAINTENANCE_BLOCKING_STATUSES = ["RUNNING", "FAILED", "ROLLBACK_REQUIRED"];
 
 export async function assertAssetPresignsAllowed(client) {
   if (typeof client?.assetCleanupOperation?.findFirst !== "function") {
@@ -11,7 +13,7 @@ export async function assertAssetPresignsAllowed(client) {
   let active;
   try {
     active = await client.assetCleanupOperation.findFirst({
-      where: { status: "RUNNING" },
+      where: { status: { in: MAINTENANCE_BLOCKING_STATUSES } },
       select: { manifestId: true },
     });
   } catch {
@@ -52,19 +54,49 @@ export async function withAssetPresignLease(client, {
 
   try {
     const result = await callback();
+    const settledAt = now();
     const settled = await client.assetPresignLease.updateMany({
       where: { id: leaseId, outcome: "ACTIVE", settledAt: null },
-      data: { outcome: "CAPABILITY_PERSISTED", settledAt: now() },
+      data: {
+        outcome: "CAPABILITY_PERSISTED",
+        settledAt,
+        mayExpireAt: conservativeCapabilityDeadline(settledAt, maxTtlSeconds),
+      },
     });
     if (settled.count !== 1) throw maintenanceUnavailable();
     return result;
   } catch (error) {
+    const failedAt = now();
     await client.assetPresignLease.updateMany({
       where: { id: leaseId, outcome: "ACTIVE", settledAt: null },
-      data: { outcome: "UNKNOWN" },
+      data: {
+        outcome: "UNKNOWN",
+        mayExpireAt: conservativeCapabilityDeadline(failedAt, maxTtlSeconds),
+      },
     }).catch(() => {});
     throw error;
   }
+}
+
+export async function pruneExpiredAssetPresignLeases(client, {
+  now = () => new Date(),
+  retentionMs = ASSET_PRESIGN_LEASE_RETENTION_MS,
+} = {}) {
+  if (!Number.isInteger(retentionMs) || retentionMs < ASSET_PRESIGN_LEASE_GRACE_MS) {
+    throw maintenanceUnavailable();
+  }
+  const cutoff = new Date(now().getTime() - retentionMs);
+  return client.assetPresignLease.deleteMany({
+    where: {
+      outcome: "CAPABILITY_PERSISTED",
+      settledAt: { not: null },
+      mayExpireAt: { lte: cutoff },
+    },
+  });
+}
+
+function conservativeCapabilityDeadline(base, maxTtlSeconds) {
+  return new Date(base.getTime() + maxTtlSeconds * 1000 + ASSET_PRESIGN_LEASE_GRACE_MS);
 }
 
 function maintenanceUnavailable() {
