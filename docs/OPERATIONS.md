@@ -187,7 +187,8 @@ Repository hosting references currently name Vercel for frontend, Render for API
 and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
 provider settings match the repository.
 
-Provider facts were re-verified read-only on 2026-07-30:
+Provider facts were re-verified on 2026-08-09 (Render API read-back, plus
+production readiness request):
 
 - Vercel project `showroom` is a Vite project rooted at `frontend`, tracks
   production branch `main`, and has the verified production domain
@@ -195,11 +196,16 @@ Provider facts were re-verified read-only on 2026-07-30:
   tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
   Permissions-Policy headers.
 - Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
-  is live on the `free` plan in Singapore. Its live settings currently have no
-  `healthCheckPath` and no pre-deploy command; this differs from
-  `render.yaml` (`/api/ready` and `npm run prisma:migrate:deploy`). Treat this
-  as unresolved production configuration drift and do not assume Blueprint
-  values have been applied.
+  is live on the `free` plan in Singapore. Its read-back settings now bind
+  `/api/ready` and `npm run asset-cleanup:migration-preflight && npm run
+  prisma:migrate:deploy`; a live readiness request returned `200`. The service
+  remains single-instance/free, so it does not provide the required production
+  availability or recovery guarantees.
+- Render service `showroom-api-staging` also has `/api/ready`, but remains on
+  the `free` plan and its current live deployment is the older `a57aa05`
+  revision. Its readiness request timed out during the 2026-08-09 check. Do
+  not use it as staging evidence until it is deployed from the candidate and
+  its readiness succeeds.
 - Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
   `free` plan. Render's current backup contract provides no PITR or logical
   backup export for free instances. The successful manual `pg_dump` restore
