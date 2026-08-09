@@ -182,8 +182,9 @@ deployed without separate evidence.
   callback settles, its conservative deadline is recomputed from settlement
   time. Cleanup cannot enter `RUNNING` until persisted/unknown leases and live
   upload-session/avatar capabilities have passed expiry plus grace. A deployment
-  barrier is revision-attested only after every signer runs the lease-aware
-  backend, then drains capabilities issued before that deployment for 24h05.
+  barrier binds environment, database fingerprint, backend revision, and a
+  unique backend-instance/deployment epoch only after every signer runs the lease-aware backend,
+  then drains capabilities issued before that deployment for 24h05.
   Rolling back to a pre-lease signer invalidates the operational premise and
   requires roll-forward, re-attestation, and a new full drain.
   Cancelled/invalid uploads retain staging until this gate is safe. Completed
@@ -201,7 +202,10 @@ deployed without separate evidence.
   generation and result claims use unique fencing tokens, so a reclaimed stale
   worker cannot commit over its replacement.
 - Cleanup approval derives canonical journal candidates from the verified
-  manifest and binds their `candidateSetDigest` to one durable operation.
+  manifest and returns an in-process verified artifact; registration accepts no
+  caller-supplied candidate array and binds that artifact's `candidateSetDigest`
+  to one durable operation. A later cross-process executor still requires the
+  external signed/WORM approval authority listed below.
   `maxCleanupUnits` counts one logical Asset operation across its row, final,
   and staging records rather than counting raw candidate rows. The DB enforces
   one active operation, exact caller event-id replay, ordered per-candidate
@@ -211,8 +215,10 @@ deployed without separate evidence.
   ambiguous prior copy, including a fresh pathname-generation check after
   hashing. R2 uses conditional PUT and exact-digest reconciliation after a lost
   response. Neither path deletes its source. `cleanup-quarantine/` is reserved
-  from ordinary Asset/provider writes and deletes. The local create-only
-  evidence adapter binds the environment into its digest, exact-replays
+  case-insensitively from ordinary Asset/provider puts, presigns, promotions,
+  public URLs, and deletes; quarantine copies require the exact lowercase
+  operation/source mapping. The local schema-v2 create-only evidence adapter
+  binds the environment into its digest, exact-replays
   identical records, rejects drift and unsafe path/environment boundaries, and
   remains unavailable for production. Legacy
   Admin hard-delete endpoints remain fail-closed until

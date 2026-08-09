@@ -72,8 +72,9 @@ history.
   until one manifest-driven, journaled, quarantined executor has passed staging
   apply/rollback rehearsal.
 - Cleanup operations and per-candidate transitions are durable DB records.
-  Registration derives canonical candidates from the verified manifest, binds
-  their `candidateSetDigest`, and persists each logical `cleanupUnitIdentity`.
+  Registration consumes an in-process verified dry-run artifact, never a
+  caller-supplied candidate array; it binds the manifest-derived
+  `candidateSetDigest` and persists each logical `cleanupUnitIdentity`.
   `maxCleanupUnits` counts logical Asset operations rather than raw row/object
   records; the database permits only one active cleanup operation.
   Caller-supplied event UUIDs make lost-response retries exact-idempotent, and
@@ -88,8 +89,9 @@ history.
   PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
   still return; settled/unknown deadlines are recomputed after the callback.
   Activation also checks persisted upload/avatar capability expiry plus grace
-  and a revision-bound 24h05 pre-lease deployment barrier attested only after
-  all signers run the lease-aware backend. Rollback to a pre-lease signer
+  and a 24h05 pre-lease deployment barrier bound to environment, database
+  fingerprint, backend revision, and unique backend-instance/deployment epoch, attested only
+  after all signers run the lease-aware backend. Rollback to a pre-lease signer
   requires roll-forward, re-attestation, and a new full drain. A crashed
   `ACTIVE` signer remains fail-closed until a separately fenced recovery
   procedure exists.
@@ -99,9 +101,11 @@ history.
   identity, including a current-path generation recheck after hashing; R2
   fences source reads by ETag. Exact existing copies are reconciled idempotently
   after crash/lost response; mismatches remain no-clobber failures. The
-  `cleanup-quarantine/` namespace is reserved from ordinary Asset/provider
-  writes and deletes. The filesystem evidence adapter binds its environment
-  into the canonical digest, is only for local/staging rehearsal, and is
+  `cleanup-quarantine/` namespace is reserved case-insensitively from ordinary
+  Asset/provider puts, presigns, promotions, public URLs, and deletes; its
+  destination must exactly encode the lowercase operation/source mapping. The
+  schema-v2 filesystem evidence adapter binds its environment into the canonical
+  digest, is only for local/staging rehearsal, and is
   hard-disabled for production; production still requires an independent
   append-only/WORM authority outside the DB and application R2 rollback domains.
 - Public R2 access is allowlist-based and read-only; no bucket listing.

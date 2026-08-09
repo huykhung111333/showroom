@@ -36,7 +36,8 @@ the current contract is in `PROJECT.md`.
   exposing any staging apply command. Manifest-derived candidate-set digest
   binding, logical cleanup-unit limits, singleton activation, exact journal
   replay, reserved private/reconcilable quarantine, environment-bound evidence,
-  and revision-attested pre-lease capability drain are implemented but do not
+  and environment/DB/revision/deployment-epoch-attested pre-lease capability
+  drain are implemented but do not
   authorize deletion by themselves.
 
 ## P1 — Product and editor completion

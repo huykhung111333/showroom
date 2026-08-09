@@ -108,7 +108,9 @@ both tracked source commands
 Runtime high/critical findings must carry a temporary exception with owner,
 mitigation, and unexpired date; unclassified, stale, or still-pending
 remediation entries fail closed. Development-only findings remain separately
-reported.
+reported. Policy matches the exact npm advisory ID set and affected range for
+each workspace/package; a new advisory on an excepted package is not inherited
+by the old exception.
 
 As verified on 2026-08-09, all workspaces report zero production and zero
 development findings. Frontend's transitive `nanoid` is patched at `3.3.18`,
@@ -933,16 +935,21 @@ the canonical candidate identities are bound to approval by
 10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
 object/public probes use fixed concurrency and abort timed-out private HEADs.
 Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
-and append-only candidate event journal. Migration
+and application-enforced append-only candidate event journal. Migration
 `20260804154000_add_asset_presign_leases` makes every active Admin upload path
 (upload sessions, legacy compatibility path, and signed avatar uploads) register
-a conservative capability lease before signing. Migration
-`20260804155000_harden_asset_cleanup_coordination` binds the approved candidate
-digest and logical unit identities, adds exact event-id replay, enforces one
-active operation, and indexes lease drain. It backfills historical event IDs
-from their immutable row IDs, then deliberately rejects any pre-existing
-cleanup operation: such state must be reconciled before this migration can
-proceed rather than guessed during upgrade.
+a conservative capability lease before signing. The historical
+`20260804155000_harden_asset_cleanup_coordination` checksum is unchanged.
+Forward preflight `20260804154500_preflight_asset_cleanup_coordination` rejects
+pre-existing operations before coordination DDL and installs a temporary DB
+trigger that fences new registration until hardening finishes; such state must
+be reconciled rather than guessed. Transactional forward migration
+`20260804156000_bind_asset_cleanup_approval` takes the maintenance advisory
+lock and adds candidate digest/logical-unit, DB fingerprint, backend revision,
+deployment epoch, and attestation fields, then removes the temporary trigger.
+`verify-migrations.js` proves a
+schema-clean preflight failure and upgrade from an already-applied historical
+`155000` checksum, plus rejection of inserts between the migrations.
 Lease registration and cleanup activation share an advisory lock. `ACTIVE`
 leases block indefinitely; settled/unknown deadlines are recomputed after the
 signing callback, and activation also checks persisted upload/avatar capability
@@ -950,11 +957,21 @@ expiry plus five minutes. After the lease-aware backend revision is live on all
 signers, attest that exact revision and start the 24h05 pre-lease drain with:
 
 ```bash
-npm run asset-cleanup:attest-presign-deployment -- --expected-backend-revision=<sha>
+npm run asset-cleanup:attest-presign-deployment -- \
+  --expected-backend-revision=<sha> \
+  --expected-backend-deployment-epoch=sha256:<digest> \
+  --expected-database-fingerprint=sha256:<digest>
 ```
 
-`TARGET_ENVIRONMENT` must equal `SHOWROOM_ENVIRONMENT`; the expected SHA must
-equal `RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`. Production additionally requires
+`TARGET_ENVIRONMENT` must equal `SHOWROOM_ENVIRONMENT`; the expected SHA,
+deployment-epoch fingerprint and database fingerprint must match the running
+process and connected `DATABASE_URL`. On the current single-instance Render API,
+the epoch is derived from Render's documented unique `RENDER_INSTANCE_ID`;
+non-Render environments derive it from `ASSET_PRESIGN_DEPLOYMENT_EPOCH`, whose
+nonce must change for every deployment/restart, including a rollback or same-SHA
+redeploy (https://render.com/docs/environment-variables). Cleanup activation
+compares the operation to the barrier's environment, DB fingerprint, revision,
+and deployment epoch. Production additionally requires
 `--allow-production-attestation --confirm-production-attestation`. Never roll
 back to a pre-lease signer after attestation. If that occurs, roll forward to
 the lease-aware revision, re-attest, and wait the full drain again. Do not clear
@@ -965,15 +982,17 @@ never removed by that retention path.
 
 Local and private R2 providers can create a private
 `cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
-source. `cleanup-quarantine/` is reserved: ordinary Asset keys, provider puts,
-and unprivileged deletes reject it. Local bytes live outside the public
+source. `cleanup-quarantine/` is reserved: ordinary Asset keys and every generic
+provider put, presigned PUT, promotion, public-URL resolution, and unprivileged
+delete reject it, including mixed-case variants. `quarantineObject` alone may
+write the exact lowercase `<operation-uuid>/<source-key>` mapping. Local bytes live outside the public
 `/storage` root and use a strong file generation fence; reconciliation
 re-inspects the current source path after hashing. The destination is no-clobber
 and both byte streams must produce the same SHA-256; R2 source GET is additionally
 ETag-fenced. A retry
 reconciles an exact existing copy after crash/lost response and rejects any
-digest drift. A create-only filesystem evidence adapter exact-replays identical
-canonical records whose digest also binds the environment, and rejects
+digest drift. The schema-v2 create-only filesystem evidence adapter exact-replays
+identical canonical records whose digest also binds the environment, and rejects
 conflicting replay/symlinked boundaries/unknown
 environments, and remains local/staging-only rather than provider WORM. There is still deliberately
 no apply command. The remaining mandatory blockers are: an enforced lock/lease
@@ -983,7 +1002,9 @@ staging late-PUT/apply/rollback rehearsal, selective DB graph rollback, and
 production authorization.
 
 Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
-revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), and
+revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source
+(`RENDER_INSTANCE_ID`, or the rotated `ASSET_PRESIGN_DEPLOYMENT_EPOCH`
+fallback), and
 `ASSET_WORKER_REVISION`. DB and storage identities are emitted only as SHA-256
 fingerprints. Staging must use the separate `showroom-staging-assets` R2 bucket
 and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
