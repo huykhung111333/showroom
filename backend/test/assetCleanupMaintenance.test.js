@@ -29,10 +29,15 @@ test("deployment attestation anchors drain after the last approved signer revisi
   const result = await attestAssetPresignLeaseDeployment({
     $transaction: async (work) => work(tx),
   }, {
+    environment: "staging",
+    databaseFingerprint: `sha256:${"a".repeat(64)}`,
     backendRevision: "abcdef1234567",
+    backendDeploymentEpoch: `sha256:${"d".repeat(64)}`,
     now: () => new Date("2026-08-09T00:00:00.000Z"),
   });
   assert.equal(result.backendRevision, "abcdef1234567");
+  assert.equal(result.environment, "staging");
+  assert.equal(result.backendDeploymentEpoch, `sha256:${"d".repeat(64)}`);
   assert.equal(result.attestedAt.toISOString(), "2026-08-09T00:00:00.000Z");
   assert.equal(result.notBefore.toISOString(), "2026-08-10T00:05:00.000Z");
   assert.deepEqual(result, stored);

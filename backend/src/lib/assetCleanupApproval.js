@@ -16,6 +16,7 @@ export { canonicalJson } from "./canonicalJson.js";
 
 export const ASSET_CLEANUP_MANIFEST_VERSION = 1;
 export const ASSET_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
+const verifiedDryRunArtifacts = new WeakMap();
 
 const nullableIdentity = z.union([z.string().min(1).max(512), z.null()]);
 const nullableTimestamp = z.string().datetime({ offset: true }).nullable();
@@ -26,6 +27,7 @@ const runtimeBindingsSchema = z.object({
   storageFingerprint: sha256Fingerprint,
   publicEndpointFingerprint: sha256Fingerprint,
   backendRevision: z.string().min(1).max(191),
+  backendDeploymentEpoch: sha256Fingerprint,
   workerRevision: z.string().min(1).max(191),
 }).strict();
 const objectEvidenceSchema = z.object({
@@ -51,6 +53,7 @@ const cleanupManifestSchema = z.object({
     referenceMatrixVersion: z.number().int().positive(),
     databaseSchemaVersion: z.string().min(1).max(191),
     backendRevision: z.string().min(1).max(191),
+    backendDeploymentEpoch: sha256Fingerprint,
     workerRevision: z.string().min(1).max(191),
   }).strict(),
   execution: z.object({
@@ -279,6 +282,7 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     [parsed.bindings.referenceMatrixVersion, runtime?.referenceMatrixVersion],
     [parsed.bindings.databaseSchemaVersion, runtime?.databaseSchemaVersion],
     [parsed.bindings.backendRevision, runtime?.backendRevision],
+    [parsed.bindings.backendDeploymentEpoch, runtime?.backendDeploymentEpoch],
     [parsed.bindings.workerRevision, runtime?.workerRevision],
     [parsed.bindings.referenceMatrixVersion, inventory?.referenceMatrixVersion],
     [inventory.runtimeBindings.environment, runtime?.runtimeEnvironment],
@@ -286,6 +290,7 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     [inventory.runtimeBindings.storageFingerprint, runtime?.storageFingerprint],
     [inventory.runtimeBindings.publicEndpointFingerprint, runtime?.publicEndpointFingerprint],
     [inventory.runtimeBindings.backendRevision, runtime?.backendRevision],
+    [inventory.runtimeBindings.backendDeploymentEpoch, runtime?.backendDeploymentEpoch],
     [inventory.runtimeBindings.workerRevision, runtime?.workerRevision],
   ];
   if (bindingPairs.some(([expected, actual]) => expected !== actual)) {
@@ -348,19 +353,44 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
   }
 
   if (blockers.length > 0) return blocked(blockers, computedDigest);
-  return {
+  const candidateSetDigest = digestCleanupJournalCandidates(journalCandidates);
+  const result = {
     ok: true,
     manifestId: parsed.manifestId,
     computedDigest,
     blockers: [],
-    candidateSetDigest: digestCleanupJournalCandidates(journalCandidates),
+    candidateSetDigest,
     journalCandidates,
+    approvedOperation: {
+      manifestId: parsed.manifestId,
+      manifestDigest: computedDigest,
+      inventoryDigest: liveInventoryDigest,
+      targetEnvironment: parsed.targetEnvironment,
+      executionMode: parsed.execution.mode,
+      maxCleanupUnits: parsed.execution.maxCleanupUnits,
+      executableDigest: parsed.bindings.executableDigest,
+      candidateSetDigest,
+      backendRevision: parsed.bindings.backendRevision,
+      backendDeploymentEpoch: parsed.bindings.backendDeploymentEpoch,
+      databaseFingerprint: inventory.runtimeBindings.databaseFingerprint,
+    },
     eligible: {
       assetIds: parsed.candidates.assetRows.map((item) => item.assetId).sort(),
       finalKeys: parsed.candidates.finalObjects.map((item) => item.key).sort(),
       stagingKeys: parsed.candidates.stagingObjects.map((item) => item.key).sort(),
     },
   };
+  verifiedDryRunArtifacts.set(result, structuredClone({
+    approvedOperation: result.approvedOperation,
+    journalCandidates: result.journalCandidates,
+  }));
+  return result;
+}
+
+export function readVerifiedCleanupDryRunArtifact(value) {
+  const verified = value && typeof value === "object" ? verifiedDryRunArtifacts.get(value) : null;
+  if (!verified) throw new Error("Cleanup registration requires a verified dry-run artifact");
+  return structuredClone(verified);
 }
 
 function withoutVolatileTiming(value) {

@@ -22,6 +22,7 @@ test("local cleanup evidence is create-only, digested, and read back", async (t)
   assert.match(result.digest, /^sha256:[a-f0-9]{64}$/);
   const stored = JSON.parse(await readFile(result.path, "utf8"));
   assert.equal(stored.digest, result.digest);
+  assert.equal(stored.schemaVersion, 2);
   assert.equal(stored.environment, "local");
   assert.deepEqual(stored.payload, { candidateIdentity: "asset-1", eventType: "REGISTERED" });
   assert.deepEqual(await store.append({

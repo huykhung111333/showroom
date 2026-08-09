@@ -118,6 +118,7 @@ const runtimeBindings = {
   storageFingerprint: `sha256:${"b".repeat(64)}`,
   publicEndpointFingerprint: `sha256:${"c".repeat(64)}`,
   backendRevision: "backend-test-revision",
+  backendDeploymentEpoch: `sha256:${"d".repeat(64)}`,
   workerRevision: "worker-test-revision",
 };
 

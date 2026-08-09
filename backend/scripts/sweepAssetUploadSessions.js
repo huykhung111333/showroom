@@ -30,6 +30,7 @@ export function parseSweepExecution(argv, env = process.env) {
       storageFingerprint: requireDigestArg(argv, "--expected-storage-fingerprint"),
       publicEndpointFingerprint: requireDigestArg(argv, "--expected-public-endpoint-fingerprint"),
       backendRevision: requireArg(argv, "--expected-backend-revision"),
+      backendDeploymentEpoch: requireDigestArg(argv, "--expected-backend-deployment-epoch"),
       workerRevision: requireArg(argv, "--expected-worker-revision"),
     };
     if (Object.entries(expected).some(([key, value]) => actual[key] !== value)) {

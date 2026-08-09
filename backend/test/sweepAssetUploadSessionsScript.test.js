@@ -13,6 +13,7 @@ const remoteEnv = {
   R2_BUCKET_NAME: "showroom-staging-assets",
   R2_PUBLIC_BASE_URL: "https://staging-assets.example.workers.dev",
   RENDER_GIT_COMMIT: "backend-rev",
+  ASSET_PRESIGN_DEPLOYMENT_EPOCH: "11111111-1111-4111-8111-111111111111",
   ASSET_WORKER_REVISION: "worker-rev",
 };
 
@@ -25,6 +26,7 @@ function expectedArgs(env = remoteEnv) {
     "--expected-storage-fingerprint", bindings.storageFingerprint,
     "--expected-public-endpoint-fingerprint", bindings.publicEndpointFingerprint,
     "--expected-backend-revision", bindings.backendRevision,
+    "--expected-backend-deployment-epoch", bindings.backendDeploymentEpoch,
     "--expected-worker-revision", bindings.workerRevision,
   ];
 }

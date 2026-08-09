@@ -32,6 +32,7 @@ export function parseArgs(argv, { repositoryRoot = path.resolve(import.meta.dirn
         storageFingerprint: requireDigestArg(argv, "--expected-storage-fingerprint"),
         publicEndpointFingerprint: requireDigestArg(argv, "--expected-public-endpoint-fingerprint"),
         backendRevision: requireArg(argv, "--expected-backend-revision"),
+        backendDeploymentEpoch: requireDigestArg(argv, "--expected-backend-deployment-epoch"),
         workerRevision: requireArg(argv, "--expected-worker-revision"),
       };
   return { environment, outputPath, approvedRuntimeBindings };
@@ -89,6 +90,9 @@ export function resolveRuntimeBindings(env) {
     storageFingerprint: digestIdentity(storageIdentity),
     publicEndpointFingerprint: digestIdentity(safeUrlIdentity(env.R2_PUBLIC_BASE_URL)),
     backendRevision: env.RENDER_GIT_COMMIT?.trim() || env.GIT_COMMIT_SHA?.trim() || null,
+    backendDeploymentEpoch: digestIdentity(
+      env.RENDER_INSTANCE_ID?.trim() || env.ASSET_PRESIGN_DEPLOYMENT_EPOCH?.trim(),
+    ),
     workerRevision: env.ASSET_WORKER_REVISION?.trim() || null,
   };
 }

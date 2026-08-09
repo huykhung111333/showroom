@@ -400,6 +400,9 @@ model AssetCleanupOperation {
   executorIdentity  String
   executableDigest  String
   candidateSetDigest String
+  backendRevision   String
+  backendDeploymentEpoch String
+  databaseFingerprint String
   status            AssetCleanupOperationStatus @default(PLANNED)
   startedAt         DateTime?
   completedAt       DateTime?
@@ -459,7 +462,10 @@ model AssetCleanupBarrier {
   id        String   @id
   notBefore DateTime
   reason    String
+  environment String?
+  databaseFingerprint String?
   backendRevision String?
+  backendDeploymentEpoch String?
   attestedAt DateTime?
   createdAt DateTime @default(now())
 }

@@ -14,13 +14,20 @@ const [{ default: prisma }, {
   import("../src/lib/assetCleanupJournalStore.js"),
 ]);
 const { withAssetPresignLease } = await import("../src/lib/assetCleanupMaintenance.js");
-const { digestCleanupJournalCandidates } = await import("../src/lib/assetCleanupCandidates.js");
+const { verifiedCleanupDryRun, CLEANUP_TEST_BINDINGS } = await import("../test-support/assetCleanupApprovalFixture.js");
 
 const operationIds = [];
 
 before(async () => {
   await prisma.assetCleanupBarrier.updateMany({
-    data: { notBefore: new Date(0), attestedAt: new Date(0), backendRevision: "abcdef1" },
+    data: {
+      notBefore: new Date(0),
+      attestedAt: new Date(0),
+      environment: "staging",
+      databaseFingerprint: CLEANUP_TEST_BINDINGS.databaseFingerprint,
+      backendRevision: CLEANUP_TEST_BINDINGS.backendRevision,
+      backendDeploymentEpoch: CLEANUP_TEST_BINDINGS.backendDeploymentEpoch,
+    },
   });
 });
 
@@ -31,28 +38,44 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-function approval(overrides = {}, approvedCandidates = candidates("asset-1")) {
-  return {
-    manifestId: randomUUID(),
-    manifestDigest: `sha256:${"a".repeat(64)}`,
-    inventoryDigest: `sha256:${"b".repeat(64)}`,
-    targetEnvironment: "staging",
-    executionMode: "CANARY",
-    maxCleanupUnits: 1,
-    approverIdentity: "release-approver",
-    executorIdentity: "release-executor",
-    executableDigest: `sha256:${"c".repeat(64)}`,
-    candidateSetDigest: digestCleanupJournalCandidates(approvedCandidates),
-    ...overrides,
-  };
-}
-
 function candidates(...identities) {
   return identities.map((candidateIdentity) => ({
     candidateType: "ASSET_ROW",
     candidateIdentity,
     cleanupUnitIdentity: `asset:${candidateIdentity}`,
   }));
+}
+
+function artifactFor(approvedCandidates = candidates("asset-1"), overrides = {}) {
+  const assetIds = [...new Set(approvedCandidates.map((candidate) => {
+    if (candidate.candidateType === "ASSET_ROW") return candidate.candidateIdentity;
+    return candidate.cleanupUnitIdentity.startsWith("asset:")
+      ? candidate.cleanupUnitIdentity.slice("asset:".length)
+      : null;
+  }).filter(Boolean))];
+  return verifiedCleanupDryRun({
+    assetIds,
+    finalObjects: approvedCandidates
+      .filter((candidate) => candidate.candidateType === "FINAL_OBJECT")
+      .map((candidate) => ({ assetId: candidate.cleanupUnitIdentity.slice("asset:".length), key: candidate.candidateIdentity })),
+    stagingObjects: approvedCandidates
+      .filter((candidate) => candidate.candidateType === "STAGING_OBJECT")
+      .map((candidate) => ({ assetId: candidate.cleanupUnitIdentity.slice("asset:".length), key: candidate.candidateIdentity })),
+    maxCleanupUnits: overrides.maxCleanupUnits ?? Math.max(1, assetIds.length),
+    targetEnvironment: overrides.targetEnvironment ?? "staging",
+    executionMode: overrides.executionMode ?? "BATCH",
+    manifestId: overrides.manifestId,
+    executableDigest: overrides.executableDigest,
+  });
+}
+
+function register(approvalArtifact, identities = {}) {
+  return registerCleanupOperation({
+    client: prisma,
+    approvalArtifact,
+    approverIdentity: identities.approverIdentity ?? "release-approver",
+    executorIdentity: identities.executorIdentity ?? "release-executor",
+  });
 }
 
 function append(input) {
@@ -67,40 +90,44 @@ async function completeAssetRow(base) {
 }
 
 test("operation registration is exact-idempotent and rejects approval drift", async () => {
-  const input = approval();
   const approvedCandidates = candidates("asset-1");
-  const first = await registerCleanupOperation({ client: prisma, approval: input, candidates: approvedCandidates });
+  const manifestId = randomUUID();
+  const input = artifactFor(approvedCandidates, { manifestId, maxCleanupUnits: 1 });
+  const first = await register(input);
   operationIds.push(first.id);
-  const second = await registerCleanupOperation({ client: prisma, approval: input, candidates: approvedCandidates });
+  const second = await register(input);
   assert.equal(second.id, first.id);
 
   await assert.rejects(
-    registerCleanupOperation({ client: prisma, approval: { ...input, inventoryDigest: `sha256:${"d".repeat(64)}` }, candidates: approvedCandidates }),
+    register(artifactFor(approvedCandidates, {
+      manifestId,
+      maxCleanupUnits: 1,
+      executableDigest: `sha256:${"f".repeat(64)}`,
+    })),
     /approval does not match/,
   );
   await assert.rejects(
-    registerCleanupOperation({ client: prisma, approval: input, candidates: candidates("asset-2") }),
-    /candidates do not match/,
+    register({ ...input }),
+    /verified dry-run artifact/,
   );
-  await assert.rejects(
-    registerCleanupOperation({ client: prisma, approval: input, candidates: candidates("asset-1", "asset-2") }),
-    /maxCleanupUnits/,
+  assert.throws(
+    () => artifactFor(candidates("asset-1", "asset-2"), { maxCleanupUnits: 1 }),
+    /CLEANUP_BATCH_LIMIT_EXCEEDED/,
   );
 });
 
 test("production registration requires separate approver and executor identities", async () => {
   const approvedCandidates = candidates("asset-production");
   await assert.rejects(
-    registerCleanupOperation({
-      client: prisma,
-      approval: approval({ targetEnvironment: "production", approverIdentity: "same", executorIdentity: "same" }, approvedCandidates),
-      candidates: approvedCandidates,
-    }),
+    register(
+      artifactFor(approvedCandidates, { targetEnvironment: "production", maxCleanupUnits: 1 }),
+      { approverIdentity: "same", executorIdentity: "same" },
+    ),
     /separate approver and executor/,
   );
 });
 
-test("candidate digest binds membership while quota counts logical cleanup units", async () => {
+test("verified artifact binds manifest membership while quota counts logical cleanup units", async () => {
   const approvedCandidates = [
     ...candidates("asset-composite"),
     {
@@ -109,21 +136,33 @@ test("candidate digest binds membership while quota counts logical cleanup units
       cleanupUnitIdentity: "asset:asset-composite",
     },
   ];
-  const approved = approval({ maxCleanupUnits: 1 }, approvedCandidates);
-  const operation = await registerCleanupOperation({ client: prisma, approval: approved, candidates: approvedCandidates });
+  const approved = artifactFor(approvedCandidates, { maxCleanupUnits: 1 });
+  const operation = await register(approved);
   operationIds.push(operation.id);
   await assert.rejects(
-    registerCleanupOperation({ client: prisma, approval: approved, candidates: [
-      approvedCandidates[0],
-      { ...approvedCandidates[1], candidateIdentity: "models/tampered.glb" },
-    ] }),
-    /candidateSetDigest/,
+    register({ ...approved, journalCandidates: candidates("asset-tampered") }),
+    /verified dry-run artifact/,
   );
+});
+
+test("registration accepts more than fifteen raw candidates when they are one logical unit", async () => {
+  const assetId = "asset-many-staging";
+  const approved = artifactFor([
+    ...candidates(assetId),
+    ...Array.from({ length: 16 }, (_, index) => ({
+      candidateType: "STAGING_OBJECT",
+      candidateIdentity: `uploads/${assetId}/attempt-${index}.glb`,
+      cleanupUnitIdentity: `asset:${assetId}`,
+    })),
+  ], { maxCleanupUnits: 1 });
+  const operation = await register(approved);
+  operationIds.push(operation.id);
+  assert.equal(operation.candidates.length, 17);
 });
 
 test("journal append persists only valid ordered transitions", async () => {
   const approvedCandidates = [{ candidateType: "FINAL_OBJECT", candidateIdentity: "models/missing.glb", cleanupUnitIdentity: "asset:asset-missing" }];
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(operation.id);
   const base = {
     client: prisma,
@@ -177,13 +216,21 @@ test("journal append persists only valid ordered transitions", async () => {
     append({ ...base, eventId: completionEventId, eventType: "FAILED", errorCode: "CONFLICT" }),
     /idempotency conflict/,
   );
+  const assetRowBase = {
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-missing",
+  };
+  await append({ ...assetRowBase, eventType: "REGISTERED" });
+  await completeAssetRow(assetRowBase);
   await finalizeCleanupOperation({ client: prisma, operationId: operation.id });
   assert.equal((await prisma.assetCleanupOperation.findUnique({ where: { id: operation.id } })).status, "COMPLETED");
 });
 
 test("cleanup activation rejects an issued lease until its full TTL and grace drain", async () => {
   const approvedCandidates = candidates("asset-lock-proof");
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(operation.id);
   let releasePermit;
   let permitStarted;
@@ -216,7 +263,7 @@ test("cleanup activation rejects an issued lease until its full TTL and grace dr
 
 test("active leases never age out and pre-existing capabilities must drain", async () => {
   const approvedCandidates = candidates("asset-drain-proof");
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(operation.id);
   const lease = await prisma.assetPresignLease.create({
     data: { scope: "TEST_UPLOAD", mayExpireAt: new Date(0), outcome: "ACTIVE" },
@@ -245,11 +292,45 @@ test("active leases never age out and pre-existing capabilities must drain", asy
   await completeAssetRow({ client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity: "asset-drain-proof" });
 });
 
+test("cleanup activation rejects a stale deployment epoch or database attestation", async () => {
+  const approvedCandidates = candidates("asset-attestation-proof");
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
+  operationIds.push(operation.id);
+  const activate = () => append({
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-attestation-proof",
+    eventType: "REGISTERED",
+  });
+  await prisma.assetCleanupBarrier.updateMany({
+    data: { backendDeploymentEpoch: `sha256:${"2".repeat(64)}` },
+  });
+  await assert.rejects(activate(), /PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED/);
+  await prisma.assetCleanupBarrier.updateMany({
+    data: {
+      backendDeploymentEpoch: CLEANUP_TEST_BINDINGS.backendDeploymentEpoch,
+      databaseFingerprint: `sha256:${"f".repeat(64)}`,
+    },
+  });
+  await assert.rejects(activate(), /PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED/);
+  await prisma.assetCleanupBarrier.updateMany({
+    data: { databaseFingerprint: CLEANUP_TEST_BINDINGS.databaseFingerprint },
+  });
+  await activate();
+  await completeAssetRow({
+    client: prisma,
+    operationId: operation.id,
+    candidateType: "ASSET_ROW",
+    candidateIdentity: "asset-attestation-proof",
+  });
+});
+
 test("only one cleanup operation can run and finalization requires every approved candidate", async () => {
   const firstCandidates = candidates("asset-a");
   const secondCandidates = candidates("asset-b");
-  const first = await registerCleanupOperation({ client: prisma, approval: approval({}, firstCandidates), candidates: firstCandidates });
-  const second = await registerCleanupOperation({ client: prisma, approval: approval({}, secondCandidates), candidates: secondCandidates });
+  const first = await register(artifactFor(firstCandidates, { maxCleanupUnits: 1 }));
+  const second = await register(artifactFor(secondCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(first.id, second.id);
   const base = (operationId, candidateIdentity) => ({ client: prisma, operationId, candidateType: "ASSET_ROW", candidateIdentity });
   await append({ ...base(first.id, "asset-a"), eventType: "REGISTERED" });
@@ -265,7 +346,7 @@ test("only one cleanup operation can run and finalization requires every approve
 
 test("a resumed candidate cannot move the operation to rollback-required from historical failure", async () => {
   const approvedCandidates = candidates("asset-resumed");
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(operation.id);
   const base = { client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity: "asset-resumed" };
   await append({ ...base, eventType: "REGISTERED" });
@@ -280,7 +361,7 @@ test("a resumed candidate cannot move the operation to rollback-required from hi
 
 test("a failed candidate explicitly fences the operation for rollback", async () => {
   const approvedCandidates = candidates("asset-failed");
-  const operation = await registerCleanupOperation({ client: prisma, approval: approval({}, approvedCandidates), candidates: approvedCandidates });
+  const operation = await register(artifactFor(approvedCandidates, { maxCleanupUnits: 1 }));
   operationIds.push(operation.id);
   const base = { client: prisma, operationId: operation.id, candidateType: "ASSET_ROW", candidateIdentity: "asset-failed" };
   await append({ ...base, eventType: "REGISTERED" });

@@ -97,10 +97,16 @@ export async function pruneExpiredAssetPresignLeases(client, {
 }
 
 export async function attestAssetPresignLeaseDeployment(client, {
+  environment,
+  databaseFingerprint,
   backendRevision,
+  backendDeploymentEpoch,
   now = () => new Date(),
 } = {}) {
-  if (typeof backendRevision !== "string" || !/^[a-f0-9]{7,64}$/i.test(backendRevision)) {
+  if (!["local", "staging", "production"].includes(environment)
+    || !/^sha256:[a-f0-9]{64}$/.test(databaseFingerprint ?? "")
+    || typeof backendRevision !== "string" || !/^[a-f0-9]{7,64}$/i.test(backendRevision)
+    || !/^sha256:[a-f0-9]{64}$/.test(backendDeploymentEpoch ?? "")) {
     throw maintenanceUnavailable();
   }
   const attestedAt = now();
@@ -114,13 +120,19 @@ export async function attestAssetPresignLeaseDeployment(client, {
         id: "pre-lease-capability-drain",
         notBefore,
         reason: "Drain capabilities after the last pre-lease signer was removed",
+        environment,
+        databaseFingerprint,
         backendRevision,
+        backendDeploymentEpoch,
         attestedAt,
       },
       update: {
         notBefore,
         reason: "Drain capabilities after the last pre-lease signer was removed",
+        environment,
+        databaseFingerprint,
         backendRevision,
+        backendDeploymentEpoch,
         attestedAt,
       },
     });

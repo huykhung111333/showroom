@@ -9,12 +9,14 @@ import {
 } from "../src/lib/assetCleanupApproval.js";
 
 const NOW = new Date("2026-08-04T04:00:00.000Z");
+const DEPLOYMENT_EPOCH = `sha256:${"d".repeat(64)}`;
 const RUNTIME_BINDINGS = Object.freeze({
   environment: "staging",
   databaseFingerprint: `sha256:${"a".repeat(64)}`,
   storageFingerprint: `sha256:${"b".repeat(64)}`,
   publicEndpointFingerprint: `sha256:${"c".repeat(64)}`,
   backendRevision: "backend-rev-1",
+  backendDeploymentEpoch: DEPLOYMENT_EPOCH,
   workerRevision: "worker-rev-1",
 });
 
@@ -93,6 +95,7 @@ function manifest() {
       referenceMatrixVersion: 1,
       databaseSchemaVersion: "20260804110000_add_asset_validation_runs",
       backendRevision: "backend-rev-1",
+      backendDeploymentEpoch: DEPLOYMENT_EPOCH,
       workerRevision: "worker-rev-1",
     },
     execution: { mode: "BATCH", maxCleanupUnits: 5 },
@@ -128,6 +131,7 @@ function runtime() {
     referenceMatrixVersion: 1,
     databaseSchemaVersion: "20260804110000_add_asset_validation_runs",
     backendRevision: "backend-rev-1",
+    backendDeploymentEpoch: DEPLOYMENT_EPOCH,
     workerRevision: "worker-rev-1",
     runtimeEnvironment: RUNTIME_BINDINGS.environment,
     databaseFingerprint: RUNTIME_BINDINGS.databaseFingerprint,

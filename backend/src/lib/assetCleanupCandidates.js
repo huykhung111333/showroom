@@ -32,7 +32,7 @@ export function digestCleanupJournalCandidates(candidates) {
       candidateIdentity,
       cleanupUnitIdentity,
     }))
-    .sort((left, right) => candidateKey(left).localeCompare(candidateKey(right)));
+    .sort((left, right) => compareCodeUnits(candidateKey(left), candidateKey(right)));
   return `sha256:${createHash("sha256").update(canonicalJson(canonicalCandidates)).digest("hex")}`;
 }
 
@@ -42,4 +42,8 @@ export function countCleanupUnits(candidates) {
 
 function candidateKey(candidate) {
   return `${candidate.candidateType}\u0000${candidate.candidateIdentity}\u0000${candidate.cleanupUnitIdentity}`;
+}
+
+function compareCodeUnits(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

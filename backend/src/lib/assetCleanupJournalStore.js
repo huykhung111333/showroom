@@ -8,6 +8,7 @@ import {
   countCleanupUnits,
   digestCleanupJournalCandidates,
 } from "./assetCleanupCandidates.js";
+import { readVerifiedCleanupDryRunArtifact } from "./assetCleanupApproval.js";
 
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const identity = z.string().min(1).max(1024).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -22,6 +23,9 @@ const approvalSchema = z.object({
   executorIdentity: identity.max(191),
   executableDigest: digest,
   candidateSetDigest: digest,
+  backendRevision: identity.max(191),
+  backendDeploymentEpoch: digest,
+  databaseFingerprint: digest,
 }).strict();
 
 const appendSchema = z.object({
@@ -58,9 +62,19 @@ const EVIDENCE_EVENTS = new Set([
 
 const ACTIVE_OPERATION_STATUSES = ["RUNNING", "FAILED", "ROLLBACK_REQUIRED"];
 
-export async function registerCleanupOperation({ client, approval, candidates }) {
-  const parsed = approvalSchema.parse(approval);
-  const parsedCandidates = z.array(candidateSchema).min(1).max(15).parse(candidates);
+export async function registerCleanupOperation({
+  client,
+  approvalArtifact,
+  approverIdentity,
+  executorIdentity,
+}) {
+  const verified = readVerifiedCleanupDryRunArtifact(approvalArtifact);
+  const parsed = approvalSchema.parse({
+    ...verified.approvedOperation,
+    approverIdentity,
+    executorIdentity,
+  });
+  const parsedCandidates = z.array(candidateSchema).min(1).max(1_500).parse(verified.journalCandidates);
   if (countCleanupUnits(parsedCandidates) > parsed.maxCleanupUnits) {
     throw new Error("Approved candidates exceed maxCleanupUnits");
   }
@@ -222,6 +236,16 @@ export async function markCleanupOperationRollbackRequired({ client, operationId
 }
 
 async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
+  const operationBinding = await tx.assetCleanupOperation.findUnique({
+    where: { id: operationId },
+    select: {
+      targetEnvironment: true,
+      databaseFingerprint: true,
+      backendRevision: true,
+      backendDeploymentEpoch: true,
+    },
+  });
+  if (!operationBinding) throw new Error("Cleanup operation was not found");
   const activeOperation = await tx.assetCleanupOperation.findFirst({
     where: { id: { not: operationId }, status: { in: ACTIVE_OPERATION_STATUSES } },
     select: { id: true },
@@ -240,11 +264,26 @@ async function assertCleanupActivationAllowed(tx, operationId, currentTime) {
     tx.profileAvatarUpload.findFirst({ where: { capabilityExpiresAt: { gt: drainCutoff } }, select: { id: true } }),
     tx.assetCleanupBarrier.findUnique({
       where: { id: "pre-lease-capability-drain" },
-      select: { id: true, notBefore: true, backendRevision: true, attestedAt: true },
+      select: {
+        id: true,
+        notBefore: true,
+        environment: true,
+        databaseFingerprint: true,
+        backendRevision: true,
+        backendDeploymentEpoch: true,
+        attestedAt: true,
+      },
     }),
   ]);
   if (assetCapability || avatarCapability) throw new Error("UPLOAD_CAPABILITY_ACTIVE");
-  if (!deploymentBarrier?.attestedAt || !deploymentBarrier.backendRevision) {
+  const expectedEnvironment = operationBinding.targetEnvironment === "development"
+    ? "local"
+    : operationBinding.targetEnvironment;
+  if (!deploymentBarrier?.attestedAt
+    || deploymentBarrier.environment !== expectedEnvironment
+    || deploymentBarrier.databaseFingerprint !== operationBinding.databaseFingerprint
+    || deploymentBarrier.backendRevision !== operationBinding.backendRevision
+    || deploymentBarrier.backendDeploymentEpoch !== operationBinding.backendDeploymentEpoch) {
     throw new Error("PRESIGN_DEPLOYMENT_ATTESTATION_REQUIRED");
   }
   if (deploymentBarrier.notBefore > currentTime) throw new Error("PRELEASE_CAPABILITY_DRAIN_ACTIVE");

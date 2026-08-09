@@ -44,7 +44,7 @@ export function createLocalCleanupEvidenceStore({
       const parsed = appendSchema.parse(input);
       assertNoSensitiveEvidence(parsed.payload);
       const unsigned = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         environment,
         operationId: parsed.operationId,
         recordId: parsed.recordId,

@@ -732,6 +732,7 @@ function validRuntimeBindings(bindings) {
     && /^sha256:[a-f0-9]{64}$/.test(bindings.storageFingerprint ?? "")
     && /^sha256:[a-f0-9]{64}$/.test(bindings.publicEndpointFingerprint ?? "")
     && typeof bindings.backendRevision === "string" && bindings.backendRevision.length > 0
+    && /^sha256:[a-f0-9]{64}$/.test(bindings.backendDeploymentEpoch ?? "")
     && typeof bindings.workerRevision === "string" && bindings.workerRevision.length > 0);
 }
 
@@ -743,6 +744,7 @@ function sameRuntimeBindings(left, right) {
       "storageFingerprint",
       "publicEndpointFingerprint",
       "backendRevision",
+      "backendDeploymentEpoch",
       "workerRevision",
     ].every((field) => left[field] === right[field]);
 }
