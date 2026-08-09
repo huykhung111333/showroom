@@ -123,7 +123,7 @@ jobs:
               tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
               tests/showroom.smoke.spec.js
           - name: showroom-3d
-            renderer: browser-default
+            renderer: swiftshader
             files: >-
               tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
               tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js

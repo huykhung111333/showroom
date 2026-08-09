@@ -19,12 +19,19 @@ test("spawn point authoring saves and reloads through the current editor UI", as
     await expect(spawnSection).toBeVisible();
 
     const xInput = spawnSection.getByLabel("X").first();
+    const saveButton = page.getByRole("button", { name: "Save", exact: true });
+    const saveResponse = waitForDraftSave(page, showroom.id);
     await xInput.fill("3");
     await xInput.press("Tab");
-    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
-
-    const saveResponse = waitForDraftSave(page, showroom.id);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // Autosave may persist the edit before the test reaches the explicit
+    // button. The durable save response is the contract; the transient dirty
+    // label is not.
+    await expect.poll(async () => (
+      await page.getByText("Saved", { exact: true }).isVisible() || await saveButton.isEnabled()
+    ), { timeout: 5_000 }).toBe(true);
+    if (!await page.getByText("Saved", { exact: true }).isVisible()) {
+      await saveButton.click();
+    }
     const saved = await saveResponse;
     expect(saved.ok()).toBe(true);
     const savedBody = await saved.json();

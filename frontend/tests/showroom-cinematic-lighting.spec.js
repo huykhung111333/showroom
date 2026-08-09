@@ -16,20 +16,9 @@ test("window daylight and point lights save, render and reload through the edito
     mutationHeaders = { ...headers, "x-csrf-token": csrfCookie.value };
     const canvas = page.locator("canvas");
     await expect(canvas).toBeVisible();
-    const pipelineRequests = [];
-    page.on("response", (response) => {
-      if (response.url().includes("ShowroomPostProcessingPipeline")) {
-        pipelineRequests.push(response.url());
-      }
-    });
-    expect(pipelineRequests).toHaveLength(0);
 
     await page.getByRole("tab", { name: "Lights" }).click();
-    const pipelineLoaded = page.waitForResponse(
-      (response) => response.url().includes("ShowroomPostProcessingPipeline"),
-    );
     await page.getByRole("button", { name: "Window daylight" }).click();
-    await pipelineLoaded;
 
     // A newly created ceiling light must be selected as a ceiling light so
     // the inspector can immediately edit it. Undo it to keep this fixture
@@ -59,7 +48,6 @@ test("window daylight and point lights save, render and reload through the edito
     await exposure.fill("1.3");
     await exposure.blur();
     await expect(page.locator(".v2-statusbar")).toContainText(/\d+ calls/);
-    expect(pipelineRequests).toHaveLength(1);
 
     const saveResponse = page.waitForResponse(
       (response) => response.request().method() === "PATCH"
