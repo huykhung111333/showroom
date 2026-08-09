@@ -1,22 +1,9 @@
 {
   "schemaVersion": 1,
-  "reviewedOn": "2026-08-04",
+  "reviewedOn": "2026-08-09",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
   ],
-  "findings": [
-    {
-      "workspace": "frontend",
-      "package": "react-router",
-      "severity": "high",
-      "auditScope": "production",
-      "reachability": "package is runtime-reachable, but the advisory requires RSC server actions that this Vite SPA does not use",
-      "disposition": "temporary-exception",
-      "owner": "frontend-platform",
-      "mitigation": "Keep the frontend client-rendered with no RSC or server-action entry point; retain route smoke tests and upgrade after compatibility validation.",
-      "expiresOn": "2026-08-31",
-      "rationale": "The installed package contains the affected feature, but the vulnerable RSC execution path is absent."
-    }
-  ]
+  "findings": []
 }

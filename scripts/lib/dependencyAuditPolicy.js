@@ -21,8 +21,8 @@ export function validateDependencyAuditPolicy(
   if (!isDateOnly(policy.reviewedOn)) {
     errors.push("reviewedOn must use YYYY-MM-DD");
   }
-  if (!Array.isArray(policy.findings) || policy.findings.length === 0) {
-    errors.push("findings must be a non-empty array");
+  if (!Array.isArray(policy.findings)) {
+    errors.push("findings must be an array");
     return errors;
   }
 
