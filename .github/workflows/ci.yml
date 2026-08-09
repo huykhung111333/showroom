@@ -14,7 +14,10 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The full serial Playwright gate reached only test 59/82 at the previous
+    # 30-minute cap on GitHub's software-rendered Chromium runner. Focused
+    # reruns are green; reserve enough time for the complete evidence run.
+    timeout-minutes: 60
 
     services:
       postgres:
