@@ -28,6 +28,7 @@ if (!process.env.E2E_FRONTEND_PORT) {
   process.env.E2E_FRONTEND_PORT = String(await findFreePort());
 }
 assertLocalDatabase();
+const skipE2E = process.env.RELEASE_SKIP_E2E === "1";
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
@@ -48,11 +49,12 @@ const steps = [
   ["frontend build", () => run("npm", ["run", "build"], "frontend")],
   ["frontend bundle size", () => run("node", ["scripts/check-bundle-size.js", "frontend/dist/assets"])],
   ["frontend initial-route bundle budget", () => run("npm", ["run", "check:bundle"], "frontend")],
-  ["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")],
+  ...(skipE2E ? [] : [["Playwright CI smoke", () => run("npm", ["run", "test:e2e:ci"], "frontend")]]),
 ];
 
 let failed = false;
 try {
+  if (skipE2E) console.log("[release] Playwright CI smoke is delegated to isolated CI jobs");
   for (const [label, action] of steps) {
     process.stdout.write(`[release] ${label} ... `);
     try {

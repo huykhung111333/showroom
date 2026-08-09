@@ -14,10 +14,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # The full serial Playwright gate reached only test 59/82 at the previous
-    # 30-minute cap on GitHub's software-rendered Chromium runner. Focused
-    # reruns are green; reserve enough time for the complete evidence run.
-    timeout-minutes: 60
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -81,21 +78,13 @@ jobs:
           done
         working-directory: workers/asset-proxy
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
-        working-directory: frontend
-
-      - name: Run R3 release gate
+      - name: Run non-browser R3 release gate
         run: npm run release:verify
-
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: frontend/playwright-report
-          if-no-files-found: ignore
-          retention-days: 7
+        env:
+          # Browser evidence is run below in fresh, isolated jobs. Keeping it
+          # out of this process prevents a long-lived Vite/Chromium instance
+          # from accumulating R3F work and timing out before all 82 flows run.
+          RELEASE_SKIP_E2E: "1"
 
       # Read-only smoke test against production — only runs when BACKEND_URL is
       # configured as a repository secret. Skipped automatically on forks and
@@ -114,3 +103,85 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_SMOKE_PASSWORD }}
           SMOKE_REQUIRE_ADMIN: "1"
         run: node scripts/smoke-read.js
+
+  e2e:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - name: admin-and-product-editor
+            files: >-
+              tests/document-title.smoke.spec.js tests/admin.smoke.spec.js
+              tests/productEditor.e2e.spec.js
+          - name: public-and-publish
+            files: >-
+              tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
+              tests/showroom.smoke.spec.js
+          - name: showroom-3d
+            files: >-
+              tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
+              tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js
+
+    name: e2e (${{ matrix.suite.name }})
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: showroom
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d showroom"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ADMIN_API_KEY: test-admin-key
+      CORS_ORIGIN: http://localhost:4173
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/showroom
+      STORAGE_PROVIDER: local
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run isolated E2E suite
+        run: npx playwright test ${{ matrix.suite.files }}
+        working-directory: frontend
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.suite.name }}
+          path: frontend/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7

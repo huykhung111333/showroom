@@ -311,6 +311,10 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
   await productList.getByRole("button", { name: /^Mở /i }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
+  // The dialog opens before its product-config request resolves. Wait for the
+  // viewer itself, rather than sampling its fixed panels while the loading
+  // state is still mounted on a busy CI runner.
+  await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => {
     const contentBox = await page.locator(".v2-modal-content").boundingBox();
     const controlsBox = await page.locator(".pv-left-panel").boundingBox();
@@ -322,7 +326,7 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
       && Math.abs(canvasBox.x + canvasBox.width - infoBox.x) <= 2
       && Math.abs(infoBox.x + infoBox.width - contentBox.x - contentBox.width) <= 2
       && Math.abs(controlsBox.height - contentBox.height) <= 2;
-  }).toBe(true);
+  }, { timeout: 30_000 }).toBe(true);
 
   await expect.poll(async () => {
     const controlsBox = await page.locator(".pv-left-panel").boundingBox();
