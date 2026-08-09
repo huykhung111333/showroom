@@ -13,7 +13,10 @@ the current contract is in `PROJECT.md`.
   check. Prove the old signer has drained before presign-deployment attestation;
   `RENDER_INSTANCE_ID` alone identifies only the current instance. Any move to
   multiple instances first requires deployment-wide convergence evidence.
-  Configure the separate uptime monitor to call `/api/live`.
+  Configure the separate uptime monitor to call `/api/live`. Render executes a
+  pre-deploy command only on a paid eligible service: before relying on the
+  migration preflight, upgrade/provision that capability or run the exact gate
+  independently with recorded evidence.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER

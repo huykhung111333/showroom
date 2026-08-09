@@ -196,16 +196,19 @@ production readiness request):
   tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
   Permissions-Policy headers.
 - Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
-  is live on the `free` plan in Singapore. Its read-back settings now bind
-  `/api/ready` and `npm run asset-cleanup:migration-preflight && npm run
-  prisma:migrate:deploy`; a live readiness request returned `200`. The service
-  remains single-instance/free, so it does not provide the required production
-  availability or recovery guarantees.
-- Render service `showroom-api-staging` also has `/api/ready`, but remains on
-  the `free` plan and its current live deployment is the older `a57aa05`
-  revision. Its readiness request timed out during the 2026-08-09 check. Do
-  not use it as staging evidence until it is deployed from the candidate and
-  its readiness succeeds.
+  is live on the `free` plan in Singapore. Its read-back settings bind
+  `/api/ready` and retain `npm run asset-cleanup:migration-preflight && npm run
+  prisma:migrate:deploy`; a live readiness request returned `200`. Render
+  documents pre-deploy execution as a paid-service feature, so this retained
+  setting is **not an active migration gate while the service remains free**.
+  The service remains single-instance/free, so it also lacks the required
+  production availability and recovery guarantees.
+- Render service `showroom-api-staging` also has `/api/ready` and its readiness
+  request returned `200` on 2026-08-09, but remains on the `free` plan and its
+  current live deployment is the older `a57aa05` revision. Render did not retain
+  a pre-deploy command for this free service. Do not use it as staging evidence
+  until it is deployed from the candidate under an independently executed
+  migration gate.
 - Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
   `free` plan. Render's current backup contract provides no PITR or logical
   backup export for free instances. The successful manual `pg_dump` restore
