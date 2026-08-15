@@ -15,7 +15,7 @@
 // migration (the pattern Guided Tour → Hotspot Navigation had to use).
 
 export const PRODUCT_CONFIG_SCHEMA_VERSION = 1;
-export const SHOWROOM_CONFIG_SCHEMA_VERSION = 3;
+export const SHOWROOM_CONFIG_SCHEMA_VERSION = 5;
 export const SHOWROOM_CONFIG_MIN_WRITE_SCHEMA_VERSION = 2;
 
 const DEFAULT_SHOWROOM_POST_PROCESSING = Object.freeze({
@@ -88,6 +88,24 @@ const SHOWROOM_UPGRADES = {
       },
     };
   },
+  3: (snapshot) => ({
+    ...snapshot,
+    exteriorConfig: snapshot?.exteriorConfig && typeof snapshot.exteriorConfig === "object"
+      ? snapshot.exteriorConfig
+      : {
+        enabled: false,
+        preset: "city",
+        timeOfDay: "day",
+        rotation: 0,
+        horizon: 0,
+        motion: "still",
+        motionSpeed: 0.35,
+      },
+  }),
+  // v5 adds an opt-in relationship between the directional key light and the
+  // visible exterior sun. Existing snapshots deliberately remain unsynchronised
+  // so publishing or opening them cannot alter their established appearance.
+  4: (snapshot) => snapshot,
 };
 
 function normalize(snapshot, upgrades, currentVersion) {
@@ -117,13 +135,32 @@ function projectShowroomSnapshotToV2(snapshot) {
     dirShadowBlurSamples: _dirShadowBlurSamples,
     localLights: _localLights,
     postProcessing: _postProcessing,
+    sun: _sun,
     ...v2LightingConfig
   } = lightingConfig;
+  const { exteriorConfig: _exteriorConfig, ...v2Snapshot } = snapshot;
   return {
-    ...snapshot,
+    ...v2Snapshot,
     lightingConfig: v2LightingConfig,
     schemaVersion: 2,
   };
+}
+
+function projectShowroomSnapshotToV3(snapshot) {
+  const lightingConfig = snapshot?.lightingConfig && typeof snapshot.lightingConfig === "object"
+    ? snapshot.lightingConfig
+    : {};
+  const { sun: _sun, ...v3LightingConfig } = lightingConfig;
+  const { exteriorConfig: _exteriorConfig, ...v3Snapshot } = snapshot;
+  return { ...v3Snapshot, lightingConfig: v3LightingConfig, schemaVersion: 3 };
+}
+
+function projectShowroomSnapshotToV4(snapshot) {
+  const lightingConfig = snapshot?.lightingConfig && typeof snapshot.lightingConfig === "object"
+    ? snapshot.lightingConfig
+    : {};
+  const { sun: _sun, ...v4LightingConfig } = lightingConfig;
+  return { ...snapshot, lightingConfig: v4LightingConfig, schemaVersion: 4 };
 }
 
 export function resolveShowroomConfigWriteSchemaVersion(env = process.env) {
@@ -159,15 +196,17 @@ export function prepareShowroomConfigSnapshotForWrite(
 ) {
   const normalized = normalizeShowroomConfigSnapshot(snapshot);
   if (writeSchemaVersion === SHOWROOM_CONFIG_SCHEMA_VERSION) return normalized;
-  // A rollback pin stops introducing v3 rows; it must never down-migrate a
-  // snapshot that was already persisted as v3 and then edited.
+  // A rollback pin stops introducing newer rows; it must never down-migrate a
+  // snapshot that was already persisted by a newer writer and then edited.
   if (
-    writeSchemaVersion === 2
+    writeSchemaVersion < SHOWROOM_CONFIG_SCHEMA_VERSION
     && Number.isInteger(storedSchemaVersion)
-    && storedSchemaVersion >= SHOWROOM_CONFIG_SCHEMA_VERSION
+    && storedSchemaVersion > writeSchemaVersion
   ) {
     return normalized;
   }
   if (writeSchemaVersion === 2) return projectShowroomSnapshotToV2(normalized);
+  if (writeSchemaVersion === 3) return projectShowroomSnapshotToV3(normalized);
+  if (writeSchemaVersion === 4) return projectShowroomSnapshotToV4(normalized);
   throw new Error(`Unsupported Showroom config write schema version: ${writeSchemaVersion}`);
 }

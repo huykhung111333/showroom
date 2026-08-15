@@ -6,7 +6,6 @@ import { computeMarkerOpacity, normalizeNavigationConfig, shouldHideForOcclusion
 import { waypointPointerTarget } from "../viewerPointerIntent";
 
 const IDLE_PULSE_SPEED = 1.6;
-const IDLE_PULSE_DEPTH = 0.18;
 const IDLE_HALO_SIZE = 0.85;
 const HOVER_HALO_SIZE = 1.2;
 const IDLE_CORE_SCALE = 1;
@@ -42,6 +41,10 @@ function getGlowTexture() {
 export function WaypointMarker({ navigation, onClick, pointerIntent, waypoint }) {
   const config = normalizeNavigationConfig(navigation);
   const markerColor = config.markerColor || "#facc15";
+  const markerScale = Math.min(2, Math.max(0.5, Number(config.markerScale ?? 1)));
+  const markerOpacity = Math.min(1, Math.max(0.1, Number(config.markerOpacity ?? 0.9)));
+  const glowIntensity = Math.min(1, Math.max(0, Number(config.markerGlowIntensity ?? 0.45)));
+  const pulseIntensity = Math.min(0.3, Math.max(0, Number(config.markerPulseIntensity ?? 0.08)));
   const lightMultiplier = Math.max(0, Number(config.markerLightIntensity ?? 1));
   const renderGlow = shouldRenderMarkerGlow(config);
   const { camera, scene } = useThree();
@@ -97,17 +100,17 @@ export function WaypointMarker({ navigation, onClick, pointerIntent, waypoint })
     // Idle: a slow, low-amplitude "breathing" glow so the marker reads as
     // interactive at a glance. Hovered: hold at full brightness instead of
     // continuing to pulse, so hover reads as a distinct, decisive state.
-    const idlePulse = 1 - IDLE_PULSE_DEPTH * 0.5 + IDLE_PULSE_DEPTH * 0.5 * Math.sin(state.clock.elapsedTime * IDLE_PULSE_SPEED);
+    const idlePulse = 1 - pulseIntensity * 0.5 + pulseIntensity * 0.5 * Math.sin(state.clock.elapsedTime * IDLE_PULSE_SPEED);
     const glow = hovered ? 1 : idlePulse;
 
-    if (coreMaterialRef.current) coreMaterialRef.current.opacity = opacity * glow;
-    if (coreRef.current) coreRef.current.scale.setScalar(hovered ? HOVER_CORE_SCALE : IDLE_CORE_SCALE);
-    if (glowMaterialRef.current) glowMaterialRef.current.opacity = opacity * (hovered ? 0.95 : 0.55 + 0.3 * idlePulse);
+    if (coreMaterialRef.current) coreMaterialRef.current.opacity = markerOpacity * opacity * glow;
+    if (coreRef.current) coreRef.current.scale.setScalar(markerScale * (hovered ? HOVER_CORE_SCALE : IDLE_CORE_SCALE));
+    if (glowMaterialRef.current) glowMaterialRef.current.opacity = markerOpacity * glowIntensity * opacity * (hovered ? 1 : 0.7 + 0.3 * idlePulse);
     if (glowRef.current) {
-      const haloSize = (hovered ? HOVER_HALO_SIZE : IDLE_HALO_SIZE) * (hovered ? 1 : 0.92 + 0.08 * idlePulse);
+      const haloSize = markerScale * (hovered ? HOVER_HALO_SIZE : IDLE_HALO_SIZE) * (hovered ? 1 : 0.92 + 0.08 * idlePulse);
       glowRef.current.scale.set(haloSize, haloSize, 1);
     }
-    if (entryRingMaterialRef.current) entryRingMaterialRef.current.opacity = opacity * 0.85;
+    if (entryRingMaterialRef.current) entryRingMaterialRef.current.opacity = markerOpacity * opacity * 0.7;
     if (lightRef.current) lightRef.current.intensity = lightMultiplier * opacity * (hovered ? 1.1 : 0.5 + 0.4 * idlePulse);
   });
 
@@ -155,7 +158,7 @@ export function WaypointMarker({ navigation, onClick, pointerIntent, waypoint })
           <meshBasicMaterial ref={entryRingMaterialRef} color={ENTRY_ACCENT_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} side={DoubleSide} />
         </mesh>
       )}
-      {renderGlow && (
+      {renderGlow && glowIntensity > 0 && (
         <sprite ref={glowRef} position={[0, 0.2, 0]}>
           <spriteMaterial
             ref={glowMaterialRef}

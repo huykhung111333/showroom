@@ -64,16 +64,5 @@
     "owner": "huykhung111333 (release owner)",
     "expiry": "2026-10-23",
     "approved": true
-  },
-  {
-    "workspace": "frontend",
-    "package": "react-router",
-    "severity": "high",
-    "advisory": "React Router: RSC Mode CSRF Bypass Allows Action Execution Before 400 Response. Fix requires a major upgrade to react-router@8.",
-    "reachability": "This is a Vite SPA using react-router in plain client-side mode (BrowserRouter-style APIs only; grep confirms no unstable_RSC*/ServerRouter/createStaticRouter usage and no SSR build config). The advisory is specific to React Router's RSC (React Server Components) mode, which this app never enables, so the CSRF bypass path is not reachable.",
-    "mitigation": "Re-check reachability on every react-router minor/major bump. A major upgrade to react-router@8 needs its own regression pass (routing/E2E suite) before being taken as a fix rather than an exception.",
-    "owner": "huykhung111333 (release owner)",
-    "expiry": "2026-10-23",
-    "approved": true
   }
 ]

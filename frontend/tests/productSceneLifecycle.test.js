@@ -216,3 +216,22 @@ test("getState returns an immutable snapshot for the currently active generation
   assert.equal(before.status, "loading", "the earlier snapshot reference is never mutated in place");
   controller.dispose();
 });
+
+test("a never-settling renderer preparation becomes a recoverable failure", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = createSceneLifecycleController({
+    generation: "g1",
+    manifest: [{ id: "model", required: true, canDegrade: false }],
+    timeouts: { model: 8_000, renderer: 5_000 },
+  });
+  controller.start();
+  controller.reportResourceReady("model");
+  assert.equal(controller.getState().status, "preparing");
+
+  t.mock.timers.tick(4_999);
+  assert.equal(controller.getState().status, "preparing");
+  t.mock.timers.tick(1);
+  assert.equal(controller.getState().status, "failed");
+  assert.equal(controller.getState().result, "renderer_preparation_timeout");
+  controller.dispose();
+});

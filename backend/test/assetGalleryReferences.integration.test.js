@@ -48,7 +48,7 @@ async function createImageAsset(key) {
 }
 
 test("reference matrix is versioned and collector output is stable by asset/type/id", async () => {
-  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 2);
+  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 3);
   assert.deepEqual(ASSET_REFERENCE_SHAPES, [
     "relational-asset-ids",
     "showroom-snapshot-placements",
@@ -58,6 +58,7 @@ test("reference matrix is versioned and collector output is stable by asset/type
     "product-preset-thumbnail",
     "product-hotspot-media-key",
     "preview-source-output-jobs",
+    "derivative-source-selected-artifact-jobs",
     "legacy-product-modelUrl",
     "legacy-environment-hdrUrl",
     "showroom-environment-hdr-key-url",
@@ -490,4 +491,43 @@ test("a truly unreferenced image asset remains protected until approved cleanup 
   const remaining = await prisma.asset.findUnique({ where: { id: asset.id } });
   assert.ok(remaining);
   await prisma.asset.delete({ where: { id: asset.id } });
+});
+
+test("derivative source, selected output, and attempt artifact are deletion references", async () => {
+  const suffix = randomUUID().replaceAll("-", "");
+  const fingerprint = "a".repeat(64);
+  const source = await prisma.asset.create({ data: {
+    key: `models/derivative-source-${suffix}.glb`, kind: "MODEL", status: "READY", contentSha256: fingerprint,
+  } });
+  const job = await prisma.assetDerivativeJob.create({ data: {
+    sourceAssetId: source.id, tier: "BALANCED", recipeVersion: 1, sourceFingerprint: fingerprint,
+  } });
+  const artifact = await prisma.asset.create({ data: {
+    key: `models/derived/${source.id}/balanced-r1-test-${suffix}.glb`, kind: "MODEL", status: "READY",
+    contentSha256: "b".repeat(64), derivativeJobId: job.id,
+  } });
+  await prisma.assetDerivativeJob.update({
+    where: { id: job.id },
+    data: { status: "READY", selectedOutputModelAssetId: artifact.id, completedAt: new Date() },
+  });
+
+  try {
+    const picker = await request(`/admin/assets?search=${suffix}`);
+    assert.equal(picker.response.status, 200);
+    assert.equal(picker.body.data.some((entry) => entry.id === artifact.id), false);
+    const sourceGet = await request(`/admin/assets/${source.id}`);
+    assert.ok(sourceGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_SOURCE"));
+    const sourceDelete = await request(`/admin/assets/${source.id}`, { method: "DELETE" });
+    assert.equal(sourceDelete.response.status, 409);
+    const artifactGet = await request(`/admin/assets/${artifact.id}`);
+    assert.ok(artifactGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_SELECTED_OUTPUT"));
+    assert.ok(artifactGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_ARTIFACT"));
+    const artifactDelete = await request(`/admin/assets/${artifact.id}`, { method: "DELETE" });
+    assert.equal(artifactDelete.response.status, 409);
+  } finally {
+    await prisma.assetDerivativeJob.update({ where: { id: job.id }, data: { selectedOutputModelAssetId: null } });
+    await prisma.asset.delete({ where: { id: artifact.id } });
+    await prisma.assetDerivativeJob.delete({ where: { id: job.id } });
+    await prisma.asset.delete({ where: { id: source.id } });
+  }
 });

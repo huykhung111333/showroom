@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 # Chromium system dependencies required by Playwright's bundled Chromium.
 # This list covers the minimal set for headless WebGL (SwiftShader) rendering.
@@ -23,13 +23,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
     libcairo2 \
     libatspi2.0-0 \
+    openssl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 # Install Node dependencies first (layer-cached if package.json unchanged).
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci
+
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+RUN DATABASE_URL=postgresql://prisma:prisma@127.0.0.1:5432/prisma_build npm run prisma:generate \
+    && npm prune --omit=dev
 
 # Download Playwright's Chromium binary (~200 MB, cached as its own layer).
 RUN npx playwright install chromium

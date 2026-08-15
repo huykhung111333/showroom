@@ -2,6 +2,13 @@ import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
 import { Field, NumberField, PublishReadinessSummary } from "./InspectorFields";
 import { useDebouncedCommit } from "./useDebouncedCommit";
+import { DraftRevisionHistory } from "./DraftRevisionHistory";
+import {
+  EXTERIOR_MOTION_MODES,
+  EXTERIOR_PRESETS,
+  EXTERIOR_TIMES_OF_DAY,
+  normalizeExteriorConfig,
+} from "../../showroom-v2/windowExteriorConfig";
 
 /**
  * X3 (MAINT-001): the right inspector's "nothing selected" panel (showroom
@@ -18,15 +25,24 @@ export function ShowroomInspector({
   environments,
   onConfig,
   onEnvironment,
+  onExterior,
   onRoom,
+  onChecklistIssue,
   roomSummary,
   selectedEnvironment,
+  showroomId,
+  adminApiKey,
+  draftVersion,
+  isDirty,
+  onRestoreDraftRevision,
 }) {
   const { t } = useTranslation("showroomEditor");
   const [floorRoughnessDraft, handleFloorRoughnessChange] = useDebouncedCommit(
     config.roomConfig?.floorRoughness ?? 0.9,
     (value) => onRoom({ floorRoughness: value }),
   );
+  const environmentPreviewUrl = selectedEnvironment?.hdrAsset?.previewImage?.publicUrl ?? null;
+  const exteriorConfig = normalizeExteriorConfig(config.exteriorConfig);
   return (
     <div className="v2-showroom-inspector">
       <section className="v2-inspector-card v2-inspector-card--primary">
@@ -199,10 +215,11 @@ export function ShowroomInspector({
             value={selectedEnvironment?.id ?? ""}
             onChange={(event) => {
               const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
+              const isChangingEnvironment = nextEnvironment?.id !== selectedEnvironment?.id;
               onEnvironment({
                 id: nextEnvironment?.id ?? null,
                 name: nextEnvironment?.name ?? null,
-                showBackground: environmentConfig.showBackground ?? false,
+                showBackground: nextEnvironment ? (isChangingEnvironment ? true : environmentConfig.showBackground !== false) : false,
                 intensity: environmentConfig.intensity ?? 1,
                 backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
               });
@@ -217,11 +234,24 @@ export function ShowroomInspector({
             ))}
           </select>
         </label>
+        {selectedEnvironment && (
+          <div className="v2-environment-preview" role="status">
+            {environmentPreviewUrl ? (
+              <img src={environmentPreviewUrl} alt={t("showroomInspector.environmentPreviewAlt", { name: selectedEnvironment.name })} />
+            ) : (
+              <div className="v2-environment-preview__fallback" aria-hidden="true">HDR</div>
+            )}
+            <span>
+              <strong>{selectedEnvironment.name}</strong>
+              <small>{environmentPreviewUrl ? t("showroomInspector.environmentPreviewReady") : t("showroomInspector.environmentPreviewUnavailable")}</small>
+            </span>
+          </div>
+        )}
         <label className="v2-toggle v2-toggle--compact">
           <input
             type="checkbox"
             name="show-environment-background"
-            checked={Boolean(selectedEnvironment) && environmentConfig.showBackground === true}
+            checked={Boolean(selectedEnvironment) && environmentConfig.showBackground !== false}
             disabled={!selectedEnvironment}
             onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
           />
@@ -250,15 +280,110 @@ export function ShowroomInspector({
         </div>
       </section>
 
-      <section className={`v2-inspector-card v2-inspector-card--${checklist?.valid ? "success" : "warning"}`}>
+      <section className="v2-inspector-card">
+        <header>
+          <span>
+            <strong>{t("showroomInspector.windowExterior")}</strong>
+            <small>{t(`showroomInspector.exteriorPreset.${exteriorConfig.preset}`)} · {t(`showroomInspector.exteriorTime.${exteriorConfig.timeOfDay}`)}</small>
+          </span>
+        </header>
+        <label className="v2-toggle v2-toggle--compact">
+          <input
+            type="checkbox"
+            name="window-exterior-enabled"
+            checked={exteriorConfig.enabled}
+            onChange={(event) => onExterior({ enabled: event.target.checked })}
+          />
+          {t("showroomInspector.showWindowExterior")}
+          <InfoHint text={t("showroomInspector.showWindowExteriorHint")} />
+        </label>
+        <label className="v2-prop-group">
+          <span>{t("showroomInspector.exteriorPresetLabel")}</span>
+          <select
+            name="window-exterior-preset"
+            value={exteriorConfig.preset}
+            disabled={!exteriorConfig.enabled}
+            onChange={(event) => onExterior({ preset: event.target.value })}
+          >
+            {EXTERIOR_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>{t(`showroomInspector.exteriorPreset.${preset.labelKey}`)}</option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="v2-exterior-time-grid" disabled={!exteriorConfig.enabled}>
+          <legend>{t("showroomInspector.exteriorTimeLabel")}</legend>
+          {EXTERIOR_TIMES_OF_DAY.map((time) => (
+            <button
+              key={time.id}
+              type="button"
+              className={time.id === exteriorConfig.timeOfDay ? "is-active" : ""}
+              aria-pressed={time.id === exteriorConfig.timeOfDay}
+              onClick={() => onExterior({ timeOfDay: time.id })}
+            >
+              {t(`showroomInspector.exteriorTime.${time.labelKey}`)}
+            </button>
+          ))}
+        </fieldset>
+        <div className="v2-compact-field-grid">
+          <label className="v2-prop-group">
+            <span>{t("showroomInspector.exteriorMotion")}</span>
+            <select
+              name="window-exterior-motion"
+              value={exteriorConfig.motion}
+              disabled={!exteriorConfig.enabled}
+              onChange={(event) => onExterior({ motion: event.target.value })}
+            >
+              {EXTERIOR_MOTION_MODES.map((motion) => (
+                <option key={motion.id} value={motion.id}>{t(`showroomInspector.exteriorMotionMode.${motion.labelKey}`)}</option>
+              ))}
+            </select>
+          </label>
+          <NumberField
+            label={t("showroomInspector.exteriorMotionSpeed")}
+            min={0}
+            max={1}
+            step={0.05}
+            disabled={!exteriorConfig.enabled || exteriorConfig.motion === "still"}
+            value={exteriorConfig.motionSpeed}
+            onChange={(motionSpeed) => onExterior({ motionSpeed })}
+          />
+          <NumberField
+            label={t("showroomInspector.exteriorRotation")}
+            min={-180}
+            max={180}
+            step={5}
+            disabled={!exteriorConfig.enabled}
+            value={exteriorConfig.rotation}
+            onChange={(rotation) => onExterior({ rotation })}
+          />
+          <NumberField
+            label={t("showroomInspector.exteriorHorizon")}
+            min={-2}
+            max={2}
+            step={0.1}
+            disabled={!exteriorConfig.enabled}
+            value={exteriorConfig.horizon}
+            onChange={(horizon) => onExterior({ horizon })}
+          />
+        </div>
+      </section>
+
+      <section id="showroom-publish-readiness" className={`v2-inspector-card v2-inspector-card--${checklist?.valid && !checklist?.stale ? "success" : "warning"}`}>
         <header>
           <span>
             <strong>{t("showroomInspector.publishReadiness")}</strong>
-            <small>{checklistLoading ? t("showroomInspector.checkingEllipsis") : checklist?.valid ? t("showroomInspector.readyToPublish") : t("showroomInspector.blockingIssuesCount", { count: checklist?.errors?.length ?? 0 })}</small>
+            <small>{checklistLoading ? t("showroomInspector.checkingEllipsis") : checklist?.stale ? t("publishReadiness.needsValidation") : checklist?.valid ? t("showroomInspector.readyToPublish") : t("showroomInspector.blockingIssuesCount", { count: checklist?.errors?.length ?? 0 })}</small>
           </span>
         </header>
-        <PublishReadinessSummary checklist={checklist} loading={checklistLoading} />
+        <PublishReadinessSummary checklist={checklist} loading={checklistLoading} onIssueSelect={onChecklistIssue} />
       </section>
+      <DraftRevisionHistory
+        adminApiKey={adminApiKey}
+        draftVersion={draftVersion}
+        isDirty={isDirty}
+        onRestore={onRestoreDraftRevision}
+        showroomId={showroomId}
+      />
     </div>
   );
 }

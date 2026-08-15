@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly Vuhera controlled Docker cache cleanup
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=20m
+Unit=vuhera-docker-maintenance.service
+
+[Install]
+WantedBy=timers.target

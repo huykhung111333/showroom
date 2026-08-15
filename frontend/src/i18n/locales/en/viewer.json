@@ -79,8 +79,18 @@
     "notAvailable": "This showroom is not available.",
     "preparingAriaLabel": "Preparing showroom",
     "preparingTitle": "Preparing showroom…",
+    "preparingFailed": "The 3D scene did not finish loading.",
+    "retryPreparation": "Retry scene loading",
     "backToShowrooms": "Showrooms",
     "share": "Share",
+    "qualityLabel": "Display quality",
+    "qualityActual": "Asset: {{assetTier}} · Renderer: {{rendererTier}}",
+    "quality": {
+      "auto": "Auto",
+      "high": "High",
+      "balanced": "Balanced",
+      "constrained": "Data saver"
+    },
     "enterShowroom": "Enter showroom",
     "resumeExploring": "Click to resume exploring",
     "relockPrompt": "Resume exploring",

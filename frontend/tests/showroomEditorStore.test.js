@@ -81,6 +81,53 @@ describe("showroom editor autosave lost-update guard", () => {
   });
 });
 
+describe("showroom editor publish-readiness freshness", () => {
+  const READY_CHECKLIST = {
+    valid: true,
+    errors: [],
+    warnings: [],
+    draftVersion: 1,
+    draftHash: "draft-hash-1",
+  };
+
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, READY_CHECKLIST);
+  });
+
+  it("marks a previously ready checklist stale as soon as an editing command changes the draft", () => {
+    getState().updateConfig({ name: "Changed after validation" });
+
+    assert.equal(getState().checklist.valid, false);
+    assert.equal(getState().checklist.stale, true);
+    assert.deepEqual(getState().checklist.errors, []);
+    assert.deepEqual(getState().checklist.warnings, []);
+  });
+
+  it("rejects a validation response that belongs to an older local edit revision", () => {
+    const staleRevision = getState().editRevision;
+    getState().updateConfig({ name: "Newer local edit" });
+
+    getState().setChecklist(READY_CHECKLIST, {
+      expectedEditRevision: staleRevision,
+      expectedDraftVersion: 1,
+    });
+
+    assert.equal(getState().checklist.stale, true);
+    assert.equal(getState().checklist.valid, false);
+  });
+
+  it("accepts a validation response only when the current edit and draft versions still match", () => {
+    const currentRevision = getState().editRevision;
+    getState().setChecklist(READY_CHECKLIST, {
+      expectedEditRevision: currentRevision,
+      expectedDraftVersion: 1,
+    });
+
+    assert.equal(getState().checklist.stale, false);
+    assert.equal(getState().checklist.valid, true);
+  });
+});
+
 describe("showroom editor markSaved — lastSynced capture-field snapshot", () => {
   beforeEach(() => {
     getState().init(
@@ -268,6 +315,64 @@ describe("showroom editor IMAGE placement defaults", () => {
     getState().addPlacement(ASSET);
     const added = getState().draftConfig.placements.find((item) => item.assetId === ASSET.id);
     assert.equal(added.isInteractive, true);
+  });
+});
+
+describe("showroom editor placement insertion", () => {
+  beforeEach(() => {
+    getState().init("showroom-1", null, { version: 1, configSnapshot: { placements: [] } }, null);
+  });
+
+  it("preserves the caller's calculated placement position in the undoable add command", () => {
+    getState().addPlacement(ASSET, { position: [2.5, 0, -1.25] });
+    assert.deepEqual(placement().position, [2.5, 0, -1.25]);
+    getState().undo();
+    assert.equal(getState().draftConfig.placements.length, 0);
+  });
+});
+
+describe("showroom editor ordered placement selection", () => {
+  it("supports additive and range selection without touching draft history", () => {
+    const store = useShowroomEditorStore.getState();
+    store.init("selection", {}, { version: 1, configSnapshot: { placements: [
+      { id: "a", localId: "a", assetId: "asset", position: [0, 0, 0] },
+      { id: "b", localId: "b", assetId: "asset", position: [1, 0, 0] },
+      { id: "c", localId: "c", assetId: "asset", position: [2, 0, 0] },
+    ] } });
+    store.selectPlacement("a");
+    store.selectPlacement("c", { additive: true });
+    assert.deepEqual(useShowroomEditorStore.getState().selectedPlacementIds, ["a", "c"]);
+    assert.equal(useShowroomEditorStore.getState().selectedPlacementId, "c");
+    store.selectPlacement("b", { rangeIds: ["a", "b", "c"] });
+    assert.deepEqual(useShowroomEditorStore.getState().selectedPlacementIds, ["a", "b", "c"]);
+    assert.equal(useShowroomEditorStore.getState().undoStack.length, 0);
+    assert.equal(useShowroomEditorStore.getState().isDirty, false);
+  });
+});
+
+describe("showroom editor batch placement commands", () => {
+  it("duplicates, deletes, and pastes selected placements as atomic undoable commands", () => {
+    const store = useShowroomEditorStore.getState();
+    store.init("batch", {}, { version: 1, configSnapshot: { placements: [
+      { id: "a", localId: "a", assetId: "asset", instanceLabel: "A", position: [0, 0, 0] },
+      { id: "b", localId: "b", assetId: "asset", instanceLabel: "B", position: [1, 0, 0] },
+    ] } });
+    store.selectPlacement("b", { rangeIds: ["a", "b"] });
+    store.copyPlacements(["a", "b"]);
+    store.duplicatePlacements(["a", "b"]);
+    let state = useShowroomEditorStore.getState();
+    assert.equal(state.draftConfig.placements.length, 4);
+    assert.equal(state.undoStack.length, 1);
+    assert.equal(new Set(state.selectedPlacementIds).size, 2);
+    assert.ok(state.selectedPlacementIds.every((id) => !["a", "b"].includes(id)));
+    store.undo();
+    assert.equal(useShowroomEditorStore.getState().draftConfig.placements.length, 2);
+    store.pastePlacements();
+    state = useShowroomEditorStore.getState();
+    assert.equal(state.draftConfig.placements.length, 4);
+    assert.equal(new Set(state.draftConfig.placements.map((placement) => placement.id)).size, 4);
+    store.removePlacements(state.selectedPlacementIds);
+    assert.equal(useShowroomEditorStore.getState().draftConfig.placements.length, 2);
   });
 });
 

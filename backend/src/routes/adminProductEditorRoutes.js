@@ -41,7 +41,9 @@ const patchDraftSchema = z
   .object({
     config: z.record(z.unknown()),
     // Optional optimistic-concurrency guard: the revision the client last saw.
-    baseRevision: z.number().int().min(1).optional(),
+  // Revision 0 is the explicit "no draft yet" version used by the compact
+  // product-list editor. It makes first-draft creation conditional as well.
+  baseRevision: z.number().int().min(0).optional(),
   })
   .strict();
 

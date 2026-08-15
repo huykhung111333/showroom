@@ -27,6 +27,12 @@ import {
   TRANSPARENT_SHADOW_MODES,
 } from "../../showroom-v2/showroomLightingRuntime";
 import {
+  createSunDirectionPatch,
+  SUN_DIRECTION_LIMITS,
+  SUN_DIRECTION_PRESETS,
+  sunAnglesFromDirectionalLight,
+} from "../../showroom-v2/sunDirection";
+import {
   LOCAL_LIGHT_TYPES,
   MAX_LOCAL_LIGHTS,
 } from "../../showroom-v2/localLights";
@@ -37,6 +43,12 @@ const KELVIN_PRESETS = [
   { label: "4K", value: 4000 },
   { label: "5K", value: 5000 },
   { label: "6.5K", value: 6500 },
+];
+
+const SUN_DIRECTION_PRESET_OPTIONS = [
+  { id: "MORNING", labelKey: "sunPresetMorning" },
+  { id: "NOON", labelKey: "sunPresetNoon" },
+  { id: "AFTERNOON", labelKey: "sunPresetAfternoon" },
 ];
 
 const PRESET_KEY = "showroom-lighting-presets";
@@ -103,6 +115,9 @@ export function LightingPanel({
   const dirColor = lightingConfig?.dirColor ?? DEFAULT_KEY_LIGHT_COLOR;
   const dirPosition = lightingConfig?.dirPosition ?? DEFAULT_KEY_LIGHT_POSITION;
   const dirTarget = lightingConfig?.dirTarget ?? [0, 0, 0];
+  const sunDirection = sunAnglesFromDirectionalLight(dirPosition, dirTarget);
+  const sunAzimuth = Math.round(sunDirection.azimuthDegrees);
+  const sunElevation = Math.round(sunDirection.elevationDegrees);
   const dirShadowIntensity = lightingConfig?.dirShadowIntensity ?? 1;
   const dirShadowBlurSamples = lightingConfig?.dirShadowBlurSamples ?? 8;
   const transparentShadowMode = lightingConfig?.transparentShadowMode ?? TRANSPARENT_SHADOW_MODES.LEGACY;
@@ -156,6 +171,16 @@ export function LightingPanel({
     writePresets(next);
   }
 
+  function updateSunDirection(next) {
+    onLighting(
+      createSunDirectionPatch(lightingConfig, {
+        azimuthDegrees: next.azimuthDegrees ?? sunAzimuth,
+        elevationDegrees: next.elevationDegrees ?? sunElevation,
+      }),
+      "update_sun_direction",
+    );
+  }
+
   return (
     <div className="v2-lighting-panel">
       {isLegacyLighting && (
@@ -199,6 +224,49 @@ export function LightingPanel({
           >
             {t("lighting.windowDaylightPreset")}
           </button>
+          <section className="v2-lighting-sun-direction">
+            <div className="v2-lighting-sun-direction__header">
+              <strong>{t("lighting.sunDirection")}</strong>
+              <span>{sunAzimuth}° / {sunElevation}°</span>
+            </div>
+            <p>{t("lighting.sunDirectionHint")}</p>
+            <div className="v2-lighting-sun-direction__fields">
+              <label className="v2-prop-group">
+                <span>{t("lighting.sunAzimuth")}</span>
+                <input
+                  type="number" min={0} max={359} step={1}
+                  disabled={!dirEnabled}
+                  value={sunAzimuth}
+                  onChange={(event) => updateSunDirection({ azimuthDegrees: event.target.value })}
+                />
+              </label>
+              <label className="v2-prop-group">
+                <span>{t("lighting.sunElevation")}</span>
+                <input
+                  type="number"
+                  min={SUN_DIRECTION_LIMITS.minElevationDegrees}
+                  max={SUN_DIRECTION_LIMITS.maxElevationDegrees}
+                  step={1}
+                  disabled={!dirEnabled}
+                  value={sunElevation}
+                  onChange={(event) => updateSunDirection({ elevationDegrees: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="v2-lighting-sun-direction__presets">
+              {SUN_DIRECTION_PRESET_OPTIONS.map(({ id, labelKey }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="v2-toolbar-btn"
+                  disabled={!dirEnabled}
+                  onClick={() => updateSunDirection(SUN_DIRECTION_PRESETS[id])}
+                >
+                  {t(`lighting.${labelKey}`)}
+                </button>
+              ))}
+            </div>
+          </section>
           <QuickLightControl
             checked={ambientEnabled}
             disabled={!ambientEnabled}

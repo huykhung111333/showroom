@@ -1,5 +1,13 @@
 # Decisions
 
+## Bounded JSON snapshots for dense Showroom drafts
+
+Admin JSON requests are capped at 1 MiB. Showroom saves use a full,
+versioned configuration snapshot, and the framework default of 100 KB rejects
+a valid 500-placement operational scene before schema/reference validation can
+run. The 1 MiB limit supports the documented heavy-scene envelope while
+keeping JSON APIs bounded; binary uploads remain on the dedicated upload flow.
+
 Only active decisions are retained here. Superseded rationale remains in Git
 history.
 
@@ -7,12 +15,20 @@ history.
 
 - PostgreSQL/Prisma is the system of record. Migrations are additive-first and
   deployed before dependent code.
+- Production is a single Ubuntu VPS deployment managed by Docker Compose. Host
+  Nginx is the only public ingress; API/frontend bind loopback, PostgreSQL has
+  no host port, and Cloudflare continues to proxy DNS and public R2 assets.
+  Releases use immutable commit/time/content-hash tags and an atomic `current`
+  symlink. Application rollback never deletes a volume or down-migrates data.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
 - Existing showrooms retain the `legacy-v1` lighting pipeline until an operator
   explicitly applies `studio-v2` in the editor and publishes normally. Modern
-  preview is local state and does not dirty the draft. Rollback keeps schema-v3
-  snapshots intact; it never down-migrates lighting data.
+  preview is local state and does not dirty the draft. `sun.syncExterior` is
+  opt-in: only new or explicitly modernized snapshots link directional-light
+  shadows to the visible exterior sun, preserving established published visuals.
+  Rollback keeps newer showroom snapshots intact; it never down-migrates
+  lighting or exterior data.
 - Snapshot changes use optimistic revision where implemented. Every
   ProductDraft/ProductPublishedConfig/ShowroomDraft/ShowroomPublishedConfig
   write is stamped with an explicit `schemaVersion` (2026-07-26, X1/DATA-002:
@@ -22,15 +38,27 @@ history.
   backfill (`npm run config-snapshot:backfill`) that selects every snapshot
   below its target version, not only unversioned rows. Showroom responses
   normalize snapshots to the current reader schema, while
-  `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2 during
-  the reader-first v3 rollout; this avoids requiring a permanent dual-read
-  branch after convergence.
+  `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2-v4 during
+  reader-first rollout; this avoids requiring a permanent dual-read branch
+  after convergence.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 
 ## Assets and delivery
 
 - Asset identity is a validated relative key, never a public URL.
+- Automatic MODEL variants preserve the original as HIGH and create
+  content-addressed BALANCED/CONSTRAINED outputs. Source identity is the full
+  authoritative SHA-256, never ETag. `AssetDerivativeJob` owns lease,
+  heartbeat, retry and selected-output state; every attempt artifact points to
+  its job. Conditional publication and private/public checksum read-back must
+  succeed before selection. Orphan tooling is inventory-only and cannot
+  authorize or perform R2 deletion.
+- Recipe V1 must preserve renderer-facing glTF semantics over marginal byte
+  savings: named material/mesh identities and material-variant mappings are
+  not deduplicated; `prune` is skipped when a non-default
+  `KHR_texture_transform` UV set is present because generic reachability cannot
+  prove that accessor remains live.
 - `user-content/avatars/` and `user-content/avatar-uploads/` are reserved
   profile-media namespaces. Asset create/update/upload validation rejects them,
   and legacy raw Asset cleanup excludes any row or stored upload locator in
@@ -138,6 +166,16 @@ history.
 - Product catalog opens quick 3D preview before detail. Showroom catalog remains
   compact and links detail separately from 3D entry.
 - Showroom space types are explicit: Infinite Studio, Bounded Room, Template.
+- Window exteriors are bundled procedural scene resources, not remote image
+  assets: an operator selects city/garden/coast, time of day, orientation,
+  horizon height and motion in the Showroom inspector. They are rendered only
+  as visual scenery through room-shell openings. HDR remains available for IBL
+  but its visible backdrop is suppressed while the exterior is enabled, so two
+  incompatible backgrounds never overlap.
+- The exterior sun is an interpretation of the key directional light only when
+  `lightingConfig.sun.syncExterior === true`. Three's `Sky` consumes the sun
+  direction as a world-space uniform, so exterior rotation never transforms
+  that vector; the renderer passes the key-light world direction unchanged.
 - Local Product imports live in IndexedDB and use a promotion saga; snapshots may
   never persist local-only IDs.
 
@@ -168,6 +206,11 @@ history.
   and manual operator bypasses are not quality inputs.
 - Demand rendering reports performance only during active contiguous render
   windows; idle FPS is unavailable, not zero.
+- Showroom asset quality and renderer quality are separate decisions. Asset URLs
+  are snapshotted before scene mount and never auto hot-swap. Adaptive/manual
+  derivative selection is default-off and requires complete recipe coverage;
+  renderer adaptation can only downgrade during a session. A manual selection
+  change uses a full document reload to release loader/cache/GPU ownership.
 - Hotspot schema v2 lives in snapshot JSON. Rich body uses a closed marker parser,
   not HTML parsing. Layers are freeform strings, not a registry. Analytics is a
   count-only aggregate without IP/user-agent/per-click event rows.

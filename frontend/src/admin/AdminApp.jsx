@@ -15,7 +15,12 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  TriangleAlert,
   Users,
+  WifiOff,
   X,
 } from "lucide-react";
 import { ListLoadingState, ShortcutHelp, ToastProvider } from "./AdminCommon";
@@ -75,6 +80,8 @@ const NAV_ITEMS = [
 // this width every route (including login) renders AdminDesktopGate instead
 // of shell/content, rather than attempting a cramped mobile CRUD layout.
 const DESKTOP_MIN_WIDTH_QUERY = "(min-width: 1024px)";
+const AUTH_RETRY_MIN_VISIBLE_MS = 650;
+const ADMIN_RELEASE = import.meta.env.VITE_SENTRY_RELEASE?.trim() || "v0.0.0";
 
 function AdminDesktopGate() {
   const { t } = useTranslation("admin");
@@ -104,6 +111,8 @@ export function AdminApp({ location, navigate }) {
   const [me, setMe] = useState(null);
   const [authStatus, setAuthStatus] = useState("checking");
   const [authProbeNonce, setAuthProbeNonce] = useState(0);
+  const [authCheckSlow, setAuthCheckSlow] = useState(false);
+  const [authRetryCount, setAuthRetryCount] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMode, setSidebarMode] = useState(readAdminSidebarMode);
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
@@ -139,6 +148,12 @@ export function AdminApp({ location, navigate }) {
     setMe(null);
     setAuthStatus("anonymous");
   }, []);
+  const handleAuthRetry = useCallback(() => {
+    setAuthCheckSlow(false);
+    setAuthRetryCount((value) => value + 1);
+    setAuthStatus("checking");
+    setAuthProbeNonce((value) => value + 1);
+  }, []);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia(DESKTOP_MIN_WIDTH_QUERY).matches,
   );
@@ -149,19 +164,46 @@ export function AdminApp({ location, navigate }) {
   useEffect(() => {
     clearLegacyAdminTokens();
     let active = true;
+    let settleTimeoutId;
+    const startedAt = performance.now();
+    const settle = (callback) => {
+      const minimumVisibleMs = authProbeNonce > 0 ? AUTH_RETRY_MIN_VISIBLE_MS : 0;
+      const remainingMs = Math.max(0, minimumVisibleMs - (performance.now() - startedAt));
+      if (remainingMs === 0) {
+        callback();
+        return;
+      }
+      settleTimeoutId = window.setTimeout(() => {
+        if (active) callback();
+      }, remainingMs);
+    };
     fetchMe()
       .then((payload) => {
         if (!active) return;
-        setMe(payload);
-        setAuthStatus("authenticated");
+        settle(() => {
+          setMe(payload);
+          setAuthRetryCount(0);
+          setAuthStatus("authenticated");
+        });
       })
       .catch((error) => {
         if (!active) return;
-        setMe(null);
-        setAuthStatus(error?.status === 401 ? "anonymous" : error?.status === 403 ? "forbidden" : "error");
+        settle(() => {
+          setMe(null);
+          setAuthStatus(error?.status === 401 ? "anonymous" : error?.status === 403 ? "forbidden" : "error");
+        });
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.clearTimeout(settleTimeoutId);
+    };
   }, [authProbeNonce]);
+
+  useEffect(() => {
+    if (authStatus !== "checking") return undefined;
+    const timeoutId = window.setTimeout(() => setAuthCheckSlow(true), 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [authStatus, authProbeNonce]);
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow;
@@ -191,14 +233,12 @@ export function AdminApp({ location, navigate }) {
     return () => media.removeEventListener("change", handleChange);
   }, []);
 
-  // Move focus to the main region on every route change so screen-reader/
-  // keyboard users land somewhere meaningful instead of staying on the stale
-  // previous-page nav link (main is not part of the visible tab order itself
-  // — tabIndex=-1 — this is a one-time programmatic focus move, not a new
-  // stop for Tab).
+  // Move focus only when the page itself changes. List sort/filter/pagination
+  // updates share the same pathname and must keep the invoking control focused
+  // instead of moving the main scrollport into view.
   useEffect(() => {
     mainRef.current?.focus();
-  }, [routeKey]);
+  }, [location.pathname]);
 
   if (!isDesktopViewport) {
     return <AdminDesktopGate />;
@@ -209,16 +249,26 @@ export function AdminApp({ location, navigate }) {
   }
 
   if (authStatus === "checking") {
-    return <AdminRouteLoading label={t("routeLoading.default", "Loading…")} />;
+    return (
+      <AdminAuthCheckingScreen
+        isSlow={authCheckSlow}
+        onRetry={handleAuthRetry}
+      />
+    );
   }
 
   if (authStatus === "error" || authStatus === "forbidden") {
     return (
       <AdminAuthErrorScreen
         kind={authStatus}
-        onRetry={() => {
-          setAuthStatus("checking");
-          setAuthProbeNonce((value) => value + 1);
+        retryCount={authRetryCount}
+        onRetry={handleAuthRetry}
+        onContinue={() => {
+          if (authStatus === "forbidden") {
+            navigate("/account");
+            return;
+          }
+          setAuthStatus("anonymous");
         }}
       />
     );
@@ -398,15 +448,26 @@ export function AdminApp({ location, navigate }) {
           >
             {sidebarOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
-          <h1 className="admin-topbar-title">{route.kind === "security" ? tAccount("security.title") : t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
-          <ShortcutHelp />
-          <ThemeSwitcher />
-          <LanguageSwitcher />
+          <div className="admin-topbar-context">
+            {route.kind === "ops-overview" ? (
+              <span className="admin-topbar-title">{t("pageTitles.ops-overview")}</span>
+            ) : (
+              <h1 className="admin-topbar-title">{route.kind === "security" ? tAccount("security.title") : t(`pageTitles.${route.kind}`, { defaultValue: t("topbar.fallbackTitle") })}</h1>
+            )}
+            <ShortcutHelp />
+          </div>
+          <div className="admin-topbar-utilities">
+            <span className="admin-topbar-version" title={t("topbar.version", { version: ADMIN_RELEASE })} aria-label={t("topbar.version", { version: ADMIN_RELEASE })}>
+              {ADMIN_RELEASE}
+            </span>
+            <ThemeSwitcher />
+            <LanguageSwitcher />
+          </div>
         </header>
 
         <main className="admin-main" id="admin-main" tabIndex={-1} ref={mainRef}>
           <Suspense fallback={<AdminRouteLoading />}>
-          {route.kind === "ops-overview" && <OpsOverviewPage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
+          {route.kind === "ops-overview" && <OpsOverviewPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && (
             <ProductEditorPage
@@ -481,28 +542,105 @@ function AccountRoutePages({ routeKind, adminApiKey, me, search, onNavigate }) {
   );
 }
 
-function AdminAuthErrorScreen({ kind, onRetry }) {
+function AdminAuthToolbar() {
+  return (
+    <div className="admin-auth-toolbar">
+      <ThemeSwitcher />
+      <LanguageSwitcher />
+    </div>
+  );
+}
+
+function AdminAuthCheckingScreen({ isSlow, onRetry }) {
+  const { t } = useTranslation("admin");
+  return (
+    <div className="admin-login-screen admin-auth-journey">
+      <AdminAuthToolbar />
+      <section
+        className="admin-auth-state admin-auth-state--checking"
+        aria-labelledby="admin-auth-checking-title"
+        aria-describedby="admin-auth-checking-description"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        <div className="admin-auth-state__icon admin-auth-state__icon--checking">
+          <ShieldCheck aria-hidden="true" />
+        </div>
+        <p className="admin-auth-state__eyebrow">{t("authState.checkingEyebrow")}</p>
+        <h1 id="admin-auth-checking-title">
+          {t(isSlow ? "authState.slowTitle" : "authState.checkingTitle")}
+        </h1>
+        <p id="admin-auth-checking-description" className="admin-auth-state__description">
+          {t(isSlow ? "authState.slowDescription" : "authState.checkingDescription")}
+        </p>
+        <div className="admin-auth-progress" aria-hidden="true"><span /></div>
+        {isSlow ? (
+          <div className="admin-auth-state__slow">
+            <TriangleAlert aria-hidden="true" />
+            <span>{t("authState.nextStep")}</span>
+            <button type="button" className="admin-auth-secondary" onClick={onRetry}>
+              <RefreshCw aria-hidden="true" />
+              {t("authState.retry")}
+            </button>
+          </div>
+        ) : (
+          <p className="admin-auth-state__hint">{t("authState.checkingHint")}</p>
+        )}
+      </section>
+      <p className="admin-auth-journey__brand" aria-hidden="true">SHOWROOM / OPERATIONS</p>
+    </div>
+  );
+}
+
+function AdminAuthErrorScreen({ kind, retryCount, onRetry, onContinue }) {
   const { t } = useTranslation("admin");
   const forbidden = kind === "forbidden";
+  const StateIcon = forbidden ? ShieldAlert : WifiOff;
   return (
-    <div className="admin-login-screen">
-      <section className="admin-auth-state" aria-labelledby="admin-auth-state-title">
-        <div className="admin-login-card__toolbar">
-          <LanguageSwitcher />
+    <div className="admin-login-screen admin-auth-journey">
+      <AdminAuthToolbar />
+      <section className="admin-auth-state admin-auth-state--error" aria-labelledby="admin-auth-state-title">
+        <div className="admin-auth-state__icon admin-auth-state__icon--error">
+          <StateIcon aria-hidden="true" />
         </div>
-        <Monitor aria-hidden="true" />
-        <div className="admin-login-form-header">
-          <h1 id="admin-auth-state-title">
-            {t(forbidden ? "authState.customerTitle" : "authState.unavailableTitle")}
-          </h1>
-          <p role="alert">
-            {t(forbidden ? "authState.customerDescription" : "authState.unavailableDescription")}
+        <p className="admin-auth-state__eyebrow">
+          {t(forbidden ? "authState.customerEyebrow" : "authState.unavailableEyebrow")}
+        </p>
+        <h1 id="admin-auth-state-title">
+          {t(forbidden ? "authState.customerTitle" : "authState.unavailableTitle")}
+        </h1>
+        <p className="admin-auth-state__description" role="alert">
+          {t(forbidden ? "authState.customerDescription" : "authState.unavailableDescription")}
+        </p>
+        {!forbidden && retryCount > 0 && (
+          <p className="admin-auth-state__attempt" role="status">
+            <RefreshCw aria-hidden="true" />
+            {t("authState.retryFailed")}
           </p>
+        )}
+        <div className="admin-auth-state__next-step">
+          <span>{t("authState.nextStepLabel")}</span>
+          <p>{t(forbidden ? "authState.customerNextStep" : "authState.nextStep")}</p>
         </div>
-        <button type="button" className="admin-login-submit" onClick={onRetry}>
-          {t("authState.retry")}
-        </button>
+        <div className="admin-auth-state__actions">
+          <button
+            type="button"
+            className="admin-login-submit"
+            onClick={forbidden ? onContinue : onRetry}
+          >
+            {forbidden ? <ShieldAlert aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+            {t(forbidden ? "authState.openAccount" : "authState.retry")}
+          </button>
+          <button
+            type="button"
+            className="admin-auth-secondary"
+            onClick={forbidden ? onRetry : onContinue}
+          >
+            {t(forbidden ? "authState.retry" : "authState.backToSignIn")}
+          </button>
+        </div>
       </section>
+      <p className="admin-auth-journey__brand" aria-hidden="true">SHOWROOM / OPERATIONS</p>
     </div>
   );
 }
@@ -580,6 +718,7 @@ function AdminLoginScreen({ onLogin }) {
               <label className="admin-login-field">
                 <span>{t("login.username")}</span>
                 <input
+                  name="username"
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -591,6 +730,7 @@ function AdminLoginScreen({ onLogin }) {
               <label className="admin-login-field">
                 <span>{t("login.password")}</span>
                 <input
+                  name="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

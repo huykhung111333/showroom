@@ -11,6 +11,22 @@ test("renderer preparation uses compileAsync when supported", async () => {
   assert.equal(asyncCalls, 1);
 });
 
+test("renderer preparation skips compileAsync when the parallel compile extension is absent", async () => {
+  let asyncCalls = 0;
+  let compileCalls = 0;
+  const result = await prepareRenderer({
+    gl: {
+      compileAsync: async () => { asyncCalls += 1; },
+      compile: () => { compileCalls += 1; },
+      extensions: { has: () => false },
+    },
+    scene: {}, camera: {}, timeoutMs: 50,
+  });
+  assert.equal(result.result, "ready");
+  assert.equal(asyncCalls, 0);
+  assert.equal(compileCalls, 1);
+});
+
 test("compileAsync rejection falls back to bounded synchronous compile", async () => {
   let compileCalls = 0;
   const result = await prepareRenderer({

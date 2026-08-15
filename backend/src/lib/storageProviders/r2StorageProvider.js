@@ -1,4 +1,6 @@
 import path from "node:path";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -15,6 +17,7 @@ import {
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
+import { streamToFileWithSha256, streamToSha256 } from "../storageStream.js";
 
 export function createR2StorageProvider({ config, client, getSignedUrl = awsGetSignedUrl }) {
   const r2Client =
@@ -71,6 +74,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         key: normalizedKey,
         extension: path.extname(normalizedKey).toLowerCase(),
         mimeType: response.ContentType ?? "application/octet-stream",
+        contentType: response.ContentType ?? "application/octet-stream",
         sizeBytes: Number(response.ContentLength ?? 0),
         lastModified: response.LastModified ?? null,
         etag: response.ETag?.replace(/^"|"$/g, "") ?? null,
@@ -80,6 +84,12 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
           response.ChecksumCRC32C ??
           response.ChecksumCRC32 ??
           null,
+        metadata: normalizeResponseMetadata(response.Metadata),
+        cacheControl: response.CacheControl ?? null,
+        contentDisposition: response.ContentDisposition ?? null,
+        contentEncoding: response.ContentEncoding ?? null,
+        contentLanguage: response.ContentLanguage ?? null,
+        expires: response.Expires?.toISOString?.() ?? null,
       };
     },
     async readHeader(key, length = 128) {
@@ -185,6 +195,90 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         throw sanitizeError("put", error);
       }
       return { key: normalizedKey, contentType, sizeBytes: Buffer.byteLength(body) };
+    },
+    async putFile(
+      key,
+      filePath,
+      contentType = "application/octet-stream",
+      { ifNoneMatch = false, metadata = null, signal } = {},
+    ) {
+      const normalizedKey = validateStorageKey(key);
+      const details = await stat(filePath).catch(() => null);
+      if (!details?.isFile() || !Number.isSafeInteger(details.size) || details.size < 0) {
+        throw new StorageOperationError("streamed put");
+      }
+      const body = createReadStream(filePath);
+      try {
+        await r2Client.send(new PutObjectCommand({
+          Bucket: bucket,
+          Key: normalizedKey,
+          Body: body,
+          ContentLength: details.size,
+          ContentType: contentType,
+          Metadata: normalizeObjectMetadata(metadata),
+          ...(ifNoneMatch ? { IfNoneMatch: "*" } : {}),
+        }), signal ? { abortSignal: signal } : undefined);
+      } catch (error) {
+        if (ifNoneMatch && isPreconditionFailed(error)) {
+          throw new StorageObjectAlreadyExistsError(normalizedKey);
+        }
+        throw sanitizeError("streamed put", error);
+      } finally {
+        body.destroy();
+      }
+      return { key: normalizedKey, contentType, sizeBytes: details.size };
+    },
+    async downloadToFile(
+      key,
+      destinationPath,
+      { maxBytes, expectedSizeBytes = null, signal } = {},
+    ) {
+      const normalizedKey = validateStorageKey(key);
+      const response = await send(
+        "streamed GET",
+        new GetObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+        { signal },
+      );
+      const declaredSize = Number(response.ContentLength);
+      if (!response.Body || !Number.isSafeInteger(declaredSize) || declaredSize < 0) {
+        throw new StorageOperationError("streamed GET");
+      }
+      if (expectedSizeBytes !== null && declaredSize !== Number(expectedSizeBytes)) {
+        response.Body.destroy?.();
+        throw new StorageObjectGenerationChangedError(normalizedKey);
+      }
+      const streamed = await streamToFileWithSha256(response.Body, destinationPath, {
+        maxBytes,
+        expectedSizeBytes: declaredSize,
+        signal,
+      });
+      return {
+        key: normalizedKey,
+        ...streamed,
+        contentType: response.ContentType ?? "application/octet-stream",
+        metadata: normalizeResponseMetadata(response.Metadata),
+      };
+    },
+    async hashObject(key, { maxBytes, expectedSizeBytes = null, signal } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      const response = await send(
+        "streamed hash GET",
+        new GetObjectCommand({ Bucket: bucket, Key: normalizedKey }),
+        { signal },
+      );
+      const declaredSize = Number(response.ContentLength);
+      if (!response.Body || !Number.isSafeInteger(declaredSize) || declaredSize < 0) {
+        throw new StorageOperationError("streamed hash GET");
+      }
+      if (expectedSizeBytes !== null && declaredSize !== Number(expectedSizeBytes)) {
+        response.Body.destroy?.();
+        throw new StorageObjectGenerationChangedError(normalizedKey);
+      }
+      return streamToSha256(response.Body, {
+        maxBytes,
+        expectedSizeBytes: declaredSize,
+        signal,
+      });
     },
     async promoteObject(sourceKey, destinationKey, { sourceIdentity = null, deleteSource = false } = {}) {
       const normalizedSourceKey = validateStorageKey(sourceKey);
@@ -319,6 +413,31 @@ function normalizeListCursor(cursor) {
     throw new StorageOperationError("list cursor");
   }
   return cursor;
+}
+
+function normalizeObjectMetadata(metadata) {
+  if (metadata === null || metadata === undefined) return undefined;
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new StorageOperationError("object metadata");
+  }
+  const entries = Object.entries(metadata);
+  if (entries.length > 16) throw new StorageOperationError("object metadata");
+  return Object.fromEntries(entries.map(([key, value]) => {
+    const normalizedKey = String(key).trim().toLowerCase();
+    const normalizedValue = String(value).trim();
+    if (!/^[a-z0-9-]{1,64}$/.test(normalizedKey) || !normalizedValue || normalizedValue.length > 1024) {
+      throw new StorageOperationError("object metadata");
+    }
+    return [normalizedKey, normalizedValue];
+  }));
+}
+
+function normalizeResponseMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object") return {};
+  return Object.fromEntries(Object.entries(metadata).map(([key, value]) => [
+    String(key).toLowerCase(),
+    String(value),
+  ]));
 }
 
 function isMissing(error) {

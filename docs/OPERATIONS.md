@@ -71,6 +71,55 @@ Important groups:
 - `GET /api/health`: operator detail including dependencies; do not use it as a
   liveness restart trigger.
 
+### VPS production
+
+The production release root is `/opt/vuhera`. Immutable source snapshots live
+under `releases/<release-tag>`, the active release is the `current` symlink,
+secrets live only in `shared/.env.production` with mode `600`, and logical
+PostgreSQL backups live under `backups/postgres`.
+
+```bash
+# Deploy the already-uploaded immutable release.
+cd /opt/vuhera/releases/<release-tag>
+RELEASE_TAG=<release-tag> ./deploy/production/deploy.sh
+
+# Roll back application images; this never removes or down-migrates data.
+/opt/vuhera/current/deploy/production/rollback.sh <prior-release-tag>
+
+# Status and sanitized operational logs.
+cd /opt/vuhera/current
+RELEASE_TAG=$(cat .release-tag) docker compose --env-file /opt/vuhera/shared/.env.production -f compose.production.yaml ps
+RELEASE_TAG=$(cat .release-tag) docker compose --env-file /opt/vuhera/shared/.env.production -f compose.production.yaml logs --tail=200 api frontend preview-worker
+sudo journalctl -u nginx --since today
+sudo tail -n 200 /var/log/nginx/error.log
+df -h
+free -h
+systemctl list-timers 'vuhera-*' 'certbot*'
+```
+
+`deploy.sh` builds versioned images, starts PostgreSQL, creates a checksummed
+logical backup, applies Prisma migrations, idempotently seeds the SYSTEM_ADMIN,
+starts the application services, verifies API/frontend health and rejects a
+restarting preview worker before atomically switching `current`. Database
+rollback is deliberately not automatic.
+
+`vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
+locally. `verify-backup-restore.sh` verifies the latest checksum and restores it
+into an isolated temporary database before dropping only that temporary
+database. `vuhera-docker-maintenance.timer` prunes unused images/build cache
+older than 14 days weekly and never prunes volumes. Local backup is not disaster
+recovery; R2/off-host replication remains required.
+
+Nginx configuration is in `deploy/nginx/`. Always run `nginx -t` before reload.
+The apex is canonical, `www` redirects permanently, `/api/` is never cached,
+and the frontend receives HSTS/CSP and the other tracked security headers.
+`cloudflare-realip.conf` trusts `CF-Connecting-IP` only from Cloudflare's
+published IPv4/IPv6 prefixes so Nginx logs, audit attribution and API rate
+limits use the visitor address. Reconcile that tracked list with
+`https://www.cloudflare.com/ips/` during routine network maintenance.
+Certbot uses `/var/www/certbot` and its system timer; verify renewal with
+`sudo certbot renew --dry-run` after certificate or proxy changes.
+
 `render.yaml` configures Render's single HTTP health check as `/api/ready`,
 because Render uses it to decide when to route traffic. Configure any separate
 uptime/liveness monitor to call `/api/live`; verify that provider setting during
@@ -206,44 +255,30 @@ migration path. `backend/package.json`'s `start` script runs only
 migration. Every deployment must run `npm run prisma:migrate:deploy` as a
 separate pre-deploy step and verify it before the new process receives traffic.
 
-Repository hosting references currently name Vercel for frontend, Render for API
-and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
-provider settings match the repository.
+Production provider facts verified on 2026-08-12:
 
-Provider facts were re-verified read-only on 2026-07-30:
-
-- Vercel project `showroom` is a Vite project rooted at `frontend`, tracks
-  production branch `main`, and has the verified production domain
-  `showroom-rho-inky.vercel.app`. A live `HEAD /` returned `200` with the
-  tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
-  Permissions-Policy headers.
-- Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
-  is live on the `free` plan in Singapore. Its live settings currently have no
-  `healthCheckPath` and no pre-deploy command; this differs from
-  `render.yaml` (`/api/ready` and `npm run prisma:migrate:deploy`). Treat this
-  as unresolved production configuration drift and do not assume Blueprint
-  values have been applied.
-- Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
-  `free` plan. Render's current backup contract provides no PITR or logical
-  backup export for free instances. The successful manual `pg_dump` restore
-  drill below proves recoverability at that point in time, but it is not a
-  recurring backup. Until the database is upgraded or an external scheduled
-  backup is approved, provider retention is effectively zero.
-- The production incident owner and the destination for availability/queue
-  alerts are still unset. Do not infer either from repository or provider
-  account ownership.
-- R2 bucket `showroom-production-assets` allows `GET`, `PUT` and `HEAD` from
-  the production Vercel origin plus the documented local origins. Its only
-  lifecycle rule aborts incomplete multipart uploads after seven days. The
-  public Worker returned the expected cross-origin/range/cache headers for the
-  production room GLB.
+- `vuherastudio.cloud` and `www.vuherastudio.cloud` are Cloudflare-proxied and
+  reach the Ubuntu VPS. The apex is canonical and `www` redirects to it.
+- The VPS runs PostgreSQL 17, API, frontend and preview worker through
+  `compose.production.yaml`; only host Nginx is public. The first VPS database
+  was intentionally initialized without importing legacy Render data after
+  explicit owner approval.
+- A Let's Encrypt certificate covers both hostnames and Certbot has a renewal
+  timer. Cloudflare Full (strict) and Always Use HTTPS still require dashboard
+  verification because provider dashboard state is not inferred from origin
+  behavior.
+- R2 bucket and public Worker credentials were transferred through the secure
+  VPS environment file; no asset bytes are stored in application images.
+- The production incident owner, uptime-alert destination, Sentry destination,
+  and off-host backup destination remain unset.
 
 ## Frontend security headers (SEC-001, SEC-002)
 
-`frontend/vercel.json` sets a `Content-Security-Policy` (including
+Host Nginx now sets the production `Content-Security-Policy` (including
 `frame-ancestors 'none'`), `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`
-on every route, including `/admin`. Verified locally (2026-07-25): built
+on every route, including `/admin`. The legacy `frontend/vercel.json` retains
+equivalent rules for the former hosting path. Verified locally (2026-07-25): built
 `dist/` served with these exact headers via a local static server, driven
 with a real browser (chrome-devtools) across `/`, `/products`,
 `/products/:id`, `/showrooms`, `/showrooms/:id`, and `/admin` — zero CSP
@@ -252,9 +287,7 @@ and the admin `noindex` meta tag (moved from an inline `<script>` in
 `index.html` into `src/main.jsx` so `script-src` needs no `'unsafe-inline'`)
 still injects correctly.
 
-Because Vercel's static `headers` config cannot read environment variables,
-`connect-src`/`img-src`/`media-src` hardcode the current production API
-(`https://showroom-api-gzdy.onrender.com`) and asset Worker
+The Nginx and legacy Vercel policies hardcode the asset Worker
 (`https://showroom-production-assets.huykhug98.workers.dev`) origins.
 `connect-src` additionally hardcodes the exact private R2 bucket origin used by
 Admin presigned PUT uploads; it is not added to `script-src`, `img-src`, or
@@ -488,6 +521,42 @@ that section) — genuine live evidence the capture wiring works — but no one
 has actually opened the Sentry dashboard to confirm the event landed there
 end-to-end.
 
+### Showroom Editor funnel events
+
+The frontend records the closed set `showroom_editor.opened`, `.ready`,
+`.first_asset_placed`, `.preview_entered`, `.validation`, `.publish`,
+`.recovery`, and `.task_duration`. Attributes are limited to `action`,
+`reason`, `result`, and `source`; values must be stable codes, not user text.
+The client-side adapter is failure-isolated, so unavailable or rejected Sentry
+events cannot interrupt editing. Confirm dashboard delivery only during a
+separately authorized rollout; no local test should claim that external proof.
+
+Run the deterministic desktop visual baseline with:
+
+```powershell
+cd frontend
+$env:E2E_BACKEND_PORT='4102'; $env:E2E_FRONTEND_PORT='4175'
+npx playwright test tests/showroom-editor-visual.spec.js --workers=1
+```
+
+The baselines cover populated 1280×720 and 1440×900 editor workspaces. Update
+them only after a reviewed intentional visual change, using
+`--update-snapshots` on the same Windows Chromium/SwiftShader environment.
+
+For the broader local production-build editor quality suite, use:
+
+```powershell
+cd frontend
+$env:PERF_DEBUG='1'
+npx playwright test tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js tests/showroom-editor-visual.spec.js --workers=1 --retries=0 --reporter=line
+```
+
+This exercises authoring, recovery, accessibility, keyboard workflow, preview,
+revision history, and 1280×720/1440×900 visual states against the isolated E2E
+database. It is engineering evidence only: headed checks on accepted physical
+hardware and the real-user study remain required before making a desirability
+claim.
+
 ## Transactional email (Resend, EMAIL_PROVIDER) — configured 2026-07-26
 
 Release owner signed up for Resend (free tier) and provided an API key.
@@ -623,6 +692,29 @@ reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
+### Raw R2 library inventory (read-only)
+
+Use the raw R2 inventory before proposing any existing-object registration,
+deduplication, archive, or deletion. It is evidence only: it creates no Asset
+rows, makes no storage writes, and never authorizes deletion.
+
+```powershell
+cd backend
+npm run asset:r2-library-manifest -- `
+  --environment production `
+  --allow-production-read `
+  --output C:\secure-evidence\r2-library-manifest.json
+```
+
+The output must remain outside the repository and is create-only. The command
+enumerates every managed R2 namespace, streams a SHA-256 for each object, and
+requires the listed key/size plus HEAD ETag, content type, custom metadata, and
+HTTP metadata to remain unchanged across the hash. It must run only while an
+independently enforced bucket-wide mutation fence is held; the command itself
+does not freeze credentials, Workers, provider writes, or existing presigned
+PUTs. Any listing limit, missing metadata, or identity drift invalidates the
+manifest and requires a fresh review rather than reuse of its digest.
+
 New Admin uploads use `POST /api/admin/uploads/sessions`. The browser keeps only
 the idempotency key/session ID in session storage (never a signed URL or admin
 credential), PUTs to the exact session staging key, then calls the session
@@ -685,16 +777,16 @@ npm run showroom:lighting-audit -- --confirm-production-read-only
 It reports missing profiles, legacy/modern counts, snapshots over 12 lights,
 snapshots over two shadow spotlights, and draft/published profile mismatches.
 It never updates snapshots. Any repair is a separate, staging-first operation
-requiring approval. For the reader-first schema-v3 rollout, first deploy the
-new backend with `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION=2`; its response path
-normalizes old snapshots for v3-capable readers while storage writes remain
-v2. After the compatible frontend and backend are healthy, set the variable to
-`3`, deploy/restart the backend, and only then enable cinematic-lighting
-authoring and run `npm run config-snapshot:backfill` (dry-run before apply).
-Roll back by restoring the compatible artifacts and pinning writes to `2`;
-the writer keeps already-stored v3 rows at v3 while preventing new v2 rows
-from being upgraded. Never delete or down-migrate schema-v3 snapshots already
-stored.
+requiring approval. For the reader-first schema-v5 rollout, first deploy the
+compatible backend and frontend with `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION=4`;
+their readers accept v5 while writes remain v4. After they are healthy, set the
+variable to `5` and deploy/restart the backend. New or explicitly modernized
+showrooms can then use `lightingConfig.sun.syncExterior` to link the key light
+to the exterior sun; do not backfill that flag into existing showrooms because
+it changes their visible exterior. Roll back by restoring compatible artifacts
+and pinning writes to `4`; the writer keeps already-stored v5 rows at v5 while
+preventing new v4 rows from being upgraded. Never delete or down-migrate
+schema-v5 snapshots already stored.
 
 For local cinematic-lighting verification, build first, then run the headed
 matrix serially so GPU/browser work from parallel workers cannot contaminate
@@ -716,6 +808,29 @@ idle for the 0/4/8/12-light matrix. It is frame-interval evidence, not GPU
 timing. A headless or SwiftShader result is useful for functional regression
 only; physical-device acceptance still requires approved headed checks on the
 target integrated-GPU laptop and mobile device.
+
+### Showroom Editor placement matrix
+
+The local production-build harness creates isolated 50, 200 and 500-placement
+Showroom drafts, records canvas-ready time, long tasks, status-bar render
+metrics, orbit frame intervals, browser/renderer/DPR context and network
+totals, and attaches one JSON artifact per fixture. Run it serially:
+
+```powershell
+cd frontend
+npm run build
+$env:PERF_DEBUG="1"
+$env:PERF_HEADED="1"
+npx playwright test tests/performance.debug.spec.js `
+  --grep "placement interaction performance" `
+  --headed --workers=1 --retries=0 --reporter=line
+```
+
+The fixture sends the normal full-snapshot draft contract. Admin JSON is
+therefore bounded at 1 MiB, which supports this heavy-scene envelope but is
+not an upload route. Headless/SwiftShader results prove repeatability and
+functional survival only; accept performance budgets only with the recorded
+headed target-device renderer.
 
 ### Re-authoring a room asset for cinematic lighting
 
@@ -992,3 +1107,38 @@ rollback.
 For Product 3D rollback, deploy the previous artifact and set
 `ASSET_PUBLIC_ENFORCEMENT=false`; retain additive availability/complexity metadata
 and the Environment catalog. Do not roll back by deleting verification records.
+
+## Adaptive showroom MODEL derivatives
+
+Generation and adaptive selection are disabled by default. Independent controls:
+
+- API enqueue: `ASSET_DERIVATIVE_ENQUEUE_ENABLED=true`.
+- Dedicated consumer: `ASSET_DERIVATIVE_WORKER_ENABLED=true` with
+  `npm run derivative:worker`; keep recipe-v1 concurrency at one per process.
+- Viewer: build with `VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED=true`. It still
+  fails closed to HIGH unless both derivative tiers have complete active-recipe
+  manifest coverage.
+
+Run from `backend/`:
+
+```powershell
+npm run derivative:backfill -- --limit=25
+npm run derivative:backfill -- --execute --limit=25 --after-id=<id>
+npm run derivative:report
+npm run derivative:orphan-inventory
+```
+
+Backfill is dry-run unless `--execute` is explicit and batches are capped at
+250. Orphan inventory is bounded, marks findings `deletionBlocked`, and never
+deletes R2 objects. Staging order is migrate -> deploy worker disabled ->
+dry-run/report -> enable worker -> one-asset execute -> verify object provenance,
+private checksum and public checksum -> inspect job/audit events -> expand.
+
+Pause by disabling/stopping only the derivative worker. Roll back the viewer by
+rebuilding with its flag false; disable enqueue and worker independently. Keep
+originals, READY outputs and orphan evidence. Alert on oldest PENDING age,
+expired leases/reclaims, terminal failure by bounded code/tier/recipe,
+compression/coverage, viewer selection/fallback, scene preparation, p95 renderer
+downgrade and WebGL context loss. Never attach raw URLs, tokens, hashes or user
+data. Repository configuration is not evidence that a provider worker,
+dashboard, staging backfill or production flag has been provisioned.

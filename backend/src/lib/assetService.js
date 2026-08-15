@@ -10,13 +10,15 @@ import {
 import { ApiError } from "../middleware/errors.js";
 import { ASSET_RULES, expectedContentTypes, isAssetStorageKeyAllowed } from "./assetRules.js";
 import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
+import { enqueueAssetDerivativeJobs } from "./assetDerivativeService.js";
+import { logger } from "./logger.js";
 import {
   PRODUCT_CONFIG_SCHEMA_VERSION,
   SHOWROOM_CONFIG_SCHEMA_VERSION,
 } from "./configSnapshotVersioning.js";
 
 const VALIDATE_ALL_LIMIT = 50;
-export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 2;
+export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 3;
 export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "relational-asset-ids",
   "showroom-snapshot-placements",
@@ -26,6 +28,7 @@ export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "product-preset-thumbnail",
   "product-hotspot-media-key",
   "preview-source-output-jobs",
+  "derivative-source-selected-artifact-jobs",
   "legacy-product-modelUrl",
   "legacy-environment-hdrUrl",
   "showroom-environment-hdr-key-url",
@@ -39,6 +42,9 @@ export const assetReferenceInclude = {
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
   previewOutputJobs: { select: { id: true } },
+  derivativeSourceJobs: { select: { id: true, tier: true, status: true } },
+  selectedDerivativeJobs: { select: { id: true, tier: true, status: true } },
+  derivativeJob: { select: { id: true, tier: true, status: true } },
   tags: { select: { tag: true } },
   ...previewJobInclude,
 };
@@ -90,6 +96,9 @@ export function serializeAsset(req, asset, extraReferences) {
     showroomTemplateThumbnails: undefined,
     previewSourceJobs: undefined,
     previewOutputJobs: undefined,
+    derivativeSourceJobs: undefined,
+    selectedDerivativeJobs: undefined,
+    derivativeJob: undefined,
   };
 }
 
@@ -135,6 +144,21 @@ export function collectAssetReferenceEntries(asset, extraReferences) {
         id: item.id,
         name: item.purpose,
       })),
+      ...(asset.derivativeSourceJobs ?? []).map((item) => ({
+        type: "DERIVATIVE_SOURCE",
+        id: item.id,
+        name: item.tier,
+      })),
+      ...(asset.selectedDerivativeJobs ?? []).map((item) => ({
+        type: "DERIVATIVE_SELECTED_OUTPUT",
+        id: item.id,
+        name: item.tier,
+      })),
+      ...(asset.derivativeJob ? [{
+        type: "DERIVATIVE_ARTIFACT",
+        id: asset.derivativeJob.id,
+        name: asset.derivativeJob.tier,
+      }] : []),
       ...(extraReferences?.get(asset.id) ?? []),
     ]
       .filter((reference) => reference?.type && reference?.id)
@@ -180,6 +204,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
       mimeType: inspection.mimeType,
       sizeBytes: BigInt(inspection.sizeBytes),
       checksum: inspection.checksum,
+      contentSha256: inspection.errors.length === 0 ? inspection.contentSha256 ?? null : null,
       metadata: inspection.metadata,
       validationErrors: inspection.errors.length > 0 ? inspection.errors : null,
       lastValidatedAt: inspectedAt,
@@ -190,6 +215,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
         status: "MISSING",
         mimeType: null,
         sizeBytes: null,
+        contentSha256: null,
         metadata: null,
         validationErrors: [validationError("FILE_MISSING", error.message)],
         lastValidatedAt: inspectedAt,
@@ -199,6 +225,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
         status: "INVALID",
         mimeType: null,
         sizeBytes: null,
+        contentSha256: null,
         metadata: null,
         validationErrors: [validationError("INVALID_KEY", error.message)],
         lastValidatedAt: inspectedAt,
@@ -218,6 +245,27 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
     where: { id: asset.id },
     include: assetReferenceInclude,
   });
+  if (
+    process.env.ASSET_DERIVATIVE_ENQUEUE_ENABLED === "true" &&
+    validated.kind === "MODEL" &&
+    validated.status === "READY" &&
+    validated.contentSha256 &&
+    !validated.derivativeJobId
+  ) {
+    try {
+      await enqueueAssetDerivativeJobs({
+        sourceAsset: validated,
+        requestedBy: validated.createdByUserId ?? "asset-validation",
+        client,
+      });
+    } catch (error) {
+      logger.warn({
+        event: "asset_derivative_enqueue_failed",
+        assetId: validated.id,
+        errorCode: error?.details?.code ?? error?.code ?? "DERIVATIVE_ENQUEUE_FAILED",
+      }, "asset derivative enqueue failed after validation");
+    }
+  }
   // Local/test validation must remain offline. Production/staging validates the
   // visitor-facing Worker URL separately from the storage-provider inspection.
   if (!storageConfig.publicVerification.verifyOnValidate) return validated;
@@ -266,7 +314,10 @@ export function isAssetReferenced(asset) {
     (asset.showroomTemplates?.length ?? 0) > 0 ||
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
     (asset.previewSourceJobs?.length ?? 0) > 0 ||
-    (asset.previewOutputJobs?.length ?? 0) > 0
+    (asset.previewOutputJobs?.length ?? 0) > 0 ||
+    (asset.derivativeSourceJobs?.length ?? 0) > 0 ||
+    (asset.selectedDerivativeJobs?.length ?? 0) > 0 ||
+    Boolean(asset.derivativeJob)
   );
 }
 
@@ -740,8 +791,17 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
       modelComplexityBudget = { level: "unknown", violations: [] };
     }
   }
+  let contentSha256 = null;
+  if (asset.kind === "MODEL" && errors.length === 0 && typeof provider.hashObject === "function") {
+    const hashed = await provider.hashObject(storageKey, {
+      maxBytes: storageConfig.maxBytesByKind[asset.kind],
+      expectedSizeBytes: details.sizeBytes,
+    });
+    contentSha256 = hashed.sha256;
+  }
   return {
     ...details,
+    contentSha256,
     metadata: {
       ...(asset.metadata && typeof asset.metadata === "object" ? asset.metadata : {}),
       extension: details.extension,

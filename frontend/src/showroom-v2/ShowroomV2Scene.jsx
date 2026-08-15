@@ -35,6 +35,8 @@ import { computeDirectionalShadowFrustum } from "./directionalShadowFit";
 import { resolveShowroomLightingRuntime } from "./showroomLightingRuntime";
 import { isViewerProductPlacement } from "./viewerInteractionPolicy";
 import { applyViewerModelHighlight, cloneViewerHighlightMaterials, disposeViewerHighlightMaterials } from "./viewerModelHighlight";
+import { WindowExterior } from "./WindowExterior";
+import { normalizeExteriorConfig } from "./windowExteriorConfig";
 
 const noopRaycast = () => null;
 const PLACEMENT_SELECTED_COLOR = "#06b6d4";
@@ -338,6 +340,7 @@ const Placement = memo(function Placement({
   const label = placement.instanceLabel || placement.linkedProduct?.name || placement.asset?.key || "Placement";
   const url = placementModelUrl(placement);
   const showBounds = mode === "editor" && shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked || hidden);
+  if (!hidden && !url && mode !== "editor") return null;
   return (
     <group
       name={`placement-${placement.id}`}
@@ -567,6 +570,9 @@ export function ShowroomV2Scene({
   onPlacementHover,
   onPlacementPointerDown,
   onPlacementModelLoad,
+  onPlacementModelError,
+  onEnvironmentLoad,
+  onEnvironmentError,
   onPlacementObjectRef,
   onPlacementModelRef,
   onLightClick,
@@ -578,6 +584,7 @@ export function ShowroomV2Scene({
   const [measuredBoundsByPlacementId, setMeasuredBoundsByPlacementId] = useState({});
   const roomConfig = useMemo(() => showroom?.roomConfig ?? {}, [showroom?.roomConfig]);
   const environmentConfig = showroom?.environmentConfig ?? {};
+  const exteriorConfig = useMemo(() => normalizeExteriorConfig(showroom?.exteriorConfig), [showroom?.exteriorConfig]);
   const lighting = useMemo(
     () => showroom?.lightingConfig ?? {},
     [showroom?.lightingConfig],
@@ -597,7 +604,10 @@ export function ShowroomV2Scene({
   }, [onPlacementBounds]);
   const spaceType = showroom?.spaceType ?? "INFINITE_STUDIO";
   const display = normalizeEditorDisplay(editorDisplay);
-  const showHdrBackground = Boolean(environmentConfig?.hdrPublicUrl) && environmentConfig?.hdrReady !== false && environmentConfig?.showBackground === true;
+  const showHdrBackground = Boolean(environmentConfig?.hdrPublicUrl)
+    && environmentConfig?.hdrReady !== false
+    && environmentConfig?.showBackground !== false
+    && !exteriorConfig.enabled;
   const instancingExclusionId = selectedPlacementId ?? (mode !== "editor" ? hoveredPlacementId : null);
   const { clonePlacements, instancedGroups } = useMemo(
     () => groupPlacementsForRendering(placements, { selectedPlacementId: instancingExclusionId }),
@@ -673,18 +683,29 @@ export function ShowroomV2Scene({
       />
       <ShowroomEnvironment
         config={environmentConfig}
+        onError={onEnvironmentError}
+        onLoad={onEnvironmentLoad}
         showBackground={showHdrBackground}
         studioIntensity={lightingRuntime.studioEnvironmentIntensity}
       />
+      <WindowExterior
+        config={exteriorConfig}
+        lightingConfig={lighting}
+        animate={mode !== "editor"}
+      />
       {spaceType === "INFINITE_STUDIO" ? (
-        <InfiniteStudio hideBackdrop={showHdrBackground} mode={mode} roomConfig={roomConfig} />
+        <InfiniteStudio hideBackdrop={showHdrBackground || exteriorConfig.enabled} mode={mode} roomConfig={roomConfig} />
       ) : (
-        <BlankRoom hideBackdrop={showHdrBackground} roomConfig={roomConfig} />
+        <BlankRoom hideBackdrop={showHdrBackground || exteriorConfig.enabled} roomConfig={roomConfig} />
       )}
       {mode === "editor" && <EditorEnvironment display={display} roomConfig={roomConfig} spaceType={spaceType} />}
       {clonePlacements.map((placement) => (
-        <Placement
+        <ModelErrorBoundary
           key={placement.id}
+          onError={onPlacementModelError}
+          url={placementModelUrl(placement)}
+        >
+        <Placement
           bounds={resolvePlacementBounds(placement, effectiveBoundsByPlacementId[placement.id])}
           display={display}
           mode={mode}
@@ -702,10 +723,11 @@ export function ShowroomV2Scene({
           onModelRef={onPlacementModelRef}
           transparentShadowMode={lightingRuntime.transparentShadowMode}
         />
+        </ModelErrorBoundary>
       ))}
       {instancedGroups.map((group) => (
+        <ModelErrorBoundary key={group.key} onError={onPlacementModelError} url={group.url}>
         <Suspense
-          key={group.key}
           fallback={(
             <group name={`instanced-fallback-${group.key}`}>
               {group.placements.map((placement) => <ModelFallback key={placement.id} />)}
@@ -730,6 +752,7 @@ export function ShowroomV2Scene({
             transparentShadowMode={lightingRuntime.transparentShadowMode}
           />
         </Suspense>
+        </ModelErrorBoundary>
       ))}
       {children}
     </group>
@@ -977,11 +1000,20 @@ function makeLineGeometry(points) {
   return geometry;
 }
 
-function ShowroomEnvironment({ config, showBackground, studioIntensity = DEFAULT_STUDIO_ENVIRONMENT_INTENSITY }) {
+function ResourceReadyReporter({ onReady }) {
+  useEffect(() => onReady?.(), [onReady]);
+  return null;
+}
+
+function ShowroomEnvironment({ config, onError, onLoad, showBackground, studioIntensity = DEFAULT_STUDIO_ENVIRONMENT_INTENSITY }) {
   const hdrUrl = config?.hdrPublicUrl;
   if (!hdrUrl || config?.hdrReady === false) return <DefaultStudioEnvironment intensity={studioIntensity} />;
   return (
-    <EnvironmentErrorBoundary url={hdrUrl}>
+    <EnvironmentErrorBoundary
+      fallback={<DefaultStudioEnvironment intensity={studioIntensity} />}
+      onError={onError}
+      url={hdrUrl}
+    >
       <Suspense fallback={null}>
         <Environment
           files={hdrUrl}
@@ -989,6 +1021,7 @@ function ShowroomEnvironment({ config, showBackground, studioIntensity = DEFAULT
           backgroundBlurriness={clampNumber(config.backgroundBlurriness, 0, 1, 0.35)}
           environmentIntensity={clampNumber(config.intensity, 0, 3, 1)}
         />
+        <ResourceReadyReporter onReady={() => onLoad?.(hdrUrl)} />
       </Suspense>
     </EnvironmentErrorBoundary>
   );
@@ -1007,10 +1040,32 @@ class EnvironmentErrorBoundary extends Component {
 
   componentDidCatch(error) {
     console.warn("HDR environment failed to load; using neutral lighting.", error);
+    this.props.onError?.(this.props.url, error);
   }
 
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.fallback ?? null : this.props.children;
+  }
+}
+
+class ModelErrorBoundary extends Component {
+  state = { failed: false, url: this.props.url };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  static getDerivedStateFromProps(props, state) {
+    return props.url !== state.url ? { failed: false, url: props.url } : null;
+  }
+
+  componentDidCatch(error) {
+    useGLTF.clear?.(this.props.url);
+    this.props.onError?.(this.props.url, error);
+  }
+
+  render() {
+    return this.state.failed ? <ModelFallback /> : this.props.children;
   }
 }
 

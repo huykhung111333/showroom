@@ -7,6 +7,7 @@ import { hdrFixture } from "../test-support/fixtures.js";
 import pg from "pg";
 
 const ROOT_DATABASE_URL = process.env.DATABASE_URL;
+const requestedTestFiles = process.argv.slice(2);
 if (!ROOT_DATABASE_URL) throw new Error("DATABASE_URL is required");
 
 const rootUrl = new URL(ROOT_DATABASE_URL);
@@ -35,7 +36,7 @@ try {
   await run("npx", ["prisma", "migrate", "deploy"], environment);
   await run("npx", ["prisma", "generate"], environment);
   await run("node", ["test-support/seedTestDatabase.js"], environment);
-  await run("node", ["--test", "--test-concurrency=1"], environment);
+  await run("node", ["--test", "--test-concurrency=1", ...requestedTestFiles], environment);
 } finally {
   await rm(storageDirectory, { recursive: true, force: true });
   if (admin._connected) {

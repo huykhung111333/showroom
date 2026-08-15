@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Lock, Unlock } from "lucide-react";
 import { InfoHint } from "../AdminCommon";
 import { formatVectorSummary } from "../showroomEditorHelpers";
+import { readinessIssueLabel } from "./publishReadiness";
 
 /**
  * X3 (MAINT-001): shared form-field/section primitives used across the
@@ -160,15 +161,23 @@ function VectorAxisInput({ describedBy, disabled, id, max, min, name, onCommit, 
   );
 }
 
-export function PublishReadinessSummary({ checklist, loading = false }) {
+export function PublishReadinessSummary({ checklist, loading = false, onIssueSelect }) {
   const { t } = useTranslation("showroomEditor");
   if (loading && !checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.checkingReadiness")}</p>;
   if (!checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.notCheckedYet")}</p>;
 
+  if (checklist.stale) {
+    return (
+      <div className="v2-publish-summary v2-publish-summary--stale" role="status">
+        <span>{t("publishReadiness.needsValidation")}</span>
+        <p>{t("publishReadiness.needsValidationDescription")}</p>
+      </div>
+    );
+  }
+
   const errors = checklist.errors ?? [];
   const warnings = checklist.warnings ?? [];
-  const visibleIssues = [...errors.map((item) => ({ ...item, severity: "error" })), ...warnings.map((item) => ({ ...item, severity: "warning" }))].slice(0, 4);
-  const remainingCount = Math.max(0, errors.length + warnings.length - visibleIssues.length);
+  const issues = [...errors.map((item) => ({ ...item, severity: "error" })), ...warnings.map((item) => ({ ...item, severity: "warning" }))];
 
   if (checklist.valid) {
     return (
@@ -186,13 +195,15 @@ export function PublishReadinessSummary({ checklist, loading = false }) {
         {warnings.length > 0 && <small>{t("publishReadiness.warningCount", { count: warnings.length })}</small>}
       </div>
       <ul className="v2-publish-issue-list">
-        {visibleIssues.map((item) => (
-          <li key={`${item.severity}-${item.code}-${item.field}-${item.message}`} className={`is-${item.severity}`} title={item.message}>
-            {item.message}
+        {issues.map((item) => (
+          <li key={`${item.severity}-${item.code}-${item.field}-${item.message}`} className={`is-${item.severity}`}>
+            <button type="button" onClick={() => onIssueSelect?.(item)} title={item.message}>
+              {readinessIssueLabel(t, item)}
+              {onIssueSelect && <small>{t("publishReadiness.showFixLocation")}</small>}
+            </button>
           </li>
         ))}
       </ul>
-      {remainingCount > 0 && <p className="v2-publish-summary-note">{t("publishReadiness.moreIssuesCount", { count: remainingCount })}</p>}
     </div>
   );
 }

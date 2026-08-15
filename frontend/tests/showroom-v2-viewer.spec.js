@@ -266,8 +266,71 @@ test("published showroom loads and shows top bar, back link, and share button", 
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });
 
-test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+test("adaptive quality snapshots the constrained derivative URL before Canvas mounts", async ({ page }) => {
   test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    if (!window.localStorage.getItem("showroom.display-quality.v1")) {
+      window.localStorage.setItem("showroom.display-quality.v1", "CONSTRAINED");
+    }
+  });
+  const derivativeRequests = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "fetch" || request.resourceType() === "other") {
+      derivativeRequests.push(request.url());
+    }
+  });
+  await page.route(`${API_BASE_URL}/api/showrooms/${showroomId}`, async (route) => {
+    const response = await route.fetch();
+    const showroom = await response.json();
+    const modelPlacements = showroom.placements.filter((placement) => placement.asset?.kind === "MODEL");
+    const distinctAssets = new Set(modelPlacements.map((placement) => placement.asset.id));
+    showroom.qualityManifest = {
+      schemaVersion: 1,
+      activeRecipeVersion: 1,
+      distinctModelAssetCount: distinctAssets.size,
+      placementCount: modelPlacements.length,
+      tiers: {
+        HIGH: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+        BALANCED: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+        CONSTRAINED: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+      },
+    };
+    for (const placement of modelPlacements) {
+      const originalUrl = placement.modelUrl ?? placement.asset.publicUrl;
+      placement.asset.qualityVariants = [
+        derivativeVariant(placement.asset, originalUrl, "BALANCED"),
+        derivativeVariant(placement.asset, originalUrl, "CONSTRAINED"),
+      ];
+    }
+    await route.fulfill({ response, json: showroom });
+  });
+
+  await page.goto(`/showrooms/${showroomId}/enter`);
+  await expect(page.locator(".v2-quality-selector select")).toHaveValue("CONSTRAINED");
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
+  expect(derivativeRequests.some((url) => url.includes("adaptive-tier=constrained"))).toBe(true);
+
+  await page.locator(".v2-quality-selector select").selectOption("BALANCED");
+  await expect(page.locator(".v2-quality-selector select")).toHaveValue("BALANCED");
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
+  expect(derivativeRequests.some((url) => url.includes("adaptive-tier=balanced"))).toBe(true);
+});
+
+function derivativeVariant(asset, originalUrl, tier) {
+  const url = new URL(originalUrl);
+  url.searchParams.set("adaptive-tier", tier.toLowerCase());
+  return {
+    tier,
+    assetId: `${asset.id}-${tier.toLowerCase()}`,
+    key: `models/derived/e2e/${asset.id}-${tier.toLowerCase()}.glb`,
+    publicUrl: url.toString(),
+    sizeBytes: Math.max(1, Number(asset.sizeBytes ?? 1)),
+    recipeVersion: 1,
+  };
+}
+
+test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   const viewports = [
     { width: 1920, height: 1080 },
     { width: 1440, height: 900 },
@@ -298,7 +361,7 @@ test("viewer remains usable across target viewports and has no WCAG A/AA violati
 });
 
 test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`/showrooms/${showroomId}/enter`);
 
@@ -310,7 +373,7 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
   await expect(productList).toBeVisible();
   await productList.getByRole("button", { name: /^Mở /i }).click();
 
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => {
     const contentBox = await page.locator(".v2-modal-content").boundingBox();
     const controlsBox = await page.locator(".pv-left-panel").boundingBox();

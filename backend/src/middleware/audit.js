@@ -342,6 +342,14 @@ function describeAuditedMutation(req) {
       metadata: { version: body?.version },
     });
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft-revisions\/[^/]+\/restore$/))) {
+    return (body) => ({
+      action: "showroom.draft.restore",
+      targetType: "Showroom",
+      targetId: decode(result[1]),
+      metadata: { version: body?.version },
+    });
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/draft$/))) {
     return () => ({
       action: "showroom.working-copy.create",

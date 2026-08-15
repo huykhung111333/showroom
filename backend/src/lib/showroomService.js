@@ -11,6 +11,8 @@ import {
   normalizeShowroomConfigSnapshot,
   prepareShowroomConfigSnapshotForWrite,
 } from "./configSnapshotVersioning.js";
+import { ACTIVE_DERIVATIVE_RECIPE_VERSION } from "./assetDerivativeService.js";
+import { computeDraftHash } from "./publishReviewService.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
@@ -36,6 +38,17 @@ const SHOWROOM_STATUS_TRANSITIONS = {
   ARCHIVED: new Set(["DRAFT"]),
 };
 
+export const showroomPlacementAssetInclude = {
+  derivativeSourceJobs: {
+    where: {
+      status: "READY",
+      recipeVersion: ACTIVE_DERIVATIVE_RECIPE_VERSION,
+    },
+    include: { selectedOutputModelAsset: true },
+    orderBy: { tier: "asc" },
+  },
+};
+
 export const showroomInclude = {
   thumbnailAsset: true,
   template: {
@@ -47,7 +60,7 @@ export const showroomInclude = {
   placements: {
     orderBy: { displayOrder: "asc" },
     include: {
-      asset: true,
+      asset: { include: showroomPlacementAssetInclude },
       linkedProduct: {
         include: { modelAsset: true },
       },
@@ -69,6 +82,7 @@ export function createDefaultShowroomConfig(showroom) {
     gallery: normalizeShowroomGallery(showroom.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? []),
     roomConfig: showroom.roomConfig ?? defaultRoomConfig(),
     environmentConfig: showroom.environmentConfig ?? defaultEnvironmentConfig(),
+    exteriorConfig: showroom.exteriorConfig ?? defaultExteriorConfig(),
     lightingConfig: showroom.lightingConfig ?? defaultLightingConfig(),
     backgroundConfig: showroom.backgroundConfig ?? null,
     floorConfig: showroom.floorConfig ?? null,
@@ -111,11 +125,12 @@ export async function createShowroomDraft(showroomId, configPatch = {}, client =
   });
 }
 
-export async function patchShowroomDraft(showroomId, configPatch, expectedVersion, actor, client = prisma) {
+export async function patchShowroomDraft(showroomId, configPatch, expectedVersion, actor, client = prisma, revisionReason = "SAVE") {
   const draft = await client.showroomDraft.findUnique({ where: { showroomId } });
   if (!draft) throw new ApiError(404, "Showroom draft not found");
   if (expectedVersion != null && Number(expectedVersion) !== draft.version) {
     throw new ApiError(409, "Showroom draft has changed", {
+      code: "DRAFT_REVISION_CONFLICT",
       currentVersion: draft.version,
     });
   }
@@ -152,16 +167,64 @@ export async function patchShowroomDraft(showroomId, configPatch, expectedVersio
       field: galleryIssue.field,
     });
   }
-  return client.showroomDraft.update({
-    where: { showroomId },
+  const configSnapshot = prepareShowroomConfigSnapshotForWrite(
+    nextConfig,
+    { storedSchemaVersion: current.schemaVersion },
+  );
+  // Compare-and-swap is essential here: two editors can both read version N
+  // before either writes. A normal `update` would let both persist and silently
+  // lose one editor's full-snapshot change.
+  const write = async (tx) => {
+    const updated = await tx.showroomDraft.updateMany({
+      where: { showroomId, version: draft.version },
+      data: { configSnapshot, version: { increment: 1 } },
+    });
+    if (updated.count !== 1) {
+      const latest = await tx.showroomDraft.findUnique({ where: { showroomId }, select: { version: true } });
+      throw new ApiError(409, "Showroom draft has changed", { code: "DRAFT_REVISION_CONFLICT", currentVersion: latest?.version ?? null });
+    }
+    const next = await tx.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+    await recordShowroomDraftRevision(tx, next, actor, revisionReason);
+    return next;
+  };
+  return typeof client.$transaction === "function" ? client.$transaction(write) : write(client);
+}
+
+const SHOWROOM_DRAFT_HISTORY_LIMIT = 30;
+
+async function recordShowroomDraftRevision(client, draft, actor, reason = "SAVE") {
+  await client.showroomDraftRevision.create({
     data: {
-      configSnapshot: prepareShowroomConfigSnapshotForWrite(
-        nextConfig,
-        { storedSchemaVersion: current.schemaVersion },
-      ),
-      version: { increment: 1 },
+      showroomId: draft.showroomId,
+      draftVersion: draft.version,
+      configSnapshot: draft.configSnapshot,
+      actorUserId: actor?.userId ?? null,
+      actorName: actor?.displayName ?? actor?.username ?? null,
+      reason,
     },
   });
+  const stale = await client.showroomDraftRevision.findMany({
+    where: { showroomId: draft.showroomId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: SHOWROOM_DRAFT_HISTORY_LIMIT,
+    select: { id: true },
+  });
+  if (stale.length) await client.showroomDraftRevision.deleteMany({ where: { id: { in: stale.map((item) => item.id) } } });
+}
+
+export async function listShowroomDraftRevisions(showroomId, { limit = 30, offset = 0 } = {}, client = prisma) {
+  const where = { showroomId };
+  const [data, total] = await Promise.all([
+    client.showroomDraftRevision.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit, skip: offset, select: { id: true, draftVersion: true, actorUserId: true, actorName: true, reason: true, createdAt: true } }),
+    client.showroomDraftRevision.count({ where }),
+  ]);
+  return { data, total, limit, offset };
+}
+
+export async function restoreShowroomDraftRevision(showroomId, revisionId, expectedVersion, actor, client = prisma) {
+  const revision = await client.showroomDraftRevision.findFirst({ where: { id: revisionId, showroomId } });
+  if (!revision) throw new ApiError(404, "Showroom draft revision not found");
+  return patchShowroomDraft(showroomId, revision.configSnapshot, expectedVersion, actor, client, "RESTORE");
 }
 
 export async function transitionShowroomStatus(showroomId, targetStatus, client = prisma) {
@@ -202,16 +265,72 @@ export async function transitionShowroomStatus(showroomId, targetStatus, client 
   });
 }
 
-export async function validateShowroomDraftForPublish(showroomId, actor, client = prisma) {
+/**
+ * Immutable view of the working copy a publish/review operation is about to
+ * validate. The raw snapshot hash is kept alongside the normalized config:
+ * reviews hash stored JSON, while normalization can add compatibility defaults.
+ */
+export async function loadShowroomDraftCandidate(showroomId, client = prisma) {
   const showroom = await client.showroom.findUnique({
     where: { id: showroomId },
     include: showroomInclude,
   });
   if (!showroom) throw new ApiError(404, "Showroom not found");
 
-  const config = normalizeShowroomConfigSnapshot(showroom.draft?.configSnapshot
+  const rawConfigSnapshot = showroom.draft?.configSnapshot
     ? objectOrEmpty(showroom.draft.configSnapshot)
-    : createDefaultShowroomConfig(showroom));
+    : createDefaultShowroomConfig(showroom);
+  return {
+    showroom,
+    config: normalizeShowroomConfigSnapshot(rawConfigSnapshot),
+    rawConfigSnapshot,
+    draftVersion: showroom.draft?.version ?? null,
+    draftHash: computeDraftHash(rawConfigSnapshot),
+  };
+}
+
+function assertExpectedShowroomDraftVersion(candidate, expectedVersion) {
+  if (expectedVersion == null || Number(expectedVersion) === candidate.draftVersion) return;
+  throw new ApiError(409, "Showroom draft has changed", {
+    code: "DRAFT_REVISION_CONFLICT",
+    currentVersion: candidate.draftVersion,
+  });
+}
+
+/**
+ * A PATCH that lands before this lock advances the version/hash and is
+ * rejected; a PATCH that arrives later waits for publish and becomes the next
+ * working draft. This keeps the published snapshot identical to the candidate
+ * validated before the transaction.
+ */
+export async function lockShowroomDraftCandidate(tx, candidate) {
+  // Locking the parent also protects the legacy no-draft case: a concurrent
+  // editor cannot create a new ShowroomDraft between candidate load and write.
+  await tx.$queryRaw`SELECT id FROM "Showroom" WHERE id = ${candidate.showroom.id} FOR UPDATE`;
+  if (candidate.draftVersion != null) {
+    await tx.$queryRaw`SELECT id FROM "ShowroomDraft" WHERE "showroomId" = ${candidate.showroom.id} FOR UPDATE`;
+  }
+  const lockedDraft = await tx.showroomDraft.findUnique({ where: { showroomId: candidate.showroom.id } });
+  if (
+    (candidate.draftVersion == null && lockedDraft) ||
+    (candidate.draftVersion != null && (!lockedDraft ||
+      lockedDraft.version !== candidate.draftVersion ||
+      computeDraftHash(lockedDraft.configSnapshot ?? {}) !== candidate.draftHash))
+  ) {
+    throw new ApiError(409, "Showroom draft has changed", {
+      code: "DRAFT_REVISION_CONFLICT",
+      currentVersion: lockedDraft?.version ?? null,
+    });
+  }
+}
+
+export async function validateShowroomDraftForPublish(showroomId, actor, client = prisma) {
+  const candidate = await loadShowroomDraftCandidate(showroomId, client);
+  return validateShowroomDraftCandidate(candidate, actor, client);
+}
+
+export async function validateShowroomDraftCandidate(candidate, actor, client = prisma) {
+  const { config } = candidate;
 
   await assertShowroomDraftReferencesAccessible(actor, config, client);
 
@@ -293,6 +412,8 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
         : issue("ENVIRONMENT_NOT_READY", "environmentConfig.id", hdrIssue.message));
     }
   }
+
+  validateExteriorConfig(config.exteriorConfig, errors);
 
   if (config.spaceType === "TEMPLATE") {
     if (!config.templateId) {
@@ -402,27 +523,25 @@ export async function validateShowroomDraftForPublish(showroomId, actor, client 
     warnings.push(issue("ROOM_SHELL_WRONG_SPACE_TYPE", "placements", "Room shell placement only takes effect in Bounded room space type"));
   }
 
-  return { valid: errors.length === 0, errors, warnings };
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    draftVersion: candidate.draftVersion,
+    draftHash: candidate.draftHash,
+  };
 }
 
-export async function publishShowroomDraft(showroomId, actor, client = prisma) {
-  await preflightShowroomPublishAssets(showroomId, client);
-  const result = await validateShowroomDraftForPublish(showroomId, actor, client);
-  if (!result.valid) {
-    throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
+/** Writes a loaded candidate using the caller's active transaction. */
+export async function publishShowroomDraftWithin(tx, candidate, actor) {
+  const { showroom, config } = candidate;
+  const showroomId = showroom.id;
+
+  const lockedValidation = await validateShowroomDraftCandidate(candidate, actor, tx);
+  if (!lockedValidation.valid) {
+    throw new ApiError(400, "Showroom cannot be published", { validationErrors: lockedValidation.errors });
   }
-
-  const showroom = await client.showroom.findUnique({
-    where: { id: showroomId },
-    include: showroomInclude,
-  });
-  if (!showroom) throw new ApiError(404, "Showroom not found");
-  const config = normalizeShowroomConfigSnapshot(showroom.draft?.configSnapshot
-    ? objectOrEmpty(showroom.draft.configSnapshot)
-    : createDefaultShowroomConfig(showroom));
-
-  return client.$transaction(async (tx) => {
-    const liveFields = extractShowroomLiveFields(config);
+  const liveFields = extractShowroomLiveFields(config);
     await tx.showroomPlacement.deleteMany({ where: { showroomId } });
     const placements = normalizePlacements(config.placements, showroomId);
     if (placements.length > 0) {
@@ -461,6 +580,20 @@ export async function publishShowroomDraft(showroomId, actor, client = prisma) {
       },
       include: showroomInclude,
     });
+}
+
+export async function publishShowroomDraft(showroomId, actor, { expectedVersion } = {}, client = prisma) {
+  const candidate = await loadShowroomDraftCandidate(showroomId, client);
+  assertExpectedShowroomDraftVersion(candidate, expectedVersion);
+  await preflightShowroomPublishAssets(showroomId, client, { candidate });
+  const result = await validateShowroomDraftCandidate(candidate, actor, client);
+  if (!result.valid) {
+    throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
+  }
+
+  return client.$transaction(async (tx) => {
+    await lockShowroomDraftCandidate(tx, candidate);
+    return publishShowroomDraftWithin(tx, candidate, actor);
   });
 }
 
@@ -495,6 +628,7 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
     template: serializeTemplate(req, showroom.template),
     roomConfig: showroom.roomConfig,
     environmentConfig,
+    exteriorConfig: normalizeExteriorConfig(showroom.exteriorConfig),
     lightingConfig: showroom.lightingConfig,
     backgroundConfig: showroom.backgroundConfig,
     floorConfig: showroom.floorConfig,
@@ -504,6 +638,7 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
     uiConfig: showroom.uiConfig,
     placements: (showroom.placements ?? []).map((placement) => serializePlacement(req, placement)),
     products: (showroom.placements ?? []).map((placement) => serializePlacement(req, placement)),
+    qualityManifest: buildShowroomQualityManifest(showroom.placements ?? []),
     publishedAt: showroom.publishedAt,
     createdAt: showroom.createdAt,
     updatedAt: showroom.updatedAt,
@@ -538,6 +673,7 @@ export async function serializeShowroomConfig(req, config, environmentCache = ne
     thumbnailUrl,
     gallery,
     environmentConfig: await serializeEnvironmentConfig(req, snapshot.environmentConfig, { cache: environmentCache }),
+    exteriorConfig: normalizeExteriorConfig(snapshot.exteriorConfig),
   };
 }
 
@@ -748,6 +884,7 @@ export function serializePlacement(req, placement) {
       status: asset.status,
       sizeBytes: asset.sizeBytes != null ? Number(asset.sizeBytes) : null,
       publicUrl: storageProvider.resolvePublicUrl(asset.key, req),
+      qualityVariants: serializeAssetQualityVariants(req, asset),
     } : null,
     modelUrl: asset?.key ? storageProvider.resolvePublicUrl(asset.key, req) : null,
     linkedProductId: placement.linkedProductId,
@@ -776,6 +913,111 @@ export function serializePlacement(req, placement) {
     labelConfig: placement.labelConfig,
     overrides: placement.overrides,
   };
+}
+
+export function serializeAssetQualityVariants(req, asset) {
+  return getValidAssetQualityJobs(asset)
+    .map((job) => {
+      const output = job.selectedOutputModelAsset;
+      return {
+        tier: job.tier,
+        assetId: output.id,
+        key: output.key,
+        publicUrl: storageProvider.resolvePublicUrl(output.key, req),
+        sizeBytes: output.sizeBytes != null ? Number(output.sizeBytes) : null,
+        recipeVersion: job.recipeVersion,
+        metrics: normalizeDerivativeMetrics(output.metadata?.derivative?.after),
+      };
+    })
+    .sort((left, right) => qualityTierRank(left.tier) - qualityTierRank(right.tier));
+}
+
+export function buildShowroomQualityManifest(placements) {
+  const visiblePlacements = (Array.isArray(placements) ? placements : [])
+    .filter((placement) => placement?.visible !== false && placement?.asset?.kind === "MODEL");
+  const assets = [...new Map(visiblePlacements
+    .filter((placement) => placement.asset?.id && placement.asset?.key)
+    .map((placement) => [placement.asset.id, placement.asset])).values()];
+  const tiers = {
+    HIGH: emptyManifestTier(),
+    BALANCED: emptyManifestTier(),
+    CONSTRAINED: emptyManifestTier(),
+  };
+  for (const asset of assets) {
+    addManifestAsset(tiers.HIGH, asset.sizeBytes, asset.metadata?.modelComplexity);
+    tiers.HIGH.completeAssetCount += 1;
+    const variants = new Map(getValidAssetQualityJobs(asset).map((job) => [job.tier, job.selectedOutputModelAsset]));
+    for (const tier of ["BALANCED", "CONSTRAINED"]) {
+      const variant = variants.get(tier);
+      if (!variant) {
+        tiers[tier].missingVariantCount += 1;
+        continue;
+      }
+      addManifestAsset(tiers[tier], variant.sizeBytes, variant.metadata?.derivative?.after);
+      tiers[tier].completeAssetCount += 1;
+    }
+  }
+  return {
+    schemaVersion: 1,
+    activeRecipeVersion: ACTIVE_DERIVATIVE_RECIPE_VERSION,
+    distinctModelAssetCount: assets.length,
+    placementCount: visiblePlacements.length,
+    tiers,
+    contentRecommendation: recommendContentTier(tiers.HIGH),
+  };
+}
+
+function emptyManifestTier() {
+  return {
+    totalBytes: 0,
+    totalTexturePixels: 0,
+    maxTextureDimension: 0,
+    totalTriangles: 0,
+    completeAssetCount: 0,
+    missingVariantCount: 0,
+  };
+}
+
+function addManifestAsset(target, sizeBytes, metrics) {
+  target.totalBytes += Number(sizeBytes ?? 0);
+  target.totalTexturePixels += Number(metrics?.totalTexturePixels ?? 0);
+  target.maxTextureDimension = Math.max(target.maxTextureDimension, Number(metrics?.maxTextureDimension ?? 0));
+  target.totalTriangles += Number(metrics?.triangles ?? 0);
+}
+
+function normalizeDerivativeMetrics(metrics) {
+  return {
+    totalTexturePixels: Number(metrics?.totalTexturePixels ?? 0),
+    maxTextureDimension: Number(metrics?.maxTextureDimension ?? 0),
+    triangles: Number(metrics?.triangles ?? 0),
+  };
+}
+
+function recommendContentTier(high) {
+  if (high.totalTexturePixels > 128_000_000 || high.totalBytes > 100 * 1024 * 1024) return "CONSTRAINED";
+  if (high.totalTexturePixels > 32_000_000 || high.totalBytes > 25 * 1024 * 1024) return "BALANCED";
+  return "HIGH";
+}
+
+function qualityTierRank(tier) {
+  return tier === "BALANCED" ? 0 : 1;
+}
+
+function getValidAssetQualityJobs(asset) {
+  if (!asset || asset.kind !== "MODEL" || asset.status !== "READY" || !asset.contentSha256) return [];
+  return (asset.derivativeSourceJobs ?? []).filter((job) => {
+    const output = job.selectedOutputModelAsset;
+    return job.status === "READY"
+      && job.recipeVersion === ACTIVE_DERIVATIVE_RECIPE_VERSION
+      && job.sourceFingerprint === asset.contentSha256
+      && ["BALANCED", "CONSTRAINED"].includes(job.tier)
+      && output?.kind === "MODEL"
+      && output.status === "READY"
+      && output.derivativeJobId === job.id
+      && output.visibility === asset.visibility
+      && output.organizationId === asset.organizationId
+      && Boolean(output.key);
+  });
 }
 
 export function normalizePlacements(placements, showroomId = null) {
@@ -815,6 +1057,7 @@ function extractShowroomLiveFields(config) {
     thumbnailAssetId: config.thumbnailAssetId ?? null,
     roomConfig: config.roomConfig ?? null,
     environmentConfig: config.environmentConfig ?? null,
+    exteriorConfig: normalizeExteriorConfig(config.exteriorConfig),
     lightingConfig: config.lightingConfig ?? null,
     backgroundConfig: config.backgroundConfig ?? null,
     floorConfig: config.floorConfig ?? null,
@@ -874,7 +1117,14 @@ function defaultNavigationConfig() {
     markerDistanceFadeEnabled: false,
     markerDistanceFadeRadius: 15,
     markerLabelsEnabled: true,
-    markerOcclusionBehavior: "always_visible",
+    markerOcclusionBehavior: "hide_when_occluded",
+    markerShape: "orb",
+    markerColor: "#38bdf8",
+    markerScale: 1,
+    markerOpacity: 0.9,
+    markerGlowIntensity: 0.45,
+    markerPulseIntensity: 0.08,
+    markerLightIntensity: 0,
     introMode: "start_at_entry",
   };
 }
@@ -888,6 +1138,7 @@ function defaultLightingConfig() {
   // default was corrected).
   return {
     renderProfile: "studio-v2",
+    sun: { syncExterior: true },
     ambientEnabled: true,
     ambientIntensity: 0.6,
     ambientSkyColor: "#ffffff",
@@ -912,6 +1163,61 @@ function defaultEnvironmentConfig() {
   return { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 };
 }
 
+function defaultExteriorConfig() {
+  return {
+    enabled: false,
+    preset: "city",
+    timeOfDay: "day",
+    rotation: 0,
+    horizon: 0,
+    motion: "still",
+    motionSpeed: 0.35,
+  };
+}
+
+function normalizeExteriorConfig(config) {
+  const source = objectOrEmpty(config);
+  const defaults = defaultExteriorConfig();
+  const presets = new Set(["city", "garden", "coast"]);
+  const times = new Set(["dawn", "day", "dusk", "night"]);
+  const motions = new Set(["still", "subtle", "lively"]);
+  return {
+    enabled: source.enabled === true,
+    preset: presets.has(source.preset) ? source.preset : defaults.preset,
+    timeOfDay: times.has(source.timeOfDay) ? source.timeOfDay : defaults.timeOfDay,
+    rotation: isNumberInRange(source.rotation, -180, 180) ? source.rotation : defaults.rotation,
+    horizon: isNumberInRange(source.horizon, -2, 2) ? source.horizon : defaults.horizon,
+    motion: motions.has(source.motion) ? source.motion : defaults.motion,
+    motionSpeed: isNumberInRange(source.motionSpeed, 0, 1) ? source.motionSpeed : defaults.motionSpeed,
+  };
+}
+
+function validateExteriorConfig(config, errors) {
+  if (config === undefined || config === null) return;
+  const source = objectOrEmpty(config);
+  if (typeof source.enabled !== "boolean") {
+    errors.push(issue("INVALID_EXTERIOR_CONFIG", "exteriorConfig.enabled", "Exterior enabled must be a boolean"));
+  }
+  if (!["city", "garden", "coast"].includes(source.preset)) {
+    errors.push(issue("INVALID_EXTERIOR_CONFIG", "exteriorConfig.preset", "Exterior preset is not supported"));
+  }
+  if (!["dawn", "day", "dusk", "night"].includes(source.timeOfDay)) {
+    errors.push(issue("INVALID_EXTERIOR_CONFIG", "exteriorConfig.timeOfDay", "Exterior time of day is not supported"));
+  }
+  if (!["still", "subtle", "lively"].includes(source.motion)) {
+    errors.push(issue("INVALID_EXTERIOR_CONFIG", "exteriorConfig.motion", "Exterior motion is not supported"));
+  }
+  for (const [field, value, min, max] of [
+    ["rotation", source.rotation, -180, 180],
+    ["horizon", source.horizon, -2, 2],
+    ["motionSpeed", source.motionSpeed, 0, 1],
+  ]) {
+    if (!isNumberInRange(value, min, max)) {
+      errors.push(issue("INVALID_EXTERIOR_CONFIG", `exteriorConfig.${field}`, `Exterior ${field} must be between ${min} and ${max}`));
+    }
+  }
+}
+
 function defaultStartCamera() {
   return { position: [0, 2, 8], target: [0, 1, 0], fov: 60 };
 }
@@ -928,11 +1234,11 @@ function isVec3(value) {
   return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === "number" && Number.isFinite(n));
 }
 
-export async function preflightShowroomPublishAssets(showroomId, client = prisma) {
+export async function preflightShowroomPublishAssets(showroomId, client = prisma, { candidate = null } = {}) {
   if (!storageConfig.publicVerification.verifyOnValidate && !storageConfig.publicVerification.enforceAtPublish) {
     return { checked: 0, skipped: 0, unavailable: 0 };
   }
-  const showroom = await client.showroom.findUnique({
+  const showroom = candidate?.showroom ?? await client.showroom.findUnique({
     where: { id: showroomId },
     select: {
       thumbnailAssetId: true,
@@ -942,9 +1248,9 @@ export async function preflightShowroomPublishAssets(showroomId, client = prisma
     },
   });
   if (!showroom) throw new ApiError(404, "Showroom not found");
-  const config = showroom.draft?.configSnapshot && typeof showroom.draft.configSnapshot === "object"
+  const config = candidate?.rawConfigSnapshot ?? (showroom.draft?.configSnapshot && typeof showroom.draft.configSnapshot === "object"
     ? showroom.draft.configSnapshot
-    : {};
+    : {});
   const references = [];
   const addId = (assetId, purpose) => { if (assetId) references.push({ assetId, key: null, purpose }); };
   addId(config.thumbnailAssetId ?? showroom.thumbnailAssetId, "thumbnail");
@@ -1021,6 +1327,22 @@ export function validateCeilingLights(lightingConfig, errors, warnings) {
       "lightingConfig.transparentShadowMode",
       "Transparent shadow mode must be legacy or pass-through",
     ));
+  }
+  if (lightingConfig.sun !== undefined) {
+    const sun = lightingConfig.sun;
+    if (!sun || typeof sun !== "object" || Array.isArray(sun)) {
+      validationIssues.push(issue(
+        "INVALID_SUN_CONFIG",
+        "lightingConfig.sun",
+        "Sun settings must be an object",
+      ));
+    } else if (sun.syncExterior !== undefined && typeof sun.syncExterior !== "boolean") {
+      validationIssues.push(issue(
+        "INVALID_SUN_SYNC_EXTERIOR",
+        "lightingConfig.sun.syncExterior",
+        "Sun exterior sync must be a boolean",
+      ));
+    }
   }
   if (lightingConfig.dirTarget !== undefined && !isVec3(lightingConfig.dirTarget)) {
     validationIssues.push(issue(
@@ -1290,6 +1612,7 @@ function getWaypointMovementBounds(spaceType, roomConfig) {
 
 function validateWaypointGraph(navigation, spaceType, roomConfig, errors, warnings) {
   const waypoints = Array.isArray(navigation?.waypoints) ? navigation.waypoints : [];
+  validateWaypointPresentation(navigation, errors);
   if (waypoints.length === 0) {
     errors.push(issue("MISSING_WAYPOINTS", "roomConfig.navigation.waypoints", "At least one waypoint is required in Guided waypoints mode"));
     return;
@@ -1322,6 +1645,10 @@ function validateWaypointGraph(navigation, spaceType, roomConfig, errors, warnin
       if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
         errors.push(issue("INVALID_WAYPOINT_POSITION", `${prefix}.position`, "Waypoint position is outside the walkable area"));
       }
+    }
+
+    if (!isNumberInRange(waypoint?.facingYaw, 0, 360) || !isNumberInRange(waypoint?.facingPitch ?? 0, -85, 85)) {
+      errors.push(issue("INVALID_WAYPOINT_FACING", `${prefix}.facingYaw`, "Waypoint facing yaw must be 0-360 degrees and pitch must be -85 to 85 degrees"));
     }
 
     const connectsTo = Array.isArray(waypoint?.connectsTo) ? waypoint.connectsTo : [];
@@ -1358,5 +1685,21 @@ function validateWaypointGraph(navigation, spaceType, roomConfig, errors, warnin
         `${unreachable.length} waypoint(s) are not reachable from the entry point: ${unreachable.map((w) => w.label || w.id).join(", ")}`,
       ));
     }
+  }
+}
+
+function validateWaypointPresentation(navigation, errors) {
+  const fields = [
+    ["markerScale", 0.5, 2],
+    ["markerOpacity", 0.1, 1],
+    ["markerGlowIntensity", 0, 1],
+    ["markerPulseIntensity", 0, 0.3],
+    ["markerLightIntensity", 0, 3],
+  ];
+  const validShape = navigation?.markerShape === undefined || ["orb", "ring", "diamond"].includes(navigation.markerShape);
+  const validColor = navigation?.markerColor === undefined || /^#[0-9a-f]{6}$/i.test(navigation.markerColor);
+  const validNumbers = fields.every(([field, min, max]) => navigation?.[field] === undefined || isNumberInRange(navigation[field], min, max));
+  if (!validShape || !validColor || !validNumbers) {
+    errors.push(issue("INVALID_MARKER_CONFIG", "roomConfig.navigation", "Waypoint marker settings are outside the supported range"));
   }
 }

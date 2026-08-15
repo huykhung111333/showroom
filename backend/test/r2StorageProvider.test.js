@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { parseStorageConfig } from "../src/lib/storageConfig.js";
 import { createPublicR2StorageProvider } from "../src/lib/storageProviders/publicR2StorageProvider.js";
@@ -11,6 +16,10 @@ const config = {
   secretAccessKey: "placeholder",
   publicBaseUrl: "https://assets.example.com/base",
 };
+
+function temporaryPath(label) {
+  return path.join(tmpdir(), `showroom-r2-${label}-${randomUUID()}.bin`);
+}
 
 test("storage config defaults to local and R2 fails fast when incomplete", () => {
   const defaults = parseStorageConfig({});
@@ -86,6 +95,12 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
         ContentType: "model/gltf-binary",
         ETag: '"etag-value"',
         ChecksumSHA256: "checksum",
+        Metadata: { source: "legacy" },
+        CacheControl: "public, max-age=3600",
+        ContentDisposition: "inline",
+        ContentEncoding: "gzip",
+        ContentLanguage: "vi",
+        Expires: new Date("2026-12-31T00:00:00.000Z"),
       };
     },
   };
@@ -106,10 +121,17 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
     key: "products/vase/model.glb",
     extension: ".glb",
     mimeType: "model/gltf-binary",
+    contentType: "model/gltf-binary",
     sizeBytes: 123,
     lastModified: null,
     etag: "etag-value",
     checksum: "checksum",
+    metadata: { source: "legacy" },
+    cacheControl: "public, max-age=3600",
+    contentDisposition: "inline",
+    contentEncoding: "gzip",
+    contentLanguage: "vi",
+    expires: "2026-12-31T00:00:00.000Z",
   });
   assert.deepEqual(await provider.readHeader("products/vase/model.glb", 3), Buffer.from([1, 2, 3]));
   assert.equal(commands.at(-1).input.Range, "bytes=0-2");
@@ -183,6 +205,78 @@ test("R2 HEAD forwards the caller AbortSignal to the SDK", async () => {
     },
   });
   assert.equal((await provider.inspect("models/abort.glb", { signal: controller.signal })).etag, "etag");
+});
+
+test("R2 provider streams a file upload with explicit size and provenance metadata", async () => {
+  const sourcePath = temporaryPath("upload");
+  const body = Buffer.from("large-model-derivative");
+  let observed;
+  try {
+    await writeFile(sourcePath, body);
+    const provider = createR2StorageProvider({
+      config,
+      client: { async send(command) { observed = command; return {}; } },
+    });
+
+    const result = await provider.putFile(
+      "models/derived/asset/balanced-r1-source-output-v1.glb",
+      sourcePath,
+      "model/gltf-binary",
+      {
+        ifNoneMatch: true,
+        metadata: { sourceFingerprint: "source", outputSha256: "output" },
+      },
+    );
+
+    assert.equal(observed.constructor.name, "PutObjectCommand");
+    assert.equal(observed.input.ContentLength, body.length);
+    assert.equal(observed.input.IfNoneMatch, "*");
+    assert.deepEqual(observed.input.Metadata, {
+      sourcefingerprint: "source",
+      outputsha256: "output",
+    });
+    assert.equal(result.sizeBytes, body.length);
+  } finally {
+    await rm(sourcePath, { force: true });
+  }
+});
+
+test("R2 provider downloads a large object to file and hashes it without the 5 MiB buffer path", async () => {
+  const destinationPath = temporaryPath("download");
+  const body = Buffer.alloc(6 * 1024 * 1024, 7);
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        assert.equal(command.constructor.name, "GetObjectCommand");
+        return {
+          Body: Readable.from([body.subarray(0, 4 * 1024 * 1024), body.subarray(4 * 1024 * 1024)]),
+          ContentLength: body.length,
+          ContentType: "model/gltf-binary",
+          Metadata: { outputsha256: "metadata-hash" },
+        };
+      },
+    },
+  });
+  try {
+    const result = await provider.downloadToFile("models/derived/large.glb", destinationPath, {
+      maxBytes: 8 * 1024 * 1024,
+      expectedSizeBytes: body.length,
+    });
+    assert.equal(result.sizeBytes, body.length);
+    assert.equal(result.sha256, createHash("sha256").update(body).digest("hex"));
+    assert.equal((await readFile(destinationPath)).length, body.length);
+    assert.deepEqual(result.metadata, { outputsha256: "metadata-hash" });
+    assert.deepEqual(await provider.hashObject("models/derived/large.glb", {
+      maxBytes: 8 * 1024 * 1024,
+      expectedSizeBytes: body.length,
+    }), {
+      sizeBytes: body.length,
+      sha256: createHash("sha256").update(body).digest("hex"),
+    });
+  } finally {
+    await rm(destinationPath, { force: true });
+  }
 });
 
 test("R2 promotion atomically refuses a destination created during promotion", async () => {

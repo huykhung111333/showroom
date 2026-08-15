@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateCeilingLights } from "../src/lib/showroomService.js";
+import { createDefaultShowroomConfig, validateCeilingLights } from "../src/lib/showroomService.js";
 
 function issuesFrom(lightingConfig) {
   const errors = [];
@@ -157,6 +157,30 @@ test("studio-v2 accepts bounded cinematic-lighting fields", () => {
   });
 
   assert.deepEqual(result, { errors: [], warnings: [] });
+});
+
+test("new showrooms opt into exterior-sun sync", () => {
+  const config = createDefaultShowroomConfig({});
+  assert.deepEqual(config.lightingConfig.sun, { syncExterior: true });
+});
+
+test("studio-v2 accepts an explicit exterior-sun sync setting and rejects malformed values", () => {
+  assert.deepEqual(issuesFrom({
+    renderProfile: "studio-v2",
+    sun: { syncExterior: true },
+  }), { errors: [], warnings: [] });
+
+  const invalid = issuesFrom({
+    renderProfile: "studio-v2",
+    sun: { syncExterior: "yes" },
+  });
+  assert.ok(invalid.errors.includes("INVALID_SUN_SYNC_EXTERIOR"));
+});
+
+test("legacy malformed exterior-sun sync remains a warning", () => {
+  const result = issuesFrom({ sun: "enabled" });
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.includes("INVALID_SUN_CONFIG"));
 });
 
 test("studio-v2 rejects numeric strings and a zero-length directional vector", () => {

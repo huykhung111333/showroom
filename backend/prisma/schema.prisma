@@ -39,6 +39,18 @@ enum AssetPreviewJobStatus {
   FAILED
 }
 
+enum AssetQualityTier {
+  BALANCED
+  CONSTRAINED
+}
+
+enum AssetDerivativeJobStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
 enum AssetValidationRunStatus {
   PENDING
   RUNNING
@@ -169,6 +181,7 @@ model Asset {
   mimeType                   String?
   sizeBytes                  BigInt?
   checksum                   String?
+  contentSha256              String?
   metadata                   Json?
   validationErrors           Json?
   lastValidatedAt            DateTime?
@@ -186,6 +199,10 @@ model Asset {
   showroomPlacements         ShowroomPlacement[]     @relation("ShowroomPlacementAsset")
   previewSourceJobs          AssetPreviewJob[]       @relation("AssetPreviewSource")
   previewOutputJobs          AssetPreviewJob[]       @relation("AssetPreviewOutput")
+  derivativeSourceJobs       AssetDerivativeJob[]    @relation("AssetDerivativeSource")
+  selectedDerivativeJobs     AssetDerivativeJob[]    @relation("AssetDerivativeSelectedOutput")
+  derivativeJobId            String?
+  derivativeJob              AssetDerivativeJob?     @relation("AssetDerivativeArtifact", fields: [derivativeJobId], references: [id], onDelete: Restrict)
   tags                       AssetTag[]
   usageRecords               AssetUsage[]
   uploadSession              AssetUploadSession?
@@ -203,6 +220,7 @@ model Asset {
   @@index([organizationId])
   @@index([visibility])
   @@index([deletedAt])
+  @@index([derivativeJobId])
 }
 
 model AssetTag {
@@ -261,6 +279,36 @@ model AssetPreviewJob {
   @@unique([sourceAssetId, purpose])
   @@index([status, requestedAt])
   @@index([outputImageAssetId])
+}
+
+model AssetDerivativeJob {
+  id                         String                   @id @default(cuid())
+  sourceAssetId              String
+  sourceAsset                Asset                    @relation("AssetDerivativeSource", fields: [sourceAssetId], references: [id], onDelete: Restrict)
+  selectedOutputModelAssetId String?                  @unique
+  selectedOutputModelAsset   Asset?                   @relation("AssetDerivativeSelectedOutput", fields: [selectedOutputModelAssetId], references: [id], onDelete: SetNull)
+  artifacts                  Asset[]                  @relation("AssetDerivativeArtifact")
+  tier                       AssetQualityTier
+  recipeVersion              Int
+  sourceFingerprint          String
+  status                     AssetDerivativeJobStatus @default(PENDING)
+  attemptCount               Int                      @default(0)
+  maxAttempts                Int                      @default(3)
+  claimToken                 String?                  @unique
+  leaseExpiresAt             DateTime?
+  lastHeartbeatAt            DateTime?
+  nextAttemptAt              DateTime                 @default(now())
+  lastError                  Json?
+  requestedBy                String?
+  requestedAt                DateTime                 @default(now())
+  startedAt                  DateTime?
+  completedAt                DateTime?
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+
+  @@unique([sourceAssetId, tier, recipeVersion, sourceFingerprint])
+  @@index([status, nextAttemptAt, requestedAt])
+  @@index([sourceAssetId, tier, status])
 }
 
 model AssetValidationRun {
@@ -429,6 +477,11 @@ model ProductDraft {
   productId             String    @unique
   product               Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   configSnapshot        Json      @default("{}")
+  // Admin-list projections mirror draft metadata. They intentionally stay on
+  // ProductDraft so editing a draft never leaks its name/description publicly
+  // before the normal publish flow promotes the snapshot.
+  listName              String    @default("")
+  listDescription       String?
   // Monotonic optimistic-concurrency counter. A save may pass its baseRevision;
   // the write only lands if it still matches, otherwise the client is stale
   // (409). Mirrors ShowroomDraft.version.
@@ -437,6 +490,8 @@ model ProductDraft {
   previewTokenExpiresAt DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+
+  @@index([listName])
 }
 
 model ProductPublishedConfig {
@@ -532,6 +587,7 @@ model Showroom {
   thumbnailAsset    Asset?                   @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
   roomConfig        Json?
   environmentConfig Json?
+  exteriorConfig    Json?
   lightingConfig    Json?
   backgroundConfig  Json?
   floorConfig       Json?
@@ -542,6 +598,7 @@ model Showroom {
   publishedAt       DateTime?
   placements        ShowroomPlacement[]
   draft             ShowroomDraft?
+  draftRevisions    ShowroomDraftRevision[]
   publishedConfig   ShowroomPublishedConfig?
   favorites         ShowroomFavorite[]
   viewHistory       ShowroomViewHistory[]
@@ -600,6 +657,21 @@ model ShowroomDraft {
   version               Int       @default(1)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+}
+
+model ShowroomDraftRevision {
+  id              String   @id @default(cuid())
+  showroomId      String
+  showroom        Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  draftVersion    Int
+  configSnapshot  Json
+  actorUserId     String?
+  actorName       String?
+  reason          String   @default("SAVE")
+  createdAt       DateTime @default(now())
+
+  @@index([showroomId, createdAt])
+  @@index([showroomId, draftVersion])
 }
 
 model ShowroomPublishedConfig {

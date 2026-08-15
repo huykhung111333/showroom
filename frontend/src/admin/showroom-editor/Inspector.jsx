@@ -34,6 +34,7 @@ export const Inspector = memo(function Inspector({
   environments = [],
   onConfig,
   onEnvironment,
+  onExterior,
   onRoom,
   onUpdateCeilingLight,
   onRemoveCeilingLight,
@@ -49,14 +50,19 @@ export const Inspector = memo(function Inspector({
   getWaypointReferences,
   onSelectWaypoint,
   onPreviewFromWaypoint,
-  onSetWaypointFacingFromCamera,
   onUnlockPlacement,
   onPlaceOnFloor,
   onCreateProduct,
+  onChecklistIssue,
   onRefreshProducts,
   canPlaceOnFloor,
   canAimLightAtSelectedProduct,
   autoBounds,
+  showroomId,
+  adminApiKey,
+  draftVersion,
+  isDirty,
+  onRestoreDraftRevision,
 }) {
   const { t } = useTranslation("showroomEditor");
   const [openSections, setOpenSections] = useState({
@@ -125,9 +131,16 @@ export const Inspector = memo(function Inspector({
           environments={environments}
           onConfig={onConfig}
           onEnvironment={onEnvironment}
+          onExterior={onExterior}
+          onChecklistIssue={onChecklistIssue}
           onRoom={onRoom}
           roomSummary={roomSummary}
           selectedEnvironment={selectedEnvironment}
+          showroomId={showroomId}
+          adminApiKey={adminApiKey}
+          draftVersion={draftVersion}
+          isDirty={isDirty}
+          onRestoreDraftRevision={onRestoreDraftRevision}
         />
       </div>
     );
@@ -146,7 +159,6 @@ export const Inspector = memo(function Inspector({
           onDisconnect={onDisconnectWaypoints}
           onPreview={onPreviewFromWaypoint}
           onRemove={onRemoveWaypoint}
-          onSetFacingFromCamera={onSetWaypointFacingFromCamera}
           onSelect={onSelectWaypoint}
           onSetEntry={onSetEntryWaypoint}
           onUpdate={onWaypoint}

@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS = [
   "asset.preview-image-set",
   "asset.preview-backfill",
   "asset.preview-job-state-change",
+  "asset.derivative-job-state-change",
   "asset.delete",
   "asset.replace",
   "product.publish",
@@ -41,6 +42,7 @@ export const AUDIT_ACTIONS = [
   "publish_review.override_publish",
   "environment.default-change",
   "showroom.save",
+  "showroom.draft.restore",
   "showroom.working-copy.create",
   "showroom.working-copy.discard",
   "showroom.publish",
@@ -62,7 +64,7 @@ export const AUDIT_ACTIONS = [
   "organization.enable",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "AssetUploadSession", "Product", "Environment", "Showroom", "User", "Organization"];
+export const AUDIT_TARGET_TYPES = ["Asset", "AssetDerivativeJob", "AssetUploadSession", "Product", "Environment", "Showroom", "User", "Organization"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|avatar.?key|bytes|cookie|credential|hash|password|presigned|secret|stack|token|upload.?key|url/i;

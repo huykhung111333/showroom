@@ -39,3 +39,22 @@ test("daylight controls have complete Vietnamese and English copy", () => {
     assert.ok(en.lighting[key].trim());
   }
 });
+
+test("sun direction controls have complete Vietnamese and English copy", () => {
+  assert.match(source, /createSunDirectionPatch/);
+  assert.match(source, /SUN_DIRECTION_PRESETS/);
+  for (const key of [
+    "sunDirection",
+    "sunDirectionHint",
+    "sunAzimuth",
+    "sunElevation",
+    "sunPresetMorning",
+    "sunPresetNoon",
+    "sunPresetAfternoon",
+  ]) {
+    assert.equal(typeof vi.lighting[key], "string", `missing vi lighting.${key}`);
+    assert.ok(vi.lighting[key].trim());
+    assert.equal(typeof en.lighting[key], "string", `missing en lighting.${key}`);
+    assert.ok(en.lighting[key].trim());
+  }
+});

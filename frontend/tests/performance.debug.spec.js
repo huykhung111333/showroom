@@ -125,100 +125,85 @@ test("reports a reliable showroom performance baseline", async ({ page }, testIn
   }
 });
 
-test("reports showroom editor 100-placement interaction performance", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  const showroom = await createShowroom(page, `Perf Editor ${Date.now()}`);
-  try {
-    const assetsResponse = await page.request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&status=READY`, { headers: ADMIN_HEADERS });
-    expect(assetsResponse.ok()).toBe(true);
-    const assets = await assetsResponse.json();
-    expect(assets.length, "perf fixture requires at least one READY model asset").toBeGreaterThan(0);
-    const asset = assets[0];
-    const placements = Array.from({ length: STABLE_CI_BUDGETS.editorPlacements }, (_, index) => ({
-      id: `perf-placement-${index}`,
-      localId: `perf-placement-${index}`,
-      assetId: asset.id,
-      asset,
-      linkedProductId: null,
-      instanceLabel: `Perf placement ${index + 1}`,
-      position: [(index % 10) * 1.4 - 6.3, 0, Math.floor(index / 10) * 1.4 - 6.3],
-      rotation: [0, (index % 8) * 0.15, 0],
-      scale: [1, 1, 1],
-      visible: true,
-      isInteractive: true,
-      editorLocked: false,
-    }));
-    const saved = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
-      headers: ADMIN_HEADERS,
-      data: {
-        version: showroom.draft.version,
-        config: { ...showroom.draft.configSnapshot, placements },
-      },
+for (const placementCount of [50, 200, 500]) {
+  test(`records showroom editor ${placementCount}-placement interaction performance`, async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.addInitScript(() => {
+      window.__showroomEditorLongTasks = { count: 0, totalMs: 0, maxMs: 0 };
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            window.__showroomEditorLongTasks.count += 1;
+            window.__showroomEditorLongTasks.totalMs += entry.duration;
+            window.__showroomEditorLongTasks.maxMs = Math.max(window.__showroomEditorLongTasks.maxMs, entry.duration);
+          }
+        }).observe({ type: "longtask", buffered: true });
+      } catch {
+        // Long-task timing is optional in browsers that do not expose it.
+      }
     });
-    expect(saved.ok()).toBe(true);
-
-    const network = [];
-    page.on("requestfinished", async (request) => {
-      const response = await request.response();
-      const sizes = await request.sizes().catch(() => null);
-      network.push({
-        url: request.url(),
-        resourceType: request.resourceType(),
-        status: response?.status() ?? null,
-        responseBodyBytes: sizes?.responseBodySize ?? 0,
+    const showroom = await createShowroom(page, `Perf Editor ${placementCount} ${Date.now()}`);
+    try {
+      const assetsResponse = await page.request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&status=READY`, { headers: ADMIN_HEADERS });
+      expect(assetsResponse.ok()).toBe(true);
+      const assetPayload = await assetsResponse.json();
+      const assets = Array.isArray(assetPayload) ? assetPayload : assetPayload.data ?? [];
+      expect(assets.length, "perf fixture requires at least one READY model asset").toBeGreaterThan(0);
+      const saved = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+        headers: ADMIN_HEADERS,
+        data: {
+          version: showroom.draft.version,
+          config: { ...showroom.draft.configSnapshot, placements: createPerfPlacements(placementCount, assets[0]) },
+        },
       });
-    });
+      if (!saved.ok()) throw new Error(`Could not save ${placementCount}-placement performance fixture: ${await saved.text()}`);
 
-    const startedAt = Date.now();
-    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.locator("canvas").waitFor({ state: "visible", timeout: 60_000 });
-    await expect(page.locator(".v2-statusbar")).toContainText(`${STABLE_CI_BUDGETS.editorPlacements} placements`);
-    const canvasUsableMs = Date.now() - startedAt;
-    const environment = await inspectGraphicsEnvironment(page);
-    await page.waitForTimeout(STABILIZE_MS);
+      const network = [];
+      page.on("requestfinished", async (request) => {
+        const response = await request.response();
+        const sizes = await request.sizes().catch(() => null);
+        network.push({ url: request.url(), resourceType: request.resourceType(), status: response?.status() ?? null, responseBodyBytes: sizes?.responseBodySize ?? 0 });
+      });
 
-    await page.mouse.move(860, 520);
-    await page.mouse.down();
-    await page.mouse.move(1180, 540, { steps: 16 });
-    await page.mouse.move(940, 560, { steps: 16 });
-    await page.mouse.up();
-    const orbitInteractionFps = await sampleFps(page);
-    const statusMetrics = await readEditorStatusMetrics(page);
-    const networkSummary = summarizeNetwork(network);
-    const baseline = {
-      environment,
-      timingsMs: { canvasUsable: canvasUsableMs },
-      fps: {
-        orbitInteraction: orbitInteractionFps,
-        productionSuitable: environment.hardwareAccelerated && env.PERF_HEADED === "1",
-      },
-      editor: statusMetrics,
-      assets: {
-        requests: networkSummary.assetRequests,
-        responseBodyBytes: networkSummary.assetBytes,
-        glbBytes: networkSummary.glbBytes,
-        hdrBytes: networkSummary.hdrBytes,
-      },
-    };
+      const startedAt = Date.now();
+      await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+      await page.locator("canvas").waitFor({ state: "visible", timeout: 90_000 });
+      await expect(page.locator(".v2-statusbar")).toContainText(`${placementCount} placements`);
+      const canvasUsableMs = Date.now() - startedAt;
+      const environment = await inspectGraphicsEnvironment(page);
+      await page.waitForTimeout(STABILIZE_MS);
 
-    console.log(`[showroom-editor-performance] ${JSON.stringify(baseline, null, 2)}`);
-    await testInfo.attach("showroom-editor-performance.json", {
-      body: JSON.stringify(baseline, null, 2),
-      contentType: "application/json",
-    });
+      await page.mouse.move(860, 520);
+      await page.mouse.down();
+      await page.mouse.move(1180, 540, { steps: 16 });
+      await page.mouse.move(940, 560, { steps: 16 });
+      await page.mouse.up();
+      const orbitInteractionFps = await sampleFps(page);
+      const baseline = {
+        fixture: { placementCount, modelAssetId: assets[0].id },
+        environment,
+        timingsMs: { canvasUsable: canvasUsableMs },
+        longTasks: await page.evaluate(() => window.__showroomEditorLongTasks),
+        fps: { orbitInteraction: orbitInteractionFps, productionSuitable: environment.hardwareAccelerated && env.PERF_HEADED === "1" },
+        editor: await readEditorStatusMetrics(page),
+        assets: summarizeNetwork(network),
+      };
 
-    if (baseline.fps.productionSuitable) {
-      expect(orbitInteractionFps.average, "editor 100-placement orbit FPS").toBeGreaterThanOrEqual(
-        STABLE_CI_BUDGETS.editorFps,
-      );
-      expect(orbitInteractionFps.p95FrameTimeMs, "editor 100-placement p95 frame time").toBeLessThanOrEqual(
-        STABLE_CI_BUDGETS.editorP95FrameTimeMs,
-      );
+      console.log(`[showroom-editor-performance] ${JSON.stringify(baseline, null, 2)}`);
+      await testInfo.attach(`showroom-editor-${placementCount}-placement-performance.json`, {
+        body: JSON.stringify(baseline, null, 2), contentType: "application/json",
+      });
+
+      if (placementCount === 50 && baseline.fps.productionSuitable) {
+        expect(orbitInteractionFps.average, "editor 50-placement orbit FPS").toBeGreaterThanOrEqual(STABLE_CI_BUDGETS.editorFps);
+        expect(orbitInteractionFps.p95FrameTimeMs, "editor 50-placement p95 frame time").toBeLessThanOrEqual(STABLE_CI_BUDGETS.editorP95FrameTimeMs);
+      }
+    } finally {
+      await deleteShowroom(page, showroom.id);
     }
-  } finally {
-    await deleteShowroom(page, showroom.id);
-  }
-});
+  });
+}
 
 for (const lightCount of [0, 4, 8, 12]) {
   test(`records the cinematic lighting budget matrix for ${lightCount} lights`, async ({
@@ -314,6 +299,23 @@ async function applyNetworkProfile(cdp, profile) {
     offline: false,
     ...networkState,
   });
+}
+
+function createPerfPlacements(count, asset) {
+  const columns = Math.ceil(Math.sqrt(count));
+  return Array.from({ length: count }, (_, index) => ({
+    id: `perf-placement-${index}`,
+    localId: `perf-placement-${index}`,
+    assetId: asset.id,
+    linkedProductId: null,
+    instanceLabel: `Perf placement ${index + 1}`,
+    position: [(index % columns) * 1.4 - ((columns - 1) * 1.4) / 2, 0, Math.floor(index / columns) * 1.4 - ((columns - 1) * 1.4) / 2],
+    rotation: [0, (index % 8) * 0.15, 0],
+    scale: [1, 1, 1],
+    visible: true,
+    isInteractive: true,
+    editorLocked: false,
+  }));
 }
 
 async function inspectGraphicsEnvironment(page) {

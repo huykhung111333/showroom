@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout: 2026-08-04.
+Last verified against the local checkout and VPS deployment: 2026-08-12.
 
 ## Product and components
 
@@ -12,6 +12,13 @@ desktop Admin workspace for content and operations.
 | `frontend/` | React, Vite, React Three Fiber | Public site, viewers, account UI, Admin and 3D editors |
 | `backend/` | Express, Prisma, PostgreSQL | APIs, auth, validation, publishing, assets and audit |
 | `workers/asset-proxy/` | Cloudflare Worker, R2 | Allowlisted public asset reads with Range support |
+
+Production uses Docker Compose on the Ubuntu VPS at `vuherastudio.cloud`:
+host Nginx is the only public application entry point, while the frontend and
+API bind to `127.0.0.1:8080` and `127.0.0.1:4000`. PostgreSQL 17 has a named
+persistent volume and no host port. The preview worker shares the private
+Compose network. Cloudflare proxies the apex and `www`; Nginx redirects `www`
+to the apex and terminates a Let's Encrypt origin certificate.
 
 Public routes include `/`, `/products`, `/products/:id`, product 3D viewing,
 `/showrooms`, showroom detail/entry, and capability-gated `/account` routes.
@@ -43,8 +50,17 @@ Implemented and covered in the current checkout:
   resource event is generation- and attempt-scoped so late/stale callbacks and
   rapid model/HDR switching cannot resurrect a superseded attempt.
 - Showroom V2 editor/viewer with placements, transforms, undo/redo, working-copy
-  publishing, room types, environment/lighting, IMAGE placements, local GLB
-  imports, lifecycle transitions, scale validation, and active-render telemetry.
+  publishing, revision-safe review/publish, bounded saved-draft history and
+  restore, room types, environment/lighting, configurable guided-waypoint
+  markers and camera direction, IMAGE placements, local GLB imports, lifecycle
+  transitions, scale validation, and active-render telemetry. Editor asset search
+  is server-paged; placement begins at the current view; keyboard commands,
+  snapping, multi-select and batch layout are available in the desktop workspace.
+  Its in-place visitor preview renders the unsaved local draft without writing it
+  and restores the author camera/tool state on exit; the separate token preview
+  remains the shareable server-backed path. Privacy-safe editor funnel events
+  use only closed-vocabulary outcomes and never include showroom IDs, asset
+  names/keys, URLs, free text, or user content.
   The public viewer exposes linked products through pointer/reticle targeting,
   `E`/`Enter`, and an accessible product-list dialog. Product detail uses a
   native modal dialog with loading/error/retry states, focus restoration, and
@@ -128,16 +144,26 @@ deployed without separate evidence.
   without creating cross-showroom primary-key collisions.
 - Draft snapshots are canonical working state. Published snapshots are canonical
   public state. Relational fields are query/index projections synchronized by
-  the publish path.
+  the publish path. Product admin lists additionally use dedicated
+  `ProductDraft` name/description projections, so draft search and sorting stay
+  accurate without changing public Product metadata before publish.
 - Product drafts use optimistic `revision`; stale saves return
   `409 DRAFT_REVISION_CONFLICT`.
 - Publish validates complete configuration, tenant-scoped references, required
   READY assets, and domain-specific constraints before writing public state.
 - Showroom lifecycle mutations use the status endpoint; publication always uses
   the validated publish/review path.
-- Showroom snapshot schema v3 keeps `lightingConfig.renderProfile` and adds
-  behavior-preserving daylight/post-processing defaults plus a separate
-  `lightingConfig.localLights` collection for non-shadowing point lights.
+- Showroom snapshot schema v5 keeps `lightingConfig.renderProfile`, the v3
+  daylight/post-processing defaults and `lightingConfig.localLights`, plus
+  `exteriorConfig` for the built-in window exterior and optional
+  `lightingConfig.sun.syncExterior`. Existing v3 snapshots receive a disabled
+  city/day/still exterior default on read; existing v4 snapshots intentionally
+  do not receive `sun.syncExterior`, so their visible exterior remains
+  unchanged. New and explicitly modernized showrooms opt in to a single sun
+  direction that drives both directional-light shadows and the exterior sky.
+  The editor and public viewer render the same procedural city, garden, or
+  coast horizon, configurable by time of day, rotation, horizon height, and
+  motion, without fetching third-party scenery assets.
   Missing/v1 profiles resolve to `legacy-v1`; newly created showrooms use
   `studio-v2`. Editor and public viewer share one lighting runtime resolver, so
   opening an old draft does not change its exposure or published appearance.
@@ -203,6 +229,24 @@ deployed without separate evidence.
   Hard safety limits invalidate the asset; recommended-limit findings select a
   constrained renderer tier. Missing legacy metadata is reported as unknown and
   must be populated by revalidation, never inferred from file size.
+- MODEL validation also records an authoritative content SHA-256. With
+  `ASSET_DERIVATIVE_ENQUEUE_ENABLED=true`, a READY source can enqueue immutable
+  BALANCED (2048 texture cap) and CONSTRAINED (1024 texture cap) jobs for recipe
+  v1. Lease/fencing tokens protect each attempt; every output Asset retains
+  `derivativeJobId` provenance and only a fenced transaction selects a READY
+  output. Derived keys are content-addressed under `models/derived/`; originals
+  are never overwritten or automatically deleted. Public showroom responses add
+  optional `qualityVariants` and a distinct-asset `qualityManifest` while
+  preserving original `modelUrl`/`publicUrl` fields.
+  The isolated transform process registers Draco and Meshopt decoders/encoders;
+  source extension declarations unsupported by the installed glTF extension
+  registry fail closed instead of being silently dropped.
+- Showroom adaptive selection is separately gated by
+  `VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED=true` and complete active-recipe
+  coverage. Asset tier is resolved before Canvas mounts; renderer tier is an
+  independent monotonic governor. Model/HDR timers live above Canvas/Suspense
+  and reach recoverable failure with cache-busted retry. GPU warm-up has a
+  compile timeout, bounded poses/passes and yields between render passes.
 
 ### Product 3D runtime
 

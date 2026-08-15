@@ -25,8 +25,11 @@ after(async () => {
   await shutdownServer(server);
 });
 
-function admin(path) {
-  return fetch(`${apiBaseUrl}${path}`, { headers: adminHeaders });
+function admin(path, options = {}) {
+  return fetch(`${apiBaseUrl}${path}`, {
+    ...options,
+    headers: { ...adminHeaders, ...options.headers },
+  });
 }
 
 async function createProduct(name) {
@@ -47,6 +50,32 @@ test("admin products list: q searches name and id", async () => {
   assert.deepEqual(byId.data.map((p) => p.id), [id]);
 });
 
+test("admin products list: searches and returns the draft metadata projection", async () => {
+  const id = `plr-draft-${randomUUID()}`;
+  const draftName = `Unpublished name ${randomUUID()}`;
+  await prisma.product.create({ data: { id, name: "Published name", description: "Published description", modelUrl: `models/${id}.glb` } });
+  await prisma.productDraft.create({
+    data: {
+      productId: id,
+      configSnapshot: { name: draftName, description: "Draft description" },
+      listName: draftName,
+      listDescription: "Draft description",
+      revision: 4,
+    },
+  });
+  productIds.push(id);
+
+  const response = await admin(`/admin/products?q=${encodeURIComponent(draftName)}&limit=10`);
+  assert.equal(response.status, 200);
+  const [product] = (await response.json()).data;
+  assert.equal(product.id, id);
+  assert.equal(product.name, draftName);
+  assert.equal(product.description, "Draft description");
+  assert.equal(product.draftRevision, 4);
+  assert.equal(product.canWrite, true);
+  assert.equal(product.canPublish, true);
+});
+
 test("admin products list: sorts by an allowlisted column in either direction", async () => {
   const suffix = randomUUID();
   const names = [`Zeta-${suffix}`, `Alpha-${suffix}`, `Mike-${suffix}`];
@@ -62,6 +91,34 @@ test("admin products list: sorts by an allowlisted column in either direction", 
 test("admin products list: falls back to createdAt desc for an unknown sort field", async () => {
   const res = await admin(`/admin/products?sort=${encodeURIComponent("maliciousColumn;DROP TABLE")}&order=asc&limit=1`);
   assert.equal(res.status, 200);
+});
+
+test("admin products list: rejects an invalid status filter", async () => {
+  const res = await admin("/admin/products?status=not-a-product-status&limit=1");
+  assert.equal(res.status, 400);
+});
+
+test("admin product quick edit creates a legacy draft only at revision zero", async () => {
+  const id = `plr-legacy-${randomUUID()}`;
+  await prisma.product.create({ data: { id, name: "Legacy product", modelUrl: `models/${id}.glb` } });
+  productIds.push(id);
+
+  const first = await admin(`/admin/products/${id}/draft`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ config: { name: "First draft name" }, baseRevision: 0 }),
+  });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).revision, 1);
+
+  const stale = await admin(`/admin/products/${id}/draft`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ config: { name: "Concurrent first draft" }, baseRevision: 0 }),
+  });
+  assert.equal(stale.status, 409);
+  const draft = await prisma.productDraft.findUniqueOrThrow({ where: { productId: id } });
+  assert.equal(draft.configSnapshot.name, "First draft name");
 });
 
 test("admin products list: pagination stays stable across offset pages when every row ties on the sort column", async () => {

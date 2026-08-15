@@ -28,6 +28,7 @@ import {
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
 import { DataTable } from "./primitives/DataTable.jsx";
 import { getAssetPublicAvailabilityState } from "./assetPublicAvailability.js";
+import { getAssetDisplayParts } from "./assetListPresentation.js";
 import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
 import {
   attachAssetPreviewImage,
@@ -346,6 +347,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 <input
                   className="admin-list-search admin-assets-toolbar__search-input"
                   type="search"
+                  aria-label={t("assets.searchLabel")}
                   placeholder={t("assets.searchPlaceholder")}
                   value={queryInput}
                   onChange={(event) => setQueryInput(event.target.value)}
@@ -365,7 +367,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
             <div className="admin-assets-actions">
               <button
                 type="button"
-                className="admin-assets-button admin-assets-button--primary"
+                className="admin-assets-button"
                 aria-label={t("assets.validateAllAriaLabel")}
                 title={t("assets.validateAllAriaLabel")}
                 disabled={isBatchValidating}
@@ -391,7 +393,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
               />
               <button
                 type="button"
-                className="admin-assets-button"
+                className="admin-assets-button admin-assets-button--primary"
                 aria-label={t("assets.uploadAsset")}
                 title={t("assets.uploadAsset")}
                 disabled={isBatchValidating}
@@ -439,7 +441,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 <select className="admin-select" value={validatedFilter} onChange={(event) => updateFilter("validated", event.target.value)}>
                   {VALIDATED_FILTER_VALUES.map((value) => (
                     <option key={value} value={value === "ALL" ? "" : value}>
-                      {value === "ALL" ? t("products.allStatuses") : value === "NEVER" ? t("assets.validatedFilter.never") : t("assets.validatedFilter.validated")}
+                      {value === "ALL" ? t("assets.validatedFilter.all") : value === "NEVER" ? t("assets.validatedFilter.never") : t("assets.validatedFilter.validated")}
                     </option>
                   ))}
                 </select>
@@ -451,13 +453,12 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
             <EmptyState icon={ImageOff} title={total === 0 && !q && !kindFilter && !statusFilter ? t("assets.emptyNoAssets") : t("assets.emptyNoMatch")} />
           )}
           {items.length > 0 && (
-            <DataTable tableClassName="admin-assets-table">
+            <DataTable tableClassName="admin-assets-table admin-assets-catalog-table">
               <thead>
                 <tr>
-                  <th>{t("assets.colImage")}</th>
+                  <th>{t("assets.colPreview")}</th>
                   <SortableHeader label={t("products.colName")} column="key" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "key")} />
                   <th>{t("assets.colType")}</th>
-                  <th>{t("products.colPreview")}</th>
                   <SortableHeader label={t("assets.colFile")} column="sizeBytes" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "sizeBytes")} />
                   <SortableHeader label={t("assets.colLastValidated")} column="lastValidatedAt" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "lastValidatedAt")} />
                   <th>{t("assets.colPublicAvailability")}</th>
@@ -467,14 +468,17 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
               </thead>
               <tbody>
                 {items.map((asset) => (
-                  <tr key={asset.id} className={`admin-assets-row admin-assets-row--${(asset.kind ?? "other").toLowerCase()}`}>
+                  <tr key={asset.id} className="admin-assets-row">
                     <td className="admin-assets-image-cell">
-                      <AssetImageState asset={asset} />
+                      <div className="admin-assets-preview-cell">
+                        <AssetImageState asset={asset} hideEmptyStateLabel />
+                        <PreviewStatusBadge asset={asset} />
+                      </div>
                     </td>
                     <td className="admin-assets-name-cell">
                       <div className="admin-assets-name-block">
                         <strong>{asset._displayName}</strong>
-                        <small>{asset.key}</small>
+                        <small>{asset._displayPath}</small>
                       </div>
                     </td>
                     <td>
@@ -483,14 +487,13 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                         <StatusBadge status={asset.status} />
                       </div>
                     </td>
-                    <td><PreviewStatusBadge asset={asset} /></td>
                     <td>
                       <div className="admin-assets-file-stack">
-                        <span className="admin-assets-data-pill">{formatSize(asset.sizeBytes)}</span>
-                        <span className="admin-assets-data-pill admin-assets-data-pill--muted">{asset.mimeType ?? "-"}</span>
+                        <span className="admin-assets-file-size">{formatSize(asset.sizeBytes)}</span>
+                        <span className="admin-assets-file-mime">{asset.mimeType ?? "-"}</span>
                       </div>
                     </td>
-                    <td><span className="admin-assets-data-pill">{formatDate(asset.lastValidatedAt)}</span></td>
+                    <td><span className="admin-assets-validation-date">{formatDate(asset.lastValidatedAt)}</span></td>
                     <td><PublicAvailabilityBadge asset={asset} /></td>
                     <td>
                       <div className="admin-assets-ref-cell">
@@ -511,9 +514,9 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                       <div className="admin-row-actions admin-row-actions--icon">
                       <button
                         type="button"
-                        className="admin-assets-button admin-assets-button--primary admin-assets-button--icon"
-                        aria-label={actionId === asset.id ? t("assets.validatingAsset") : t("assets.validateAsset")}
-                        title={actionId === asset.id ? t("assets.validatingAsset") : t("assets.validateAsset")}
+                        className="admin-assets-button admin-assets-button--icon"
+                        aria-label={actionId === asset.id ? t("assets.validatingAssetNamed", { name: asset._displayName }) : t("assets.validateAssetNamed", { name: asset._displayName })}
+                        title={actionId === asset.id ? t("assets.validatingAssetNamed", { name: asset._displayName }) : t("assets.validateAssetNamed", { name: asset._displayName })}
                         disabled={actionId === asset.id || isBatchValidating}
                         onClick={() => validateOne(asset)}
                       >
@@ -1606,10 +1609,11 @@ function useFormatDate() {
 }
 
 function withDisplayName(item) {
-  return { ...item, _displayName: item.metadata?.name || item.key };
+  const display = getAssetDisplayParts(item);
+  return { ...item, _displayName: display.name, _displayPath: display.path };
 }
 
-function AssetImageState({ asset, size = "default" }) {
+function AssetImageState({ asset, size = "default", hideEmptyStateLabel = false }) {
   const { t } = useTranslation("admin");
   const preview = useAssetImageState(asset);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -1628,7 +1632,13 @@ function AssetImageState({ asset, size = "default" }) {
             <img className="admin-assets-image-thumb" src={preview.url} alt="" loading="lazy" />
           </button>
         ) : (
-          <div className="admin-assets-preview__empty" role="status" aria-label={preview.label} title={preview.label}>
+          <div
+            className="admin-assets-preview__empty"
+            role={hideEmptyStateLabel ? undefined : "status"}
+            aria-label={hideEmptyStateLabel ? undefined : preview.label}
+            aria-hidden={hideEmptyStateLabel ? "true" : undefined}
+            title={preview.label}
+          >
             {preview.icon}
           </div>
         )}

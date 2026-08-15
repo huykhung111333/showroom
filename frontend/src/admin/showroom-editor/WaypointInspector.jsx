@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Lock, Trash2, Unlock } from "lucide-react";
+import { Lock, Trash2, Unlock } from "lucide-react";
 import { ConfirmDialog, InfoHint } from "../AdminCommon";
 import { formatVectorSummary } from "../showroomEditorHelpers";
 import { Field, InspectorSection, NumberField } from "./InspectorFields";
@@ -20,7 +20,6 @@ export function WaypointInspector({
   onRemove,
   onSelect,
   onSetEntry,
-  onSetFacingFromCamera,
   onUpdate,
   waypoint,
 }) {
@@ -74,17 +73,18 @@ export function WaypointInspector({
             onChange={(facingYaw) => onUpdate(waypoint.id, { facingYaw })}
             hint={t("waypointInspector.facingYawHint")}
           />
+          <NumberField
+            label={t("waypointInspector.facingPitch")}
+            value={waypoint.facingPitch ?? 0}
+            min={-85}
+            max={85}
+            step={1}
+            onChange={(facingPitch) => onUpdate(waypoint.id, { facingPitch: Math.max(-85, Math.min(85, facingPitch)) })}
+            hint={t("waypointInspector.facingPitchHint")}
+          />
         </div>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--wide" onClick={() => onPreview(waypoint.id)}>
           {t("waypointInspector.previewFromWaypoint")}
-        </button>
-        <button
-          type="button"
-          className="v2-toolbar-btn v2-toolbar-btn--wide"
-          onClick={onSetFacingFromCamera}
-          title={t("waypointInspector.setFacingFromCameraTitle")}
-        >
-          <Camera size={13} /> {t("waypointInspector.setFacingFromCamera")}
         </button>
       </InspectorSection>
       <InspectorSection id="waypoint-connections" title={t("waypointInspector.connections")} summary={t("waypointInspector.outgoingCount", { count: waypoint.connectsTo.length })} open={openSections["waypoint-connections"]} onToggle={toggleSection}>

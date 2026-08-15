@@ -1,7 +1,8 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Camera, ChevronDown, Eye, Grid3X3, HelpCircle, Maximize2, Minimize2, MousePointer2, Move, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Scale, Undo2 } from "lucide-react";
+import { AlertTriangle, Box, Camera, ChevronDown, Eye, Grid3X3, HelpCircle, Magnet, Maximize2, Minimize2, MousePointer2, Move, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Scale, Undo2 } from "lucide-react";
 import { CANVAS_TOOLS, TRANSFORM_TOOL_MODES } from "../../showroom-v2/editorInteraction";
+import { EDITOR_COMMANDS } from "./editorCommands";
 
 /**
  * X3 (MAINT-001): the editor canvas's floating DOM-overlay toolbar and
@@ -40,7 +41,9 @@ export const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   onToggleBounds,
   onToggleGrid,
   onToggleHelpers,
+  onToggleSnap,
   onUndo,
+  transformSnap,
 }) {
   const { t } = useTranslation("showroomEditor");
   return (
@@ -106,6 +109,16 @@ export const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
         aria-label={t("canvasToolbar.toggleHelpers")}
       >
         <MousePointer2 size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`v2-floating-tool v2-floating-tool--toggle${transformSnap?.enabled ? " is-active" : ""}`}
+        onClick={onToggleSnap}
+        title={t("canvasToolbar.toggleSnapTitle", { step: transformSnap?.translate ?? 0.25 })}
+        aria-label={t("canvasToolbar.toggleSnap")}
+        aria-pressed={Boolean(transformSnap?.enabled)}
+      >
+        <Magnet size={15} aria-hidden="true" />
       </button>
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
@@ -173,9 +186,9 @@ function CanvasShortcutsPopover() {
         <div><dt>{t("canvasToolbar.shortcutAltDrag")}</dt><dd>{t("canvasToolbar.shortcutOrbitCamera")}</dd></div>
         <div><dt>{t("canvasToolbar.shortcutMiddleDrag")}</dt><dd>{t("canvasToolbar.shortcutPanCamera")}</dd></div>
         <div><dt>{t("canvasToolbar.shortcutScroll")}</dt><dd>{t("canvasToolbar.shortcutZoom")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutF")}</dt><dd>{t("canvasToolbar.focusSelected")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutVWER")}</dt><dd>{t("canvasToolbar.shortcutVWERAction")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutCEsc")}</dt><dd>{t("canvasToolbar.shortcutCEscAction")}</dd></div>
+        {EDITOR_COMMANDS.map((command) => (
+          <div key={command.id}><dt>{command.shortcut}</dt><dd>{t(command.labelKey)}</dd></div>
+        ))}
       </dl>
     </div>
   );
@@ -215,6 +228,22 @@ export function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
   );
 }
 
+export function CanvasSceneRecoveryNotice({ failedCount = 0, onRetry }) {
+  const { t } = useTranslation("showroomEditor");
+  return (
+    <div className="v2-canvas-scene-recovery" role="alert">
+      <AlertTriangle size={17} aria-hidden="true" />
+      <div>
+        <strong>{t("canvasToolbar.sceneAssetFailureTitle")}</strong>
+        <span>{t("canvasToolbar.sceneAssetFailureDescription", { count: failedCount })}</span>
+      </div>
+      <button type="button" className="v2-toolbar-btn" onClick={onRetry}>
+        <RefreshCw size={14} aria-hidden="true" /> {t("canvasToolbar.retryFailedAssets")}
+      </button>
+    </div>
+  );
+}
+
 export const ViewGizmo = memo(function ViewGizmo({ onReset, onView }) {
   const { t } = useTranslation("showroomEditor");
   return (
@@ -243,9 +272,5 @@ export const CanvasGuidance = memo(function CanvasGuidance({ empty, onBrowseAsse
       </div>
     );
   }
-  return (
-    <div className="v2-canvas-hint" aria-hidden="true">
-      {t("canvasToolbar.dragToOrbit")} <span /> {t("canvasToolbar.scrollToZoom")} <span /> {t("canvasToolbar.clickObjectToSelect")}
-    </div>
-  );
+  return null;
 });

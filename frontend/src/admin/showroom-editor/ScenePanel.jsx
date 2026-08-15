@@ -17,12 +17,15 @@ import { normalizeGallery } from "../../stores/mediaGallery.js";
 export const ScenePanel = memo(function ScenePanel({
   adminApiKey,
   assets,
+  assetQuery,
   gallery,
   thumbnailAssetId,
   tab,
   onTabChange,
   placements,
   selectedPlacementId,
+  selectedPlacementIds = [],
+  onBatchLayout,
   onAddAsset,
   onAssetsChange,
   onClearThumbnailAsset,
@@ -40,8 +43,6 @@ export const ScenePanel = memo(function ScenePanel({
   onCancelWaypointPlacement,
   onSelectWaypoint,
   onHoverWaypoint,
-  onRemoveWaypoint,
-  getWaypointReferences,
   onEyeHeight,
   onPreviewFromSpawn,
   onRoom,
@@ -83,6 +84,7 @@ export const ScenePanel = memo(function ScenePanel({
 }) {
   const { t } = useTranslation("showroomEditor");
   const [query, setQuery] = useState("");
+  const [assetSearch, setAssetSearch] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
   const [assetUploadBusy, setAssetUploadBusy] = useState(false);
@@ -104,8 +106,9 @@ export const ScenePanel = memo(function ScenePanel({
     () => assets.filter((asset) => asset.kind === "IMAGE" && (asset.status === "READY" || asset.status === "LOCAL")),
     [assets],
   );
+  const libraryAssets = assetQuery?.items ?? assets;
   const filteredAssets = useMemo(() => {
-    return assets
+    return libraryAssets
       .filter((asset) => {
         if (assetFilter === "model") return asset.kind === "MODEL";
         if (assetFilter === "image") return asset.kind === "IMAGE";
@@ -114,9 +117,8 @@ export const ScenePanel = memo(function ScenePanel({
         if (assetFilter === "used") return usedAssetIds.has(asset.id);
         if (assetFilter === "unused") return !usedAssetIds.has(asset.id);
         return true;
-      })
-      .filter((asset) => `${asset.key} ${asset.metadata?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
-  }, [assets, normalizedQuery, assetFilter, usedAssetIds]);
+      });
+  }, [assetFilter, libraryAssets, usedAssetIds]);
   const filteredPlacements = useMemo(() => {
     return placements
       .filter((placement) => {
@@ -130,9 +132,16 @@ export const ScenePanel = memo(function ScenePanel({
         `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
       );
   }, [placements, normalizedQuery, placementFilter]);
-  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets" ? assets.length > 0 : false;
+  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets";
+  const assetLoading = Boolean(assetQuery?.model.loading || assetQuery?.image.loading);
+  const assetError = assetQuery?.model.error ?? assetQuery?.image.error ?? null;
+  const assetTotal = (assetQuery?.model.total ?? 0) + (assetQuery?.image.total ?? 0);
+  const canLoadMoreModels = assetFilter !== "image" && Boolean(assetQuery?.model.canLoadMore);
+  const canLoadMoreImages = assetFilter !== "model" && Boolean(assetQuery?.image.canLoadMore);
   const resetFilters = () => {
     setQuery("");
+    setAssetSearch("");
+    assetQuery?.setQuery("");
     setPlacementFilter("all");
     setAssetFilter("all");
   };
@@ -218,8 +227,6 @@ export const ScenePanel = memo(function ScenePanel({
           onEyeHeight={onEyeHeight}
           onSelect={onSelectWaypoint}
           onHover={onHoverWaypoint}
-          onRemove={onRemoveWaypoint}
-          getReferences={getWaypointReferences}
           onPreviewFromSpawn={onPreviewFromSpawn}
           onRoom={onRoom}
           onSetMode={onSetNavigationMode}
@@ -279,7 +286,7 @@ export const ScenePanel = memo(function ScenePanel({
           {filteredPlacements.map((placement) => {
             const placementPreviewUrl = assetPreviewById.get(placement.assetId) ?? null;
             return (
-            <div key={placement.id} className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
+            <div key={placement.id} className={`v2-tree-row${selectedPlacementIds.includes(placement.id) ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
               <span className="v2-tree-select-group">
                 <button
                   type="button"
@@ -290,7 +297,7 @@ export const ScenePanel = memo(function ScenePanel({
                 >
                   <AssetPreviewThumb url={placementPreviewUrl} />
                 </button>
-                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                <button type="button" className="v2-tree-select" onClick={(event) => onSelect(placement.id, event)}>
                   <span className="v2-tree-select-info">
                     <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
                       {placement.instanceLabel || placement.asset?.key}
@@ -330,6 +337,17 @@ export const ScenePanel = memo(function ScenePanel({
             </div>
             );
           })}
+          {selectedPlacementIds.length >= 2 && (
+            <div className="v2-panel-msg v2-batch-layout" aria-label={t("scenePanel.batchLayout")}>
+              <strong>{t("scenePanel.selectedCount", { count: selectedPlacementIds.length })}</strong>
+              <div className="v2-batch-layout__buttons">
+                <button type="button" className="v2-toolbar-btn" onClick={() => onBatchLayout("align", "x")}>{t("scenePanel.alignX")}</button>
+                <button type="button" className="v2-toolbar-btn" onClick={() => onBatchLayout("align", "z")}>{t("scenePanel.alignZ")}</button>
+                <button type="button" className="v2-toolbar-btn" disabled={selectedPlacementIds.length < 3} onClick={() => onBatchLayout("distribute", "x")}>{t("scenePanel.distributeX")}</button>
+                <button type="button" className="v2-toolbar-btn" disabled={selectedPlacementIds.length < 3} onClick={() => onBatchLayout("distribute", "z")}>{t("scenePanel.distributeZ")}</button>
+              </div>
+            </div>
+          )}
           {placements.length === 0 && (
             <div className="v2-panel-empty">
               <Box size={20} />
@@ -353,6 +371,7 @@ export const ScenePanel = memo(function ScenePanel({
             onBusyChange={setAssetUploadBusy}
             onUploaded={(asset) => {
               onAssetsChange((current) => upsertAsset(current, asset));
+              assetQuery?.upsert(asset);
               onAddAsset(asset);
               onTabChange("scene");
             }}
@@ -366,8 +385,11 @@ export const ScenePanel = memo(function ScenePanel({
                   name="asset-search"
                   aria-label={t("scenePanel.searchAssets")}
                   placeholder={t("scenePanel.searchAssetsPlaceholder")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  value={assetSearch}
+                  onChange={(event) => {
+                    setAssetSearch(event.target.value);
+                    assetQuery?.setQuery(event.target.value);
+                  }}
                 />
               </label>
               <select
@@ -388,6 +410,20 @@ export const ScenePanel = memo(function ScenePanel({
             </div>
           )}
           <ul className="v2-product-list">
+            {assetQuery && !assetLoading && !assetError && (
+              <li className="v2-panel-query-summary" role="status">
+                {t("scenePanel.assetResultCount", { shown: libraryAssets.length, total: assetTotal })}
+              </li>
+            )}
+            {assetLoading && libraryAssets.length === 0 && (
+              <li className="v2-panel-msg" role="status">{t("scenePanel.loadingAssets")}</li>
+            )}
+            {assetError && (
+              <li className="v2-panel-msg v2-panel-msg--error" role="alert">
+                <span>{t("scenePanel.assetsLoadFailed")}</span>
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.retry()}>{t("scenePanel.retryAssets")}</button>
+              </li>
+            )}
             {filteredAssets.map((asset) => (
               <li key={asset.id} className="v2-library-item">
                 <button
@@ -421,12 +457,26 @@ export const ScenePanel = memo(function ScenePanel({
                 </button>
               </li>
             ))}
-            {assets.length > 0 && filteredAssets.length === 0 && (
+            {!assetLoading && !assetError && libraryAssets.length > 0 && filteredAssets.length === 0 && (
               <li key="asset-empty-filtered" className="v2-panel-msg">
-                {query ? t("scenePanel.noAssetsMatchQuery", { query }) : t("scenePanel.noAssetsMatchFilter")}
+                {assetSearch ? t("scenePanel.noAssetsMatchQuery", { query: assetSearch }) : t("scenePanel.noAssetsMatchFilter")}
               </li>
             )}
-            {assets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</li>}
+            {!assetLoading && !assetError && libraryAssets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{assetSearch ? t("scenePanel.noAssetsMatchQuery", { query: assetSearch }) : t("scenePanel.noReadyAssetsFound")}</li>}
+            {canLoadMoreModels && (
+              <li className="v2-panel-load-more">
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.loadMore("MODEL")} disabled={assetQuery.model.loading}>
+                  {t("scenePanel.loadMoreModels")}
+                </button>
+              </li>
+            )}
+            {canLoadMoreImages && (
+              <li className="v2-panel-load-more">
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.loadMore("IMAGE")} disabled={assetQuery.image.loading}>
+                  {t("scenePanel.loadMoreImages")}
+                </button>
+              </li>
+            )}
           </ul>
         </>
       )}

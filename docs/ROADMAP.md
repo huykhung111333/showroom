@@ -8,15 +8,15 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- During approved provider review, confirm Render has synchronized the
-  `R2_ACCOUNT_ID` variables and uses `/api/ready` for its single routing health
-  check. Configure the separate uptime monitor to call `/api/live`.
+- Set Cloudflare SSL/TLS to Full (strict), verify Always Use HTTPS, and add an
+  external uptime monitor for `/api/live`; origin HTTPS and Nginx redirects are
+  already active.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER
   cookie/CSRF isolation before human rollout approval.
-- Confirm production domains, Render plan/settings, R2 CORS/lifecycle/token,
-  PostgreSQL retention/restore owner, Sentry destinations, uptime alerts,
+- Confirm R2 CORS/lifecycle/token, off-host PostgreSQL backup replication,
+  Sentry destinations, uptime alerts,
   incident ownership, traffic/SLOs, and supported device/browser matrix.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
@@ -28,6 +28,12 @@ the current contract is in `PROJECT.md`.
   Production cleanup remains blocked
   until the staging apply/rollback rehearsal, selective DB graph rollback, and
   external append-only approval/journal authority pass.
+- Provision the adaptive MODEL derivative worker in staging with concurrency 1,
+  its enable flag initially false, least-privilege R2 credentials and queue
+  monitoring. Reproduce the ROOM1 baseline on a physical mid-range Android,
+  run fixture/visual/browser gates, then perform a separately approved staging
+  backfill. Production canary, rollback drill and ROOM1 rollout remain blocked
+  until those measurements and explicit production authorization exist.
 
 ## P1 — Product and editor completion
 
@@ -35,22 +41,29 @@ the current contract is in `PROJECT.md`.
   a physical mid-range Android 2023+ device using file-cabinets, Orion, broken HDR
   and rapid model/environment switching fixtures. Tune global tiers/budgets when
   needed; do not introduce per-model exceptions.
-- Complete manual Showroom editor QA at 1280×720 and 1440×900: load/edit/media,
-  save/publish, keyboard flow, scale boundary, telemetry and thumbnail fallback.
-  Run final screenshot, axe, Lighthouse, console and network review.
+- Collect the remaining external Showroom editor evidence on accepted physical
+  hardware: headed 1280×720/1440×900 load/edit/media, save/publish, keyboard,
+  scale-boundary, telemetry and thumbnail-fallback checks, plus the five-user
+  desirability study. Local production-build flows, axe, Lighthouse,
+  console/network review, and deterministic editor visual baselines are
+  complete; do not treat those local results as a substitute for user/device
+  evidence.
 - Benchmark Showroom scene budgets on accepted devices with representative
   light/medium/heavy scenes, including 0/4/8/12 ceiling lights and 0/1/2 shadow
   spotlights at high/balanced/constrained quality. Keep the 12-light and
   two-shadow limits until physical-device evidence supports changing them.
-- Run real GLB floor-clamp, local-import reload/recovery, promotion fault
-  injection, and 200/500-placement performance matrices.
+- Run real GLB floor-clamp, local-import reload/recovery and promotion fault
+  injection on accepted devices. The local 50/200/500-placement harness is in
+  place; collect its headed integrated-GPU/device evidence before setting or
+  changing performance budgets.
 - Finish Guided Tour migration: audit approved environments, resolve class C
   records, instrument dual-read usage, canary selected products, switch new
   products to hotspot navigation, prove an observation window with zero legacy
   usage, then separately approve removal of viewer/backend `TourStep` paths and
   its table. Keep published snapshots untouched until normal publish.
-- Add deterministic visual regression for critical public/Admin/WebGL states and
-  real-browser performance traces.
+- Extend deterministic visual regression beyond the completed Showroom editor
+  coverage to the remaining critical public/Admin/WebGL states, and collect
+  headed real-browser performance traces on accepted hardware.
 
 ## P2 — Architecture and scale
 

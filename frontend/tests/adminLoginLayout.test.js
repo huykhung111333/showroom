@@ -8,6 +8,38 @@ const vi = JSON.parse(readFileSync(new URL("../src/i18n/locales/vi/admin.json", 
 const en = JSON.parse(readFileSync(new URL("../src/i18n/locales/en/admin.json", import.meta.url), "utf8"));
 
 describe("admin login split layout", () => {
+  it("uses a dedicated, actionable session-checking journey instead of a table skeleton", () => {
+    assert.match(
+      source,
+      /authStatus === "checking"[\s\S]*?<AdminAuthCheckingScreen\b/,
+      "initial auth verification must use a purpose-built status screen",
+    );
+    assert.match(source, /function AdminAuthCheckingScreen\(\{ isSlow, onRetry \}\)/);
+    assert.match(source, /aria-live="polite"/);
+    assert.match(source, /authState\.checkingTitle/);
+    assert.match(source, /authState\.slowTitle/);
+    assert.match(source, /isSlow[\s\S]*?onClick=\{onRetry\}/);
+    assert.doesNotMatch(
+      source.slice(source.indexOf('if (authStatus === "checking")'), source.indexOf('if (authStatus === "error"')),
+      /AdminRouteLoading|ListLoadingState/,
+      "auth verification must not look like an empty admin table",
+    );
+  });
+
+  it("keeps auth failure copy readable and offers a clear escape route", () => {
+    assert.match(source, /function AdminAuthErrorScreen\(\{ kind, retryCount, onRetry, onContinue \}\)/);
+    assert.match(source, /const AUTH_RETRY_MIN_VISIBLE_MS = 650/);
+    assert.match(source, /retryCount > 0[\s\S]*?authState\.retryFailed/);
+    assert.match(source, /authState\.backToSignIn/);
+    assert.match(source, /authState\.openAccount/);
+    assert.match(source, /className="admin-auth-state__actions"/);
+    assert.match(
+      styles,
+      /\.admin-auth-state h1\s*\{[^}]*font-size:\s*clamp\([^}]*line-height:\s*1\.15;[^}]*overflow-wrap:\s*anywhere;/s,
+      "localized auth headings must not overlap or overflow",
+    );
+  });
+
   it("separates operational context from the sign-in form", () => {
     for (const className of [
       "admin-login-layout",
@@ -46,6 +78,8 @@ describe("admin login split layout", () => {
     assert.ok(source.includes("loginAdmin(username.trim(), password)"));
     assert.ok(source.includes('autoComplete="username"'));
     assert.ok(source.includes('autoComplete="current-password"'));
+    assert.ok(source.includes('name="username"'));
+    assert.ok(source.includes('name="password"'));
     assert.ok(source.includes('role="alert"'));
     assert.ok(source.includes("disabled={loading || !username.trim() || !password}"));
   });
@@ -78,6 +112,27 @@ describe("admin login split layout", () => {
       assert.ok(vi.login[key].trim(), `vi login.${key} must not be empty`);
       assert.equal(typeof en.login[key], "string", `en login.${key} must exist`);
       assert.ok(en.login[key].trim(), `en login.${key} must not be empty`);
+    }
+
+    for (const key of [
+      "checkingEyebrow",
+      "checkingTitle",
+      "checkingDescription",
+      "slowTitle",
+      "slowDescription",
+      "unavailableEyebrow",
+      "unavailableTitle",
+      "unavailableDescription",
+      "nextStep",
+      "retryFailed",
+      "retry",
+      "backToSignIn",
+      "openAccount",
+    ]) {
+      assert.equal(typeof vi.authState[key], "string", `vi authState.${key} must exist`);
+      assert.ok(vi.authState[key].trim(), `vi authState.${key} must not be empty`);
+      assert.equal(typeof en.authState[key], "string", `en authState.${key} must exist`);
+      assert.ok(en.authState[key].trim(), `en authState.${key} must not be empty`);
     }
   });
 });

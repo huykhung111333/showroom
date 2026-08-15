@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { PointerLockControls, useProgress } from "@react-three/drei";
+import { PointerLockControls, useEnvironment, useGLTF, useProgress, useTexture } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -8,16 +8,27 @@ import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "../../public/publicDocumentTitles.js";
 import { accountLibraryApi } from "../../account/accountLibraryApi.js";
+import { recordShowroom3dEvent } from "../../monitoring.js";
 import { useDocumentTitle } from "../../metadata/documentTitle.js";
 import { useShowroomV2ViewerStore } from "../../stores/showroomV2ViewerStore";
 import { SHADOW_MAP_TYPE, SHOWROOM_VIEWER_FOV } from "../../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../../quality/useShowroomQuality";
+import { useShowroomSceneLifecycle } from "../../quality/useShowroomSceneLifecycle.js";
+import { createRendererQualityGovernor, updateRendererQualityGovernor } from "../../quality/showroomRuntimeQuality.js";
+import {
+  isShowroomAdaptiveQualityEligible,
+  readShowroomQualityPreference,
+  resolveShowroomAssetQuality,
+  SHOWROOM_QUALITY_PREFERENCES,
+  writeShowroomQualityPreference,
+} from "../../quality/showroomAdaptiveQuality.js";
 import { isViewerProductPlacement } from "../viewerInteractionPolicy";
 import { createViewerPointerIntentTracker, productPointerTarget } from "../viewerPointerIntent";
 import { resolveShowroomLightingRuntime } from "../showroomLightingRuntime";
 import { clampPositionToMovementBounds, getEyeHeight, getLookSensitivity, getSpawnPoint, getWalkSpeed, yawDegreesToDirection } from "../roomGeometry";
-import { uniqueVisibleModelUrls } from "../scenePerformance";
+import { createActiveRenderSample, uniqueVisibleModelUrls, updateActiveRenderSample } from "../scenePerformance";
 import { shouldActivateViewerTarget } from "../viewerKeyboardInteraction";
+import { withRetryCacheBuster } from "../../scene-preparation/resourceRetryUrl.js";
 import { readProductPlacementId, updateProductPlacementUrl } from "../viewerUrlState";
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
@@ -25,6 +36,17 @@ import { ShowroomPostProcessing } from "../ShowroomPostProcessing";
 import { ProductModalOverlay } from "./ProductModalOverlay";
 import { ShowroomProductListDialog } from "./ShowroomProductListDialog";
 import { WaypointNavigation } from "./WaypointNavigation";
+
+const ADAPTIVE_QUALITY_ROLLOUT_ENABLED = import.meta.env.VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED === "true";
+
+function sceneResourceSignature(urls) {
+  let hash = 2166136261;
+  for (const character of urls.join("\0")) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
 
 // Rendered outside <Canvas> so useProgress()'s Zustand updates don't fire
 // synchronously inside R3F's fiber tree (same reasoning as the admin
@@ -40,6 +62,26 @@ function ViewerResourceBridge({ onProgress }) {
       total: progress.total ?? 0,
     });
   }, [onProgress, progress.active, progress.item, progress.loaded, progress.progress, progress.total]);
+  return null;
+}
+
+function RendererQualityGovernor({ active, initialTier, onDowngrade }) {
+  const frameSampleRef = useRef(createActiveRenderSample());
+  const governorRef = useRef(createRendererQualityGovernor(initialTier));
+
+  useFrame((state) => {
+    if (!active) {
+      frameSampleRef.current = createActiveRenderSample();
+      return;
+    }
+    const result = updateActiveRenderSample(frameSampleRef.current, state.clock.elapsedTime * 1000);
+    frameSampleRef.current = result.sample;
+    if (!result.metrics) return;
+    const previous = governorRef.current;
+    const next = updateRendererQualityGovernor(previous, { ...result.metrics, active: true });
+    governorRef.current = next;
+    if (next.tier !== previous.tier) onDowngrade?.(next.tier, next.reason, result.metrics);
+  });
   return null;
 }
 
@@ -174,7 +216,7 @@ function openPlacementModal(placementId, guided, onOpen) {
   else store.openProductModal(placementId);
 }
 
-function ViewerScene({ allowShadows, entered, interactionPaused, onModelLoad, onOpenProduct, pointerIntent, showroom, placements, locked, setLocked, shadowMapSize }) {
+function ViewerScene({ allowShadows, entered, interactionPaused, onEnvironmentError, onEnvironmentLoad, onModelError, onModelLoad, onOpenProduct, pointerIntent, showroom, placements, locked, setLocked, shadowMapSize }) {
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
@@ -248,6 +290,9 @@ function ViewerScene({ allowShadows, entered, interactionPaused, onModelLoad, on
         }}
         onPlacementHover={useShowroomV2ViewerStore.getState().setHoveredPlacement}
         onPlacementModelLoad={onModelLoad}
+        onPlacementModelError={onModelError}
+        onEnvironmentLoad={onEnvironmentLoad}
+        onEnvironmentError={onEnvironmentError}
         onPlacementObjectRef={handlePlacementObjectRef}
         shadowMapSize={shadowMapSize}
       />
@@ -258,7 +303,12 @@ function ViewerScene({ allowShadows, entered, interactionPaused, onModelLoad, on
 export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const { t } = useTranslation("viewer");
   const { t: tPublic } = useTranslation("public");
-  const quality = useShowroomQuality();
+  const [qualityPreference, setQualityPreference] = useState(() => readShowroomQualityPreference());
+  const [qualitySelection, setQualitySelection] = useState(null);
+  const [rendererTier, setRendererTier] = useState(null);
+  const [sceneAttempt, setSceneAttempt] = useState(0);
+  const [sceneMounted, setSceneMounted] = useState(true);
+  const quality = useShowroomQuality({ runtimeTier: rendererTier });
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -326,7 +376,41 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     window.history.replaceState(window.history.state, "", updateProductPlacementUrl(currentUrl, null));
   }, [closeProductModal]);
 
-  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(placements), [placements]);
+  const runtimePlacements = useMemo(() => placements.map((placement) => {
+    const url = placement?.modelUrl || placement?.asset?.publicUrl || null;
+    if (!url || sceneAttempt === 0) return placement;
+    const retryUrl = withRetryCacheBuster(url, sceneAttempt);
+    return { ...placement, modelUrl: retryUrl, asset: placement.asset ? { ...placement.asset, publicUrl: retryUrl } : placement.asset };
+  }), [placements, sceneAttempt]);
+  const runtimeShowroom = useMemo(() => {
+    const hdrUrl = showroom?.environmentConfig?.hdrPublicUrl;
+    if (!hdrUrl || sceneAttempt === 0) return showroom;
+    return {
+      ...showroom,
+      environmentConfig: { ...showroom.environmentConfig, hdrPublicUrl: withRetryCacheBuster(hdrUrl, sceneAttempt) },
+    };
+  }, [sceneAttempt, showroom]);
+  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(runtimePlacements), [runtimePlacements]);
+  const hdrUrl = runtimeShowroom?.environmentConfig?.hdrReady === false
+    ? null
+    : runtimeShowroom?.environmentConfig?.hdrPublicUrl ?? null;
+  const sceneManifest = useMemo(() => [
+    ...expectedModelUrls.map((url, index) => ({ id: `model:${index}`, url, required: true, canDegrade: false })),
+    ...(hdrUrl ? [{ id: "environment", url: hdrUrl, required: true, canDegrade: true }] : []),
+  ], [expectedModelUrls, hdrUrl]);
+  const sceneGeneration = `${showroom?.id ?? slugOrId}:${sceneAttempt}:${sceneResourceSignature(sceneManifest.map((item) => item.url))}`;
+  const lifecycle = useShowroomSceneLifecycle({
+    generation: sceneGeneration,
+    manifest: sceneManifest,
+    timeouts: Object.fromEntries(sceneManifest.map((item) => [item.id, item.id === "environment" ? 12_000 : 30_000])),
+  });
+  const {
+    completeRendererPreparation,
+    reportResourceFailed,
+    reportResourceReady,
+    state: lifecycleState,
+  } = lifecycle;
+  const resourceIdByUrl = useMemo(() => new Map(sceneManifest.map((item) => [item.url, item.id])), [sceneManifest]);
   const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
   const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
   const hasUnreportedModelLoads = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
@@ -344,8 +428,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   // settled. Instanced GLTF paths can finish loading without delivering every
   // per-model effect before that idle transition.
   const assetLoading = hasUnreportedModelLoads && resourceProgress.active;
-  const combinedLoading = assetLoading || (!warmedUp && resourceProgress.active);
-  const sceneReady = warmedUp && !combinedLoading;
+  const hasTrackedResources = sceneManifest.length > 0;
+  const lifecycleLoading = hasTrackedResources && ["loading", "assembled"].includes(lifecycleState.status);
+  const lifecycleFailed = hasTrackedResources && lifecycleState.status === "failed";
+  const combinedLoading = lifecycleLoading || assetLoading || (!warmedUp && resourceProgress.active);
+  const sceneReady = warmedUp && !combinedLoading && !lifecycleFailed;
   const loadingPercent = expectedModelUrls.length > 0
     ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
     : Math.round(resourceProgress.progress ?? 100);
@@ -353,20 +440,83 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const handleModelLoad = useCallback((url) => {
     if (!url) return;
     setLoadedModelUrls((current) => (current.includes(url) ? current : [...current, url]));
+    const id = resourceIdByUrl.get(url);
+    if (id) reportResourceReady(id);
+  }, [reportResourceReady, resourceIdByUrl]);
+
+  const handleModelError = useCallback((url) => {
+    const id = resourceIdByUrl.get(url);
+    if (id) reportResourceFailed(id, "model_load_failed");
+  }, [reportResourceFailed, resourceIdByUrl]);
+
+  const handleEnvironmentLoad = useCallback((url) => {
+    if (url === hdrUrl) reportResourceReady("environment");
+  }, [hdrUrl, reportResourceReady]);
+
+  const handleEnvironmentError = useCallback((url) => {
+    if (url === hdrUrl) reportResourceFailed("environment", "environment_load_failed");
+  }, [hdrUrl, reportResourceFailed]);
+
+  const handleWarmupReady = useCallback(() => {
+    setWarmedUp(true);
+    if (hasTrackedResources) completeRendererPreparation("ready");
+  }, [completeRendererPreparation, hasTrackedResources]);
+
+  function retryScenePreparation() {
+    setLoadedModelUrls([]);
+    setResourceProgress({ active: false, item: "", loaded: 0, progress: 0, total: 0 });
+    setWarmedUp(false);
+    setSceneMounted(false);
+  }
+
+  useEffect(() => {
+    if (sceneMounted) return undefined;
+    // This effect runs after React has committed the Canvas unmount, so cache
+    // ownership is released before entries are evicted and a new generation starts.
+    for (const url of expectedModelUrls) {
+      useGLTF.clear?.(url);
+      useTexture.clear?.(url);
+    }
+    if (hdrUrl) useEnvironment.clear?.(hdrUrl);
+    const timer = window.setTimeout(() => {
+      setSceneAttempt((current) => current + 1);
+      setSceneMounted(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [expectedModelUrls, hdrUrl, sceneMounted]);
+
+  const handleRendererDowngrade = useCallback((tier, reason, metrics) => {
+    setRendererTier(tier);
+    recordShowroom3dEvent("showroom3d.renderer_tier", { tier, reason, result: "downgraded" });
+    recordShowroom3dEvent("showroom3d.frame_time", { tier, result: "p95" }, metrics?.p95FrameTimeMs);
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchPublishedShowroom(slugOrId, previewToken, { signal: controller.signal })
       .then((data) => {
-        init(data);
+        const enabled = ADAPTIVE_QUALITY_ROLLOUT_ENABLED && isShowroomAdaptiveQualityEligible(data);
+        const selection = resolveShowroomAssetQuality(data, {
+          enabled,
+          preference: qualityPreference,
+          detectedTier: quality.detectedTier,
+          network: globalThis.navigator?.connection ?? null,
+        });
+        init(selection.showroom);
+        setQualitySelection({ ...selection, enabled });
+        recordShowroom3dEvent("showroom3d.asset_selection", {
+          tier: selection.actualTier,
+          reason: `${qualityPreference.toLowerCase()}:${selection.unavailableCount ? "fallback" : "resolved"}`,
+          result: enabled ? "enabled" : "disabled",
+        });
+        setRendererTier(selection.requestedTier.toLowerCase());
         setLoadState({ loading: false, error: null });
       })
       .catch((error) => {
         if (error.name !== "AbortError") setLoadState({ loading: false, error });
       });
     return () => controller.abort();
-  }, [slugOrId, previewToken, init]);
+  }, [slugOrId, previewToken, init, quality.detectedTier, qualityPreference]);
 
   useEffect(() => {
     if (
@@ -502,6 +652,12 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     openViewerProduct(placementId);
   }
 
+  function changeQualityPreference(event) {
+    const nextPreference = writeShowroomQualityPreference(globalThis.localStorage, event.target.value);
+    setQualityPreference(nextPreference);
+    window.location.reload();
+  }
+
   // Guided-waypoints showrooms never call requestPointerLock (they use
   // WaypointNavigation, not PointerLockControls - see ViewerScene above), so
   // there's no user-gesture requirement blocking entry. The Detail page
@@ -537,25 +693,41 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       <span className="sr-only" id="v2-viewer-keyboard-help">{t("showroomViewer.keyboardInstructions")}</span>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
-      <Canvas
+      {sceneMounted && <Canvas
+        key={sceneGeneration}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener("webglcontextlost", () => {
+            recordShowroom3dEvent("showroom3d.scene_prepare", {
+              reason: "webgl_context_lost",
+              result: "failed",
+              tier: quality.tier,
+            });
+          }, { once: true });
+        }}
         frameloop={activePlacementId || productListOpen ? "demand" : "always"}
         shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
         gl={{ antialias: true, alpha: false, toneMappingExposure: lightingRuntime.exposure }}
         dpr={[1, quality.dpr]}
       >
-        <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={() => setWarmedUp(true)} />
-        <ViewerScene entered={entered} interactionPaused={productListOpen} onOpenProduct={openViewerProduct} pointerIntent={pointerIntent} showroom={showroom} placements={placements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
+        <RendererQualityGovernor
+          active={sceneReady && !activePlacementId && !productListOpen}
+          initialTier={quality.tier}
+          onDowngrade={handleRendererDowngrade}
+        />
+        <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={handleWarmupReady} qualityTier={quality.tier} />
+        <ViewerScene entered={entered} interactionPaused={productListOpen} onEnvironmentError={handleEnvironmentError} onEnvironmentLoad={handleEnvironmentLoad} onModelError={handleModelError} onOpenProduct={openViewerProduct} pointerIntent={pointerIntent} showroom={runtimeShowroom} placements={runtimePlacements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
         <ShowroomPostProcessing
           effects={lightingRuntime.postProcessing}
           quality={quality}
           transparentShadowMode={lightingRuntime.transparentShadowMode}
         />
-      </Canvas>
+      </Canvas>}
       <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">
-          <span className="v2-loading-spinner" />
-          <div className="v2-viewer-loading-title">{t("showroomViewer.preparingTitle")}</div>
+          {!lifecycleFailed && <span className="v2-loading-spinner" />}
+          <div className="v2-viewer-loading-title">{t(lifecycleFailed ? "showroomViewer.preparingFailed" : "showroomViewer.preparingTitle")}</div>
+          {lifecycleFailed && <button className="v2-share-btn" onClick={retryScenePreparation} type="button">{t("showroomViewer.retryPreparation")}</button>}
           {expectedModelUrls.length > 0 && (
             <>
               <div className="v2-viewer-loading-percent">{loadingPercent}%</div>
@@ -573,6 +745,17 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         <a href={`/showrooms/${encodeURIComponent(slugOrId)}`} className="v2-back-link">{t("showroomViewer.backToShowrooms")}</a>
         <span className="v2-top-bar-title">{showroom?.name}</span>
         <div className="v2-top-bar-actions">
+          {qualitySelection?.enabled && (
+            <label className="v2-quality-selector">
+              <span>{t("showroomViewer.qualityLabel")}</span>
+              <select aria-label={t("showroomViewer.qualityLabel")} onChange={changeQualityPreference} value={qualityPreference}>
+                {SHOWROOM_QUALITY_PREFERENCES.map((preference) => (
+                  <option key={preference} value={preference}>{t(`showroomViewer.quality.${preference.toLowerCase()}`)}</option>
+                ))}
+              </select>
+              <small>{t("showroomViewer.qualityActual", { assetTier: qualitySelection.actualTier, rendererTier: quality.tier.toUpperCase() })}</small>
+            </label>
+          )}
           {interactiveProducts.length > 0 && (
             <button aria-label={t("showroomViewer.products")} type="button" className="v2-share-btn v2-products-btn" onClick={openProductList}>
               <Package aria-hidden="true" size={15} /> <span>{t("showroomViewer.products")}</span>

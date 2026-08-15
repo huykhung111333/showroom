@@ -5782,6 +5782,7 @@ code {
   --adm-green-bg:  rgba(16, 185, 129, 0.1);
   --adm-green-fg:  #6ee7b7;
   --adm-red:       #f87171;
+  --adm-red-strong: #f87171;
   --adm-red-rgb:   248, 113, 113;
   --adm-red-bg:    rgba(248, 113, 113, 0.08);
   --adm-amber:     #f59e0b;
@@ -5833,6 +5834,7 @@ code {
   --adm-glass-hover-rgb: 203, 213, 225;
   --adm-green-fg:  #047857;
   --adm-red:       #dc2626;
+  --adm-red-strong: #b91c1c;
   --adm-red-rgb:   220, 38, 38;
   --adm-red-bg:    rgba(220, 38, 38, 0.08);
   --adm-amber:     #b45309;
@@ -5942,20 +5944,24 @@ code {
 }
 
 .admin-topbar .language-switcher__option,
-.admin-login-card .language-switcher__option {
+.admin-login-card .language-switcher__option,
+.admin-auth-toolbar .language-switcher__option {
   color: var(--adm-muted);
 }
 
 .admin-topbar .language-switcher__option:hover,
 .admin-topbar .language-switcher__option:focus-visible,
 .admin-login-card .language-switcher__option:hover,
-.admin-login-card .language-switcher__option:focus-visible {
+.admin-login-card .language-switcher__option:focus-visible,
+.admin-auth-toolbar .language-switcher__option:hover,
+.admin-auth-toolbar .language-switcher__option:focus-visible {
   background: rgba(255, 255, 255, 0.06);
   color: var(--adm-text);
 }
 
 .admin-topbar .language-switcher__option.is-active,
 .admin-login-card .language-switcher__option.is-active,
+.admin-auth-toolbar .language-switcher__option.is-active,
 .account-page .language-switcher__option.is-active {
   color: #f8fafc;
   /* Override the shared .is-active rule's var(--adm-green) background: at
@@ -5980,6 +5986,16 @@ code {
   background: var(--adm-card-2);
 }
 
+.admin-auth-toolbar .theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.12rem;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-card-2);
+}
+
 .admin-topbar .theme-switcher__option {
   display: inline-flex;
   align-items: center;
@@ -5994,6 +6010,20 @@ code {
   transition: background var(--adm-motion-fast) ease, color var(--adm-motion-fast) ease;
 }
 
+.admin-auth-toolbar .theme-switcher__option {
+  display: inline-flex;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.28rem;
+  border: 0;
+  border-radius: 999px;
+  color: var(--adm-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
 .admin-topbar .theme-switcher__option:hover,
 .admin-topbar .theme-switcher__option:focus-visible {
   background: rgba(148, 163, 184, 0.14);
@@ -6001,10 +6031,22 @@ code {
   outline: none;
 }
 
+.admin-auth-toolbar .theme-switcher__option:hover,
+.admin-auth-toolbar .theme-switcher__option:focus-visible {
+  color: var(--adm-text);
+  background: rgba(148, 163, 184, 0.14);
+  outline: none;
+}
+
 .admin-topbar .theme-switcher__option.is-active {
   /* Same fixed-green rationale as .language-switcher__option.is-active above. */
   background: #047857;
   color: #f8fafc;
+}
+
+.admin-auth-toolbar .theme-switcher__option.is-active {
+  color: #f8fafc;
+  background: #047857;
 }
 
 /* ── Main content area ────────────────────────────────────────────────────── */

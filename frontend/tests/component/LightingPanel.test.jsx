@@ -97,6 +97,43 @@ describe("LightingPanel", () => {
     expect(props.onLighting).toHaveBeenCalledWith({ dirIntensity: 2 });
   });
 
+  test("sun direction converts azimuth changes into a linked directional-light patch", () => {
+    const props = baseProps({ lightingConfig: { dirPosition: [5, 10, 5], dirTarget: [0, 0, 0] } });
+    render(<LightingPanel {...props} />);
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Sun azimuth (°)" }), { target: { value: "90" } });
+
+    expect(props.onLighting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sun: { syncExterior: true },
+        dirPosition: expect.any(Array),
+      }),
+      "update_sun_direction",
+    );
+    const patch = props.onLighting.mock.calls.at(-1)[0];
+    expect(patch.dirPosition[0]).toBeGreaterThan(7);
+    expect(Math.abs(patch.dirPosition[2])).toBeLessThan(0.001);
+  });
+
+  test("sun direction presets are available beside the frequent lighting controls", () => {
+    render(<LightingPanel {...baseProps()} />);
+
+    expect(screen.getByRole("button", { name: "Morning" }).closest("details")).toBeNull();
+    expect(screen.getByRole("button", { name: "Noon" }).closest("details")).toBeNull();
+    expect(screen.getByRole("button", { name: "Afternoon" }).closest("details")).toBeNull();
+  });
+
+  test("sun elevation clamps values outside the supported operator range", () => {
+    const props = baseProps({ lightingConfig: { dirPosition: [5, 10, 5], dirTarget: [0, 0, 0] } });
+    render(<LightingPanel {...props} />);
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Sun elevation (°)" }), { target: { value: "100" } });
+
+    const patch = props.onLighting.mock.calls.at(-1)[0];
+    const elevation = Math.asin(patch.dirPosition[1] / Math.hypot(...patch.dirPosition)) * (180 / Math.PI);
+    expect(Math.round(elevation)).toBe(85);
+  });
+
   test("fill light section is present and its enabled checkbox commits fillEnabled", () => {
     const props = baseProps({ lightingConfig: { fillEnabled: true } });
     render(<LightingPanel {...props} />);

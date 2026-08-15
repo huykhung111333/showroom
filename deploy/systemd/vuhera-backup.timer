@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Vuhera PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=10m
+Unit=vuhera-backup.service
+
+[Install]
+WantedBy=timers.target

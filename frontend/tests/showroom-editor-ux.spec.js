@@ -40,6 +40,203 @@ test("showroom editor uses a semantic minimum-viewport gate", async ({ page }) =
   await expect(page.locator("canvas")).toHaveCount(0);
 });
 
+test("publish readiness stays revision-aware, exposes every issue, and takes the operator to the affected placement", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX Readiness ${Date.now()}`);
+  const placements = Array.from({ length: 6 }, (_, index) => ({
+    id: `invalid-placement-${index}`,
+    localId: `invalid-placement-${index}`,
+    assetId: null,
+    linkedProductId: null,
+    instanceLabel: `Invalid placement ${index + 1}`,
+    position: [index, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    visible: true,
+    isInteractive: false,
+    editorLocked: false,
+  }));
+  const saved = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+    headers,
+    data: {
+      version: showroom.draft.version,
+      config: { ...showroom.draft.configSnapshot, placements },
+    },
+  });
+  expect(saved.ok()).toBe(true);
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    const readinessChip = page.getByRole("button", { name: /Open publish readiness/ });
+    await readinessChip.click();
+    const readiness = page.locator("#showroom-publish-readiness");
+    await expect(readiness).toBeVisible();
+
+    // The former summary silently discarded all but four issues. A complete
+    // queue must let an operator reach every affected entity in one pass.
+    const issueButtons = readiness.locator(".v2-publish-issue-list button");
+    // Each intentionally incomplete placement has two blocking checks. The
+    // point is that all twelve, rather than the old first four, are available.
+    await expect(issueButtons).toHaveCount(12);
+    await issueButtons.first().click();
+    await expect(page.getByRole("heading", { name: "Invalid placement 1" })).toBeVisible();
+
+    // Any local edit makes the old server validation explicitly stale instead
+    // of continuing to show results from the previous draft revision.
+    await readinessChip.click();
+    await page.getByLabel("Name").fill("Changed after readiness check");
+    await expect(readiness.locator(".v2-publish-summary--stale span")).toHaveText("Changes need checking");
+    await expect(readiness.getByText("Save and recheck this draft before publishing.", { exact: true })).toBeVisible();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("asset library searches server-side past the first 100 authorized assets", async ({ page }) => {
+  test.setTimeout(120_000);
+  const showroom = await createShowroom(page, `UX Asset paging ${Date.now()}`);
+  const prefix = "e2e-editor-paging";
+  try {
+    // These records intentionally have safe relative keys and are never added
+    // to a scene; they are solely an isolated catalogue fixture for paging.
+    for (let index = 0; index < 101; index += 1) {
+      const response = await page.request.post(`${API_BASE_URL}/api/admin/assets`, {
+        headers,
+        data: {
+          key: `models/${prefix}-${String(index).padStart(3, "0")}.glb`,
+          kind: "MODEL",
+          status: "READY",
+          name: `Paging model ${index + 1}`,
+        },
+      });
+      // Asset deletion is intentionally disabled outside the approved cleanup
+      // workflow, so these reusable E2E fixture records are backed by files
+      // created in setupE2EDatabase.js and persist only for this disposable DB.
+      expect([201, 409]).toContain(response.status());
+    }
+
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await page.getByRole("tab", { name: "Assets", exact: true }).click();
+    const search = page.getByRole("searchbox", { name: "Search assets" });
+    await search.fill(prefix);
+
+    const assetRows = page.locator(".v2-library-item");
+    await expect(assetRows).toHaveCount(50);
+    await expect(page.getByText("Showing 50 of 101 matching assets", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Load more models" }).click();
+    await expect(assetRows).toHaveCount(100);
+    await expect(page.getByText("Showing 100 of 101 matching assets", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Load more models" }).click();
+    await expect(assetRows).toHaveCount(101);
+    await expect(page.getByText("Showing 101 of 101 matching assets", { exact: true })).toBeVisible();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("editor panels collapse and resize independently at dense desktop sizes", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX layout ${Date.now()}`);
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    const left = page.locator(".v2-sidebar");
+    const right = page.locator(".v2-inspector");
+    await expect(left).toHaveCSS("width", "280px");
+    await expect(right).toHaveCSS("width", "320px");
+    await page.getByRole("button", { name: "Collapse Showroom assets and scene" }).click();
+    await expect(left).toHaveCSS("width", "38px");
+    await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
+    await expect(right).toHaveCSS("width", "38px");
+    await page.getByRole("button", { name: "Expand Showroom assets and scene" }).click();
+    const handle = page.locator(".v2-panel-resize-handle--left");
+    await handle.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(left).toHaveCSS("width", "300px");
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator(".v2-viewport")).toBeVisible();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("in-editor visitor preview uses the local draft and restores authoring chrome on exit", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX visitor preview ${Date.now()}`);
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await page.getByRole("tab", { name: "Assets", exact: true }).click();
+    await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
+    await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Preview here" }).click();
+    await expect(page.locator(".v2-visitor-preview-controls")).toContainText("Visitor preview uses your current local draft");
+    await expect(page.locator(".v2-sidebar")).toBeHidden();
+    await expect(page.locator(".v2-inspector")).toBeHidden();
+    await expect(page.locator(".v2-panel-resize-handle").first()).toBeHidden();
+    await expect(page.locator(".v2-floating-toolbar")).toBeHidden();
+    await expect(page.locator(".v2-editor-shell")).toHaveClass(/is-visitor-preview/);
+
+    await page.locator(".v2-visitor-preview-controls").getByRole("button", { name: "Exit preview" }).click();
+    await expect(page.locator(".v2-sidebar")).toBeVisible();
+    await expect(page.locator(".v2-inspector")).toBeVisible();
+    await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("workspace status stays available at narrow desktop width and opens real performance detail", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX status ${Date.now()}`);
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await page.getByRole("button", { name: "Workspace status" }).click();
+    const dialog = page.getByRole("dialog", { name: "Workspace status" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Performance status" })).toBeFocused();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("draft history shows saved authorship and restores an earlier version without overwriting local work", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX history ${Date.now()}`);
+  try {
+    const first = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+      headers,
+      data: {
+        version: showroom.draft.version,
+        config: { ...showroom.draft.configSnapshot, roomConfig: showroom.draft.configSnapshot.roomConfig ?? {}, description: "First history revision" },
+      },
+    });
+    expect(first.ok()).toBe(true);
+    const firstDraft = await first.json();
+    const second = await page.request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+      headers,
+      data: {
+        version: firstDraft.version,
+        config: { ...firstDraft.configSnapshot, description: "Second history revision" },
+      },
+    });
+    expect(second.ok()).toBe(true);
+
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    const history = page.getByRole("region", { name: "Draft history" });
+    await expect(history.getByText("Version 3", { exact: true })).toBeVisible();
+    await expect(history.getByRole("button", { name: "Restore version 2" })).toBeEnabled();
+    await history.getByRole("button", { name: "Restore version 2" }).click();
+    const dialog = page.getByRole("dialog", { name: "Restore version 2?" });
+    await expect(dialog).toBeVisible();
+    const restoreResponse = page.waitForResponse((response) => response.url().includes(`/draft-revisions/`) && response.url().endsWith("/restore") && response.request().method() === "POST");
+    await dialog.getByRole("button", { name: "Restore version" }).click();
+    expect((await restoreResponse).ok()).toBe(true);
+    await expect(history.getByText("Version 4", { exact: true })).toBeVisible();
+    const restored = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
+    expect((await restored.json()).draft.configSnapshot.description).toBe("First history revision");
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
 test("showroom editor has no WCAG A/AA axe violations", async ({ page }) => {
   const showroom = await createShowroom(page, `UX A11y ${Date.now()}`);
   try {
@@ -161,8 +358,9 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await expect(page.locator(".v2-tree-row")).toHaveCount(5);
 
-    await expect(page.locator(".v2-canvas-hint")).toBeVisible();
-    expect(await page.locator(".v2-canvas-hint").evaluate((element) => getComputedStyle(element).pointerEvents)).toBe("none");
+    // The persistent drag/zoom hint was deliberately removed: it duplicated
+    // toolbar/status guidance and obstructed the editor canvas.
+    await expect(page.locator(".v2-canvas-hint")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Viewport mode: Studio" })).toBeVisible();
     await page.getByRole("button", { name: "Viewport mode: Studio" }).click();
     await expect(page.getByRole("button", { name: "Viewport mode: Technical" })).toBeVisible();

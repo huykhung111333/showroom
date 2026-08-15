@@ -547,11 +547,23 @@ export function validateShowroomEditor(showroomId, adminApiKey) {
   });
 }
 
-export function publishShowroomEditor(showroomId, adminApiKey) {
+export function publishShowroomEditor(showroomId, version, adminApiKey) {
   return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/publish`, {
     method: "POST",
+    body: JSON.stringify(version == null ? {} : { version }),
     adminApiKey,
   });
+}
+
+export function listShowroomDraftRevisions(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/draft-revisions`, { adminApiKey });
+}
+
+export function restoreShowroomDraftRevision(showroomId, revisionId, version, adminApiKey) {
+  return fetchJson(
+    `/admin/showrooms/${encodeURIComponent(showroomId)}/draft-revisions/${encodeURIComponent(revisionId)}/restore`,
+    { method: "POST", body: JSON.stringify({ version }), adminApiKey },
+  );
 }
 
 export function listShowroomReviews(showroomId, adminApiKey) {
@@ -690,10 +702,13 @@ export function getProductEditorData(productId, adminApiKey, options = {}) {
   });
 }
 
-export function patchProductDraft(productId, configPatch, adminApiKey) {
+export function patchProductDraft(productId, configPatch, adminApiKey, options = {}) {
   return fetchJson(`/admin/products/${encodeURIComponent(productId)}/draft`, {
     method: "PATCH",
-    body: JSON.stringify({ config: configPatch }),
+    body: JSON.stringify({
+      config: configPatch,
+      ...(Number.isInteger(options.baseRevision) ? { baseRevision: options.baseRevision } : {}),
+    }),
     adminApiKey,
   });
 }

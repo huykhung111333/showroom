@@ -111,6 +111,9 @@ export default defineConfig({
       env: {
         ...env,
         VITE_API_BASE_URL: backendUrl,
+        // Adaptive quality is OFF in normal builds. E2E explicitly enables it
+        // so the browser suite can exercise the gated selection path.
+        VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",
       },
       url: frontendUrl,
       reuseExistingServer: false,

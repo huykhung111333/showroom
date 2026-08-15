@@ -86,6 +86,19 @@ test("publishing guided_waypoints mode with a connectsTo referencing an unknown 
   assert.ok(result.body.errors.some((e) => e.code === "INVALID_WAYPOINT_EDGE"));
 });
 
+test("publishing guided_waypoints mode rejects marker settings outside the renderer contract", async () => {
+  const { id } = await createValidatableShowroom({
+    mode: "guided_waypoints",
+    markerShape: "freeform",
+    markerGlowIntensity: 4,
+    waypoints: [waypoint({ id: "wp1", isEntry: true, facingPitch: 100 })],
+  });
+  const result = await validate(id);
+  assert.equal(result.body.valid, false);
+  assert.ok(result.body.errors.some((entry) => entry.code === "INVALID_MARKER_CONFIG"));
+  assert.ok(result.body.errors.some((entry) => entry.code === "INVALID_WAYPOINT_FACING"));
+});
+
 test("publishing guided_waypoints mode with an unreachable waypoint succeeds with an UNREACHABLE_WAYPOINT warning", async () => {
   const { id } = await createValidatableShowroom({
     mode: "guided_waypoints",
@@ -164,8 +177,8 @@ test("validation and publish reject duplicate scene IDs with actionable sanitize
   assert.ok(published.body.details.validationErrors.some((entry) => entry.code === "PLACEMENT_DUPLICATE_ID"));
 });
 
-function waypoint({ id, isEntry = false, position = [0, 0, 0], facingYaw = 0, label = "", connectsTo = [] }) {
-  return { id, position, facingYaw, label, isEntry, connectsTo };
+function waypoint({ id, isEntry = false, position = [0, 0, 0], facingYaw = 0, facingPitch = 0, label = "", connectsTo = [] }) {
+  return { id, position, facingYaw, facingPitch, label, isEntry, connectsTo };
 }
 
 async function createValidatableShowroom(navigationPatch, transformConfig = (config) => config) {

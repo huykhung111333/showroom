@@ -1,19 +1,55 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildActivityPulse,
+  buildActivityDigest,
   buildAssetHealth,
+  buildIssueDigest,
   buildOpsOverview,
+  buildPublishReadiness,
   classifyAssetIssues,
   classifyAssetTriageIssues,
   classifyProductIssues,
   classifyShowroomIssues,
   formatBytes,
+  selectVisualAssets,
   sortIssuesBySeverityAndDate,
+  normalizeOpsOverviewView,
 } from "../src/admin/opsOverviewModel.js";
 
 const NOW = new Date("2026-07-01T12:00:00.000Z");
 
 describe("ops overview model", () => {
+  it("normalizes dashboard view query values to attention", () => {
+    assert.equal(normalizeOpsOverviewView("assets"), "assets");
+    assert.equal(normalizeOpsOverviewView("not-a-view"), "attention");
+    assert.equal(normalizeOpsOverviewView(null), "attention");
+  });
+
+  it("groups issue digest by severity, area, and problem with concise examples", () => {
+    const digest = buildIssueDigest([
+      { id: "one", severity: "warning", area: "Asset", problemKey: "modelSize", item: "A", timestamp: "2026-07-01T09:00:00.000Z" },
+      { id: "two", severity: "critical", area: "Product", problemKey: "publishedModelNotReady", item: "B", timestamp: "2026-07-01T08:00:00.000Z" },
+      { id: "three", severity: "warning", area: "Asset", problemKey: "modelSize", item: "C", timestamp: "2026-07-01T11:00:00.000Z" },
+      { id: "four", severity: "warning", area: "Asset", problemKey: "modelSize", item: "D", timestamp: "2026-07-01T10:00:00.000Z" },
+    ]);
+
+    assert.deepEqual(digest.severity, { critical: 1, warning: 3, info: 0 });
+    assert.equal(digest.groups[0].severity, "critical");
+    assert.equal(digest.groups[1].count, 3);
+    assert.deepEqual(digest.groups[1].examples, ["C", "D"]);
+    assert.equal(digest.groups[1].latestTimestamp, "2026-07-01T11:00:00.000Z");
+  });
+
+  it("summarizes loaded activity without treating missing actors as one actor", () => {
+    assert.deepEqual(buildActivityDigest([
+      { success: true, actor: "admin" },
+      { success: false, actor: "admin" },
+      { success: true, actor: "editor" },
+      { success: true },
+    ]), { total: 4, successes: 3, failures: 1, uniqueActors: 2 });
+  });
+
   it("classifies referenced missing assets as critical", () => {
     const issues = classifyAssetIssues({
       id: "asset-missing",
@@ -103,6 +139,57 @@ describe("ops overview model", () => {
     assert.equal(overview.summary.products.published, 3);
     assert.equal(overview.summary.audit.recentFailures, 1);
     assert.equal(overview.issues[0].severity, "critical");
+  });
+
+  it("builds a seven-day activity pulse from real audit timestamps", () => {
+    const pulse = buildActivityPulse([
+      { id: "success-1", success: true, timestamp: "2026-06-29T08:00:00.000Z" },
+      { id: "failure-1", success: false, timestamp: "2026-06-29T09:00:00.000Z" },
+      { id: "success-2", success: true, createdAt: "2026-07-01T10:00:00.000Z" },
+      { id: "outside-window", success: true, timestamp: "2026-06-20T10:00:00.000Z" },
+    ], { now: NOW, days: 7 });
+
+    assert.equal(pulse.days.length, 7);
+    assert.deepEqual(pulse.days.at(-3), {
+      date: "2026-06-29",
+      timestamp: "2026-06-29T12:00:00.000Z",
+      successes: 1,
+      failures: 1,
+      total: 2,
+    });
+    assert.equal(pulse.successes, 2);
+    assert.equal(pulse.failures, 1);
+    assert.equal(pulse.total, 3);
+    assert.equal(pulse.maxDailyTotal, 2);
+  });
+
+  it("calculates publish readiness from active product and showroom states", () => {
+    const readiness = buildPublishReadiness({
+      products: { published: 7, draft: 2, archived: 9 },
+      showrooms: { published: 2, draft: 0, unlisted: 1, archived: 4 },
+    });
+
+    assert.deepEqual(readiness, {
+      score: 75,
+      ready: 9,
+      total: 12,
+      remaining: 3,
+      tone: "attention",
+    });
+    assert.equal(buildPublishReadiness({ products: {}, showrooms: {} }).score, null);
+  });
+
+  it("prioritizes real previews and keeps honest fallbacks for the visual shelf", () => {
+    const selected = selectVisualAssets([
+      { id: "old", kind: "MODEL", key: "models/old.glb", updatedAt: "2026-06-01T00:00:00.000Z", previewImage: { publicUrl: "https://assets.example/old.png" } },
+      { id: "none", kind: "MODEL", key: "models/no-preview.glb", updatedAt: "2026-07-01T00:00:00.000Z", previewImage: null },
+      { id: "new", kind: "HDR", key: "environments/new.hdr", updatedAt: "2026-06-30T00:00:00.000Z", previewImage: { url: "https://assets.example/new.png" } },
+    ]);
+
+    assert.deepEqual(selected.map((asset) => asset.id), ["new", "old", "none"]);
+    assert.equal(selected[0].previewUrl, "https://assets.example/new.png");
+    assert.equal(selected[2].previewUrl, null);
+    assert.equal(selectVisualAssets([{ id: "none", previewImage: null }]).length, 1);
   });
 
   it("sorts issues by severity before recency", () => {

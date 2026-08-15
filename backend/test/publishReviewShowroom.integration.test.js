@@ -135,6 +135,7 @@ test("ORG_EDITOR submits a Showroom draft for review; ORG_ADMIN approves — ato
   reviewIds.push(review.id);
   assert.equal(review.status, "SUBMITTED");
   assert.equal(review.targetType, "SHOWROOM");
+  assert.equal(review.draftVersion, "1", "review is bound to the validated draft revision");
 
   const approveRes = await api(`/admin/showrooms/${showroomId}/reviews/${review.id}/approve`, {
     method: "POST",
@@ -180,6 +181,125 @@ test("gap fix: direct /publish blocks ORG_EDITOR under REQUIRE_APPROVAL, still w
 
   const adminPublish = await api(`/admin/showrooms/${showroomForAdmin}/publish`, { method: "POST", auth: admin, body: {} });
   assert.equal(adminPublish.status, 200);
+});
+
+test("direct publish rejects a stale expected draft version without publishing a newer draft", async () => {
+  const org = await makeOrg("showroom-direct-publish-version");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+  const originalDraft = await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+
+  // Simulate a different editor saving after this operator began publishing.
+  await prisma.showroomDraft.update({
+    where: { showroomId },
+    data: {
+      configSnapshot: {
+        ...originalDraft.configSnapshot,
+        name: "Loft revised by another editor",
+      },
+      version: { increment: 1 },
+    },
+  });
+
+  const publishRes = await api(`/admin/showrooms/${showroomId}/publish`, {
+    method: "POST",
+    auth: admin,
+    body: { version: originalDraft.version },
+  });
+  assert.equal(publishRes.status, 409);
+
+  const showroom = await prisma.showroom.findUniqueOrThrow({ where: { id: showroomId } });
+  assert.equal(showroom.status, "DRAFT");
+  assert.equal(await prisma.showroomPublishedConfig.count({ where: { showroomId } }), 0);
+});
+
+test("draft saves reject a stale version and preserve the first editor's config", async () => {
+  const org = await makeOrg("showroom-draft-version");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+  const draft = await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+  const configFor = (name) => ({
+    ...draft.configSnapshot,
+    name,
+    roomConfig: draft.configSnapshot.roomConfig ?? {},
+  });
+
+  const first = await api(`/admin/showrooms/${showroomId}/draft`, {
+    method: "PATCH", auth: editor, body: { config: configFor("Loft saved first"), version: draft.version },
+  });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).version, draft.version + 1);
+
+  const stale = await api(`/admin/showrooms/${showroomId}/draft`, {
+    method: "PATCH", auth: editor, body: { config: configFor("Loft stale overwrite"), version: draft.version },
+  });
+  assert.equal(stale.status, 409);
+  const staleBody = await stale.json();
+  assert.equal(staleBody.details.code, "DRAFT_REVISION_CONFLICT");
+  assert.equal(staleBody.details.currentVersion, draft.version + 1);
+  assert.equal((await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } })).configSnapshot.name, "Loft saved first");
+});
+
+test("a draft edit racing approval never publishes the unreviewed Showroom snapshot", async () => {
+  const org = await makeOrg("showroom-approve-race");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const admin = await makeOrgUser(org.id, "ORG_ADMIN");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+  const review = await (await api(`/admin/showrooms/${showroomId}/reviews`, {
+    method: "POST", auth: editor, body: {},
+  })).json();
+  reviewIds.push(review.id);
+
+  const draft = await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+  const editedConfig = {
+    ...draft.configSnapshot,
+    name: "Loft (raced edit)",
+    roomConfig: draft.configSnapshot.roomConfig ?? {},
+  };
+  await Promise.all([
+    api(`/admin/showrooms/${showroomId}/reviews/${review.id}/approve`, { method: "POST", auth: admin, body: {} }),
+    api(`/admin/showrooms/${showroomId}/draft`, { method: "PATCH", auth: editor, body: { config: editedConfig } }),
+  ]);
+
+  const finalReview = await prisma.publishReview.findUniqueOrThrow({ where: { id: review.id } });
+  if (finalReview.status === "PUBLISHED") {
+    const published = await prisma.showroomPublishedConfig.findUniqueOrThrow({ where: { showroomId } });
+    assert.equal(published.configSnapshot.name, "Loft", "must only publish the reviewed candidate");
+  } else {
+    assert.equal(finalReview.status, "STALE", "an earlier edit makes the review stale");
+  }
+});
+
+test("a reject racing approval cannot rewrite an approved Showroom review", async () => {
+  const org = await makeOrg("showroom-approve-reject-race");
+  const editor = await makeOrgUser(org.id, "ORG_EDITOR");
+  const approver = await makeOrgUser(org.id, "ORG_ADMIN");
+  const reviewer = await makeOrgUser(org.id, "ORG_ADMIN");
+  const showroomId = await makeValidShowroom({ organizationId: org.id });
+  const review = await (await api(`/admin/showrooms/${showroomId}/reviews`, {
+    method: "POST", auth: editor, body: {},
+  })).json();
+  reviewIds.push(review.id);
+
+  // Both requests are allowed to observe SUBMITTED. The final conditional
+  // transition, not request timing, decides which terminal state wins.
+  const [approveRes, rejectRes] = await Promise.all([
+    api(`/admin/showrooms/${showroomId}/reviews/${review.id}/approve`, { method: "POST", auth: approver, body: {} }),
+    api(`/admin/showrooms/${showroomId}/reviews/${review.id}/reject`, { method: "POST", auth: reviewer, body: { comment: "race" } }),
+  ]);
+  const finalReview = await prisma.publishReview.findUniqueOrThrow({ where: { id: review.id } });
+  const showroom = await prisma.showroom.findUniqueOrThrow({ where: { id: showroomId } });
+
+  if (approveRes.status === 200) {
+    assert.equal(rejectRes.status, 409, "a later reject must not overwrite a successful approval");
+    assert.equal(finalReview.status, "PUBLISHED");
+    assert.equal(showroom.status, "PUBLISHED");
+  } else {
+    assert.equal(approveRes.status, 409);
+    assert.equal(rejectRes.status, 200);
+    assert.equal(finalReview.status, "REJECTED");
+    assert.equal(showroom.status, "DRAFT");
+  }
 });
 
 test("PATCHing a Showroom draft after submission immediately flips the active review to STALE", async () => {
@@ -326,6 +446,48 @@ test("SYSTEM_EDITOR can approve a routine on-hash Showroom review (not just over
   });
   assert.equal(approveRes.status, 200);
   assert.equal((await approveRes.json()).status, "PUBLISHED");
+});
+
+test("Showroom draft revisions are bounded, scoped, and restore through version CAS", async () => {
+  const editor = await makeSystemUser("SYSTEM_EDITOR");
+  const showroomId = await makeValidShowroom();
+  const initial = await (await api(`/admin/showrooms/${showroomId}`, { auth: editor })).json();
+  const firstConfig = { ...initial.draft.configSnapshot, roomConfig: initial.draft.configSnapshot.roomConfig ?? {}, description: "first saved change" };
+  const firstSave = await api(`/admin/showrooms/${showroomId}/draft`, { method: "PATCH", auth: editor, body: { version: initial.draft.version, config: firstConfig } });
+  assert.equal(firstSave.status, 200);
+  const first = await firstSave.json();
+  const secondSave = await api(`/admin/showrooms/${showroomId}/draft`, { method: "PATCH", auth: editor, body: { version: first.version, config: { ...first.configSnapshot, description: "second saved change" } } });
+  assert.equal(secondSave.status, 200);
+  const second = await secondSave.json();
+
+  const history = await (await api(`/admin/showrooms/${showroomId}/draft-revisions`, { auth: editor })).json();
+  assert.equal(history.total, 2);
+  assert.equal(history.data[0].draftVersion, second.version);
+  assert.equal(history.data[1].actorUserId, editor.userId);
+  assert.equal(Object.hasOwn(history.data[0], "configSnapshot"), false);
+
+  const staleRestore = await api(`/admin/showrooms/${showroomId}/draft-revisions/${history.data[1].id}/restore`, { method: "POST", auth: editor, body: { version: first.version } });
+  assert.equal(staleRestore.status, 409);
+  const restored = await api(`/admin/showrooms/${showroomId}/draft-revisions/${history.data[1].id}/restore`, { method: "POST", auth: editor, body: { version: second.version } });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json()).configSnapshot.description, "first saved change");
+  assert.equal((await prisma.showroomDraftRevision.count({ where: { showroomId } })), 3);
+  assert.equal((await prisma.showroomDraftRevision.findFirst({ where: { showroomId }, orderBy: { createdAt: "desc" } })).reason, "RESTORE");
+
+  let rollingDraft = await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+  for (let index = 0; index < 28; index += 1) {
+    const save = await api(`/admin/showrooms/${showroomId}/draft`, {
+      method: "PATCH",
+      auth: editor,
+      body: {
+        version: rollingDraft.version,
+        config: { ...rollingDraft.configSnapshot, description: `retention change ${index}` },
+      },
+    });
+    assert.equal(save.status, 200);
+    rollingDraft = await prisma.showroomDraft.findUniqueOrThrow({ where: { showroomId } });
+  }
+  assert.equal(await prisma.showroomDraftRevision.count({ where: { showroomId } }), 30);
 });
 
 async function waitForAudit(requestId) {

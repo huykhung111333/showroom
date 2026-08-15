@@ -23,16 +23,13 @@ const releaseVerifySource = await readFile(
   "utf8",
 );
 
-test("tracked dependency findings form a valid reachability inventory", () => {
+test("tracked dependency policy accepts a clean, empty inventory", () => {
   assert.deepEqual(validateDependencyAuditPolicy(policy), []);
-  assert.deepEqual(
-    [...new Set(policy.findings.map(({ workspace }) => workspace))].sort(),
-    ["backend", "frontend", "workers/asset-proxy"],
-  );
+  assert.deepEqual(policy.findings, []);
 });
 
 test("temporary exceptions require an owner, mitigation, and future expiry", () => {
-  const invalid = structuredClone(policy);
+  const invalid = structuredClone(fixture.policy);
   const exception = invalid.findings.find(
     ({ disposition }) => disposition === "temporary-exception",
   );
@@ -50,7 +47,7 @@ test("temporary exceptions require an owner, mitigation, and future expiry", () 
 });
 
 test("production high and critical findings cannot be silently monitored", () => {
-  const invalid = structuredClone(policy);
+  const invalid = structuredClone(fixture.policy);
   const finding = invalid.findings.find(
     ({ auditScope, severity }) =>
       auditScope === "production" && ["high", "critical"].includes(severity),

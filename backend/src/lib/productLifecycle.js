@@ -13,7 +13,7 @@ export const productConfigInclude = {
 };
 
 export function serializeProduct(req, product) {
-  const { modelAsset, thumbnailAsset, publishedConfig, ...productFields } = product;
+  const { modelAsset, thumbnailAsset, publishedConfig, draft: _draft, ...productFields } = product;
   const modelKey = modelAsset?.key ?? (product.modelUrl || null);
   const thumbnailKey = thumbnailAsset?.key ?? null;
   const snapshot = publishedConfig?.configSnapshot && typeof publishedConfig.configSnapshot === "object"

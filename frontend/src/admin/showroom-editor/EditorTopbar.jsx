@@ -1,4 +1,5 @@
-import { ArrowLeft, EyeOff, Save, Send } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Save, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { findActiveReview, findLastResolvedReview } from "../editor/publishReviewLogic";
 import { publishActionLabelKey } from "../showroomEditorHelpers";
 import { hasPendingLocalCaptures } from "../../stores/mediaGallery.js";
@@ -21,8 +22,11 @@ export function EditorTopbar({
   checklist,
   sceneHealth,
   clearEditorSelection,
+  onOpenReadiness,
   setLeftPanelTab,
   previewUrl,
+  visitorPreviewActive,
+  onToggleVisitorPreview,
   saveDraft,
   showroomMeta,
   setConfirmUnpublish,
@@ -34,6 +38,15 @@ export function EditorTopbar({
   publish,
   t,
 }) {
+  const [statusOpen, setStatusOpen] = useState(false);
+  const sceneHeadingRef = useRef(null);
+  useEffect(() => {
+    if (!statusOpen) return;
+    sceneHeadingRef.current?.focus();
+  }, [statusOpen]);
+  const openSceneStatus = () => {
+    setStatusOpen(true);
+  };
   return (
     <header className="v2-editor-topbar">
       <div className="v2-topbar-left">
@@ -72,10 +85,10 @@ export function EditorTopbar({
           </button>
           <button
             type="button"
-            className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid ? "success" : "warning"}`}
+            className={`v2-workspace-chip v2-workspace-chip--${checklist?.valid && !checklist?.stale ? "success" : "warning"}`}
             aria-label={`${publishStatusText}. ${t("shell.openPublishReadiness")}`}
             title={checklist?.valid ? t("shell.publishReadyTitle") : t("shell.publishNotReadyTitle")}
-            onClick={clearEditorSelection}
+            onClick={onOpenReadiness}
           >
             {publishStatusText}
           </button>
@@ -84,13 +97,19 @@ export function EditorTopbar({
             className={`v2-workspace-chip v2-workspace-chip--${sceneHealth.level}`}
             aria-label={`${sceneStatusText}. ${t("shell.openPerformanceStatus")}`}
             title={t("shell.sceneHealthTitle")}
-            onClick={clearEditorSelection}
+            onClick={openSceneStatus}
           >
             {sceneStatusText}
           </button>
         </div>
+        <button type="button" className="v2-toolbar-btn v2-workspace-overflow" onClick={() => setStatusOpen((open) => !open)} aria-expanded={statusOpen}>
+          {t("shell.workspaceStatus")}
+        </button>
+        <button type="button" className={`v2-toolbar-btn${visitorPreviewActive ? " v2-toolbar-btn--primary" : ""}`} aria-pressed={visitorPreviewActive} onClick={onToggleVisitorPreview} title={t(visitorPreviewActive ? "shell.exitVisitorPreviewTitle" : "shell.visitorPreviewTitle")}>
+          <Eye size={15} /> {t(visitorPreviewActive ? "shell.exitVisitorPreview" : "shell.visitorPreview")}
+        </button>
         <a className="v2-toolbar-btn" href={previewUrl()} target="_blank" rel="noreferrer" title={t("shell.previewTitle")}>{t("shell.preview")}</a>
-        <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving"} title={t("shell.saveTitle")}>
+        <button type="button" className="v2-toolbar-btn" onClick={() => saveDraft(true)} disabled={autosaveStatus === "saving" || publishing} title={t("shell.saveTitle")}>
           <Save size={15} /> {t("shell.save")}
         </button>
         {["PUBLISHED", "UNLISTED"].includes(showroomMeta?.status) && (
@@ -111,7 +130,7 @@ export function EditorTopbar({
             }
             return (
               <>
-                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={submitForReview} disabled={publishing} title={t("shell.publishTitleAction")}>
+                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={submitForReview} disabled={publishing || autosaveStatus === "saving"} title={t("shell.publishTitleAction")}>
                   <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t("shell.submitForReview")}
                 </button>
                 {lastResolvedReview?.status === "REJECTED" && (
@@ -122,12 +141,24 @@ export function EditorTopbar({
           })()
         ) : (
           directPublishAllowed && (
-            <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing} title={t("shell.publishTitleAction")}>
+            <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={publish} disabled={publishing || autosaveStatus === "saving"} title={t("shell.publishTitleAction")}>
               <Send size={15} /> {publishing ? t("shell.publishingEllipsis") : t(publishActionLabelKey(showroomMeta?.status))}
             </button>
           )
         )}
       </div>
+      {statusOpen && (
+        <div className="v2-workspace-status-popover" role="dialog" aria-label={t("shell.workspaceStatus")}>
+          <button type="button" className="v2-workspace-chip" onClick={() => { clearEditorSelection(); setLeftPanelTab("waypoints"); setStatusOpen(false); }}>{navigationStatusText}</button>
+          <button type="button" className="v2-workspace-chip" onClick={() => { onOpenReadiness(); setStatusOpen(false); }}>{publishStatusText}</button>
+          <section>
+            <h2 ref={sceneHeadingRef} tabIndex={-1}>{t("shell.performanceStatus")}</h2>
+            <p>{sceneStatusText}</p>
+            <p>{t("shell.sceneHealthTitle")}</p>
+          </section>
+          <button type="button" className="v2-toolbar-btn" onClick={() => setStatusOpen(false)}>{t("shell.close")}</button>
+        </div>
+      )}
     </header>
   );
 }

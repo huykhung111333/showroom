@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSceneLifecycleController } from "../src/scene-preparation/sceneLifecycleController.js";
-import { sanitizeProduct3dAttributes } from "../src/monitoring.js";
+import { sanitizeProduct3dAttributes, sanitizeShowroomEditorAttributes } from "../src/monitoring.js";
 
 const manifest = [
   { id: "model", required: true, canDegrade: false },
@@ -66,4 +66,24 @@ test("sanitizeProduct3dAttributes whitelists retry_count without hashing it like
   assert.equal(safe.retry_count, "2");
   assert.equal(safe.unlisted_key, undefined, "keys outside the whitelist must be dropped");
   assert.ok(!safe.generation.includes("secret-product"), "generation must be opaque, never the raw model URL");
+});
+
+test("showroom editor funnel attributes are closed-vocabulary and never retain content", () => {
+  const safe = sanitizeShowroomEditorAttributes({
+    action: "publish",
+    result: "failed",
+    reason: "conflict",
+    source: "readiness",
+    showroomId: "private-showroom-id",
+    assetName: "secret catalogue name",
+    url: "https://cdn.example/private.glb",
+    message: "free text must never be emitted",
+  });
+
+  assert.deepEqual(safe, {
+    action: "publish",
+    result: "failed",
+    reason: "conflict",
+    source: "readiness",
+  });
 });

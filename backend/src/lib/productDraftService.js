@@ -54,13 +54,14 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
             : {}),
           ...nextConfig,
         });
+    const listProjection = buildDraftListProjection(merged, existing);
 
     if (baseRevision != null) {
       // Conditional write: a concurrent save that already advanced the revision
       // makes this match 0 rows → the caller's edit is stale.
       const result = await client.productDraft.updateMany({
         where: { productId, revision: baseRevision },
-        data: { configSnapshot: merged, revision: { increment: 1 } },
+        data: { configSnapshot: merged, ...listProjection, revision: { increment: 1 } },
       });
       if (result.count === 0) {
         throw new ApiError(409, "Draft has changed since it was last loaded", {
@@ -73,19 +74,55 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
 
     return client.productDraft.update({
       where: { productId },
-      data: { configSnapshot: merged, revision: { increment: 1 } },
+      data: { configSnapshot: merged, ...listProjection, revision: { increment: 1 } },
     });
   }
 
-  return client.productDraft.create({
-    data: {
-      id: randomUUID(),
-      productId,
-      configSnapshot: normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {})),
-      revision: 1,
-      ...createPreviewToken(),
-    },
-  });
+  if (baseRevision != null && baseRevision !== 0) {
+    throw new ApiError(409, "Draft has changed since it was last loaded", {
+      code: "DRAFT_REVISION_CONFLICT",
+      currentRevision: 0,
+    });
+  }
+
+  const configSnapshot = normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {}));
+  try {
+    return await client.productDraft.create({
+      data: {
+        id: randomUUID(),
+        productId,
+        configSnapshot,
+        ...buildDraftListProjection(configSnapshot),
+        revision: 1,
+        ...createPreviewToken(),
+      },
+    });
+  } catch (error) {
+    // A competing first edit may have inserted the draft after our read. Do
+    // not turn that race into a last-write-wins create; surface the same
+    // revision conflict contract used by existing drafts.
+    if (baseRevision === 0 && error?.code === "P2002") {
+      const current = await client.productDraft.findUnique({ where: { productId } });
+      throw new ApiError(409, "Draft has changed since it was last loaded", {
+        code: "DRAFT_REVISION_CONFLICT",
+        currentRevision: current?.revision ?? 1,
+      });
+    }
+    throw error;
+  }
+}
+
+function buildDraftListProjection(configSnapshot, previous = {}) {
+  const name = typeof configSnapshot?.name === "string" ? configSnapshot.name.trim() : "";
+  const hasDescription = Object.prototype.hasOwnProperty.call(configSnapshot ?? {}, "description")
+    && (typeof configSnapshot.description === "string" || configSnapshot.description === null);
+
+  return {
+    listName: name || previous.listName || "",
+    ...(hasDescription
+      ? { listDescription: configSnapshot.description }
+      : { listDescription: previous.listDescription ?? null }),
+  };
 }
 
 export async function validateProductDraftForPublish(productId, actor, client = prisma, options = {}) {

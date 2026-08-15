@@ -20,6 +20,7 @@ test("studio upgrade writes explicit defaults while preserving ceiling lights", 
   assert.equal(upgraded.renderProfile, MODERN_LIGHTING_PROFILE);
   assert.equal(upgraded.ambientIntensity, DEFAULT_AMBIENT_INTENSITY);
   assert.equal(upgraded.exposure, RENDERER_EXPOSURE);
+  assert.deepEqual(upgraded.sun, { syncExterior: true });
   assert.deepEqual(upgraded.ceilingLights, ceilingLights);
 });
 
@@ -166,6 +167,7 @@ test("window-daylight preset opts into transparent shadows and preserves authore
 
   assert.equal(preset.renderProfile, MODERN_LIGHTING_PROFILE);
   assert.equal(preset.transparentShadowMode, "pass-through");
+  assert.deepEqual(preset.sun, { syncExterior: true });
   assert.deepEqual(preset.dirTarget, [0, 1, 0]);
   assert.equal(preset.dirColor, "#ffd7a3");
   assert.equal(preset.dirShadowIntensity, 0.85);

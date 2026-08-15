@@ -58,6 +58,13 @@ await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
 await mkdir(path.join(storageDirectory, "environments"), { recursive: true });
 await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
+// This model deliberately has no seeded Product. It allows editor E2E tests
+// to exercise the real "create Product from placement" recovery path without
+// making the renderer fetch a non-existent fixture URL.
+await writeFile(path.join(storageDirectory, "models", "e2e-product-source.glb"), glbFixture());
+for (let index = 0; index < 101; index += 1) {
+  await writeFile(path.join(storageDirectory, "models", `e2e-editor-paging-${String(index).padStart(3, "0")}.glb`), glbFixture());
+}
 await writeFile(path.join(storageDirectory, "images", "chair-gallery.png"), pngFixture());
 await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), hdrFixture());
 await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), hdrFixture());

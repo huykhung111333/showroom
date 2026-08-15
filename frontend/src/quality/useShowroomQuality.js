@@ -54,9 +54,9 @@ export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
 // metric to pass in, so tiering is device-capability-only (no
 // triangle/texture-count downgrade), which still covers the gap that was
 // actually flagged: nothing scaled with device at all.
-export function useShowroomQuality({ previewTier = "auto" } = {}) {
+export function useShowroomQuality({ previewTier = "auto", runtimeTier } = {}) {
   const capability = useMemo(() => detectProductCapability(), []);
   const detectedTier = useMemo(() => selectProductQualityTier({ capability }), [capability]);
-  const tier = resolveShowroomQualityTier({ detectedTier, previewTier });
-  return useMemo(() => getShowroomQualityProfile(tier), [tier]);
+  const tier = resolveShowroomQualityTier({ detectedTier: runtimeTier ?? detectedTier, previewTier });
+  return useMemo(() => ({ ...getShowroomQualityProfile(tier), detectedTier, capability }), [capability, detectedTier, tier]);
 }

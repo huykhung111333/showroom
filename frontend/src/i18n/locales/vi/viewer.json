@@ -79,8 +79,18 @@
     "notAvailable": "Showroom này hiện không khả dụng.",
     "preparingAriaLabel": "Đang chuẩn bị showroom",
     "preparingTitle": "Đang chuẩn bị showroom…",
+    "preparingFailed": "Cảnh 3D không thể tải xong.",
+    "retryPreparation": "Thử tải lại cảnh",
     "backToShowrooms": "Showroom",
     "share": "Chia sẻ",
+    "qualityLabel": "Chất lượng hiển thị",
+    "qualityActual": "Asset: {{assetTier}} · Kết xuất: {{rendererTier}}",
+    "quality": {
+      "auto": "Tự động",
+      "high": "Cao",
+      "balanced": "Cân bằng",
+      "constrained": "Tiết kiệm dữ liệu"
+    },
     "enterShowroom": "Vào showroom",
     "resumeExploring": "Nhấn để tiếp tục khám phá",
     "relockPrompt": "Tiếp tục khám phá",

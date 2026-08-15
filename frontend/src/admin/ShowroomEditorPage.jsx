@@ -1,11 +1,14 @@
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls, TransformControls } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OrbitControls, TransformControls, useEnvironment, useGLTF, useTexture } from "@react-three/drei";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Raycaster, Vector3 } from "three";
 import "../showroom-v2/showroomV2.css";
 import { SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
 import { useShowroomQuality } from "../quality/useShowroomQuality";
+import { useShowroomSceneLifecycle } from "../quality/useShowroomSceneLifecycle";
+import { ScenePreparationCoordinator } from "../scene-preparation/ScenePreparationCoordinator";
+import { withRetryCacheBuster } from "../scene-preparation/resourceRetryUrl";
 import { mergeSceneMetrics } from "../showroom-v2/sceneMetrics";
 import { AdminError, useToast } from "./AdminCommon";
 import {
@@ -23,12 +26,10 @@ import { SceneWarmupBridge } from "../showroom-v2/SceneWarmupBridge";
 import { ShowroomPostProcessing } from "../showroom-v2/ShowroomPostProcessing";
 import {
   clampSpawnToMovementBounds,
-  directionToYawDegrees,
   getEyeHeight,
   getMovementBounds,
   getSpawnPoint,
   normalizeSpawnDirection,
-  yawDegreesToDirection,
 } from "../showroom-v2/roomGeometry";
 import {
   placementModelKey,
@@ -49,7 +50,6 @@ import {
   TRANSFORM_TOOL_MODES,
   boundsEqual,
   getOverlappingPlacementCandidates,
-  resolveCanvasShortcut,
   shouldClearSelectionFromPointer,
 } from "../showroom-v2/editorInteraction";
 import {
@@ -92,14 +92,25 @@ import {
   setEntryWaypoint,
   setNavigationMode,
   updateWaypoint,
+  yawPitchToDirection,
 } from "../showroom-v2/waypointNavigation";
-import { EditorCameraController } from "./showroom-editor/cameraControls";
+import { EditorCameraController, WaypointPreviewCameraController } from "./showroom-editor/cameraControls";
+import { createWaypointPreviewPose } from "./showroom-editor/waypointPreview";
 import {
   CeilingLightPlacementController,
   CeilingLightPlacementToolbar,
 } from "./showroom-editor/CeilingLightPlacementController";
 import { useShowroomDraftActions, useShowroomDraftState } from "./showroom-editor/useShowroomDraftController";
 import { useLocalCapturePromotion } from "./showroom-editor/useLocalCapturePromotion";
+import { derivePendingWorkState } from "./showroom-editor/pendingWorkState";
+import { resolveReadinessIssueTarget } from "./showroom-editor/publishReadiness";
+import { useShowroomAssetQuery } from "./showroom-editor/useShowroomAssetQuery";
+import { resolvePlacementAtView } from "./showroom-editor/placementAtView";
+import { CreateProductDialog } from "./showroom-editor/CreateProductDialog";
+import { commandToCanvasTool, resolveEditorCommandShortcut } from "./showroom-editor/editorCommands";
+import { normalizeTransformSnap, snapPlacementTransformPatch } from "./showroom-editor/transformSnap";
+import { alignPlacementPatches, distributePlacementPatches } from "./showroom-editor/batchLayout";
+import { DEFAULT_EDITOR_LAYOUT, EDITOR_LAYOUT_STORAGE_KEY, clampWidth, normalizeEditorLayout } from "./showroom-editor/editorLayoutState";
 import { EditorDialogs } from "./showroom-editor/EditorDialogs";
 import { PromotionBanner } from "./showroom-editor/PromotionBanner";
 import { EditorTopbar } from "./showroom-editor/EditorTopbar";
@@ -115,6 +126,7 @@ import {
 } from "./showroom-editor/CanvasBridges";
 import {
   CanvasAssetLoadingOverlay,
+  CanvasSceneRecoveryNotice,
   CanvasGuidance,
   FloatingCanvasToolbar,
   ViewGizmo,
@@ -123,10 +135,29 @@ import { ScenePanel } from "./showroom-editor/ScenePanel";
 import { MediaGalleryInspector } from "./showroom-editor/MediaGalleryInspector";
 import { Inspector } from "./showroom-editor/Inspector";
 import { useShowroomEditorStore } from "../stores/useShowroomEditorStore";
+import { hasPendingLocalCaptures } from "../stores/mediaGallery";
 import { FpsCounter } from "../canvas/FpsCounter";
+import { recordShowroomEditorEvent } from "../monitoring";
 import { ORBIT_MAX_POLAR_ANGLE } from "../canvas/orbitConstants";
 
 const AUTOSAVE_MS = 1200;
+const TRANSFORM_SNAP_STORAGE_KEY = "showroom-editor-transform-snap";
+
+function loadTransformSnapPreference() {
+  try {
+    return normalizeTransformSnap(JSON.parse(window.localStorage.getItem(TRANSFORM_SNAP_STORAGE_KEY) ?? "null"));
+  } catch {
+    return normalizeTransformSnap(null);
+  }
+}
+
+function loadEditorLayoutPreference() {
+  try {
+    return normalizeEditorLayout(JSON.parse(window.localStorage.getItem(EDITOR_LAYOUT_STORAGE_KEY) ?? "null"));
+  } catch {
+    return DEFAULT_EDITOR_LAYOUT;
+  }
+}
 
 
 export function ShowroomEditorPage({
@@ -149,11 +180,14 @@ export function ShowroomEditorPage({
   const draftState = useShowroomDraftState();
   const { conflict, conflictBusy, sessionExpired, setSessionExpired, saveError, setSaveError, publishing, reviews, setReviews } = draftState;
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [unpublishBusy, setUnpublishBusy] = useState(false);
   const [assets, setAssets] = useState([]);
+  const sceneAssetQuery = useShowroomAssetQuery(adminApiKey, { enabled: Boolean(showroomId) });
   const [environments, setEnvironments] = useState([]);
   const [linkedProducts, setLinkedProducts] = useState([]);
   const [linkedProductsAssetId, setLinkedProductsAssetId] = useState(null);
   const [productsLoading, setProductsLoading] = useState(false);
+  const [productCreateContext, setProductCreateContext] = useState(null);
   const permissions = me?.permissions;
   const directPublishAllowed = canPublishDirect(permissions);
   const submitForReviewAllowed = !directPublishAllowed && canSubmitForReview(permissions);
@@ -167,7 +201,11 @@ export function ShowroomEditorPage({
   const [requestedCanvasTool, setRequestedCanvasTool] = useState(CANVAS_TOOLS.SELECT);
   const [modifierState, setModifierState] = useState({ altKey: false, spaceKey: false, rightMouse: false, dragging: false });
   const [transformDragging, setTransformDragging] = useState(false);
+  const [transformSnap, setTransformSnap] = useState(loadTransformSnapPreference);
+  const [transformSnapBypassed, setTransformSnapBypassed] = useState(false);
+  const [editorLayout, setEditorLayout] = useState(loadEditorLayoutPreference);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [visitorPreviewActive, setVisitorPreviewActive] = useState(false);
   const [coachDismissed, setCoachDismissed] = useState(() => {
     try {
       return window.localStorage.getItem("showroom-editor-canvas-coach-dismissed") === "1";
@@ -185,15 +223,15 @@ export function ShowroomEditorPage({
     textures: 0,
     triangles: 0,
   });
-  const [resourceProgress, setResourceProgress] = useState({ active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 });
-  const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  const [resourceProgressState, setResourceProgressState] = useState({ generation: null, active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 });
+  const [loadedModelsState, setLoadedModelsState] = useState({ generation: null, urls: [] });
   // Only ever latched true by SceneWarmupBridge once it finishes warming up
   // the GPU (shader compile / texture upload / shadow maps) for a load cycle
   // that has already completed — never reset directly. Combined with the live
   // combinedLoading value below to derive the actual "safe to reveal" state,
   // so a later load cycle (e.g. adding an asset mid-session) re-hides the
   // canvas immediately without needing an effect to reset this flag.
-  const [warmedUp, setWarmedUp] = useState(false);
+  const [warmedUpGeneration, setWarmedUpGeneration] = useState(null);
   const [boundsByPlacementId, setBoundsByPlacementId] = useState({});
   const [spawnObject, setSpawnObject] = useState(null);
   const [selectedLightObject, setSelectedLightObject] = useState(null);
@@ -206,6 +244,7 @@ export function ShowroomEditorPage({
   const [distributionPreview, setDistributionPreview] = useState({ showroomId: null, lights: null });
   const [placingWaypoint, setPlacingWaypoint] = useState(false);
   const [selectedWaypointId, setSelectedWaypointId] = useState(null);
+  const [waypointPreviewId, setWaypointPreviewId] = useState(null);
   const [selectedLightId, setSelectedLightId] = useState(null);
   const [selectedLightKind, setSelectedLightKind] = useState(null);
   const [lightAimPlacementId, setLightAimPlacementId] = useState(null);
@@ -216,20 +255,37 @@ export function ShowroomEditorPage({
   const objectRefs = useRef(new Map());
   const modelRefs = useRef(new Map());
   const orbitRef = useRef(null);
+  const cancelWaypointPreviewRef = useRef(() => {});
+  const waypointPreviewPoseRef = useRef(null);
+  const waypointPreviewRestoreRef = useRef(null);
+  const visitorPreviewRestoreRef = useRef(null);
+  const editorOpenedAtRef = useRef(null);
   const pointerIntentRef = useRef(null);
   const spawnRef = useRef(null);
   const viewportRef = useRef(null);
   const clickRaycasterRef = useRef(null);
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
+  const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
   const checklist = useShowroomEditorStore((state) => state.checklist);
   const selectedPlacementId = useShowroomEditorStore((state) => state.selectedPlacementId);
+  const selectedPlacementIds = useShowroomEditorStore((state) => state.selectedPlacementIds);
   const hoveredPlacementId = useShowroomEditorStore((state) => state.hoveredPlacementId);
   // Ref used to detect selection changes during render (avoids useEffect + setState cascade).
   const prevSelectionRef = useRef(selectedPlacementId);
   const isDirty = useShowroomEditorStore((state) => state.isDirty);
   const autosaveStatus = useShowroomEditorStore((state) => state.autosaveStatus);
   const showroomMeta = useShowroomEditorStore((state) => state.showroomMeta);
+  const pendingWork = useMemo(
+    () => derivePendingWorkState({
+      autosaveStatus,
+      conflict,
+      hasPendingCapture: hasPendingLocalCaptures(config),
+      isDirty,
+      sessionExpired,
+    }),
+    [autosaveStatus, config, conflict, isDirty, sessionExpired],
+  );
   useEffect(() => {
     onDocumentTitleChange?.(!loadState.loading && !loadState.error ? showroomMeta?.name : null);
   }, [loadState.error, loadState.loading, onDocumentTitleChange, showroomMeta?.name]);
@@ -240,6 +296,7 @@ export function ShowroomEditorPage({
   const updateConfig = useShowroomEditorStore((state) => state.updateConfig);
   const updateRoomConfig = useShowroomEditorStore((state) => state.updateRoomConfig);
   const updateEnvironmentConfig = useShowroomEditorStore((state) => state.updateEnvironmentConfig);
+  const updateExteriorConfig = useShowroomEditorStore((state) => state.updateExteriorConfig);
   const updateLightingConfig = useShowroomEditorStore((state) => state.updateLightingConfig);
   const addGalleryImage = useShowroomEditorStore((state) => state.addGalleryImage);
   const updateGalleryImage = useShowroomEditorStore((state) => state.updateGalleryImage);
@@ -251,10 +308,15 @@ export function ShowroomEditorPage({
   const resolveLocalCapture = useShowroomEditorStore((state) => state.resolveLocalCapture);
   const addPlacement = useShowroomEditorStore((state) => state.addPlacement);
   const duplicatePlacement = useShowroomEditorStore((state) => state.duplicatePlacement);
+  const duplicatePlacements = useShowroomEditorStore((state) => state.duplicatePlacements);
   const removePlacement = useShowroomEditorStore((state) => state.removePlacement);
+  const removePlacements = useShowroomEditorStore((state) => state.removePlacements);
+  const copyPlacements = useShowroomEditorStore((state) => state.copyPlacements);
+  const pastePlacements = useShowroomEditorStore((state) => state.pastePlacements);
   const selectPlacement = useShowroomEditorStore((state) => state.selectPlacement);
   const setHoveredPlacement = useShowroomEditorStore((state) => state.setHoveredPlacement);
   const updatePlacement = useShowroomEditorStore((state) => state.updatePlacement);
+  const updatePlacements = useShowroomEditorStore((state) => state.updatePlacements);
   const undo = useShowroomEditorStore((state) => state.undo);
   const redo = useShowroomEditorStore((state) => state.redo);
   const placements = useMemo(() => config.placements ?? [], [config.placements]);
@@ -283,15 +345,6 @@ export function ShowroomEditorPage({
   const selectedObject = selectedPlacement ? objectRefs.current.get(selectedPlacement.id) : null;
   // eslint-disable-next-line react-hooks/refs -- pre-existing, see above
   const selectedModel = selectedPlacement ? modelRefs.current.get(selectedPlacement.id) : null;
-  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(canvasPlacements), [canvasPlacements]);
-  const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
-  const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
-  const assetLoading = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
-  const combinedLoading = assetLoading || resourceProgress.active;
-  const sceneReady = placements.length === 0 || (warmedUp && !combinedLoading);
-  const loadingPercent = expectedModelUrls.length > 0
-    ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
-    : Math.round(resourceProgress.progress ?? 100);
   const display = useMemo(() => normalizeEditorDisplay(editorDisplay), [editorDisplay]);
   const readyEnvironments = useMemo(
     () => environments.filter((environment) => environment.status === "PUBLIC" && environment.hdrReady === true && environment.hdrPublicUrl),
@@ -397,6 +450,142 @@ export function ShowroomEditorPage({
     },
   }), [config, renderedLightingConfig, selectedEnvironment]);
 
+  // The editor shares the viewer's generation-scoped lifecycle instead of
+  // treating drei's global progress singleton as readiness. A model or HDR
+  // that never settles now reaches a bounded, recoverable state.
+  const sourceModelUrls = useMemo(() => uniqueVisibleModelUrls(canvasPlacements), [canvasPlacements]);
+  const sourceEnvironmentUrl = sceneConfig.environmentConfig?.hdrReady === false
+    ? null
+    : sceneConfig.environmentConfig?.hdrPublicUrl ?? null;
+  const sceneManifest = useMemo(() => [
+    ...sourceModelUrls.map((url, index) => ({ id: `model:${index}`, url, required: true, canDegrade: false })),
+    ...(sourceEnvironmentUrl ? [{ id: "environment", url: sourceEnvironmentUrl, required: true, canDegrade: true }] : []),
+  ], [sourceEnvironmentUrl, sourceModelUrls]);
+  const sceneGeneration = useMemo(
+    () => `${showroomId}:${JSON.stringify(sceneManifest.map((item) => [item.id, item.url]))}`,
+    [sceneManifest, showroomId],
+  );
+  const addAssetAtView = useCallback((asset) => {
+    const camera = orbitRef.current?.object;
+    const direction = new Vector3(0, -0.35, -1);
+    camera?.getWorldDirection?.(direction);
+    const position = resolvePlacementAtView({
+      cameraPosition: camera?.position?.toArray?.(),
+      cameraDirection: direction.toArray(),
+      cameraTarget: orbitRef.current?.target?.toArray?.(),
+      movementBounds: waypointMovementBounds,
+      placements,
+      boundsByPlacementId,
+    });
+    addPlacement(asset, { position });
+    if (placements.length === 0) {
+      recordShowroomEditorEvent("showroom_editor.first_asset_placed", { source: "asset_library", result: "succeeded" });
+    }
+  }, [addPlacement, boundsByPlacementId, placements, waypointMovementBounds]);
+  const resourceProgress = useMemo(
+    () => resourceProgressState.generation === sceneGeneration
+      ? resourceProgressState
+      : { active: false, errors: [], item: "", loaded: 0, progress: 100, total: 0 },
+    [resourceProgressState, sceneGeneration],
+  );
+  const loadedModelUrls = useMemo(
+    () => loadedModelsState.generation === sceneGeneration ? loadedModelsState.urls : [],
+    [loadedModelsState, sceneGeneration],
+  );
+  const warmedUp = warmedUpGeneration === sceneGeneration;
+  const lifecycle = useShowroomSceneLifecycle({
+    generation: sceneGeneration,
+    manifest: sceneManifest,
+    timeouts: Object.fromEntries(sceneManifest.map((item) => [item.id, item.id === "environment" ? 12_000 : 30_000])),
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TRANSFORM_SNAP_STORAGE_KEY, JSON.stringify(transformSnap));
+    } catch {
+      // A blocked storage preference must not prevent authoring.
+    }
+  }, [transformSnap]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EDITOR_LAYOUT_STORAGE_KEY, JSON.stringify(editorLayout));
+    } catch {
+      // Layout preferences are non-critical.
+    }
+  }, [editorLayout]);
+
+  useEffect(() => {
+    const updateBypass = (event) => setTransformSnapBypassed(Boolean(event.shiftKey));
+    const clearBypass = () => setTransformSnapBypassed(false);
+    window.addEventListener("keydown", updateBypass);
+    window.addEventListener("keyup", updateBypass);
+    window.addEventListener("blur", clearBypass);
+    return () => {
+      window.removeEventListener("keydown", updateBypass);
+      window.removeEventListener("keyup", updateBypass);
+      window.removeEventListener("blur", clearBypass);
+    };
+  }, []);
+  const lifecycleState = lifecycle.state;
+  const resourceIdBySourceUrl = useMemo(
+    () => new Map(sceneManifest.map((item) => [item.url, item.id])),
+    [sceneManifest],
+  );
+  const runtimePlacements = useMemo(() => canvasPlacements.map((placement) => {
+    const sourceUrl = placement.modelUrl || placement.asset?.publicUrl || null;
+    const resourceId = sourceUrl ? resourceIdBySourceUrl.get(sourceUrl) : null;
+    const attempt = resourceId ? lifecycleState.attempts[resourceId] ?? 0 : 0;
+    if (!sourceUrl || attempt === 0) return placement;
+    const retryUrl = withRetryCacheBuster(sourceUrl, attempt);
+    return {
+      ...placement,
+      modelUrl: retryUrl,
+      asset: placement.asset ? { ...placement.asset, publicUrl: retryUrl } : placement.asset,
+    };
+  }), [canvasPlacements, lifecycleState.attempts, resourceIdBySourceUrl]);
+  const runtimeEnvironmentUrl = sourceEnvironmentUrl
+    ? withRetryCacheBuster(sourceEnvironmentUrl, lifecycleState.attempts.environment ?? 0)
+    : null;
+  // A failed/timed-out HDR must not keep a suspense promise alive forever.
+  // Temporarily remove it from the runtime scene so the default studio light
+  // can render and the operator can retry the exact resource from the notice.
+  const environmentUnavailable = ["failed", "timed_out"].includes(lifecycleState.resources.environment);
+  const runtimeSceneConfig = useMemo(() => ({
+    ...sceneConfig,
+    environmentConfig: {
+      ...sceneConfig.environmentConfig,
+      hdrReady: environmentUnavailable ? false : sceneConfig.environmentConfig?.hdrReady,
+      hdrPublicUrl: environmentUnavailable ? null : runtimeEnvironmentUrl,
+    },
+  }), [environmentUnavailable, runtimeEnvironmentUrl, sceneConfig]);
+  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(runtimePlacements), [runtimePlacements]);
+  const resourceIdByRuntimeUrl = useMemo(() => {
+    const ids = new Map();
+    for (const sourceUrl of sourceModelUrls) {
+      const id = resourceIdBySourceUrl.get(sourceUrl);
+      ids.set(withRetryCacheBuster(sourceUrl, lifecycleState.attempts[id] ?? 0), id);
+    }
+    if (sourceEnvironmentUrl) ids.set(runtimeEnvironmentUrl, "environment");
+    return ids;
+  }, [lifecycleState.attempts, resourceIdBySourceUrl, runtimeEnvironmentUrl, sourceEnvironmentUrl, sourceModelUrls]);
+  const loadedModelUrlSet = useMemo(() => new Set(loadedModelUrls), [loadedModelUrls]);
+  const loadedCriticalAssets = expectedModelUrls.filter((url) => loadedModelUrlSet.has(url)).length;
+  const hasUnreportedModelLoads = expectedModelUrls.length > 0 && loadedCriticalAssets < expectedModelUrls.length;
+  const assetLoading = hasUnreportedModelLoads && resourceProgress.active;
+  const hasTrackedResources = sceneManifest.length > 0;
+  const lifecycleLoading = hasTrackedResources && ["loading", "assembled"].includes(lifecycleState.status);
+  const lifecycleFailed = hasTrackedResources && lifecycleState.status === "failed";
+  const combinedLoading = lifecycleLoading || assetLoading || (!warmedUp && resourceProgress.active);
+  // Decorations with no fetchable model (for example an incomplete placement
+  // surfaced by readiness validation) do not have a warm-up resource. They
+  // must not hide normal camera/view controls forever merely because there is
+  // nothing for SceneWarmupBridge to report ready.
+  const sceneReady = !hasTrackedResources || (warmedUp && !combinedLoading && !lifecycleFailed);
+  const loadingPercent = expectedModelUrls.length > 0
+    ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
+    : Math.round(resourceProgress.progress ?? 100);
+
   const handlePreviewModernLighting = useCallback(() => {
     setLightingPreview({
       showroomId,
@@ -450,7 +639,7 @@ export function ShowroomEditorPage({
     [placements, sceneMetrics.drawCalls, sceneMetrics.textures, sceneMetrics.triangles],
   );
   const navigationStatusText = `${t("shell.navigationLabel")}: ${navigation.mode === "guided_waypoints" ? t("shell.guided") : t("waypoints.freeRoam")}`;
-  const publishStatusText = `${t("shell.publishLabel")}: ${checklist?.valid ? t("shell.ready") : t("shell.issues")}`;
+  const publishStatusText = `${t("shell.publishLabel")}: ${checklist?.valid && !checklist?.stale ? t("shell.ready") : t("shell.issues")}`;
   const sceneStatusText = `${t("shell.sceneLabel")}: ${sceneHealth.label}`;
   const canvasVersionKey = useMemo(
     () => JSON.stringify({
@@ -465,6 +654,7 @@ export function ShowroomEditorPage({
         placementModelKey(placement),
       ]),
       environmentConfig: sceneConfig.environmentConfig,
+      exteriorConfig: sceneConfig.exteriorConfig,
       lightingConfig: config.lightingConfig,
       roomConfig: config.roomConfig,
       selectedPlacementId,
@@ -472,8 +662,28 @@ export function ShowroomEditorPage({
       editorDisplay: display,
       viewportOptions,
     }),
-    [canvasPlacements, config.lightingConfig, config.roomConfig, config.spaceType, display, hoveredPlacementId, sceneConfig.environmentConfig, selectedPlacementId, viewportOptions],
+    [canvasPlacements, config.lightingConfig, config.roomConfig, config.spaceType, display, hoveredPlacementId, sceneConfig.environmentConfig, sceneConfig.exteriorConfig, selectedPlacementId, viewportOptions],
   );
+  // R3F treats renderer/camera configuration as imperative store updates.
+  // Keep these structural props referentially stable during ordinary editor
+  // state changes (selection, bounds reports, asset paging), otherwise a
+  // dense scene can repeatedly reconfigure the Canvas and recurse through
+  // its resize subscription.
+  const canvasDpr = useMemo(() => [1, quality.dpr], [quality.dpr]);
+  const canvasGl = useMemo(() => ({
+    antialias: true,
+    alpha: false,
+    preserveDrawingBuffer: true,
+    toneMappingExposure: lightingRuntime.exposure,
+  }), [lightingRuntime.exposure]);
+  const canvasShadows = useMemo(
+    () => (lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false),
+    [lightingRuntime.shadowsEnabled, quality.shadowEnabled],
+  );
+  const canvasCamera = useMemo(() => ({
+    position: config.startCamera?.position ?? [5, 4, 7],
+    fov: config.startCamera?.fov ?? 50,
+  }), [config.startCamera?.fov, config.startCamera?.position]);
 
   const invalidateCanvas = useCallback(() => {
     invalidateCanvasRef.current?.();
@@ -483,7 +693,14 @@ export function ShowroomEditorPage({
     invalidateCanvas();
   }, [canvasVersionKey, invalidateCanvas]);
 
-  const handleSceneReady = useCallback(() => setWarmedUp(true), []);
+  const handleSceneReady = useCallback(() => {
+    setWarmedUpGeneration((current) => current === sceneGeneration ? current : sceneGeneration);
+    if (hasTrackedResources) lifecycle.completeRendererPreparation("ready");
+    recordShowroomEditorEvent("showroom_editor.ready", { result: "succeeded" });
+    if (editorOpenedAtRef.current != null) {
+      recordShowroomEditorEvent("showroom_editor.task_duration", { action: "open_to_ready", result: "succeeded" }, performance.now() - editorOpenedAtRef.current);
+    }
+  }, [hasTrackedResources, lifecycle, sceneGeneration]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -495,12 +712,18 @@ export function ShowroomEditorPage({
 
   const refreshChecklist = useCallback(async ({ showLoading = true } = {}) => {
     if (!showroomId) return null;
+    const validationState = useShowroomEditorStore.getState();
     if (showLoading) setChecklistLoading(true);
     try {
       const nextChecklist = await validateShowroomEditor(showroomId, adminApiKey);
-      setChecklist(nextChecklist);
+      setChecklist(nextChecklist, {
+        expectedEditRevision: validationState.editRevision,
+        expectedDraftVersion: validationState.draftVersion,
+      });
+      recordShowroomEditorEvent("showroom_editor.validation", { source: "readiness", result: nextChecklist.valid ? "succeeded" : "failed", reason: nextChecklist.valid ? "valid" : "invalid" });
       return nextChecklist;
     } catch (error) {
+      recordShowroomEditorEvent("showroom_editor.validation", { source: "readiness", result: "failed", reason: error?.status === 401 ? "session" : "request" });
       setSaveError(error);
       return null;
     } finally {
@@ -536,6 +759,8 @@ export function ShowroomEditorPage({
         setAssets([...modelAssets, ...imageAssets]);
         setEnvironments(environmentItems);
         setLoadState({ loading: false, error: null });
+        editorOpenedAtRef.current = performance.now();
+        recordShowroomEditorEvent("showroom_editor.opened", { result: "succeeded" });
         void refreshChecklist();
       } catch (error) {
         if (error.name !== "AbortError") setLoadState({ loading: false, error });
@@ -577,12 +802,12 @@ export function ShowroomEditorPage({
     if (!selectedPlacement || selectedPlacement.editorLocked) return;
     const object = objectRefs.current.get(selectedPlacement.id);
     if (!object) return;
-    updatePlacement(selectedPlacement.id, {
+    updatePlacement(selectedPlacement.id, snapPlacementTransformPatch({
       position: object.position.toArray(),
       rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
       scale: object.scale.toArray(),
-    }, "transform_placement");
-  }, [selectedPlacement, updatePlacement]);
+    }, transformSnap, { bypass: transformSnapBypassed }), "transform_placement");
+  }, [selectedPlacement, transformSnap, transformSnapBypassed, updatePlacement]);
 
   const setSpawnFromObject = useCallback(() => {
     const object = spawnRef.current;
@@ -627,12 +852,25 @@ export function ShowroomEditorPage({
   }
 
   const back = useCallback(() => {
-    if (isDirty || autosaveStatus === "saving") {
+    if (!pendingWork.canLeaveSafely) {
       setConfirmLeave(true);
       return;
     }
     onNavigate("/admin/showrooms");
-  }, [autosaveStatus, isDirty, onNavigate]);
+  }, [onNavigate, pendingWork.canLeaveSafely]);
+
+  // Browser reload/close bypasses the app router. Only arm the native prompt
+  // while something can still be lost, so a clean editor never nags users.
+  useEffect(() => {
+    if (pendingWork.canLeaveSafely) return undefined;
+    const warnBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [pendingWork.canLeaveSafely]);
 
   const refreshLinkedProducts = useCallback(async () => {
     if (!selectedPlacement?.assetId) return;
@@ -650,30 +888,11 @@ export function ShowroomEditorPage({
     }
   }, [adminApiKey, selectedPlacement, setSaveError]);
 
-  const createProductForPlacement = useCallback(async () => {
+  const openProductCreateDialog = useCallback(() => {
     if (!selectedPlacement?.assetId) return;
     const suggestedName = selectedPlacement.instanceLabel || selectedPlacement.asset?.metadata?.name || t("createProduct.newProductDefaultName");
-    const name = window.prompt(t("createProduct.productNamePrompt"), suggestedName);
-    if (!name?.trim()) return;
-
-    const popup = window.open("about:blank", "_blank");
-    if (!popup) {
-      setSaveError(new Error(t("createProduct.popupBlocked")));
-      return;
-    }
-    popup.document.title = t("createProduct.creatingProduct");
-    popup.document.body.textContent = t("createProduct.creatingProduct");
-
-    try {
-      const created = await createProductDraft(name.trim(), adminApiKey, {
-        modelAssetId: selectedPlacement.assetId,
-      });
-      popup.location.href = `${created.editorUrl}?closeOnPublish=1`;
-    } catch (error) {
-      popup.close();
-      setSaveError(error);
-    }
-  }, [adminApiKey, selectedPlacement, setSaveError, t]);
+    setProductCreateContext({ assetId: selectedPlacement.assetId, initialName: suggestedName });
+  }, [selectedPlacement, t]);
 
   // X3 (MAINT-001): local-capture/promotion saga — see
   // showroom-editor/useLocalCapturePromotion.js. Called here (same position
@@ -711,8 +930,36 @@ export function ShowroomEditorPage({
     keepMyChanges,
     changeStatus,
     publish,
+    restoreDraftRevision,
     submitForReview,
   } = useShowroomDraftActions(draftState, { showroomId, adminApiKey, toast, t, resolvePendingLocalCaptures });
+
+  const discardAndUnpublish = useCallback(async () => {
+    setUnpublishBusy(true);
+    try {
+      const changed = await changeStatus("DRAFT");
+      if (changed) setConfirmUnpublish(false);
+    } finally {
+      setUnpublishBusy(false);
+    }
+  }, [changeStatus]);
+
+  const saveAndUnpublish = useCallback(async () => {
+    setUnpublishBusy(true);
+    try {
+      const saved = await saveDraft(false);
+      if (!saved) {
+        // A conflict/session failure needs its dedicated recovery dialog, not
+        // a destructive-status dialog layered on top of it.
+        setConfirmUnpublish(false);
+        return;
+      }
+      const changed = await changeStatus("DRAFT");
+      if (changed) setConfirmUnpublish(false);
+    } finally {
+      setUnpublishBusy(false);
+    }
+  }, [changeStatus, saveDraft]);
 
   useEffect(() => {
     // Pause autosave while a conflict or session-expiry is pending so we do not
@@ -742,8 +989,22 @@ export function ShowroomEditorPage({
   }, [updatePlacement]);
 
   const handlePlacementPatch = useCallback((patch) => {
-    if (selectedPlacement) updatePlacement(selectedPlacement.id, patch);
-  }, [selectedPlacement, updatePlacement]);
+    if (selectedPlacement) updatePlacement(
+      selectedPlacement.id,
+      snapPlacementTransformPatch(patch, transformSnap, { bypass: transformSnapBypassed }),
+    );
+  }, [selectedPlacement, transformSnap, transformSnapBypassed, updatePlacement]);
+
+  const selectedPlacements = useMemo(
+    () => placements.filter((placement) => selectedPlacementIds.includes(placement.id)),
+    [placements, selectedPlacementIds],
+  );
+  const applyBatchLayout = useCallback((operation, axis, edge = "center") => {
+    const patches = operation === "distribute"
+      ? distributePlacementPatches(selectedPlacements, boundsByPlacementId, axis)
+      : alignPlacementPatches(selectedPlacements, boundsByPlacementId, axis, edge);
+    updatePlacements(patches, `${operation}_placements_${axis}_${edge}`);
+  }, [boundsByPlacementId, selectedPlacements, updatePlacements]);
 
   const handleUnlockPlacement = useCallback(() => {
     if (selectedPlacement) updatePlacement(selectedPlacement.id, { editorLocked: false }, "unlock_placement");
@@ -818,14 +1079,21 @@ export function ShowroomEditorPage({
     invalidateCanvas();
   }, [ceilingLights, invalidateCanvas, localLights]);
 
-  const handleSelectPlacement = useCallback((placementId) => {
+  const handleSelectPlacement = useCallback((placementId, event) => {
+    if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
     setSelectedWaypointId(null);
     setSelectedLightId(null);
     setSelectedLightKind(null);
     setSelectedLightObject(null);
     if (placementId) setLightAimPlacementId(placementId);
-    selectPlacement(placementId);
-  }, [selectPlacement]);
+    const additive = Boolean(event?.ctrlKey || event?.metaKey);
+    const anchorIndex = placements.findIndex((placement) => placement.id === selectedPlacementId);
+    const targetIndex = placements.findIndex((placement) => placement.id === placementId);
+    const rangeIds = event?.shiftKey && anchorIndex >= 0 && targetIndex >= 0
+      ? placements.slice(Math.min(anchorIndex, targetIndex), Math.max(anchorIndex, targetIndex) + 1).map((placement) => placement.id)
+      : null;
+    selectPlacement(placementId, { additive, rangeIds });
+  }, [placements, selectPlacement, selectedPlacementId, waypointPreviewId]);
 
   // Placement hit-proxies are padded AABBs (see HIT_PROXY_PADDING) so they can
   // overlap when items sit close together; a click can then land on a
@@ -853,27 +1121,31 @@ export function ShowroomEditorPage({
   }, []);
 
   const handleCanvasPlacementClick = useCallback((placementId, event) => {
+    if (visitorPreviewActive) return;
     if (activeCanvasTool === CANVAS_TOOLS.CAMERA || modifierState.dragging) return;
     if (placingLightOnSurface) return;
     handleSelectPlacement(resolveClickedPlacement(placementId, event));
-  }, [activeCanvasTool, handleSelectPlacement, modifierState.dragging, placingLightOnSurface, resolveClickedPlacement]);
+  }, [activeCanvasTool, handleSelectPlacement, modifierState.dragging, placingLightOnSurface, resolveClickedPlacement, visitorPreviewActive]);
 
   const handlePlacementDoubleClick = useCallback((placementId, event) => {
+    if (visitorPreviewActive) return;
     const resolvedId = resolveClickedPlacement(placementId, event);
     handleSelectPlacement(resolvedId);
     focusPlacementById(resolvedId);
-  }, [focusPlacementById, handleSelectPlacement, resolveClickedPlacement]);
+  }, [focusPlacementById, handleSelectPlacement, resolveClickedPlacement, visitorPreviewActive]);
 
   const handleSelectWaypoint = useCallback((waypointId) => {
+    if (waypointPreviewId && waypointId !== waypointPreviewId) cancelWaypointPreviewRef.current(false);
     selectPlacement(null);
     setSelectedLightId(null);
     setSelectedLightKind(null);
     setSelectedLightObject(null);
     setSelectedWaypointId(waypointId);
     focusWaypoint(waypointId);
-  }, [focusWaypoint, selectPlacement]);
+  }, [focusWaypoint, selectPlacement, waypointPreviewId]);
 
   const handleSelectLight = useCallback((lightId, lightKind = "ceiling") => {
+    if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
     selectPlacement(null);
     setSelectedWaypointId(null);
     setSelectedLightObject(null);
@@ -883,15 +1155,16 @@ export function ShowroomEditorPage({
       setLeftPanelTab("lighting");
       focusLightById(lightId, lightKind);
     }
-  }, [focusLightById, selectPlacement]);
+  }, [focusLightById, selectPlacement, waypointPreviewId]);
 
   const handleSelectLightNoFocus = useCallback((lightId, lightKind = "ceiling") => {
+    if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
     selectPlacement(null);
     setSelectedWaypointId(null);
     setSelectedLightObject(null);
     setSelectedLightId(lightId);
     setSelectedLightKind(lightId ? lightKind : null);
-  }, [selectPlacement]);
+  }, [selectPlacement, waypointPreviewId]);
 
   const handleStartPlaceLightOnSurface = useCallback((type) => {
     setPlacingLightType(type === CEILING_LIGHT_TYPES.SPOT ? CEILING_LIGHT_TYPES.SPOT : CEILING_LIGHT_TYPES.PANEL);
@@ -1095,6 +1368,7 @@ export function ShowroomEditorPage({
   }, [boundsByPlacementId, handleUpdateCeilingLight, lightAimPlacementId, selectedPlacementId]);
 
   const handleCanvasPointerDown = useCallback((event) => {
+    if (visitorPreviewActive) return;
     pointerIntentRef.current = {
       altKey: Boolean(event.altKey || modifierState.altKey),
       button: event.button,
@@ -1105,7 +1379,7 @@ export function ShowroomEditorPage({
       spaceKey: Boolean(modifierState.spaceKey),
       targetType: "background",
     };
-  }, [activeCanvasTool, modifierState.altKey, modifierState.rightMouse, modifierState.spaceKey]);
+  }, [activeCanvasTool, modifierState.altKey, modifierState.rightMouse, modifierState.spaceKey, visitorPreviewActive]);
 
   const handleCanvasPointerUp = useCallback((event) => {
     if (!pointerIntentRef.current) return;
@@ -1113,6 +1387,7 @@ export function ShowroomEditorPage({
   }, []);
 
   const handlePointerMissed = useCallback((event) => {
+    if (visitorPreviewActive) return;
     if (placingLightOnSurface) {
       pointerIntentRef.current = null;
       return;
@@ -1130,9 +1405,22 @@ export function ShowroomEditorPage({
     const pointerUp = pointerDown.lastUp ?? { clientX: event.clientX, clientY: event.clientY };
     if (shouldClearSelectionFromPointer(pointerDown, pointerUp) && !modifierState.dragging) clearEditorSelection();
     pointerIntentRef.current = null;
-  }, [activeCanvasTool, clearEditorSelection, modifierState.altKey, modifierState.dragging, modifierState.rightMouse, modifierState.spaceKey, placingLightOnSurface]);
+  }, [activeCanvasTool, clearEditorSelection, modifierState.altKey, modifierState.dragging, modifierState.rightMouse, modifierState.spaceKey, placingLightOnSurface, visitorPreviewActive]);
 
-  const handleBrowseAssets = useCallback(() => setLeftPanelTab("assets"), []);
+  const handleBrowseAssets = useCallback(() => {
+    cancelWaypointPreviewRef.current(false);
+    setLeftPanelTab("assets");
+  }, []);
+
+  const toggleEditorPanel = useCallback((side) => {
+    const key = side === "left" ? "leftCollapsed" : "rightCollapsed";
+    setEditorLayout((current) => ({ ...current, [key]: !current[key] }));
+  }, []);
+
+  const resizeEditorPanel = useCallback((side, delta) => {
+    const key = side === "left" ? "leftWidth" : "rightWidth";
+    setEditorLayout((current) => ({ ...current, [key]: clampWidth(current[key] + delta, current[key]) }));
+  }, []);
 
   const handleCanvasInvalidateReady = useCallback((invalidate) => {
     invalidateCanvasRef.current = invalidate;
@@ -1142,8 +1430,22 @@ export function ShowroomEditorPage({
     setSceneMetrics((current) => mergeSceneMetrics(current, metrics));
   }, []);
   const handleResourceProgress = useCallback((progress) => {
-    setResourceProgress(progress);
-  }, []);
+    setResourceProgressState((current) => {
+      const next = { generation: sceneGeneration, ...progress };
+      const sameErrors = current.errors.length === next.errors.length
+        && current.errors.every((error, index) => error === next.errors[index]);
+      if (
+        current.generation === next.generation
+        && current.active === next.active
+        && current.item === next.item
+        && current.loaded === next.loaded
+        && current.progress === next.progress
+        && current.total === next.total
+        && sameErrors
+      ) return current;
+      return next;
+    });
+  }, [sceneGeneration]);
 
   const focusSelectedPlacement = useCallback(() => {
     if (!selectedPlacementId) return;
@@ -1162,39 +1464,124 @@ export function ShowroomEditorPage({
     focusSelectedPlacement();
   }, [focusLightById, focusSelectedPlacement, focusWaypoint, selectedLight, selectedWaypoint]);
 
+  const executeEditorCommand = useCallback((commandId) => {
+    // Window key events may land after Zustand has committed an undo/redo but
+    // before React has replaced this callback's closure. Read selection from
+    // the store at command time so rapid keyboard sequences never operate on
+    // the previous render's selection.
+    const currentEditorState = useShowroomEditorStore.getState();
+    const currentSelectedPlacementIds = currentEditorState.selectedPlacementIds;
+    const currentSelectedPlacement = currentEditorState.draftConfig.placements?.find(
+      (placement) => placement.id === currentEditorState.selectedPlacementId,
+    );
+    const tool = commandToCanvasTool(commandId);
+    if (tool) {
+      if (TRANSFORM_TOOL_MODES[tool] && !currentSelectedPlacement) return false;
+      setCanvasTool(tool);
+      return true;
+    }
+    if (commandId === "save") {
+      void saveDraft();
+      return true;
+    }
+    if (commandId === "undo") {
+      undo();
+      return true;
+    }
+    if (commandId === "redo") {
+      redo();
+      return true;
+    }
+    if (commandId === "focus") {
+      focusSelectedCanvasItem();
+      return true;
+    }
+    if (commandId === "delete-selected") {
+      // Match the outliner action menu: a lock protects transforms, not an
+      // intentional remove (which remains recoverable through Undo).
+      if (!currentSelectedPlacement) return false;
+      removePlacements(currentSelectedPlacementIds);
+      return true;
+    }
+    if (commandId === "duplicate-selected") {
+      if (currentSelectedPlacementIds.length === 0) return false;
+      duplicatePlacements(currentSelectedPlacementIds);
+      return true;
+    }
+    if (commandId === "copy-selected") {
+      if (currentSelectedPlacementIds.length === 0) return false;
+      copyPlacements(currentSelectedPlacementIds);
+      return true;
+    }
+    if (commandId === "paste") {
+      if (useShowroomEditorStore.getState().placementClipboard.length === 0) return false;
+      pastePlacements();
+      return true;
+    }
+    if (commandId === "escape") {
+      if (placingLightOnSurface) {
+        stopLightPlacement();
+      } else if (placingWaypoint) {
+        setPlacingWaypoint(false);
+      } else if (activeCanvasTool === CANVAS_TOOLS.CAMERA) {
+        setCanvasTool(CANVAS_TOOLS.SELECT);
+      } else {
+        clearEditorSelection();
+      }
+      return true;
+    }
+    return false;
+  }, [activeCanvasTool, clearEditorSelection, copyPlacements, duplicatePlacements, focusSelectedCanvasItem, pastePlacements, placingLightOnSurface, placingWaypoint, redo, removePlacements, saveDraft, setCanvasTool, stopLightPlacement, undo]);
+
+  // Register the global shortcut listener once. Rebinding it whenever a save,
+  // selection, or tool state re-renders creates a small unsubscribe/subscribe
+  // gap; a fast Ctrl+Z immediately after Save can otherwise be lost in a
+  // production build. The listener reads current state from refs/store below.
+  const editorKeyboardContextRef = useRef(null);
+  const executeEditorCommandRef = useRef(null);
+  useLayoutEffect(() => {
+    editorKeyboardContextRef.current = {
+      cameraNavigationActive,
+      placingLightOnSurface,
+      stopLightPlacement,
+    };
+    executeEditorCommandRef.current = executeEditorCommand;
+  }, [cameraNavigationActive, executeEditorCommand, placingLightOnSurface, stopLightPlacement]);
+
   useEffect(() => {
     function handleKeyDown(event) {
+      const context = editorKeyboardContextRef.current;
+      const modalOpen = Boolean(document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]'));
+      // Dialogs own their keyboard interaction completely. This check must
+      // precede the surface-light Enter shortcut as well as normal commands.
+      if (modalOpen) return;
       if (
-        placingLightOnSurface
+        context?.placingLightOnSurface
         && event.key === "Enter"
         && !event.target?.closest?.("input, textarea, select, [contenteditable='true']")
       ) {
         event.preventDefault();
-        stopLightPlacement();
+        context.stopLightPlacement();
         return;
       }
-      const shortcut = resolveCanvasShortcut(event, { cameraNavigationActive });
-      if (!shortcut) return;
-      if (shortcut.action !== "camera-key") event.preventDefault();
-      if (shortcut.action === "tool") {
-        setCanvasTool(shortcut.tool);
-      } else if (shortcut.action === "focus") {
-        focusSelectedCanvasItem();
-      } else if (shortcut.action === "escape") {
-        if (placingLightOnSurface) {
-          stopLightPlacement();
-        } else if (placingWaypoint) {
-          setPlacingWaypoint(false);
-        } else if (activeCanvasTool === CANVAS_TOOLS.CAMERA) {
-          setCanvasTool(CANVAS_TOOLS.SELECT);
-        } else {
-          clearEditorSelection();
-        }
-      }
+      // Same timing rule as executeEditorCommand: this listener is deliberately
+      // global, so resolve eligibility from the current editor state instead
+      // of the render that registered the listener.
+      const currentEditorState = useShowroomEditorStore.getState();
+      const commandId = resolveEditorCommandShortcut(event, {
+        cameraNavigationActive: Boolean(context?.cameraNavigationActive),
+        canDeleteSelection: Boolean(currentEditorState.selectedPlacementId),
+        canCopySelection: currentEditorState.selectedPlacementIds.length > 0,
+        canPaste: currentEditorState.placementClipboard.length > 0,
+        modalOpen,
+      });
+      if (!commandId) return;
+      if (commandId !== "camera-key") event.preventDefault();
+      executeEditorCommandRef.current?.(commandId);
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeCanvasTool, cameraNavigationActive, clearEditorSelection, focusSelectedCanvasItem, placingLightOnSurface, placingWaypoint, setCanvasTool, stopLightPlacement]);
+  }, []);
 
   const resetCameraView = useCallback(() => {
     if (!orbitRef.current) return;
@@ -1242,19 +1629,152 @@ export function ShowroomEditorPage({
     invalidateCanvas();
   }, [eyeHeight, invalidateCanvas, spawnPoint]);
 
-  const previewFromWaypoint = useCallback((waypointId) => {
+  // A local-only visitor pass: current unsaved edits are rendered but are never
+  // persisted. The external preview link remains available for sharing a
+  // server-backed draft with another reviewer.
+  const enterVisitorPreview = useCallback(() => {
+    if (!orbitRef.current || visitorPreviewActive) return;
+    cancelWaypointPreviewRef.current(false);
+    const controls = orbitRef.current;
+    visitorPreviewRestoreRef.current = {
+      activeTool: requestedCanvasTool,
+      position: controls.object.position.toArray(),
+      target: controls.target.toArray(),
+    };
+    const entry = navigation.mode === "guided_waypoints"
+      ? navigation.waypoints.find((waypoint) => waypoint.isEntry) ?? navigation.waypoints[0]
+      : null;
+    const position = entry
+      ? [entry.position[0], entry.position[1] + eyeHeight, entry.position[2]]
+      : [spawnPoint.position[0], spawnPoint.position[1] + eyeHeight, spawnPoint.position[2]];
+    const direction = entry
+      ? yawPitchToDirection(entry.facingYaw ?? 0, entry.facingPitch ?? 0)
+      : spawnPoint.direction;
+    controls.object.position.fromArray(position);
+    controls.target.set(position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]);
+    controls.update();
+    setCanvasTool(CANVAS_TOOLS.CAMERA);
+    setVisitorPreviewActive(true);
+    recordShowroomEditorEvent("showroom_editor.preview_entered", { source: "in_editor", result: "succeeded" });
+    invalidateCanvas();
+  }, [eyeHeight, invalidateCanvas, navigation.mode, navigation.waypoints, requestedCanvasTool, setCanvasTool, spawnPoint, visitorPreviewActive]);
+
+  const exitVisitorPreview = useCallback(() => {
+    const restore = visitorPreviewRestoreRef.current;
+    if (restore && orbitRef.current) {
+      orbitRef.current.object.position.fromArray(restore.position);
+      orbitRef.current.target.fromArray(restore.target);
+      orbitRef.current.update();
+      setCanvasTool(restore.activeTool);
+    }
+    visitorPreviewRestoreRef.current = null;
+    setVisitorPreviewActive(false);
+    invalidateCanvas();
+  }, [invalidateCanvas, setCanvasTool]);
+
+  useEffect(() => {
+    if (!visitorPreviewActive) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      exitVisitorPreview();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exitVisitorPreview, visitorPreviewActive]);
+
+  const startWaypointPreview = useCallback((waypointId) => {
     if (!orbitRef.current) return;
     const waypoint = navigation.waypoints.find((w) => w.id === waypointId);
     if (!waypoint) return;
-    const direction = yawDegreesToDirection(waypoint.facingYaw ?? 0);
     const controls = orbitRef.current;
-    const position = [waypoint.position[0], waypoint.position[1] + eyeHeight, waypoint.position[2]];
-    const target = [position[0] + direction[0], position[1] + direction[1], position[2] + direction[2]];
-    controls.object.position.fromArray(position);
-    controls.target.fromArray(target);
+    waypointPreviewRestoreRef.current = {
+      position: controls.object.position.toArray(),
+      target: controls.target.toArray(),
+    };
+    waypointPreviewPoseRef.current = createWaypointPreviewPose(waypoint, eyeHeight);
+    const pose = waypointPreviewPoseRef.current;
+    const direction = yawPitchToDirection(pose.yaw, pose.pitch);
+    controls.object.position.fromArray(pose.position);
+    controls.target.set(pose.position[0] + direction[0], pose.position[1] + direction[1], pose.position[2] + direction[2]);
     controls.update();
+    setWaypointPreviewId(waypointId);
     invalidateCanvas();
   }, [eyeHeight, invalidateCanvas, navigation.waypoints]);
+
+  const cancelWaypointPreview = useCallback((restoreCamera = true) => {
+    const restore = waypointPreviewRestoreRef.current;
+    if (restoreCamera && restore && orbitRef.current) {
+      orbitRef.current.object.position.fromArray(restore.position);
+      orbitRef.current.target.fromArray(restore.target);
+      orbitRef.current.update();
+      invalidateCanvas();
+    }
+    waypointPreviewPoseRef.current = null;
+    waypointPreviewRestoreRef.current = null;
+    setWaypointPreviewId(null);
+  }, [invalidateCanvas]);
+
+  useEffect(() => {
+    cancelWaypointPreviewRef.current = cancelWaypointPreview;
+  }, [cancelWaypointPreview]);
+
+  const handleLeftPanelTabChange = useCallback((tab) => {
+    if (tab === "waypoints") {
+      selectPlacement(null);
+      setSelectedLightId(null);
+      setSelectedLightKind(null);
+      setSelectedLightObject(null);
+    }
+    if (tab !== "waypoints" && waypointPreviewId) cancelWaypointPreview(false);
+    setLeftPanelTab(tab);
+  }, [cancelWaypointPreview, selectPlacement, waypointPreviewId]);
+
+  const openPublishReadiness = useCallback(() => {
+    clearEditorSelection();
+    handleLeftPanelTabChange("scene");
+    window.requestAnimationFrame(() => {
+      document.getElementById("showroom-publish-readiness")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }, [clearEditorSelection, handleLeftPanelTabChange]);
+
+  const focusReadinessIssue = useCallback((issue) => {
+    const target = resolveReadinessIssueTarget(issue, config);
+    if (target.type === "placement" && target.id) {
+      handleLeftPanelTabChange("scene");
+      handleSelectPlacement(target.id);
+      return;
+    }
+    if (target.type === "waypoint" && target.id) {
+      handleLeftPanelTabChange("waypoints");
+      handleSelectWaypoint(target.id);
+      return;
+    }
+    if (target.type === "ceiling_light" && target.id) {
+      handleLeftPanelTabChange("lighting");
+      handleSelectLight(target.id, "ceiling");
+      return;
+    }
+    if (target.type === "local_light" && target.id) {
+      handleLeftPanelTabChange("lighting");
+      handleSelectLight(target.id, "local");
+      return;
+    }
+    clearEditorSelection();
+    handleLeftPanelTabChange(target.type === "media" ? "media" : target.type === "lighting" ? "lighting" : target.type === "waypoints" ? "waypoints" : "scene");
+    if (target.type === "showroom") openPublishReadiness();
+  }, [clearEditorSelection, config, handleLeftPanelTabChange, handleSelectLight, handleSelectPlacement, handleSelectWaypoint, openPublishReadiness]);
+
+  useEffect(() => {
+    if (!waypointPreviewId) return undefined;
+    function onKeyDown(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      cancelWaypointPreview();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cancelWaypointPreview, waypointPreviewId]);
 
   const armWaypointPlacement = useCallback(() => {
     setCanvasTool(CANVAS_TOOLS.SELECT);
@@ -1280,24 +1800,32 @@ export function ShowroomEditorPage({
     updateRoomConfig({ navigation: updateWaypoint(navigation, waypointId, patch) }, "update_waypoint");
   }, [navigation, updateRoomConfig]);
 
+  const saveWaypointPreview = useCallback(() => {
+    const pose = waypointPreviewPoseRef.current;
+    if (!pose || !waypointPreviewId) return;
+    if (orbitRef.current) {
+      const direction = yawPitchToDirection(pose.yaw, pose.pitch);
+      orbitRef.current.target.set(
+        pose.position[0] + direction[0],
+        pose.position[1] + direction[1],
+        pose.position[2] + direction[2],
+      );
+      orbitRef.current.update();
+    }
+    handleUpdateWaypoint(waypointPreviewId, {
+      facingYaw: roundTransform(pose.yaw),
+      facingPitch: roundTransform(pose.pitch),
+    });
+    waypointPreviewPoseRef.current = null;
+    waypointPreviewRestoreRef.current = null;
+    setWaypointPreviewId(null);
+  }, [handleUpdateWaypoint, waypointPreviewId]);
+
   const setTransformFromWaypoint = useCallback(() => {
     if (!selectedWaypointObject || !selectedWaypointId) return;
     const { x, z } = selectedWaypointObject.position;
     handleUpdateWaypoint(selectedWaypointId, { position: [roundTransform(x), 0, roundTransform(z)] });
   }, [handleUpdateWaypoint, selectedWaypointId, selectedWaypointObject]);
-
-  // Pairs with "Preview from waypoint": after that jumps the camera to the
-  // waypoint and the operator orbits to a better-looking direction, this reads
-  // the camera's current horizontal look direction back into facingYaw — same
-  // idea as setSpawnFromCamera for the free-roam spawn point.
-  const setWaypointFacingFromCamera = useCallback(() => {
-    if (!orbitRef.current || !selectedWaypointId) return;
-    const camera = orbitRef.current.object;
-    const direction = new Vector3();
-    camera.getWorldDirection(direction);
-    const facingYaw = directionToYawDegrees([direction.x, 0, direction.z]);
-    handleUpdateWaypoint(selectedWaypointId, { facingYaw });
-  }, [handleUpdateWaypoint, selectedWaypointId]);
 
   const handleSetNavigationMode = useCallback((mode) => {
     if (mode !== "free_roam") {
@@ -1397,10 +1925,51 @@ export function ShowroomEditorPage({
 
   const handlePlacementModelLoad = useCallback((url) => {
     if (url) {
-      setLoadedModelUrls((current) => current.includes(url) ? current : [...current, url]);
+      setLoadedModelsState((current) => {
+        const urls = current.generation === sceneGeneration ? current.urls : [];
+        // GLTF effects and instanced groups may report the same cached model
+        // again after an editor parent render. Preserve object identity for a
+        // true duplicate so React/R3F does not reconfigure Canvas in a loop.
+        if (current.generation === sceneGeneration && urls.includes(url)) return current;
+        return { generation: sceneGeneration, urls: [...urls, url] };
+      });
+      const resourceId = resourceIdByRuntimeUrl.get(url);
+      if (resourceId) lifecycle.reportResourceReady(resourceId);
     }
     invalidateCanvas();
-  }, [invalidateCanvas]);
+  }, [invalidateCanvas, lifecycle, resourceIdByRuntimeUrl, sceneGeneration]);
+
+  const handlePlacementModelError = useCallback((url) => {
+    const resourceId = resourceIdByRuntimeUrl.get(url);
+    if (resourceId) lifecycle.reportResourceFailed(resourceId, "model_load_failed");
+    invalidateCanvas();
+  }, [invalidateCanvas, lifecycle, resourceIdByRuntimeUrl]);
+
+  const handleEnvironmentLoad = useCallback((url) => {
+    if (url === runtimeEnvironmentUrl) lifecycle.reportResourceReady("environment");
+  }, [lifecycle, runtimeEnvironmentUrl]);
+
+  const handleEnvironmentError = useCallback((url) => {
+    if (url === runtimeEnvironmentUrl) lifecycle.reportResourceFailed("environment", "environment_load_failed");
+  }, [lifecycle, runtimeEnvironmentUrl]);
+
+  const retryFailedSceneAssets = useCallback(() => {
+    recordShowroomEditorEvent("showroom_editor.recovery", { action: "scene_retry", result: "started" });
+    for (const [resourceId, status] of Object.entries(lifecycleState.resources)) {
+      if (!["failed", "timed_out"].includes(status)) continue;
+      const sourceUrl = sceneManifest.find((item) => item.id === resourceId)?.url;
+      if (resourceId === "environment") useEnvironment.clear?.(sourceUrl);
+      else {
+        useGLTF.clear?.(sourceUrl);
+        useTexture.clear?.(sourceUrl);
+      }
+      lifecycle.retryResource(resourceId);
+    }
+    setLoadedModelsState({ generation: sceneGeneration, urls: [] });
+    setResourceProgressState({ generation: sceneGeneration, active: false, errors: [], item: "", loaded: 0, progress: 0, total: 0 });
+    setWarmedUpGeneration(null);
+    invalidateCanvas();
+  }, [invalidateCanvas, lifecycle, lifecycleState.resources, sceneGeneration, sceneManifest]);
 
   const handlePlacementBounds = useCallback((id, bounds) => {
     if (!id || !bounds) return;
@@ -1424,7 +1993,7 @@ export function ShowroomEditorPage({
   }
 
   return (
-    <div className="v2-editor-shell">
+    <div className={`v2-editor-shell${visitorPreviewActive ? " is-visitor-preview" : ""}`}>
       <EditorDialogs
         confirmLeave={confirmLeave}
         onCancelLeave={() => setConfirmLeave(false)}
@@ -1435,12 +2004,23 @@ export function ShowroomEditorPage({
         keepMyChanges={keepMyChanges}
         confirmUnpublish={confirmUnpublish}
         onCancelUnpublish={() => setConfirmUnpublish(false)}
-        onConfirmUnpublish={() => { setConfirmUnpublish(false); changeStatus("DRAFT"); }}
+        onDiscardAndUnpublish={discardAndUnpublish}
+        onSaveAndUnpublish={saveAndUnpublish}
+        pendingWork={pendingWork}
+        unpublishBusy={unpublishBusy}
         sessionExpired={sessionExpired}
         onSessionExpired={onSessionExpired}
         onCancelSessionExpired={() => setSessionExpired(false)}
         t={t}
       />
+      {productCreateContext && (
+        <CreateProductDialog
+          assetId={productCreateContext.assetId}
+          initialName={productCreateContext.initialName}
+          onClose={() => setProductCreateContext(null)}
+          onCreate={({ assetId, name }) => createProductDraft(name, adminApiKey, { modelAssetId: assetId })}
+        />
+      )}
       <EditorTopbar
         back={back}
         autosaveStatus={autosaveStatus}
@@ -1452,9 +2032,12 @@ export function ShowroomEditorPage({
         checklist={checklist}
         sceneHealth={sceneHealth}
         clearEditorSelection={clearEditorSelection}
-        setLeftPanelTab={setLeftPanelTab}
+        onOpenReadiness={openPublishReadiness}
+        setLeftPanelTab={handleLeftPanelTabChange}
         previewUrl={previewUrl}
-        saveDraft={saveDraft}
+        visitorPreviewActive={visitorPreviewActive}
+        onToggleVisitorPreview={visitorPreviewActive ? exitVisitorPreview : enterVisitorPreview}
+        saveDraft={() => executeEditorCommand("save")}
         showroomMeta={showroomMeta}
         setConfirmUnpublish={setConfirmUnpublish}
         publishing={publishing}
@@ -1480,21 +2063,28 @@ export function ShowroomEditorPage({
         t={t}
       />
 
-      <div className="v2-body">
-        <aside className="v2-sidebar" aria-label={t("shell.showroomAssetsAndScene")}>
+      <div
+        className={`v2-body${visitorPreviewActive ? " is-visitor-preview" : ""}`}
+        style={{ "--v2-sidebar-w": `${editorLayout.leftCollapsed ? 38 : editorLayout.leftWidth}px`, "--v2-inspector-w": `${editorLayout.rightCollapsed ? 38 : editorLayout.rightWidth}px` }}
+      >
+        <aside className={`v2-sidebar${editorLayout.leftCollapsed ? " is-collapsed" : ""}`} aria-label={t("shell.showroomAssetsAndScene")}>
+          <PanelToggle side="left" collapsed={editorLayout.leftCollapsed} onToggle={() => toggleEditorPanel("left")} t={t} />
           <ScenePanel
             adminApiKey={adminApiKey}
             assets={assets}
+            assetQuery={sceneAssetQuery}
             gallery={config.gallery}
             thumbnailAssetId={config.thumbnailAssetId}
             tab={leftPanelTab}
-            onTabChange={setLeftPanelTab}
+            onTabChange={handleLeftPanelTabChange}
             onAssetsChange={setAssets}
             onClearThumbnailAsset={clearThumbnailAsset}
             onCaptureThumbnail={handleCaptureThumbnail}
             placements={placements}
             selectedPlacementId={selectedPlacementId}
-            onAddAsset={addPlacement}
+            selectedPlacementIds={selectedPlacementIds}
+            onBatchLayout={applyBatchLayout}
+            onAddAsset={addAssetAtView}
             onDuplicate={duplicatePlacement}
             onRemove={removePlacement}
             onSelect={handleSelectPlacement}
@@ -1508,8 +2098,6 @@ export function ShowroomEditorPage({
             onCancelWaypointPlacement={cancelWaypointPlacement}
             onSelectWaypoint={handleSelectWaypoint}
             onHoverWaypoint={setHoveredWaypointId}
-            onRemoveWaypoint={handleRemoveWaypoint}
-            getWaypointReferences={waypointReferences}
             onEyeHeight={handleEyeHeightChange}
             onPreviewFromSpawn={previewFromSpawn}
             onRoom={updateRoomConfig}
@@ -1562,6 +2150,7 @@ export function ShowroomEditorPage({
             placingOnSurface={placingLightOnSurface}
           />
         </aside>
+        <PanelResizeHandle side="left" value={editorLayout.leftWidth} onResize={(delta) => resizeEditorPanel("left", delta)} t={t} />
         <main className={`v2-viewport ${viewportInteractionClass}`} ref={viewportRef}>
           <CeilingLightPlacementToolbar
             active={placingLightOnSurface}
@@ -1587,17 +2176,19 @@ export function ShowroomEditorPage({
             shortcutsOpen={shortcutsOpen}
             transformMode={transformMode}
             onCycleViewMode={cycleEditorViewMode}
-            onFocusSelected={focusSelectedCanvasItem}
+            onFocusSelected={() => executeEditorCommand("focus")}
             onFullscreen={toggleFullscreen}
             onIsolateSelected={toggleIsolateSelected}
-            onRedo={redo}
+            onRedo={() => executeEditorCommand("redo")}
             onResetView={resetCameraView}
-            onSetTool={setCanvasTool}
+            onSetTool={(tool) => executeEditorCommand(`tool:${tool}`)}
             onToggleShortcuts={() => setShortcutsOpen((value) => !value)}
             onToggleBounds={() => toggleEditorDisplayFlag("bounds")}
             onToggleGrid={() => toggleEditorDisplayFlag("grid")}
             onToggleHelpers={() => toggleEditorDisplayFlag("helpers")}
-            onUndo={undo}
+            onToggleSnap={() => setTransformSnap((current) => ({ ...current, enabled: !current.enabled }))}
+            onUndo={() => executeEditorCommand("undo")}
+            transformSnap={transformSnap}
           />
           <div className="v2-editor-fps" title={t("shell.fpsTitle")}>
             <FpsCounter fps={sceneMetrics.fps} measureWhenMissing={false} />
@@ -1607,11 +2198,12 @@ export function ShowroomEditorPage({
               "update during render" warning. useProgress is a global store. */}
           <CanvasResourceBridge onProgress={handleResourceProgress} />
           <Canvas
-            dpr={[1, quality.dpr]}
+            key={sceneGeneration}
+            dpr={canvasDpr}
             frameloop="demand"
-            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: lightingRuntime.exposure }}
-            shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
-            camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
+            gl={canvasGl}
+            shadows={canvasShadows}
+            camera={canvasCamera}
             onPointerDown={handleCanvasPointerDown}
             onPointerMissed={handlePointerMissed}
             onPointerUp={handleCanvasPointerUp}
@@ -1620,6 +2212,12 @@ export function ShowroomEditorPage({
               versionKey={canvasVersionKey}
               onInvalidateReady={handleCanvasInvalidateReady}
               onMetrics={handleSceneMetrics}
+            />
+            <ScenePreparationCoordinator
+              active={lifecycleState.status === "preparing"}
+              generation={sceneGeneration}
+              onPrepared={lifecycle.completeRendererPreparation}
+              timeoutMs={quality.tier === "constrained" ? 6_000 : 4_000}
             />
             {placements.length > 0 && (
               <SceneWarmupBridge active={combinedLoading} invalidate={invalidateCanvas} onReady={handleSceneReady} />
@@ -1642,13 +2240,13 @@ export function ShowroomEditorPage({
               allowShadows={quality.shadowEnabled}
               boundsByPlacementId={boundsByPlacementId}
               editorDisplay={display}
-              showroom={sceneConfig}
-              placements={canvasPlacements}
-              mode="editor"
-              selectedPlacementId={selectedPlacementId}
-              selectedLightId={selectedLightId}
-              hoveredPlacementId={hoveredPlacementId}
-              showLightHelpers={leftPanelTab === "lighting"}
+              showroom={runtimeSceneConfig}
+              placements={runtimePlacements}
+              mode={visitorPreviewActive ? "viewer" : "editor"}
+              selectedPlacementId={visitorPreviewActive ? null : selectedPlacementId}
+              selectedLightId={visitorPreviewActive ? null : selectedLightId}
+              hoveredPlacementId={visitorPreviewActive ? null : hoveredPlacementId}
+              showLightHelpers={!visitorPreviewActive && leftPanelTab === "lighting"}
               onLightClick={(lightId, lightKind) => {
                 if (
                   !placingLightOnSurface
@@ -1660,15 +2258,22 @@ export function ShowroomEditorPage({
               onPlacementClick={handleCanvasPlacementClick}
               onPlacementDoubleClick={handlePlacementDoubleClick}
               onPlacementHover={setHoveredPlacement}
+              onPlacementModelError={handlePlacementModelError}
               onPlacementModelLoad={handlePlacementModelLoad}
               onPlacementObjectRef={handlePlacementObjectRef}
               onPlacementModelRef={handlePlacementModelRef}
+              onEnvironmentError={handleEnvironmentError}
+              onEnvironmentLoad={handleEnvironmentLoad}
               shadowMapSize={quality.shadowMapSize}
             >
+              {!visitorPreviewActive && <>
               {selectedObject && !selectedPlacement?.editorLocked && activeTransformMode && (
                 <TransformControls
                   object={selectedObject}
                   mode={activeTransformMode}
+                  translationSnap={transformSnap.enabled && !transformSnapBypassed ? transformSnap.translate : undefined}
+                  rotationSnap={transformSnap.enabled && !transformSnapBypassed ? transformSnap.rotate : undefined}
+                  scaleSnap={transformSnap.enabled && !transformSnapBypassed ? transformSnap.scale : undefined}
                   onChange={invalidateCanvas}
                   onObjectChange={invalidateCanvas}
                   onMouseDown={() => {
@@ -1758,7 +2363,7 @@ export function ShowroomEditorPage({
                   onRef={(obj) => setSelectedWaypointObject((cur) => cur === obj ? cur : obj)}
                 />
               )}
-              {selectedWaypointObject && !selectedPlacement && !selectedLight && (
+              {selectedWaypointObject && !waypointPreviewId && !selectedPlacement && !selectedLight && (
                 <TransformControls
                   object={selectedWaypointObject}
                   mode="translate"
@@ -1828,6 +2433,7 @@ export function ShowroomEditorPage({
                   <meshBasicMaterial transparent opacity={0} depthWrite={false} />
                 </mesh>
               )}
+              </>}
             </ShowroomV2Scene>
             <ShowroomPostProcessing
               effects={lightingRuntime.postProcessing}
@@ -1844,19 +2450,37 @@ export function ShowroomEditorPage({
             />
             <EditorCameraController
               activeTool={activeCanvasTool}
-              disabled={transformDragging}
+              disabled={transformDragging || Boolean(waypointPreviewId)}
               modifierState={modifierState}
               onGestureChange={setModifierState}
               orbitRef={orbitRef}
             />
+            <WaypointPreviewCameraController
+              active={Boolean(waypointPreviewId)}
+              onGestureChange={setModifierState}
+              poseRef={waypointPreviewPoseRef}
+            />
           </Canvas>
-          {!coachDismissed && (
+          {visitorPreviewActive && (
+            <div className="v2-visitor-preview-controls" role="status">
+              <span>{t("shell.visitorPreviewHint")}</span>
+              <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={exitVisitorPreview}>{t("shell.exitVisitorPreview")}</button>
+            </div>
+          )}
+          {waypointPreviewId && !visitorPreviewActive && (
+            <div className="v2-waypoint-preview-controls" role="status">
+              <span>{t("waypointInspector.previewGuidance")}</span>
+              <button type="button" className="v2-toolbar-btn" onClick={cancelWaypointPreview}>{t("waypointInspector.cancelPreview")}</button>
+              <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={saveWaypointPreview}>{t("waypointInspector.savePreview")}</button>
+            </div>
+          )}
+          {!visitorPreviewActive && !coachDismissed && !waypointPreviewId && (
             <div className="v2-canvas-coach" role="note">
               <span>{t("shell.coachMarkHint")}</span>
               <button type="button" onClick={dismissCoachMark}>{t("shell.dismiss")}</button>
             </div>
           )}
-          {!sceneReady && placements.length > 0 && (
+          {!sceneReady && !lifecycleFailed && placements.length > 0 && (
             <CanvasAssetLoadingOverlay
               errors={resourceProgress.errors}
               loaded={loadedCriticalAssets}
@@ -1864,12 +2488,18 @@ export function ShowroomEditorPage({
               total={expectedModelUrls.length}
             />
           )}
-          {sceneReady && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
-          <CanvasGuidance
+          {lifecycleFailed && (
+            <CanvasSceneRecoveryNotice
+              failedCount={Object.values(lifecycleState.resources).filter((state) => ["failed", "timed_out"].includes(state)).length}
+              onRetry={retryFailedSceneAssets}
+            />
+          )}
+          {sceneReady && !visitorPreviewActive && <ViewGizmo onReset={resetCameraView} onView={setCameraView} />}
+          {!visitorPreviewActive && <CanvasGuidance
             empty={placements.length === 0 && !placingLightOnSurface}
             onBrowseAssets={handleBrowseAssets}
-          />
-          <div
+          />}
+          {!visitorPreviewActive && <div
             className="v2-statusbar"
             tabIndex={0}
             aria-label={t("shell.statusBar")}
@@ -1897,9 +2527,11 @@ export function ShowroomEditorPage({
             <span>{combinedLoading ? t("shell.loadingCount", { loaded: loadedCriticalAssets, total: expectedModelUrls.length }) : t("shell.assetsReady")}</span>
             <span className="v2-statusbar-sep" />
             <span>{config.spaceType?.replaceAll("_", " ")}</span>
-          </div>
+          </div>}
         </main>
-        <aside className="v2-inspector" aria-label={t("shell.showroomInspector")}>
+        <PanelResizeHandle side="right" value={editorLayout.rightWidth} onResize={(delta) => resizeEditorPanel("right", delta)} t={t} />
+        <aside className={`v2-inspector${editorLayout.rightCollapsed ? " is-collapsed" : ""}`} aria-label={t("shell.showroomInspector")}>
+          <PanelToggle side="right" collapsed={editorLayout.rightCollapsed} onToggle={() => toggleEditorPanel("right")} t={t} />
           {leftPanelTab === "media" ? (
             <MediaGalleryInspector
               adminApiKey={adminApiKey}
@@ -1928,10 +2560,12 @@ export function ShowroomEditorPage({
               productsLoading={productsLoading}
               checklist={checklist}
               checklistLoading={checklistLoading}
+              onChecklistIssue={focusReadinessIssue}
               onConfig={updateConfig}
               onRoom={updateRoomConfig}
               environments={readyEnvironments}
               onEnvironment={updateEnvironmentConfig}
+              onExterior={updateExteriorConfig}
               onUpdateCeilingLight={handleUpdateSelectedLight}
               onRemoveCeilingLight={handleRemoveSelectedLight}
               onAttachLightToCeiling={handleAttachLightToCeiling}
@@ -1945,19 +2579,77 @@ export function ShowroomEditorPage({
               onRemoveWaypoint={handleRemoveWaypoint}
               getWaypointReferences={waypointReferences}
               onSelectWaypoint={handleSelectWaypoint}
-              onPreviewFromWaypoint={previewFromWaypoint}
-              onSetWaypointFacingFromCamera={setWaypointFacingFromCamera}
+              onPreviewFromWaypoint={startWaypointPreview}
               onUnlockPlacement={handleUnlockPlacement}
-              onCreateProduct={createProductForPlacement}
+              onCreateProduct={openProductCreateDialog}
               onRefreshProducts={refreshLinkedProducts}
               onPlaceOnFloor={placeSelectedOnFloor}
               canPlaceOnFloor={Boolean(selectedPlacement && !selectedPlacement.editorLocked && selectedObject && selectedModel)}
               canAimLightAtSelectedProduct={Boolean((selectedPlacementId ?? lightAimPlacementId) && boundsByPlacementId[selectedPlacementId ?? lightAimPlacementId])}
               autoBounds={boundsByPlacementId[selectedPlacementId]}
+              showroomId={showroomId}
+              adminApiKey={adminApiKey}
+              draftVersion={draftVersion}
+              isDirty={isDirty}
+              onRestoreDraftRevision={restoreDraftRevision}
             />
           )}
         </aside>
       </div>
     </div>
+  );
+}
+
+function PanelToggle({ side, collapsed, onToggle, t }) {
+  const panel = side === "left" ? t("shell.showroomAssetsAndScene") : t("shell.showroomInspector");
+  return (
+    <button
+      type="button"
+      className="v2-panel-toggle"
+      aria-label={collapsed ? t("shell.expandPanel", { panel }) : t("shell.collapsePanel", { panel })}
+      aria-expanded={!collapsed}
+      title={collapsed ? t("shell.expandPanel", { panel }) : t("shell.collapsePanel", { panel })}
+      onClick={onToggle}
+    >
+      {side === "left" ? (collapsed ? "›" : "‹") : (collapsed ? "‹" : "›")}
+    </button>
+  );
+}
+
+function PanelResizeHandle({ side, value, onResize, t }) {
+  const startX = useRef(null);
+  const onPointerDown = (event) => {
+    startX.current = event.clientX;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const onPointerMove = (event) => {
+    if (startX.current == null) return;
+    const delta = event.clientX - startX.current;
+    if (Math.abs(delta) < 6) return;
+    onResize(side === "left" ? delta : -delta);
+    startX.current = event.clientX;
+  };
+  const stop = () => { startX.current = null; };
+  return (
+    <div
+      className={`v2-panel-resize-handle v2-panel-resize-handle--${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-valuemin={220}
+      aria-valuemax={480}
+      aria-valuenow={value}
+      aria-label={t("shell.resizePanel", { panel: side === "left" ? t("shell.showroomAssetsAndScene") : t("shell.showroomInspector") })}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (!(["ArrowLeft", "ArrowRight"].includes(event.key))) return;
+        event.preventDefault();
+        const delta = event.key === "ArrowRight" ? 20 : -20;
+        onResize(side === "left" ? delta : -delta);
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+    />
   );
 }

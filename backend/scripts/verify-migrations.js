@@ -107,6 +107,7 @@ async function verifyCurrentSchema(databaseName) {
 
 async function verifyBackendHealth(databaseName) {
   const port = await freePort();
+  let output = "";
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: backendDir,
     env: {
@@ -116,18 +117,26 @@ async function verifyBackendHealth(databaseName) {
       ADMIN_API_KEY: "migration-verification-key",
       STORAGE_PROVIDER: "local",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  child.stdout.on("data", (chunk) => { output += chunk; });
+  child.stderr.on("data", (chunk) => { output += chunk; });
   try {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const response = await fetch(`http://localhost:${port}/api/health`).catch(() => null);
       if (response?.status === 200) return;
+      if (child.exitCode !== null) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    throw new Error("Backend did not become healthy after clean migration");
+    const diagnostic = output.trim().slice(-4000);
+    throw new Error(
+      `Backend did not become healthy after clean migration${diagnostic ? `:\n${diagnostic}` : ""}`,
+    );
   } finally {
-    child.kill();
-    await new Promise((resolve) => child.once("exit", resolve));
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((resolve) => child.once("exit", resolve));
+    }
   }
 }
 

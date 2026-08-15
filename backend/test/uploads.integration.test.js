@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
@@ -37,6 +37,12 @@ before(async () => {
       return { key, extension: key.slice(key.lastIndexOf(".")), ...object };
     },
     readHeader: async (key) => objects.get(key)?.header ?? Buffer.alloc(0),
+    hashObject: async (key) => {
+      const object = objects.get(key);
+      if (!object) throw new MissingStorageObjectError(key);
+      const body = object.header ?? Buffer.alloc(0);
+      return { sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
+    },
     createPresignedUpload: async ({ key, contentType, expiresIn }) => ({
       url: `https://upload.invalid/${key}`,
       method: "PUT",

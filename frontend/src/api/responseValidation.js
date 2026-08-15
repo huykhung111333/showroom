@@ -41,6 +41,23 @@ export function validateProductsResponse(products) {
         product.publishedAt,
         `products[${index}].publishedAt`,
       ),
+      createdAt: normalizeOptionalString(
+        product.createdAt,
+        `products[${index}].createdAt`,
+      ),
+      updatedAt: normalizeOptionalString(
+        product.updatedAt,
+        `products[${index}].updatedAt`,
+      ),
+      // List capabilities are advisory UI state only; the API remains the
+      // authorization authority. Defaulting omitted fields preserves old
+      // compatible list mocks/endpoints during a rolling deployment.
+      canWrite: normalizeOptionalBoolean(product.canWrite, `products[${index}].canWrite`, true),
+      canPublish: normalizeOptionalBoolean(product.canPublish, `products[${index}].canPublish`, true),
+      draftRevision: normalizeOptionalPositiveInteger(
+        product.draftRevision,
+        `products[${index}].draftRevision`,
+      ),
     };
   });
 }
@@ -512,6 +529,22 @@ function normalizeOptionalString(value, path) {
 
   const trimmedValue = value.trim();
   return trimmedValue.length > 0 ? trimmedValue : null;
+}
+
+function normalizeOptionalBoolean(value, path, fallback) {
+  if (value == null) return fallback;
+  if (typeof value !== "boolean") {
+    throw createMalformedApiError(`${path} must be a boolean when provided`);
+  }
+  return value;
+}
+
+function normalizeOptionalPositiveInteger(value, path) {
+  if (value == null) return null;
+  if (!Number.isInteger(value) || value < 0) {
+    throw createMalformedApiError(`${path} must be a non-negative integer when provided`);
+  }
+  return value;
 }
 
 function requireFiniteNumber(value, path) {

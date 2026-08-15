@@ -5,6 +5,7 @@ import {
   validateProductsResponse,
   validateShowroomCatalogResponse,
 } from "../api/responseValidation";
+import { normalizeShowroomAdaptiveQuality } from "../quality/showroomAdaptiveQuality.js";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -65,7 +66,9 @@ export function recordTourRuntimeMode(productId, mode) {
 
 export async function fetchPublishedShowroom(slugOrId, previewToken, options = {}) {
   const query = previewToken ? `?preview=${encodeURIComponent(previewToken)}` : "";
-  return fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options);
+  return normalizeShowroomAdaptiveQuality(
+    await fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options),
+  );
 }
 
 export async function fetchPublishedShowrooms(options = {}) {

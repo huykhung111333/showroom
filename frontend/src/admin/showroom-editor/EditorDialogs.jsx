@@ -1,4 +1,4 @@
-import { ConfirmDialog } from "../AdminCommon";
+import { ConfirmDialog, Modal } from "../AdminCommon";
 
 /**
  * X3 (MAINT-001): the editor's four top-level modal dialogs (leave without
@@ -18,7 +18,10 @@ export function EditorDialogs({
   keepMyChanges,
   confirmUnpublish,
   onCancelUnpublish,
-  onConfirmUnpublish,
+  onDiscardAndUnpublish,
+  onSaveAndUnpublish,
+  pendingWork,
+  unpublishBusy,
   sessionExpired,
   onSessionExpired,
   onCancelSessionExpired,
@@ -37,34 +40,56 @@ export function EditorDialogs({
         />
       )}
       {conflict && (
-        <div className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={t("shell.showroomChangedElsewhere")}>
-          <div className="admin-dialog">
-            <div className="admin-dialog-inner">
-              <h3 className="admin-dialog-title">{t("shell.showroomChangedElsewhere")}</h3>
-              <p className="admin-dialog-desc">
-                {t("shell.conflictDescription")}
-              </p>
-              <div className="admin-dialog-actions">
-                <button type="button" disabled={conflictBusy} onClick={reloadLatestDraft}>
-                  {t("shell.reloadLatest")}
-                </button>
-                <button type="button" className="v2-toolbar-btn--danger" disabled={conflictBusy} onClick={keepMyChanges}>
-                  {t("shell.keepMyChanges")}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Modal
+          title={t("shell.showroomChangedElsewhere")}
+          dismissable={false}
+          showCloseButton={false}
+          footer={
+            <>
+              <button type="button" disabled={conflictBusy} onClick={reloadLatestDraft}>
+                {t("shell.reloadLatest")}
+              </button>
+              <button type="button" className="admin-danger-button" disabled={conflictBusy} onClick={keepMyChanges}>
+                {t("shell.overwriteLatestDraft")}
+              </button>
+            </>
+          }
+        >
+          <p className="admin-dialog-desc">{t("shell.conflictDescription")}</p>
+        </Modal>
       )}
       {confirmUnpublish && (
-        <ConfirmDialog
-          title={t("shell.unpublishTitle")}
-          description={t("shell.unpublishDescription")}
-          confirmLabel={t("shell.unpublish")}
-          confirmVariant="danger"
-          onConfirm={onConfirmUnpublish}
-          onCancel={onCancelUnpublish}
-        />
+        pendingWork?.atRisk ? (
+          <Modal
+            title={t("shell.unpublishTitle")}
+            onClose={onCancelUnpublish}
+            dismissable={!unpublishBusy}
+            showCloseButton={!unpublishBusy}
+            footer={
+              <>
+                <button type="button" disabled={unpublishBusy} onClick={onCancelUnpublish}>{t("shell.cancel")}</button>
+                <button type="button" className="admin-danger-button" disabled={unpublishBusy} onClick={onDiscardAndUnpublish}>
+                  {t("shell.discardAndUnpublish")}
+                </button>
+                <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" disabled={unpublishBusy} onClick={onSaveAndUnpublish}>
+                  {unpublishBusy ? t("shell.unpublishingEllipsis") : t("shell.saveAndUnpublish")}
+                </button>
+              </>
+            }
+          >
+            <p className="admin-dialog-desc">{t("shell.unpublishPendingWorkDescription")}</p>
+            <p className="admin-dialog-desc">{t("shell.unpublishChooseAction")}</p>
+          </Modal>
+        ) : (
+          <ConfirmDialog
+            title={t("shell.unpublishTitle")}
+            description={t("shell.unpublishDescription")}
+            confirmLabel={t("shell.unpublish")}
+            confirmVariant="danger"
+            onConfirm={onDiscardAndUnpublish}
+            onCancel={onCancelUnpublish}
+          />
+        )
       )}
       {sessionExpired && (
         <ConfirmDialog

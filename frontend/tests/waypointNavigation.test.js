@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 
 const {
   DEFAULT_NAVIGATION_CONFIG,
+  MARKER_APPEARANCE_PRESETS,
   WAYPOINT_MARKER_SHAPES,
+  getMarkerAppearancePreset,
   normalizeNavigationConfig,
   setNavigationMode,
   createWaypoint,
@@ -35,12 +37,26 @@ describe("waypoint navigation config helpers", () => {
     assert.equal(normalized.easingId, "cinematic");
   });
 
-  it("defaults marker appearance to the orb shape, amber-yellow color, and full light", () => {
+  it("defaults marker appearance to a restrained orb with no room light", () => {
     assert.equal(DEFAULT_NAVIGATION_CONFIG.markerShape, WAYPOINT_MARKER_SHAPES.ORB);
-    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerColor, "#facc15");
-    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerLightIntensity, 1);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerColor, "#38bdf8");
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerLightIntensity, 0);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerScale, 1);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerOpacity, 0.9);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerGlowIntensity, 0.45);
+    assert.equal(DEFAULT_NAVIGATION_CONFIG.markerPulseIntensity, 0.08);
     // A closed set, like CEILING_LIGHT_TYPES — not freeform.
     assert.deepEqual(Object.values(WAYPOINT_MARKER_SHAPES), ["orb", "ring", "diamond"]);
+  });
+
+  it("resolves the restrained preset from its complete marker appearance", () => {
+    const preset = getMarkerAppearancePreset({ ...MARKER_APPEARANCE_PRESETS.SUBTLE });
+    assert.equal(preset, "subtle");
+  });
+
+  it("does not call a hand-tuned marker appearance a preset", () => {
+    const preset = getMarkerAppearancePreset({ ...MARKER_APPEARANCE_PRESETS.STANDARD, markerGlowIntensity: 0.31 });
+    assert.equal(preset, null);
   });
 
   it("normalizes a partial navigation config by filling in missing defaults", () => {
@@ -71,11 +87,12 @@ describe("waypoint navigation config helpers", () => {
 
 describe("waypoint graph editing helpers", () => {
   it("createWaypoint generates a unique id and an empty connectsTo list", () => {
-    const a = createWaypoint({ position: [1, 0, 2], facingYaw: 90, label: "Door" });
+    const a = createWaypoint({ position: [1, 0, 2], facingYaw: 90, facingPitch: 15, label: "Door" });
     const b = createWaypoint({ position: [0, 0, 0] });
     assert.notEqual(a.id, b.id);
     assert.deepEqual(a.position, [1, 0, 2]);
     assert.equal(a.facingYaw, 90);
+    assert.equal(a.facingPitch, 15);
     assert.equal(a.label, "Door");
     assert.equal(a.isEntry, false);
     assert.deepEqual(a.connectsTo, []);

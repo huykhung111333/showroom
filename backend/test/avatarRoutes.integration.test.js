@@ -267,7 +267,11 @@ test("completion that loses its processing fence never activates and queues only
     async putObject(key, body, contentType) { objects.set(key, { body, contentType }); },
   };
   await assert.rejects(
-    () => completeAvatarUpload("owner", upload.id, { client, storage }),
+    () => completeAvatarUpload("owner", upload.id, {
+      client,
+      storage,
+      now: () => new Date("2026-08-04T00:00:00.000Z"),
+    }),
     (error) => error.status === 409,
   );
   assert.equal(profileUpserts, 0);

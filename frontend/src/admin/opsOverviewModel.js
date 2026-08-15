@@ -8,6 +8,11 @@ export const MANY_PLACEMENTS_CRITICAL = 500;
 const STATUS_KEYS = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED", "READY", "PENDING", "INVALID", "MISSING"];
 const KIND_KEYS = ["MODEL", "HDR", "IMAGE", "OTHER"];
 const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 };
+export const OPS_OVERVIEW_VIEWS = ["attention", "assets", "activity", "library"];
+
+export function normalizeOpsOverviewView(value) {
+  return OPS_OVERVIEW_VIEWS.includes(value) ? value : "attention";
+}
 
 export function buildOpsOverview(input = {}, options = {}) {
   const now = options.now ? new Date(options.now) : new Date();
@@ -30,22 +35,171 @@ export function buildOpsOverview(input = {}, options = {}) {
     ...classifyAssetTriageIssues(assetTriage, now),
   ];
 
+  const summary = {
+    products: countStatuses(products, ["DRAFT", "PUBLISHED", "ARCHIVED"], input.productTotals),
+    showrooms: countStatuses(showrooms, ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"], input.showroomTotals),
+    assets: countStatuses(assets, ["READY", "PENDING", "INVALID", "MISSING"], input.assetTotals),
+    assetKinds: countKinds(assets),
+    audit: {
+      recentFailures: auditEvents.filter((event) => event.success === false).length,
+      recentTotal: auditEvents.length,
+    },
+  };
+
+  const sortedIssues = sortIssuesBySeverityAndDate(dedupeIssues(issues));
   return {
     generatedAt: now.toISOString(),
-    summary: {
-      products: countStatuses(products, ["DRAFT", "PUBLISHED", "ARCHIVED"], input.productTotals),
-      showrooms: countStatuses(showrooms, ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"], input.showroomTotals),
-      assets: countStatuses(assets, ["READY", "PENDING", "INVALID", "MISSING"], input.assetTotals),
-      assetKinds: countKinds(assets),
-      audit: {
-        recentFailures: auditEvents.filter((event) => event.success === false).length,
-        recentTotal: auditEvents.length,
-      },
-    },
+    summary,
     assetHealth: buildAssetHealth(assets, assetTriage),
-    issues: sortIssuesBySeverityAndDate(dedupeIssues(issues)),
+    activityPulse: buildActivityPulse(auditEvents, { now }),
+    publishReadiness: buildPublishReadiness(summary),
+    visualAssets: selectVisualAssets(assets),
+    issues: sortedIssues,
+    issueDigest: buildIssueDigest(sortedIssues),
+    activityDigest: buildActivityDigest(auditEvents),
     recentActivity: auditEvents,
   };
+}
+
+export function buildIssueDigest(issues = []) {
+  const severity = { critical: 0, warning: 0, info: 0 };
+  const areas = { Asset: 0, Product: 0, Showroom: 0, Audit: 0 };
+  const grouped = new Map();
+
+  for (const entry of issues) {
+    if (severity[entry.severity] !== undefined) severity[entry.severity] += 1;
+    if (areas[entry.area] !== undefined) areas[entry.area] += 1;
+    const id = `${entry.severity}:${entry.area}:${entry.problemKey}`;
+    const group = grouped.get(id) ?? {
+      id,
+      severity: entry.severity,
+      area: entry.area,
+      problemKey: entry.problemKey,
+      count: 0,
+      exampleEntries: [],
+      latestTimestamp: null,
+      href: entry.href,
+      actionKey: entry.actionKey,
+    };
+    group.count += 1;
+    if (entry.item && !group.exampleEntries.some((candidate) => candidate.item === entry.item)) {
+      group.exampleEntries.push({ item: entry.item, timestamp: entry.timestamp });
+    }
+    if (timestampValue(entry.timestamp) > timestampValue(group.latestTimestamp)) {
+      group.latestTimestamp = entry.timestamp ?? null;
+      group.href = entry.href;
+      group.actionKey = entry.actionKey;
+    }
+    grouped.set(id, group);
+  }
+
+  const groups = [...grouped.values()].map(({ exampleEntries, ...group }) => ({
+    ...group,
+    examples: exampleEntries
+      .sort((left, right) => timestampValue(right.timestamp) - timestampValue(left.timestamp))
+      .slice(0, 2)
+      .map((entry) => entry.item),
+  })).sort((left, right) => {
+    const severityOrder = (SEVERITY_RANK[left.severity] ?? 99) - (SEVERITY_RANK[right.severity] ?? 99);
+    if (severityOrder !== 0) return severityOrder;
+    if (right.count !== left.count) return right.count - left.count;
+    return timestampValue(right.latestTimestamp) - timestampValue(left.latestTimestamp);
+  });
+
+  return {
+    total: issues.length,
+    severity,
+    areas: Object.entries(areas).map(([area, count]) => ({ area, count })),
+    groups,
+  };
+}
+
+export function buildActivityDigest(events = []) {
+  const actorSet = new Set();
+  let failures = 0;
+  for (const event of events) {
+    if (event.success === false) failures += 1;
+    const actor = event.actor ?? event.actorEmail ?? event.actorUserId;
+    if (typeof actor === "string" && actor.trim()) actorSet.add(actor.trim());
+  }
+  return {
+    total: events.length,
+    successes: events.length - failures,
+    failures,
+    uniqueActors: actorSet.size,
+  };
+}
+
+export function buildActivityPulse(events = [], { now = new Date(), days = 7 } = {}) {
+  const boundedDays = Math.max(2, Math.min(31, Number.isInteger(days) ? days : 7));
+  const end = new Date(now);
+  const endUtc = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  const buckets = Array.from({ length: boundedDays }, (_, index) => {
+    const dayStart = endUtc - (boundedDays - 1 - index) * 86_400_000;
+    const date = new Date(dayStart);
+    return {
+      date: date.toISOString().slice(0, 10),
+      timestamp: new Date(dayStart + 12 * 60 * 60 * 1000).toISOString(),
+      successes: 0,
+      failures: 0,
+      total: 0,
+    };
+  });
+  const bucketByDate = new Map(buckets.map((bucket) => [bucket.date, bucket]));
+
+  for (const event of events) {
+    const value = event.timestamp ?? event.createdAt;
+    const timestamp = value ? new Date(value) : null;
+    if (!timestamp || !Number.isFinite(timestamp.getTime())) continue;
+    const bucket = bucketByDate.get(timestamp.toISOString().slice(0, 10));
+    if (!bucket) continue;
+    if (event.success === false) bucket.failures += 1;
+    else bucket.successes += 1;
+    bucket.total += 1;
+  }
+
+  const successes = buckets.reduce((sum, bucket) => sum + bucket.successes, 0);
+  const failures = buckets.reduce((sum, bucket) => sum + bucket.failures, 0);
+  return {
+    days: buckets,
+    successes,
+    failures,
+    total: successes + failures,
+    maxDailyTotal: Math.max(0, ...buckets.map((bucket) => bucket.total)),
+  };
+}
+
+export function buildPublishReadiness(summary = {}) {
+  const products = summary.products ?? {};
+  const showrooms = summary.showrooms ?? {};
+  const ready = safeCount(products.published) + safeCount(showrooms.published);
+  const total = ready
+    + safeCount(products.draft)
+    + safeCount(showrooms.draft)
+    + safeCount(showrooms.unlisted);
+  const score = total > 0 ? Math.round((ready / total) * 100) : null;
+  return {
+    score,
+    ready,
+    total,
+    remaining: Math.max(0, total - ready),
+    tone: score === null ? "neutral" : score >= 85 ? "healthy" : score >= 60 ? "attention" : "critical",
+  };
+}
+
+export function selectVisualAssets(assets = [], limit = 4) {
+  const boundedLimit = Math.max(1, Math.min(8, Number.isInteger(limit) ? limit : 4));
+  return assets
+    .map((asset) => ({
+      ...asset,
+      previewUrl: asset.previewImage?.publicUrl ?? asset.previewImage?.url ?? null,
+    }))
+    .sort((left, right) => {
+      const previewPriority = Number(Boolean(right.previewUrl)) - Number(Boolean(left.previewUrl));
+      if (previewPriority !== 0) return previewPriority;
+      return timestampValue(right.updatedAt ?? right.createdAt) - timestampValue(left.updatedAt ?? left.createdAt);
+    })
+    .slice(0, boundedLimit);
 }
 
 // `problemKey`/`actionKey` index into the `opsOverview.problem`/`opsOverview.action`
@@ -447,6 +601,11 @@ function countKinds(assets = []) {
   }
   counts.total = assets.length;
   return counts;
+}
+
+function safeCount(value) {
+  const count = Number(value ?? 0);
+  return Number.isFinite(count) && count > 0 ? count : 0;
 }
 
 function issue({ id, severity, area, item, problemKey, problemParams, actionKey, href, timestamp }) {

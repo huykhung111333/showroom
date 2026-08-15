@@ -94,6 +94,7 @@ router.get(
         // for a placement/thumbnail don't want auto-generated previews mixed in
         // with real uploads.
         ...(req.query.excludePreviewOutputs === "true" ? [{ previewOutputJobs: { none: {} } }] : []),
+        ...(req.query.includeDerivativeOutputs === "true" ? [] : [{ derivativeJobId: null }]),
         // Purpose tags are OR-matched and purely additive: an asset can carry
         // several (e.g. a screenshot reused as both a gallery photo and a
         // hotspot image), so this narrows the pool without excluding anything

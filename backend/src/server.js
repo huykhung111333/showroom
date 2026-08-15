@@ -100,7 +100,11 @@ app.use(
   }),
 );
 
-app.use(express.json());
+// A full Showroom draft is intentionally sent as one versioned snapshot. The
+// Express default (100 KB) rejects a valid 500-placement operational scene;
+// keep the ceiling bounded at 1 MiB so JSON endpoints do not become an upload
+// channel while supporting the documented heavy-scene editor harness.
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 if (storageConfig.provider === "local") {
   app.use("/storage", express.static(STORAGE_DIRECTORY));

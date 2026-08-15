@@ -122,6 +122,7 @@ export function createStudioLightingConfig(lightingConfig) {
   return normalizeShowroomLightingConfig({
     ...lighting,
     renderProfile: MODERN_LIGHTING_PROFILE,
+    sun: { syncExterior: true },
     ambientEnabled: true,
     ambientIntensity: DEFAULT_AMBIENT_INTENSITY,
     ambientSkyColor: DEFAULT_AMBIENT_SKY_COLOR,

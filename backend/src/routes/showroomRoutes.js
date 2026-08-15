@@ -2,7 +2,11 @@ import express from "express";
 import prisma from "../lib/prisma.js";
 import { parseShowroomCatalogQuery } from "../lib/publicCatalogQuery.js";
 import { listPublicShowroomCards } from "../lib/publicShowroomCard.js";
-import { serializeShowroom, showroomInclude } from "../lib/showroomService.js";
+import {
+  serializeShowroom,
+  showroomInclude,
+  showroomPlacementAssetInclude,
+} from "../lib/showroomService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
@@ -62,7 +66,12 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
   const assetIds = [...new Set(placements.map((p) => p.assetId).filter(Boolean))];
   const productIds = [...new Set(placements.map((p) => p.linkedProductId).filter(Boolean))];
   const [assets, products, template, thumbnailAsset] = await Promise.all([
-    assetIds.length ? prisma.asset.findMany({ where: { id: { in: assetIds } } }) : [],
+    assetIds.length
+      ? prisma.asset.findMany({
+          where: { id: { in: assetIds } },
+          include: showroomPlacementAssetInclude,
+        })
+      : [],
     productIds.length
       ? prisma.product.findMany({ where: { id: { in: productIds } }, include: { modelAsset: true } })
       : [],
@@ -91,6 +100,7 @@ async function hydrateSnapshotShowroom(showroom, snapshot) {
     gallery: config.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? [],
     roomConfig: config.roomConfig ?? showroom.roomConfig,
     environmentConfig: config.environmentConfig ?? showroom.environmentConfig,
+    exteriorConfig: config.exteriorConfig ?? showroom.exteriorConfig,
     lightingConfig: config.lightingConfig ?? showroom.lightingConfig,
     backgroundConfig: config.backgroundConfig ?? showroom.backgroundConfig,
     floorConfig: config.floorConfig ?? showroom.floorConfig,

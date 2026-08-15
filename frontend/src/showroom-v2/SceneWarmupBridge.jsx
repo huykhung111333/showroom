@@ -1,32 +1,18 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
+import {
+  createWarmupPoseSequence,
+  nextBrowserFrame,
+  runIncrementalWarmupTasks,
+  settleWithin,
+} from "./incrementalWarmup.js";
 
 // A real transition sweeps the camera continuously through many intermediate
 // angles, not just its start/end pose — this is how many render passes each
 // leg of the warm-up sweep gets, so those in-between views (where different
 // objects enter/exit frustum than at either endpoint) get rendered at least
 // once before the visitor's first real transition does it live.
-const SWEEP_SUBSTEPS = 6;
-
-function lerp3(from, to, t) {
-  return [
-    from[0] + (to[0] - from[0]) * t,
-    from[1] + (to[1] - from[1]) * t,
-    from[2] + (to[2] - from[2]) * t,
-  ];
-}
-
-function renderSweep(gl, scene, camera, fromPose, toPose) {
-  for (let step = 1; step <= SWEEP_SUBSTEPS; step++) {
-    const t = step / SWEEP_SUBSTEPS;
-    const position = lerp3(fromPose.position, toPose.position, t);
-    const target = lerp3(fromPose.target, toPose.target, t);
-    camera.position.set(position[0], position[1], position[2]);
-    camera.lookAt(target[0], target[1], target[2]);
-    camera.updateMatrixWorld();
-    gl.render(scene, camera);
-  }
-}
+const COMPILE_TIMEOUT_MS = 5_000;
 
 // Fires onReady only after (a) asset loading is reported done AND (b) the
 // renderer has actually warmed up the GPU for the current scene — without
@@ -59,7 +45,7 @@ function renderSweep(gl, scene, camera, fromPose, toPose) {
 // "whatever the camera happened to be at when warm-up started", which races
 // with that other effect depending on which component mounts/fires first,
 // and can reveal the scene from the wrong spot.
-export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, onReady }) {
+export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, onReady, qualityTier = "balanced" }) {
   const { gl, scene, camera } = useThree();
   const startedRef = useRef(false);
 
@@ -70,17 +56,27 @@ export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, on
     }
     if (startedRef.current) return undefined;
     startedRef.current = true;
-    let cancelled = false;
+    const signal = { aborted: false };
 
     async function warmUp() {
       try {
-        if (typeof gl.compileAsync === "function") {
-          await gl.compileAsync(scene, camera);
+        // three.js' compileAsync polls each material's program through
+        // KHR_parallel_shader_compile. SwiftShader and some integrated GPUs
+        // expose the method but not the extension, which leaves a material
+        // without currentProgram and throws later from a timer outside this
+        // promise's catch. Fall back to the synchronous compile in that case;
+        // the incremental render passes below still warm textures/shadows.
+        const canCompileAsync = typeof gl.compileAsync === "function"
+          && gl.extensions?.has?.("KHR_parallel_shader_compile");
+        if (canCompileAsync) {
+          await settleWithin(gl.compileAsync(scene, camera), COMPILE_TIMEOUT_MS);
+        } else {
+          gl.compile?.(scene, camera);
         }
       } catch {
         // Best effort — still reveal the scene even if warm-up itself errors.
       }
-      if (cancelled) return;
+      if (signal.aborted) return;
 
       const savedPosition = camera.position.clone();
       const savedQuaternion = camera.quaternion.clone();
@@ -88,23 +84,29 @@ export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, on
       // compileAsync covers shader/material compilation but not shadow maps or
       // HDR environment (PMREM) processing; a couple of throwaway render
       // passes lets the driver finish that too before the sweep below.
-      for (let i = 0; i < 2; i++) gl.render(scene, camera);
+      const initialPasses = qualityTier === "high" ? 2 : 1;
+      await runIncrementalWarmupTasks(Array.from({ length: initialPasses }), {
+        signal,
+        runTask: () => gl.render(scene, camera),
+        yieldTask: nextBrowserFrame,
+      });
 
-      const poses = Array.isArray(extraPoses) ? extraPoses : [];
-      if (poses.length > 0) {
-        // Sweep in from homePose (a real look-at target) if we have one;
-        // otherwise just start the chain at the first pose itself rather than
-        // inventing a target for an unknown starting orientation.
-        let previous = homePose ?? poses[0];
-        for (const pose of poses) {
-          if (cancelled) break;
-          renderSweep(gl, scene, camera, previous, pose);
-          previous = pose;
-        }
-        if (!cancelled && homePose) renderSweep(gl, scene, camera, previous, homePose);
-      }
+      const poseSequence = createWarmupPoseSequence(homePose, extraPoses, {
+        maxExtraPoses: qualityTier === "high" ? 8 : qualityTier === "balanced" ? 3 : 0,
+        sweepSubsteps: qualityTier === "high" ? 4 : 2,
+      });
+      await runIncrementalWarmupTasks(poseSequence, {
+        signal,
+        runTask: (pose) => {
+          camera.position.set(...pose.position);
+          camera.lookAt(...pose.target);
+          camera.updateMatrixWorld();
+          gl.render(scene, camera);
+        },
+        yieldTask: nextBrowserFrame,
+      });
 
-      if (!cancelled) {
+      if (!signal.aborted) {
         if (homePose) {
           camera.position.set(homePose.position[0], homePose.position[1], homePose.position[2]);
           camera.lookAt(homePose.target[0], homePose.target[1], homePose.target[2]);
@@ -116,12 +118,12 @@ export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, on
       }
 
       invalidate?.();
-      if (!cancelled) onReady?.();
+      if (!signal.aborted) onReady?.();
     }
 
     warmUp();
-    return () => { cancelled = true; };
-  }, [active, gl, scene, camera, extraPoses, homePose, invalidate, onReady]);
+    return () => { signal.aborted = true; };
+  }, [active, gl, scene, camera, extraPoses, homePose, invalidate, onReady, qualityTier]);
 
   return null;
 }
