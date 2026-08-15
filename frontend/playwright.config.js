@@ -66,7 +66,10 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         ...(env.PERF_DPR ? { deviceScaleFactor: Number(env.PERF_DPR) } : {}),
-        headless: env.PERF_HEADED === "1" ? false : undefined,
+        // Tests create isolated pages/contexts; keeping the browser headless by
+        // default prevents those fixtures from opening visible Chrome windows.
+        // Visual performance inspection remains an explicit opt-in.
+        headless: env.PERF_HEADED !== "1",
         launchOptions: {
           args: performanceRun ? [] : ["--use-angle=swiftshader"],
         },
