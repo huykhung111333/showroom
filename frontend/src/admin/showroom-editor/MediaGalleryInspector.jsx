@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Camera, Eye, Image, ImagePlus, Pencil, Search, Star, Trash2, X } from "lucide-react";
+import { Modal } from "../AdminCommon";
 import { AssetPreviewThumb, ImageLightbox, ShowroomAssetUpload } from "./MediaAssetWidgets";
 import { displayGalleryTitle, normalizeGallery, prettyAssetTitle } from "../../stores/mediaGallery.js";
 import { upsertAsset } from "../showroomEditorHelpers";
@@ -279,23 +280,17 @@ function GalleryItemEditModal({ item, onChange, onClose }) {
   const { t } = useTranslation("showroomEditor");
   const titleInputRef = useRef(null);
 
-  useEffect(() => {
-    titleInputRef.current?.focus();
-    function handleKeyDown(event) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="v2-gallery-edit-overlay" onClick={onClose}>
+    <Modal
+      title={t("mediaPanel.editItemTitle")}
+      variant="bare"
+      className="v2-gallery-edit-modal"
+      overlayClassName="v2-gallery-edit-overlay"
+      initialFocusRef={titleInputRef}
+      onClose={onClose}
+    >
       <div
-        className="v2-gallery-edit-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("mediaPanel.editItemTitle")}
-        onClick={(event) => event.stopPropagation()}
+        className="v2-gallery-edit-modal__content"
       >
         <div className="v2-gallery-edit-modal__head">
           {item.url ? (
@@ -337,6 +332,6 @@ function GalleryItemEditModal({ item, onChange, onClose }) {
           </label>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

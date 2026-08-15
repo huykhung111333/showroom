@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
 import { Field, NumberField, PublishReadinessSummary } from "./InspectorFields";
@@ -20,16 +21,11 @@ export function ShowroomInspector({
   checklist,
   checklistLoading,
   config,
-  environmentConfig,
-  environmentSummary,
-  environments,
   onConfig,
-  onEnvironment,
   onExterior,
   onRoom,
   onChecklistIssue,
   roomSummary,
-  selectedEnvironment,
   showroomId,
   adminApiKey,
   draftVersion,
@@ -37,11 +33,11 @@ export function ShowroomInspector({
   onRestoreDraftRevision,
 }) {
   const { t } = useTranslation("showroomEditor");
+  const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
   const [floorRoughnessDraft, handleFloorRoughnessChange] = useDebouncedCommit(
     config.roomConfig?.floorRoughness ?? 0.9,
     (value) => onRoom({ floorRoughness: value }),
   );
-  const environmentPreviewUrl = selectedEnvironment?.hdrAsset?.previewImage?.publicUrl ?? null;
   const exteriorConfig = normalizeExteriorConfig(config.exteriorConfig);
   return (
     <div className="v2-showroom-inspector">
@@ -56,7 +52,26 @@ export function ShowroomInspector({
         <Field label={t("showroomInspector.slug")} value={config.slug} onChange={(slug) => onConfig({ slug })} />
       </section>
 
-      <section className="v2-inspector-card">
+      <section id="showroom-publish-readiness" className={`v2-inspector-card v2-inspector-card--${checklist?.valid && !checklist?.stale ? "success" : "warning"}`}>
+        <header>
+          <span>
+            <strong>{t("showroomInspector.publishReadiness")}</strong>
+            <small>{checklistLoading ? t("showroomInspector.checkingEllipsis") : checklist?.stale ? t("publishReadiness.needsValidation") : checklist?.valid ? t("showroomInspector.readyToPublish") : t("showroomInspector.blockingIssuesCount", { count: checklist?.errors?.length ?? 0 })}</small>
+          </span>
+        </header>
+        <PublishReadinessSummary checklist={checklist} loading={checklistLoading} onIssueSelect={onChecklistIssue} />
+      </section>
+
+      <button
+        type="button"
+        className="v2-inspector-advanced-toggle"
+        aria-expanded={advancedSettingsOpen}
+        onClick={() => setAdvancedSettingsOpen((open) => !open)}
+      >
+        {advancedSettingsOpen ? t("showroomInspector.hideAdvancedSettings") : t("showroomInspector.showAdvancedSettings")}
+      </button>
+
+      <section className="v2-inspector-card" hidden={!advancedSettingsOpen}>
         <header>
           <span>
             <strong>{t("showroomInspector.space")}</strong>
@@ -127,7 +142,7 @@ export function ShowroomInspector({
         )}
       </section>
 
-      <section className="v2-inspector-card">
+      <section className="v2-inspector-card" hidden={!advancedSettingsOpen}>
         <header>
           <span>
             <strong>{t("showroomInspector.floor")}</strong>
@@ -198,89 +213,7 @@ export function ShowroomInspector({
         )}
       </section>
 
-      <section className="v2-inspector-card">
-        <header>
-          <span>
-            <strong>{t("showroomInspector.environment")}</strong>
-            <small>{environmentSummary}</small>
-          </span>
-        </header>
-        <label className="v2-prop-group">
-          <span>
-            {t("showroomInspector.hdrPreset")}
-            <InfoHint text={t("showroomInspector.hdrPresetHint")} />
-          </span>
-          <select
-            name="environment-id"
-            value={selectedEnvironment?.id ?? ""}
-            onChange={(event) => {
-              const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
-              const isChangingEnvironment = nextEnvironment?.id !== selectedEnvironment?.id;
-              onEnvironment({
-                id: nextEnvironment?.id ?? null,
-                name: nextEnvironment?.name ?? null,
-                showBackground: nextEnvironment ? (isChangingEnvironment ? true : environmentConfig.showBackground !== false) : false,
-                intensity: environmentConfig.intensity ?? 1,
-                backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
-              });
-            }}
-          >
-            <option value="">{t("inspector.noHdr")}</option>
-            {environmentConfig.id && !selectedEnvironment && (
-              <option value="" disabled>{t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })}</option>
-            )}
-            {environments.map((environment) => (
-              <option key={environment.id} value={environment.id}>{environment.name}</option>
-            ))}
-          </select>
-        </label>
-        {selectedEnvironment && (
-          <div className="v2-environment-preview" role="status">
-            {environmentPreviewUrl ? (
-              <img src={environmentPreviewUrl} alt={t("showroomInspector.environmentPreviewAlt", { name: selectedEnvironment.name })} />
-            ) : (
-              <div className="v2-environment-preview__fallback" aria-hidden="true">HDR</div>
-            )}
-            <span>
-              <strong>{selectedEnvironment.name}</strong>
-              <small>{environmentPreviewUrl ? t("showroomInspector.environmentPreviewReady") : t("showroomInspector.environmentPreviewUnavailable")}</small>
-            </span>
-          </div>
-        )}
-        <label className="v2-toggle v2-toggle--compact">
-          <input
-            type="checkbox"
-            name="show-environment-background"
-            checked={Boolean(selectedEnvironment) && environmentConfig.showBackground !== false}
-            disabled={!selectedEnvironment}
-            onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
-          />
-          {t("showroomInspector.showHdrImage")}
-          <InfoHint text={t("showroomInspector.showHdrImageHint")} />
-        </label>
-        <div className="v2-compact-field-grid">
-          <NumberField
-            label={t("showroomInspector.intensity")}
-            min={0} max={3}
-            value={environmentConfig.intensity ?? 1}
-            step={0.05}
-            disabled={!selectedEnvironment}
-            onChange={(intensity) => onEnvironment({ intensity })}
-            hint={t("showroomInspector.intensityHint")}
-          />
-          <NumberField
-            label={t("showroomInspector.blur")}
-            min={0} max={1}
-            value={environmentConfig.backgroundBlurriness ?? 0.35}
-            step={0.05}
-            disabled={!selectedEnvironment}
-            onChange={(backgroundBlurriness) => onEnvironment({ backgroundBlurriness })}
-            hint={t("showroomInspector.blurHint")}
-          />
-        </div>
-      </section>
-
-      <section className="v2-inspector-card">
+      <section className="v2-inspector-card" hidden={!advancedSettingsOpen}>
         <header>
           <span>
             <strong>{t("showroomInspector.windowExterior")}</strong>
@@ -368,22 +301,15 @@ export function ShowroomInspector({
         </div>
       </section>
 
-      <section id="showroom-publish-readiness" className={`v2-inspector-card v2-inspector-card--${checklist?.valid && !checklist?.stale ? "success" : "warning"}`}>
-        <header>
-          <span>
-            <strong>{t("showroomInspector.publishReadiness")}</strong>
-            <small>{checklistLoading ? t("showroomInspector.checkingEllipsis") : checklist?.stale ? t("publishReadiness.needsValidation") : checklist?.valid ? t("showroomInspector.readyToPublish") : t("showroomInspector.blockingIssuesCount", { count: checklist?.errors?.length ?? 0 })}</small>
-          </span>
-        </header>
-        <PublishReadinessSummary checklist={checklist} loading={checklistLoading} onIssueSelect={onChecklistIssue} />
-      </section>
-      <DraftRevisionHistory
-        adminApiKey={adminApiKey}
-        draftVersion={draftVersion}
-        isDirty={isDirty}
-        onRestore={onRestoreDraftRevision}
-        showroomId={showroomId}
-      />
+      <div hidden={!advancedSettingsOpen}>
+        <DraftRevisionHistory
+          adminApiKey={adminApiKey}
+          draftVersion={draftVersion}
+          isDirty={isDirty}
+          onRestore={onRestoreDraftRevision}
+          showroomId={showroomId}
+        />
+      </div>
     </div>
   );
 }

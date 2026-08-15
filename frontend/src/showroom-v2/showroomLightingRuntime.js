@@ -180,6 +180,26 @@ export function createWindowDaylightLightingConfig(lightingConfig) {
   });
 }
 
+export function isWindowDaylightLightingConfig(lightingConfig) {
+  const current = normalizeShowroomLightingConfig(lightingConfig);
+  const preset = createWindowDaylightLightingConfig(lightingConfig);
+  const matchingKeys = [
+    "renderProfile", "ambientEnabled", "ambientIntensity", "ambientSkyColor", "ambientGroundColor",
+    "dirEnabled", "dirIntensity", "dirColor", "dirShadowIntensity", "dirShadowBlurSamples",
+    "fillEnabled", "fillIntensity", "fillColor", "shadowEnabled", "transparentShadowMode",
+    "exposure", "studioEnvironmentIntensity",
+  ];
+  if (!matchingKeys.every((key) => current[key] === preset[key])) return false;
+  if (current.sun?.syncExterior !== true) return false;
+  return current.postProcessing?.enabled === preset.postProcessing.enabled
+    && current.postProcessing?.ambientOcclusion?.enabled === preset.postProcessing.ambientOcclusion.enabled
+    && current.postProcessing?.ambientOcclusion?.intensity === preset.postProcessing.ambientOcclusion.intensity
+    && current.postProcessing?.bloom?.enabled === preset.postProcessing.bloom.enabled
+    && current.postProcessing?.bloom?.strength === preset.postProcessing.bloom.strength
+    && current.postProcessing?.bloom?.radius === preset.postProcessing.bloom.radius
+    && current.postProcessing?.bloom?.threshold === preset.postProcessing.bloom.threshold;
+}
+
 export function normalizeLightingProfile(value) {
   return value === MODERN_LIGHTING_PROFILE ? MODERN_LIGHTING_PROFILE : LEGACY_LIGHTING_PROFILE;
 }

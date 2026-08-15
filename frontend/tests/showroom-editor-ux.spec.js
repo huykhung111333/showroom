@@ -18,11 +18,108 @@ test("showroom editor empty state routes to the asset library", async ({ page })
     await page.getByRole("tab", { name: "Scene", exact: true }).click();
     await page.getByRole("tab", { name: "Scene", exact: true }).focus();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: "Assets", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Look", exact: true })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Home");
     await expect(page.getByRole("tab", { name: "Scene", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeHidden();
+    await page.getByRole("tab", { name: "Look", exact: true }).click();
     await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: /^Show HDR image/ })).toBeDisabled();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("showroom editor groups frequent work into labelled Scene, Look, and Visitor contexts", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX workspace contexts ${Date.now()}`);
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+
+    await expect(page.getByRole("tab", { name: "Scene", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Look", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Visitor", exact: true })).toBeVisible();
+    await expect(page.locator(".v2-panel-tabs--workspace svg")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Scene actions" })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Objects", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Scene", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Assets", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Show advanced settings" })).toBeVisible();
+    const readinessBeforeAdvanced = await page.locator("#showroom-publish-readiness").evaluate((element) => element.getBoundingClientRect().top);
+    const advancedSettingsToggleTop = await page.getByRole("button", { name: "Show advanced settings" }).evaluate((element) => element.getBoundingClientRect().top);
+    expect(readinessBeforeAdvanced).toBeLessThan(advancedSettingsToggleTop);
+    await expect(page.locator('select[name="space-type"]')).toBeHidden();
+    await page.getByRole("button", { name: "Show advanced settings" }).click();
+    await expect(page.locator('select[name="space-type"]')).toBeVisible();
+
+    await page.getByRole("tab", { name: "Look", exact: true }).click();
+    await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Time of day" }).getByRole("button", { name: "Morning" })).toBeVisible();
+    await expect(page.locator(".v2-lighting-sun-direction")).toBeHidden();
+    await page.locator(".v2-lighting-disclosure", { hasText: "Sun direction" }).first().locator("summary").click();
+    await expect(page.locator(".v2-lighting-sun-direction")).toBeVisible();
+    await expect(page.getByText("Manage lights", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Panel on ceiling" })).toBeVisible();
+
+    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Free roam" })).toBeVisible();
+    await page.getByRole("button", { name: "Guided waypoints" }).click();
+    await expect(page.getByText("Marker display", { exact: true })).toBeVisible();
+    await expect(page.locator(".v2-navigation-display-settings")).toBeHidden();
+    await page.getByRole("button", { name: /Marker display/ }).click();
+    await expect(page.locator(".v2-navigation-display-settings")).toBeVisible();
+
+    await page.getByRole("tab", { name: "Scene", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Assets", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
+    const selectedRow = page.locator(".v2-tree-row").first();
+    const selectedLabel = (await selectedRow.locator(".v2-tree-label").textContent()).trim();
+    await selectedRow.locator(".v2-tree-select").click();
+    await expect(page.getByRole("heading", { name: selectedLabel })).toBeVisible();
+
+    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await expect(page.getByRole("heading", { name: selectedLabel })).toBeVisible();
+  } finally {
+    await deleteShowroom(page, showroom.id);
+  }
+});
+
+test("showroom editor changes navigation form when the sidebar becomes narrow", async ({ page }) => {
+  const showroom = await createShowroom(page, `UX narrow workspace ${Date.now()}`);
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    const resizeHandle = page.locator(".v2-panel-resize-handle--left");
+    await resizeHandle.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".v2-sidebar")).toHaveCSS("width", "220px");
+
+    await expect(page.locator(".v2-panel-tabs--workspace")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Workspace: Scene" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Workspace: Scene" })).toContainText("Workspace");
+    await expect(page.getByRole("button", { name: "Section: Objects" })).toContainText("Section");
+    const compactWorkspaceLayout = await page.getByRole("button", { name: "Workspace: Scene" }).evaluate((trigger) => {
+      const toggle = document.querySelector(".v2-sidebar .v2-panel-toggle");
+      const triggerRect = trigger.getBoundingClientRect();
+      const toggleRect = toggle.getBoundingClientRect();
+      return { triggerRight: triggerRect.right, toggleLeft: toggleRect.left };
+    });
+    expect(compactWorkspaceLayout.triggerRight).toBeLessThanOrEqual(compactWorkspaceLayout.toggleLeft);
+    await page.getByRole("button", { name: "Workspace: Scene" }).click();
+    const workspaceMenu = page.getByRole("menu", { name: "Showroom authoring workspaces" });
+    const currentWorkspace = workspaceMenu.getByRole("menuitem", { name: "Scene" });
+    await expect(currentWorkspace).toHaveAttribute("aria-current", "true");
+    await expect(currentWorkspace.locator("svg")).toBeVisible();
+    await workspaceMenu.getByRole("menuitem", { name: "Look" }).click();
+    await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Workspace: Look" }).click();
+    await page.getByRole("menu", { name: "Showroom authoring workspaces" }).getByRole("menuitem", { name: "Scene" }).click();
+    await expect(page.getByRole("button", { name: "Section: Objects" })).toBeVisible();
+    await page.getByRole("button", { name: "Section: Objects" }).click();
+    await page.getByRole("menu", { name: "Scene actions" }).getByRole("menuitem", { name: "Assets" }).click();
+    await expect(page.getByRole("region", { name: "Upload a local file" })).toBeVisible();
   } finally {
     await deleteShowroom(page, showroom.id);
   }
@@ -115,7 +212,7 @@ test("asset library searches server-side past the first 100 authorized assets", 
     }
 
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("tab", { name: "Assets", exact: true }).click();
+    await page.getByRole("button", { name: "Assets", exact: true }).click();
     const search = page.getByRole("searchbox", { name: "Search assets" });
     await search.fill(prefix);
 
@@ -146,6 +243,7 @@ test("editor panels collapse and resize independently at dense desktop sizes", a
     await expect(left).toHaveCSS("width", "38px");
     await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
     await expect(right).toHaveCSS("width", "38px");
+    await expect(page.locator(".v2-panel-resize-handle--right")).toHaveCount(0);
     await page.getByRole("button", { name: "Expand Showroom assets and scene" }).click();
     const handle = page.locator(".v2-panel-resize-handle--left");
     await handle.focus();
@@ -163,7 +261,7 @@ test("in-editor visitor preview uses the local draft and restores authoring chro
   const showroom = await createShowroom(page, `UX visitor preview ${Date.now()}`);
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("tab", { name: "Assets", exact: true }).click();
+    await page.getByRole("button", { name: "Assets", exact: true }).click();
     await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
     await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
 
@@ -220,6 +318,7 @@ test("draft history shows saved authorship and restores an earlier version witho
     expect(second.ok()).toBe(true);
 
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await page.getByRole("button", { name: "Show advanced settings" }).click();
     const history = page.getByRole("region", { name: "Draft history" });
     await expect(history.getByText("Version 3", { exact: true })).toBeVisible();
     await expect(history.getByRole("button", { name: "Restore version 2" })).toBeEnabled();
@@ -341,6 +440,12 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await expect(page.locator(".v2-locked-transform input[type=number]")).toHaveCount(0);
     await expect(page.getByText("Product link", { exact: true })).not.toBeVisible();
 
+    await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
+    await page.locator(".v2-tree-root").click();
+    await lockedRow.locator(".v2-tree-select").click();
+    await expect(page.locator(".v2-inspector.is-collapsed")).toHaveClass(/has-activity/);
+    await page.getByRole("button", { name: "Expand Showroom inspector" }).click();
+
     const identity = page.getByRole("button", { name: /Identity & role/ });
     await expect(identity).toHaveAttribute("aria-expanded", "true");
     await identity.click();
@@ -365,6 +470,9 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await page.getByRole("button", { name: "Viewport mode: Studio" }).click();
     await expect(page.getByRole("button", { name: "Viewport mode: Technical" })).toBeVisible();
     await expect(page.locator(".v2-statusbar")).toContainText("Technical");
+    await expect(page.getByRole("button", { name: "Toggle grid" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Canvas options" }).click();
+    await expect(page.getByRole("dialog", { name: "Canvas options" })).toBeVisible();
     await page.getByRole("button", { name: "Toggle grid" }).click();
     await expect(page.locator(".v2-statusbar")).toContainText("No grid");
     await expect(page.getByRole("button", { name: "Top view" })).toBeVisible();

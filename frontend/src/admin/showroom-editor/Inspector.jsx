@@ -31,9 +31,7 @@ export const Inspector = memo(function Inspector({
   productsLoading,
   checklist,
   checklistLoading,
-  environments = [],
   onConfig,
-  onEnvironment,
   onExterior,
   onRoom,
   onUpdateCeilingLight,
@@ -68,7 +66,7 @@ export const Inspector = memo(function Inspector({
   const [openSections, setOpenSections] = useState({
     identity: true,
     product: true,
-    transform: true,
+    transform: false,
   });
 
   function toggleSection(id) {
@@ -83,8 +81,6 @@ export const Inspector = memo(function Inspector({
   const isImagePlacement = placementRole.isImagePlacement;
   const roleSummary = t(`inspector.role.${placementRole.summaryKey}`);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
-  const environmentConfig = config.environmentConfig ?? {};
-  const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
   const movementBounds = getMovementBounds(config.spaceType, config.roomConfig, true);
   const lightOutsideBounds = Boolean(
     light
@@ -96,9 +92,6 @@ export const Inspector = memo(function Inspector({
       || light.position[2] > movementBounds.maxZ
     )
   );
-  const environmentSummary = environmentConfig.id
-    ? selectedEnvironment?.name ?? t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })
-    : t("inspector.noHdr");
   if (light) {
     return (
       <div className="v2-panel">
@@ -126,16 +119,11 @@ export const Inspector = memo(function Inspector({
           checklist={checklist}
           checklistLoading={checklistLoading}
           config={config}
-          environmentConfig={environmentConfig}
-          environmentSummary={environmentSummary}
-          environments={environments}
           onConfig={onConfig}
-          onEnvironment={onEnvironment}
           onExterior={onExterior}
           onChecklistIssue={onChecklistIssue}
           onRoom={onRoom}
           roomSummary={roomSummary}
-          selectedEnvironment={selectedEnvironment}
           showroomId={showroomId}
           adminApiKey={adminApiKey}
           draftVersion={draftVersion}

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   createStudioLightingConfig,
   createWindowDaylightLightingConfig,
+  isWindowDaylightLightingConfig,
   LEGACY_LIGHTING_PROFILE,
   MODERN_LIGHTING_PROFILE,
   normalizeShowroomLightingConfig,
@@ -177,6 +178,13 @@ test("window-daylight preset opts into transparent shadows and preserves authore
   assert.equal(preset.postProcessing.bloom.enabled, true);
   assert.deepEqual(preset.ceilingLights, ceilingLights);
   assert.deepEqual(preset.localLights, localLights);
+});
+
+test("window-daylight status permits time-of-day adjustments but detects other lighting changes", () => {
+  const preset = createWindowDaylightLightingConfig({});
+  assert.equal(isWindowDaylightLightingConfig(preset), true);
+  assert.equal(isWindowDaylightLightingConfig({ ...preset, dirPosition: [5, 8, -5] }), true);
+  assert.equal(isWindowDaylightLightingConfig({ ...preset, fillIntensity: 0.5 }), false);
 });
 
 test("directional target is repaired when it equals the light position", () => {

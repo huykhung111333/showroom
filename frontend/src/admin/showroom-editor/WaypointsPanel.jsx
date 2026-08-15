@@ -150,7 +150,7 @@ export function WaypointsPanel({
               </div>
             )}
           </div>
-          <CollapsibleGroup title={t("waypoints.markerDisplay")} summary={t("waypoints.markerDisplaySummary")} defaultOpen>
+          <CollapsibleGroup title={t("waypoints.markerDisplay")} summary={t("waypoints.markerDisplaySummary")}>
             <MarkerDisplayControls navigation={navigation} onUpdate={(patch) => onRoom({ navigation: { ...navigation, ...patch } })} />
           </CollapsibleGroup>
         </>

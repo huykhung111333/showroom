@@ -204,6 +204,7 @@ export function ShowroomEditorPage({
   const [transformSnap, setTransformSnap] = useState(loadTransformSnapPreference);
   const [transformSnapBypassed, setTransformSnapBypassed] = useState(false);
   const [editorLayout, setEditorLayout] = useState(loadEditorLayoutPreference);
+  const [panelActivity, setPanelActivity] = useState({ left: false, right: false });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [visitorPreviewActive, setVisitorPreviewActive] = useState(false);
   const [coachDismissed, setCoachDismissed] = useState(() => {
@@ -264,6 +265,9 @@ export function ShowroomEditorPage({
   const spawnRef = useRef(null);
   const viewportRef = useRef(null);
   const clickRaycasterRef = useRef(null);
+  const editorLayoutRef = useRef(editorLayout);
+  const panelActivityTimersRef = useRef({ left: null, right: null });
+  const panelActivityInitializedRef = useRef({ left: false, right: false });
 
   const config = useShowroomEditorStore((state) => state.draftConfig);
   const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
@@ -413,6 +417,37 @@ export function ShowroomEditorPage({
     [localLights, selectedLightId, selectedLightKind],
   );
   const selectedLight = selectedCeilingLight ?? selectedLocalLight;
+  const signalPanelActivity = useCallback((side) => {
+    const collapsed = side === "left"
+      ? editorLayoutRef.current.leftCollapsed
+      : editorLayoutRef.current.rightCollapsed;
+    if (!collapsed) return;
+
+    const existingTimer = panelActivityTimersRef.current[side];
+    if (existingTimer) window.clearTimeout(existingTimer);
+    setPanelActivity((current) => ({ ...current, [side]: true }));
+    panelActivityTimersRef.current[side] = window.setTimeout(() => {
+      setPanelActivity((current) => ({ ...current, [side]: false }));
+      panelActivityTimersRef.current[side] = null;
+    }, 1800);
+  }, []);
+
+  useEffect(() => {
+    if (!panelActivityInitializedRef.current.left) {
+      panelActivityInitializedRef.current.left = true;
+      return;
+    }
+    signalPanelActivity("left");
+  }, [assets.length, config.gallery?.length, leftPanelTab, placements.length, selectedPlacementId, signalPanelActivity]);
+
+  useEffect(() => {
+    if (!panelActivityInitializedRef.current.right) {
+      panelActivityInitializedRef.current.right = true;
+      return;
+    }
+    signalPanelActivity("right");
+  }, [config, leftPanelTab, selectedLightId, selectedLightKind, selectedPlacementId, selectedWaypointId, signalPanelActivity]);
+
   const activeCanvasTool = !selectedPlacement && TRANSFORM_TOOL_MODES[requestedCanvasTool]
     ? CANVAS_TOOLS.SELECT
     : requestedCanvasTool;
@@ -514,6 +549,16 @@ export function ShowroomEditorPage({
       // Layout preferences are non-critical.
     }
   }, [editorLayout]);
+
+  useEffect(() => {
+    editorLayoutRef.current = editorLayout;
+  }, [editorLayout]);
+
+  useEffect(() => () => {
+    Object.values(panelActivityTimersRef.current).forEach((timer) => {
+      if (timer) window.clearTimeout(timer);
+    });
+  }, []);
 
   useEffect(() => {
     const updateBypass = (event) => setTransformSnapBypassed(Boolean(event.shiftKey));
@@ -1081,6 +1126,7 @@ export function ShowroomEditorPage({
 
   const handleSelectPlacement = useCallback((placementId, event) => {
     if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
+    setLeftPanelTab("scene");
     setSelectedWaypointId(null);
     setSelectedLightId(null);
     setSelectedLightKind(null);
@@ -1136,6 +1182,7 @@ export function ShowroomEditorPage({
 
   const handleSelectWaypoint = useCallback((waypointId) => {
     if (waypointPreviewId && waypointId !== waypointPreviewId) cancelWaypointPreviewRef.current(false);
+    setLeftPanelTab("waypoints");
     selectPlacement(null);
     setSelectedLightId(null);
     setSelectedLightKind(null);
@@ -1146,6 +1193,7 @@ export function ShowroomEditorPage({
 
   const handleSelectLight = useCallback((lightId, lightKind = "ceiling") => {
     if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
+    setLeftPanelTab("lighting");
     selectPlacement(null);
     setSelectedWaypointId(null);
     setSelectedLightObject(null);
@@ -1159,6 +1207,7 @@ export function ShowroomEditorPage({
 
   const handleSelectLightNoFocus = useCallback((lightId, lightKind = "ceiling") => {
     if (waypointPreviewId) cancelWaypointPreviewRef.current(false);
+    setLeftPanelTab("lighting");
     selectPlacement(null);
     setSelectedWaypointId(null);
     setSelectedLightObject(null);
@@ -1721,14 +1770,13 @@ export function ShowroomEditorPage({
 
   const handleLeftPanelTabChange = useCallback((tab) => {
     if (tab === "waypoints") {
-      selectPlacement(null);
       setSelectedLightId(null);
       setSelectedLightKind(null);
       setSelectedLightObject(null);
     }
     if (tab !== "waypoints" && waypointPreviewId) cancelWaypointPreview(false);
     setLeftPanelTab(tab);
-  }, [cancelWaypointPreview, selectPlacement, waypointPreviewId]);
+  }, [cancelWaypointPreview, waypointPreviewId]);
 
   const openPublishReadiness = useCallback(() => {
     clearEditorSelection();
@@ -2067,8 +2115,8 @@ export function ShowroomEditorPage({
         className={`v2-body${visitorPreviewActive ? " is-visitor-preview" : ""}`}
         style={{ "--v2-sidebar-w": `${editorLayout.leftCollapsed ? 38 : editorLayout.leftWidth}px`, "--v2-inspector-w": `${editorLayout.rightCollapsed ? 38 : editorLayout.rightWidth}px` }}
       >
-        <aside className={`v2-sidebar${editorLayout.leftCollapsed ? " is-collapsed" : ""}`} aria-label={t("shell.showroomAssetsAndScene")}>
-          <PanelToggle side="left" collapsed={editorLayout.leftCollapsed} onToggle={() => toggleEditorPanel("left")} t={t} />
+        <aside className={`v2-sidebar${editorLayout.leftCollapsed ? " is-collapsed" : ""}${panelActivity.left ? " has-activity" : ""}`} aria-label={t("shell.showroomAssetsAndScene")}>
+          <PanelToggle side="left" collapsed={editorLayout.leftCollapsed} activity={panelActivity.left} onToggle={() => toggleEditorPanel("left")} t={t} />
           <ScenePanel
             adminApiKey={adminApiKey}
             assets={assets}
@@ -2105,6 +2153,9 @@ export function ShowroomEditorPage({
             onSetSpawnFromCamera={setSpawnFromCamera}
             onSpawn={handleSpawnPatch}
             roomConfig={config.roomConfig}
+            environmentConfig={config.environmentConfig ?? {}}
+            environments={readyEnvironments}
+            onEnvironment={updateEnvironmentConfig}
             canAutoDistribute={
               config.spaceType === "INFINITE_STUDIO"
               || (
@@ -2529,9 +2580,9 @@ export function ShowroomEditorPage({
             <span>{config.spaceType?.replaceAll("_", " ")}</span>
           </div>}
         </main>
-        <PanelResizeHandle side="right" value={editorLayout.rightWidth} onResize={(delta) => resizeEditorPanel("right", delta)} t={t} />
-        <aside className={`v2-inspector${editorLayout.rightCollapsed ? " is-collapsed" : ""}`} aria-label={t("shell.showroomInspector")}>
-          <PanelToggle side="right" collapsed={editorLayout.rightCollapsed} onToggle={() => toggleEditorPanel("right")} t={t} />
+        <PanelResizeHandle side="right" value={editorLayout.rightWidth} disabled={editorLayout.rightCollapsed} onResize={(delta) => resizeEditorPanel("right", delta)} t={t} />
+        <aside className={`v2-inspector${editorLayout.rightCollapsed ? " is-collapsed" : ""}${panelActivity.right ? " has-activity" : ""}`} aria-label={t("shell.showroomInspector")}>
+          <PanelToggle side="right" collapsed={editorLayout.rightCollapsed} activity={panelActivity.right} onToggle={() => toggleEditorPanel("right")} t={t} />
           {leftPanelTab === "media" ? (
             <MediaGalleryInspector
               adminApiKey={adminApiKey}
@@ -2563,8 +2614,6 @@ export function ShowroomEditorPage({
               onChecklistIssue={focusReadinessIssue}
               onConfig={updateConfig}
               onRoom={updateRoomConfig}
-              environments={readyEnvironments}
-              onEnvironment={updateEnvironmentConfig}
               onExterior={updateExteriorConfig}
               onUpdateCeilingLight={handleUpdateSelectedLight}
               onRemoveCeilingLight={handleRemoveSelectedLight}
@@ -2600,15 +2649,17 @@ export function ShowroomEditorPage({
   );
 }
 
-function PanelToggle({ side, collapsed, onToggle, t }) {
+function PanelToggle({ side, collapsed, activity = false, onToggle, t }) {
   const panel = side === "left" ? t("shell.showroomAssetsAndScene") : t("shell.showroomInspector");
+  const actionLabel = collapsed ? t("shell.expandPanel", { panel }) : t("shell.collapsePanel", { panel });
+  const accessibleLabel = collapsed && activity ? `${actionLabel}. ${t("shell.panelHasUpdates")}` : actionLabel;
   return (
     <button
       type="button"
       className="v2-panel-toggle"
-      aria-label={collapsed ? t("shell.expandPanel", { panel }) : t("shell.collapsePanel", { panel })}
+      aria-label={accessibleLabel}
       aria-expanded={!collapsed}
-      title={collapsed ? t("shell.expandPanel", { panel }) : t("shell.collapsePanel", { panel })}
+      title={actionLabel}
       onClick={onToggle}
     >
       {side === "left" ? (collapsed ? "›" : "‹") : (collapsed ? "‹" : "›")}
@@ -2616,7 +2667,7 @@ function PanelToggle({ side, collapsed, onToggle, t }) {
   );
 }
 
-function PanelResizeHandle({ side, value, onResize, t }) {
+function PanelResizeHandle({ side, value, disabled = false, onResize, t }) {
   const startX = useRef(null);
   const onPointerDown = (event) => {
     startX.current = event.clientX;
@@ -2630,6 +2681,7 @@ function PanelResizeHandle({ side, value, onResize, t }) {
     startX.current = event.clientX;
   };
   const stop = () => { startX.current = null; };
+  if (disabled) return null;
   return (
     <div
       className={`v2-panel-resize-handle v2-panel-resize-handle--${side}`}

@@ -24,6 +24,7 @@ import {
 } from "../../showroom-v2/ceilingLights";
 import {
   createWindowDaylightLightingConfig,
+  isWindowDaylightLightingConfig,
   TRANSPARENT_SHADOW_MODES,
 } from "../../showroom-v2/showroomLightingRuntime";
 import {
@@ -69,6 +70,8 @@ export function LightingPanel({
   ceilingLights,
   localLights = [],
   canAutoDistribute = true,
+  environmentConfig = {},
+  environments = [],
   isLegacyLighting,
   lightingConfig,
   qualityPreviewTier = "auto",
@@ -91,6 +94,7 @@ export function LightingPanel({
   onUpdateLocalLight,
   onRemoveLocalLight,
   onDuplicateLocalLight,
+  onEnvironment,
   onAutoDistribute,
   onCancelAutoDistribute = () => {},
   onPreviewAutoDistribute = () => {},
@@ -105,6 +109,8 @@ export function LightingPanel({
   const [presets, setPresets] = useState(readPresets);
   const [confirmDistribute, setConfirmDistribute] = useState(false);
 
+  const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
+
   const ambientEnabled = lightingConfig?.ambientEnabled !== false;
   const ambientIntensity = lightingConfig?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
   const ambientSkyColor = lightingConfig?.ambientSkyColor ?? DEFAULT_AMBIENT_SKY_COLOR;
@@ -118,6 +124,11 @@ export function LightingPanel({
   const sunDirection = sunAnglesFromDirectionalLight(dirPosition, dirTarget);
   const sunAzimuth = Math.round(sunDirection.azimuthDegrees);
   const sunElevation = Math.round(sunDirection.elevationDegrees);
+  const activeSunPresetId = SUN_DIRECTION_PRESET_OPTIONS.find(({ id }) => {
+    const preset = SUN_DIRECTION_PRESETS[id];
+    return preset.azimuthDegrees === sunAzimuth && preset.elevationDegrees === sunElevation;
+  })?.id ?? null;
+  const windowDaylightActive = isWindowDaylightLightingConfig(lightingConfig);
   const dirShadowIntensity = lightingConfig?.dirShadowIntensity ?? 1;
   const dirShadowBlurSamples = lightingConfig?.dirShadowBlurSamples ?? 8;
   const transparentShadowMode = lightingConfig?.transparentShadowMode ?? TRANSPARENT_SHADOW_MODES.LEGACY;
@@ -207,24 +218,59 @@ export function LightingPanel({
         className="v2-lighting-modern-controls"
         disabled={isLegacyLighting && !previewModernLighting}
       >
+        <EnvironmentControls
+          environmentConfig={environmentConfig}
+          environments={environments}
+          onEnvironment={onEnvironment}
+          selectedEnvironment={selectedEnvironment}
+        />
         <section className="v2-lighting-quick">
           <div className="v2-lighting-quick__header">
-            <strong>{t("lighting.quickControls")}</strong>
+            <strong>{t("lighting.essentials")}</strong>
             <span>{t("lighting.baseLightingSummary", {
               count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
             })}</span>
           </div>
-          <button
-            type="button"
-            className="v2-toolbar-btn v2-toolbar-btn--wide"
-            onClick={() => onLighting(
-              createWindowDaylightLightingConfig(lightingConfig),
-              "apply_window_daylight",
-            )}
+          <div className={`v2-lighting-preset${windowDaylightActive ? " is-active" : ""}`}>
+            <span>
+              <strong>{t("lighting.windowDaylightPreset")}</strong>
+              <small role="status">{t(windowDaylightActive ? "lighting.windowDaylightActive" : "lighting.windowDaylightInactive")}</small>
+            </span>
+            <button
+              type="button"
+              className="v2-toolbar-btn"
+              title={t(windowDaylightActive ? "lighting.reapplyWindowDaylight" : "lighting.applyWindowDaylight")}
+              onClick={() => onLighting(
+                createWindowDaylightLightingConfig(lightingConfig),
+                "apply_window_daylight",
+              )}
+            >
+              {t(windowDaylightActive ? "lighting.reapplyWindowDaylight" : "lighting.applyWindowDaylight")}
+            </button>
+          </div>
+          <div className="v2-lighting-sun-presets" role="group" aria-label={t("lighting.timeOfDay")}>
+            <span>{t("lighting.timeOfDay")}</span>
+            <div>
+              {SUN_DIRECTION_PRESET_OPTIONS.map(({ id, labelKey }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={activeSunPresetId === id ? "is-active" : ""}
+                  disabled={!dirEnabled}
+                  aria-pressed={activeSunPresetId === id}
+                  onClick={() => updateSunDirection(SUN_DIRECTION_PRESETS[id])}
+                >
+                  {t(`lighting.${labelKey}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <LightingDisclosure
+            compact
+            title={t("lighting.sunDirection")}
+            summary={`${sunAzimuth}\u00B0 / ${sunElevation}\u00B0`}
           >
-            {t("lighting.windowDaylightPreset")}
-          </button>
-          <section className="v2-lighting-sun-direction">
+            <section className="v2-lighting-sun-direction">
             <div className="v2-lighting-sun-direction__header">
               <strong>{t("lighting.sunDirection")}</strong>
               <span>{sunAzimuth}° / {sunElevation}°</span>
@@ -253,20 +299,8 @@ export function LightingPanel({
                 />
               </label>
             </div>
-            <div className="v2-lighting-sun-direction__presets">
-              {SUN_DIRECTION_PRESET_OPTIONS.map(({ id, labelKey }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="v2-toolbar-btn"
-                  disabled={!dirEnabled}
-                  onClick={() => updateSunDirection(SUN_DIRECTION_PRESETS[id])}
-                >
-                  {t(`lighting.${labelKey}`)}
-                </button>
-              ))}
-            </div>
-          </section>
+            </section>
+          </LightingDisclosure>
           <QuickLightControl
             checked={ambientEnabled}
             disabled={!ambientEnabled}
@@ -291,6 +325,11 @@ export function LightingPanel({
             onEnabledChange={(enabled) => onLighting({ fillEnabled: enabled })}
             onValueChange={(value) => onLighting({ fillIntensity: value })}
           />
+          <LightingDisclosure
+            compact
+            title={t("lighting.fineTuneLighting")}
+            summary={t("lighting.fineTuneLightingSummary")}
+          >
           <div className="v2-lighting-render-row">
             <label className="v2-prop-group">
               <span>{t("lighting.exposure")}</span>
@@ -320,6 +359,7 @@ export function LightingPanel({
               {t("lighting.shadows")}
             </label>
           </div>
+          </LightingDisclosure>
         </section>
 
         <LightingDisclosure
@@ -588,6 +628,11 @@ export function LightingPanel({
             <MousePointer2 size={13} /> {t("lighting.spotOnCeiling")}
           </button>
         </div>
+        <LightingDisclosure
+          compact
+          title={t("lighting.manageLights")}
+          summary={t("lighting.manageLightsSummary", { ceiling: ceilingLights.length, local: localLights.length })}
+        >
         <div className="v2-lp-center-actions">
           <span>
             {t("lighting.addAtViewCenter")}
@@ -679,6 +724,7 @@ export function LightingPanel({
           />
           <span className="v2-lp-scale-value">{ceilingScaleDraft.toFixed(2)}×</span>
         </div>
+        </LightingDisclosure>
       </section>
 
       <LightingDisclosure
@@ -808,6 +854,100 @@ function LightingDisclosure({ children, compact = false, summary, title }) {
         {children}
       </div>
     </details>
+  );
+}
+
+function EnvironmentControls({ environmentConfig, environments, onEnvironment, selectedEnvironment }) {
+  const { t } = useTranslation("showroomEditor");
+  const previewUrl = selectedEnvironment?.hdrAsset?.previewImage?.publicUrl ?? null;
+
+  if (!onEnvironment) return null;
+
+  return (
+    <section className="v2-lighting-environment">
+      <div className="v2-lighting-quick__header">
+        <strong>{t("showroomInspector.environment")}</strong>
+        <span>{selectedEnvironment?.name ?? t("inspector.noHdr")}</span>
+      </div>
+      <label className="v2-prop-group">
+        <span>
+          {t("showroomInspector.hdrPreset")}
+          <InfoHint text={t("showroomInspector.hdrPresetHint")} />
+        </span>
+        <select
+          name="environment-id"
+          value={selectedEnvironment?.id ?? ""}
+          onChange={(event) => {
+            const nextEnvironment = environments.find((environment) => environment.id === event.target.value) ?? null;
+            const isChangingEnvironment = nextEnvironment?.id !== selectedEnvironment?.id;
+            onEnvironment({
+              id: nextEnvironment?.id ?? null,
+              name: nextEnvironment?.name ?? null,
+              showBackground: nextEnvironment ? (isChangingEnvironment ? true : environmentConfig.showBackground !== false) : false,
+              intensity: environmentConfig.intensity ?? 1,
+              backgroundBlurriness: environmentConfig.backgroundBlurriness ?? 0.35,
+            });
+          }}
+        >
+          <option value="">{t("inspector.noHdr")}</option>
+          {environmentConfig.id && !selectedEnvironment && (
+            <option value="" disabled>{t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })}</option>
+          )}
+          {environments.map((environment) => (
+            <option key={environment.id} value={environment.id}>{environment.name}</option>
+          ))}
+        </select>
+      </label>
+      {selectedEnvironment && (
+        <div className="v2-environment-preview" role="status">
+          {previewUrl ? <img src={previewUrl} alt={t("showroomInspector.environmentPreviewAlt", { name: selectedEnvironment.name })} /> : <div className="v2-environment-preview__fallback" aria-hidden="true">HDR</div>}
+          <span><small>{previewUrl ? t("showroomInspector.environmentPreviewReady") : t("showroomInspector.environmentPreviewUnavailable")}</small></span>
+        </div>
+      )}
+      <label className="v2-toggle v2-toggle--compact">
+        <input
+          type="checkbox"
+          name="show-environment-background"
+          checked={Boolean(selectedEnvironment) && environmentConfig.showBackground !== false}
+          disabled={!selectedEnvironment}
+          onChange={(event) => onEnvironment({ showBackground: event.target.checked })}
+        />
+        {t("showroomInspector.showHdrImage")}
+        <InfoHint text={t("showroomInspector.showHdrImageHint")} />
+      </label>
+      <LightingDisclosure
+        compact
+        title={t("showroomInspector.environmentFineTune")}
+        summary={t("showroomInspector.intensitySummary", { value: (environmentConfig.intensity ?? 1).toFixed(2) })}
+      >
+        <div className="v2-compact-field-grid">
+          <label className="v2-prop-group">
+            <span>{t("showroomInspector.intensity")}</span>
+            <input
+              type="number"
+              min={0}
+              max={3}
+              step={0.05}
+              disabled={!selectedEnvironment}
+              value={environmentConfig.intensity ?? 1}
+              onChange={(event) => onEnvironment({ intensity: Number(event.target.value) })}
+            />
+          </label>
+          <label className="v2-prop-group">
+            <span>{t("showroomInspector.blur")}</span>
+            <input
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              disabled={!selectedEnvironment}
+              value={environmentConfig.backgroundBlurriness ?? 0.35}
+              onChange={(event) => onEnvironment({ backgroundBlurriness: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </LightingDisclosure>
+    </section>
   );
 }
 

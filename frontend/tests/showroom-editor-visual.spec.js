@@ -53,6 +53,14 @@ test("showroom editor visual regression: compact and populated workspaces", asyn
       animations: "disabled",
       maxDiffPixelRatio: 0.01,
     });
+
+    await page.getByRole("tab", { name: "Look", exact: true }).click();
+    await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
+    await expect(page.locator(".v2-editor-shell")).toHaveScreenshot("showroom-editor-look-1440x900.png", {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.01,
+    });
+
   } finally {
     await page.request.delete(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
   }

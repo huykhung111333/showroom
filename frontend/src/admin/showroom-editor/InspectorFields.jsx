@@ -22,7 +22,7 @@ export function InspectorSection({ id, title, summary, tone, open, onToggle, chi
         type="button"
         className="v2-inspector-group-header"
         aria-expanded={open}
-        aria-controls={contentId}
+        aria-controls={open ? contentId : undefined}
         onClick={() => onToggle(id)}
       >
         <span>

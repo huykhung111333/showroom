@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy, Ellipsis, Image, Trash2, Upload } from "lucide-react";
-import { AdminError, ConfirmDialog } from "../AdminCommon";
+import { AdminError, ConfirmDialog, Modal } from "../AdminCommon";
 import { cancelUpload, completeUpload, createUpload, loadUploadCapabilities, uploadAssetFile } from "../adminApi";
 import { buildAssetStorageKey, fileExtension, resolveContentType } from "../assetUploadHelpers";
 
@@ -26,20 +26,12 @@ export function AssetPreviewThumb({ url }) {
 }
 
 export function ImageLightbox({ src, onClose }) {
-  useEffect(() => {
-    if (!src) return undefined;
-    function handleKeyDown(event) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [src, onClose]);
-
+  const { t } = useTranslation("showroomEditor");
   if (!src) return null;
   return (
-    <div className="v2-lightbox" role="dialog" aria-modal="true" onClick={onClose}>
-      <img src={src} alt="" onClick={(event) => event.stopPropagation()} />
-    </div>
+    <Modal title={t("mediaPanel.viewLarge")} variant="bare" className="v2-lightbox__content" overlayClassName="v2-lightbox" onClose={onClose}>
+      <img src={src} alt="" />
+    </Modal>
   );
 }
 

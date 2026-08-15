@@ -1,11 +1,17 @@
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Camera, Eye, EyeOff, Image, ImagePlus, Lightbulb, Lock, Move, Package, Plus, Search, Trash2, Unlock } from "lucide-react";
+import { Box, Camera, Check, ChevronDown, Eye, EyeOff, Image, ImagePlus, Lock, Package, Plus, Search, Trash2, Unlock } from "lucide-react";
 import { LightingPanel } from "./LightingPanel";
 import { WaypointsPanel } from "./WaypointsPanel";
 import { AssetPreviewThumb, ImageLightbox, PlacementActionMenu, ShowroomAssetUpload } from "./MediaAssetWidgets";
 import { upsertAsset } from "../showroomEditorHelpers";
 import { normalizeGallery } from "../../stores/mediaGallery.js";
+import {
+  EDITOR_WORKSPACE_CONTEXTS,
+  canNavigateEditorPanel,
+  getDefaultPanelForWorkspaceContext,
+  getWorkspaceContextForPanel,
+} from "./editorWorkspaceContext.js";
 
 /**
  * X3 (MAINT-001): the editor's left sidebar (scene outliner / asset library
@@ -53,6 +59,8 @@ export const ScenePanel = memo(function ScenePanel({
   ceilingLights,
   localLights,
   canAutoDistribute,
+  environmentConfig,
+  environments,
   isLegacyLighting,
   lightingConfig,
   qualityPreviewTier,
@@ -75,6 +83,7 @@ export const ScenePanel = memo(function ScenePanel({
   onUpdateLocalLight,
   onRemoveLocalLight,
   onDuplicateLocalLight,
+  onEnvironment,
   onAutoDistribute,
   onCancelAutoDistribute,
   onPreviewAutoDistribute,
@@ -87,6 +96,7 @@ export const ScenePanel = memo(function ScenePanel({
   const [assetSearch, setAssetSearch] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
+  const [compactMenu, setCompactMenu] = useState(null);
   const [assetUploadBusy, setAssetUploadBusy] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState(null);
   const normalizedQuery = query.trim().toLowerCase();
@@ -138,6 +148,19 @@ export const ScenePanel = memo(function ScenePanel({
   const assetTotal = (assetQuery?.model.total ?? 0) + (assetQuery?.image.total ?? 0);
   const canLoadMoreModels = assetFilter !== "image" && Boolean(assetQuery?.model.canLoadMore);
   const canLoadMoreImages = assetFilter !== "model" && Boolean(assetQuery?.image.canLoadMore);
+  const workspaceContext = getWorkspaceContextForPanel(tab);
+  const workspaceOptions = [
+    { id: EDITOR_WORKSPACE_CONTEXTS.SCENE, label: t("scenePanel.sceneTab") },
+    { id: EDITOR_WORKSPACE_CONTEXTS.LOOK, label: t("scenePanel.lookTab") },
+    { id: EDITOR_WORKSPACE_CONTEXTS.VISITOR, label: t("scenePanel.visitorTab") },
+  ];
+  const sceneSurfaceOptions = [
+    { id: "scene", label: t("scenePanel.objectsTab") },
+    { id: "assets", label: t("scenePanel.assetsTab") },
+    { id: "media", label: t("scenePanel.mediaTab") },
+  ];
+  const workspaceLabel = workspaceOptions.find((option) => option.id === workspaceContext)?.label ?? t("scenePanel.sceneTab");
+  const sceneSurfaceLabel = sceneSurfaceOptions.find((option) => option.id === tab)?.label ?? t("scenePanel.objectsTab");
   const resetFilters = () => {
     setQuery("");
     setAssetSearch("");
@@ -145,46 +168,114 @@ export const ScenePanel = memo(function ScenePanel({
     setPlacementFilter("all");
     setAssetFilter("all");
   };
+  const canChangePanel = (nextPanel) => canNavigateEditorPanel({
+    currentPanel: tab,
+    nextPanel,
+    hasActiveUpload: assetUploadBusy,
+  });
+  const requestTabChange = (nextPanel) => {
+    if (!canChangePanel(nextPanel)) return false;
+    onTabChange(nextPanel);
+    return true;
+  };
+  const selectWorkspaceContext = (context) => {
+    if (!requestTabChange(getDefaultPanelForWorkspaceContext(context))) return;
+    resetFilters();
+    setCompactMenu(null);
+  };
+  const selectSceneSurface = (panel) => {
+    if (!requestTabChange(panel)) return;
+    resetFilters();
+    setCompactMenu(null);
+  };
 
   return (
     <div className="v2-panel">
-      <div className="v2-panel-tabs" role="tablist" aria-label={t("scenePanel.editorPanels")}>
-        {[
-          ["scene", Box, "scenePanel.sceneTab"],
-          ["assets", Plus, "scenePanel.assetsTab"],
-          ["media", Image, "scenePanel.mediaTab"],
-          ["waypoints", Move, "scenePanel.navigationTab"],
-          ["lighting", Lightbulb, "scenePanel.lightsTab"],
-        ].map(([tabId, Icon, titleKey], index) => {
-          const disabled = tabId === "scene" && assetUploadBusy;
-          const title = disabled ? t("scenePanel.finishOrCancelUpload") : t(titleKey);
+      <div className="v2-panel-tabs v2-panel-tabs--workspace" role="tablist" aria-label={t("scenePanel.workspaceContexts")}>
+          {workspaceOptions.map(({ id: context, label: title }) => {
+          const targetPanel = getDefaultPanelForWorkspaceContext(context);
+          const navigationDisabled = !canChangePanel(targetPanel);
           return (
             <button
-              key={tabId}
-              id={`v2-panel-tab-${tabId}`}
+              key={context}
+              id={`v2-workspace-tab-${context}`}
               type="button"
               role="tab"
               aria-controls="v2-panel-content"
-              aria-selected={tab === tabId}
+              aria-selected={workspaceContext === context}
               aria-label={title}
-              tabIndex={tab === tabId ? 0 : -1}
-              className={tab === tabId ? "active" : ""}
-              disabled={disabled}
-              title={title}
-              onClick={() => { onTabChange(tabId); resetFilters(); }}
-              onKeyDown={(event) => handlePanelTabKeyDown(event, index)}
+              tabIndex={workspaceContext === context ? 0 : -1}
+              className={workspaceContext === context ? "active" : ""}
+              disabled={navigationDisabled}
+              title={navigationDisabled ? t("scenePanel.finishOrCancelUpload") : title}
+              onClick={() => selectWorkspaceContext(context)}
+              onKeyDown={handlePanelTabKeyDown}
             >
-              <Icon size={16} aria-hidden="true" />
+              <span>{title}</span>
             </button>
           );
         })}
       </div>
-      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-labelledby={`v2-panel-tab-${tab}`}>
+      <div className="v2-workspace-compact">
+        <CompactSwitcher
+          ariaLabel={t("scenePanel.workspaceContexts")}
+          buttonLabel={t("scenePanel.workspaceSwitcher", { workspace: workspaceLabel })}
+          categoryLabel={t("scenePanel.workspaceLabel")}
+          menuId="compact-workspace-menu"
+          onSelect={(context) => selectWorkspaceContext(context)}
+          onToggle={() => setCompactMenu((menu) => menu === "workspace" ? null : "workspace")}
+          open={compactMenu === "workspace"}
+          options={workspaceOptions}
+          value={workspaceContext}
+          disabled={assetUploadBusy}
+          disabledTitle={t("scenePanel.finishOrCancelUpload")}
+        />
+        {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.SCENE && (
+          <CompactSwitcher
+            ariaLabel={t("scenePanel.sceneActions")}
+            buttonLabel={t("scenePanel.sceneSwitcher", { section: sceneSurfaceLabel })}
+            categoryLabel={t("scenePanel.sectionLabel")}
+            menuId="compact-scene-surface-menu"
+            onSelect={(panel) => selectSceneSurface(panel)}
+            onToggle={() => setCompactMenu((menu) => menu === "scene" ? null : "scene")}
+            open={compactMenu === "scene"}
+            options={sceneSurfaceOptions}
+            value={tab}
+            disabled={assetUploadBusy}
+            disabledTitle={t("scenePanel.finishOrCancelUpload")}
+          />
+        )}
+      </div>
+      {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.SCENE && (
+        <div className="v2-panel-context-actions">
+          <span className="v2-panel-context-actions__label">{t("scenePanel.sceneContent")}</span>
+          <div role="group" aria-label={t("scenePanel.sceneActions")}>
+            {sceneSurfaceOptions.map(({ id: panel, label }) => {
+              const navigationDisabled = !canChangePanel(panel);
+              return (
+                <button
+                  key={panel}
+                  type="button"
+                  className={tab === panel ? "is-active" : ""}
+                  disabled={navigationDisabled}
+                  title={navigationDisabled ? t("scenePanel.finishOrCancelUpload") : undefined}
+                  onClick={() => selectSceneSurface(panel)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-label={workspaceLabel} aria-labelledby={`v2-workspace-tab-${workspaceContext}`}>
       {tab === "lighting" ? (
         <LightingPanel
           ceilingLights={ceilingLights}
           localLights={localLights}
           canAutoDistribute={canAutoDistribute}
+          environmentConfig={environmentConfig}
+          environments={environments}
           isLegacyLighting={isLegacyLighting}
           lightingConfig={lightingConfig}
           qualityPreviewTier={qualityPreviewTier}
@@ -208,6 +299,7 @@ export const ScenePanel = memo(function ScenePanel({
           onUpdateLocalLight={onUpdateLocalLight}
           onRemoveLocalLight={onRemoveLocalLight}
           onDuplicateLocalLight={onDuplicateLocalLight}
+          onEnvironment={onEnvironment}
           onAutoDistribute={onAutoDistribute}
           onCancelAutoDistribute={onCancelAutoDistribute}
           onPreviewAutoDistribute={onPreviewAutoDistribute}
@@ -353,7 +445,7 @@ export const ScenePanel = memo(function ScenePanel({
               <Box size={20} />
               <strong>{t("scenePanel.noPlacementsYet")}</strong>
               <span>{t("scenePanel.addAssetHint")}</span>
-              <button type="button" className="v2-toolbar-btn" onClick={() => onTabChange("assets")}>
+              <button type="button" className="v2-toolbar-btn" onClick={() => requestTabChange("assets")}>
                 <Plus size={13} /> {t("canvasToolbar.browseAssets")}
               </button>
             </div>
@@ -449,7 +541,11 @@ export const ScenePanel = memo(function ScenePanel({
                 <button
                   type="button"
                   className="v2-toolbar-btn v2-toolbar-btn--primary"
-                  onClick={() => { onAddAsset(asset); onTabChange("scene"); }}
+                  disabled={!canChangePanel("scene")}
+                  onClick={() => {
+                    if (!requestTabChange("scene")) return;
+                    onAddAsset(asset);
+                  }}
                   aria-label={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
                   title={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
                 >
@@ -485,6 +581,54 @@ export const ScenePanel = memo(function ScenePanel({
     </div>
   );
 });
+
+function CompactSwitcher({ ariaLabel, buttonLabel, categoryLabel, menuId, onSelect, onToggle, open, options, value, disabled = false, disabledTitle }) {
+  const currentOption = options.find((option) => option.id === value);
+  return (
+    <div className="v2-compact-switcher">
+      <button
+        type="button"
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={buttonLabel}
+        className="v2-compact-switcher__trigger"
+        disabled={disabled}
+        title={disabled ? disabledTitle : undefined}
+        onClick={onToggle}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <span className="v2-compact-switcher__value">
+          <small>{categoryLabel}</small>
+          <strong>{currentOption?.label}</strong>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={menuId} className="v2-compact-switcher__menu" role="menu" aria-label={ariaLabel}>
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="menuitem"
+              aria-current={option.id === value ? "true" : undefined}
+              className={option.id === value ? "is-active" : ""}
+              onClick={() => onSelect(option.id)}
+            >
+              <span>{option.label}</span>
+              {option.id === value && <Check size={14} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function handlePanelTabKeyDown(event) {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

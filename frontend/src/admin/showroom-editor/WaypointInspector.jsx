@@ -27,9 +27,9 @@ export function WaypointInspector({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [openSections, setOpenSections] = useState({
     "waypoint-identity": true,
-    "waypoint-position": true,
+    "waypoint-position": false,
     "waypoint-connections": true,
-    "waypoint-actions": true,
+    "waypoint-actions": false,
   });
   const others = allWaypoints.filter((item) => item.id !== waypoint.id);
   const references = getReferences(waypoint.id);
@@ -92,27 +92,36 @@ export function WaypointInspector({
         {others.map((other) => {
           const connected = waypoint.connectsTo.includes(other.id);
           const twoWay = other.connectsTo.includes(waypoint.id);
+          const otherLabel = other.label || t("waypoints.waypointLabel");
           return (
-            <label key={other.id} className="v2-toggle v2-waypoint-connection-row">
-              <input type="checkbox" checked={connected} onChange={() => toggleConnection(other.id, connected)} />
+            <div key={other.id} className="v2-waypoint-connection-row">
+              <input
+                type="checkbox"
+                checked={connected}
+                aria-label={t("waypointInspector.connectionEnabled", { label: otherLabel })}
+                onChange={() => toggleConnection(other.id, connected)}
+              />
               <button type="button" className="v2-waypoint-link-button" onClick={() => onSelect(other.id)}>
-                {other.label || t("waypoints.waypointLabel")}
+                {otherLabel}
               </button>
               {connected && (
                 <button
                   type="button"
-                  aria-label={t("waypointInspector.toggleOneWay")}
+                  className="v2-waypoint-connection-direction"
+                  aria-label={t("waypointInspector.connectionDirection", {
+                    direction: t(twoWay ? "waypointInspector.twoWay" : "waypointInspector.oneWay"),
+                  })}
+                  aria-pressed={twoWay}
                   title={twoWay ? t("waypointInspector.twoWayTitle") : t("waypointInspector.oneWayTitle")}
-                  onClick={(event) => {
-                    event.preventDefault();
+                  onClick={() => {
                     if (twoWay) onDisconnect(other.id, waypoint.id, { bothWays: false });
                     else onConnect(other.id, waypoint.id, { oneWay: true });
                   }}
                 >
-                  {twoWay ? <Unlock size={12} /> : <Lock size={12} />}
+                  {twoWay ? <><Unlock size={12} /> {t("waypointInspector.twoWay")}</> : <><Lock size={12} /> {t("waypointInspector.oneWay")}</>}
                 </button>
               )}
-            </label>
+            </div>
           );
         })}
       </InspectorSection>

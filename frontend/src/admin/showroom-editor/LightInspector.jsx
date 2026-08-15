@@ -28,9 +28,9 @@ export function LightInspector({
   const isPointLight = light.type === LOCAL_LIGHT_TYPES.POINT;
   const [openSections, setOpenSections] = useState({
     "light-identity": true,
-    "light-position": true,
+    "light-position": false,
     "light-quality": true,
-    "light-actions": true,
+    "light-actions": false,
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   function toggleSection(id) {

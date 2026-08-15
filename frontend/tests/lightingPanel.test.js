@@ -17,6 +17,7 @@ const en = JSON.parse(readFileSync(
 
 test("lighting panel exposes the daylight preset and directional shadow controls", () => {
   assert.match(source, /createWindowDaylightLightingConfig\(lightingConfig\)/);
+  assert.match(source, /isWindowDaylightLightingConfig\(lightingConfig\)/);
   assert.match(source, /onLighting\(\{\s*dirTarget:\s*next\s*\}\)/);
   assert.match(source, /onLighting\(\{\s*dirShadowIntensity:/);
   assert.match(source, /onLighting\(\{\s*dirShadowBlurSamples:/);
@@ -26,6 +27,10 @@ test("lighting panel exposes the daylight preset and directional shadow controls
 test("daylight controls have complete Vietnamese and English copy", () => {
   for (const key of [
     "windowDaylightPreset",
+    "windowDaylightActive",
+    "windowDaylightInactive",
+    "applyWindowDaylight",
+    "reapplyWindowDaylight",
     "target",
     "shadowIntensity",
     "shadowSoftness",
