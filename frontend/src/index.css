@@ -7733,6 +7733,53 @@ label.v2-panel-search {
   padding: 0.65rem 0.75rem 0.7rem;
 }
 
+.public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-card__media:has(.pv-recommendation-card__visual-fallback) {
+  color: #f8fafc;
+  background:
+    linear-gradient(135deg, rgba(14, 165, 233, 0.18), transparent 60%),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(135deg, #182538, #0c1421);
+  background-size: auto, 1.25rem 1.25rem, 1.25rem 1.25rem, auto;
+}
+
+.public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-card__visual-fallback {
+  position: relative;
+  width: 4.75rem;
+  height: 4.75rem;
+  border-color: rgba(186, 230, 253, 0.42);
+  color: #dff4ff;
+  background: rgba(15, 23, 42, 0.58);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(8px);
+}
+
+.public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-card__visual-fallback::before {
+  position: absolute;
+  inset: -0.35rem;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  border-radius: inherit;
+  content: "";
+}
+
+.public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-card__visual-fallback svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-card__visual-fallback span {
+  position: absolute;
+  right: -0.55rem;
+  bottom: -0.4rem;
+  padding: 0.18rem 0.28rem;
+  border: 1px solid rgba(186, 230, 253, 0.35);
+  border-radius: 4px;
+  color: #e0f2fe;
+  background: #0f2a43;
+  font: 800 0.53rem/1 var(--sans);
+  letter-spacing: 0.08em;
+}
+
 .public-product-quick-view__body > .pv-recommendation-panel .pv-recommendation-panel__load-more {
   align-self: center;
   min-height: 2rem;

@@ -1051,7 +1051,14 @@ export function QuickViewRecommendationPanel({ currentProductId, onOpen, product
           {visibleProducts.map((product) => (
             <button className="pv-recommendation-card pv-recommendation-card--visual" key={product.id} onClick={() => onOpen?.(product.id)} type="button">
               <span className="pv-recommendation-card__media" aria-hidden="true">
-                {product.thumbnailUrl ? <img alt="" src={product.thumbnailUrl} /> : <span className="pv-recommendation-card__visual-fallback"><Box /></span>}
+                {product.thumbnailUrl ? (
+                  <img alt="" src={product.thumbnailUrl} />
+                ) : (
+                  <span className="pv-recommendation-card__visual-fallback">
+                    <Box />
+                    <span>3D</span>
+                  </span>
+                )}
               </span>
               <span className="pv-recommendation-card__content">
                 <strong>{product.name}</strong>
