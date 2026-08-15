@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createWarmupPoseSequence, nextBrowserFrame, runIncrementalWarmupTasks } from "../src/showroom-v2/incrementalWarmup.js";
+import { warmUpScene } from "../src/showroom-v2/sceneWarmupRunner.js";
 
 const home = { position: [0, 1, 0], target: [0, 1, -1] };
 const stop = { position: [2, 1, 0], target: [2, 1, -1] };
@@ -34,4 +35,25 @@ test("browser-frame yield remains bounded when requestAnimationFrame never fires
   const startedAt = Date.now();
   await nextBrowserFrame();
   assert.ok(Date.now() - startedAt >= 90 && Date.now() - startedAt < 500);
+});
+
+test("warm-up reveals the scene when a WebGL render fails", async () => {
+  let invalidated = 0;
+  let ready = 0;
+  const camera = {
+    position: { clone: () => ({}) },
+    quaternion: { clone: () => ({}) },
+  };
+
+  await warmUpScene({
+    camera,
+    gl: { compile: () => {}, render: () => { throw new Error("context lost"); } },
+    invalidate: () => { invalidated += 1; },
+    onReady: () => { ready += 1; },
+    scene: {},
+    signal: { aborted: false },
+  });
+
+  assert.equal(invalidated, 1);
+  assert.equal(ready, 1);
 });
