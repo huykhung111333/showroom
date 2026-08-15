@@ -55,6 +55,7 @@ export function ProductViewerScene({
   modelTimedOut = false,
   modelUrl,
   onHotspotClick,
+  onHotspotPointerDown,
   onEnvironmentError,
   onEnvironmentReady,
   onModelError,
@@ -131,6 +132,7 @@ export function ProductViewerScene({
           isHotspotVisible(hotspot, { activeColorId, activeMaterialId, activeTourStepId }),
         )}
         onHotspotClick={onHotspotClick}
+        onHotspotPointerDown={onHotspotPointerDown}
         showNumbers={showHotspotNumbers}
         visible={hotspotsVisible}
       />

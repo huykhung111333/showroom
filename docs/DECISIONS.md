@@ -163,8 +163,12 @@ history.
   desktop gate; the Showroom 3D editor additionally requires 1280×720.
 - Admin lists use server-driven bounded pagination, allowlisted sort/filter, and
   URL state. Mobile-specific Admin CRUD is not currently supported.
-- Product catalog opens quick 3D preview before detail. Showroom catalog remains
-  compact and links detail separately from 3D entry.
+- Product catalog opens a full interactive 3D quick-view modal before detail;
+  its compact information and controls rail is on the left, while the right
+  rail suggests other catalog models that replace the preview in place. It
+  retains the standard product viewer's variants, hotspots, guided navigation
+  and recovery behavior. Showroom catalog remains compact and links detail
+  separately from 3D entry.
 - Showroom space types are explicit: Infinite Studio, Bounded Room, Template.
 - Window exteriors are bundled procedural scene resources, not remote image
   assets: an operator selects city/garden/coast, time of day, orientation,

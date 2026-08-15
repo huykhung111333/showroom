@@ -164,9 +164,29 @@
   "quickView": {
     "ariaLabel": "3D preview for {{name}}",
     "close": "Close preview",
-    "openFullViewer": "Open full viewer",
     "loading": "Loading 3D preview...",
-    "loadError": "Unable to load this 3D preview."
+    "loadError": "Unable to load this 3D preview.",
+    "nextKicker": "Keep exploring",
+    "nextHeading": "Next models",
+    "nextDescription": "Open another product from this catalog without leaving the preview.",
+    "nextAriaLabel": "Suggested next models",
+    "noNextModels": "There are no other models in this catalog.",
+    "loadMore": "Load more models",
+    "demo": {
+      "ariaLabel": "Demo model information for layout review",
+      "kicker": "Model information · demo data",
+      "fallbackDescription": "Temporary information for reviewing the detail layout.",
+      "metricsAriaLabel": "Demo model metrics",
+      "views": "views",
+      "favorites": "saves",
+      "aboutHeading": "About this model",
+      "aboutBody": "This is temporary demo content for reviewing the scrolling rhythm, information hierarchy, and spacing of a full model experience.",
+      "specPolygons": "Polygons",
+      "specFormat": "Format",
+      "specPublished": "Published",
+      "commentsHeading": "Demo feedback",
+      "commentsBody": "This area simulates comments and additional information. It can be replaced with real data once the layout is approved."
+    }
   },
   "productDetail": {
     "badge": "Published product",

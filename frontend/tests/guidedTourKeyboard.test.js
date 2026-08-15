@@ -21,8 +21,9 @@ describe("ProductViewerExperience guided tour keyboard navigation (T4.1)", () =>
     assert.ok(/event\.key === "Escape"[\s\S]{0,40}stopTour\(\)/.test(source));
   });
 
-  it("only listens while a tour is actually active, and never in quick-view mode", () => {
-    assert.ok(/if \(quickView \|\| !tourEnabled \|\| !tourState\.active\) return undefined;/.test(source));
+  it("listens in the full quick-view experience while a tour is active", () => {
+    assert.ok(/if \(!tourEnabled \|\| !tourState\.active\) return undefined;/.test(source));
+    assert.ok(source.includes('const quickViewFull = mode === "quick-view-full"'));
   });
 
   it("ignores keystrokes typed into form fields", () => {

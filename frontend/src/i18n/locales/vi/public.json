@@ -162,9 +162,29 @@
   "quickView": {
     "ariaLabel": "Xem nhanh 3D cho {{name}}",
     "close": "Đóng xem nhanh",
-    "openFullViewer": "Xem 3D đầy đủ",
     "loading": "Đang tải xem nhanh 3D...",
-    "loadError": "Không thể tải xem nhanh 3D."
+    "loadError": "Không thể tải xem nhanh 3D.",
+    "nextKicker": "Tiếp tục khám phá",
+    "nextHeading": "Model tiếp theo",
+    "nextDescription": "Mở nhanh một sản phẩm khác trong danh mục này.",
+    "nextAriaLabel": "Gợi ý model tiếp theo",
+    "noNextModels": "Không còn model nào khác trong danh mục này.",
+    "loadMore": "Xem thêm model",
+    "demo": {
+      "ariaLabel": "Thông tin model mẫu để kiểm tra bố cục",
+      "kicker": "Thông tin model · dữ liệu demo",
+      "fallbackDescription": "Thông tin mẫu để kiểm tra bố cục xem chi tiết.",
+      "metricsAriaLabel": "Chỉ số model mẫu",
+      "views": "lượt xem",
+      "favorites": "lượt lưu",
+      "aboutHeading": "Về model này",
+      "aboutBody": "Phần nội dung này là dữ liệu demo tạm thời, dùng để xác nhận nhịp cuộn, thứ bậc thông tin và khoảng trống giống trải nghiệm xem model đầy đủ.",
+      "specPolygons": "Đa giác",
+      "specFormat": "Định dạng",
+      "specPublished": "Xuất bản",
+      "commentsHeading": "Phản hồi mẫu",
+      "commentsBody": "Khu vực này mô phỏng phần bình luận và thông tin bổ sung. Có thể thay bằng dữ liệu thật sau khi chốt bố cục."
+    }
   },
   "productDetail": {
     "badge": "Sản phẩm đã xuất bản",

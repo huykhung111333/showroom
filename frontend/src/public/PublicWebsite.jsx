@@ -18,7 +18,6 @@ import {
   Box,
   Check,
   ChevronLeft,
-  ExternalLink,
   Grid2X2,
   List,
   Search,
@@ -35,6 +34,9 @@ import { useDocumentTitle } from "../metadata/documentTitle.js";
 // visitor actually opens a 3D product/showroom experience (T18).
 const ProductViewerExperience = lazy(() =>
   import("../viewer/ProductViewerExperience").then((m) => ({ default: m.ProductViewerExperience })),
+);
+const QuickViewRecommendationPanel = lazy(() =>
+  import("../viewer/ProductViewerExperience").then((m) => ({ default: m.QuickViewRecommendationPanel })),
 );
 const ShowroomV2Viewer = lazy(() =>
   import("../showroom-v2/viewer/ShowroomV2Viewer").then((m) => ({ default: m.ShowroomV2Viewer })),
@@ -410,6 +412,17 @@ function ProductsPage() {
     );
   }, [setSearchParams]);
 
+  const handleOpenPreviewRecommendation = useCallback(function handleOpenPreviewRecommendation(productId) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("preview", productId);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
   return (
     <section className="public-section public-page-intro public-products-page">
       <ProductsPageHeader />
@@ -433,11 +446,11 @@ function ProductsPage() {
       )}
       {previewProductId && (
         <ProductQuickViewModal
-          catalogSearchParams={searchParams}
-          key={`preview:${previewProductId}`}
           onClose={handleClosePreview}
+          onOpenRecommendation={handleOpenPreviewRecommendation}
           product={previewProduct}
           productId={previewProductId}
+          recommendations={productsState.products}
         />
       )}
     </section>
@@ -737,16 +750,14 @@ function PublicProductViewerPage({ productId, previewToken }) {
   );
 }
 
-function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId }) {
+function ProductQuickViewModal({ onClose, onOpenRecommendation, product, productId, recommendations }) {
   const { t } = useTranslation("public");
-  const navigate = useNavigate();
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
   const previousFocusRef = useRef(null);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const [configRetryNonce, setConfigRetryNonce] = useState(0);
   const [state, setState] = useState({ product: null, loading: true, error: null });
   const productName = state.product?.name ?? product?.name ?? productId;
-  const catalogUrl = getCatalogUrlWithoutPreview(catalogSearchParams);
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement;
@@ -779,28 +790,15 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
         if (error.name !== "AbortError") setState({ product: null, loading: false, error });
       });
     return () => controller.abort();
-  }, [productId, retryNonce]);
+  }, [configRetryNonce, productId]);
 
-  function retry() {
+  function retryConfig() {
     setState({ product: null, loading: true, error: null });
-    setRetryNonce((value) => value + 1);
+    setConfigRetryNonce((value) => value + 1);
   }
 
   function handleDialogClick(event) {
     if (event.target === event.currentTarget) onClose();
-  }
-
-  function openFullViewer(event) {
-    event.preventDefault();
-    // Push (not replace): the Quick View modal already pushed a history
-    // entry (`?preview=id`), so browser Back from the full viewer should
-    // land back on the modal, not skip past it to the plain catalog.
-    navigate(`/products/${encodeURIComponent(productId)}/view`, {
-      state: {
-        backTo: catalogUrl,
-        backLabel: t("viewerGate.backToProducts"),
-      },
-    });
   }
 
   return (
@@ -812,16 +810,8 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
     >
       <div className="public-product-quick-view__shell">
         <header className="public-product-quick-view__header">
-          <h2>{productName}</h2>
+          <span className="public-product-quick-view__title">{productName}</span>
           <div className="public-product-quick-view__actions">
-            <Link
-              className="public-product-quick-view__full"
-              onClick={openFullViewer}
-              to={`/products/${encodeURIComponent(productId)}/view`}
-            >
-              <ExternalLink aria-hidden="true" />
-              <span>{t("quickView.openFullViewer")}</span>
-            </Link>
             <button
               aria-label={t("quickView.close")}
               className="public-product-quick-view__close"
@@ -833,29 +823,41 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
             </button>
           </div>
         </header>
-        <div className="public-product-quick-view__body">
-          {state.loading && <QuickViewStatus>{t("quickView.loading")}</QuickViewStatus>}
-          {state.error && (
-            <QuickViewStatus error>
-              <span>{t("quickView.loadError")}</span>
-              <button type="button" onClick={retry}>
-                {t("products.retry")}
-              </button>
-            </QuickViewStatus>
-          )}
-          {state.product && (
-            <LazyViewerBoundary fallback={<QuickViewLoadError />}>
-              <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
-                <ProductViewerExperience
-                  key={`${productId}-${retryNonce}`}
-                  mode="quick-view"
-                  modelErrorActionLabel={t("products.retry")}
-                  onModelErrorAction={retry}
-                  sourceConfig={withModelRetryParam(state.product, retryNonce)}
-                />
-              </Suspense>
-            </LazyViewerBoundary>
-          )}
+        <div className="public-product-quick-view__content">
+          <div className="public-product-quick-view__body">
+            <div className="public-product-quick-view__primary">
+              <div className="public-product-quick-view__viewer-stage">
+                {state.loading && !state.product && <QuickViewStatus>{t("quickView.loading")}</QuickViewStatus>}
+                {state.error && !state.product && (
+                  <QuickViewStatus error>
+                    <span>{t("quickView.loadError")}</span>
+                    <button type="button" onClick={retryConfig}>
+                      {t("products.retry")}
+                    </button>
+                  </QuickViewStatus>
+                )}
+                {state.product && (
+                  <LazyViewerBoundary fallback={<QuickViewLoadError />}>
+                    <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
+                      <ProductViewerExperience
+                        mode="quick-view-full"
+                        showRecommendations={false}
+                        sourceConfig={state.product}
+                      />
+                    </Suspense>
+                  </LazyViewerBoundary>
+                )}
+              </div>
+              {state.product && <QuickViewDemoDetails product={state.product} />}
+            </div>
+            <Suspense fallback={null}>
+              <QuickViewRecommendationPanel
+                currentProductId={state.product?.id ?? productId}
+                onOpen={onOpenRecommendation}
+                products={recommendations}
+              />
+            </Suspense>
+          </div>
         </div>
       </div>
     </dialog>
@@ -867,6 +869,54 @@ function QuickViewStatus({ children, error = false }) {
     <div className={`public-product-quick-view__status${error ? " is-error" : ""}`} role={error ? "alert" : "status"}>
       {children}
     </div>
+  );
+}
+
+const QUICK_VIEW_LAYOUT_DEMO = {
+  views: "12.4K",
+  favorites: "318",
+  polygons: "28.6K",
+  format: "GLB / WebGL",
+  published: "2026",
+};
+
+function QuickViewDemoDetails({ product }) {
+  const { t } = useTranslation("public");
+  const description = product.description || t("quickView.demo.fallbackDescription");
+  const specs = [
+    [t("quickView.demo.specPolygons"), QUICK_VIEW_LAYOUT_DEMO.polygons],
+    [t("quickView.demo.specFormat"), QUICK_VIEW_LAYOUT_DEMO.format],
+    [t("quickView.demo.specPublished"), QUICK_VIEW_LAYOUT_DEMO.published],
+  ];
+
+  return (
+    <section className="public-product-quick-view__details" aria-label={t("quickView.demo.ariaLabel")}>
+      <div className="public-product-quick-view__details-intro">
+        <span>{t("quickView.demo.kicker")}</span>
+        <h2>{product.name}</h2>
+        <p>{description}</p>
+      </div>
+      <div className="public-product-quick-view__details-metrics" aria-label={t("quickView.demo.metricsAriaLabel")}>
+        <span><strong>{QUICK_VIEW_LAYOUT_DEMO.views}</strong>{t("quickView.demo.views")}</span>
+        <span><strong>{QUICK_VIEW_LAYOUT_DEMO.favorites}</strong>{t("quickView.demo.favorites")}</span>
+      </div>
+      <section className="public-product-quick-view__details-section">
+        <h3>{t("quickView.demo.aboutHeading")}</h3>
+        <p>{t("quickView.demo.aboutBody")}</p>
+      </section>
+      <dl className="public-product-quick-view__details-specs">
+        {specs.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <section className="public-product-quick-view__details-section">
+        <h3>{t("quickView.demo.commentsHeading")}</h3>
+        <p>{t("quickView.demo.commentsBody")}</p>
+      </section>
+    </section>
   );
 }
 
@@ -1032,32 +1082,6 @@ function getProductQuickViewUrl(productId, searchParams) {
   const next = new URLSearchParams(searchParams);
   next.set("preview", productId);
   return `/products?${next.toString()}`;
-}
-
-function getCatalogUrlWithoutPreview(searchParams) {
-  const next = new URLSearchParams(searchParams);
-  next.delete("preview");
-  const query = next.toString();
-  return `/products${query ? `?${query}` : ""}`;
-}
-
-function withModelRetryParam(productConfig, retryNonce) {
-  if (!retryNonce || !productConfig?.modelUrl) return productConfig;
-  return {
-    ...productConfig,
-    modelUrl: appendUrlParam(productConfig.modelUrl, "modelRetry", String(retryNonce)),
-  };
-}
-
-function appendUrlParam(value, key, paramValue) {
-  try {
-    const url = new URL(value);
-    url.searchParams.set(key, paramValue);
-    return url.toString();
-  } catch {
-    const separator = value.includes("?") ? "&" : "?";
-    return `${value}${separator}${encodeURIComponent(key)}=${encodeURIComponent(paramValue)}`;
-  }
 }
 
 function NotFoundPage() {

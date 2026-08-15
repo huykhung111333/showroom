@@ -53,40 +53,123 @@ test("landing page shows both CTAs, a showrooms rail, and hero search", async ({
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
 });
 
-test("catalog product cards open a quick 3D preview modal", async ({ page }) => {
+test("catalog product cards open a full 3D experience inside the quick-view modal", async ({ page }) => {
   const configRequests = [];
+  // Runtime-path counters are asynchronous analytics and are outside this
+  // interaction flow; keep a product swap from making that fire-and-forget
+  // request a source of unrelated browser-runtime failures.
+  await page.route("**/api/products/*/runtime-mode", (route) => route.fulfill({ status: 204 }));
   page.on("request", (request) => {
     if (request.url().includes("/config")) configRequests.push(request.url());
   });
 
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/products");
   await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?preview=chair$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".public-product-quick-view .pv-left-panel")).toHaveCount(0);
-  await expect(page.locator(".public-product-quick-view .pv-info-panel")).toHaveCount(0);
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .pv-quick-view-left-rail")).toBeVisible();
+  await expect(page.locator(".public-product-quick-view .pv-left-panel--quick-rail")).toBeVisible();
+  await expect(page.locator(".public-product-quick-view .pv-quick-view-left-rail .pv-info-panel--compact")).toHaveCount(1);
+  await expect(page.locator(".public-product-quick-view .pv-info-heading")).toHaveCount(0);
+  const controls = page.locator(".public-product-quick-view .pv-left-panel--quick-rail");
+  const annotationNav = page.locator(".public-product-quick-view .pv-annotation-nav");
+  await expect(controls).toHaveCSS("position", "static");
+  const controlsBox = await controls.boundingBox();
+  expect(controlsBox).not.toBeNull();
+  const quickRail = page.locator(".public-product-quick-view .pv-quick-view-left-rail");
+  const hotspotDetail = page.locator(".public-product-quick-view .pv-hotspot-detail");
+  const quickStage = page.locator(".public-product-quick-view .pv-canvas");
+  const quickViewDialog = page.getByRole("dialog", { name: /Modern Chair/ });
+  await expect(annotationNav).toHaveCount(0);
+  await expect(hotspotDetail).toHaveCount(0);
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toBeVisible();
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-card--visual")).toHaveCount(1);
+  await expect(page.locator(".public-product-quick-view .pv-toolbar button")).toHaveCount(4);
+  await expect(page.locator(".public-product-quick-view__details")).toBeVisible();
+  expect(await page.locator(".public-product-quick-view__details").evaluate((details) => details.parentElement?.classList.contains("public-product-quick-view__primary"))).toBe(true);
+  expect(await quickViewDialog.evaluate((dialog) => dialog.scrollHeight === dialog.clientHeight)).toBe(true);
+  expect(await page.locator(".public-product-quick-view__content").evaluate((content) => content.scrollHeight > content.clientHeight)).toBe(true);
+  await expect(page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: /full viewer|3D/ })).toHaveCount(0);
   expect(configRequests.some((url) => url.endsWith("/api/products/chair/config"))).toBe(true);
+
+  await controls.getByRole("button", { name: /Thu gọn điều khiển/ }).click();
+  await expect(quickRail).toHaveClass(/is-collapsed/);
+  await expect(page.locator(".public-product-quick-view .pv-quick-view-left-rail .pv-info-panel--compact")).toHaveCount(0);
+  await controls.getByRole("button", { name: /Mở rộng điều khiển/ }).click();
+  await expect(page.locator(".public-product-quick-view .pv-quick-view-left-rail .pv-info-panel--compact")).toHaveCount(1);
+
+  await page.setViewportSize({ width: 375, height: 720 });
+  const [phoneRailBox, phoneStageBox, phoneRecommendationsBox] = await Promise.all([
+    quickRail.boundingBox(),
+    quickStage.boundingBox(),
+    page.locator(".public-product-quick-view .pv-recommendation-panel--catalog").boundingBox(),
+  ]);
+  const phoneViewerStageBox = await page.locator(".public-product-quick-view__viewer-stage").boundingBox();
+  expect(phoneRailBox).toBeNull();
+  expect(phoneStageBox).not.toBeNull();
+  expect(phoneViewerStageBox).not.toBeNull();
+  expect(phoneRecommendationsBox).not.toBeNull();
+  expect(phoneStageBox.x).toBe(phoneViewerStageBox.x);
+  expect(phoneStageBox.width).toBe(phoneViewerStageBox.width);
+  expect(phoneStageBox.y + phoneStageBox.height).toBeLessThanOrEqual(phoneRecommendationsBox.y - 4);
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const [intermediateStageBox, intermediateRecommendationsBox] = await Promise.all([
+    page.locator(".public-product-quick-view__viewer-stage").boundingBox(),
+    page.locator(".public-product-quick-view .pv-recommendation-panel--catalog").boundingBox(),
+  ]);
+  expect(intermediateStageBox).not.toBeNull();
+  expect(intermediateRecommendationsBox).not.toBeNull();
+  expect(intermediateRecommendationsBox.y).toBeGreaterThanOrEqual(intermediateStageBox.y + intermediateStageBox.height);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const compactInfo = page.locator(".public-product-quick-view .pv-info-panel--compact");
+  await expect(quickViewDialog).toHaveCSS("border-top-width", "2px");
+  await expect(compactInfo).toHaveCSS("position", "static");
+  await expect(quickRail).toHaveCSS("overflow-y", "auto");
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toHaveCSS("overflow-y", "visible");
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toHaveCSS("border-left-width", "0px");
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog h2")).toHaveCSS("color", "rgb(23, 32, 51)");
+  const [desktopControlsBox, desktopQuickRailBox, desktopRecommendationsBox, desktopDialogBox] = await Promise.all([
+    controls.boundingBox(),
+    quickRail.boundingBox(),
+    page.locator(".public-product-quick-view .pv-recommendation-panel--catalog").boundingBox(),
+    quickViewDialog.boundingBox(),
+  ]);
+  expect(desktopControlsBox).not.toBeNull();
+  expect(desktopQuickRailBox).not.toBeNull();
+  expect(desktopRecommendationsBox).not.toBeNull();
+  expect(desktopDialogBox).not.toBeNull();
+  const desktopViewerStageBox = await page.locator(".public-product-quick-view__viewer-stage").boundingBox();
+  expect(desktopViewerStageBox).not.toBeNull();
+  expect(desktopRecommendationsBox.height).toBeLessThan(desktopViewerStageBox.height);
+  expect(desktopRecommendationsBox.x).toBeGreaterThanOrEqual(desktopViewerStageBox.x + desktopViewerStageBox.width + 16);
+  expect(desktopQuickRailBox.width).toBeGreaterThanOrEqual(216);
+  expect(desktopDialogBox.width).toBeGreaterThan(1410);
+  const recommendationMediaBox = await page.locator(".public-product-quick-view .pv-recommendation-card__media").boundingBox();
+  expect(recommendationMediaBox).not.toBeNull();
+  expect(recommendationMediaBox.height).toBeGreaterThanOrEqual(170);
+  expect(recommendationMediaBox.height).toBeLessThanOrEqual(200);
+
+  const stableDialog = await quickViewDialog.elementHandle();
+  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("button", { name: /Display Table/ }).click();
+  await expect(page).toHaveURL(/\/products\?preview=table$/);
+  await expect(page.getByRole("dialog", { name: /Display Table/ })).toBeVisible();
+  await expect(page.locator(".public-product-quick-view__title")).toContainText("Display Table");
+  expect(await stableDialog.evaluate((dialog) => dialog.isConnected)).toBe(true);
 
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/products$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
 });
 
-test("quick preview preserves search params and can enter the full 3D viewer", async ({ page }) => {
+test("full quick view preserves search params and closes back to the catalog", async ({ page }) => {
   await page.goto("/products?q=chair");
   await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
-
-  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: /full viewer|3D/ }).click();
-  await expect(page).toHaveURL(/\/products\/chair\/view$/);
-  await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
-
-  await page.goBack();
-  await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
-  await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
-  await expect(page.locator(".public-products-card").filter({ hasText: "Modern Chair" })).toHaveCount(1);
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
 
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/products\?q=chair$/);
@@ -96,7 +179,7 @@ test("quick preview preserves search params and can enter the full 3D viewer", a
 test("direct quick preview URLs reopen the modal and close back to the catalog query", async ({ page }) => {
   await page.goto("/products?q=chair&preview=chair");
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("button").click();
   await expect(page).toHaveURL(/\/products\?q=chair$/);
@@ -122,11 +205,12 @@ test("quick preview model-load errors provide a retry action", async ({
 
   await page.goto("/products?preview=chair");
   const dialog = page.getByRole("dialog", { name: /Modern Chair/ });
-  await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 30_000 });
+  const retry = dialog.getByRole("button", { name: "Thử lại" });
+  await expect(retry).toBeVisible({ timeout: 30_000 });
 
-  await dialog.getByRole("button", { name: "Thử lại" }).click();
+  await retry.click();
   await expect.poll(() => modelAttempts, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
 });
 
 test("product detail remains available and leads into the full 3D viewer", async ({ page }) => {
