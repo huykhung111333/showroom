@@ -62,10 +62,10 @@ test("editor and viewer mount the same post-processing pipeline and quality shad
   }
 });
 
-test("viewer explicitly requests native antialiasing and composer creates an MSAA render target", () => {
+test("viewer releases native MSAA and stencil buffers for constrained devices while the composer keeps its own bounded MSAA", () => {
   const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
   const pipeline = readFileSync(new URL("../src/showroom-v2/ShowroomPostProcessingPipeline.jsx", import.meta.url), "utf8");
-  assert.match(viewer, /gl=\{\{ antialias: true, alpha: false,/);
+  assert.match(viewer, /gl=\{\{ antialias: quality\.tier !== "constrained", alpha: false, stencil: false,/);
   assert.match(pipeline, /new WebGLRenderTarget/);
   assert.match(pipeline, /samples:\s*resolveComposerSamples/);
 });

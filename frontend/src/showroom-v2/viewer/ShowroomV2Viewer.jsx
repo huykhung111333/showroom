@@ -761,7 +761,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
         frameloop={activePlacementId || productListOpen ? "demand" : "always"}
         shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
-        gl={{ antialias: true, alpha: false, toneMappingExposure: lightingRuntime.exposure }}
+        gl={{ antialias: quality.tier !== "constrained", alpha: false, stencil: false, toneMappingExposure: lightingRuntime.exposure }}
         dpr={[1, quality.dpr]}
       >
         <RendererQualityGovernor
