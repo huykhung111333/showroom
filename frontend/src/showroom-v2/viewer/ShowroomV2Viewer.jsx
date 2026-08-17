@@ -336,7 +336,6 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [sceneMounted, setSceneMounted] = useState(true);
   const quality = useShowroomQuality({ runtimeTier: rendererTier });
   const viewerFallbackReason = resolveShowroomViewerFallbackReason({
-    maxTextureSize: quality.capability.maxTextureSize,
     rendererFailure,
   });
   const [loadState, setLoadState] = useState({ loading: true, error: null });
@@ -496,6 +495,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   }, [completeRendererPreparation, hasTrackedResources]);
 
   function retryScenePreparation() {
+    setRendererFailure(null);
     setLoadedModelUrls([]);
     setResourceProgress({ active: false, item: "", loaded: 0, progress: 0, total: 0 });
     setWarmedUp(false);
@@ -503,7 +503,6 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   }
 
   useEffect(() => {
-    if (viewerFallbackReason) return undefined;
     if (sceneMounted) return undefined;
     // This effect runs after React has committed the Canvas unmount, so cache
     // ownership is released before entries are evicted and a new generation starts.
@@ -517,7 +516,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       setSceneMounted(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [expectedModelUrls, hdrUrl, sceneMounted, viewerFallbackReason]);
+  }, [expectedModelUrls, hdrUrl, sceneMounted]);
 
   const handleRendererFailure = useCallback((reason) => {
     setRendererFailure((current) => current ?? reason);
@@ -727,7 +726,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   if (loadState.loading) return <div className="v2-viewer-status">{t("showroomViewer.loading")}</div>;
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
   if (viewerFallbackReason) {
-    return <ShowroomViewerFallback placements={interactiveProducts} reason={viewerFallbackReason} showroom={showroom} slugOrId={slugOrId} />;
+    return <ShowroomViewerFallback placements={interactiveProducts} reason={viewerFallbackReason} showroom={showroom} slugOrId={slugOrId} onRetry={retryScenePreparation} />;
   }
 
   return (

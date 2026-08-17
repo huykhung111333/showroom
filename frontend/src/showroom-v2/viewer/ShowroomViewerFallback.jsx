@@ -5,7 +5,7 @@ function resolveProductLink(placement) {
   return placement?.linkedProduct?.id ?? placement?.linkedProductId ?? null;
 }
 
-export function ShowroomViewerFallback({ placements, reason, showroom, slugOrId }) {
+export function ShowroomViewerFallback({ onRetry, placements, reason, showroom, slugOrId }) {
   const { t } = useTranslation("viewer");
   const products = useMemo(() => placements.flatMap((placement) => {
     const id = resolveProductLink(placement);
@@ -28,6 +28,9 @@ export function ShowroomViewerFallback({ placements, reason, showroom, slugOrId 
         <p className="v2-viewer-fallback-eyebrow">{showroom?.name}</p>
         <h1 id="v2-viewer-fallback-title">{t("showroomViewer.liteTitle")}</h1>
         <p>{t(messageKey)}</p>
+        <button className="v2-viewer-fallback-retry" onClick={onRetry} type="button">
+          {t("showroomViewer.retryPreparation")}
+        </button>
         <a className="v2-viewer-fallback-back" href={`/showrooms/${encodeURIComponent(slugOrId)}`}>
           {t("showroomViewer.backToShowrooms")}
         </a>

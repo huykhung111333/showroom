@@ -4819,15 +4819,24 @@
   line-height: 1.55;
 }
 
-.v2-viewer-fallback-back {
+.v2-viewer-fallback-back,
+.v2-viewer-fallback-retry {
   display: inline-flex;
   margin-top: 20px;
   padding: 10px 14px;
+  border: 0;
   border-radius: 7px;
   color: #0f172a;
   background: #bfdbfe;
+  font: inherit;
   font-weight: 700;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.v2-viewer-fallback-back + .v2-viewer-fallback-retry,
+.v2-viewer-fallback-retry + .v2-viewer-fallback-back {
+  margin-left: 8px;
 }
 
 .v2-viewer-fallback-products ul {
@@ -4850,6 +4859,8 @@
 
 .v2-viewer-fallback-back:hover,
 .v2-viewer-fallback-back:focus-visible,
+.v2-viewer-fallback-retry:hover,
+.v2-viewer-fallback-retry:focus-visible,
 .v2-viewer-fallback-products a:hover,
 .v2-viewer-fallback-products a:focus-visible {
   outline: 2px solid #93c5fd;

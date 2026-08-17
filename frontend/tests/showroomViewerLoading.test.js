@@ -13,8 +13,9 @@ test("viewer never remains behind the loading overlay after the asset manager be
   assert.match(source, /const assetLoading = hasUnreportedModelLoads && resourceProgress\.active;/);
 });
 
-test("viewer switches to Lite mode when WebGL is unavailable or its context is lost", () => {
-  assert.equal(resolveShowroomViewerFallbackReason({ maxTextureSize: 0 }), "webgl_unavailable");
-  assert.equal(resolveShowroomViewerFallbackReason({ maxTextureSize: 4096, rendererFailure: "webgl_context_lost" }), "webgl_context_lost");
+test("viewer enters Lite mode only after the real renderer reports a failure", () => {
+  assert.equal(resolveShowroomViewerFallbackReason({ maxTextureSize: 0 }), null);
+  assert.equal(resolveShowroomViewerFallbackReason({ rendererFailure: "webgl_unavailable" }), "webgl_unavailable");
+  assert.equal(resolveShowroomViewerFallbackReason({ rendererFailure: "webgl_context_lost" }), "webgl_context_lost");
   assert.equal(resolveShowroomViewerFallbackReason({ maxTextureSize: 4096 }), null);
 });

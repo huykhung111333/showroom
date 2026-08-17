@@ -279,7 +279,8 @@ test("viewer presents the Lite product links without mounting a Canvas when WebG
 
   await page.goto(`/showrooms/${showroomId}/enter`);
 
-  await expect(page.getByRole("heading", { name: "Chế độ xem 3D không khả dụng trên thiết bị này" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chưa thể mở chế độ xem 3D" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thử tải lại cảnh" })).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
   await expect(page.locator(`.v2-viewer-fallback-products a[href="/products/${chairProductId}"]`)).toBeVisible();
 });
