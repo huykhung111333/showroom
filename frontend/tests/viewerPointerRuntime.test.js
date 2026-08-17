@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
+const showroomScene = readFileSync(new URL("../src/showroom-v2/ShowroomV2Scene.jsx", import.meta.url), "utf8");
 const waypointNavigation = readFileSync(new URL("../src/showroom-v2/viewer/WaypointNavigation.jsx", import.meta.url), "utf8");
 const waypointMarker = readFileSync(new URL("../src/showroom-v2/viewer/WaypointMarker.jsx", import.meta.url), "utf8");
 
@@ -24,6 +25,11 @@ test("free-roam center raycasting includes instanced placement proxies", () => {
   assert.match(viewer, /raycastTargetsRef/);
   assert.match(viewer, /onPlacementObjectRef=/);
   assert.match(viewer, /placementHitProxy/);
+});
+
+test("viewer delegates pointer hit-tests to simple placement proxies instead of every model mesh", () => {
+  assert.match(showroomScene, /<ImagePlane\s+disableRaycast\s+highlighted=/);
+  assert.match(showroomScene, /<Model\s+disableRaycast\s+highlighted=/);
 });
 
 test("viewer pauses its background render loop while a product surface is open", () => {

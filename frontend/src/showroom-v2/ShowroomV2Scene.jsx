@@ -367,7 +367,7 @@ const Placement = memo(function Placement({
         <Suspense fallback={<ModelFallback />}>
           {placement.asset?.kind === "IMAGE" ? (
             <ImagePlane
-              disableRaycast={mode === "editor"}
+              disableRaycast
               highlighted={mode !== "editor" && hovered}
               onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
               onLoad={onModelLoad}
@@ -375,7 +375,7 @@ const Placement = memo(function Placement({
             />
           ) : (
             <Model
-              disableRaycast={mode === "editor"}
+              disableRaycast
               highlighted={mode !== "editor" && hovered}
               highlightable={mode !== "editor" && canInteract}
               onBounds={(nextBounds) => onBounds?.(placement.id, nextBounds)}
