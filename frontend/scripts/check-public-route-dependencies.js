@@ -8,6 +8,7 @@ import {
   validateInitialPublicJavaScript,
   validateProductViewerPostProcessingIsolation,
   validatePublicRouteIsolation,
+  validateShowroomProductModalIsolation,
 } from "./bundleGraph.js";
 
 const manifestPath = new URL("../dist/.vite/manifest.json", import.meta.url);
@@ -22,6 +23,7 @@ const budget = validateInitialPublicJavaScript(manifest, gzipSizesByFile);
 const errors = [
   ...validatePublicRouteIsolation(manifest),
   ...validateProductViewerPostProcessingIsolation(manifest),
+  ...validateShowroomProductModalIsolation(manifest),
   ...budget.errors,
 ];
 
@@ -31,7 +33,7 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "Public catalog static graph excludes Three/R3F/Drei; product and showroom viewers remain separate dynamic entries.",
+  "Public catalog static graph excludes Three/R3F/Drei; product modal rendering stays deferred from the showroom viewer.",
 );
 console.log(
   `Initial public JavaScript: ${(budget.totalBytes / 1024).toFixed(1)} KiB gzip / ${INITIAL_PUBLIC_JS_GZIP_LIMIT_BYTES / 1024} KiB.`,

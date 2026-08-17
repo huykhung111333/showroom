@@ -20,6 +20,7 @@ let showroomId;
 let interactionShowroomId;
 let emptyShowroomId;
 let emptyPreviewToken;
+let chairProductId;
 
 // ── Setup / teardown ──────────────────────────────────────────────────────────
 
@@ -30,7 +31,8 @@ test.beforeAll(async ({ request }) => {
   // "chair" product's model asset.
   const chairProduct = await request.get(`${API_BASE_URL}/api/products/chair`);
   expect(chairProduct.ok(), `fetch chair product: ${await chairProduct.text()}`).toBe(true);
-  const { id: chairProductId, modelAsset } = await chairProduct.json();
+  const { id, modelAsset } = await chairProduct.json();
+  chairProductId = id;
 
   const created = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
@@ -264,6 +266,22 @@ test("published showroom loads and shows top bar, back link, and share button", 
 
   expect(failedResponses, `failed HTTP responses: ${failedResponses}`).toEqual([]);
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
+});
+
+test("viewer presents the Lite product links without mounting a Canvas when WebGL is unavailable", async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function getContextWithoutWebGL(type, ...args) {
+      if (type === "webgl" || type === "webgl2") return null;
+      return originalGetContext.call(this, type, ...args);
+    };
+  });
+
+  await page.goto(`/showrooms/${showroomId}/enter`);
+
+  await expect(page.getByRole("heading", { name: "Chế độ xem 3D không khả dụng trên thiết bị này" })).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator(`.v2-viewer-fallback-products a[href="/products/${chairProductId}"]`)).toBeVisible();
 });
 
 test("adaptive quality snapshots the constrained derivative URL before Canvas mounts", async ({ page }) => {

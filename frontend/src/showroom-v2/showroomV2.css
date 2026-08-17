@@ -4769,6 +4769,93 @@
   color: rgba(226, 232, 240, 0.6);
 }
 
+.v2-viewer-fallback {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  gap: 20px;
+  min-height: 100vh;
+  padding: 24px;
+  color: #e2e8f0;
+  background: #0d1117;
+}
+
+.v2-viewer-fallback-card,
+.v2-viewer-fallback-products {
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: clamp(20px, 5vw, 36px);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.72);
+}
+
+.v2-viewer-fallback-eyebrow {
+  margin: 0 0 8px;
+  color: #93c5fd;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.v2-viewer-fallback h1,
+.v2-viewer-fallback h2 {
+  margin: 0;
+  color: #f8fafc;
+}
+
+.v2-viewer-fallback h1 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+
+.v2-viewer-fallback h2 {
+  font-size: 1rem;
+}
+
+.v2-viewer-fallback p:not(.v2-viewer-fallback-eyebrow) {
+  margin: 12px 0 0;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.v2-viewer-fallback-back {
+  display: inline-flex;
+  margin-top: 20px;
+  padding: 10px 14px;
+  border-radius: 7px;
+  color: #0f172a;
+  background: #bfdbfe;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.v2-viewer-fallback-products ul {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-viewer-fallback-products a {
+  display: block;
+  padding: 11px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 7px;
+  color: #dbeafe;
+  background: rgba(15, 23, 42, 0.55);
+  text-decoration: none;
+}
+
+.v2-viewer-fallback-back:hover,
+.v2-viewer-fallback-back:focus-visible,
+.v2-viewer-fallback-products a:hover,
+.v2-viewer-fallback-products a:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
 .v2-loading-spinner {
   display: block;
   width: 28px;
@@ -4799,6 +4886,17 @@
   color: #f8fafc;
   background: #0d1117;
   transition: opacity 260ms ease;
+}
+
+.v2-modal-code-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #f8fafc;
+  background: rgba(13, 17, 23, 0.9);
 }
 
 .v2-viewer-loading-overlay:not(.is-loading) {

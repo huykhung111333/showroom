@@ -7,6 +7,7 @@ import {
   validateInitialPublicJavaScript,
   validateProductViewerPostProcessingIsolation,
   validatePublicRouteIsolation,
+  validateShowroomProductModalIsolation,
 } from "../scripts/bundleGraph.js";
 
 const healthyManifest = {
@@ -68,6 +69,13 @@ test("product viewer rejects an eager showroom post-processing edge", () => {
   };
   manifest["src/viewer/ProductViewerExperience.jsx"].imports.push("_post.js");
   assert.ok(validateProductViewerPostProcessingIsolation(manifest).length > 0);
+});
+
+test("showroom viewer defers the product modal renderer until a visitor opens a product", () => {
+  const manifest = structuredClone(healthyManifest);
+  manifest["src/showroom-v2/viewer/ShowroomV2Viewer.jsx"].imports.push("src/viewer/ProductViewerExperience.jsx");
+
+  assert.ok(validateShowroomProductModalIsolation(manifest).length > 0);
 });
 
 test("viewer lookup supports generated shared chunks without a source field", () => {

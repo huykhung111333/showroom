@@ -97,6 +97,22 @@ export function validateProductViewerPostProcessingIsolation(manifest) {
   });
 }
 
+export function validateShowroomProductModalIsolation(manifest) {
+  const showroomViewer = VIEWER_ENTRIES[1];
+  const viewerKey = findChunkKey(manifest, showroomViewer);
+  if (!viewerKey) return [`Build manifest is missing ${showroomViewer.source}`];
+  const staticGraph = collectStaticImports(manifest, [viewerKey]);
+  return [...staticGraph].flatMap((key) => {
+    const chunk = manifest[key] ?? {};
+    const identity = [key, chunk.file, chunk.name, chunk.src]
+      .filter(Boolean)
+      .join(" ");
+    return /(?:^|[/_-])ProductViewerExperience(?:[./_-]|$)/i.test(identity)
+      ? [`Showroom viewer static graph includes product modal renderer ${chunk.file ?? key}`]
+      : [];
+  });
+}
+
 export function measureInitialPublicJavaScript(manifest, gzipSizesByFile) {
   const publicKey = findSourceKey(manifest, PUBLIC_ENTRY);
   if (!publicKey) {

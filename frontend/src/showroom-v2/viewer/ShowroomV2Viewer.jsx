@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PointerLockControls, useEnvironment, useGLTF, useProgress, useTexture } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Vector2, Vector3 } from "three";
@@ -33,11 +33,13 @@ import { readProductPlacementId, updateProductPlacementUrl } from "../viewerUrlS
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ShowroomPostProcessing } from "../ShowroomPostProcessing";
-import { ProductModalOverlay } from "./ProductModalOverlay";
 import { ShowroomProductListDialog } from "./ShowroomProductListDialog";
+import { ShowroomViewerFallback } from "./ShowroomViewerFallback";
 import { WaypointNavigation } from "./WaypointNavigation";
+import { resolveShowroomViewerFallbackReason } from "./showroomViewerAvailability";
 
 const ADAPTIVE_QUALITY_ROLLOUT_ENABLED = import.meta.env.VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED === "true";
+const ProductModalOverlay = lazy(() => import("./ProductModalOverlay").then(({ ProductModalOverlay: Component }) => ({ default: Component })));
 
 function sceneResourceSignature(urls) {
   let hash = 2166136261;
@@ -62,6 +64,29 @@ function ViewerResourceBridge({ onProgress }) {
       total: progress.total ?? 0,
     });
   }, [onProgress, progress.active, progress.item, progress.loaded, progress.progress, progress.total]);
+  return null;
+}
+
+class ViewerCanvasErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFailure?.();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+function CanvasUnavailableFallback({ onUnavailable }) {
+  useEffect(() => {
+    onUnavailable?.();
+  }, [onUnavailable]);
   return null;
 }
 
@@ -306,9 +331,14 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [qualityPreference, setQualityPreference] = useState(() => readShowroomQualityPreference());
   const [qualitySelection, setQualitySelection] = useState(null);
   const [rendererTier, setRendererTier] = useState(null);
+  const [rendererFailure, setRendererFailure] = useState(null);
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const [sceneMounted, setSceneMounted] = useState(true);
   const quality = useShowroomQuality({ runtimeTier: rendererTier });
+  const viewerFallbackReason = resolveShowroomViewerFallbackReason({
+    maxTextureSize: quality.capability.maxTextureSize,
+    rendererFailure,
+  });
   const [loadState, setLoadState] = useState({ loading: true, error: null });
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -394,10 +424,13 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const hdrUrl = runtimeShowroom?.environmentConfig?.hdrReady === false
     ? null
     : runtimeShowroom?.environmentConfig?.hdrPublicUrl ?? null;
-  const sceneManifest = useMemo(() => [
-    ...expectedModelUrls.map((url, index) => ({ id: `model:${index}`, url, required: true, canDegrade: false })),
-    ...(hdrUrl ? [{ id: "environment", url: hdrUrl, required: true, canDegrade: true }] : []),
-  ], [expectedModelUrls, hdrUrl]);
+  const sceneManifest = useMemo(() => {
+    if (viewerFallbackReason) return [];
+    return [
+      ...expectedModelUrls.map((url, index) => ({ id: `model:${index}`, url, required: true, canDegrade: false })),
+      ...(hdrUrl ? [{ id: "environment", url: hdrUrl, required: true, canDegrade: true }] : []),
+    ];
+  }, [expectedModelUrls, hdrUrl, viewerFallbackReason]);
   const sceneGeneration = `${showroom?.id ?? slugOrId}:${sceneAttempt}:${sceneResourceSignature(sceneManifest.map((item) => item.url))}`;
   const lifecycle = useShowroomSceneLifecycle({
     generation: sceneGeneration,
@@ -470,6 +503,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   }
 
   useEffect(() => {
+    if (viewerFallbackReason) return undefined;
     if (sceneMounted) return undefined;
     // This effect runs after React has committed the Canvas unmount, so cache
     // ownership is released before entries are evicted and a new generation starts.
@@ -483,7 +517,20 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       setSceneMounted(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [expectedModelUrls, hdrUrl, sceneMounted]);
+  }, [expectedModelUrls, hdrUrl, sceneMounted, viewerFallbackReason]);
+
+  const handleRendererFailure = useCallback((reason) => {
+    setRendererFailure((current) => current ?? reason);
+  }, []);
+
+  useEffect(() => {
+    if (!viewerFallbackReason || !showroom?.id) return;
+    recordShowroom3dEvent("showroom3d.renderer_unavailable", {
+      reason: viewerFallbackReason,
+      result: "fallback",
+      tier: quality.tier,
+    });
+  }, [quality.tier, showroom?.id, viewerFallbackReason]);
 
   const handleRendererDowngrade = useCallback((tier, reason, metrics) => {
     setRendererTier(tier);
@@ -531,7 +578,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   }, [loadState.error, loadState.loading, previewToken, showroom?.id]);
 
   useEffect(() => {
-    if (loadState.loading || loadState.error || deepLinkAppliedRef.current) return;
+    if (loadState.loading || loadState.error || viewerFallbackReason || deepLinkAppliedRef.current) return;
     deepLinkAppliedRef.current = true;
     const placementId = readProductPlacementId(window.location.href);
     if (!placementId) return;
@@ -540,9 +587,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       return;
     }
     window.history.replaceState(window.history.state, "", updateProductPlacementUrl(window.location.href, null));
-  }, [interactiveProducts, loadState.error, loadState.loading]);
+  }, [interactiveProducts, loadState.error, loadState.loading, viewerFallbackReason]);
 
   useEffect(() => {
+    if (viewerFallbackReason) return undefined;
     const syncProductFromHistory = () => {
       modalHistoryEntryRef.current = false;
       const placementId = readProductPlacementId(window.location.href);
@@ -554,7 +602,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     };
     window.addEventListener("popstate", syncProductFromHistory);
     return () => window.removeEventListener("popstate", syncProductFromHistory);
-  }, [closeProductModal, interactiveProducts]);
+  }, [closeProductModal, interactiveProducts, viewerFallbackReason]);
 
   const guided = isGuidedWaypointsMode(showroom);
 
@@ -678,6 +726,9 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   if (loadState.loading) return <div className="v2-viewer-status">{t("showroomViewer.loading")}</div>;
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
+  if (viewerFallbackReason) {
+    return <ShowroomViewerFallback placements={interactiveProducts} reason={viewerFallbackReason} showroom={showroom} slugOrId={slugOrId} />;
+  }
 
   return (
     <div
@@ -693,7 +744,8 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       <span className="sr-only" id="v2-viewer-keyboard-help">{t("showroomViewer.keyboardInstructions")}</span>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
-      {sceneMounted && <Canvas
+      {sceneMounted && <ViewerCanvasErrorBoundary onFailure={() => handleRendererFailure("renderer_failed")}>
+        <Canvas
         key={sceneGeneration}
         onCreated={({ gl }) => {
           gl.domElement.addEventListener("webglcontextlost", () => {
@@ -702,8 +754,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
               result: "failed",
               tier: quality.tier,
             });
+            handleRendererFailure("webgl_context_lost");
           }, { once: true });
         }}
+        fallback={<CanvasUnavailableFallback onUnavailable={() => handleRendererFailure("webgl_unavailable")} />}
         frameloop={activePlacementId || productListOpen ? "demand" : "always"}
         shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
         camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
@@ -722,7 +776,8 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           quality={quality}
           transparentShadowMode={lightingRuntime.transparentShadowMode}
         />
-      </Canvas>}
+        </Canvas>
+      </ViewerCanvasErrorBoundary>}
       <div className={`v2-viewer-loading-overlay${sceneReady ? "" : " is-loading"}`} role="status" aria-label={t("showroomViewer.preparingAriaLabel")} aria-hidden={sceneReady}>
         <div className="v2-viewer-loading-content">
           {!lifecycleFailed && <span className="v2-loading-spinner" />}
@@ -821,7 +876,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           placements={interactiveProducts}
         />
       )}
-      {activePlacement && <ProductModalOverlay key={activePlacement.id} placement={activePlacement} onClose={closeViewerProduct} />}
+      {activePlacement && (
+        <Suspense fallback={<div aria-live="polite" className="v2-modal-code-loading" role="status">{t("productModal.loading")}</div>}>
+          <ProductModalOverlay key={activePlacement.id} placement={activePlacement} onClose={closeViewerProduct} />
+        </Suspense>
+      )}
     </div>
   );
 }
