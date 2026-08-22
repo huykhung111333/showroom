@@ -22,6 +22,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ci": "playwright test tests/document-title.smoke.spec.js tests/public-routes.smoke.spec.js tests/admin.smoke.spec.js tests/showroom.smoke.spec.js tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js tests/showroom-editor-visual.spec.js tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js tests/productEditor.e2e.spec.js tests/publishReview.e2e.spec.js",
     "test:perf": "playwright test tests/performance.debug.spec.js --reporter=line",
+    "test:playwright-performance-profile": "node --test tests/playwrightPerformanceProfile.test.js",
     "check:bundle": "node scripts/check-bundle.js && node scripts/check-public-route-dependencies.js",
     "check:i18n": "node scripts/check-i18n.js"
   },

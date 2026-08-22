@@ -35,6 +35,7 @@ function getE2EDatabaseUrl() {
 }
 const E2E_DATABASE_URL = getE2EDatabaseUrl();
 const performanceRun = env.PERF_DEBUG === "1";
+const softwarePerformanceRun = env.PERF_SOFTWARE_RENDERING === "1";
 
 export default defineConfig({
   testDir: "./tests",
@@ -71,7 +72,10 @@ export default defineConfig({
         // Visual performance inspection remains an explicit opt-in.
         headless: env.PERF_HEADED !== "1",
         launchOptions: {
-          args: performanceRun ? [] : ["--use-angle=swiftshader"],
+          // PERF_DEBUG normally preserves the host GPU for acceptance runs.
+          // The explicit software profile is for reproducible weak-renderer
+          // regression checks and must still initialize a WebGL context.
+          args: softwarePerformanceRun ? ["--use-angle=swiftshader"] : performanceRun ? [] : ["--use-angle=swiftshader"],
         },
       },
     },

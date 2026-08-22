@@ -854,6 +854,11 @@ npx playwright test tests/performance.debug.spec.js `
   --headed --workers=1 --retries=0 --reporter=line
 ```
 
+For a reproducible software-renderer regression profile, omit `PERF_HEADED`
+and set `PERF_SOFTWARE_RENDERING=1`. This profile is never acceptance evidence:
+if Chromium cannot initialize WebGL and the Viewer enters Lite fallback, record
+the renderer as unavailable rather than reporting frame-time results.
+
 Headless/SwiftShader results prove functional survival only. For the accepted
 headed browser and the candidate staging build, record GPU/browser/driver,
 screen resolution, cold and warm artifacts, context-loss/error count and the
