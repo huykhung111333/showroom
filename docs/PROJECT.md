@@ -251,8 +251,9 @@ deployed without separate evidence.
   `VITE_SHOWROOM_STREAMING_ENABLED=true` additionally enables public-viewer
   URL-deduplicated streaming: initial readiness requires only the spawn-region
   critical models, distant models remain lightweight proxies until scheduled,
-  and cache eviction is deliberately not enabled. Model/HDR timers live above
-  Canvas/Suspense and reach recoverable failure with cache-busted retry.
+  each failed model gets one local cache-cleared retry without reloading the
+  room, and cache eviction is deliberately not enabled. Model/HDR timers live
+  above Canvas/Suspense and reach recoverable failure with cache-busted retry.
   GPU warm-up has a compile timeout, bounded poses/passes and yields between
   render passes; enabled post-processing also creates and renders one composer
   pass before readiness, then degrades without blocking on timeout/error.

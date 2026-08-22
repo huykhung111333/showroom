@@ -43,6 +43,8 @@ const PLACEMENT_SELECTED_COLOR = "#06b6d4";
 const PLACEMENT_HOVER_COLOR = "#38bdf8";
 const PLACEMENT_LOCKED_COLOR = "#94a3b8";
 const PLACEMENT_HIDDEN_COLOR = "#f59e0b";
+const MODEL_RETRY_DELAY_MS = 500;
+const MAX_MODEL_RETRY_ATTEMPTS = 1;
 
 function Model({ disableRaycast = false, highlighted = false, highlightable = false, onBounds, onLoad, onModelRef, transparentShadowMode, url }) {
   const { scene } = useGLTF(url);
@@ -1055,19 +1057,32 @@ class EnvironmentErrorBoundary extends Component {
 }
 
 class ModelErrorBoundary extends Component {
-  state = { failed: false, url: this.props.url };
+  state = { failed: false, retryAttempts: 0, url: this.props.url };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
   static getDerivedStateFromProps(props, state) {
-    return props.url !== state.url ? { failed: false, url: props.url } : null;
+    return props.url !== state.url ? { failed: false, retryAttempts: 0, url: props.url } : null;
   }
 
   componentDidCatch(error) {
     useGLTF.clear?.(this.props.url);
     this.props.onError?.(this.props.url, error);
+    // A transient R2/network failure on a streamed background asset must not
+    // force a whole-viewer retry. Clear only this loader entry and give it one
+    // delayed retry; the proxy remains visible if that attempt also fails.
+    if (this.props.url && this.state.retryAttempts < MAX_MODEL_RETRY_ATTEMPTS) {
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        this.setState((current) => ({ failed: false, retryAttempts: current.retryAttempts + 1 }));
+      }, MODEL_RETRY_DELAY_MS);
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.retryTimer) window.clearTimeout(this.retryTimer);
   }
 
   render() {
