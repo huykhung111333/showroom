@@ -212,9 +212,25 @@ history.
   windows; idle FPS is unavailable, not zero.
 - Showroom asset quality and renderer quality are separate decisions. Asset URLs
   are snapshotted before scene mount and never auto hot-swap. Adaptive/manual
-  derivative selection is default-off and requires complete recipe coverage;
-  renderer adaptation can only downgrade during a session. A manual selection
-  change uses a full document reload to release loader/cache/GPU ownership.
+  derivative selection is default-off and requires complete recipe coverage.
+  With coverage, `qualityManifest.contentRecommendation` is a ceiling and the
+  selected URL tier is the stricter of content and device capability; renderer
+  adaptation can only downgrade during a session. A manual selection change
+  uses a full document reload to release loader/cache/GPU ownership.
+- Public Viewer streaming is independently default-off behind
+  `VITE_SHOWROOM_STREAMING_ENABLED`. Its scheduler de-duplicates URLs and
+  admits spawn-region critical assets before bounded-concurrency background
+  assets. Unloaded placements preserve interaction with a lightweight proxy.
+  GLTF cache eviction is intentionally deferred until cache-lease ownership is
+  defined across Viewer and Product Modal consumers; avoiding a reload hitch or
+  disposal of a live asset outweighs speculative VRAM reclamation.
+- Viewer hover never repartitions an instanced group. It changes only the
+  relevant instance/proxy visual state; bounds are recomputed only after a real
+  matrix update. Center reticle raycasts query an interactive placement spatial
+  index at at most 15 Hz after camera motion rather than traversing all models
+  every frame. Post-processing is part of readiness only after its composer has
+  completed a warm-up render; a bounded failure disables effects and keeps the
+  showroom usable.
 - Hotspot schema v2 lives in snapshot JSON. Rich body uses a closed marker parser,
   not HTML parsing. Layers are freeform strings, not a registry. Analytics is a
   count-only aggregate without IP/user-agent/per-click event rows.

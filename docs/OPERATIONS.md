@@ -832,6 +832,46 @@ not an upload route. Headless/SwiftShader results prove repeatability and
 functional survival only; accept performance budgets only with the recorded
 headed target-device renderer.
 
+### Public Viewer streaming and 8 GB integrated-GPU evidence
+
+The public Viewer has a separate cold/warm 50/200/500-placement benchmark. It
+publishes disposable public fixtures containing multiple distinct model URLs,
+records initial-region readiness, initial network bytes/assets, frame-interval
+p95/p99, interaction long tasks, renderer memory buckets and browser renderer
+errors, then attaches one JSON artifact per cold/warm fixture. It does not use
+the Admin placement matrix as Viewer performance evidence. Run it serially on
+the approved Chrome and Edge 8 GB RAM / integrated-GPU desktop, with streaming
+explicitly enabled for the streaming rollout candidate:
+
+```powershell
+cd frontend
+npm run build
+$env:PERF_DEBUG="1"
+$env:PERF_HEADED="1"
+$env:VITE_SHOWROOM_STREAMING_ENABLED="true"
+npx playwright test tests/performance.debug.spec.js `
+  --grep "public viewer .*cold and warm performance" `
+  --headed --workers=1 --retries=0 --reporter=line
+```
+
+Headless/SwiftShader results prove functional survival only. For the accepted
+headed browser and the candidate staging build, record GPU/browser/driver,
+screen resolution, cold and warm artifacts, context-loss/error count and the
+telemetry aggregate. Accept the candidate only when it becomes interactive
+after its initial region is ready, active-frame p95 is at most 33 ms, no
+interaction long task exceeds 100 ms, and no renderer fallback was caused by a
+non-WebGL load failure. Repeat the separately mandatory mobile evidence in the
+release checklist; this desktop evidence does not replace it.
+
+Roll out in two reversible steps: first publish only complete derivatives and
+enable adaptive selection (the content recommendation can cap HIGH); then
+enable Viewer streaming in staging and on the approved 8 GB devices. Roll back
+by rebuilding the previous artifact or setting
+`VITE_SHOWROOM_STREAMING_ENABLED=false`; do not delete source or derivative
+assets. Viewer telemetry is allowlisted/aggregated only (`ready`, `degraded`,
+tier, streaming progress, post-processing outcome, raycast and memory buckets)
+and must never contain a showroom ID, asset URL or customer data.
+
 ### Re-authoring a room asset for cinematic lighting
 
 Room material repair is an offline asset-authoring step, not a runtime material
@@ -1117,7 +1157,9 @@ Generation and adaptive selection are disabled by default. Independent controls:
   `npm run derivative:worker`; keep recipe-v1 concurrency at one per process.
 - Viewer: build with `VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED=true`. It still
   fails closed to HIGH unless both derivative tiers have complete active-recipe
-  manifest coverage.
+  manifest coverage. With coverage, a manifest `contentRecommendation` caps
+  the visitor's selected tier to the more conservative content/device tier;
+  it is not an operator override.
 
 Run from `backend/`:
 

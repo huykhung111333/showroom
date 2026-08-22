@@ -243,10 +243,19 @@ deployed without separate evidence.
   registry fail closed instead of being silently dropped.
 - Showroom adaptive selection is separately gated by
   `VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED=true` and complete active-recipe
-  coverage. Asset tier is resolved before Canvas mounts; renderer tier is an
-  independent monotonic governor. Model/HDR timers live above Canvas/Suspense
-  and reach recoverable failure with cache-busted retry. GPU warm-up has a
-  compile timeout, bounded poses/passes and yields between render passes.
+  coverage. A covered `qualityManifest.contentRecommendation` is a content
+  ceiling: the selected tier is the more conservative of device capability and
+  that recommendation, so a capable visitor is never forced to HIGH for a
+  scene whose derivatives exceed its budget. Asset tier is resolved before
+  Canvas mounts; renderer tier is an independent monotonic governor.
+  `VITE_SHOWROOM_STREAMING_ENABLED=true` additionally enables public-viewer
+  URL-deduplicated streaming: initial readiness requires only the spawn-region
+  critical models, distant models remain lightweight proxies until scheduled,
+  and cache eviction is deliberately not enabled. Model/HDR timers live above
+  Canvas/Suspense and reach recoverable failure with cache-busted retry.
+  GPU warm-up has a compile timeout, bounded poses/passes and yields between
+  render passes; enabled post-processing also creates and renders one composer
+  pass before readiness, then degrades without blocking on timeout/error.
 
 ### Product 3D runtime
 

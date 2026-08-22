@@ -56,6 +56,13 @@ the current contract is in `PROJECT.md`.
   injection on accepted devices. The local 50/200/500-placement harness is in
   place; collect its headed integrated-GPU/device evidence before setting or
   changing performance budgets.
+- Collect public Viewer cold/warm 50/200/500 streaming evidence on Chrome and
+  Edge using the accepted 8 GB integrated-GPU desktop, then stage the two
+  reversible flags in order: complete derivative/content-cap coverage first,
+  Viewer streaming second. Require initial-region readiness, active-frame p95
+  at most 33 ms, no interaction long task over 100 ms and zero false WebGL
+  fallbacks before expanding. Cache eviction remains out of scope until a
+  cross-Viewer/Product-Modal lease contract exists.
 - Finish Guided Tour migration: audit approved environments, resolve class C
   records, instrument dual-read usage, canary selected products, switch new
   products to hotspot navigation, prove an observation window with zero legacy
@@ -76,8 +83,9 @@ the current contract is in `PROJECT.md`.
 - Migrate Showroom camera ownership and scene preparation to the reusable Product
   motion/coordinator modules after Product staging evidence is accepted; do not
   extend the older multi-writer/warm-up pattern meanwhile.
-- Add an initial-route total bundle budget, optional viewer prefetch based on
-  measured benefit, and GPU/material lifecycle browser measurements.
+- Add an initial-route total bundle budget and use the new Viewer telemetry to
+  decide whether further prefetch or a cache-lease/eviction design has measured
+  benefit; do not add unconditional GPU eviction without that ownership model.
 - Remove dead/shared base CSS only after page-by-page visual regression exists.
 - Add operational dashboards for API health, failed upload/preview/publish, audit
   failures, and stale content.
