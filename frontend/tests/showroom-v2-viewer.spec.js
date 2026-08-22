@@ -329,7 +329,7 @@ test("adaptive quality snapshots the constrained derivative URL before Canvas mo
   // environment with no usable WebGL context, the viewer intentionally enters
   // Lite mode instead; that failure path has its own E2E coverage above.
   const qualitySelector = page.locator(".v2-quality-selector select");
-  const liteFallback = page.getByRole("heading", { name: "Chế độ xem 3D không khả dụng trên thiết bị này" });
+  const liteFallback = page.getByRole("heading", { name: "Chưa thể mở chế độ xem 3D" });
   await expect(qualitySelector.or(liteFallback)).toBeVisible({ timeout: 30_000 });
   if (await liteFallback.isVisible()) {
     test.skip(true, "Adaptive Canvas loading requires a usable WebGL renderer");

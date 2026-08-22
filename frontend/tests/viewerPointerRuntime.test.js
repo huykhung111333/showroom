@@ -21,8 +21,11 @@ test("product activation consumes the tracked product gesture", () => {
   assert.match(viewer, /consumeActivation\(productPointerTarget\(placementId\)\)/);
 });
 
-test("free-roam center raycasting includes instanced placement proxies", () => {
-  assert.match(viewer, /raycastTargetsRef/);
+test("free-roam center raycasting indexes instanced placement proxies and samples at a bounded rate", () => {
+  assert.match(viewer, /raycastTargetsByPlacementRef/);
+  assert.match(viewer, /createViewerSpatialIndex/);
+  assert.match(viewer, /queryViewerSpatialIndex/);
+  assert.match(viewer, /1000\s*\/\s*15/);
   assert.match(viewer, /onPlacementObjectRef=/);
   assert.match(viewer, /placementHitProxy/);
 });

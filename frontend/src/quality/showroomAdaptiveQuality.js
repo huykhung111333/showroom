@@ -118,6 +118,13 @@ function requestedAssetTier(preference, detectedTier, network) {
   return "HIGH";
 }
 
+function capRequestedTierToContent(requestedTier, contentRecommendation) {
+  const requestedIndex = ASSET_TIERS.indexOf(requestedTier);
+  const recommendationIndex = ASSET_TIERS.indexOf(contentRecommendation);
+  if (requestedIndex < 0 || recommendationIndex < 0) return requestedTier;
+  return ASSET_TIERS[Math.max(requestedIndex, recommendationIndex)];
+}
+
 function selectPlacementVariant(placement, requestedTier, originalBudgetBytes) {
   const originalUrl = placement?.modelUrl || placement?.asset?.publicUrl || null;
   if (requestedTier === "HIGH") return originalUrl ? { tier: "HIGH", url: originalUrl, status: "ready" } : null;
@@ -141,7 +148,12 @@ export function resolveShowroomAssetQuality(showroom, {
   originalBudgets = { BALANCED: 5 * 1024 * 1024, CONSTRAINED: 2 * 1024 * 1024 },
 } = {}) {
   const normalized = normalizeShowroomAdaptiveQuality(showroom);
-  const requestedTier = enabled ? requestedAssetTier(preference, detectedTier, network) : "HIGH";
+  const requestedTier = enabled
+    ? capRequestedTierToContent(
+      requestedAssetTier(preference, detectedTier, network),
+      normalized.qualityManifest?.contentRecommendation,
+    )
+    : "HIGH";
   const usedTiers = new Set();
   let unavailableCount = 0;
   const placements = (normalized.placements ?? []).map((placement) => {

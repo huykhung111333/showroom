@@ -111,10 +111,28 @@ export function recordProduct3dEvent(name, attributes = {}, value = null) {
 
 const SHOWROOM3D_EVENTS = new Set([
   "showroom3d.asset_selection",
+  "showroom3d.post_processing",
+  "showroom3d.raycast",
+  "showroom3d.renderer_memory",
   "showroom3d.scene_prepare",
+  "showroom3d.renderer_unavailable",
   "showroom3d.renderer_tier",
+  "showroom3d.streaming",
   "showroom3d.frame_time",
 ]);
+const SHOWROOM3D_ATTRIBUTE_KEYS = new Set([
+  "bucket", "generation", "metric", "reason", "result", "stage", "tier",
+]);
+
+export function sanitizeShowroom3dAttributes(attributes = {}) {
+  return Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([key, value]) => SHOWROOM3D_ATTRIBUTE_KEYS.has(key) && value != null)
+      .map(([key, value]) => [key, key === "generation"
+        ? opaqueAssetKey(value)
+        : String(value).slice(0, 64)]),
+  );
+}
 
 // Editor funnel events intentionally use only closed-vocabulary attributes.
 // In particular, they never contain showroom IDs, asset names/keys, URLs,
@@ -158,7 +176,7 @@ export function recordShowroomEditorEvent(name, attributes = {}, value = null) {
 
 export function recordShowroom3dEvent(name, attributes = {}, value = null) {
   if (!SHOWROOM3D_EVENTS.has(name)) return false;
-  const safeAttributes = sanitizeProduct3dAttributes(attributes);
+  const safeAttributes = sanitizeShowroom3dAttributes(attributes);
   if (import.meta.env?.DEV) console.debug(`[showroom3d] ${name}`, safeAttributes, value);
   if (!monitoringEnabled) return true;
   Sentry.addBreadcrumb({ category: "showroom3d", message: name, data: safeAttributes, level: "info" });

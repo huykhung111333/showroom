@@ -76,6 +76,32 @@ test("AUTO honors save-data and permits original only when it is inside the tier
   assert.equal(result.showroom.placements[0].qualityResolution.status, "budget_fallback");
 });
 
+test("a complete derivative manifest caps a powerful device to the content recommendation", () => {
+  const showroom = normalizeShowroomAdaptiveQuality({
+    placements: [{
+      id: "p1",
+      asset: {
+        ...original,
+        qualityVariants: [
+          { tier: "BALANCED", assetId: "b1", key: "models/derived/a/b.glb", publicUrl: "https://cdn.example/b.glb", sizeBytes: 4_000_000, recipeVersion: 1 },
+          { tier: "CONSTRAINED", assetId: "c1", key: "models/derived/a/c.glb", publicUrl: "https://cdn.example/c.glb", sizeBytes: 1_000_000, recipeVersion: 1 },
+        ],
+      },
+    }],
+    qualityManifest: { activeRecipeVersion: 1, contentRecommendation: "CONSTRAINED" },
+  });
+
+  const result = resolveShowroomAssetQuality(showroom, {
+    enabled: true,
+    preference: "HIGH",
+    detectedTier: "high",
+  });
+
+  assert.equal(result.requestedTier, "CONSTRAINED");
+  assert.equal(result.actualTier, "CONSTRAINED");
+  assert.equal(result.showroom.placements[0].modelUrl, "https://cdn.example/c.glb");
+});
+
 test("disabled rollout preserves original URLs", () => {
   const result = resolveShowroomAssetQuality({ placements: [{ id: "p1", asset: original }] }, { enabled: false, preference: "CONSTRAINED" });
   assert.equal(result.actualTier, "HIGH");

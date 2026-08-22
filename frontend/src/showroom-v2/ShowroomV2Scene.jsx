@@ -386,6 +386,8 @@ const Placement = memo(function Placement({
             />
           )}
         </Suspense>
+      ) : !hidden && placement.streamingState === "deferred" ? (
+        <ModelFallback />
       ) : !hidden ? (
         <MissingModelPlaceholder label={label} />
       ) : null}
@@ -510,6 +512,7 @@ function PlacementInstances({ entry, placements }) {
       ref.current.setMatrixAt(index, placementMatrix(placement).multiply(entry.matrix));
     });
     ref.current.instanceMatrix.needsUpdate = true;
+    ref.current.computeBoundingSphere?.();
   }, [entry.matrix, placements]);
 
   return (
@@ -546,7 +549,7 @@ function PlacementProxyOnly({ bounds, display, hovered, mode, onClick, onDoubleC
         onPointerDown={onPointerDown}
         placementId={placement.id}
       />
-      {shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked) && (
+      {((mode === "viewer" && hovered) || (mode !== "viewer" && shouldShowEditorBounds(display) && (selected || hovered || placement.editorLocked))) && (
         <PlacementBounds bounds={bounds} hovered={hovered} locked={placement.editorLocked} selected={selected} />
       )}
       {selected && shouldShowEditorHelpers(display) && <PivotMarker />}
@@ -608,7 +611,10 @@ export function ShowroomV2Scene({
     && environmentConfig?.hdrReady !== false
     && environmentConfig?.showBackground !== false
     && !exteriorConfig.enabled;
-  const instancingExclusionId = selectedPlacementId ?? (mode !== "editor" ? hoveredPlacementId : null);
+  // Hover must not reshuffle an instanced group: rebuilding every matrix on
+  // each reticle move is visible as a frame spike on integrated GPUs. The
+  // lightweight placement proxy below supplies the visitor hover affordance.
+  const instancingExclusionId = selectedPlacementId;
   const { clonePlacements, instancedGroups } = useMemo(
     () => groupPlacementsForRendering(placements, { selectedPlacementId: instancingExclusionId }),
     [instancingExclusionId, placements],

@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const {
@@ -76,6 +77,12 @@ describe("scene metric state", () => {
 });
 
 describe("showroom scene performance helpers", () => {
+  it("keeps viewer hover out of the instancing partition and recomputes changed instance bounds", () => {
+    const source = readFileSync(new URL("../src/showroom-v2/ShowroomV2Scene.jsx", import.meta.url), "utf8");
+    assert.match(source, /const instancingExclusionId = selectedPlacementId;/);
+    assert.match(source, /ref\.current\.computeBoundingSphere\?\.\(\);/);
+  });
+
   it("groups repeated unselected assets for instancing", () => {
     const placements = [placement("a"), placement("b"), placement("c"), placement("selected")];
     const grouped = groupPlacementsForRendering(placements, { selectedPlacementId: "selected" });

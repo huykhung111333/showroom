@@ -205,6 +205,101 @@ for (const placementCount of [50, 200, 500]) {
   });
 }
 
+for (const placementCount of [50, 200, 500]) {
+  test(`records public viewer ${placementCount}-placement cold and warm performance`, async ({ page, request }, testInfo) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.addInitScript(() => {
+      window.__showroomViewerLongTasks = { count: 0, maxMs: 0, totalMs: 0 };
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            window.__showroomViewerLongTasks.count += 1;
+            window.__showroomViewerLongTasks.maxMs = Math.max(window.__showroomViewerLongTasks.maxMs, entry.duration);
+            window.__showroomViewerLongTasks.totalMs += entry.duration;
+          }
+        }).observe({ type: "longtask", buffered: true });
+      } catch {
+        // Long-task reporting is optional; keep the browser benchmark portable.
+      }
+    });
+
+    const showroom = await createShowroom(page, `Perf Viewer ${placementCount} ${Date.now()}`);
+    try {
+      const assetsResponse = await request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&status=READY`, { headers: ADMIN_HEADERS });
+      expect(assetsResponse.ok()).toBe(true);
+      const assetPayload = await assetsResponse.json();
+      const assets = Array.isArray(assetPayload) ? assetPayload : assetPayload.data ?? [];
+      expect(assets.length, "public viewer fixture requires a READY model asset").toBeGreaterThan(0);
+      const saved = await request.patch(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/draft`, {
+        headers: ADMIN_HEADERS,
+        data: {
+          version: showroom.draft.version,
+          config: {
+            ...showroom.draft.configSnapshot,
+            placements: createPublicPerfPlacements(placementCount, assets.slice(0, 8)),
+          },
+        },
+      });
+      expect(saved.ok(), `save public ${placementCount}-placement fixture: ${await saved.text()}`).toBe(true);
+      const published = await request.post(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/publish`, { headers: ADMIN_HEADERS });
+      expect(published.ok(), `publish public ${placementCount}-placement fixture: ${await published.text()}`).toBe(true);
+
+      const network = [];
+      page.on("requestfinished", async (requestEntry) => {
+        const response = await requestEntry.response();
+        const sizes = await requestEntry.sizes().catch(() => null);
+        network.push({
+          url: requestEntry.url(),
+          resourceType: requestEntry.resourceType(),
+          status: response?.status() ?? null,
+          responseBodyBytes: sizes?.responseBodySize ?? 0,
+        });
+      });
+
+      const coldStartedAt = Date.now();
+      await page.goto(`/showrooms/${showroom.id}/enter`);
+      await waitForPublicViewerReady(page);
+      const coldCanvasUsableMs = Date.now() - coldStartedAt;
+      const environment = await inspectGraphicsEnvironment(page);
+      const coldFps = await sampleFpsFor(page, 2_000);
+
+      const warmStartedAt = Date.now();
+      await page.reload();
+      await waitForPublicViewerReady(page);
+      const warmCanvasUsableMs = Date.now() - warmStartedAt;
+      const warmFps = await sampleFpsFor(page, 2_000);
+      const evidence = {
+        fixture: {
+          placementCount,
+          distinctModelAssets: new Set(createPublicPerfPlacements(placementCount, assets.slice(0, 8)).map((placement) => placement.assetId)).size,
+        },
+        environment,
+        timingsMs: { coldCanvasUsable: coldCanvasUsableMs, warmCanvasUsable: warmCanvasUsableMs },
+        fps: { cold: coldFps, warm: warmFps, productionSuitable: environment.hardwareAccelerated && env.PERF_HEADED === "1" },
+        longTasks: await page.evaluate(() => window.__showroomViewerLongTasks),
+        assets: summarizeNetwork(network),
+        resources: await collectResourceMetrics(page),
+      };
+      console.log(`[showroom-viewer-performance] ${JSON.stringify(evidence, null, 2)}`);
+      await testInfo.attach(`showroom-viewer-${placementCount}-placement-performance.json`, {
+        body: JSON.stringify(evidence, null, 2), contentType: "application/json",
+      });
+      expect(coldFps.frames, "public viewer must render frames").toBeGreaterThan(0);
+      if (evidence.fps.productionSuitable) {
+        expect(coldFps.p95FrameTimeMs, "public viewer cold p95 frame time").toBeLessThanOrEqual(33);
+        expect(evidence.longTasks.maxMs, "public viewer interaction long task").toBeLessThanOrEqual(100);
+      }
+    } finally {
+      await request.post(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}/status`, {
+        headers: ADMIN_HEADERS,
+        data: { status: "ARCHIVED" },
+      });
+      await deleteShowroom(page, showroom.id);
+    }
+  });
+}
+
 for (const lightCount of [0, 4, 8, 12]) {
   test(`records the cinematic lighting budget matrix for ${lightCount} lights`, async ({
     page,
@@ -316,6 +411,31 @@ function createPerfPlacements(count, asset) {
     isInteractive: true,
     editorLocked: false,
   }));
+}
+
+function createPublicPerfPlacements(count, assets) {
+  const columns = Math.ceil(Math.sqrt(count));
+  return Array.from({ length: count }, (_, index) => {
+    const asset = assets[index % assets.length];
+    return {
+      id: `public-perf-placement-${index}`,
+      localId: `public-perf-placement-${index}`,
+      assetId: asset.id,
+      linkedProductId: null,
+      instanceLabel: `Public perf placement ${index + 1}`,
+      position: [(index % columns) * 2 - ((columns - 1) * 2) / 2, 0, Math.floor(index / columns) * 2 - ((columns - 1) * 2) / 2],
+      rotation: [0, (index % 8) * 0.15, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      isInteractive: false,
+      editorLocked: false,
+    };
+  });
+}
+
+async function waitForPublicViewerReady(page) {
+  await page.locator("canvas").waitFor({ state: "visible", timeout: 90_000 });
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 90_000 });
 }
 
 async function inspectGraphicsEnvironment(page) {

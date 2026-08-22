@@ -33,12 +33,19 @@ import { readProductPlacementId, updateProductPlacementUrl } from "../viewerUrlS
 import { SceneWarmupBridge } from "../SceneWarmupBridge";
 import { ShowroomV2Scene } from "../ShowroomV2Scene";
 import { ShowroomPostProcessing } from "../ShowroomPostProcessing";
+import { resolveShowroomPostProcessing } from "../showroomPostProcessingPolicy.js";
+import { resolvePostProcessingPreparation } from "../showroomPostProcessingReadiness.js";
 import { ShowroomProductListDialog } from "./ShowroomProductListDialog";
 import { ShowroomViewerFallback } from "./ShowroomViewerFallback";
 import { WaypointNavigation } from "./WaypointNavigation";
 import { resolveShowroomViewerFallbackReason } from "./showroomViewerAvailability";
+import { buildShowroomStreamingPlan } from "./showroomStreamingScheduler.js";
+import { useShowroomStreaming } from "./useShowroomStreaming.js";
+import { ViewerStreamingBridge } from "./ViewerStreamingBridge.jsx";
+import { createViewerSpatialIndex, queryViewerSpatialIndex } from "./viewerSpatialIndex.js";
 
 const ADAPTIVE_QUALITY_ROLLOUT_ENABLED = import.meta.env.VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED === "true";
+const SHOWROOM_STREAMING_ROLLOUT_ENABLED = import.meta.env.VITE_SHOWROOM_STREAMING_ENABLED === "true";
 const ProductModalOverlay = lazy(() => import("./ProductModalOverlay").then(({ ProductModalOverlay: Component }) => ({ default: Component })));
 
 function sceneResourceSignature(urls) {
@@ -106,6 +113,23 @@ function RendererQualityGovernor({ active, initialTier, onDowngrade }) {
     const next = updateRendererQualityGovernor(previous, { ...result.metrics, active: true });
     governorRef.current = next;
     if (next.tier !== previous.tier) onDowngrade?.(next.tier, next.reason, result.metrics);
+  });
+  return null;
+}
+
+function ViewerRendererMetrics({ active, tier }) {
+  const lastReportedAt = useRef(Number.NEGATIVE_INFINITY);
+
+  useFrame((state) => {
+    if (!active || state.clock.elapsedTime * 1000 - lastReportedAt.current < 5_000) return;
+    lastReportedAt.current = state.clock.elapsedTime * 1000;
+    const memory = state.gl.info?.memory;
+    for (const metric of ["geometries", "textures"]) {
+      const value = Number(memory?.[metric]);
+      if (Number.isFinite(value)) {
+        recordShowroom3dEvent("showroom3d.renderer_memory", { metric, tier }, value);
+      }
+    }
   });
   return null;
 }
@@ -190,10 +214,13 @@ function FpsMovement({ showroom, enabled }) {
   return null;
 }
 
-function CenterRaycaster({ enabled, targetsRef }) {
+function CenterRaycaster({ enabled, spatialIndex, targetsByPlacementRef }) {
   const { raycaster, camera } = useThree();
   const center = useMemo(() => new Vector2(0, 0), []);
   const lastTargetKey = useRef("none");
+  const lastSample = useRef({ at: Number.NEGATIVE_INFINITY, direction: new Vector3(), position: new Vector3() });
+  const lastTelemetryAt = useRef(Number.NEGATIVE_INFINITY);
+  const direction = useRef(new Vector3());
 
   useEffect(() => {
     if (enabled || lastTargetKey.current === "none") return;
@@ -201,10 +228,28 @@ function CenterRaycaster({ enabled, targetsRef }) {
     useShowroomV2ViewerStore.getState().clearHover();
   }, [enabled]);
 
-  useFrame(() => {
+  useFrame((state) => {
     if (!enabled) return;
+    const now = state.clock.elapsedTime * 1000;
+    if (now - lastSample.current.at < (1000 / 15)) return;
+    camera.getWorldDirection(direction.current);
+    const moved = camera.position.distanceToSquared(lastSample.current.position) >= 0.01;
+    const turned = direction.current.dot(lastSample.current.direction) < 0.999;
+    if (lastSample.current.at !== Number.NEGATIVE_INFINITY && !moved && !turned) return;
+    lastSample.current = { at: now, position: camera.position.clone(), direction: direction.current.clone() };
+    const candidateIds = queryViewerSpatialIndex(spatialIndex, camera.position.toArray(), 12);
+    const targets = candidateIds.flatMap((id) => {
+      const target = targetsByPlacementRef.current.get(id);
+      return target ? [target] : [];
+    });
     raycaster.setFromCamera(center, camera);
-    const hits = raycaster.intersectObjects(targetsRef.current, false);
+    const startedAt = performance.now();
+    const hits = raycaster.intersectObjects(targets, false);
+    if (now - lastTelemetryAt.current >= 5_000) {
+      lastTelemetryAt.current = now;
+      const bucket = targets.length === 0 ? "0" : targets.length <= 8 ? "1_8" : targets.length <= 32 ? "9_32" : "33_plus";
+      recordShowroom3dEvent("showroom3d.raycast", { bucket, result: "sampled" }, performance.now() - startedAt);
+    }
     const targetHit = hits.find((candidate) => candidate.object.userData?.placementHitProxy);
     const placementId = targetHit?.distance <= 12 ? targetHit.object.userData.placementId : null;
     const inRange = Boolean(placementId && targetHit.distance <= 8);
@@ -245,12 +290,12 @@ function ViewerScene({ allowShadows, entered, interactionPaused, onEnvironmentEr
   const activePlacementId = useShowroomV2ViewerStore((state) => state.activePlacementId);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const guided = isGuidedWaypointsMode(showroom);
-  const raycastTargetsRef = useRef([]);
   const raycastTargetsByPlacementRef = useRef(new Map());
   const interactivePlacementIds = useMemo(
     () => new Set(placements.filter(isViewerProductPlacement).map((placement) => placement.id)),
     [placements],
   );
+  const spatialIndex = useMemo(() => createViewerSpatialIndex(placements), [placements]);
   const handlePlacementObjectRef = useCallback((placementId, object) => {
     const targetsByPlacement = raycastTargetsByPlacementRef.current;
     const target = interactivePlacementIds.has(placementId)
@@ -258,7 +303,6 @@ function ViewerScene({ allowShadows, entered, interactionPaused, onEnvironmentEr
       : null;
     if (target) targetsByPlacement.set(placementId, target);
     else targetsByPlacement.delete(placementId);
-    raycastTargetsRef.current = [...targetsByPlacement.values()];
   }, [interactivePlacementIds]);
   return (
     <>
@@ -297,7 +341,7 @@ function ViewerScene({ allowShadows, entered, interactionPaused, onEnvironmentEr
             />
           )}
           <FpsMovement showroom={showroom} enabled={locked && !activePlacementId && !interactionPaused} />
-          <CenterRaycaster targetsRef={raycastTargetsRef} enabled={locked && !activePlacementId && !interactionPaused} />
+          <CenterRaycaster spatialIndex={spatialIndex} targetsByPlacementRef={raycastTargetsByPlacementRef} enabled={locked && !activePlacementId && !interactionPaused} />
         </>
       )}
       <ShowroomV2Scene
@@ -344,6 +388,9 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [productListOpen, setProductListOpen] = useState(false);
   const [resourceProgress, setResourceProgress] = useState({ active: false, item: "", loaded: 0, progress: 100, total: 0 });
   const [loadedModelUrls, setLoadedModelUrls] = useState([]);
+  const [streamFocus, setStreamFocus] = useState(null);
+  const [preparedPostProcessingGeneration, setPreparedPostProcessingGeneration] = useState(null);
+  const [failedPostProcessingGeneration, setFailedPostProcessingGeneration] = useState(null);
   const [pointerIntent] = useState(() => createViewerPointerIntentTracker());
   // Only ever latched true by SceneWarmupBridge once it finishes warming up
   // the GPU (shader compile / texture upload / shadow maps) for a load cycle
@@ -419,7 +466,60 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       environmentConfig: { ...showroom.environmentConfig, hdrPublicUrl: withRetryCacheBuster(hdrUrl, sceneAttempt) },
     };
   }, [sceneAttempt, showroom]);
-  const expectedModelUrls = useMemo(() => uniqueVisibleModelUrls(runtimePlacements), [runtimePlacements]);
+  const initialStreamFocus = useMemo(() => {
+    const spawn = getSpawnPoint(runtimeShowroom?.roomConfig);
+    return { position: spawn.position, direction: spawn.direction };
+  }, [runtimeShowroom?.roomConfig]);
+  const streamingEnabled = SHOWROOM_STREAMING_ROLLOUT_ENABLED && sceneAttempt === 0;
+  const streamingPlan = useMemo(() => streamingEnabled
+    ? buildShowroomStreamingPlan(runtimePlacements, {
+      spawnPosition: initialStreamFocus.position,
+      spawnDirection: initialStreamFocus.direction,
+      tier: quality.tier,
+    })
+    : {
+      criticalUrls: uniqueVisibleModelUrls(runtimePlacements),
+      deferredUrls: [],
+      maxConcurrent: Number.MAX_SAFE_INTEGER,
+    }, [initialStreamFocus, quality.tier, runtimePlacements, streamingEnabled]);
+  const streamPriorityPlan = useMemo(() => buildShowroomStreamingPlan(runtimePlacements, {
+    spawnPosition: streamFocus?.position ?? initialStreamFocus.position,
+    spawnDirection: streamFocus?.direction ?? initialStreamFocus.direction,
+    tier: quality.tier,
+  }), [initialStreamFocus, quality.tier, runtimePlacements, streamFocus]);
+  const streamPriorityUrls = useMemo(
+    () => [...streamPriorityPlan.criticalUrls, ...streamPriorityPlan.deferredUrls],
+    [streamPriorityPlan],
+  );
+  const { markSettled: markStreamSettled, requestedUrls: streamingRequestedUrls, snapshot: streamingSnapshot } = useShowroomStreaming({
+    enabled: streamingEnabled,
+    plan: streamingPlan,
+    priorityUrls: streamPriorityUrls,
+  });
+  useEffect(() => {
+    if (!streamingEnabled || !streamingSnapshot) return;
+    recordShowroom3dEvent("showroom3d.streaming", {
+      result: streamingSnapshot.queuedCount > 0 ? "active" : "complete",
+      stage: "request",
+      tier: quality.tier,
+    }, streamingSnapshot.requestedUrls.length);
+  }, [quality.tier, streamingEnabled, streamingSnapshot]);
+  const requestedStreamUrls = useMemo(() => new Set(streamingRequestedUrls), [streamingRequestedUrls]);
+  const viewerPlacements = useMemo(() => runtimePlacements.map((placement) => {
+    const url = placement?.modelUrl || placement?.asset?.publicUrl || null;
+    if (!streamingEnabled || placement?.asset?.kind === "IMAGE" || !url || requestedStreamUrls.has(url)) return placement;
+    return {
+      ...placement,
+      modelUrl: null,
+      asset: placement.asset ? { ...placement.asset, publicUrl: null } : placement.asset,
+      streamingState: "deferred",
+    };
+  }), [requestedStreamUrls, runtimePlacements, streamingEnabled]);
+  const expectedModelUrls = useMemo(() => {
+    if (!streamingEnabled) return uniqueVisibleModelUrls(runtimePlacements);
+    const imageUrls = uniqueVisibleModelUrls(runtimePlacements.filter((placement) => placement?.asset?.kind === "IMAGE"));
+    return [...new Set([...streamingPlan.criticalUrls, ...imageUrls])].sort();
+  }, [runtimePlacements, streamingEnabled, streamingPlan.criticalUrls]);
   const hdrUrl = runtimeShowroom?.environmentConfig?.hdrReady === false
     ? null
     : runtimeShowroom?.environmentConfig?.hdrPublicUrl ?? null;
@@ -431,6 +531,17 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     ];
   }, [expectedModelUrls, hdrUrl, viewerFallbackReason]);
   const sceneGeneration = `${showroom?.id ?? slugOrId}:${sceneAttempt}:${sceneResourceSignature(sceneManifest.map((item) => item.url))}`;
+  const postProcessingSettings = useMemo(
+    () => resolveShowroomPostProcessing(lightingRuntime.postProcessing, quality),
+    [lightingRuntime.postProcessing, quality],
+  );
+  const postProcessingGeneration = `${sceneGeneration}:${quality.tier}:${postProcessingSettings.enabled ? "enabled" : "disabled"}`;
+  const postProcessingPreparation = resolvePostProcessingPreparation({
+    enabled: postProcessingSettings.enabled,
+    generation: postProcessingGeneration,
+    preparedGeneration: preparedPostProcessingGeneration,
+    failedGeneration: failedPostProcessingGeneration,
+  });
   const lifecycle = useShowroomSceneLifecycle({
     generation: sceneGeneration,
     manifest: sceneManifest,
@@ -463,7 +574,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const hasTrackedResources = sceneManifest.length > 0;
   const lifecycleLoading = hasTrackedResources && ["loading", "assembled"].includes(lifecycleState.status);
   const lifecycleFailed = hasTrackedResources && lifecycleState.status === "failed";
-  const combinedLoading = lifecycleLoading || assetLoading || (!warmedUp && resourceProgress.active);
+  const combinedLoading = lifecycleLoading || assetLoading || postProcessingPreparation.pending || (!warmedUp && resourceProgress.active);
   const sceneReady = warmedUp && !combinedLoading && !lifecycleFailed;
   const loadingPercent = expectedModelUrls.length > 0
     ? Math.min(100, Math.round((loadedCriticalAssets / expectedModelUrls.length) * 100))
@@ -471,15 +582,17 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   const handleModelLoad = useCallback((url) => {
     if (!url) return;
+    markStreamSettled(url);
     setLoadedModelUrls((current) => (current.includes(url) ? current : [...current, url]));
     const id = resourceIdByUrl.get(url);
     if (id) reportResourceReady(id);
-  }, [reportResourceReady, resourceIdByUrl]);
+  }, [markStreamSettled, reportResourceReady, resourceIdByUrl]);
 
   const handleModelError = useCallback((url) => {
+    markStreamSettled(url);
     const id = resourceIdByUrl.get(url);
     if (id) reportResourceFailed(id, "model_load_failed");
-  }, [reportResourceFailed, resourceIdByUrl]);
+  }, [markStreamSettled, reportResourceFailed, resourceIdByUrl]);
 
   const handleEnvironmentLoad = useCallback((url) => {
     if (url === hdrUrl) reportResourceReady("environment");
@@ -493,6 +606,22 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     setWarmedUp(true);
     if (hasTrackedResources) completeRendererPreparation("ready");
   }, [completeRendererPreparation, hasTrackedResources]);
+
+  const handlePostProcessingPrepared = useCallback(() => {
+    setPreparedPostProcessingGeneration(postProcessingGeneration);
+    recordShowroom3dEvent("showroom3d.post_processing", { result: "prepared", tier: quality.tier });
+  }, [postProcessingGeneration, quality.tier]);
+
+  const handlePostProcessingFailure = useCallback(() => {
+    setFailedPostProcessingGeneration(postProcessingGeneration);
+    recordShowroom3dEvent("showroom3d.post_processing", { result: "degraded", tier: quality.tier, reason: "prepare_failed" });
+  }, [postProcessingGeneration, quality.tier]);
+
+  useEffect(() => {
+    if (!postProcessingPreparation.pending) return undefined;
+    const timer = window.setTimeout(handlePostProcessingFailure, 4_000);
+    return () => window.clearTimeout(timer);
+  }, [handlePostProcessingFailure, postProcessingPreparation.pending]);
 
   function retryScenePreparation() {
     setRendererFailure(null);
@@ -768,10 +897,16 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
           initialTier={quality.tier}
           onDowngrade={handleRendererDowngrade}
         />
+        <ViewerRendererMetrics active={sceneReady && !activePlacementId && !productListOpen} tier={quality.tier} />
+        <ViewerStreamingBridge active={streamingEnabled && sceneReady} onViewChange={setStreamFocus} />
         <SceneWarmupBridge active={combinedLoading} extraPoses={warmupExtraPoses} homePose={warmupHomePose} onReady={handleWarmupReady} qualityTier={quality.tier} />
-        <ViewerScene entered={entered} interactionPaused={productListOpen} onEnvironmentError={handleEnvironmentError} onEnvironmentLoad={handleEnvironmentLoad} onModelError={handleModelError} onOpenProduct={openViewerProduct} pointerIntent={pointerIntent} showroom={runtimeShowroom} placements={runtimePlacements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
+        <ViewerScene entered={entered} interactionPaused={productListOpen} onEnvironmentError={handleEnvironmentError} onEnvironmentLoad={handleEnvironmentLoad} onModelError={handleModelError} onOpenProduct={openViewerProduct} pointerIntent={pointerIntent} showroom={runtimeShowroom} placements={viewerPlacements} locked={locked} setLocked={setLocked} onModelLoad={handleModelLoad} shadowMapSize={quality.shadowMapSize} allowShadows={quality.shadowEnabled} />
         <ShowroomPostProcessing
+          key={postProcessingGeneration}
+          active={postProcessingPreparation.renderEffects}
           effects={lightingRuntime.postProcessing}
+          onFailure={handlePostProcessingFailure}
+          onPrepared={handlePostProcessingPrepared}
           quality={quality}
           transparentShadowMode={lightingRuntime.transparentShadowMode}
         />

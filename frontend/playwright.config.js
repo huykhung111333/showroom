@@ -117,6 +117,9 @@ export default defineConfig({
         // Adaptive quality is OFF in normal builds. E2E explicitly enables it
         // so the browser suite can exercise the gated selection path.
         VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",
+        // Streaming remains staged by default; run its dedicated browser and
+        // device matrix with this environment variable set to true.
+        VITE_SHOWROOM_STREAMING_ENABLED: env.VITE_SHOWROOM_STREAMING_ENABLED ?? "false",
       },
       url: frontendUrl,
       reuseExistingServer: false,
