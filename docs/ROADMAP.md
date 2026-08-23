@@ -37,10 +37,11 @@ the current contract is in `PROJECT.md`.
 
 ## P1 — Product and editor completion
 
-- Run the Product 3D staging benchmark on the accepted integrated-GPU desktop and
-  a physical mid-range Android 2023+ device using file-cabinets, Orion, broken HDR
-  and rapid model/environment switching fixtures. Tune global tiers/budgets when
-  needed; do not introduce per-model exceptions.
+- Run the Product 3D local release-candidate benchmark on the accepted
+  integrated-GPU desktop and a physical mid-range Android 2023+ device using
+  file-cabinets, Orion, broken HDR and rapid model/environment switching
+  fixtures. Tune global tiers/budgets when needed; do not introduce per-model
+  exceptions.
 - Collect the remaining external Showroom editor evidence on accepted physical
   hardware: headed 1280×720/1440×900 load/edit/media, save/publish, keyboard,
   scale-boundary, telemetry and thumbnail-fallback checks, plus the five-user
@@ -57,12 +58,14 @@ the current contract is in `PROJECT.md`.
   place; collect its headed integrated-GPU/device evidence before setting or
   changing performance budgets.
 - Collect public Viewer cold/warm 50/200/500 streaming evidence on Chrome and
-  Edge using the accepted 8 GB integrated-GPU desktop, then stage the two
+  Edge using the accepted 8 GB integrated-GPU desktop, then release the two
   reversible flags in order: complete derivative/content-cap coverage first,
   Viewer streaming second. Require initial-region readiness, active-frame p95
   at most 33 ms, no interaction long task over 100 ms and zero false WebGL
-  fallbacks before expanding. Cache eviction remains out of scope until a
-  cross-Viewer/Product-Modal lease contract exists.
+  fallbacks before enabling either production artifact. These Vite flags are
+  global, not a percentage canary; retain the preceding immutable artifact for
+  rollback. Cache eviction remains out of scope until a cross-Viewer/Product-
+  Modal lease contract exists.
 - Finish Guided Tour migration: audit approved environments, resolve class C
   records, instrument dual-read usage, canary selected products, switch new
   products to hotspot navigation, prove an observation window with zero legacy

@@ -257,6 +257,10 @@ deployed without separate evidence.
   GPU warm-up has a compile timeout, bounded poses/passes and yields between
   render passes; enabled post-processing also creates and renders one composer
   pass before readiness, then degrades without blocking on timeout/error.
+  These Viewer switches are build-time and global to a deployed artifact. The
+  current application topology has local and production only, so local
+  acceptance plus immutable production rollback—not a fictitious staging or
+  percentage canary—is the release contract until a scoped runtime gate exists.
 
 ### Product 3D runtime
 

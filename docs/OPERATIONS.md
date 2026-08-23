@@ -860,7 +860,7 @@ if Chromium cannot initialize WebGL and the Viewer enters Lite fallback, record
 the renderer as unavailable rather than reporting frame-time results.
 
 Headless/SwiftShader results prove functional survival only. For the accepted
-headed browser and the candidate staging build, record GPU/browser/driver,
+headed browser and the candidate production-release artifact, record GPU/browser/driver,
 screen resolution, cold and warm artifacts, context-loss/error count and the
 telemetry aggregate. Accept the candidate only when it becomes interactive
 after its initial region is ready, active-frame p95 is at most 33 ms, no
@@ -870,8 +870,10 @@ release checklist; this desktop evidence does not replace it.
 
 Roll out in two reversible steps: first publish only complete derivatives and
 enable adaptive selection (the content recommendation can cap HIGH); then
-enable Viewer streaming in staging and on the approved 8 GB devices. Roll back
-by rebuilding the previous artifact or setting
+enable Viewer streaming after the approved 8 GB device evidence. The current
+topology has no isolated application staging backend, and these Vite flags are
+global per artifact rather than a percentage canary. Keep the previous immutable
+artifact ready and roll back by rebuilding it or setting
 `VITE_SHOWROOM_STREAMING_ENABLED=false`; do not delete source or derivative
 assets. Viewer telemetry is allowlisted/aggregated only (`ready`, `degraded`,
 tier, streaming progress, post-processing outcome, raycast and memory buckets)
@@ -935,8 +937,8 @@ Before Product rollout, smoke editor, public detail, quick-view and Product moda
 at Chrome 1280×720 on the integrated-GPU baseline. Confirm no third-party HDR
 request, no loading overlay after a 4 s desktop/6 s constrained preparation
 timeout, transition p95 below 33 ms and no continuous stall over 250 ms. Repeat on
-a real mid-range Android device from 2023 or newer at staging; CI is not evidence
-for physical-device GPU performance.
+a real mid-range Android device from 2023 or newer against the local release
+candidate; CI is not evidence for physical-device GPU performance.
 
 ### Public catalog synthetic web-vitals profile
 

@@ -20,6 +20,13 @@ history.
   no host port, and Cloudflare continues to proxy DNS and public R2 assets.
   Releases use immutable commit/time/content-hash tags and an atomic `current`
   symlink. Application rollback never deletes a volume or down-migrates data.
+- The application topology is local plus production; no isolated application
+  staging backend is provisioned. Editor/runtime changes must therefore clear
+  the local full gate and use an immutable production release for rollback. The
+  separately configured R2 `staging` Worker/bucket is storage-only and cannot
+  qualify an application release without an isolated backend. Viewer rollout
+  variables are Vite build-time, artifact-global switches, not a percentage or
+  per-operator canary mechanism.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
 - Existing showrooms retain the `legacy-v1` lighting pipeline until an operator
