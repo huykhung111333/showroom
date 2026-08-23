@@ -75,6 +75,32 @@ test("showroom: v1 snapshots opt into the legacy lighting profile without losing
   assert.deepEqual(result.lightingConfig.ceilingLights, snapshot.lightingConfig.ceilingLights);
 });
 
+test("showroom: writes keep placement identity but omit resolved runtime URLs", () => {
+  const result = prepareShowroomConfigSnapshotForWrite({
+    placements: [{
+      id: "chair-placement",
+      assetId: "model-chair",
+      asset: { id: "model-chair", publicUrl: "https://assets.example/models/chair.glb" },
+      modelUrl: "https://assets.example/models/chair.glb",
+      position: [0, 0, 0],
+    }],
+    thumbnailAssetId: "thumbnail-chair",
+    thumbnailUrl: "https://assets.example/images/chair.png",
+    environmentConfig: {
+      id: "studio",
+      hdrPublicUrl: "https://assets.example/hdr/studio.hdr",
+    },
+  });
+
+  assert.deepEqual(result.placements, [{
+    id: "chair-placement",
+    assetId: "model-chair",
+    position: [0, 0, 0],
+  }]);
+  assert.equal(result.thumbnailUrl, undefined);
+  assert.equal(result.environmentConfig.hdrPublicUrl, undefined);
+});
+
 test("showroom: v1 snapshots keep an explicit render profile", () => {
   const result = normalizeShowroomConfigSnapshot({
     schemaVersion: 1,

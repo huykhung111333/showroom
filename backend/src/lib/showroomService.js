@@ -597,7 +597,11 @@ export async function publishShowroomDraft(showroomId, actor, { expectedVersion 
   });
 }
 
-export async function serializeShowroom(req, showroom, { includeDraft = true, environmentCache = new Map() } = {}) {
+export async function serializeShowroom(req, showroom, {
+  includeDraft = true,
+  environmentCache = new Map(),
+  snapshotPlacementResourceCache = null,
+} = {}) {
   const draftConfig = showroom.draft?.configSnapshot ? objectOrEmpty(showroom.draft.configSnapshot) : null;
   const liveGallerySource = showroom.gallery ?? showroom.publishedConfig?.configSnapshot?.gallery ?? [];
   // Only serialize the draft config (which may need an environment lookup)
@@ -606,11 +610,21 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
   const needsDraftConfig = includeDraft && Boolean(showroom.draft);
   const [baseConfig, environmentConfig, publishedConfigSnapshot, gallery] = await Promise.all([
     needsDraftConfig
-      ? serializeShowroomConfig(req, draftConfig ?? createDefaultShowroomConfig(showroom), environmentCache)
+      ? serializeShowroomConfig(
+        req,
+        draftConfig ?? createDefaultShowroomConfig(showroom),
+        environmentCache,
+        snapshotPlacementResourceCache,
+      )
       : null,
     serializeEnvironmentConfig(req, showroom.environmentConfig, { cache: environmentCache }),
     showroom.publishedConfig
-      ? serializeShowroomConfig(req, showroom.publishedConfig.configSnapshot, environmentCache)
+      ? serializeShowroomConfig(
+        req,
+        showroom.publishedConfig.configSnapshot,
+        environmentCache,
+        snapshotPlacementResourceCache,
+      )
       : null,
     serializeShowroomGallery(req, liveGallerySource),
   ]);
@@ -659,22 +673,66 @@ export async function serializeShowroom(req, showroom, { includeDraft = true, en
   };
 }
 
-export async function serializeShowroomConfig(req, config, environmentCache = new Map()) {
+export async function serializeShowroomConfig(
+  req,
+  config,
+  environmentCache = new Map(),
+  snapshotPlacementResourceCache = null,
+) {
   const snapshot = normalizeShowroomConfigSnapshot(objectOrEmpty(config));
-  const [thumbnailUrl, gallery] = await Promise.all([
+  const [thumbnailUrl, gallery, placements] = await Promise.all([
     snapshot.thumbnailAssetId
       ? resolveImageAssetPublicUrl(req, snapshot.thumbnailAssetId)
       : null,
     serializeShowroomGallery(req, snapshot.gallery),
+    serializeSnapshotPlacements(req, snapshot.placements, snapshotPlacementResourceCache),
   ]);
   return {
     ...snapshot,
     thumbnailAssetId: snapshot.thumbnailAssetId ?? null,
     thumbnailUrl,
     gallery,
+    placements,
     environmentConfig: await serializeEnvironmentConfig(req, snapshot.environmentConfig, { cache: environmentCache }),
     exteriorConfig: normalizeExteriorConfig(snapshot.exteriorConfig),
   };
+}
+
+async function serializeSnapshotPlacements(req, sourcePlacements, resourceCache = null) {
+  const placements = Array.isArray(sourcePlacements) ? sourcePlacements : [];
+  const assetIds = [...new Set(placements.map((placement) => placement?.assetId).filter(Boolean))];
+  const productIds = [...new Set(placements.map((placement) => placement?.linkedProductId).filter(Boolean))];
+  let assetById = resourceCache?.assetById;
+  let productById = resourceCache?.productById;
+  if (!assetById || !productById) {
+    const [assets, products] = await Promise.all([
+      assetIds.length
+        ? prisma.asset.findMany({
+          where: { id: { in: assetIds } },
+          include: showroomPlacementAssetInclude,
+        })
+        : [],
+      productIds.length
+        ? prisma.product.findMany({
+          where: { id: { in: productIds } },
+          include: { modelAsset: true },
+        })
+        : [],
+    ]);
+    assetById = new Map(assets.map((asset) => [asset.id, asset]));
+    productById = new Map(products.map((product) => [product.id, product]));
+  }
+  return placements.map((placement, index) => ({
+    ...serializePlacement(req, {
+      ...placement,
+      id: placement?.id ?? placement?.localId ?? `snapshot-placement-${index}`,
+      asset: assetById.get(placement?.assetId) ?? null,
+      linkedProduct: productById.get(placement?.linkedProductId) ?? null,
+    }),
+    // This is editor-only draft state, not a public-placement field. Keep it
+    // when serializing a snapshot so reopening a draft preserves its lock.
+    editorLocked: placement?.editorLocked === true,
+  }));
 }
 
 async function resolveImageAssetPublicUrl(req, assetId, client = prisma) {
@@ -803,6 +861,43 @@ export async function preloadEnvironmentsForShowrooms(showrooms, client = prisma
     include: { hdrAsset: true },
   });
   return new Map(environments.map((environment) => [environment.id, environment]));
+}
+
+// Snapshot placements do not have relational includes on `showroomInclude`.
+// Preload the whole list page once so serializing draft/published snapshots
+// does not add two queries per showroom.
+export async function preloadSnapshotPlacementResourcesForShowrooms(showrooms, client = prisma) {
+  const assetIds = new Set();
+  const productIds = new Set();
+  for (const showroom of showrooms) {
+    collectSnapshotPlacementResourceIds(assetIds, productIds, showroom.draft?.configSnapshot?.placements);
+    collectSnapshotPlacementResourceIds(assetIds, productIds, showroom.publishedConfig?.configSnapshot?.placements);
+  }
+  const [assets, products] = await Promise.all([
+    assetIds.size
+      ? client.asset.findMany({
+        where: { id: { in: [...assetIds] } },
+        include: showroomPlacementAssetInclude,
+      })
+      : [],
+    productIds.size
+      ? client.product.findMany({
+        where: { id: { in: [...productIds] } },
+        include: { modelAsset: true },
+      })
+      : [],
+  ]);
+  return {
+    assetById: new Map(assets.map((asset) => [asset.id, asset])),
+    productById: new Map(products.map((product) => [product.id, product])),
+  };
+}
+
+function collectSnapshotPlacementResourceIds(assetIds, productIds, placements) {
+  for (const placement of Array.isArray(placements) ? placements : []) {
+    if (placement?.assetId) assetIds.add(placement.assetId);
+    if (placement?.linkedProductId) productIds.add(placement.linkedProductId);
+  }
 }
 
 function collectEnvironmentId(ids, environmentConfig) {

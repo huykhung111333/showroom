@@ -8,6 +8,7 @@ import {
   createShowroomDraft,
   loadShowroomDraftCandidate,
   lockShowroomDraftCandidate,
+  preloadSnapshotPlacementResourcesForShowrooms,
   listShowroomDraftRevisions,
   patchShowroomDraft,
   preflightShowroomPublishAssets,
@@ -114,8 +115,14 @@ router.get(
       }),
       prisma.showroom.count({ where }),
     ]);
-    const environmentCache = await preloadEnvironmentsForShowrooms(items);
-    const data = await Promise.all(items.map((item) => serializeShowroom(req, item, { environmentCache })));
+    const [environmentCache, snapshotPlacementResourceCache] = await Promise.all([
+      preloadEnvironmentsForShowrooms(items),
+      preloadSnapshotPlacementResourcesForShowrooms(items),
+    ]);
+    const data = await Promise.all(items.map((item) => serializeShowroom(req, item, {
+      environmentCache,
+      snapshotPlacementResourceCache,
+    })));
     res.json({ data, total, limit, offset });
   }),
 );

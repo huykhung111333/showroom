@@ -47,6 +47,10 @@ history.
 ## Assets and delivery
 
 - Asset identity is a validated relative key, never a public URL.
+- Showroom draft/published snapshots persist placement `assetId` and catalog
+  environment identity only. Admin editor responses resolve the current asset/HDR
+  URL transiently; write normalization removes resolved `modelUrl`, embedded
+  asset payloads, thumbnail URLs, and HDR public URLs before persistence.
 - Automatic MODEL variants preserve the original as HIGH and create
   content-addressed BALANCED/CONSTRAINED outputs. Source identity is the full
   authoritative SHA-256, never ETag. `AssetDerivativeJob` owns lease,

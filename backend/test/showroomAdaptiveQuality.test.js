@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import {
   buildShowroomQualityManifest,
+  preloadSnapshotPlacementResourcesForShowrooms,
   serializePlacement,
 } from "../src/lib/showroomService.js";
 
@@ -99,4 +100,38 @@ test("variant from another organization is excluded fail-closed", () => {
     displayOrder: 0,
   });
   assert.deepEqual(serialized.asset.qualityVariants, []);
+});
+
+test("snapshot placement resources preload once for an entire showroom page", async () => {
+  const calls = { assets: 0, products: 0 };
+  const client = {
+    asset: {
+      async findMany({ where }) {
+        calls.assets += 1;
+        assert.deepEqual(new Set(where.id.in), new Set(["asset-a", "asset-b"]));
+        return [{ id: "asset-a" }, { id: "asset-b" }];
+      },
+    },
+    product: {
+      async findMany({ where }) {
+        calls.products += 1;
+        assert.deepEqual(new Set(where.id.in), new Set(["product-a", "product-b"]));
+        return [{ id: "product-a" }, { id: "product-b" }];
+      },
+    },
+  };
+  const resources = await preloadSnapshotPlacementResourcesForShowrooms([
+    {
+      draft: { configSnapshot: { placements: [{ assetId: "asset-a", linkedProductId: "product-a" }] } },
+      publishedConfig: { configSnapshot: { placements: [{ assetId: "asset-b", linkedProductId: "product-b" }] } },
+    },
+    {
+      draft: { configSnapshot: { placements: [{ assetId: "asset-a", linkedProductId: "product-b" }] } },
+      publishedConfig: null,
+    },
+  ], client);
+
+  assert.deepEqual(calls, { assets: 1, products: 1 });
+  assert.equal(resources.assetById.get("asset-a")?.id, "asset-a");
+  assert.equal(resources.productById.get("product-b")?.id, "product-b");
 });

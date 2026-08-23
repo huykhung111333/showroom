@@ -194,7 +194,7 @@ export function prepareShowroomConfigSnapshotForWrite(
     writeSchemaVersion = resolveShowroomConfigWriteSchemaVersion(),
   } = {},
 ) {
-  const normalized = normalizeShowroomConfigSnapshot(snapshot);
+  const normalized = normalizeShowroomConfigSnapshot(stripShowroomRuntimeFields(snapshot));
   if (writeSchemaVersion === SHOWROOM_CONFIG_SCHEMA_VERSION) return normalized;
   // A rollback pin stops introducing newer rows; it must never down-migrate a
   // snapshot that was already persisted by a newer writer and then edited.
@@ -209,4 +209,28 @@ export function prepareShowroomConfigSnapshotForWrite(
   if (writeSchemaVersion === 3) return projectShowroomSnapshotToV3(normalized);
   if (writeSchemaVersion === 4) return projectShowroomSnapshotToV4(normalized);
   throw new Error(`Unsupported Showroom config write schema version: ${writeSchemaVersion}`);
+}
+
+// Resolved asset URLs belong to the editor/viewer response, never to a draft
+// snapshot. Asset ids (and safe legacy keys where supported) remain the stable
+// persistence contract; dropping these fields also lets a later read resolve a
+// fresh signed/public URL instead of preserving an obsolete one.
+function stripShowroomRuntimeFields(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return snapshot;
+  const { thumbnailUrl: _thumbnailUrl, ...source } = snapshot;
+  const environmentConfig = source.environmentConfig && typeof source.environmentConfig === "object"
+    ? Object.fromEntries(Object.entries(source.environmentConfig).filter(([key]) => key !== "hdrPublicUrl"))
+    : source.environmentConfig;
+  const placements = Array.isArray(source.placements)
+    ? source.placements.map((placement) => {
+      if (!placement || typeof placement !== "object") return placement;
+      const { asset: _asset, modelUrl: _modelUrl, ...persistedPlacement } = placement;
+      return persistedPlacement;
+    })
+    : source.placements;
+  return {
+    ...source,
+    ...(environmentConfig === undefined ? {} : { environmentConfig }),
+    ...(placements === undefined ? {} : { placements }),
+  };
 }
