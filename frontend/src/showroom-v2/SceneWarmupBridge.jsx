@@ -1,5 +1,5 @@
 import { useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { warmUpScene } from "./sceneWarmupRunner.js";
 
 // Warm-up runs inside <Canvas> because it needs the active renderer, scene and
@@ -8,6 +8,15 @@ import { warmUpScene } from "./sceneWarmupRunner.js";
 export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, onReady, qualityTier = "balanced" }) {
   const { gl, scene, camera } = useThree();
   const startedRef = useRef(false);
+  const latestOptionsRef = useRef({ extraPoses, homePose, invalidate, onReady, qualityTier });
+
+  // The editor updates callbacks as metrics/progress state changes while a
+  // driver may still be compiling shaders. Keep that parent re-render from
+  // aborting a generation's one-shot warm-up; completion must use the latest
+  // callbacks so it still releases the current lifecycle state.
+  useLayoutEffect(() => {
+    latestOptionsRef.current = { extraPoses, homePose, invalidate, onReady, qualityTier };
+  }, [extraPoses, homePose, invalidate, onReady, qualityTier]);
 
   useEffect(() => {
     if (active) {
@@ -17,10 +26,24 @@ export function SceneWarmupBridge({ active, extraPoses, homePose, invalidate, on
     if (startedRef.current) return undefined;
     startedRef.current = true;
     const signal = { aborted: false };
+    const options = latestOptionsRef.current;
 
-    void warmUpScene({ gl, scene, camera, extraPoses, homePose, invalidate, onReady, qualityTier, signal });
-    return () => { signal.aborted = true; };
-  }, [active, gl, scene, camera, extraPoses, homePose, invalidate, onReady, qualityTier]);
+    void warmUpScene({
+      gl,
+      scene,
+      camera,
+      extraPoses: options.extraPoses,
+      homePose: options.homePose,
+      invalidate: () => latestOptionsRef.current.invalidate?.(),
+      onReady: () => latestOptionsRef.current.onReady?.(),
+      qualityTier: options.qualityTier,
+      signal,
+    });
+    return () => {
+      signal.aborted = true;
+      startedRef.current = false;
+    };
+  }, [active, gl, scene, camera]);
 
   return null;
 }
