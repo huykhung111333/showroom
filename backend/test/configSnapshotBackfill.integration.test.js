@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
-import { SHOWROOM_CONFIG_SCHEMA_VERSION } from "../src/lib/configSnapshotVersioning.js";
+import { PRODUCT_CONFIG_SCHEMA_VERSION, SHOWROOM_CONFIG_SCHEMA_VERSION } from "../src/lib/configSnapshotVersioning.js";
 
 process.env.NODE_ENV = "test";
 
@@ -58,12 +58,12 @@ async function createV2ShowroomDraft(name) {
   return { showroom, draft };
 }
 
-test("write-time stamping: a fresh product draft carries schemaVersion 1 without a backfill", async () => {
+test("write-time stamping: a fresh product draft carries the current schemaVersion without a backfill", async () => {
   const [{ upsertDraft }] = await Promise.all([import("../src/lib/productDraftService.js")]);
   const product = await prisma.product.create({ data: { id: randomUUID(), name: "Fresh Draft Product", modelUrl: "x.glb" } });
   productIds.push(product.id);
   const draft = await upsertDraft(product.id, { name: "Fresh Draft Product" });
-  assert.equal(draft.configSnapshot.schemaVersion, 1);
+  assert.equal(draft.configSnapshot.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
 });
 
 test("write-time stamping: a fresh showroom draft carries the current schemaVersion without a backfill", async () => {
@@ -93,7 +93,7 @@ test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps 
   assert.ok(applied.ShowroomDraft.migrated >= 1);
 
   const migratedProductDraft = await prisma.productDraft.findUnique({ where: { id: legacyProductDraft.id } });
-  assert.equal(migratedProductDraft.configSnapshot.schemaVersion, 1);
+  assert.equal(migratedProductDraft.configSnapshot.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
   assert.equal(migratedProductDraft.configSnapshot.legacyField, "kept", "backfill must not drop existing fields");
 
   const migratedShowroomDraft = await prisma.showroomDraft.findUnique({ where: { id: legacyShowroomDraft.id } });
@@ -107,6 +107,10 @@ test("runConfigSnapshotBackfill: dry-run reports without mutating; apply stamps 
   // these specific rows (they're no longer unversioned).
   const secondPass = await runConfigSnapshotBackfill({ client: prisma, dryRun: false });
   const stillLegacyProduct = await prisma.productDraft.findUnique({ where: { id: legacyProductDraft.id } });
-  assert.equal(stillLegacyProduct.configSnapshot.schemaVersion, 1, "already-migrated row must be unaffected by a second pass");
+  assert.equal(
+    stillLegacyProduct.configSnapshot.schemaVersion,
+    PRODUCT_CONFIG_SCHEMA_VERSION,
+    "already-migrated row must be unaffected by a second pass",
+  );
   void secondPass;
 });

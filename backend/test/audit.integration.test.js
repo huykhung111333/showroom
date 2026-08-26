@@ -368,6 +368,7 @@ test("visual editor product publish records an audit event", async () => {
             name: "Editor Publish Audit Product",
             slug: `editor-publish-audit-${randomUUID()}`,
             modelAssetId: asset.id,
+            introConfig: { enabled: true, autoPlay: true },
             colors: [{ id: "original", label: "Original", preserveOriginal: true }],
             materials: [],
             hotspots: [],
