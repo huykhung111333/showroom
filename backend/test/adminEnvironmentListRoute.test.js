@@ -36,10 +36,14 @@ async function createEnvironment(name) {
   return id;
 }
 
-test("admin environments list: without limit/offset stays a plain array in default-first order (ShowroomEditorPage picker compat)", async () => {
+test("admin environments list: always returns the paginated envelope when limit and offset are omitted", async () => {
   const res = await admin("/admin/environments");
   const body = await res.json();
-  assert.ok(Array.isArray(body), "unpaginated callers must still get a plain array");
+  assert.equal(Array.isArray(body), false);
+  assert.ok(Array.isArray(body.data));
+  assert.equal(typeof body.total, "number");
+  assert.equal(typeof body.limit, "number");
+  assert.equal(typeof body.offset, "number");
 });
 
 test("admin environments list: with limit/offset returns the { data, total, limit, offset } envelope", async () => {
@@ -117,6 +121,11 @@ test("admin environments list: isDefault filters to the single default environme
 
 test("admin environments list: isDefault rejects a non-boolean value", async () => {
   const res = await admin("/admin/environments?isDefault=maybe&limit=1");
+  assert.equal(res.status, 400);
+});
+
+test("admin environments list: rejects an invalid status filter", async () => {
+  const res = await admin("/admin/environments?status=NOT_A_STATUS&limit=1");
   assert.equal(res.status, 400);
 });
 

@@ -139,12 +139,16 @@ test("admin products list: pagination stays stable across offset pages when ever
   assert.deepEqual([...page1, ...page2], full, "offset pages must exactly partition the single full-order fetch");
 });
 
-test("admin products list: unpaginated (no limit/offset) callers still get a plain array, not an envelope", async () => {
+test("admin products list: always returns the paginated envelope when limit and offset are omitted", async () => {
   const suffix = randomUUID();
   await createProduct(`Legacy-${suffix}`);
   const res = await admin(`/admin/products?q=${suffix}`);
   const body = await res.json();
-  assert.ok(Array.isArray(body), "backward-compat callers (editor asset picker) still get a plain array");
+  assert.equal(Array.isArray(body), false);
+  assert.ok(Array.isArray(body.data));
+  assert.equal(typeof body.total, "number");
+  assert.equal(typeof body.limit, "number");
+  assert.equal(typeof body.offset, "number");
 });
 
 test("admin products list requires an admin key", async () => {
