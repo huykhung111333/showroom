@@ -480,7 +480,9 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await expect(page.getByText("Product link", { exact: true })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
-    await page.locator(".v2-tree-root").click();
+    // Change away from the already-selected locked row before selecting it
+    // again, so the collapsed-inspector activity signal has a real event.
+    await page.locator(".v2-tree-row", { hasText: "Placement 2" }).locator(".v2-tree-select").click();
     await lockedRow.locator(".v2-tree-select").click();
     await expect(page.locator(".v2-inspector.is-collapsed")).toHaveClass(/has-activity/);
     await page.getByRole("button", { name: "Expand Showroom inspector" }).click();

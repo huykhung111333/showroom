@@ -788,6 +788,10 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     ));
   }, [pointerIntent]);
 
+  const endPointerGesture = useCallback((event) => {
+    pointerIntent.end(event.nativeEvent ?? event);
+  }, [pointerIntent]);
+
   useEffect(() => {
     const move = (event) => pointerIntent.move(event);
     const end = (event) => pointerIntent.end(event);
@@ -893,7 +897,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const effectivelyEntered = entered || (guided && sceneReady);
 
   function clickViewer(event) {
-    if (guided || !locked || !hoveredPlacementId) return;
+    if ((!guided && !locked) || !hoveredPlacementId) return;
     if (event.target.closest(".v2-top-bar, .v2-entry-gate, .v2-modal-overlay, .v2-collision-btn")) return;
     if (pointerIntent.consumeActivation(productPointerTarget(hoveredPlacementId))) {
       openViewerProduct(hoveredPlacementId);
@@ -914,6 +918,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       data-space-type={showroom?.spaceType ?? "INFINITE_STUDIO"}
       onClick={clickViewer}
       onPointerDownCapture={beginPointerGesture}
+      onPointerUpCapture={endPointerGesture}
       ref={viewerShellRef}
       tabIndex={0}
     >
