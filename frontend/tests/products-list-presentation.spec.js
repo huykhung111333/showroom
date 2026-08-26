@@ -12,13 +12,59 @@ async function openProducts(page, expectConsoleError) {
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
 
+async function openFiltersAndMeasure(page, filtersSelector) {
+  await page.getByRole("button", { name: "Filters" }).click();
+  await expect.poll(async () => page.locator(filtersSelector).evaluate((element) => Math.round(element.getBoundingClientRect().height)))
+    .toBeGreaterThanOrEqual(50);
+  return page.evaluate((filters) => {
+    const filtersRect = document.querySelector(filters)?.getBoundingClientRect();
+    return { filtersHeight: filtersRect?.height };
+  }, filtersSelector);
+}
+
+test("catalog routes keep the shared toolbar and table origin stable while navigating", async ({ page, expectConsoleError }) => {
+  await page.setViewportSize({ width: 1664, height: 940 });
+  await openProducts(page, expectConsoleError);
+  await expect(page.locator(".admin-products-table")).toBeVisible();
+
+  const productGeometry = await page.evaluate(() => {
+    const toolbar = document.querySelector(".admin-list-toolbar")?.getBoundingClientRect();
+    const table = document.querySelector(".admin-products-table")?.getBoundingClientRect();
+    return { toolbarHeight: toolbar?.height, tableTop: table?.top };
+  });
+
+  const productFiltersGeometry = await openFiltersAndMeasure(
+    page,
+    ".admin-products-filters",
+  );
+
+  await page.getByRole("button", { name: "Showrooms", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/showrooms$/);
+  await expect(page.locator(".admin-showrooms-table")).toBeVisible();
+
+  const showroomGeometry = await page.evaluate(() => {
+    const toolbar = document.querySelector(".admin-list-toolbar")?.getBoundingClientRect();
+    const table = document.querySelector(".admin-showrooms-table")?.getBoundingClientRect();
+    return { toolbarHeight: toolbar?.height, tableTop: table?.top };
+  });
+
+  const showroomFiltersGeometry = await openFiltersAndMeasure(
+    page,
+    ".admin-showrooms-filters",
+  );
+
+  expect(Math.abs((productGeometry.toolbarHeight ?? 0) - (showroomGeometry.toolbarHeight ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.abs((productGeometry.tableTop ?? 0) - (showroomGeometry.tableTop ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.abs((productFiltersGeometry.filtersHeight ?? 0) - (showroomFiltersGeometry.filtersHeight ?? 0))).toBeLessThanOrEqual(1);
+});
+
 test("Products list remains compact and labelled across supported languages and themes", async ({ page, expectConsoleError }) => {
   await page.setViewportSize({ width: 1664, height: 940 });
   await openProducts(page, expectConsoleError);
 
   const variants = [
-    { language: "EN", searchLabel: "Search products by name or ID", publicColumn: "Public view", editor: "3D editor" },
-    { language: "VI", searchLabel: "Tìm sản phẩm theo tên hoặc ID", publicColumn: "Xem công khai", editor: "Sửa 3D" },
+    { language: "EN", searchLabel: "Search products by name or ID", publicColumn: "Public view", productColumn: "Product", editor: "3D editor" },
+    { language: "VI", searchLabel: "Tìm sản phẩm theo tên hoặc ID", publicColumn: "Xem công khai", productColumn: "Sản phẩm", editor: "Sửa 3D" },
   ];
 
   for (const theme of ["light", "dark"]) {
@@ -29,7 +75,7 @@ test("Products list remains compact and labelled across supported languages and 
     for (const variant of variants) {
       await page.getByTestId("language-switcher").getByRole("button", { name: variant.language }).click();
       await expect(page.getByRole("searchbox", { name: variant.searchLabel })).toBeVisible();
-      await expect(page.locator(".admin-products-toolbar")).toBeVisible();
+      await expect(page.locator(".admin-list-toolbar")).toBeVisible();
       await expect(page.getByRole("columnheader", { name: variant.publicColumn })).toHaveCount(0);
 
       const row = page.locator("tr", { hasText: "Modern Chair" });
@@ -37,17 +83,16 @@ test("Products list remains compact and labelled across supported languages and 
       await expect(row.getByRole("button", { name: /Open visual editor|Mở trình chỉnh sửa trực quan/ })).toContainText(variant.editor);
 
       const layout = await page.evaluate(() => {
-        const toolbar = document.querySelector(".admin-products-toolbar");
+        const toolbar = document.querySelector(".admin-list-toolbar");
         const footer = document.querySelector(".admin-products-footer");
         const main = document.querySelector(".admin-main");
         const workspace = document.querySelector(".admin-products-workspace");
         const list = document.querySelector(".admin-products-list");
-        const footerSummary = footer?.querySelector(".admin-assets-toolbar__summary");
-        const footerPagerButton = footer?.querySelector(".admin-assets-button--icon");
+        const toolbarPagination = toolbar?.querySelector(".admin-list-toolbar__pagination");
+        const toolbarPagerButton = toolbarPagination?.querySelector(".admin-assets-button--icon");
         const table = document.querySelector(".admin-products-table");
-        const previewHeader = table?.querySelector("thead th:first-child");
-        const previewHeaderLabel = previewHeader?.querySelector(".admin-products-table__header-label");
-        const nameHeader = table?.querySelector("thead th:nth-child(2)");
+        const identityHeader = table?.querySelector("thead th:first-child");
+        const identitySort = identityHeader?.querySelector(".admin-table-sort");
         const sortableHeaders = [...(table?.querySelectorAll("thead .admin-table-sort") ?? [])];
         const preview = document.querySelector(".admin-products-table .admin-assets-preview");
         const search = toolbar?.querySelector(".admin-assets-toolbar__search");
@@ -57,34 +102,25 @@ test("Products list remains compact and labelled across supported languages and 
         return {
           toolbarOverflow: (toolbar?.scrollWidth ?? 0) - (toolbar?.clientWidth ?? 0),
           toolbarHeight: Math.round(toolbar?.getBoundingClientRect().height ?? 0),
+          toolbarTableGap: Math.round((identityHeader?.getBoundingClientRect().top ?? 0) - (toolbar?.getBoundingClientRect().bottom ?? 0)),
           toolbarPagerCount: toolbar?.querySelectorAll(".admin-audit-pager").length ?? 0,
-          footerHeight: Math.round(footer?.getBoundingClientRect().height ?? 0),
-          footerBottomGap: Math.round((main?.getBoundingClientRect().bottom ?? 0) - (footer?.getBoundingClientRect().bottom ?? 0)),
+          footerCount: footer ? 1 : 0,
           mainHeight: Math.round(main?.getBoundingClientRect().height ?? 0),
           listHeight: Math.round(list?.getBoundingClientRect().height ?? 0),
           workspaceHeight: Math.round(workspace?.getBoundingClientRect().height ?? 0),
-          footerSummaryOffset: Math.round((footerSummary?.getBoundingClientRect().left ?? 0) - (footer?.getBoundingClientRect().left ?? 0)),
-          footerSummaryCenterOffset: Math.abs(
-            (footerSummary?.getBoundingClientRect().top ?? 0) + (footerSummary?.getBoundingClientRect().height ?? 0) / 2
-              - ((footer?.getBoundingClientRect().top ?? 0) + (footer?.getBoundingClientRect().height ?? 0) / 2),
-          ),
-          footerPagerCenterOffset: Math.abs(
-            (footerPagerButton?.getBoundingClientRect().top ?? 0) + (footerPagerButton?.getBoundingClientRect().height ?? 0) / 2
-              - ((footer?.getBoundingClientRect().top ?? 0) + (footer?.getBoundingClientRect().height ?? 0) / 2),
-          ),
-          footerPagerCount: footer?.querySelectorAll(".admin-audit-pager").length ?? 0,
-          footerPagerButtonHeight: Math.round(footerPagerButton?.getBoundingClientRect().height ?? 0),
+          toolbarPagerButtonHeight: Math.round(toolbarPagerButton?.getBoundingClientRect().height ?? 0),
+          toolbarChildClasses: [...(toolbar?.children ?? [])].map((element) => element.className),
           headerHeights: [...(table?.querySelectorAll("thead th") ?? [])].map((header) => Math.round(header.getBoundingClientRect().height)),
           sortableHeaderCoverage: sortableHeaders.map((button) => {
             const header = button.closest("th");
             return button.getBoundingClientRect().width / (header?.getBoundingClientRect().width ?? 1);
           }),
-          previewHeaderFits: Boolean(
-            previewHeader
-              && previewHeaderLabel
-              && previewHeaderLabel.scrollWidth <= previewHeader.clientWidth,
+          identityHeaderFits: Boolean(
+            identityHeader
+              && identitySort
+              && identitySort.scrollWidth <= identityHeader.clientWidth,
           ),
-          nameColumnRatio: (nameHeader?.getBoundingClientRect().width ?? 0) / (table?.getBoundingClientRect().width ?? 1),
+          identityColumnRatio: (identityHeader?.getBoundingClientRect().width ?? 0) / (table?.getBoundingClientRect().width ?? 1),
           visibleTechnicalIdCount: table?.querySelectorAll(".admin-products-id").length ?? 0,
           previewHeight: Math.round(preview?.getBoundingClientRect().height ?? 0),
           headerCount: table?.querySelectorAll("thead th").length ?? 0,
@@ -107,23 +143,26 @@ test("Products list remains compact and labelled across supported languages and 
       });
       expect(layout.toolbarOverflow).toBeLessThanOrEqual(1);
       expect(layout.toolbarHeight).toBeLessThanOrEqual(56);
-      expect(layout.toolbarPagerCount).toBe(0);
-      expect(layout.footerPagerCount).toBe(1);
-      expect(layout.footerHeight).toBeGreaterThanOrEqual(28);
-      expect(layout.footerHeight).toBeLessThanOrEqual(30);
-      expect(layout.footerBottomGap, JSON.stringify(layout)).toBeLessThanOrEqual(1);
-      expect(layout.footerSummaryOffset).toBeLessThanOrEqual(8);
-      expect(layout.footerSummaryCenterOffset).toBeLessThanOrEqual(1);
-      expect(layout.footerPagerCenterOffset).toBeLessThanOrEqual(1);
-      expect(layout.footerPagerButtonHeight).toBeGreaterThanOrEqual(24);
-      expect(layout.footerPagerButtonHeight).toBeLessThanOrEqual(27);
+      expect(layout.toolbarTableGap).toBeLessThanOrEqual(1);
+      expect(layout.toolbarPagerCount).toBe(1);
+      expect(layout.footerCount).toBe(0);
+      expect(layout.toolbarPagerButtonHeight).toBeGreaterThanOrEqual(28);
+      expect(layout.toolbarPagerButtonHeight).toBeLessThanOrEqual(31);
+      expect(layout.toolbarChildClasses).toEqual([
+        "admin-assets-toolbar__search",
+        "admin-assets-button admin-list-toolbar__filter-toggle",
+        "admin-list-catalog-context",
+        "admin-list-toolbar__pagination",
+        "admin-assets-actions",
+      ]);
       expect(Math.max(...layout.headerHeights) - Math.min(...layout.headerHeights)).toBeLessThanOrEqual(1);
       expect(Math.min(...layout.sortableHeaderCoverage)).toBeGreaterThanOrEqual(0.95);
-      expect(layout.previewHeaderFits).toBe(true);
-      expect(layout.nameColumnRatio).toBeGreaterThanOrEqual(0.279);
-      expect(layout.nameColumnRatio).toBeLessThanOrEqual(0.32);
+      await expect(page.getByRole("columnheader", { name: variant.productColumn })).toBeVisible();
+      expect(layout.identityHeaderFits).toBe(true);
+      expect(layout.identityColumnRatio).toBeGreaterThanOrEqual(0.4);
+      expect(layout.identityColumnRatio).toBeLessThanOrEqual(0.43);
       expect(layout.visibleTechnicalIdCount).toBe(0);
-      expect(layout.headerCount).toBe(6);
+      expect(layout.headerCount).toBe(5);
       expect(layout.searchWidth).toBeLessThanOrEqual(724);
       expect(layout.searchWidth).toBeLessThan(layout.toolbarWidth * 0.55);
       expect(layout.modelReferenceCount).toBeGreaterThan(0);
@@ -136,9 +175,31 @@ test("Products list remains compact and labelled across supported languages and 
       // Geometry is affected by display scaling in the test runner. The CSS
       // unit is checked separately; this guards the rendered compact size.
       expect(layout.previewHeight).toBeLessThanOrEqual(56);
+      const filterToggle = page.locator(".admin-list-toolbar__filter-toggle");
+      await expect(filterToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator(".admin-products-filters")).toHaveCount(0);
+      await filterToggle.click();
+      await expect(page.locator(".admin-products-filters")).toBeVisible();
+      await expect(page.locator(".admin-products-filters select")).toHaveCount(1);
+      const filterHeight = await page.locator(".admin-products-filters").evaluate((element) => element.getBoundingClientRect().height);
+      expect(filterHeight).toBeLessThanOrEqual(64);
+      await filterToggle.click();
+      await expect(filterToggle).toHaveAttribute("aria-expanded", "false");
       await assertNoSeriousA11yViolations(page);
     }
   }
+});
+
+test("Products can narrow the server-paged list to records missing preview images", async ({ page, expectConsoleError }) => {
+  await openProducts(page, expectConsoleError);
+
+  const quickFilter = page.getByRole("button", { name: "Show products missing previews" });
+  await expect(quickFilter).toBeVisible();
+  await quickFilter.click();
+
+  await expect(page).toHaveURL(/missingPreview=true/);
+  await expect(quickFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Missing preview images")).toBeChecked();
 });
 
 test("Products keeps the current table visible while a sort request is pending", async ({ page, expectConsoleError }) => {
@@ -170,7 +231,7 @@ test("Products keeps the current table visible while a sort request is pending",
     await route.fallback();
   });
 
-  const nameSortButton = page.getByRole("columnheader", { name: "Name" }).getByRole("button");
+  const nameSortButton = page.getByRole("columnheader", { name: "Product" }).getByRole("button");
   await nameSortButton.click();
   await sortRequestStarted;
 
@@ -229,8 +290,45 @@ test("Products retries a failed list request from the error state", async ({ pag
 
   await page.getByLabel("Status").selectOption("PUBLISHED");
   await expect(page.getByRole("alert")).toContainText("Products are temporarily unavailable");
+  const errorLayout = await page.evaluate(() => {
+    const list = document.querySelector(".admin-products-list")?.getBoundingClientRect();
+    const notice = document.querySelector(".admin-products-list-error")?.getBoundingClientRect();
+    const workspace = document.querySelector(".admin-products-workspace")?.getBoundingClientRect();
+    return {
+      noticeHeight: notice?.height ?? 0,
+      workspaceStartsAfterNotice: Boolean(notice && workspace && workspace.top >= notice.bottom),
+      workspaceFitsList: Boolean(list && workspace && workspace.bottom <= list.bottom + 1),
+    };
+  });
+  expect(errorLayout.noticeHeight).toBeLessThanOrEqual(120);
+  expect(errorLayout.workspaceStartsAfterNotice).toBe(true);
+  expect(errorLayout.workspaceFitsList).toBe(true);
   await page.getByRole("button", { name: "Retry products" }).click();
   await expect(page.locator("tr", { hasText: "Modern Chair" })).toBeVisible();
+});
+
+test("Products keeps a failed draft creation inside its dialog", async ({ page, expectConsoleError, expectCoreApiFailure }) => {
+  await openProducts(page, expectConsoleError);
+  expectConsoleError("Failed to load resource: the server responded with a status of 503 (Service Unavailable)");
+  expectCoreApiFailure({ method: "POST", pathname: "/api/admin/products", status: 503 });
+
+  await page.route("**/api/admin/products", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Draft creation failed" }),
+    });
+  });
+
+  await page.getByRole("button", { name: "Create Product Draft" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create Product Draft" });
+  await dialog.getByLabel("Product name").fill("Failed draft");
+  await dialog.getByRole("button", { name: "Create Draft" }).click();
+
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("Draft creation failed");
+  await expect(page.getByRole("button", { name: "Retry products" })).toHaveCount(0);
 });
 
 test("Products hides direct publishing when the list capability denies it", async ({ page, expectConsoleError }) => {
@@ -283,9 +381,9 @@ test("Products keeps its workspace frame visible during the initial data load", 
   try {
     const section = page.locator(".admin-products-list");
     await expect(section).toHaveAttribute("aria-busy", "true");
-    await expect(page.locator(".admin-products-toolbar")).toBeVisible();
+    await expect(page.locator(".admin-list-toolbar")).toBeVisible();
     await expect(page.locator(".admin-products-table")).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Product" })).toBeVisible();
     await expect(page.locator(".admin-products-table__loading-row")).toHaveCount(8);
   } finally {
     holdProductsRequest();
@@ -300,10 +398,13 @@ test("Products switches to persistent visual cards without losing its current re
   await expect(page.locator(".admin-products-table")).toBeVisible();
   await page.getByRole("button", { name: "Card view" }).click();
 
-  const card = page.locator(".admin-product-card", { hasText: "Modern Chair" });
+  const card = page.locator(".admin-list-card", { hasText: "Modern Chair" });
   await expect(page.locator(".admin-products-table")).toHaveCount(0);
   await expect(card).toBeVisible();
   await expect(card.locator(".admin-product-preview-art")).toBeVisible();
+  await expect(card).toHaveClass(/admin-list-card--missing-preview/);
+  const missingPreviewHeight = await card.locator(".admin-list-card__preview").evaluate((element) => element.getBoundingClientRect().height);
+  expect(missingPreviewHeight).toBeLessThanOrEqual(140);
   await expect(card.getByText("Model asset")).toBeVisible();
   await expect(card.getByRole("button", { name: "Open visual editor" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Card view" })).toHaveAttribute("aria-pressed", "true");
@@ -314,7 +415,7 @@ test("Products switches to persistent visual cards without losing its current re
   await assertNoSeriousA11yViolations(page);
 
   await page.reload();
-  await expect(page.locator(".admin-product-card", { hasText: "Modern Chair" })).toBeVisible();
+  await expect(page.locator(".admin-list-card", { hasText: "Modern Chair" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Card view" })).toHaveAttribute("aria-pressed", "true");
 });
 

@@ -22,9 +22,10 @@ test("landing and product list render published products", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "Trải Nghiệm Sản Phẩm 3D Tương Tác" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Một cách rõ ràng hơn để trình bày từng chi tiết." })).toBeVisible();
-  await expect(page.locator(".public-landing-product-card")).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Đừng chỉ xem. Hãy bước vào." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Một chuyến tham quan, theo nhịp của bạn." })).toBeVisible();
+  await expect(page.locator(".public-landing-journey-list")).toBeVisible();
+  await expect(page.locator(".public-landing .public-products-card")).toHaveCount(2);
   expect(moduleRequests.some((url) => url.includes("/src/ShowroomBootstrap.jsx"))).toBe(false);
   expect(moduleRequests.some((url) => url.includes("/src/admin/"))).toBe(false);
 
@@ -39,15 +40,37 @@ test("landing and product list render published products", async ({ page }) => {
   await expect(page.locator(".public-catalog-card")).toHaveCount(2);
 });
 
-test("landing page shows both CTAs, a showrooms rail, and hero search", async ({ page }) => {
+test("landing page sends a ready featured showroom straight to its 3D experience", async ({ page }) => {
+  await page.route("**/api/showrooms?*", (route) => fulfillShowroomCatalog(route, [
+    {
+      id: "test-showroom",
+      slug: "test-showroom",
+      name: "[TEST] Showroom 001",
+      description: "Fixture content that must never be promoted on the landing page.",
+      spaceType: "INFINITE_STUDIO",
+      thumbnailUrl: "/images/test-showroom.png",
+      placementCount: 1,
+    },
+    {
+      id: "studio-loft",
+      slug: "studio-loft",
+      name: "Studio Loft",
+      description: "A composed space for products worth exploring.",
+      spaceType: "INFINITE_STUDIO",
+      thumbnailUrl: "/images/studio-loft.png",
+      placementCount: 3,
+    },
+  ]));
   await page.goto("/");
 
-  await expect(page.getByRole("link", { name: /Khám phá sản phẩm/ })).toHaveAttribute("href", "/products");
-  await expect(page.getByRole("link", { name: /Khám phá showroom/ })).toHaveAttribute("href", "/showrooms");
-  await expect(page.getByRole("heading", { name: "Tham quan không gian nhiều sản phẩm." })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Bước vào không gian này/ })).toHaveAttribute("href", "/showrooms/studio-loft/enter");
+  await expect(page.locator(".public-landing-featured__action")).toHaveAttribute("href", "/showrooms/studio-loft/enter");
+  await expect(page.getByText("[TEST] Showroom 001")).toHaveCount(0);
+  await expect(page.locator(".public-landing-journey-step")).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "Không gian không chỉ để ngắm." })).toBeVisible();
 
-  await page.getByLabel("Tìm sản phẩm").fill("chair");
-  await page.getByRole("button", { name: "Tìm kiếm", exact: true }).click();
+  await page.getByLabel("Tìm trong các trải nghiệm").fill("chair");
+  await page.getByRole("button", { name: "Tìm cảm hứng", exact: true }).click();
   await expect(page).toHaveURL(/\/products\?q=chair$/);
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
@@ -82,7 +105,8 @@ test("catalog product cards open a full 3D experience inside the quick-view moda
   const hotspotDetail = page.locator(".public-product-quick-view .pv-hotspot-detail");
   const quickStage = page.locator(".public-product-quick-view .pv-canvas");
   const quickViewDialog = page.getByRole("dialog", { name: /Modern Chair/ });
-  await expect(annotationNav).toHaveCount(0);
+  await expect(annotationNav).toHaveCount(1);
+  await expect(annotationNav.getByRole("button", { name: /Tổng quan|Overview/ })).toHaveCount(1);
   await expect(hotspotDetail).toHaveCount(0);
   await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toBeVisible();
   await expect(page.locator(".public-product-quick-view .pv-recommendation-card--visual")).toHaveCount(1);
@@ -127,11 +151,22 @@ test("catalog product cards open a full 3D experience inside the quick-view moda
   await page.setViewportSize({ width: 1440, height: 900 });
   const compactInfo = page.locator(".public-product-quick-view .pv-info-panel--compact");
   await expect(quickViewDialog).toHaveCSS("border-top-width", "2px");
+  await expect(page.locator(".public-product-quick-view__header")).toHaveCSS("border-bottom-width", "0px");
+  await expect(page.locator(".public-product-quick-view__close")).toHaveCSS("border-top-width", "0px");
   await expect(compactInfo).toHaveCSS("position", "static");
   await expect(quickRail).toHaveCSS("overflow-y", "auto");
   await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toHaveCSS("overflow-y", "visible");
   await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toHaveCSS("border-left-width", "0px");
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".public-product-quick-view .pv-recommendation-card")).toHaveCSS("border-top-left-radius", "6px");
   await expect(page.locator(".public-product-quick-view .pv-recommendation-panel--catalog h2")).toHaveCSS("color", "rgb(23, 32, 51)");
+  const [headerBox, recommendationHeadingBox] = await Promise.all([
+    page.locator(".public-product-quick-view__header").boundingBox(),
+    page.locator(".public-product-quick-view .pv-recommendation-panel__heading").boundingBox(),
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(recommendationHeadingBox).not.toBeNull();
+  expect(recommendationHeadingBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
   const [desktopControlsBox, desktopQuickRailBox, desktopRecommendationsBox, desktopDialogBox] = await Promise.all([
     controls.boundingBox(),
     quickRail.boundingBox(),

@@ -55,6 +55,7 @@ import {
 } from "./catalogQuery";
 import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
+import { selectLandingShowrooms, showroomEnterHref } from "./landingShowrooms.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
 
 export default function PublicWebsite() {
@@ -209,9 +210,13 @@ function LandingPage() {
     brand: "",
   });
   const productsState = usePublishedProducts(3);
-  const showroomsState = usePublishedShowroomsList(3);
+  const showroomsState = usePublishedShowroomsList(6);
   const navigate = useNavigate();
   const [heroQuery, setHeroQuery] = useState("");
+  const landingShowrooms = selectLandingShowrooms(showroomsState.showrooms);
+  const landingShowroomsState = { ...showroomsState, showrooms: landingShowrooms };
+  const featuredShowroom = landingShowrooms[0];
+  const featuredShowroomTo = showroomEnterHref(featuredShowroom);
 
   function handleHeroSearchSubmit(event) {
     event.preventDefault();
@@ -225,10 +230,10 @@ function LandingPage() {
         <span className="public-landing-hero-index" aria-hidden="true">01 / 04</span>
         <div className="public-landing-hero-copy">
           <Badge className="public-landing-badge" variant="info">
-            {t("landing.badge")}
+            {t("landing.heroEyebrow")}
           </Badge>
-          <h1><span>{t("landing.heroTitle")}</span></h1>
-          <p>{t("landing.heroDescription")}</p>
+          <h1><span>{t("landing.heroTitleLive")}</span></h1>
+          <p>{t("landing.heroDescriptionLive")}</p>
           <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
             <input
               id="public-landing-hero-search"
@@ -243,12 +248,12 @@ function LandingPage() {
             <button type="submit">{t("landing.searchButton")}</button>
           </form>
           <div className="public-landing-actions">
-            <Link className="public-landing-button public-landing-button--primary" to="/products">
-              {t("landing.ctaExploreProducts")}
+            <Link className="public-landing-button public-landing-button--primary" to={featuredShowroomTo}>
+              {featuredShowroom ? t("landing.ctaFeaturedShowroom") : t("landing.ctaExploreShowrooms")}
               <ArrowRight aria-hidden="true" />
             </Link>
-            <Link className="public-landing-button public-landing-button--secondary" to="/showrooms">
-              {t("landing.ctaExploreShowrooms")}
+            <Link className="public-landing-button public-landing-button--secondary" to="/products">
+              {t("landing.ctaExploreProducts")}
               <ArrowRight aria-hidden="true" />
             </Link>
           </div>
@@ -258,54 +263,41 @@ function LandingPage() {
             <span><Check aria-hidden="true" /> {t("landing.capabilityGuided")}</span>
           </div>
         </div>
-        <ProductsPreview productsState={productsState} />
+        <FeaturedShowroom state={landingShowroomsState} />
       </section>
 
-      <section className="public-landing-section" aria-labelledby="landing-features">
+      <section className="public-landing-section public-landing-journey" aria-labelledby="landing-journey">
         <div className="public-landing-section-heading">
-          <p>{t("landing.featuresKicker")}</p>
-          <h2 id="landing-features">{t("landing.featuresTitle")}</h2>
-          <span>{t("landing.featuresDescription")}</span>
+          <p>{t("landing.journeyKicker")}</p>
+          <h2 id="landing-journey">{t("landing.journeyTitle")}</h2>
+          <span>{t("landing.journeyDescription")}</span>
         </div>
-        <div className="public-landing-feature-grid">
-          <FeatureCard
+        <ol className="public-landing-journey-list">
+          <JourneyStep
             icon={Box}
-            wide
-            title={t("landing.feature1Title")}
-            description={t("landing.feature1Description")}
+            index="01"
+            imageUrl="/images/landing/journey-materials-v1.webp"
+            title={t("landing.journeyStep1Title")}
+            description={t("landing.journeyStep1Description")}
           />
-          <FeatureCard
-            icon={MapPinned}
-            title={t("landing.feature2Title")}
-            description={t("landing.feature2Description")}
-          />
-          <FeatureCard
+          <JourneyStep
             icon={MousePointerClick}
-            title={t("landing.feature3Title")}
-            description={t("landing.feature3Description")}
+            index="02"
+            imageUrl="/images/landing/journey-detail-v1.webp"
+            title={t("landing.journeyStep2Title")}
+            description={t("landing.journeyStep2Description")}
           />
-          <FeatureCard
+          <JourneyStep
             icon={Share2}
-            wide
-            title={t("landing.feature4Title")}
-            description={t("landing.feature4Description")}
+            index="03"
+            imageUrl="/images/landing/journey-space-v1.webp"
+            title={t("landing.journeyStep3Title")}
+            description={t("landing.journeyStep3Description")}
           />
-        </div>
+        </ol>
       </section>
 
-      <section className="public-landing-section public-landing-value">
-        <div>
-          <p className="public-landing-kicker">{t("landing.valueKicker")}</p>
-          <h2>{t("landing.valueTitle")}</h2>
-        </div>
-        <ul>
-          <li><Check aria-hidden="true" /> {t("landing.valueItem1")}</li>
-          <li><Check aria-hidden="true" /> {t("landing.valueItem2")}</li>
-          <li><Check aria-hidden="true" /> {t("landing.valueItem3")}</li>
-        </ul>
-      </section>
-
-      <section className="public-landing-section" aria-labelledby="landing-products">
+      <section className="public-landing-section public-landing-products" aria-labelledby="landing-products">
         <div className="public-landing-section-heading">
           <p>{t("landing.productsKicker")}</p>
           <h2 id="landing-products">{t("landing.productsTitle")}</h2>
@@ -314,19 +306,21 @@ function LandingPage() {
         <ProductState state={productsState} limit={3} />
       </section>
 
-      <section className="public-landing-section" aria-labelledby="landing-showrooms">
-        <div className="public-landing-section-heading">
-          <p>{t("landing.showroomsKicker")}</p>
-          <h2 id="landing-showrooms">{t("landing.showroomsTitle")}</h2>
-          <span>{t("landing.showroomsDescription")}</span>
-        </div>
-        <ShowroomPreviewState limit={3} state={showroomsState} />
-      </section>
+      {landingShowrooms.length > 0 ? (
+        <section className="public-landing-section public-landing-showrooms" aria-labelledby="landing-showrooms">
+          <div className="public-landing-section-heading">
+            <p>{t("landing.showroomsKicker")}</p>
+            <h2 id="landing-showrooms">{t("landing.showroomsTitle")}</h2>
+            <span>{t("landing.showroomsDescription")}</span>
+          </div>
+          <ShowroomPreviewState limit={3} state={landingShowroomsState} />
+        </section>
+      ) : null}
 
       <section className="public-landing-cta">
         <p>{t("landing.ctaKicker")}</p>
         <h2>{t("landing.ctaTitle")}</h2>
-        <Link className="public-landing-button public-landing-button--primary" to="/products">
+        <Link className="public-landing-button public-landing-button--primary" to="/showrooms">
           {t("landing.ctaButton")}
           <ArrowRight aria-hidden="true" />
         </Link>
@@ -335,51 +329,89 @@ function LandingPage() {
   );
 }
 
-function ProductsPreview({ productsState }) {
+function FeaturedShowroom({ state }) {
   const { t } = useTranslation("public");
-  const featuredProducts = productsState.products.slice(0, 3);
+
+  if (state.loading) {
+    return (
+      <div className="public-landing-featured public-landing-featured--loading" aria-busy="true" aria-label={t("landing.featuredLoading")}>
+        <span className="public-landing-featured__visual skeleton" />
+        <div className="public-landing-featured__body">
+          <span className="skeleton" />
+          <span className="skeleton" />
+          <span className="skeleton" />
+        </div>
+      </div>
+    );
+  }
+
+  const showroom = state.showrooms[0];
+  if (!showroom) {
+    return (
+      <aside className="public-landing-featured public-landing-featured--fallback">
+        <span className="public-landing-featured__visual" aria-hidden="true">
+          <img src="/images/landing/showroom-fallback-v1.webp" alt="" decoding="async" fetchPriority="high" loading="eager" />
+        </span>
+        <div className="public-landing-featured__body">
+          <p className="public-landing-featured__eyebrow">{t("landing.featuredKicker")}</p>
+          <h2>{t("landing.featuredFallbackTitle")}</h2>
+          <p>{state.error ? t("landing.featuredError") : t("landing.featuredFallbackDescription")}</p>
+          <Link className="public-landing-featured__action" to="/showrooms">
+            {t("landing.ctaExploreShowrooms")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      </aside>
+    );
+  }
+
+  const enterTo = showroomEnterHref(showroom);
+  const description = showroom.description ?? t("showrooms.fallbackDescription", { count: showroom.placementCount ?? 0 });
 
   return (
-    <div className="public-landing-preview public-landing-hero-frame" aria-label={t("landing.previewLabel")}>
-      <div className="public-landing-preview-bar">
-        <span>{t("landing.previewHeading")}</span>
-        <span className="public-landing-preview-status">{t("landing.previewLive")}</span>
-      </div>
-      <div className="public-landing-preview-stage" aria-hidden="true">
-        <div className="public-landing-preview-orbit" />
-        <div className="public-landing-preview-object">
-          <Box />
+    <article className="public-landing-featured">
+      <Link className="public-landing-featured__visual" to={enterTo} aria-label={t("landing.featuredAriaLabel", { name: showroom.name })}>
+        <LandingHeroVisual url={showroom.thumbnailUrl} visual={showroom.visual} />
+      </Link>
+      <div className="public-landing-featured__body">
+        <p className="public-landing-featured__eyebrow">{t("landing.featuredKicker")}</p>
+        <h2>{showroom.name}</h2>
+        <div className="public-landing-featured__meta">
+          <span>{t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}</span>
+          <span>{t("showrooms.placementsCount", { count: showroom.placementCount ?? 0 })}</span>
         </div>
-        <span className="public-landing-preview-hotspot public-landing-preview-hotspot--one" />
-        <span className="public-landing-preview-hotspot public-landing-preview-hotspot--two" />
+        <p>{description}</p>
+        <Link className="public-landing-featured__action" to={enterTo}>
+          {t("landing.ctaEnterShowroom")} <ArrowRight aria-hidden="true" />
+        </Link>
       </div>
-      <div className="public-landing-preview-products">
-        {productsState.loading && <span>{t("landing.previewLoading")}</span>}
-        {productsState.error && <span>{t("landing.previewError")}</span>}
-        {!productsState.loading && !productsState.error && featuredProducts.length === 0 && (
-          <span>{t("products.emptyDefault")}</span>
-        )}
-        {featuredProducts.map((product) => (
-          <Link className="public-landing-product-card" key={product.id} to={`/products/${encodeURIComponent(product.id)}`}>
-            <span>
-              <strong>{product.name}</strong>
-              <small>{t("products.viewProduct")}</small>
-            </span>
-            <ArrowRight aria-hidden="true" />
-          </Link>
-        ))}
-      </div>
-    </div>
+    </article>
   );
 }
 
-function FeatureCard({ description, icon: Icon, title, wide = false }) {
+function LandingHeroVisual({ url, visual }) {
+  const { t } = useTranslation("public");
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (!url || imageFailed) return <MapPinned aria-hidden="true" />;
   return (
-    <article className={`public-landing-feature-card${wide ? " public-landing-feature-card--wide" : ""}`}>
-      <span className="public-landing-feature-icon"><Icon aria-hidden="true" /></span>
+    <>
+      <img src={url} alt="" decoding="async" fetchPriority="high" loading="eager" onError={() => setImageFailed(true)} />
+      {visual?.isAutoGenerated === true && visual.status === "READY" ? <span className="public-generated-visual-label">{t("visual.autoGenerated")}</span> : null}
+    </>
+  );
+}
+
+function JourneyStep({ description, icon: Icon, imageUrl, index, title }) {
+  return (
+    <li className="public-landing-journey-step">
+      <span className="public-landing-journey-step__index" aria-hidden="true">{index}</span>
+      <span className="public-landing-journey-step__icon"><Icon aria-hidden="true" /></span>
+      <span className="public-landing-journey-step__visual" aria-hidden="true">
+        <img src={imageUrl} alt="" decoding="async" loading="lazy" />
+      </span>
       <h3>{title}</h3>
       <p>{description}</p>
-    </article>
+    </li>
   );
 }
 
@@ -680,11 +712,7 @@ function ShowroomCatalogCard({ showroom }) {
   return (
     <article className="public-showrooms-card">
       <Link className={`public-showrooms-card__media public-showrooms-card__media--${String(showroom.spaceType ?? "default").toLowerCase().replaceAll("_", "-")}`} to={detailHref} aria-label={showroom.name}>
-        {showroom.thumbnailUrl ? (
-          <img src={showroom.thumbnailUrl} alt="" loading="lazy" />
-        ) : (
-          <MapPinned aria-hidden="true" />
-        )}
+        <PublicCardVisual url={showroom.thumbnailUrl} visual={showroom.visual} Fallback={MapPinned} />
       </Link>
       <div className="public-showrooms-card__body">
         <div className="public-showrooms-card__meta">
@@ -1032,8 +1060,8 @@ function ProductGrid({ products, quickView = false, total = products.length, vie
     <>
       <div className="public-products-summary" aria-live="polite">
         <div>
-          <span className="public-products-summary__eyebrow">{t("products.toolbarBrowse")}</span>
-          <strong>{t("products.resultsCount", { count: total })}</strong>
+          <span className="public-products-summary__eyebrow">{t("landing.productsSummaryLabel")}</span>
+          <strong>{t("landing.productsSummaryCount", { count: total })}</strong>
         </div>
       </div>
       <div className={`public-products-grid public-catalog-layout public-catalog-layout--${view}`}>
@@ -1057,11 +1085,7 @@ function ProductCard({ product, quickView = false, searchParams }) {
         to={primaryTo}
       >
         <span className="public-products-card__media" aria-hidden="true">
-          {product.thumbnailUrl ? (
-            <img src={product.thumbnailUrl} alt="" loading="lazy" />
-          ) : (
-            <Box />
-          )}
+          <PublicCardVisual url={product.thumbnailUrl} visual={product.visual} Fallback={Box} />
         </span>
         <div className="public-products-card__body">
           <h2>{product.name}</h2>
@@ -1072,9 +1096,21 @@ function ProductCard({ product, quickView = false, searchParams }) {
           always navigates to the full detail page - two nested <a> elements
           aren't valid HTML, so it has to be a sibling, not nested inside. */}
       <Link className="public-products-card__detail-link" to={detailTo}>
-        {t("products.viewDetails")} <ArrowRight aria-hidden="true" />
+        {t("landing.productDetailCta")} <ArrowRight aria-hidden="true" />
       </Link>
     </article>
+  );
+}
+
+function PublicCardVisual({ url, visual, Fallback }) {
+  const { t } = useTranslation("public");
+  const [imageFailed, setImageFailed] = useState(false);
+  if (!url || imageFailed) return <Fallback aria-hidden="true" />;
+  return (
+    <>
+      <img src={url} alt="" loading="lazy" onError={() => setImageFailed(true)} />
+      {visual?.isAutoGenerated === true && visual.status === "READY" ? <span className="public-generated-visual-label">{t("visual.autoGenerated")}</span> : null}
+    </>
   );
 }
 
@@ -1304,19 +1340,19 @@ function ShowroomPreviewState({ limit, state }) {
     <div className="public-catalog-list">
       {showrooms.map((showroom) => (
         <article className="public-catalog-card" key={showroom.id}>
-          <Link className="public-catalog-link" to={`/showrooms/${encodeURIComponent(showroom.slug || showroom.id)}`}>
+          <Link className="public-catalog-link" to={showroomEnterHref(showroom)}>
             <span className="public-catalog-thumb public-catalog-thumb--showroom" aria-hidden="true">
-              {showroom.thumbnailUrl ? <img src={showroom.thumbnailUrl} alt="" loading="lazy" /> : <MapPinned />}
+              <PublicCardVisual url={showroom.thumbnailUrl} visual={showroom.visual} Fallback={MapPinned} />
             </span>
             <div className="public-catalog-main">
               <div className="public-catalog-meta">
-                <Badge className="public-content-badge" size="sm" variant="info">{t("status.PUBLISHED", { ns: "common" })}</Badge>
-                <span>{t("showrooms.placementsCount", { count: showroom.placementCount ?? 0 })}</span>
+                <Badge className="public-content-badge" size="sm" variant="info">{t("landing.showroomStatus")}</Badge>
+                <span>{t("landing.showroomPlacements", { count: showroom.placementCount ?? 0 })}</span>
               </div>
               <h2>{showroom.name}</h2>
-              <p>{showroom.description ?? t("showrooms.fallbackDescription")}</p>
+              <p>{showroom.description ?? t("landing.showroomFallbackDescription")}</p>
             </div>
-            <span className="public-catalog-action">{t("showrooms.enterShowroom")} <ArrowRight aria-hidden="true" /></span>
+            <span className="public-catalog-action">{t("landing.ctaEnterShowroom")} <ArrowRight aria-hidden="true" /></span>
           </Link>
         </article>
       ))}
