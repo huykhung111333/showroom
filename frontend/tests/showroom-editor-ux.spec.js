@@ -196,8 +196,10 @@ test("publish readiness stays revision-aware, exposes every issue, and takes the
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    const readinessChip = page.getByRole("button", { name: /Open publish readiness/ });
-    await readinessChip.click();
+    const statusButton = page.getByRole("button", { name: "Status", exact: true });
+    await statusButton.click();
+    const statusPopover = page.getByRole("dialog", { name: "Status" });
+    await statusPopover.getByRole("button", { name: /Publish/ }).click();
     const readiness = page.locator("#showroom-publish-readiness");
     await expect(readiness).toBeVisible();
 
@@ -212,7 +214,8 @@ test("publish readiness stays revision-aware, exposes every issue, and takes the
 
     // Any local edit makes the old server validation explicitly stale instead
     // of continuing to show results from the previous draft revision.
-    await readinessChip.click();
+    await statusButton.click();
+    await statusPopover.getByRole("button", { name: /Publish/ }).click();
     await page.getByLabel("Name").fill("Changed after readiness check");
     await expect(readiness.locator(".v2-publish-summary--stale span")).toHaveText("Changes need checking");
     await expect(readiness.getByText("Save and recheck this draft before publishing.", { exact: true })).toBeVisible();
@@ -300,7 +303,8 @@ test("in-editor visitor preview uses the local draft and restores authoring chro
     await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
     await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Preview here" }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("group", { name: "More" }).getByRole("button", { name: "Preview here" }).click();
     await expect(page.locator(".v2-visitor-preview-controls")).toContainText("Visitor preview uses your current local draft");
     await expect(page.locator(".v2-sidebar")).toBeHidden();
     await expect(page.locator(".v2-inspector")).toBeHidden();
@@ -317,15 +321,15 @@ test("in-editor visitor preview uses the local draft and restores authoring chro
   }
 });
 
-test("workspace status stays available at narrow desktop width and opens real performance detail", async ({ page }) => {
+test("workspace status stays available at narrow desktop width and focuses its first actionable row", async ({ page }) => {
   const showroom = await createShowroom(page, `UX status ${Date.now()}`);
   try {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("button", { name: "Workspace status" }).click();
-    const dialog = page.getByRole("dialog", { name: "Workspace status" });
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Status" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Performance status" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: /Navigation/ })).toBeFocused();
   } finally {
     await deleteShowroom(page, showroom.id);
   }
