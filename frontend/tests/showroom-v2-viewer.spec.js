@@ -501,7 +501,11 @@ test("linked products activate only after a completed click gesture", async ({ p
   await page.mouse.move(productPoint.x, productPoint.y);
   await expect(page.locator(".v2-target-hint")).toBeVisible();
 
-  await page.mouse.click(productPoint.x, productPoint.y);
+  // Keep the press and release in separate event turns. R3F records the
+  // product target on pointerdown before it validates the completed click.
+  await page.mouse.down();
+  await page.waitForTimeout(50);
+  await page.mouse.up();
   await expect(page.locator(".v2-modal-overlay")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".v2-modal-overlay")).toBeHidden();
