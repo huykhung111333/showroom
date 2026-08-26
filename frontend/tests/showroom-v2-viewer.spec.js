@@ -493,16 +493,21 @@ test("linked products activate only after a completed click gesture", async ({ p
   await expect(page.locator(".v2-modal-overlay")).toBeHidden();
   await expect(page).not.toHaveURL(/(?:\?|&)product=/);
 
-  // Dragging clears the pointer target. Re-enter the hotspot before the click
-  // so this verifies a fresh click gesture rather than stale hover state.
+  // Dragging clears the pointer target. Leave the old hit area, then acquire
+  // the hotspot again so this verifies a fresh click gesture, not stale hover.
   const canvasBox = await page.locator("canvas").boundingBox();
   expect(canvasBox).toBeTruthy();
-  await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
-  await page.mouse.move(productPoint.x, productPoint.y);
-  await expect(page.locator(".v2-target-hint")).toBeVisible();
+  await page.mouse.move(canvasBox.x + 2, canvasBox.y + 2);
+  await expect(page.locator(".v2-target-hint")).toBeHidden();
+  const freshProductPoint = await hoverCanvasCandidate(page, [
+    [0.5, 0.5],
+    [0.5, 0.55],
+    [0.5, 0.6],
+  ], ".v2-target-hint");
 
   // Keep the press and release in separate event turns. R3F records the
   // product target on pointerdown before it validates the completed click.
+  await page.mouse.move(freshProductPoint.x, freshProductPoint.y);
   await page.mouse.down();
   await page.waitForTimeout(50);
   await page.mouse.up();
