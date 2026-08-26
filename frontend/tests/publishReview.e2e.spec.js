@@ -295,7 +295,45 @@ test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — sho
 
   const submitBtn = page.getByRole("button", { name: /Submit for review/i });
   await expect(submitBtn).toBeVisible({ timeout: 20_000 });
-  await submitBtn.click();
+  let patchCount = 0;
+  let releaseFirstPatch;
+  let markFirstPatchStarted;
+  const firstPatchStarted = new Promise((resolve) => { markFirstPatchStarted = resolve; });
+  const firstPatchReleased = new Promise((resolve) => { releaseFirstPatch = resolve; });
+  const draftRoute = async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    patchCount += 1;
+    if (patchCount === 1) {
+      markFirstPatchStarted();
+      await firstPatchReleased;
+    }
+    await route.continue();
+  };
+
+  try {
+    await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await page.getByRole("button", { name: /^Section:/ }).click();
+    await page.getByRole("menuitem", { name: "Assets", exact: true }).click();
+    const addAsset = page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ });
+    await expect(addAsset).toBeVisible({ timeout: 10_000 });
+    await addAsset.click();
+    await firstPatchStarted;
+
+    await expect(submitBtn).toBeEnabled();
+    const reviewResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST" && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/reviews`),
+    );
+    await submitBtn.click();
+    releaseFirstPatch();
+    expect((await reviewResponse).ok()).toBe(true);
+    expect(patchCount).toBe(2);
+  } finally {
+    releaseFirstPatch?.();
+    await page.unroute(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+  }
   await expect(page.getByText("Awaiting review")).toBeVisible({ timeout: 10_000 });
 
   await context.clearCookies();

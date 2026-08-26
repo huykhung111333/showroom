@@ -112,7 +112,7 @@ export function PublishReviewsPage({ adminApiKey, me, search, onNavigate }) {
 
   return (
     <section className="admin-list-page admin-publish-reviews-page">
-      {error && <AdminError error={error} />}
+      {error && <AdminError error={error} onDismiss={() => setError(null)} />}
 
       {rejectTarget && (
         <ConfirmDialog

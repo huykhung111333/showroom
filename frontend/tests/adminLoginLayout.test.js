@@ -74,6 +74,15 @@ describe("admin login split layout", () => {
     );
   });
 
+  it("uses a readable type scale for sign-in fields and feedback", () => {
+    assert.match(styles, /\.admin-login-field span\s*\{[^}]*font-size:\s*13px;/s);
+    assert.match(styles, /\.admin-login-field input\s*\{[^}]*font-size:\s*14px;/s);
+    assert.match(styles, /\.admin-login-submit\s*\{[^}]*font-size:\s*14px;/s);
+    assert.match(styles, /\.admin-login-card--sign-in \.admin-error\s*\{[^}]*font-size:\s*13px;/s);
+    assert.match(styles, /\.admin-login-access-note\s*\{[^}]*font-size:\s*13px;/s);
+    assert.match(styles, /\.admin-login-context__features li\s*\{[^}]*font-size:\s*14px;/s);
+  });
+
   it("keeps the production sign-in contract and accessible feedback intact", () => {
     assert.ok(source.includes("loginAdmin(username.trim(), password)"));
     assert.ok(source.includes('autoComplete="username"'));

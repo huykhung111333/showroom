@@ -198,7 +198,7 @@ export function OrganizationsPage({ adminApiKey, search, onNavigate }) {
         />
       )}
 
-      {error && <AdminError error={error} />}
+      {error && <AdminError error={error} onDismiss={() => setError(null)} />}
       {isEmpty && (
         <EmptyState
           icon={Building2}
@@ -492,7 +492,7 @@ export function UsersPage({ adminApiKey, me, search, onNavigate }) {
         />
       )}
 
-      {error && <AdminError error={error} />}
+      {error && <AdminError error={error} onDismiss={() => setError(null)} />}
       {isEmpty && (
         <EmptyState
           icon={UsersIcon}

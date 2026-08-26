@@ -73,9 +73,10 @@ describe("AdminApp authentication bootstrap", () => {
 
     renderAdmin();
 
-    expect((await screen.findByRole("alert")).textContent).toContain("could not verify");
+    expect(await screen.findByRole("heading", { name: "Unable to verify your session" })).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toContain("Admin service");
     expect(screen.queryByRole("heading", { name: "Admin sign in" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry connection" })).toBeTruthy();
   });
 
   test("keeps a valid customer session and explains the Admin account mismatch", async () => {
@@ -93,7 +94,7 @@ describe("AdminApp authentication bootstrap", () => {
       .mockRejectedValueOnce(apiError(401, "Unauthorized"));
 
     renderAdmin();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry connection" }));
 
     await waitFor(() => expect(adminApi.fetchMe).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("heading", { name: "Admin sign in" })).toBeTruthy();

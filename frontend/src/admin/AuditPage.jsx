@@ -164,7 +164,7 @@ export function AuditPage({ adminApiKey, search, onNavigate }) {
       </fieldset>
 
       {loading && <p className="admin-muted" role="status" aria-live="polite">{t("audit.loading")}</p>}
-      {!loading && state.error && <AdminError error={state.error} />}
+      {!loading && state.error && <AdminError error={state.error} onDismiss={() => setState((current) => ({ ...current, error: null }))} />}
       {!loading && !state.error && state.items.length === 0 && <p className="admin-muted" role="status">{t("audit.empty")}</p>}
       {!loading && !state.error && state.items.length > 0 && (
         <DataTable
