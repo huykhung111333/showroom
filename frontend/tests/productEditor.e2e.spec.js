@@ -64,6 +64,22 @@ async function openPublishInspector(page) {
   }
 }
 
+async function enableRequiredIntro(productId) {
+  const response = await fetch(`${BACKEND}/api/admin/products/${productId}/draft`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key" },
+    body: JSON.stringify({ config: { introConfig: { enabled: true, autoPlay: true } } }),
+  });
+  expect(response.ok).toBe(true);
+}
+
+async function openProductInfo(page) {
+  const editProductInfo = page.getByRole("button", { name: "Edit product information" });
+  if (await editProductInfo.count()) {
+    await editProductInfo.click();
+  }
+}
+
 /** POST /api/admin/products (create draft) using the test-only admin API key. */
 async function createDraftViaApi(name, extra = {}) {
   const res = await fetch(`${BACKEND}/api/admin/products`, {
@@ -223,7 +239,7 @@ test("a freshly created product defaults to hotspot navigation enabled", async (
   await openEditor(page, created.id);
 
   await selectProductWorkspaceSection(page, "Experience", "Annotations");
-  await expect(page.getByLabel("Enable Previous / Next navigation")).toBeChecked();
+  await expect(page.getByLabel("Enable visitor navigation")).toBeChecked();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -289,10 +305,12 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
   const modelAssetId = await fetchReadyModelAssetId();
   const created = await createDraftViaApi("E2E Successful Publish Test", { modelAssetId });
   try {
+    await enableRequiredIntro(created.id);
     await openEditor(page, created.id);
 
     // Model is already attached at creation, but slug is still missing — set it
     // via the "from name" generator in the Product Info form (RightPanel).
+    await openProductInfo(page);
     await page.getByRole("button", { name: /from name/i }).click();
 
     const publishBtn = page.locator(".pe-publish-btn");
@@ -324,15 +342,11 @@ test("Daylight saves, publishes, and reloads as an Orbit-only product presentati
   const modelAssetId = await fetchReadyModelAssetId();
   const created = await createDraftViaApi("E2E Daylight Product", { modelAssetId });
   try {
-    const introConfigResponse = await fetch(`${BACKEND}/api/admin/products/${created.id}/draft`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key" },
-      body: JSON.stringify({ config: { introConfig: { enabled: true } } }),
-    });
-    expect(introConfigResponse.ok).toBe(true);
+    await enableRequiredIntro(created.id);
 
     await openEditor(page, created.id);
     await page.getByRole("tablist", { name: "Editor modes" }).getByRole("tab", { name: "Product" }).click();
+    await openProductInfo(page);
     await page.getByRole("button", { name: /from name/i }).click();
     await page.getByRole("tablist", { name: "Editor modes" }).getByRole("tab", { name: "Appearance" }).click();
 
@@ -444,9 +458,9 @@ test("editor header opens the draft preview workspace and canvas toolbar exposes
   await page.locator(".pe-topbar").getByRole("button", { name: /Exit preview/i }).click();
   await expect(workspaceTabs.getByRole("tab", { name: "Experience" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "Workspace sections" }).getByRole("tab", { name: "Annotations" })).toHaveAttribute("aria-selected", "true");
-  await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
-  const navigationToggle = page.getByText("Enable Previous / Next navigation").locator("..").getByRole("checkbox");
+  await expect(page.getByRole("button", { name: "Add hotspot" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Floor" })).toBeVisible();
+  const navigationToggle = page.getByLabel("Enable visitor navigation");
   const navigationWasEnabled = await navigationToggle.isChecked();
   if (!navigationWasEnabled) await navigationToggle.check();
   await expect(navigationToggle).toBeChecked();
@@ -470,15 +484,14 @@ test("leaving Annotations clears an armed hotspot tool before returning", async 
   await openEditor(page, "chair");
 
   await selectProductWorkspaceSection(page, "Experience", "Annotations");
-  const toolbar = page.locator(".pe-canvas-toolbar");
-  await toolbar.getByRole("button", { name: "Place hotspot on model" }).click();
+  await page.getByRole("button", { name: "Add hotspot" }).click();
   await expect(page.locator(".pe-active-tool-context")).toBeVisible();
 
   await page.getByRole("tablist", { name: "Editor modes" }).getByRole("tab", { name: "Product" }).click();
   await selectProductWorkspaceSection(page, "Experience", "Annotations");
 
-  await expect(toolbar.getByRole("button", { name: "Select tool" })).toHaveClass(/pe-canvas-tool--active/);
-  await expect(toolbar.getByRole("button", { name: "Cancel hotspot placement" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add hotspot" })).not.toHaveClass(/is-active/);
+  await expect(page.getByRole("button", { name: "Cancel hotspot placement" })).toHaveCount(0);
 });
 
 test("editor exposes persistent inspector, resizable panels, focus canvas, and command palette", async ({ page }) => {
