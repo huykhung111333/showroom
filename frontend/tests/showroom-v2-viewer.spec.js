@@ -493,6 +493,14 @@ test("linked products activate only after a completed click gesture", async ({ p
   await expect(page.locator(".v2-modal-overlay")).toBeHidden();
   await expect(page).not.toHaveURL(/(?:\?|&)product=/);
 
+  // Dragging clears the pointer target. Re-enter the hotspot before the click
+  // so this verifies a fresh click gesture rather than stale hover state.
+  const canvasBox = await page.locator("canvas").boundingBox();
+  expect(canvasBox).toBeTruthy();
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+  await page.mouse.move(productPoint.x, productPoint.y);
+  await expect(page.locator(".v2-target-hint")).toBeVisible();
+
   await page.mouse.click(productPoint.x, productPoint.y);
   await expect(page.locator(".v2-modal-overlay")).toBeVisible();
   await page.keyboard.press("Escape");
