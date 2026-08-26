@@ -17,6 +17,7 @@ import {
   yawDegreesToDirection,
 } from "../../showroom-v2/roomGeometry";
 import { MARKER_APPEARANCE_PRESETS, WAYPOINT_MARKER_SHAPES, getMarkerAppearancePreset } from "../../showroom-v2/waypointNavigation";
+import { PanelNotice } from "./InspectorFields";
 
 export function WaypointsPanel({
   analysis,
@@ -34,6 +35,7 @@ export function WaypointsPanel({
   placing,
   roomConfig,
   selectedWaypointId,
+  spaceType,
 }) {
   const { t } = useTranslation("showroomEditor");
   const waypoints = navigation?.waypoints ?? [];
@@ -78,12 +80,44 @@ export function WaypointsPanel({
         </div>
       </div>
 
+      {spaceType !== "BOUNDED_ROOM" && (
+        <section className="v2-lp-section" aria-labelledby="visitor-area-heading">
+          <div className="v2-lp-section-header">
+            <span id="visitor-area-heading">
+              {t("waypoints.visitorArea")}
+              <InfoHint text={t("showroomInspector.visitorAreaShapeHint")} />
+            </span>
+          </div>
+          <div className="v2-navigation-field-grid v2-navigation-field-grid--single">
+            <NavNumberField
+              label={t("showroomInspector.visitorRadius")}
+              value={roomConfig?.visitorRadius ?? 50}
+              min={0.5}
+              step={0.5}
+              onChange={(visitorRadius) => onRoom({ visitorRadius })}
+              hint={t("showroomInspector.visitorRadiusHint")}
+            />
+          </div>
+          <label className="v2-prop-group v2-visitor-area-shape">
+            <span>{t("showroomInspector.visitorAreaShape")}</span>
+            <select
+              name="visitor-area-shape"
+              value={roomConfig?.visitorShape ?? "square"}
+              onChange={(event) => onRoom({ visitorShape: event.target.value })}
+            >
+              <option value="square">{t("showroomInspector.square")}</option>
+              <option value="circle">{t("showroomInspector.circle")}</option>
+            </select>
+          </label>
+        </section>
+      )}
+
       {active ? (
         <>
           {!analysis?.entryWaypoint && (
-            <p className="v2-panel-msg v2-panel-msg--error">
+            <PanelNotice tone="error">
               {t("waypoints.setEntryWaypointWarning")}
-            </p>
+            </PanelNotice>
           )}
 
           <div className="v2-navigation-summary-grid">
@@ -95,7 +129,7 @@ export function WaypointsPanel({
 
           {placing && (
             <div className="v2-panel-search-row">
-              <p className="v2-panel-msg" style={{ flex: 1, padding: 0 }}>{t("waypoints.clickFloorToPlace")}</p>
+              <PanelNotice className="v2-waypoint-placement-notice" tone="info">{t("waypoints.clickFloorToPlace")}</PanelNotice>
               <button type="button" className="v2-toolbar-btn" onClick={onCancelPlacement}>{t("waypoints.cancel")}</button>
             </div>
           )}

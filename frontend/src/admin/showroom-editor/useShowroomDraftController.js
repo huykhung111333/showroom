@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getShowroomEditorData,
   patchShowroomDraft,
@@ -12,6 +12,7 @@ import { hasPendingLocalCaptures } from "../../stores/mediaGallery.js";
 import { recoveryKey } from "../showroomEditorHelpers";
 import { useShowroomEditorStore } from "../../stores/useShowroomEditorStore";
 import { recordShowroomEditorEvent } from "../../monitoring";
+import { createSingleFlightSaveCoordinator } from "./draftSaveCoordinator";
 
 /**
  * X3 (MAINT-001): save/publish/review network orchestration extracted out of
@@ -72,6 +73,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
   // A ref closes the short React-state window where two clicks can arrive
   // before `publishing` has re-rendered the disabled controls.
   const operationInFlight = useRef(false);
+  const latestSaveOnceRef = useRef(null);
 
   function handleRevisionConflict(error) {
     if (error?.status !== 409 || error?.details?.code !== "DRAFT_REVISION_CONFLICT") return false;
@@ -82,7 +84,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
 
   // Persist the in-memory draft before the session-expiry prompt so nothing is
   // lost when the operator re-authenticates.
-  function handleSessionExpired() {
+  const handleSessionExpired = useCallback(() => {
     try {
       window.sessionStorage.setItem(
         recoveryKey(showroomId),
@@ -92,7 +94,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       // Best effort; the store keeps the draft in memory regardless.
     }
     setSessionExpired(true);
-  }
+  }, [setSessionExpired, showroomId]);
 
   // `auto: true` marks the ambient autosave timer specifically (the
   // isDirty-watching useEffect in ShowroomEditorPage.jsx) — every other
@@ -102,15 +104,8 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
   // never silently upload a capture the visitor hasn't committed to (a
   // captured image only stays local for ~1.2s otherwise, which is too
   // short to matter for "try a few angles, keep one").
-  async function saveDraft(showToast = true, { auto = false } = {}) {
-    if (!showroomStoreId) return false;
-    // Never let two PATCHes for this draft be in flight at once — an
-    // in-flight autosave (which may be about to send reverted capture
-    // fields) racing an explicit Save (sending the real, promoted fields)
-    // could otherwise land out of order and stomp the real value back to
-    // the reverted one.
-    if (useShowroomEditorStore.getState().autosaveStatus === "saving") return false;
-
+  const saveOnce = useCallback(async ({ auto }) => {
+    if (!showroomStoreId) return { status: "skipped", needsFollowUp: false };
     const liveConfig = useShowroomEditorStore.getState().draftConfig;
     const pendingCapture = auto && hasPendingLocalCaptures(liveConfig);
 
@@ -128,7 +123,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       // isn't a real READY asset, so local-* placeholders must be resolved
       // before this can proceed.
       const preflight = await resolvePendingLocalCaptures();
-      if (!preflight.ok) return false;
+      if (!preflight.ok) return { status: "error", needsFollowUp: false };
       // Re-read after the preflight — it may have rewritten local-*
       // placeholder ids to real asset ids via resolveLocalCapture, and
       // `liveConfig` (read before the preflight ran) would now be stale.
@@ -163,22 +158,56 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
           // Publishing/reviewing always validates again on the server.
         }
       }
-      if (showToast) toast?.(t("toasts.showroomSaved"));
-      return true;
+      return {
+        status: "saved",
+        revision: body.version ?? savedState.draftVersion ?? null,
+        // An ambient save deliberately leaves pending local captures dirty.
+        // It must stop there unless a later explicit request promotes them.
+        needsFollowUp: savedState.isDirty && !pendingCapture,
+      };
     } catch (error) {
       if (error.status === 401) {
         handleSessionExpired();
-        return false;
+        return { status: "session_expired", needsFollowUp: false };
       }
       if (error.status === 409) {
         setAutosaveStatus("conflict");
         setConflict(true);
-        return false;
+        return { status: "conflict", needsFollowUp: false };
       }
       setAutosaveStatus("error");
       setSaveError(error);
-      return false;
+      return { status: "error", needsFollowUp: false };
     }
+  }, [
+    adminApiKey,
+    draftVersion,
+    handleSessionExpired,
+    markSaved,
+    resolvePendingLocalCaptures,
+    setAutosaveStatus,
+    setChecklist,
+    setConflict,
+    setSaveError,
+    showroomId,
+    showroomStoreId,
+  ]);
+
+  useEffect(() => {
+    latestSaveOnceRef.current = saveOnce;
+  }, [saveOnce]);
+  const [saveCoordinator, setSaveCoordinator] = useState(null);
+  useEffect(() => {
+    setSaveCoordinator((current) => current ?? createSingleFlightSaveCoordinator({
+      saveOnce: (options) => latestSaveOnceRef.current(options),
+    }));
+  }, []);
+
+  async function saveDraft(showToast = true, { auto = false } = {}) {
+    if (!saveCoordinator) return { status: "skipped", needsFollowUp: false };
+    const result = await saveCoordinator({ auto });
+    if (showToast && result.status === "saved") toast?.(t("toasts.showroomSaved"));
+    return result;
   }
 
   async function reloadLatestDraft() {
@@ -268,7 +297,10 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     const startedAt = performance.now();
     recordShowroomEditorEvent("showroom_editor.publish", { action: "attempted", result: "started" });
     try {
-      if (useShowroomEditorStore.getState().isDirty && !(await saveDraft(false))) return false;
+      if (useShowroomEditorStore.getState().isDirty) {
+        const saveResult = await saveDraft(false);
+        if (saveResult.status !== "saved") return false;
+      }
       const validationState = useShowroomEditorStore.getState();
       const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
       setChecklist(freshChecklist, {
@@ -312,7 +344,10 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     setPublishing(true);
     setSaveError(null);
     try {
-      if (useShowroomEditorStore.getState().isDirty && !(await saveDraft(false))) return false;
+      if (useShowroomEditorStore.getState().isDirty) {
+        const saveResult = await saveDraft(false);
+        if (saveResult.status !== "saved") return false;
+      }
       const validationState = useShowroomEditorStore.getState();
       const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
       setChecklist(freshChecklist, {

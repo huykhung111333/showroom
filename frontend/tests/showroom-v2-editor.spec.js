@@ -12,9 +12,9 @@ test("spawn point authoring saves and reloads through the current editor UI", as
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
-    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await selectWorkspace(page, "Visitor");
     const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
     await expect(spawnSection).toBeVisible();
 
@@ -34,8 +34,8 @@ test("spawn point authoring saves and reloads through the current editor UI", as
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
     await page.reload();
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
-    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await expectWorkspace(page, "Scene");
+    await selectWorkspace(page, "Visitor");
     await expect(page.locator(".v2-lp-section", { hasText: "Spawn point" }).getByLabel("X").first()).toHaveValue("3");
 
     expect(failedResponses.values()).toEqual([]);
@@ -53,18 +53,18 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await selectSceneSection(page, "Assets");
     const assets = page.locator(".v2-library-item");
     await expect(assets.first()).toBeVisible({ timeout: 10_000 });
     await assets.first().getByRole("button", { name: /Add/ }).click();
 
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await selectSceneSection(page, "Assets");
     await expect(assets.first()).toBeVisible({ timeout: 10_000 });
     await assets.first().getByRole("button", { name: /Add/ }).click();
 
-    await page.getByRole("tab", { name: "Scene" }).click();
+    await selectWorkspace(page, "Scene");
     await expect(page.getByText("Placements (2)")).toBeVisible();
     await expect.poll(async () => {
       const saved = await page.request.get(`${API_BASE_URL}/api/admin/showrooms/${showroom.id}`, { headers });
@@ -80,6 +80,92 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
   }
 });
 
+test("Publish joins an in-flight autosave and publishes only after its follow-up draft save", async ({ page }) => {
+  test.setTimeout(90_000);
+  const showroom = await createShowroom(page, `Publish save chain ${Date.now()}`);
+  let patchCount = 0;
+  let releaseFirstPatch;
+  let markFirstPatchStarted;
+  const firstPatchStarted = new Promise((resolve) => { markFirstPatchStarted = resolve; });
+  const firstPatchReleased = new Promise((resolve) => { releaseFirstPatch = resolve; });
+  const draftRoute = async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    patchCount += 1;
+    if (patchCount === 1) {
+      markFirstPatchStarted();
+      await firstPatchReleased;
+    }
+    await route.continue();
+  };
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await selectSceneSection(page, "Assets");
+    await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
+    await firstPatchStarted;
+
+    const publish = page.getByRole("button", { name: "Publish", exact: true });
+    await expect(publish).toBeEnabled();
+    const publishResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST" && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/publish`),
+    );
+    await publish.click();
+    releaseFirstPatch();
+
+    expect((await publishResponse).ok()).toBe(true);
+    expect(patchCount).toBe(2);
+  } finally {
+    releaseFirstPatch?.();
+    await page.unroute(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
+test("Back after a draft save error keeps the draft in place until the operator confirms leave", async ({ page, expectCoreApiFailure, expectConsoleError }) => {
+  test.setTimeout(60_000);
+  const showroom = await createShowroom(page, `Back after save error ${Date.now()}`);
+  expectCoreApiFailure({
+    method: "PATCH",
+    pathname: `/api/admin/showrooms/${showroom.id}/draft`,
+    status: 500,
+  });
+  expectConsoleError("Failed to load resource: the server responded with a status of 500 (Internal Server Error)");
+  const draftRoute = async (route) => {
+    if (route.request().method() === "PATCH") {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "temporary draft failure" }),
+      });
+      return;
+    }
+    await route.continue();
+  };
+
+  try {
+    await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await selectSceneSection(page, "Assets");
+    await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
+    await expect(page.locator(".v2-save-error")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Back" }).click();
+    const leaveDialog = page.getByRole("dialog", { name: "Leave without saving?" });
+    await expect(leaveDialog).toBeVisible();
+    await leaveDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(leaveDialog).toBeHidden();
+    await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
+  } finally {
+    await page.unroute(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await deleteShowroomBestEffort(page, showroom.id);
+  }
+});
+
 test("three sequential additions land in separate useful positions", async ({ page }) => {
   test.setTimeout(90_000);
   const showroom = await createShowroom(page, `Placement at view E2E ${Date.now()}`);
@@ -88,10 +174,10 @@ test("three sequential additions land in separate useful positions", async ({ pa
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
     for (let index = 0; index < 3; index += 1) {
-      await page.getByRole("button", { name: "Assets", exact: true }).click();
+      await selectSceneSection(page, "Assets");
       const firstAsset = page.locator(".v2-library-item").first();
       await expect(firstAsset).toBeVisible({ timeout: 10_000 });
       await firstAsset.getByRole("button", { name: /Add/ }).click();
@@ -119,7 +205,7 @@ test("keyboard commands save, undo, redo and delete a selected placement without
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await selectSceneSection(page, "Assets");
     const add = page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ });
     await add.focus();
     await page.keyboard.press("Enter");
@@ -175,7 +261,7 @@ test("outliner supports additive and ordered range placement selection", async (
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
     for (let index = 0; index < 3; index += 1) {
-      await page.getByRole("button", { name: "Assets", exact: true }).click();
+      await selectSceneSection(page, "Assets");
       await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
     }
     await expect(page.getByText("Placements (3)", { exact: true })).toBeVisible();
@@ -214,7 +300,7 @@ test("creating a product from a placement stays in an accessible in-context dial
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await selectSceneSection(page, "Assets");
     const sourceAsset = page.locator(".v2-library-item", { hasText: assetName });
     await expect(sourceAsset).toBeVisible({ timeout: 10_000 });
     await sourceAsset.getByRole("button", { name: "Add" }).click();
@@ -256,7 +342,7 @@ test("an open editor dialog owns shortcuts so it cannot mutate the selected plac
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("button", { name: "Assets", exact: true }).click();
+    await selectSceneSection(page, "Assets");
     await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
     await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
     // The placement may have autosaved while the scene updates. Make one
@@ -299,9 +385,9 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
-    await page.getByRole("button", { name: "Media", exact: true }).click();
+    await selectSceneSection(page, "Media");
     await expect(page.locator(".v2-media-panel")).toBeVisible();
     await expect(page.locator(".v2-inspector").getByRole("heading", { name: "Gallery" })).toBeVisible();
     // The image library now lives in the right inspector alongside Gallery,
@@ -379,9 +465,9 @@ test("capturing the viewport as a thumbnail: local storage can't promote it, so 
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
-    await page.getByRole("button", { name: "Media", exact: true }).click();
+    await selectSceneSection(page, "Media");
     await expect(page.locator(".v2-media-panel")).toBeVisible();
 
     // Before capture: no thumbnail selected, preview button disabled/empty.
@@ -452,7 +538,7 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
     // Simulate "another tab/operator" saving first, out from under the
     // already-loaded editor session — the editor's in-memory draftVersion
@@ -471,7 +557,7 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
 
     // Now make a local edit and save — the browser still holds the
     // pre-"elsewhere" version, so the server must reject this with 409.
-    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await selectWorkspace(page, "Visitor");
     const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
     const xInput = spawnSection.getByLabel("X").first();
     await xInput.fill("7");
@@ -539,7 +625,7 @@ test("session expiry during save shows the session-expired dialog and persists t
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
 
     // Force the next draft PATCH to look like an expired session, without
     // needing to manipulate real cookies/session state.
@@ -547,7 +633,7 @@ test("session expiry during save shows the session-expired dialog and persists t
       route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Unauthorized" }) });
     }, { times: 1 });
 
-    await page.getByRole("tab", { name: "Visitor", exact: true }).click();
+    await selectWorkspace(page, "Visitor");
     const spawnSection = page.locator(".v2-lp-section", { hasText: "Spawn point" });
     const xInput = spawnSection.getByLabel("X").first();
     await xInput.fill("5");
@@ -588,14 +674,18 @@ test("ceiling lights place continuously, ignore camera drags, cancel, undo and r
 
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
+    await expectWorkspace(page, "Scene");
     await expect(page).toHaveTitle(`Edit: ${showroom.name} | Showroom Admin`);
-    await page.getByRole("tab", { name: "Look", exact: true }).click();
+    await selectWorkspace(page, "Look");
+    await selectLookSection(page, "Lighting");
 
+    // Surface placement is available after the first room light exists. Seed
+    // the empty-state action, then exercise continuous ceiling placement.
+    await page.getByRole("button", { name: "Add panel light" }).click();
     await page.getByRole("button", { name: "Panel on ceiling" }).click();
     const toolbar = page.getByRole("region", { name: "Ceiling light placement" });
     await expect(toolbar).toBeVisible();
-    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("0/12");
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("1/12");
 
     const canvas = page.locator(".v2-viewport canvas");
     await expect(canvas).toBeVisible();
@@ -603,28 +693,29 @@ test("ceiling lights place continuously, ignore camera drags, cancel, undo and r
     expect(box).not.toBeNull();
 
     await canvas.click({ position: { x: box.width * 0.48, y: box.height * 0.58 } });
-    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("1/12");
-    await canvas.click({ position: { x: box.width * 0.62, y: box.height * 0.56 } });
     await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("2/12");
+    await canvas.click({ position: { x: box.width * 0.62, y: box.height * 0.56 } });
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("3/12");
 
     await canvas.hover({ position: { x: box.width * 0.35, y: box.height * 0.55 } });
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45, { steps: 8 });
     await page.mouse.up();
-    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("2/12");
+    await expect(toolbar.locator(".v2-light-placement-toolbar__count")).toHaveText("3/12");
 
     await page.keyboard.press("Escape");
     await expect(toolbar).toBeHidden();
     await page.getByRole("toolbar", { name: "Canvas tools" }).getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("1/12", { exact: true })).toBeVisible();
+    await expect(page.getByText("2/12", { exact: true })).toBeVisible();
 
     const saveResponse = waitForDraftSave(page, showroom.id);
     await page.getByRole("banner").getByRole("button", { name: "Save", exact: true }).click();
     expect((await saveResponse).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByRole("tab", { name: "Scene" })).toBeVisible();
-    await page.getByRole("tab", { name: "Look", exact: true }).click();
-    await expect(page.getByText("1/12", { exact: true })).toBeVisible();
+    await expectWorkspace(page, "Scene");
+    await selectWorkspace(page, "Look");
+    await selectLookSection(page, "Lighting");
+    await expect(page.getByText("2/12", { exact: true })).toBeVisible();
 
     expect(failedResponses.values()).toEqual([]);
     expect(consoleErrors.values()).toEqual([]);
@@ -640,6 +731,33 @@ async function openAdmin(page, path) {
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function expectWorkspace(page, workspace) {
+  await expect(page.getByRole("button", { name: `Workspace: ${workspace}`, exact: true })).toBeVisible();
+}
+
+async function selectWorkspace(page, workspace) {
+  await page.getByRole("button", { name: /^Workspace:/ }).click();
+  await page.getByRole("menuitem", { name: workspace, exact: true }).click();
+  await expectWorkspace(page, workspace);
+}
+
+async function selectSceneSection(page, section) {
+  await page.getByRole("button", { name: /^Section:/ }).click();
+  await page.getByRole("menuitem", { name: section, exact: true }).click();
+  await expect(page.getByRole("button", { name: `Section: ${section}`, exact: true })).toBeVisible();
+}
+
+async function selectLookSection(page, section) {
+  const compactSwitcher = page.getByRole("button", { name: /^Look:/ });
+  if (await compactSwitcher.isVisible()) {
+    await compactSwitcher.click();
+    await page.getByRole("menu", { name: "Look sections" }).getByRole("menuitem", { name: section, exact: true }).click();
+    await expect(page.getByRole("button", { name: `Look: ${section}`, exact: true })).toBeVisible();
+    return;
+  }
+  await page.getByRole("tablist", { name: "Look sections" }).getByRole("tab", { name: section, exact: true }).click();
 }
 
 async function createShowroom(page, name) {

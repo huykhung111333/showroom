@@ -5,9 +5,12 @@ import { LightingPanel } from "./LightingPanel";
 import { WaypointsPanel } from "./WaypointsPanel";
 import { AssetPreviewThumb, ImageLightbox, PlacementActionMenu, ShowroomAssetUpload } from "./MediaAssetWidgets";
 import { upsertAsset } from "../showroomEditorHelpers";
+import { AssetPickerShell } from "../primitives/AssetPickerShell";
 import { normalizeGallery } from "../../stores/mediaGallery.js";
+import { PanelMeta, PanelStatus } from "./InspectorFields";
 import {
   EDITOR_WORKSPACE_CONTEXTS,
+  SHOWROOM_LOOK_SECTIONS,
   canNavigateEditorPanel,
   getDefaultPanelForWorkspaceContext,
   getWorkspaceContextForPanel,
@@ -56,10 +59,12 @@ export const ScenePanel = memo(function ScenePanel({
   onSetSpawnFromCamera,
   onSpawn,
   roomConfig,
+  spaceType,
   ceilingLights,
   localLights,
   canAutoDistribute,
   environmentConfig,
+  exteriorConfig,
   environments,
   isLegacyLighting,
   lightingConfig,
@@ -84,6 +89,8 @@ export const ScenePanel = memo(function ScenePanel({
   onRemoveLocalLight,
   onDuplicateLocalLight,
   onEnvironment,
+  onExterior,
+  onApplyLookPreset,
   onAutoDistribute,
   onCancelAutoDistribute,
   onPreviewAutoDistribute,
@@ -96,6 +103,7 @@ export const ScenePanel = memo(function ScenePanel({
   const [assetSearch, setAssetSearch] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
+  const [lookSection, setLookSection] = useState(SHOWROOM_LOOK_SECTIONS.SPACE);
   const [compactMenu, setCompactMenu] = useState(null);
   const [assetUploadBusy, setAssetUploadBusy] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState(null);
@@ -159,8 +167,15 @@ export const ScenePanel = memo(function ScenePanel({
     { id: "assets", label: t("scenePanel.assetsTab") },
     { id: "media", label: t("scenePanel.mediaTab") },
   ];
+  const lookSectionOptions = [
+    { id: SHOWROOM_LOOK_SECTIONS.SPACE, label: t("scenePanel.lookSectionSpace") },
+    { id: SHOWROOM_LOOK_SECTIONS.ENVIRONMENT, label: t("scenePanel.lookSectionEnvironment") },
+    { id: SHOWROOM_LOOK_SECTIONS.LIGHTING, label: t("scenePanel.lookSectionLighting") },
+    { id: SHOWROOM_LOOK_SECTIONS.POST_PROCESSING, label: t("scenePanel.lookSectionPostProcessing") },
+  ];
   const workspaceLabel = workspaceOptions.find((option) => option.id === workspaceContext)?.label ?? t("scenePanel.sceneTab");
   const sceneSurfaceLabel = sceneSurfaceOptions.find((option) => option.id === tab)?.label ?? t("scenePanel.objectsTab");
+  const lookSectionLabel = lookSectionOptions.find((option) => option.id === lookSection)?.label ?? t("scenePanel.lookSectionSpace");
   const resetFilters = () => {
     setQuery("");
     setAssetSearch("");
@@ -186,6 +201,10 @@ export const ScenePanel = memo(function ScenePanel({
   const selectSceneSurface = (panel) => {
     if (!requestTabChange(panel)) return;
     resetFilters();
+    setCompactMenu(null);
+  };
+  const selectLookSection = (section) => {
+    setLookSection(section);
     setCompactMenu(null);
   };
 
@@ -245,6 +264,19 @@ export const ScenePanel = memo(function ScenePanel({
             disabledTitle={t("scenePanel.finishOrCancelUpload")}
           />
         )}
+        {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.LOOK && (
+          <CompactSwitcher
+            ariaLabel={t("scenePanel.lookActions")}
+            buttonLabel={t("scenePanel.lookSwitcher", { section: lookSectionLabel })}
+            categoryLabel={t("scenePanel.sectionLabel")}
+            menuId="compact-look-section-menu"
+            onSelect={selectLookSection}
+            onToggle={() => setCompactMenu((menu) => menu === "look" ? null : "look")}
+            open={compactMenu === "look"}
+            options={lookSectionOptions}
+            value={lookSection}
+          />
+        )}
       </div>
       {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.SCENE && (
         <div className="v2-panel-context-actions">
@@ -268,13 +300,38 @@ export const ScenePanel = memo(function ScenePanel({
           </div>
         </div>
       )}
+      {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.LOOK && (
+        <div className="v2-panel-context-actions">
+          <span className="v2-panel-context-actions__label">{t("scenePanel.lookContent")}</span>
+          <div role="tablist" aria-label={t("scenePanel.lookActions")}>
+            {lookSectionOptions.map(({ id, label }) => (
+              <button
+                key={id}
+                id={`v2-look-section-tab-${id}`}
+                type="button"
+                role="tab"
+                className={lookSection === id ? "is-active" : ""}
+                aria-controls="v2-look-section-panel"
+                aria-selected={lookSection === id}
+                tabIndex={lookSection === id ? 0 : -1}
+                onClick={() => selectLookSection(id)}
+                onKeyDown={handlePanelTabKeyDown}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-label={workspaceLabel} aria-labelledby={`v2-workspace-tab-${workspaceContext}`}>
       {tab === "lighting" ? (
         <LightingPanel
+          activeSection={lookSection}
           ceilingLights={ceilingLights}
           localLights={localLights}
           canAutoDistribute={canAutoDistribute}
           environmentConfig={environmentConfig}
+          exteriorConfig={exteriorConfig}
           environments={environments}
           isLegacyLighting={isLegacyLighting}
           lightingConfig={lightingConfig}
@@ -282,6 +339,7 @@ export const ScenePanel = memo(function ScenePanel({
           resolvedQualityTier={resolvedQualityTier}
           previewModernLighting={previewModernLighting}
           roomConfig={roomConfig}
+          onRoom={onRoom}
           selectedLightId={selectedLightId}
           onLighting={onLighting}
           onQualityPreviewTierChange={onQualityPreviewTierChange}
@@ -300,6 +358,8 @@ export const ScenePanel = memo(function ScenePanel({
           onRemoveLocalLight={onRemoveLocalLight}
           onDuplicateLocalLight={onDuplicateLocalLight}
           onEnvironment={onEnvironment}
+          onExterior={onExterior}
+          onApplyLookPreset={onApplyLookPreset}
           onAutoDistribute={onAutoDistribute}
           onCancelAutoDistribute={onCancelAutoDistribute}
           onPreviewAutoDistribute={onPreviewAutoDistribute}
@@ -312,6 +372,7 @@ export const ScenePanel = memo(function ScenePanel({
           analysis={navigationAnalysis}
           navigation={navigation}
           roomConfig={roomConfig}
+          spaceType={spaceType}
           placing={placingWaypoint}
           selectedWaypointId={selectedWaypointId}
           onArmPlacement={onArmWaypointPlacement}
@@ -457,7 +518,12 @@ export const ScenePanel = memo(function ScenePanel({
           )}
         </div>
       ) : (
-        <>
+        <AssetPickerShell
+          open
+          title={t("scenePanel.assetsTab")}
+          onClose={() => onTabChange("scene")}
+        >
+          <div className="v2-asset-picker-content">
           <ShowroomAssetUpload
             adminApiKey={adminApiKey}
             onBusyChange={setAssetUploadBusy}
@@ -503,8 +569,8 @@ export const ScenePanel = memo(function ScenePanel({
           )}
           <ul className="v2-product-list">
             {assetQuery && !assetLoading && !assetError && (
-              <li className="v2-panel-query-summary" role="status">
-                {t("scenePanel.assetResultCount", { shown: libraryAssets.length, total: assetTotal })}
+              <li className="v2-panel-query-summary">
+                <PanelMeta label={t("inspector.results")} value={t("scenePanel.assetResultCount", { shown: libraryAssets.length, total: assetTotal })} />
               </li>
             )}
             {assetLoading && libraryAssets.length === 0 && (
@@ -533,9 +599,11 @@ export const ScenePanel = memo(function ScenePanel({
                     <span className="v2-placement-badge v2-placement-badge--background">
                       {asset.kind === "IMAGE" ? <Image size={10} /> : <Box size={10} />} {asset.kind === "IMAGE" ? t("scenePanel.image") : t("scenePanel.model")}
                     </span>
-                    <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
-                      {asset.status}
-                    </span>
+                    {asset.status === "READY" || asset.status === "LOCAL" ? (
+                      <PanelMeta label={t("inspector.status")} value={assetStatusPresentation(t, asset.status)} />
+                    ) : (
+                      <PanelStatus tone="warning">{t("inspector.status")}: {assetStatusPresentation(t, asset.status)}</PanelStatus>
+                    )}
                   </span>
                 </div>
                 <button
@@ -572,9 +640,10 @@ export const ScenePanel = memo(function ScenePanel({
                   {t("scenePanel.loadMoreImages")}
                 </button>
               </li>
-            )}
+          )}
           </ul>
-        </>
+          </div>
+        </AssetPickerShell>
       )}
       </div>
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
@@ -628,6 +697,13 @@ function CompactSwitcher({ ariaLabel, buttonLabel, categoryLabel, menuId, onSele
       )}
     </div>
   );
+}
+
+function assetStatusPresentation(t, status) {
+  if (status === "READY") return t("scenePanel.assetStatus.ready");
+  if (status === "LOCAL") return t("scenePanel.assetStatus.local");
+  if (status === "PROCESSING" || status === "PENDING" || status === "UPLOADING") return t("scenePanel.assetStatus.processing");
+  return t("scenePanel.assetStatus.failed");
 }
 
 function handlePanelTabKeyDown(event) {

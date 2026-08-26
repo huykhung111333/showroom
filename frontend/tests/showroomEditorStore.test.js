@@ -48,6 +48,33 @@ describe("showroom lighting profile state", () => {
     getState().undo();
     assert.deepEqual(getState().draftConfig.lightingConfig, { renderProfile: "legacy-v1" });
   });
+
+  it("applies a showroom look across room, environment, and lighting as one undoable draft change", () => {
+    getState().init("look", null, {
+      version: 1,
+      configSnapshot: { placements: [] },
+    }, null);
+
+    const before = {
+      floorColor: getState().draftConfig.roomConfig.floorColor,
+      exposure: getState().draftConfig.lightingConfig.exposure,
+    };
+    assert.equal(getState().applyLookPreset("gallery"), true);
+    assert.equal(getState().draftConfig.roomConfig.floorColor, "#e7e5e4");
+    assert.equal(getState().draftConfig.environmentConfig.showBackground, false);
+    assert.equal(getState().draftConfig.lightingConfig.exposure, 0.95);
+    assert.equal(getState().undoStack.length, 1);
+
+    getState().undo();
+    assert.equal(getState().draftConfig.roomConfig.floorColor, before.floorColor);
+    assert.equal(getState().draftConfig.lightingConfig.exposure, before.exposure);
+  });
+
+  it("rejects an unknown showroom look without dirtying the draft", () => {
+    getState().init("look", null, { version: 1, configSnapshot: { placements: [] } }, null);
+    assert.equal(getState().applyLookPreset("unknown"), false);
+    assert.equal(getState().isDirty, false);
+  });
 });
 
 describe("showroom editor autosave lost-update guard", () => {

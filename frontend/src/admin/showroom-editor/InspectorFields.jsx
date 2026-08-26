@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Lock, Unlock } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Info, Lock, Unlock } from "lucide-react";
 import { InfoHint } from "../AdminCommon";
 import { formatVectorSummary } from "../showroomEditorHelpers";
 import { readinessIssueLabel } from "./publishReadiness";
@@ -14,7 +14,36 @@ import { readinessIssueLabel } from "./publishReadiness";
  * identity — each panel imports several of these together and none is used
  * standalone. See tasks/plan.md Phase 6 for the full X3 sequencing notes.
  */
-export function InspectorSection({ id, title, summary, tone, open, onToggle, children }) {
+export function PanelMeta({ label, value, className = "" }) {
+  return (
+    <span className={`v2-panel-meta ${className}`.trim()}>
+      {label && <span className="v2-panel-meta__label">{label}</span>}
+      <strong className="v2-panel-meta__value">{value}</strong>
+    </span>
+  );
+}
+
+export function PanelStatus({ tone = "neutral", children, className = "" }) {
+  const Icon = tone === "success" ? CircleCheck : tone === "neutral" ? null : CircleAlert;
+  return (
+    <span className={`v2-panel-status${tone !== "neutral" ? ` is-${tone}` : ""} ${className}`.trim()}>
+      {Icon && <Icon size={11} aria-hidden="true" />}
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export function PanelNotice({ tone = "info", children, className = "" }) {
+  const Icon = tone === "info" ? Info : CircleAlert;
+  return (
+    <div className={`v2-panel-notice is-${tone} ${className}`.trim()} role={tone === "error" ? "alert" : undefined}>
+      <Icon size={14} aria-hidden="true" />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+export function InspectorSection({ id, title, summary, summaryLabel, summaryKind = "meta", tone, open, onToggle, children }) {
   const contentId = `v2-inspector-${id}`;
   return (
     <section className={`v2-inspector-group${open ? " is-open" : ""}`}>
@@ -27,7 +56,9 @@ export function InspectorSection({ id, title, summary, tone, open, onToggle, chi
       >
         <span>
           <strong>{title}</strong>
-          <small className={tone ? `is-${tone}` : ""}>{summary}</small>
+          {summary && (summaryKind === "status"
+            ? <PanelStatus tone={tone}>{summaryLabel ? `${summaryLabel}: ${summary}` : summary}</PanelStatus>
+            : <PanelMeta label={summaryLabel} value={summary} />)}
         </span>
         <ChevronDown size={15} />
       </button>
@@ -43,7 +74,7 @@ export function LockedTransformSummary({ placement, onUnlock }) {
       <div className="v2-locked-transform-header">
         <span>
           <strong>{t("inspector.placementHeading")}</strong>
-          <small><Lock size={11} /> {t("scenePanel.lockedBadge")}</small>
+          <PanelStatus tone="warning"><Lock size={11} aria-hidden="true" /> {t("scenePanel.lockedBadge")}</PanelStatus>
         </span>
         <button type="button" className="v2-toolbar-btn" onClick={onUnlock}>
           <Unlock size={13} /> {t("scenePanel.unlockPlacement")}

@@ -8,6 +8,10 @@ const headers = { "x-admin-api-key": "test-admin-key" };
 // after deterministic local data is installed. Dynamic FPS text is hidden; the
 // remaining scene/chrome is a regression guard for the two supported desktops.
 test("showroom editor visual regression: compact and populated workspaces", async ({ page }) => {
+  // Three fixed-viewport WebGL captures use software rendering in CI. Keep the
+  // wider budget local to this visual-regression test rather than slowing the
+  // rest of the E2E suite.
+  test.setTimeout(240_000);
   const showroom = await createShowroom(page, "Visual regression showroom");
   const placements = Array.from({ length: 3 }, (_, index) => ({
     id: `visual-placement-${index}`,
@@ -54,7 +58,8 @@ test("showroom editor visual regression: compact and populated workspaces", asyn
       maxDiffPixelRatio: 0.01,
     });
 
-    await page.getByRole("tab", { name: "Look", exact: true }).click();
+    await selectWorkspace(page, "Look");
+    await selectLookSection(page, "Lighting");
     await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
     await expect(page.locator(".v2-editor-shell")).toHaveScreenshot("showroom-editor-look-1440x900.png", {
       animations: "disabled",
@@ -78,4 +83,24 @@ async function signInAndOpen(page, showroomId) {
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function selectWorkspace(page, name) {
+  const tab = page.getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.getByRole("button", { name: /^Workspace:/ }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function selectLookSection(page, name) {
+  const tabs = page.getByRole("tablist", { name: "Look sections" });
+  if (await tabs.isVisible()) {
+    await tabs.getByRole("tab", { name, exact: true }).click();
+    return;
+  }
+  await page.locator(".v2-workspace-compact").getByRole("button", { name: /^Look:/ }).click();
+  await page.getByRole("menu", { name: "Look sections" }).getByRole("menuitem", { name, exact: true }).click();
 }

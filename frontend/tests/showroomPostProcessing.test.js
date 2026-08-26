@@ -54,8 +54,10 @@ test("composer MSAA is finite, non-negative, integral, and GPU-capped", () => {
 });
 
 test("editor and viewer mount the same post-processing pipeline and quality shadow gate", () => {
-  const editor = readFileSync(new URL("../src/admin/ShowroomEditorPage.jsx", import.meta.url), "utf8");
+  const editorViewport = readFileSync(new URL("../src/admin/showroom-editor/ShowroomEditorViewport.jsx", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("../src/admin/showroom-editor/ShowroomEditorSceneRuntime.jsx", import.meta.url), "utf8");
   const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
+  assert.match(editorViewport, /<ShowroomEditorSceneRuntime/);
   for (const source of [editor, viewer]) {
     assert.match(source, /<ShowroomPostProcessing/);
     assert.match(source, /allowShadows=\{quality\.shadowEnabled\}/);
@@ -65,7 +67,8 @@ test("editor and viewer mount the same post-processing pipeline and quality shad
 test("viewer releases native MSAA and stencil buffers for constrained devices while the composer keeps its own bounded MSAA", () => {
   const viewer = readFileSync(new URL("../src/showroom-v2/viewer/ShowroomV2Viewer.jsx", import.meta.url), "utf8");
   const pipeline = readFileSync(new URL("../src/showroom-v2/ShowroomPostProcessingPipeline.jsx", import.meta.url), "utf8");
-  assert.match(viewer, /gl=\{\{ antialias: quality\.tier !== "constrained", alpha: false, stencil: false,/);
+  assert.match(viewer, /const viewerCanvasGl = useMemo\(\(\) => \{[\s\S]*antialias: quality\.tier !== "constrained",[\s\S]*alpha: false,[\s\S]*stencil: false,/);
+  assert.match(viewer, /gl=\{viewerCanvasGl\}/);
   assert.match(pipeline, /new WebGLRenderTarget/);
   assert.match(pipeline, /samples:\s*resolveComposerSamples/);
 });

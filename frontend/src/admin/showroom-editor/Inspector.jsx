@@ -6,7 +6,7 @@ import { resolvePlacementRoleState } from "../../showroom-v2/placementRole";
 import { normalizeNavigationConfig } from "../../showroom-v2/waypointNavigation";
 import { getMovementBounds } from "../../showroom-v2/roomGeometry";
 import { formatVectorSummary, MIN_PLACEMENT_SCALE, vec3OrDefault } from "../showroomEditorHelpers";
-import { Field, InspectorSection, LockedTransformSummary, VectorField } from "./InspectorFields";
+import { Field, InspectorSection, LockedTransformSummary, PanelNotice, VectorField } from "./InspectorFields";
 import { ShowroomInspector } from "./ShowroomInspector";
 import { LightInspector } from "./LightInspector";
 import { WaypointInspector } from "./WaypointInspector";
@@ -32,7 +32,6 @@ export const Inspector = memo(function Inspector({
   checklist,
   checklistLoading,
   onConfig,
-  onExterior,
   onRoom,
   onUpdateCeilingLight,
   onRemoveCeilingLight,
@@ -120,7 +119,6 @@ export const Inspector = memo(function Inspector({
           checklistLoading={checklistLoading}
           config={config}
           onConfig={onConfig}
-          onExterior={onExterior}
           onChecklistIssue={onChecklistIssue}
           onRoom={onRoom}
           roomSummary={roomSummary}
@@ -158,6 +156,7 @@ export const Inspector = memo(function Inspector({
             id="identity"
             title={t("inspector.identityAndRole")}
             summary={roleSummary}
+            summaryLabel={t("inspector.placementRole")}
             open={openSections.identity}
             onToggle={toggleSection}
           >
@@ -196,6 +195,8 @@ export const Inspector = memo(function Inspector({
               id="product"
               title={t("inspector.productLink")}
               summary={placement.linkedProductId ? t("inspector.linked") : t("inspector.noProductLinked")}
+              summaryLabel={t("inspector.status")}
+              summaryKind="status"
               tone={placement.linkedProductId ? "success" : "warning"}
               open={openSections.product}
               onToggle={toggleSection}
@@ -222,12 +223,12 @@ export const Inspector = memo(function Inspector({
                 </button>
               </div>
               {linkedProducts.length === 0 && (
-                <div className="v2-panel-msg">
+                <PanelNotice tone="info">
                   <p>{t("inspector.noPublishedProductUsesModel")}</p>
                   <button type="button" className="v2-toolbar-btn" disabled={placementLocked} onClick={onCreateProduct}>
                     <Plus size={13} /> {t("inspector.createProductFromAsset")}
                   </button>
-                </div>
+                </PanelNotice>
               )}
             </InspectorSection>
           )}
@@ -237,7 +238,8 @@ export const Inspector = memo(function Inspector({
             <InspectorSection
               id="transform"
               title={t("inspector.transform")}
-              summary={t("inspector.posSummary", { position: formatVectorSummary(placement.position) })}
+              summary={formatVectorSummary(placement.position)}
+              summaryLabel={t("inspector.position")}
               open={openSections.transform}
               onToggle={toggleSection}
             >
@@ -273,6 +275,7 @@ export const Inspector = memo(function Inspector({
               id="bounds"
               title={t("inspector.boundingBox")}
               summary={placement.overrides?.boundsOverride ? t("inspector.custom") : t("inspector.auto")}
+              summaryLabel={t("inspector.mode")}
               open={openSections.bounds}
               onToggle={toggleSection}
             >

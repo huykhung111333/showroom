@@ -4,6 +4,15 @@ export const EDITOR_WORKSPACE_CONTEXTS = Object.freeze({
   VISITOR: "visitor",
 });
 
+// Ephemeral UI navigation only. These values never enter the draft snapshot,
+// so an operator can change the left-panel view without changing showroom data.
+export const SHOWROOM_LOOK_SECTIONS = Object.freeze({
+  SPACE: "space",
+  ENVIRONMENT: "environment",
+  LIGHTING: "lighting",
+  POST_PROCESSING: "post_processing",
+});
+
 const PANEL_CONTEXT = Object.freeze({
   scene: EDITOR_WORKSPACE_CONTEXTS.SCENE,
   assets: EDITOR_WORKSPACE_CONTEXTS.SCENE,

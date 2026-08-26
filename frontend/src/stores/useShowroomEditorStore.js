@@ -22,6 +22,7 @@ import {
   SHOWROOM_VIEWER_FOV,
 } from "../canvas/sceneRenderDefaults.js";
 import { DEFAULT_EXTERIOR_CONFIG, normalizeExteriorConfig } from "../showroom-v2/windowExteriorConfig.js";
+import { getShowroomLookPreset } from "../admin/showroom-editor/showroomLookPresets.js";
 
 // Mirrors just the two draft fields a captured-viewport image can occupy
 // (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
@@ -377,6 +378,23 @@ export const useShowroomEditorStore = create((set, get) => ({
         environmentConfig: { ...(state.draftConfig.environmentConfig ?? {}), ...clone(patch) },
       },
     }));
+  },
+
+  applyLookPreset(presetId) {
+    const preset = getShowroomLookPreset(presetId);
+    if (!preset) return false;
+    pushCommand(set, "apply_look_preset", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        roomConfig: { ...(state.draftConfig.roomConfig ?? {}), ...clone(preset.roomConfig) },
+        // A preset changes only the environment presentation. It never assigns
+        // a catalog Environment id, so it cannot introduce a cross-tenant or
+        // non-READY asset reference into an otherwise valid draft.
+        environmentConfig: { ...(state.draftConfig.environmentConfig ?? {}), ...clone(preset.environmentConfig) },
+        lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(preset.lightingConfig) },
+      },
+    }));
+    return true;
   },
 
   updateExteriorConfig(patch, label = "update_window_exterior") {

@@ -2,7 +2,7 @@ import { Bookmark, ChevronDown, Copy, LayoutGrid, MousePointer2, Plus, Trash2 } 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHint } from "../AdminCommon";
-import { VectorField } from "./InspectorFields";
+import { NumberField, PanelMeta, PanelNotice, VectorField } from "./InspectorFields";
 import { useDebouncedCommit } from "./useDebouncedCommit";
 import {
   DEFAULT_AMBIENT_GROUND_COLOR,
@@ -37,6 +37,14 @@ import {
   LOCAL_LIGHT_TYPES,
   MAX_LOCAL_LIGHTS,
 } from "../../showroom-v2/localLights";
+import { resolveActiveShowroomLookPreset, SHOWROOM_LOOK_PRESETS } from "./showroomLookPresets";
+import { SHOWROOM_LOOK_SECTIONS } from "./editorWorkspaceContext";
+import {
+  EXTERIOR_MOTION_MODES,
+  EXTERIOR_PRESETS,
+  EXTERIOR_TIMES_OF_DAY,
+  normalizeExteriorConfig,
+} from "../../showroom-v2/windowExteriorConfig";
 
 const KELVIN_PRESETS = [
   { label: "2.7K", value: 2700 },
@@ -67,16 +75,19 @@ function writePresets(presets) {
 }
 
 export function LightingPanel({
+  activeSection = SHOWROOM_LOOK_SECTIONS.SPACE,
   ceilingLights,
   localLights = [],
   canAutoDistribute = true,
   environmentConfig = {},
+  exteriorConfig,
   environments = [],
   isLegacyLighting,
   lightingConfig,
   qualityPreviewTier = "auto",
   resolvedQualityTier = "balanced",
   previewModernLighting,
+  roomConfig = {},
   selectedLightId,
   onLighting,
   onQualityPreviewTierChange,
@@ -95,6 +106,9 @@ export function LightingPanel({
   onRemoveLocalLight,
   onDuplicateLocalLight,
   onEnvironment,
+  onExterior,
+  onRoom,
+  onApplyLookPreset,
   onAutoDistribute,
   onCancelAutoDistribute = () => {},
   onPreviewAutoDistribute = () => {},
@@ -108,8 +122,10 @@ export function LightingPanel({
   const [presetName, setPresetName] = useState("");
   const [presets, setPresets] = useState(readPresets);
   const [confirmDistribute, setConfirmDistribute] = useState(false);
+  const hasRoomLights = ceilingLights.length > 0 || localLights.length > 0;
 
   const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
+  const normalizedExteriorConfig = normalizeExteriorConfig(exteriorConfig);
 
   const ambientEnabled = lightingConfig?.ambientEnabled !== false;
   const ambientIntensity = lightingConfig?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
@@ -193,7 +209,12 @@ export function LightingPanel({
   }
 
   return (
-    <div className="v2-lighting-panel">
+    <div
+      id="v2-look-section-panel"
+      className="v2-lighting-panel"
+      role="tabpanel"
+      aria-labelledby={`v2-look-section-tab-${activeSection}`}
+    >
       {isLegacyLighting && (
         <section className="v2-lighting-legacy-banner" aria-live="polite">
           <strong>{t("lighting.legacyTitle")}</strong>
@@ -218,18 +239,31 @@ export function LightingPanel({
         className="v2-lighting-modern-controls"
         disabled={isLegacyLighting && !previewModernLighting}
       >
-        <EnvironmentControls
-          environmentConfig={environmentConfig}
-          environments={environments}
-          onEnvironment={onEnvironment}
-          selectedEnvironment={selectedEnvironment}
-        />
+        <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.SPACE}>
+          <LookPresetControls
+            config={{ environmentConfig, lightingConfig, roomConfig }}
+            onApply={onApplyLookPreset}
+          />
+          <FloorStyleControls roomConfig={roomConfig} onRoom={onRoom} />
+        </LightingSection>
+        <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.ENVIRONMENT}>
+          <EnvironmentControls
+            environmentConfig={environmentConfig}
+            exteriorConfig={normalizedExteriorConfig}
+            environments={environments}
+            onEnvironment={onEnvironment}
+            onExterior={onExterior}
+            selectedEnvironment={selectedEnvironment}
+          />
+        </LightingSection>
+        <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.LIGHTING}>
         <section className="v2-lighting-quick">
           <div className="v2-lighting-quick__header">
             <strong>{t("lighting.essentials")}</strong>
-            <span>{t("lighting.baseLightingSummary", {
-              count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length,
-            })}</span>
+            <PanelMeta
+              label={t("inspector.status")}
+              value={t("lighting.baseLightingSummary", { count: [ambientEnabled, dirEnabled, fillEnabled].filter(Boolean).length })}
+            />
           </div>
           <div className={`v2-lighting-preset${windowDaylightActive ? " is-active" : ""}`}>
             <span>
@@ -269,6 +303,7 @@ export function LightingPanel({
             compact
             title={t("lighting.sunDirection")}
             summary={`${sunAzimuth}\u00B0 / ${sunElevation}\u00B0`}
+            summaryLabel={t("lighting.sunDirection")}
           >
             <section className="v2-lighting-sun-direction">
             <div className="v2-lighting-sun-direction__header">
@@ -325,47 +360,14 @@ export function LightingPanel({
             onEnabledChange={(enabled) => onLighting({ fillEnabled: enabled })}
             onValueChange={(value) => onLighting({ fillIntensity: value })}
           />
-          <LightingDisclosure
-            compact
-            title={t("lighting.fineTuneLighting")}
-            summary={t("lighting.fineTuneLightingSummary")}
-          >
-          <div className="v2-lighting-render-row">
-            <label className="v2-prop-group">
-              <span>{t("lighting.exposure")}</span>
-              <input
-                type="number" step={0.05} min={0.1} max={3}
-                value={exposure}
-                onChange={(e) => onLighting({ exposure: Number(e.target.value) })}
-              />
-            </label>
-            <label className="v2-prop-group">
-              <span>
-                {t("lighting.environmentShort")}
-                <InfoHint text={t("lighting.studioEnvironmentIntensityHint")} />
-              </span>
-              <input
-                type="number" step={0.05} min={0} max={3}
-                value={studioEnvironmentIntensity}
-                onChange={(e) => onLighting({ studioEnvironmentIntensity: Number(e.target.value) })}
-              />
-            </label>
-            <label className="v2-toggle v2-toggle--compact">
-              <input
-                type="checkbox"
-                checked={shadowEnabled}
-                onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
-              />
-              {t("lighting.shadows")}
-            </label>
-          </div>
-          </LightingDisclosure>
         </section>
+        </LightingSection>
 
-        <LightingDisclosure
-          compact
+        <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.POST_PROCESSING}>
+        <StaticLightingGroup
           title={t("lighting.postProcessing")}
           summary={postProcessing.enabled ? t("lighting.postProcessingOn") : t("lighting.postProcessingOff")}
+          summaryLabel={t("inspector.status")}
         >
           <label className="v2-prop-group">
             <span>{t("lighting.previewQualityTier")}</span>
@@ -382,8 +384,8 @@ export function LightingPanel({
               <option value="balanced">{t("lighting.qualityTier.balanced")}</option>
               <option value="constrained">{t("lighting.qualityTier.constrained")}</option>
             </select>
-            <small>{t("lighting.previewQualityTierHint")}</small>
           </label>
+          <PanelNotice tone="info">{t("lighting.previewQualityTierHint")}</PanelNotice>
           <label className="v2-toggle">
             <input
               type="checkbox"
@@ -481,14 +483,46 @@ export function LightingPanel({
               />
             </label>
           </div>
-          <p className="v2-panel-msg">{t("lighting.postProcessingQualityHint")}</p>
-        </LightingDisclosure>
+          <PanelNotice tone="info">{t("lighting.postProcessingQualityHint")}</PanelNotice>
+        </StaticLightingGroup>
+        </LightingSection>
 
+        <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.LIGHTING}>
         <LightingDisclosure
           compact
-          title={t("lighting.advancedLighting")}
-          summary={t("lighting.colorsAndPositions")}
+          title={t("lighting.fineTuneLighting")}
+          summary={t("lighting.fineTuneAndAdvancedSummary")}
+          summaryLabel={t("inspector.mode")}
         >
+          <div className="v2-lighting-render-row">
+            <label className="v2-prop-group">
+              <span>{t("lighting.exposure")}</span>
+              <input
+                type="number" step={0.05} min={0.1} max={3}
+                value={exposure}
+                onChange={(e) => onLighting({ exposure: Number(e.target.value) })}
+              />
+            </label>
+            <label className="v2-prop-group">
+              <span>
+                {t("lighting.environmentShort")}
+                <InfoHint text={t("lighting.studioEnvironmentIntensityHint")} />
+              </span>
+              <input
+                type="number" step={0.05} min={0} max={3}
+                value={studioEnvironmentIntensity}
+                onChange={(e) => onLighting({ studioEnvironmentIntensity: Number(e.target.value) })}
+              />
+            </label>
+            <label className="v2-toggle v2-toggle--compact">
+              <input
+                type="checkbox"
+                checked={shadowEnabled}
+                onChange={(e) => onLighting({ shadowEnabled: e.target.checked })}
+              />
+              {t("lighting.shadows")}
+            </label>
+          </div>
           <section className="v2-lighting-advanced-group is-colors">
             <strong>{t("lighting.advancedAmbientLabel")}</strong>
             <label className="v2-prop-group v2-color-row">
@@ -601,8 +635,16 @@ export function LightingPanel({
             />
           </section>
         </LightingDisclosure>
+        </LightingSection>
       </fieldset>
 
+      <LightingSection activeSection={activeSection} section={SHOWROOM_LOOK_SECTIONS.LIGHTING}>
+      <section className="v2-lighting-room-lights" aria-labelledby="showroom-room-lights-heading">
+        <div className="v2-lighting-room-lights__header">
+          <strong id="showroom-room-lights-heading">{t("lighting.roomLights")}</strong>
+          <PanelMeta label={t("inspector.status")} value={hasRoomLights ? t("lighting.manageLightsSummary", { ceiling: ceilingLights.length, local: localLights.length }) : t("lighting.roomLightsEmpty")} />
+        </div>
+      {hasRoomLights ? <>
       <section className="v2-lighting-ceiling-workflow">
         <div className="v2-lighting-ceiling-workflow__header">
           <strong>{t("lighting.ceilingLights")}</strong>
@@ -632,6 +674,7 @@ export function LightingPanel({
           compact
           title={t("lighting.manageLights")}
           summary={t("lighting.manageLightsSummary", { ceiling: ceilingLights.length, local: localLights.length })}
+          summaryLabel={t("inspector.count")}
         >
         <div className="v2-lp-center-actions">
           <span>
@@ -728,6 +771,7 @@ export function LightingPanel({
       </section>
 
       <LightingDisclosure
+        summaryLabel={t("inspector.count")}
         title={t("lighting.autoDistribute")}
         summary={`${autoCount} · ${autoType === CEILING_LIGHT_TYPES.SPOT ? t("lighting.spot") : t("lighting.panel")}`}
       >
@@ -790,6 +834,7 @@ export function LightingPanel({
       <LightingDisclosure
         title={t("lighting.presets")}
         summary={t("lighting.presetsSummary", { count: presets.length })}
+        summaryLabel={t("inspector.count")}
       >
         <div className="v2-lp-section-header">
           <span>{t("lighting.presets")}</span>
@@ -833,11 +878,154 @@ export function LightingPanel({
           ))}
         </div>
       </LightingDisclosure>
+      </> : (
+        <section className="v2-room-lights-empty">
+          <PanelNotice tone="info">{t("lighting.roomLightsEmptyHint")}</PanelNotice>
+          <div className="v2-room-lights-empty__actions">
+            <button type="button" className="v2-toolbar-btn v2-toolbar-btn--primary" onClick={() => onAddLight(CEILING_LIGHT_TYPES.PANEL)}>
+              <Plus size={13} /> {t("lighting.addFirstPanelLight")}
+            </button>
+            <button type="button" className="v2-toolbar-btn" onClick={() => onAddLight(CEILING_LIGHT_TYPES.SPOT)}>
+              <Plus size={13} /> {t("lighting.addFirstSpotlight")}
+            </button>
+          </div>
+        </section>
+      )}
+      </section>
+      </LightingSection>
     </div>
   );
 }
 
-function LightingDisclosure({ children, compact = false, summary, title }) {
+function LightingSection({ activeSection, children, section }) {
+  return (
+    <div
+      className="v2-lighting-section"
+      data-look-section={section}
+      hidden={activeSection !== section}
+    >
+      {children}
+    </div>
+  );
+}
+
+function LookPresetControls({ config, onApply }) {
+  const { t } = useTranslation("showroomEditor");
+  const activePreset = resolveActiveShowroomLookPreset(config);
+
+  if (!onApply) return null;
+
+  return (
+    <section className="v2-lighting-quick v2-lighting-look-presets" aria-labelledby="showroom-look-presets-heading">
+      <div className="v2-lighting-quick__header">
+        <strong id="showroom-look-presets-heading">{t("lighting.lookPresets")}</strong>
+        <PanelMeta label={t("inspector.mode")} value={activePreset ? t(`lighting.lookPreset.${activePreset}`) : t("lighting.lookCustomized")} />
+      </div>
+      <PanelNotice tone="info">{t("lighting.lookPresetsHint")}</PanelNotice>
+      <div className="v2-lighting-sun-presets" role="group" aria-label={t("lighting.lookPresets")}>
+        <div>
+          {SHOWROOM_LOOK_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={activePreset === preset.id ? "is-active" : ""}
+              aria-pressed={activePreset === preset.id}
+              onClick={() => onApply(preset.id)}
+            >
+              {t(`lighting.lookPreset.${preset.id}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FloorStyleControls({ onRoom, roomConfig }) {
+  const { t } = useTranslation("showroomEditor");
+  const [floorRoughnessDraft, handleFloorRoughnessChange] = useDebouncedCommit(
+    roomConfig?.floorRoughness ?? 0.9,
+    (value) => onRoom?.({ floorRoughness: value }),
+  );
+
+  if (!onRoom) return null;
+
+  return (
+    <StaticLightingGroup
+      title={t("showroomInspector.floor")}
+      summary={roomConfig?.floorPattern === "grid" ? t("showroomInspector.gridLines") : t("showroomInspector.solidColor")}
+      summaryLabel={t("showroomInspector.pattern")}
+    >
+      <label className="v2-toggle v2-toggle--compact">
+        <input
+          type="checkbox"
+          name="show-floor"
+          checked={roomConfig?.floorVisible !== false}
+          onChange={(event) => onRoom({ floorVisible: event.target.checked })}
+        />
+        {t("showroomInspector.showFloor")}
+        <InfoHint text={t("showroomInspector.showFloorHint")} />
+      </label>
+      <label className="v2-prop-group v2-color-row">
+        <span>{t("showroomInspector.floorColor")}</span>
+        <input
+          type="color"
+          name="floor-color"
+          value={roomConfig?.floorColor ?? "#ffffff"}
+          onChange={(event) => onRoom({ floorColor: event.target.value })}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>
+          {t("showroomInspector.finish")}
+          <InfoHint text={t("showroomInspector.finishHint")} />
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          name="floor-roughness"
+          value={floorRoughnessDraft}
+          onChange={(event) => handleFloorRoughnessChange(Number(event.target.value))}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("showroomInspector.pattern")}</span>
+        <select
+          name="floor-pattern"
+          value={roomConfig?.floorPattern === "grid" ? "grid" : "solid"}
+          onChange={(event) => onRoom({ floorPattern: event.target.value })}
+        >
+          <option value="solid">{t("showroomInspector.solidColor")}</option>
+          <option value="grid">{t("showroomInspector.gridLines")}</option>
+        </select>
+      </label>
+      {roomConfig?.floorPattern === "grid" && (
+        <div className="v2-compact-field-grid">
+          <label className="v2-prop-group v2-color-row">
+            <span>{t("showroomInspector.gridColor")}</span>
+            <input
+              type="color"
+              name="floor-grid-color"
+              value={roomConfig?.floorGridColor ?? "#64748b"}
+              onChange={(event) => onRoom({ floorGridColor: event.target.value })}
+            />
+          </label>
+          <NumberField
+            label={t("showroomInspector.cellSize")}
+            min={0.1}
+            step={0.1}
+            value={roomConfig?.floorGridSize ?? 1}
+            onChange={(floorGridSize) => onRoom({ floorGridSize })}
+          />
+        </div>
+      )}
+    </StaticLightingGroup>
+  );
+}
+
+function LightingDisclosure({ children, compact = false, summary, summaryLabel, title }) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -847,7 +1035,7 @@ function LightingDisclosure({ children, compact = false, summary, title }) {
     >
       <summary>
         <span className="v2-lighting-disclosure__title">{title}</span>
-        <span className="v2-lighting-disclosure__meta">{summary}</span>
+        {summary && <PanelMeta className="v2-lighting-disclosure__meta" label={summaryLabel} value={summary} />}
         <ChevronDown aria-hidden="true" size={14} />
       </summary>
       <div className="v2-lighting-disclosure__body">
@@ -857,18 +1045,31 @@ function LightingDisclosure({ children, compact = false, summary, title }) {
   );
 }
 
-function EnvironmentControls({ environmentConfig, environments, onEnvironment, selectedEnvironment }) {
+function StaticLightingGroup({ children, summary, summaryLabel, title }) {
+  return (
+    <section className="v2-lighting-static-group">
+      <div className="v2-lighting-static-group__header">
+        <strong>{title}</strong>
+        {summary && <PanelMeta label={summaryLabel} value={summary} />}
+      </div>
+      <div className="v2-lighting-static-group__body">{children}</div>
+    </section>
+  );
+}
+
+function EnvironmentControls({ environmentConfig, exteriorConfig, environments, onEnvironment, onExterior, selectedEnvironment }) {
   const { t } = useTranslation("showroomEditor");
   const previewUrl = selectedEnvironment?.hdrAsset?.previewImage?.publicUrl ?? null;
 
-  if (!onEnvironment) return null;
+  if (!onEnvironment && !onExterior) return null;
 
   return (
     <section className="v2-lighting-environment">
-      <div className="v2-lighting-quick__header">
-        <strong>{t("showroomInspector.environment")}</strong>
-        <span>{selectedEnvironment?.name ?? t("inspector.noHdr")}</span>
-      </div>
+      {onEnvironment && <StaticLightingGroup
+        title={t("showroomInspector.environment")}
+        summary={selectedEnvironment?.name ?? t("inspector.noHdr")}
+        summaryLabel="HDR"
+      >
       <label className="v2-prop-group">
         <span>
           {t("showroomInspector.hdrPreset")}
@@ -915,11 +1116,11 @@ function EnvironmentControls({ environmentConfig, environments, onEnvironment, s
         {t("showroomInspector.showHdrImage")}
         <InfoHint text={t("showroomInspector.showHdrImageHint")} />
       </label>
-      <LightingDisclosure
-        compact
-        title={t("showroomInspector.environmentFineTune")}
-        summary={t("showroomInspector.intensitySummary", { value: (environmentConfig.intensity ?? 1).toFixed(2) })}
-      >
+      <div className="v2-environment-fine-tune">
+        <div className="v2-environment-fine-tune__header">
+          <strong>{t("showroomInspector.environmentFineTune")}</strong>
+          <PanelMeta label={t("showroomInspector.intensity")} value={(environmentConfig.intensity ?? 1).toFixed(2)} />
+        </div>
         <div className="v2-compact-field-grid">
           <label className="v2-prop-group">
             <span>{t("showroomInspector.intensity")}</span>
@@ -946,8 +1147,77 @@ function EnvironmentControls({ environmentConfig, environments, onEnvironment, s
             />
           </label>
         </div>
-      </LightingDisclosure>
+      </div>
+      </StaticLightingGroup>}
+      {onExterior && <WindowExteriorControls exteriorConfig={exteriorConfig} onExterior={onExterior} />}
     </section>
+  );
+}
+
+function WindowExteriorControls({ exteriorConfig, onExterior }) {
+  const { t } = useTranslation("showroomEditor");
+  return (
+    <StaticLightingGroup
+      title={t("showroomInspector.windowExterior")}
+      summary={`${t(`showroomInspector.exteriorPreset.${exteriorConfig.preset}`)} · ${t(`showroomInspector.exteriorTime.${exteriorConfig.timeOfDay}`)}`}
+      summaryLabel={t("showroomInspector.exteriorPresetLabel")}
+    >
+      <label className="v2-toggle v2-toggle--compact">
+        <input
+          type="checkbox"
+          name="window-exterior-enabled"
+          checked={exteriorConfig.enabled}
+          onChange={(event) => onExterior({ enabled: event.target.checked })}
+        />
+        {t("showroomInspector.showWindowExterior")}
+        <InfoHint text={t("showroomInspector.showWindowExteriorHint")} />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("showroomInspector.exteriorPresetLabel")}</span>
+        <select
+          name="window-exterior-preset"
+          value={exteriorConfig.preset}
+          disabled={!exteriorConfig.enabled}
+          onChange={(event) => onExterior({ preset: event.target.value })}
+        >
+          {EXTERIOR_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>{t(`showroomInspector.exteriorPreset.${preset.labelKey}`)}</option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="v2-exterior-time-grid" disabled={!exteriorConfig.enabled}>
+        <legend>{t("showroomInspector.exteriorTimeLabel")}</legend>
+        {EXTERIOR_TIMES_OF_DAY.map((time) => (
+          <button
+            key={time.id}
+            type="button"
+            className={time.id === exteriorConfig.timeOfDay ? "is-active" : ""}
+            aria-pressed={time.id === exteriorConfig.timeOfDay}
+            onClick={() => onExterior({ timeOfDay: time.id })}
+          >
+            {t(`showroomInspector.exteriorTime.${time.labelKey}`)}
+          </button>
+        ))}
+      </fieldset>
+      <div className="v2-compact-field-grid">
+        <label className="v2-prop-group">
+          <span>{t("showroomInspector.exteriorMotion")}</span>
+          <select
+            name="window-exterior-motion"
+            value={exteriorConfig.motion}
+            disabled={!exteriorConfig.enabled}
+            onChange={(event) => onExterior({ motion: event.target.value })}
+          >
+            {EXTERIOR_MOTION_MODES.map((motion) => (
+              <option key={motion.id} value={motion.id}>{t(`showroomInspector.exteriorMotionMode.${motion.labelKey}`)}</option>
+            ))}
+          </select>
+        </label>
+        <NumberField label={t("showroomInspector.exteriorMotionSpeed")} min={0} max={1} step={0.05} disabled={!exteriorConfig.enabled || exteriorConfig.motion === "still"} value={exteriorConfig.motionSpeed} onChange={(motionSpeed) => onExterior({ motionSpeed })} />
+        <NumberField label={t("showroomInspector.exteriorRotation")} min={-180} max={180} step={5} disabled={!exteriorConfig.enabled} value={exteriorConfig.rotation} onChange={(rotation) => onExterior({ rotation })} />
+        <NumberField label={t("showroomInspector.exteriorHorizon")} min={-2} max={2} step={0.1} disabled={!exteriorConfig.enabled} value={exteriorConfig.horizon} onChange={(horizon) => onExterior({ horizon })} />
+      </div>
+    </StaticLightingGroup>
   );
 }
 

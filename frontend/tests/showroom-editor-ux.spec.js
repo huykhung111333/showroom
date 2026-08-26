@@ -15,14 +15,21 @@ test("showroom editor empty state routes to the asset library", async ({ page })
     await expect(page.getByRole("region", { name: "Upload a local file" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Asset Upload" })).toHaveAttribute("target", "_blank");
     await expect(page.getByRole("button", { name: /Drop a 3D model or image here/ })).toHaveAttribute("aria-disabled", "true");
-    await page.getByRole("tab", { name: "Scene", exact: true }).click();
-    await page.getByRole("tab", { name: "Scene", exact: true }).focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: "Look", exact: true })).toHaveAttribute("aria-selected", "true");
-    await page.keyboard.press("Home");
-    await expect(page.getByRole("tab", { name: "Scene", exact: true })).toHaveAttribute("aria-selected", "true");
+    const assetPicker = page.getByRole("dialog", { name: "Assets" });
+    await expect(assetPicker).toHaveCSS("background-color", "rgb(17, 24, 39)");
+    await expect(assetPicker.locator(".v2-asset-picker-content")).toHaveCSS("overflow-x", "hidden");
+    const assetFilter = assetPicker.getByRole("combobox", { name: "Filter assets" });
+    await expect(assetFilter).toHaveCSS("width", "92px");
+    await expect(assetFilter).toHaveCSS("background-color", "rgb(13, 17, 23)");
+    const assetSearch = assetPicker.getByRole("searchbox", { name: "Search assets" });
+    expect(await assetSearch.evaluate((input) => (
+      input.getBoundingClientRect().top - input.parentElement.getBoundingClientRect().top
+    ))).toBeLessThan(20);
+    await assetPicker.getByRole("button", { name: "Close" }).click();
+    await expect(assetPicker).toBeHidden();
     await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeHidden();
-    await page.getByRole("tab", { name: "Look", exact: true }).click();
+    await selectWorkspace(page, "Look");
+    await selectLookSection(page, "Environment");
     await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: /^Show HDR image/ })).toBeDisabled();
   } finally {
@@ -34,6 +41,7 @@ test("showroom editor groups frequent work into labelled Scene, Look, and Visito
   const showroom = await createShowroom(page, `UX workspace contexts ${Date.now()}`);
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expandWorkspaceTabs(page);
 
     await expect(page.getByRole("tab", { name: "Scene", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Look", exact: true })).toBeVisible();
@@ -43,25 +51,47 @@ test("showroom editor groups frequent work into labelled Scene, Look, and Visito
     await expect(page.getByRole("button", { name: "Objects", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Scene", exact: true })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "Assets", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Show advanced settings" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show room structure" })).toBeVisible();
     const readinessBeforeAdvanced = await page.locator("#showroom-publish-readiness").evaluate((element) => element.getBoundingClientRect().top);
-    const advancedSettingsToggleTop = await page.getByRole("button", { name: "Show advanced settings" }).evaluate((element) => element.getBoundingClientRect().top);
+    const advancedSettingsToggleTop = await page.getByRole("button", { name: "Show room structure" }).evaluate((element) => element.getBoundingClientRect().top);
     expect(readinessBeforeAdvanced).toBeLessThan(advancedSettingsToggleTop);
     await expect(page.locator('select[name="space-type"]')).toBeHidden();
-    await page.getByRole("button", { name: "Show advanced settings" }).click();
+    await page.getByRole("button", { name: "Show room structure" }).click();
     await expect(page.locator('select[name="space-type"]')).toBeVisible();
 
     await page.getByRole("tab", { name: "Look", exact: true }).click();
+    const lookSections = page.getByRole("tablist", { name: "Look sections" });
+    const roomStyleTab = lookSections.getByRole("tab", { name: "Room style", exact: true });
+    await expect(roomStyleTab).toHaveAttribute("aria-selected", "true");
+    await expect(lookSections.getByRole("tab", { name: "Environment", exact: true })).toBeVisible();
+    await expect(lookSections.getByRole("tab", { name: "Lighting", exact: true })).toBeVisible();
+    await expect(lookSections.getByRole("tab", { name: "Post-processing", exact: true })).toBeVisible();
+    const roomLooks = page.locator(".v2-lighting-look-presets");
+    await expect(roomLooks.getByText("Room style", { exact: true })).toBeVisible();
+    await expect(roomLooks.getByRole("button", { name: "Studio" })).toBeVisible();
+    await roomLooks.getByRole("button", { name: "Gallery" }).click();
+    await expect(roomLooks.getByRole("button", { name: "Gallery" })).toHaveAttribute("aria-pressed", "true");
+    await roomStyleTab.press("ArrowRight");
+    await expect(lookSections.getByRole("tab", { name: "Environment", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("combobox", { name: /^HDR preset/ })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /^Show exterior through openings/ })).toBeVisible();
+    await expect(roomLooks).toBeHidden();
+    await lookSections.getByRole("tab", { name: "Lighting", exact: true }).click();
     await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
     await expect(page.getByRole("group", { name: "Time of day" }).getByRole("button", { name: "Morning" })).toBeVisible();
     await expect(page.locator(".v2-lighting-sun-direction")).toBeHidden();
     await page.locator(".v2-lighting-disclosure", { hasText: "Sun direction" }).first().locator("summary").click();
     await expect(page.locator(".v2-lighting-sun-direction")).toBeVisible();
-    await expect(page.getByText("Manage lights", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Panel on ceiling" })).toBeVisible();
+    await expect(page.getByText("Room lights", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add panel light" })).toBeVisible();
+    await lookSections.getByRole("tab", { name: "Post-processing", exact: true }).click();
+    await expect(page.locator('.v2-lighting-section[data-look-section="post_processing"]')).toBeVisible();
+    await expect(page.getByText("Lighting essentials", { exact: true })).toBeHidden();
 
     await page.getByRole("tab", { name: "Visitor", exact: true }).click();
     await expect(page.getByRole("button", { name: "Free roam" })).toBeVisible();
+    await expect(page.getByText("Visitor area", { exact: true })).toBeVisible();
+    await expect(page.getByRole("spinbutton", { name: /^Visitor radius/ })).toBeVisible();
     await page.getByRole("button", { name: "Guided waypoints" }).click();
     await expect(page.getByText("Marker display", { exact: true })).toBeVisible();
     await expect(page.locator(".v2-navigation-display-settings")).toBeHidden();
@@ -112,6 +142,9 @@ test("showroom editor changes navigation form when the sidebar becomes narrow", 
     await expect(currentWorkspace).toHaveAttribute("aria-current", "true");
     await expect(currentWorkspace.locator("svg")).toBeVisible();
     await workspaceMenu.getByRole("menuitem", { name: "Look" }).click();
+    await expect(page.getByRole("button", { name: "Look: Room style" })).toBeVisible();
+    await page.getByRole("button", { name: "Look: Room style" }).click();
+    await page.getByRole("menu", { name: "Look sections" }).getByRole("menuitem", { name: "Lighting" }).click();
     await expect(page.getByText("Lighting essentials", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Workspace: Look" }).click();
@@ -212,6 +245,7 @@ test("asset library searches server-side past the first 100 authorized assets", 
     }
 
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expandWorkspaceTabs(page);
     await page.getByRole("button", { name: "Assets", exact: true }).click();
     const search = page.getByRole("searchbox", { name: "Search assets" });
     await search.fill(prefix);
@@ -261,6 +295,7 @@ test("in-editor visitor preview uses the local draft and restores authoring chro
   const showroom = await createShowroom(page, `UX visitor preview ${Date.now()}`);
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
+    await expandWorkspaceTabs(page);
     await page.getByRole("button", { name: "Assets", exact: true }).click();
     await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
     await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
@@ -318,7 +353,7 @@ test("draft history shows saved authorship and restores an earlier version witho
     expect(second.ok()).toBe(true);
 
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
-    await page.getByRole("button", { name: "Show advanced settings" }).click();
+    await page.getByRole("button", { name: "Show draft history" }).click();
     const history = page.getByRole("region", { name: "Draft history" });
     await expect(history.getByText("Version 3", { exact: true })).toBeVisible();
     await expect(history.getByRole("button", { name: "Restore version 2" })).toBeEnabled();
@@ -507,6 +542,34 @@ async function openAdmin(page, path) {
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function selectWorkspace(page, name) {
+  const tab = page.getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.getByRole("button", { name: /^Workspace:/ }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function selectLookSection(page, name) {
+  const tabs = page.getByRole("tablist", { name: "Look sections" });
+  if (await tabs.isVisible()) {
+    await tabs.getByRole("tab", { name, exact: true }).click();
+    return;
+  }
+  await page.locator(".v2-workspace-compact").getByRole("button", { name: /^Look:/ }).click();
+  await page.getByRole("menu", { name: "Look sections" }).getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function expandWorkspaceTabs(page) {
+  const sceneTab = page.getByRole("tab", { name: "Scene", exact: true });
+  if (await sceneTab.isVisible()) return;
+  await page.locator(".v2-panel-resize-handle--left").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(sceneTab).toBeVisible();
 }
 
 async function canScroll(locator) {

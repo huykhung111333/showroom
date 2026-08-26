@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Lock, Trash2, Unlock } from "lucide-react";
 import { ConfirmDialog, InfoHint } from "../AdminCommon";
 import { formatVectorSummary } from "../showroomEditorHelpers";
-import { Field, InspectorSection, NumberField } from "./InspectorFields";
+import { Field, InspectorSection, NumberField, PanelNotice } from "./InspectorFields";
 
 /**
  * X3 (MAINT-001): the right inspector's waypoint panel (identity, position/
@@ -50,7 +50,7 @@ export function WaypointInspector({
 
   return (
     <>
-      <InspectorSection id="waypoint-identity" title={t("waypointInspector.waypoint")} summary={waypoint.isEntry ? t("waypointInspector.entryPoint") : t("waypointInspector.navigationPoint")} open={openSections["waypoint-identity"]} onToggle={toggleSection}>
+      <InspectorSection id="waypoint-identity" title={t("waypointInspector.waypoint")} summary={waypoint.isEntry ? t("waypointInspector.entryPoint") : t("waypointInspector.navigationPoint")} summaryLabel={t("inspector.status")} open={openSections["waypoint-identity"]} onToggle={toggleSection}>
         <Field label={t("inspector.label")} value={waypoint.label ?? ""} onChange={(label) => onUpdate(waypoint.id, { label })} />
         <label className="v2-toggle">
           <input
@@ -62,7 +62,7 @@ export function WaypointInspector({
           <InfoHint text={t("waypointInspector.entryWaypointHint")} />
         </label>
       </InspectorSection>
-      <InspectorSection id="waypoint-position" title={t("waypointInspector.positionAndFacing")} summary={formatVectorSummary(waypoint.position)} open={openSections["waypoint-position"]} onToggle={toggleSection}>
+      <InspectorSection id="waypoint-position" title={t("waypointInspector.positionAndFacing")} summary={formatVectorSummary(waypoint.position)} summaryLabel={t("inspector.position")} open={openSections["waypoint-position"]} onToggle={toggleSection}>
         <div className="v2-compact-field-grid">
           <NumberField label="X" value={waypoint.position[0]} onChange={(x) => onUpdate(waypoint.id, { position: [x, waypoint.position[1], waypoint.position[2]] })} />
           <NumberField label="Z" value={waypoint.position[2]} onChange={(z) => onUpdate(waypoint.id, { position: [waypoint.position[0], waypoint.position[1], z] })} />
@@ -87,8 +87,8 @@ export function WaypointInspector({
           {t("waypointInspector.previewFromWaypoint")}
         </button>
       </InspectorSection>
-      <InspectorSection id="waypoint-connections" title={t("waypointInspector.connections")} summary={t("waypointInspector.outgoingCount", { count: waypoint.connectsTo.length })} open={openSections["waypoint-connections"]} onToggle={toggleSection}>
-        {others.length === 0 && <p className="v2-panel-msg">{t("waypointInspector.addAnotherWaypointHint")}</p>}
+      <InspectorSection id="waypoint-connections" title={t("waypointInspector.connections")} summary={t("waypointInspector.outgoingCount", { count: waypoint.connectsTo.length })} summaryLabel={t("inspector.connectionCount")} open={openSections["waypoint-connections"]} onToggle={toggleSection}>
+        {others.length === 0 && <PanelNotice tone="info">{t("waypointInspector.addAnotherWaypointHint")}</PanelNotice>}
         {others.map((other) => {
           const connected = waypoint.connectsTo.includes(other.id);
           const twoWay = other.connectsTo.includes(waypoint.id);
@@ -125,7 +125,7 @@ export function WaypointInspector({
           );
         })}
       </InspectorSection>
-      <InspectorSection id="waypoint-actions" title={t("waypointInspector.actions")} summary={references.length > 0 ? t("waypointInspector.incomingConnectionsCount", { count: references.length }) : t("waypointInspector.noIncomingConnections")} open={openSections["waypoint-actions"]} onToggle={toggleSection}>
+      <InspectorSection id="waypoint-actions" title={t("waypointInspector.actions")} summary={references.length > 0 ? t("waypointInspector.incomingConnectionsCount", { count: references.length }) : t("waypointInspector.noIncomingConnections")} summaryLabel={t("inspector.connectionCount")} open={openSections["waypoint-actions"]} onToggle={toggleSection}>
         <button type="button" className="v2-toolbar-btn v2-toolbar-btn--danger v2-toolbar-btn--wide" onClick={() => setConfirmDelete(true)}>
           <Trash2 size={13} /> {t("waypointInspector.deleteWaypoint")}
         </button>
