@@ -19,8 +19,8 @@ test("window exterior replaces the opaque studio backdrop so it stays visible in
   assert.match(source, /hideBackdrop=\{showHdrBackground \|\| exteriorConfig\.enabled\}/);
 });
 
-test("window exterior inspector exposes preset, time and dynamic-motion controls", async () => {
-  const source = await readFile(new URL("../src/admin/showroom-editor/ShowroomInspector.jsx", import.meta.url), "utf8");
+test("window exterior lighting panel exposes preset, time and dynamic-motion controls", async () => {
+  const source = await readFile(new URL("../src/admin/showroom-editor/LightingPanel.jsx", import.meta.url), "utf8");
   assert.match(source, /showroomInspector\.windowExterior/);
   assert.match(source, /EXTERIOR_TIMES_OF_DAY/);
   assert.match(source, /EXTERIOR_MOTION_MODES/);

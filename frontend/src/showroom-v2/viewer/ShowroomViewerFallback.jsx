@@ -5,7 +5,7 @@ function resolveProductLink(placement) {
   return placement?.linkedProduct?.id ?? placement?.linkedProductId ?? null;
 }
 
-export function ShowroomViewerFallback({ onRetry, placements, reason, showroom, slugOrId }) {
+export function ShowroomViewerFallback({ diagnostic, onRetry, placements, reason, showroom, slugOrId }) {
   const { t } = useTranslation("viewer");
   const products = useMemo(() => placements.flatMap((placement) => {
     const id = resolveProductLink(placement);
@@ -23,7 +23,12 @@ export function ShowroomViewerFallback({ onRetry, placements, reason, showroom, 
       : "showroomViewer.liteWebglUnavailable";
 
   return (
-    <main className="v2-viewer-fallback" aria-labelledby="v2-viewer-fallback-title">
+    <main
+      aria-labelledby="v2-viewer-fallback-title"
+      className="v2-viewer-fallback"
+      data-renderer-failure={diagnostic?.code ?? undefined}
+      data-viewer-fallback-reason={reason}
+    >
       <section className="v2-viewer-fallback-card">
         <p className="v2-viewer-fallback-eyebrow">{showroom?.name}</p>
         <h1 id="v2-viewer-fallback-title">{t("showroomViewer.liteTitle")}</h1>

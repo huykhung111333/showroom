@@ -4,7 +4,11 @@ import {
   buildViewerRuntimeConfig,
   createViewerInitialState,
 } from "../src/viewer/viewerRuntimeConfig.js";
-import { resolveHotspotAction } from "../src/viewer/viewerConfig.js";
+import {
+  resolveHotspotAction,
+  resolveZoomLimits,
+  resolveZoomOutMode,
+} from "../src/viewer/viewerConfig.js";
 import { validateProductConfigResponse } from "../src/api/responseValidation.js";
 
 test("buildViewerRuntimeConfig preserves admin-only viewer settings", () => {
@@ -36,6 +40,8 @@ test("buildViewerRuntimeConfig preserves admin-only viewer settings", () => {
   assert.equal(initialState.activeColorId, "color-1");
   assert.equal(initialState.activeMaterialId, "mat-1");
   assert.deepEqual(initialState.cameraConfig, source.cameraConfig);
+  assert.equal(runtime.lightingConfig.presentation, "studio");
+  assert.equal(runtime.lightingConfig.fillIntensity, 0.24);
 });
 
 test("buildViewerRuntimeConfig deep-clones mutable config data", () => {
@@ -135,4 +141,36 @@ test("resolveHotspotAction prefers action object and falls back to info", () => 
     variantColorId: "red",
   });
   assert.deepEqual(resolveHotspotAction({ title: "Legacy" }), { type: "info" });
+});
+
+test("legacy Showcase Daylight falls back to Studio in the visitor runtime", () => {
+  const runtime = buildViewerRuntimeConfig({
+    viewMode: "showcase",
+    lightingConfig: { presentation: "daylight" },
+  });
+
+  assert.equal(runtime.viewMode, "showcase");
+  assert.equal(runtime.lightingConfig.presentation, "studio");
+});
+
+test("resolveZoomLimits derives a conservative zoom-out cap from the normalized model frame", () => {
+  const limits = resolveZoomLimits({}, { size: [2, 2, 2] });
+
+  assert.equal(resolveZoomOutMode({}), "auto");
+  assert.equal(limits.minDistance, 0.5);
+  assert.equal(limits.maxDistance, 8.66);
+});
+
+test("resolveZoomLimits preserves an existing manual maxDistance for backward compatibility", () => {
+  const limits = resolveZoomLimits({ minDistance: 1.5, maxDistance: 30 }, { size: [2, 2, 2] });
+
+  assert.equal(resolveZoomOutMode({ minDistance: 1.5, maxDistance: 30 }), "manual");
+  assert.deepEqual(limits, { minDistance: 1.5, maxDistance: 30 });
+});
+
+test("resolveZoomLimits keeps automatic zoom-out usable before the model frame is available", () => {
+  const limits = resolveZoomLimits({ zoomOutMode: "auto" });
+
+  assert.equal(resolveZoomOutMode({ zoomOutMode: "auto", maxDistance: 30 }), "auto");
+  assert.equal(limits.maxDistance, 8);
 });

@@ -3,7 +3,7 @@ import { PointerLockControls, useEnvironment, useGLTF, useProgress, useTexture }
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Navigation, Package, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Vector2, Vector3 } from "three";
+import { Vector2, Vector3, WebGLRenderer } from "three";
 import "../showroomV2.css";
 import { fetchPublishedShowroom } from "../../public/publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "../../public/publicDocumentTitles.js";
@@ -43,6 +43,11 @@ import { buildShowroomStreamingPlan } from "./showroomStreamingScheduler.js";
 import { useShowroomStreaming } from "./useShowroomStreaming.js";
 import { ViewerStreamingBridge } from "./ViewerStreamingBridge.jsx";
 import { createViewerSpatialIndex, queryViewerSpatialIndex } from "./viewerSpatialIndex.js";
+import {
+  canCreateViewerWebGlContext,
+  classifyViewerCanvasFailure,
+  resolveViewerCanvasFailureReason,
+} from "./viewerCanvasFailure.js";
 
 const ADAPTIVE_QUALITY_ROLLOUT_ENABLED = import.meta.env.VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED === "true";
 const SHOWROOM_STREAMING_ROLLOUT_ENABLED = import.meta.env.VITE_SHOWROOM_STREAMING_ENABLED === "true";
@@ -81,20 +86,16 @@ class ViewerCanvasErrorBoundary extends Component {
     return { failed: true };
   }
 
-  componentDidCatch() {
-    this.props.onFailure?.();
+  componentDidCatch(error, errorInfo) {
+    this.props.onFailure?.(
+      resolveViewerCanvasFailureReason(error),
+      classifyViewerCanvasFailure(error, errorInfo),
+    );
   }
 
   render() {
     return this.state.failed ? null : this.props.children;
   }
-}
-
-function CanvasUnavailableFallback({ onUnavailable }) {
-  useEffect(() => {
-    onUnavailable?.();
-  }, [onUnavailable]);
-  return null;
 }
 
 function RendererQualityGovernor({ active, initialTier, onDowngrade }) {
@@ -376,8 +377,20 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
   const [qualitySelection, setQualitySelection] = useState(null);
   const [rendererTier, setRendererTier] = useState(null);
   const [rendererFailure, setRendererFailure] = useState(null);
+  const [rendererFailureDiagnostic, setRendererFailureDiagnostic] = useState(null);
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const [sceneMounted, setSceneMounted] = useState(true);
+  // Establish capability before the first Canvas commit.  A state initializer
+  // keeps this out of an effect (where synchronously switching to Lite mode
+  // would cause a cascading render) and prevents Canvas from mounting at all
+  // on devices without a usable WebGL context.
+  const [webglAvailability, setWebglAvailability] = useState(() => (
+    canCreateViewerWebGlContext() ? "available" : "unavailable"
+  ));
+  const handleRendererFailure = useCallback((reason, diagnostic = null) => {
+    if (diagnostic) setRendererFailureDiagnostic(diagnostic);
+    setRendererFailure((current) => current ?? reason);
+  }, []);
   const quality = useShowroomQuality({ runtimeTier: rendererTier });
   const viewerFallbackReason = resolveShowroomViewerFallbackReason({
     rendererFailure,
@@ -414,6 +427,42 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     () => resolveShowroomLightingRuntime(showroom?.lightingConfig),
     [showroom?.lightingConfig],
   );
+  // R3F treats these as renderer/camera configuration. Resource progress and
+  // lifecycle updates occur while a placement loads, so inline object literals
+  // here reconfigured the Canvas on every update and could tear down the
+  // public renderer. Keep the structural inputs stable, as the editor does.
+  const viewerCanvasCamera = useMemo(
+    () => ({ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }),
+    [],
+  );
+  const viewerCanvasDpr = useMemo(() => [1, quality.dpr], [quality.dpr]);
+  const viewerCanvasGl = useMemo(() => {
+    const rendererOptions = {
+      antialias: quality.tier !== "constrained",
+      alpha: false,
+      stencil: false,
+      toneMappingExposure: lightingRuntime.exposure,
+    };
+    return (defaults) => {
+      try {
+        return new WebGLRenderer({ ...defaults, ...rendererOptions });
+      } catch (error) {
+        handleRendererFailure(
+          resolveViewerCanvasFailureReason(error),
+          classifyViewerCanvasFailure(error),
+        );
+        // R3F configures Canvas asynchronously. Leaving this promise pending
+        // gives the state update above time to replace Canvas with Lite mode
+        // instead of leaking a rejected configure() promise to the browser.
+        return new Promise(() => {});
+      }
+    };
+  }, [handleRendererFailure, lightingRuntime.exposure, quality.tier]);
+  const viewerCanvasShadows = useMemo(
+    () => (lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false),
+    [lightingRuntime.shadowsEnabled, quality.shadowEnabled],
+  );
+
   const placements = useShowroomV2ViewerStore((state) => state.placements);
   const hoveredPlacementId = useShowroomV2ViewerStore((state) => state.hoveredPlacementId);
   const distantPlacementId = useShowroomV2ViewerStore((state) => state.distantPlacementId);
@@ -625,6 +674,8 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   function retryScenePreparation() {
     setRendererFailure(null);
+    setRendererFailureDiagnostic(null);
+    setWebglAvailability(canCreateViewerWebGlContext() ? "available" : "unavailable");
     setLoadedModelUrls([]);
     setResourceProgress({ active: false, item: "", loaded: 0, progress: 0, total: 0 });
     setWarmedUp(false);
@@ -647,18 +698,15 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
     return () => window.clearTimeout(timer);
   }, [expectedModelUrls, hdrUrl, sceneMounted]);
 
-  const handleRendererFailure = useCallback((reason) => {
-    setRendererFailure((current) => current ?? reason);
-  }, []);
-
   useEffect(() => {
     if (!viewerFallbackReason || !showroom?.id) return;
     recordShowroom3dEvent("showroom3d.renderer_unavailable", {
       reason: viewerFallbackReason,
       result: "fallback",
+      stage: rendererFailureDiagnostic?.component ?? "canvas",
       tier: quality.tier,
     });
-  }, [quality.tier, showroom?.id, viewerFallbackReason]);
+  }, [quality.tier, rendererFailureDiagnostic?.component, showroom?.id, viewerFallbackReason]);
 
   const handleRendererDowngrade = useCallback((tier, reason, metrics) => {
     setRendererTier(tier);
@@ -854,8 +902,8 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
 
   if (loadState.loading) return <div className="v2-viewer-status">{t("showroomViewer.loading")}</div>;
   if (loadState.error) return <div className="v2-viewer-status v2-viewer-status--error">{t("showroomViewer.notAvailable")}</div>;
-  if (viewerFallbackReason) {
-    return <ShowroomViewerFallback placements={interactiveProducts} reason={viewerFallbackReason} showroom={showroom} slugOrId={slugOrId} onRetry={retryScenePreparation} />;
+  if (viewerFallbackReason || webglAvailability === "unavailable") {
+    return <ShowroomViewerFallback diagnostic={rendererFailureDiagnostic} placements={interactiveProducts} reason={viewerFallbackReason ?? "webgl_unavailable"} showroom={showroom} slugOrId={slugOrId} onRetry={retryScenePreparation} />;
   }
 
   return (
@@ -872,7 +920,7 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
       <span className="sr-only" id="v2-viewer-keyboard-help">{t("showroomViewer.keyboardInstructions")}</span>
       {/* Rendered outside <Canvas>, same reasoning as ViewerResourceBridge itself. */}
       <ViewerResourceBridge onProgress={setResourceProgress} />
-      {sceneMounted && <ViewerCanvasErrorBoundary onFailure={() => handleRendererFailure("renderer_failed")}>
+      {sceneMounted && <ViewerCanvasErrorBoundary onFailure={handleRendererFailure}>
         <Canvas
         key={sceneGeneration}
         onCreated={({ gl }) => {
@@ -885,12 +933,11 @@ export function ShowroomV2Viewer({ slugOrId, previewToken }) {
             handleRendererFailure("webgl_context_lost");
           }, { once: true });
         }}
-        fallback={<CanvasUnavailableFallback onUnavailable={() => handleRendererFailure("webgl_unavailable")} />}
         frameloop={activePlacementId || productListOpen ? "demand" : "always"}
-        shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
-        camera={{ fov: SHOWROOM_VIEWER_FOV, near: 0.1, far: 200 }}
-        gl={{ antialias: quality.tier !== "constrained", alpha: false, stencil: false, toneMappingExposure: lightingRuntime.exposure }}
-        dpr={[1, quality.dpr]}
+        shadows={viewerCanvasShadows}
+        camera={viewerCanvasCamera}
+        gl={viewerCanvasGl}
+        dpr={viewerCanvasDpr}
       >
         <RendererQualityGovernor
           active={sceneReady && !activePlacementId && !productListOpen}
