@@ -63,7 +63,9 @@ test("window daylight and point lights persist through the editor, public API, a
       (response) => response.request().method() === "PATCH"
         && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/draft`),
     );
-    await page.getByRole("banner").getByRole("button", { name: "Save", exact: true }).click();
+    const topbar = page.getByRole("banner");
+    await topbar.getByRole("button", { name: "More", exact: true }).click();
+    await topbar.getByRole("group", { name: "More" }).getByRole("button", { name: "Save", exact: true }).click();
     const response = await saveResponse;
     expect(response.ok()).toBe(true);
     const body = await response.json();
