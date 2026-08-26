@@ -113,6 +113,38 @@ database. `vuhera-docker-maintenance.timer` prunes unused images/build cache
 older than 14 days weekly and never prunes volumes. Local backup is not disaster
 recovery; R2/off-host replication remains required.
 
+### VPS outbound-network recovery
+
+An `Online` status, working SSH, or a healthy local `/api/ready` does not prove
+that the VPS can reach the Internet. Before treating a failed image build as an
+application failure, check the exact outbound path from the host:
+
+```bash
+getent ahostsv4 registry-1.docker.io
+curl --fail --silent --show-error https://registry-1.docker.io/v2/ >/dev/null
+dig +time=2 +tries=1 @8.8.8.8 registry-1.docker.io A
+ip route
+ping -c 2 <default-gateway>
+tracepath -m 4 -n 1.1.1.1
+```
+
+The provider's embedded VPS panel is reached through service detail →
+`Networking`. It may expose only firewall plans, IPs, reverse DNS, and load
+balancing; it does not necessarily control guest DNS or upstream egress. If the
+gateway is reachable but public IP/DNS probes fail while the host firewall has
+an `OUTPUT ACCEPT` policy, stop the deployment and ask the VPS provider to
+restore upstream outbound connectivity. Do not try to work around that fault by
+pinning Docker Hub IPs or weakening host firewalls.
+
+Only change `/etc/netplan/99-virt-eth0.yaml` when the provider has supplied a
+working resolver or confirmed a guest-side DNS fault. Keep an independent SSH
+or provider-console session open, back up the exact file, use `netplan try`,
+then re-run the probes above before starting a new release. A successful
+registry probe is required because the Compose release build resolves both the
+Node and Nginx base images. Never put a VPS password in tickets, terminal logs,
+or repository files; rotate any password exposed outside its intended secret
+store.
+
 Nginx configuration is in `deploy/nginx/`. Always run `nginx -t` before reload.
 The apex is canonical, `www` redirects permanently, `/api/` is never cached,
 and the frontend receives HSTS/CSP and the other tracked security headers.
