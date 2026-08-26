@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   EDITOR_WORKSPACE_CONTEXTS,
+  SHOWROOM_LOOK_SECTIONS,
   canNavigateEditorPanel,
   getDefaultPanelForWorkspaceContext,
   getWorkspaceContextForPanel,
@@ -29,6 +30,15 @@ describe("showroom editor workspace contexts", () => {
     assert.equal(getDefaultPanelForWorkspaceContext(EDITOR_WORKSPACE_CONTEXTS.SCENE), "scene");
     assert.equal(getDefaultPanelForWorkspaceContext(EDITOR_WORKSPACE_CONTEXTS.LOOK), "lighting");
     assert.equal(getDefaultPanelForWorkspaceContext(EDITOR_WORKSPACE_CONTEXTS.VISITOR), "waypoints");
+  });
+
+  it("keeps the Look workspace split into stable authoring sections", () => {
+    assert.deepEqual(SHOWROOM_LOOK_SECTIONS, {
+      SPACE: "space",
+      ENVIRONMENT: "environment",
+      LIGHTING: "lighting",
+      POST_PROCESSING: "post_processing",
+    });
   });
 
   it("keeps an active inline asset upload mounted until it is finished or cancelled", () => {

@@ -107,6 +107,8 @@ export function ProductInfoForm() {
         />
       </label>
 
+      <details className="pe-product-info-advanced">
+        <summary>{t("productInfoForm.additionalDetails")}</summary>
       <fieldset className="pe-fieldset">
         <legend className="pe-label-text">{t("productInfoForm.callToAction")}</legend>
         <label className="pe-label">
@@ -151,6 +153,7 @@ export function ProductInfoForm() {
           </div>
         ))}
       </div>
+      </details>
     </div>
   );
 }

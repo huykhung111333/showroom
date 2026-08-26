@@ -8,8 +8,10 @@ import {
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "./environmentDisplay";
-import { ProductKeyLight } from "../canvas/ProductKeyLight";
 import { ProductEnvironment } from "../canvas/ProductEnvironment";
+import { ProductDaylightRoom } from "../canvas/ProductDaylightRoom";
+import { ProductLightingRig } from "../canvas/ProductLightingRig";
+import { isDaylightRoomVisible } from "../canvas/productLighting";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
 
@@ -51,6 +53,7 @@ export function ProductViewerScene({
   hiddenLayers,
   hotspotsVisible,
   lightingConfig,
+  lightingTarget,
   modelRetryToken = 0,
   modelTimedOut = false,
   modelUrl,
@@ -68,21 +71,17 @@ export function ProductViewerScene({
   const floor = floorConfig ?? {};
   const lighting = lightingConfig ?? {};
   const isShowcase = viewMode === "showcase";
-  const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const daylightRoomVisible = isDaylightRoomVisible(lighting, viewMode);
+  const showHdrBackground = !daylightRoomVisible && shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = !daylightRoomVisible && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const ambientIntensity = lighting.ambientIntensity ?? 0.6;
-  const dirIntensity = lighting.dirIntensity ?? 1.0;
-  const shadowEnabled = lighting.shadowEnabled !== false;
-  const showFloor = !isShowcase && floor.visible !== false;
-  const showGrid = !isShowcase && floor.showGrid !== false;
+  const showFloor = !daylightRoomVisible && !isShowcase && floor.visible !== false;
+  const showGrid = !daylightRoomVisible && !isShowcase && floor.showGrid !== false;
 
   return (
     <>
       <color attach="background" args={["#080a0f"]} />
-      <ambientLight intensity={ambientIntensity} />
-      <ProductKeyLight castShadow={shadowEnabled && qualityProfile?.shadowEnabled !== false} intensity={dirIntensity} shadowMapSize={qualityProfile?.shadowMapSize} />
-      <directionalLight intensity={dirIntensity * 0.3} position={[-3, 4, -3]} />
+      <ProductLightingRig lightingConfig={lighting} qualityProfile={qualityProfile} target={lightingTarget} />
 
       <ProductEnvironment
         background={showHdrBackground}
@@ -95,6 +94,7 @@ export function ProductViewerScene({
         timedOut={environmentTimedOut}
       />
       {showFallbackBackground && <ShowcaseBackground />}
+      {daylightRoomVisible && <ProductDaylightRoom />}
 
       {showGrid && (
         <gridHelper args={[20, 40, "#2d3748", "#1e2533"]} position={[0, 0.001, 0]} />

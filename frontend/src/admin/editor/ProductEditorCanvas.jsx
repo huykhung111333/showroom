@@ -15,20 +15,7 @@ import { withRetryCacheBuster } from "../../scene-preparation/resourceRetryUrl";
 import { resolveModelLoadErrorKey } from "../../scene-preparation/modelLoadError";
 import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../../quality/useProductQuality";
-
-function resolveZoomLimits(cameraConfig) {
-  const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
-  const maxDistance = Math.max(
-    minDistance + 0.1,
-    normalizePositiveNumber(cameraConfig?.maxDistance, 50),
-  );
-  return { minDistance, maxDistance };
-}
-
-function normalizePositiveNumber(value, fallback) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric > 0 ? numeric : fallback;
-}
+import { resolveZoomLimits } from "../../viewer/viewerConfig";
 
 function CameraController({ fov }) {
   const { camera } = useThree();
@@ -115,7 +102,8 @@ export function ProductEditorCanvas() {
   const cameraResetCounter = useProductEditorStore((s) => s._cameraResetCounter);
   const focusSaveTimerRef = useRef(null);
   const [focusSaveState, setFocusSaveState] = useState("idle");
-  const [modelFrame, setModelFrame] = useState(null);
+  const modelFrame = useProductEditorStore((s) => s.modelFrame);
+  const setModelFrame = useProductEditorStore((s) => s.setModelFrame);
   const quality = useProductQuality(productMeta?.modelAsset?.metadata?.modelComplexity);
 
   // draftConfig.modelUrl is set when a new asset is assigned in this session.
@@ -191,7 +179,7 @@ export function ProductEditorCanvas() {
   const viewMode = draftConfig.viewMode ?? "orbit";
   const isShowcase  = viewMode === "showcase";
   const activeVariant = resolveActiveVariant(draftConfig, previewColorId, previewMaterialId);
-  const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig);
+  const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig, modelFrame);
   const environmentUrl = draftConfig.environmentConfig?.hdrPublicUrl ?? null;
 
   // Asset identity only (A4): color/material selection reapplies overrides to
@@ -236,7 +224,7 @@ export function ProductEditorCanvas() {
     setModelMaterialOptions(event.materialOptions);
     reportActiveModelStatus({ modelUrl, status: "ready" });
     lifecycle.reportResourceReady("model");
-  }, [lifecycle, modelFetchUrl, modelUrl, reportActiveModelStatus, setModelMaterialOptions]);
+  }, [lifecycle, modelFetchUrl, modelUrl, reportActiveModelStatus, setModelFrame, setModelMaterialOptions]);
 
   const handleModelError = useCallback((error) => {
     reportActiveModelStatus({ modelUrl, status: "failed" });
@@ -316,6 +304,7 @@ export function ProductEditorCanvas() {
           modelRetryToken={modelRetryToken}
           modelTimedOut={modelTimedOut}
           modelUrl={modelFetchUrl}
+          lightingTarget={modelTarget}
           onEnvironmentError={handleEnvironmentError}
           onEnvironmentReady={handleEnvironmentReady}
           onModelError={handleModelError}

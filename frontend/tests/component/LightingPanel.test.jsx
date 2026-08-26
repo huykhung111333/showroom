@@ -14,6 +14,7 @@ import { kelvinToHex } from "../../src/showroom-v2/ceilingLights.js";
 
 function baseProps(overrides = {}) {
   return {
+    activeSection: "lighting",
     ceilingLights: [],
     lightingConfig: {},
     selectedLightId: null,
@@ -29,6 +30,18 @@ function baseProps(overrides = {}) {
     ...overrides,
   };
 }
+
+const existingCeilingLight = {
+  id: "ceiling-1",
+  type: "panel",
+  label: "Panel",
+  enabled: true,
+  intensity: 3,
+  color: "#ffffff",
+  position: [0, 3, 0],
+  width: 2,
+  height: 1,
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -48,26 +61,70 @@ afterEach(() => {
 });
 
 describe("LightingPanel", () => {
+  test("exposes Room style as an isolated look tab panel", () => {
+    render(<LightingPanel {...baseProps({ activeSection: "space", onApplyLookPreset: vi.fn() })} />);
+
+    const spacePanel = document.querySelector(".v2-lighting-panel");
+    expect(spacePanel?.getAttribute("role")).toBe("tabpanel");
+    expect(spacePanel?.getAttribute("aria-labelledby")).toBe("v2-look-section-tab-space");
+    expect(screen.getByText("Room style", { exact: true })).toBeTruthy();
+    expect(document.querySelector('[data-look-section="lighting"]')?.hasAttribute("hidden")).toBe(true);
+  });
+
+  test("keeps floor styling with the Room style controls", () => {
+    const props = baseProps({ activeSection: "space", onApplyLookPreset: vi.fn(), onRoom: vi.fn() });
+    render(<LightingPanel {...props} />);
+
+    expect(screen.getByText("Floor", { exact: true }).closest("details")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show floor/ }));
+    expect(props.onRoom).toHaveBeenCalledWith({ floorVisible: false });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Pattern" }), { target: { value: "grid" } });
+    expect(props.onRoom).toHaveBeenCalledWith({ floorPattern: "grid" });
+  });
+
+  test("groups ceiling, local, and saved room-light controls under one heading", () => {
+    render(<LightingPanel {...baseProps({ ceilingLights: [existingCeilingLight] })} />);
+
+    const roomLights = document.querySelector(".v2-lighting-room-lights");
+    expect(roomLights).toBeTruthy();
+    expect(roomLights?.textContent).toContain("Room lights");
+    expect(roomLights?.textContent).toContain("Ceiling Lights");
+  });
+
+  test("keeps an empty room-light section focused on adding the first light", () => {
+    const props = baseProps();
+    render(<LightingPanel {...props} />);
+
+    expect(screen.getByText("No room lights yet.")).toBeTruthy();
+    expect(screen.queryByText("Manage lights", { exact: true })).toBeNull();
+    expect(screen.queryByText("Auto-distribute", { exact: true })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add panel light" }));
+    expect(props.onAddLight).toHaveBeenCalledWith("panel");
+  });
+
   test("renders all four light-source sections plus ceiling lights", () => {
     render(<LightingPanel {...baseProps()} />);
     // One checkbox per independently-toggleable source: ambient, key, fill.
     expect(screen.getAllByRole("checkbox").length).toBeGreaterThanOrEqual(4);
   });
 
-  test("keeps frequent lighting controls and ceiling authoring visible without opening disclosures", async () => {
+  test("keeps frequent lighting controls and first-light authoring visible without opening disclosures", async () => {
     render(<LightingPanel {...baseProps()} />);
     const ambientIntensity = Array.from(document.querySelectorAll('input[type="number"]'))
       .find((input) => input.value === "0.6");
-    const ceilingPlacement = screen.getByRole("button", { name: "Panel on ceiling" });
+    const addFirstLight = screen.getByRole("button", { name: "Add panel light" });
 
     expect(ambientIntensity?.closest("details")).toBeNull();
-    expect(ceilingPlacement.closest("details")).toBeNull();
+    expect(addFirstLight.closest("details")).toBeNull();
 
-    const advanced = screen.getByText("Advanced lighting").closest("details");
+    expect(screen.queryByText("Advanced lighting", { exact: true })).toBeNull();
+    const advanced = screen.getByText("Fine-tune lighting").closest("details");
     expect(advanced).toBeTruthy();
     expect(advanced.open).toBe(false);
-    fireEvent.click(screen.getByText("Advanced lighting"));
+    fireEvent.click(screen.getByText("Fine-tune lighting"));
     await waitFor(() => expect(advanced.open).toBe(true));
+    expect(screen.getByRole("spinbutton", { name: "Exposure" })).toBeTruthy();
   });
 
   test("toggling ambient off calls onLighting with ambientEnabled: false", () => {
@@ -165,9 +222,9 @@ describe("LightingPanel", () => {
   test("add panel / add spotlight buttons call onAddLight with the right type", () => {
     const props = baseProps();
     render(<LightingPanel {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add panel light at view center" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add panel light" }));
     expect(props.onAddLight).toHaveBeenCalledWith("panel");
-    fireEvent.click(screen.getByRole("button", { name: "Add spotlight at view center" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add spotlight" }));
     expect(props.onAddLight).toHaveBeenCalledWith("spot");
   });
 
@@ -206,17 +263,46 @@ describe("LightingPanel", () => {
     expect(document.querySelector(".v2-lighting-modern-controls")?.disabled).toBe(false);
   });
 
+  test("keeps environment fine-tuning visible without a disclosure", () => {
+    render(
+      <LightingPanel
+        {...baseProps({
+          activeSection: "environment",
+          environmentConfig: {},
+          onEnvironment: vi.fn(),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Fine-tune environment").closest("details")).toBeNull();
+    expect(document.querySelectorAll('[data-look-section="environment"] input[type="number"]')).toHaveLength(2);
+  });
+
+  test("keeps the window exterior with Environment controls", () => {
+    const props = baseProps({
+      activeSection: "environment",
+      environmentConfig: {},
+      exteriorConfig: { enabled: false },
+      onEnvironment: vi.fn(),
+      onExterior: vi.fn(),
+    });
+    render(<LightingPanel {...props} />);
+
+    expect(screen.getByText("Window exterior", { exact: true }).closest("details")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show exterior through openings/ }));
+    expect(props.onExterior).toHaveBeenCalledWith({ enabled: true });
+  });
+
   test("device quality preview is editor-local and reports the resolved automatic tier", async () => {
     const props = baseProps({
+      activeSection: "post_processing",
       qualityPreviewTier: "auto",
       resolvedQualityTier: "balanced",
       onQualityPreviewTierChange: vi.fn(),
     });
     render(<LightingPanel {...props} />);
 
-    fireEvent.click(screen.getByText("Post-processing"));
-    const disclosure = screen.getByText("Post-processing").closest("details");
-    await waitFor(() => expect(disclosure.open).toBe(true));
+    expect(screen.getByText("Post-processing").closest("details")).toBeNull();
     const qualitySelect = screen.getByRole("combobox", { name: /Device quality preview/ });
     expect(screen.getByRole("option", { name: "Auto (currently: Balanced)" })).toBeTruthy();
 
@@ -225,7 +311,7 @@ describe("LightingPanel", () => {
   });
 
   test("labels the ceiling-light scale slider for assistive technology", () => {
-    render(<LightingPanel {...baseProps()} />);
+    render(<LightingPanel {...baseProps({ ceilingLights: [existingCeilingLight] })} />);
 
     expect(screen.getByRole("slider", { name: "Ceiling scale" })).toBeTruthy();
   });

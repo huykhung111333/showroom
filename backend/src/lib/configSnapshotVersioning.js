@@ -14,7 +14,9 @@
 // register a step here instead of inventing another ad-hoc dual-read-only
 // migration (the pattern Guided Tour → Hotspot Navigation had to use).
 
-export const PRODUCT_CONFIG_SCHEMA_VERSION = 1;
+import { normalizeProductLightingConfig } from "./productLightingConfig.js";
+
+export const PRODUCT_CONFIG_SCHEMA_VERSION = 3;
 export const SHOWROOM_CONFIG_SCHEMA_VERSION = 5;
 export const SHOWROOM_CONFIG_MIN_WRITE_SCHEMA_VERSION = 2;
 
@@ -34,6 +36,19 @@ const DEFAULT_SHOWROOM_POST_PROCESSING = Object.freeze({
 
 const PRODUCT_UPGRADES = {
   0: (snapshot) => snapshot,
+  // v2 makes Product lighting explicit. A missing legacy lightingConfig keeps
+  // the established studio presentation while removing accidental runtime
+  // fields such as public HDR URLs from snapshots.
+  1: (snapshot) => ({
+    ...snapshot,
+    lightingConfig: normalizeProductLightingConfig(snapshot?.lightingConfig),
+  }),
+  // v3 narrows Daylight to directions that reach the fixed rear-window
+  // opening. Existing v2 drafts and published configs converge safely on read.
+  2: (snapshot) => ({
+    ...snapshot,
+    lightingConfig: normalizeProductLightingConfig(snapshot?.lightingConfig),
+  }),
 };
 
 const SHOWROOM_UPGRADES = {

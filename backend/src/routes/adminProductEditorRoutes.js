@@ -26,6 +26,7 @@ import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftC
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
+import { normalizeProductConfigSnapshot } from "../lib/configSnapshotVersioning.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -185,7 +186,7 @@ router.post(
         data: {
           id: randomUUID(),
           productId: id,
-          configSnapshot: {
+          configSnapshot: normalizeProductConfigSnapshot({
             name: body.name,
             // Phase 5/G3: new products default to ordered hotspot navigation,
             // not the retired guided-tour engine. This is set here, at the
@@ -198,7 +199,7 @@ router.post(
               modelKey: modelAsset.key,
               modelUrl: storageProvider.resolvePublicUrl(modelAsset.key, req),
             } : {}),
-          },
+          }),
           ...createPreviewToken(),
         },
       });

@@ -66,11 +66,7 @@ function LoadedProductModel({
     applyMaterialTargetHighlight(cloned, selectedMaterialTargetName);
   }, [activeColor, activeMaterial, cloned, selectedMaterialTargetName]);
 
-  useEffect(() => {
-    onModelReady?.(url);
-  }, [onModelReady, url]);
-
-  const { scale, offset } = useMemo(() => {
+  const { frame, scale, offset } = useMemo(() => {
     const box = new Box3().setFromObject(cloned);
     const size = new Vector3();
     const center = new Vector3();
@@ -78,11 +74,20 @@ function LoadedProductModel({
     box.getCenter(center);
     const largest = Math.max(size.x, size.y, size.z, 0.001);
     const modelScale = 2 / largest;
+    const scaledSize = [size.x * modelScale, size.y * modelScale, size.z * modelScale];
     return {
+      frame: {
+        center: [0, scaledSize[1] / 2, 0],
+        size: scaledSize,
+      },
       scale: modelScale,
       offset: [-center.x * modelScale, -box.min.y * modelScale, -center.z * modelScale],
     };
   }, [cloned]);
+
+  useEffect(() => {
+    onModelReady?.({ frame, url });
+  }, [frame, onModelReady, url]);
 
   return (
     <group position={offset} scale={[scale, scale, scale]} onClick={onSurfaceClick}>

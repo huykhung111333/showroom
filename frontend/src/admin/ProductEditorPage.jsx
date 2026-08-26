@@ -6,7 +6,7 @@ import {
   completeUpload,
   createUpload,
   deleteProduct,
-  loadAdminAssets,
+  loadAdminAssetsPage,
   loadAdminProductConfig,
   loadUploadCapabilities,
   replaceProductModelAsset,
@@ -27,6 +27,7 @@ import {
   mapProductConfigToForm,
   validateProductForm,
 } from "./productEditorModel";
+import { mergeProductModelAssetPages } from "./productModelAssetCatalog";
 
 export function ProductEditorPage({
   adminApiKey,
@@ -39,6 +40,7 @@ export function ProductEditorPage({
   const [form, setForm] = useState(createEmptyProductForm);
   const [state, setState] = useState({ loading: true, saving: false, deleting: false, error: null });
   const [assets, setAssets] = useState([]);
+  const [initialModelKey, setInitialModelKey] = useState(null);
   const [validatingAssetId, setValidatingAssetId] = useState(null);
   const [modelUpload, setModelUpload] = useState({ capabilities: null, file: null, phase: "idle", progress: 0, asset: null, error: null });
   const [replaceState, setReplaceState] = useState({ selectedAssetId: "", replacing: false, error: null, previousAsset: null });
@@ -75,6 +77,7 @@ export function ProductEditorPage({
       .then((config) => {
         const loaded = mapProductConfigToForm(config);
         setForm(loaded);
+        setInitialModelKey(loaded.modelKey ?? "");
         savedFormRef.current = loaded;
         setState((current) => ({ ...current, loading: false, error: null }));
       })
@@ -83,12 +86,35 @@ export function ProductEditorPage({
   }, [adminApiKey, productId]);
 
   useEffect(() => {
+    if (initialModelKey === null) return undefined;
     const controller = new AbortController();
-    loadAdminAssets(adminApiKey, { kind: "MODEL", signal: controller.signal })
-      .then(setAssets)
-      .catch((error) => { if (error.name !== "AbortError") setState((current) => ({ ...current, error })); });
-    return () => controller.abort();
-  }, [adminApiKey]);
+    let active = true;
+    async function loadModelAssets() {
+      try {
+        const firstPage = await loadAdminAssetsPage(adminApiKey, {
+          kind: "MODEL",
+          limit: 100,
+          signal: controller.signal,
+        });
+        const currentModelPage = initialModelKey && !firstPage.data.some((asset) => asset.key === initialModelKey)
+          ? await loadAdminAssetsPage(adminApiKey, {
+              kind: "MODEL",
+              q: initialModelKey,
+              limit: 100,
+              signal: controller.signal,
+            })
+          : [];
+        if (active) setAssets(mergeProductModelAssetPages(firstPage.data, currentModelPage.data));
+      } catch (error) {
+        if (error.name !== "AbortError" && active) setState((current) => ({ ...current, error }));
+      }
+    }
+    void loadModelAssets();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [adminApiKey, initialModelKey]);
 
   useEffect(() => {
     const controller = new AbortController();

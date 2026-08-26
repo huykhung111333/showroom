@@ -10,13 +10,31 @@ export function normalizePositiveNumber(value, fallback) {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : fallback;
 }
 
-export function resolveZoomLimits(cameraConfig) {
+export function resolveZoomLimits(cameraConfig, frame) {
   const minDistance = normalizePositiveNumber(cameraConfig?.minDistance, 0.5);
-  const maxDistance = Math.max(
-    minDistance + 0.1,
-    normalizePositiveNumber(cameraConfig?.maxDistance, 50),
-  );
+  const configuredMaxDistance = resolveZoomOutMode(cameraConfig) === "manual"
+    ? normalizePositiveNumber(cameraConfig?.maxDistance, 50)
+    : resolveAutomaticZoomOutDistance(frame);
+  const maxDistance = Math.max(minDistance + 0.1, configuredMaxDistance);
   return { minDistance, maxDistance };
+}
+
+export function resolveZoomOutMode(cameraConfig) {
+  if (cameraConfig?.zoomOutMode === "auto") return "auto";
+  if (cameraConfig?.zoomOutMode === "manual") return "manual";
+  return Number.isFinite(Number(cameraConfig?.maxDistance)) && Number(cameraConfig.maxDistance) > 0
+    ? "manual"
+    : "auto";
+}
+
+export function resolveAutomaticZoomOutDistance(frame) {
+  const size = Array.isArray(frame?.size) && frame.size.length === 3
+    ? frame.size.map(Number)
+    : null;
+  if (!size || size.some((value) => !Number.isFinite(value) || value <= 0)) return 8;
+
+  const radius = Math.hypot(...size) / 2;
+  return Number(Math.max(5, Math.min(12, radius * 5)).toFixed(2));
 }
 
 export function cloneViewerDefaults(config) {

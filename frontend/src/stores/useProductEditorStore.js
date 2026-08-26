@@ -64,6 +64,10 @@ export const useProductEditorStore = create((set, get) => ({
 
   // UI state
   editorMode: "asset",
+  // The last authoring workspace before entering the transient preview. This is
+  // session-only UI state; it deliberately never becomes part of the draft
+  // snapshot.
+  previewReturnMode: null,
   inspectorTab: "product",
   editorFocusRequest: null,
   canvasFocusMode: false,
@@ -74,6 +78,7 @@ export const useProductEditorStore = create((set, get) => ({
   hotspotPreviewRequest: null,
   hotspotAnchorStatus: {},
   currentCameraState: null,
+  modelFrame: null,
   modelMaterialOptions: [],
   activeModelStatus: {
     assetId: null,
@@ -179,7 +184,7 @@ export const useProductEditorStore = create((set, get) => ({
     const newMode = isFirstLoad
       ? (hasModel ? "settings" : "asset")
       : state.editorMode;
-    const newInspectorTab = isFirstLoad ? "product" : state.inspectorTab;
+    const newInspectorTab = isFirstLoad ? (newMode === "asset" ? "product" : "selection") : state.inspectorTab;
 
     set({
       productId,
@@ -192,9 +197,11 @@ export const useProductEditorStore = create((set, get) => ({
       checklistValidating: false,
       hotspotClickCounts: hotspotClickCounts && typeof hotspotClickCounts === "object" ? hotspotClickCounts : {},
       editorMode: newMode,
+      previewReturnMode: isFirstLoad ? null : state.previewReturnMode,
       inspectorTab: newInspectorTab,
       editorFocusRequest: null,
       canvasFocusMode: false,
+      modelFrame: null,
       isDirty: false,
       autosaveStatus: "idle",
       lastSavedAt: null,
@@ -229,7 +236,33 @@ export const useProductEditorStore = create((set, get) => ({
   },
 
   setEditorMode(mode) {
-    if (EDITOR_MODES.includes(mode)) set({ editorMode: mode });
+    if (!EDITOR_MODES.includes(mode)) return;
+    const state = get();
+    const clearHotspotTool = mode === "hotspot"
+      ? {}
+      : {
+          hotspotPlacementMode: "idle",
+          movingHotspotLocalId: null,
+          ...(mode === "preview" ? {} : { selectedHotspotLocalId: null }),
+        };
+    if (mode === "preview") {
+      set({
+        editorMode: "preview",
+        previewReturnMode: state.editorMode === "preview" ? state.previewReturnMode : state.editorMode,
+        ...clearHotspotTool,
+      });
+      return;
+    }
+    set({ editorMode: mode, previewReturnMode: null, ...clearHotspotTool });
+  },
+
+  exitPreview() {
+    const state = get();
+    if (state.editorMode !== "preview") return;
+    const nextMode = EDITOR_MODES.includes(state.previewReturnMode) && state.previewReturnMode !== "preview"
+      ? state.previewReturnMode
+      : "settings";
+    set({ editorMode: nextMode, previewReturnMode: null });
   },
 
   setInspectorTab(tab) {
@@ -392,6 +425,10 @@ export const useProductEditorStore = create((set, get) => ({
     set({ currentCameraState: cameraState ?? null });
   },
 
+  setModelFrame(frame) {
+    set({ modelFrame: frame ?? null });
+  },
+
   setModelMaterialOptions(options) {
     const next = Array.isArray(options) ? options : [];
     set((state) => ({
@@ -429,6 +466,7 @@ export const useProductEditorStore = create((set, get) => ({
           status: modelUrl ? "loading" : "failed",
         },
         modelMaterialOptions: [],
+        modelFrame: null,
         selectedMaterialTargetName: null,
         previewColorId: modelChanged ? ORIGINAL_COLOR_ID : state.previewColorId,
         previewMaterialId: modelChanged ? null : state.previewMaterialId,

@@ -27,6 +27,7 @@ import { useProductQuality } from "../quality/useProductQuality";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
+import { createProductLightingPreset, normalizeProductLightingConfig } from "../canvas/productLighting";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
 import { recordHotspotClick, recordTourRuntimeMode } from "../public/publicApi";
 import { ProductViewerScene } from "./ProductViewerScene";
@@ -95,6 +96,7 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [introReplayCounter, setIntroReplayCounter] = useState(0);
+  const [modelFrame, setModelFrame] = useState(null);
   const quality = useProductQuality(product.modelAsset?.metadata?.modelComplexity);
 
   const environmentUrl = viewerState.environmentConfig?.hdrPublicUrl ?? null;
@@ -139,9 +141,11 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
   const handleEnvironmentError = useCallback(() => {
     lifecycle.reportResourceFailed("environment", "HDR_LOAD");
   }, [lifecycle]);
-  const handleModelReady = useCallback(() => {
+  const handleModelReady = useCallback((event) => {
+    if (event?.url && event.url !== modelFetchUrl) return;
+    setModelFrame(event?.frame ?? null);
     lifecycle.reportResourceReady("model");
-  }, [lifecycle]);
+  }, [lifecycle, modelFetchUrl]);
   const handleModelError = useCallback(() => {
     lifecycle.reportResourceFailed("model", "MODEL_LOAD");
   }, [lifecycle]);
@@ -239,7 +243,7 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
     viewerState.activeColorId,
     viewerState.activeMaterialId,
   );
-  const zoomLimits = resolveZoomLimits(viewerState.cameraConfig ?? product.cameraConfig);
+  const zoomLimits = resolveZoomLimits(viewerState.cameraConfig ?? product.cameraConfig, modelFrame);
   const fov = normalizePositiveNumber(viewerState.cameraConfig?.fov ?? product.cameraConfig?.fov, 45);
   const homeTarget = normalizeVector3(
     viewerState.cameraConfig?.target ?? viewerState.cameraConfig?.cameraTarget ?? product.cameraConfig?.target,
@@ -594,6 +598,7 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
               hiddenLayers={viewerState.hiddenLayers}
               hotspotsVisible={viewerState.hotspotsVisible && !activeHotspot && hotspotsReadyForInteraction}
               lightingConfig={viewerState.lightingConfig}
+              lightingTarget={modelFrame?.center ?? [0, 1, 0]}
               modelRetryToken={modelRetryToken}
               modelTimedOut={modelTimedOut}
               modelUrl={modelFetchUrl}
@@ -732,6 +737,8 @@ function ViewerLeftControls({
   const usableMaterials = product.materials.filter(isUsableMaterialVariant);
   const layers = listHotspotLayers(product.hotspots);
   const hiddenLayers = Array.isArray(hiddenLayersProp) ? hiddenLayersProp : [];
+  const lighting = normalizeProductLightingConfig(lightingConfig);
+  const isDaylight = lighting.presentation === "daylight";
 
   function toggleLayer(layerId) {
     const next = hiddenLayers.includes(layerId)
@@ -764,6 +771,7 @@ function ViewerLeftControls({
             <button
               aria-pressed={viewMode === mode.value}
               className={viewMode === mode.value ? "is-active" : ""}
+              disabled={mode.value === "showcase" && isDaylight}
               key={mode.value}
               onClick={() => onState({ viewMode: mode.value })}
               type="button"
@@ -772,6 +780,7 @@ function ViewerLeftControls({
             </button>
           ))}
         </div>
+        {isDaylight && <p className="pv-control-hint">{t("controls.showcaseUnavailableInDaylight")}</p>}
       </section>
 
       {floorConfig && (
@@ -808,33 +817,25 @@ function ViewerLeftControls({
         </section>
       )}
 
-      {lightingConfig && (
-        <section className="pv-control-group">
-          <h2>{t("controls.lightingHeading")}</h2>
-          <label className="pv-field">
-            <span>{t("controls.lightingAmbient", { percent: Math.round((lightingConfig.ambientIntensity ?? 0.6) * 100) })}</span>
-            <input
-              max="2"
-              min="0"
-              onChange={(event) => onConfigSection("lightingConfig", { ambientIntensity: parseFloat(event.target.value) })}
-              step="0.05"
-              type="range"
-              value={lightingConfig.ambientIntensity ?? 0.6}
-            />
-          </label>
-          <label className="pv-field">
-            <span>{t("controls.lightingKey", { percent: Math.round((lightingConfig.dirIntensity ?? 1) * 100) })}</span>
-            <input
-              max="3"
-              min="0"
-              onChange={(event) => onConfigSection("lightingConfig", { dirIntensity: parseFloat(event.target.value) })}
-              step="0.05"
-              type="range"
-              value={lightingConfig.dirIntensity ?? 1}
-            />
-          </label>
-        </section>
-      )}
+      <section className="pv-control-group">
+        <h2>{t("controls.lightingHeading")}</h2>
+        <p className="pv-control-hint">{t("controls.lightingLocalOnly")}</p>
+        <div className="pv-segmented" role="group" aria-label={t("controls.lightingHeading")}>
+          {["studio", "daylight"].map((presentation) => (
+            <button
+              aria-pressed={lighting.presentation === presentation}
+              className={lighting.presentation === presentation ? "is-active" : ""}
+              key={presentation}
+              disabled={presentation === "daylight" && isShowcase}
+              onClick={() => onConfigSection("lightingConfig", createProductLightingPreset(presentation))}
+              type="button"
+            >
+              {t(`controls.lighting${presentation === "studio" ? "Studio" : "Daylight"}`)}
+            </button>
+          ))}
+        </div>
+        {isShowcase && <p className="pv-control-hint">{t("controls.daylightOrbitOnly")}</p>}
+      </section>
 
       {environmentConfig && (
         <section className="pv-control-group">
@@ -986,7 +987,7 @@ function ViewerInfoPanel({
         </div>
       )}
 
-      {hotspotNavigationEnabled && hotspotNavigationIndex >= 0 && (
+      {hotspotNavigationEnabled && (
         <div className="pv-annotation-nav" aria-live="polite">
           <span>
             {hotspotNavigationIndex >= 0

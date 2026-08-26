@@ -13,6 +13,7 @@ const { applyProductGuidedTourMigration } = await import("../src/lib/guidedTourM
 
 let server;
 let apiBaseUrl;
+const REQUIRED_INTRO_ANIMATION = { enabled: true, autoPlay: true, presetId: "dolly_in" };
 
 before(async () => {
   server = startServer(0);
@@ -56,6 +57,15 @@ test("POST / creates product + draft, returns 201 with id and editorUrl", async 
   assert.deepEqual(draft.configSnapshot, {
     name: "Test Chair",
     hotspotNavigation: { enabled: true, showNumbers: true },
+    lightingConfig: {
+      presentation: "studio",
+      ambientIntensity: 0.6,
+      dirIntensity: 1,
+      fillIntensity: 0.3,
+      shadowEnabled: true,
+      sun: { azimuthDegrees: 175, elevationDegrees: 24 },
+    },
+    schemaVersion: 3,
   });
 
   await prisma.productDraft.deleteMany({ where: { productId: body.id } });
@@ -123,7 +133,7 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: { name: "Editor Test", slug: "editor-test" },
+      configSnapshot: { name: "Editor Test", slug: "editor-test", introConfig: { enabled: true, autoPlay: false } },
       previewToken: randomUUID(),
     },
   });
@@ -137,6 +147,7 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     assert.equal(typeof body.checklist.valid, "boolean");
     assert.ok(Array.isArray(body.checklist.errors));
     assert.ok(Array.isArray(body.checklist.warnings));
+    assert.ok(body.checklist.errors.some((error) => error.code === "INTRO_ANIMATION_REQUIRED"));
     assert.equal(body.publishedConfig, null);
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
@@ -333,6 +344,81 @@ test("PATCH /:id/draft merges config into draft snapshot", async () => {
     assert.equal(draft.configSnapshot.name, "New Name");
     assert.equal(draft.configSnapshot.slug, "new-slug");
     assert.deepEqual(draft.configSnapshot.hotspotNavigation, { enabled: true, showNumbers: true });
+  } finally {
+    await prisma.productDraft.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+  }
+});
+
+test("PATCH /:id/draft persists Product Daylight safely and rejects an invalid window sun", async () => {
+  const productId = `daylight-${randomUUID().slice(0, 8)}`;
+  await prisma.product.create({ data: { id: productId, name: "Daylight", modelUrl: "" } });
+  await prisma.productDraft.create({
+    data: { id: randomUUID(), productId, configSnapshot: { name: "Daylight" }, previewToken: randomUUID() },
+  });
+
+  try {
+    const saved = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: {
+        lightingConfig: {
+          presentation: "daylight",
+          ambientIntensity: 0.4,
+          dirIntensity: 2,
+          fillIntensity: 0.2,
+          shadowEnabled: true,
+          sun: { azimuthDegrees: 205, elevationDegrees: 14 },
+          hdrPublicUrl: "https://assets.example/should-not-persist.hdr",
+        },
+      } }),
+    });
+    assert.equal(saved.response.status, 200);
+    const draft = await prisma.productDraft.findUniqueOrThrow({ where: { productId } });
+    assert.deepEqual(draft.configSnapshot.lightingConfig, {
+      presentation: "daylight",
+      ambientIntensity: 0.4,
+      dirIntensity: 2,
+      fillIntensity: 0.2,
+      shadowEnabled: true,
+      sun: { azimuthDegrees: 205, elevationDegrees: 14 },
+    });
+
+    const invalid = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: { lightingConfig: { presentation: "daylight", sun: { azimuthDegrees: 90, elevationDegrees: 22 } } } }),
+    });
+    assert.equal(invalid.response.status, 400);
+    assert.equal(invalid.body.details.validationErrors[0].code, "INVALID_PRODUCT_SUN_AZIMUTH");
+
+    const invalidDaylightView = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: {
+        viewMode: "showcase",
+        lightingConfig: { presentation: "daylight" },
+      } }),
+    });
+    assert.equal(invalidDaylightView.response.status, 400);
+    assert.ok(invalidDaylightView.body.details.validationErrors.some(
+      (error) => error.code === "INVALID_PRODUCT_DAYLIGHT_VIEW_MODE",
+    ));
+
+    await prisma.productDraft.update({
+      where: { productId },
+      data: {
+        configSnapshot: {
+          schemaVersion: 3,
+          name: "Daylight",
+          slug: productId,
+          viewMode: "showcase",
+          lightingConfig: { presentation: "daylight" },
+        },
+      },
+    });
+    const invalidPublish = await adminRequest(`/${productId}/publish`, { method: "POST" });
+    assert.equal(invalidPublish.response.status, 400);
+    assert.ok(invalidPublish.body.details.validationErrors.some(
+      (error) => error.code === "INVALID_PRODUCT_DAYLIGHT_VIEW_MODE",
+    ));
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
@@ -558,6 +644,7 @@ test("POST /:id/publish succeeds with valid draft, creates PublishedConfig, sets
         name: "Publishable",
         slug: "publishable",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
       },
       previewToken: randomUUID(),
     },
@@ -608,6 +695,7 @@ test("publish preserves schema-v2 hotspot style + easing in the config snapshot"
         name: "Styled",
         slug: "styled-hotspot",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         hotspots: [
           {
             localId: "hs-styled",
@@ -679,6 +767,7 @@ test("publish resolves hotspot action.media.assetKey to a public URL on the serv
         name: "Media Hotspot",
         slug: "media-hotspot",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         hotspots: [
           {
             localId: "hs-media",
@@ -1345,6 +1434,7 @@ test("POST /:id/validate checks gallery image assets", async () => {
         name: "Gallery Product",
         slug: "gallery-product",
         modelAssetId: modelAsset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         thumbnailAssetId: imageAsset.id,
         gallery: [{ id: "gallery-1", assetId: imageAsset.id, title: "Hero" }],
       },
@@ -1365,6 +1455,7 @@ test("POST /:id/validate checks gallery image assets", async () => {
           name: "Gallery Product",
           slug: "gallery-product",
           modelAssetId: modelAsset.id,
+          introConfig: REQUIRED_INTRO_ANIMATION,
           gallery: [{ id: "gallery-1", assetId: modelAsset.id, altText: "Wrong kind" }],
         },
       },
@@ -1434,6 +1525,7 @@ test("POST /:id/publish syncs tour steps to TourStep table with transitionPreset
         name: "Tour Sync Product",
         slug: "tour-sync-product",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         hotspotNavigation: { enabled: true, showNumbers: true },
         hotspots: [
           {
@@ -1588,6 +1680,7 @@ test("POST /:id/publish persists hotspot displayOrder matching the draft's autho
         name: "Hotspot Order Product",
         slug: "hotspot-order-product",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         hotspots: [
           { localId: "hs-b", title: "Second Authored", markerPosition: [1, 1, 0] },
           { localId: "hs-a", title: "First Authored", markerPosition: [0, 1, 0] },
@@ -1682,6 +1775,7 @@ test("POST /:id/publish syncs colors/materials to DB and writes defaultColorId t
         name: "Variant Product",
         slug: "variant-product",
         modelAssetId: asset.id,
+        introConfig: REQUIRED_INTRO_ANIMATION,
         colors: [
           { id: "color-aaa11111", label: "Midnight Blue", value: "#191970", preserveOriginal: false, targetMaterialNames: ["Body"] },
           { id: "color-bbb22222", label: "Ivory", value: "#fffff0", preserveOriginal: false, targetMaterialNames: ["Body"] },
@@ -1774,6 +1868,7 @@ test("POST /:id/publish treats original color as virtual and avoids duplicate Pr
             name: `Original ${productId}`,
             slug: productId,
             modelAssetId: asset.id,
+            introConfig: REQUIRED_INTRO_ANIMATION,
             colors: [
               { id: "original", label: "Original", value: null, preserveOriginal: true, targetMaterialNames: [] },
             ],
@@ -1826,6 +1921,7 @@ test("POST /:id/publish re-publish is idempotent — replaces color/material row
     name: "Repub Product",
     slug: "repub-product",
     modelAssetId: asset.id,
+    introConfig: REQUIRED_INTRO_ANIMATION,
     colors: [{ id: "color-orig1111", label: "Original", value: "#aaaaaa", preserveOriginal: false, targetMaterialNames: ["Body"] }],
     materials: [],
     defaultColorId: "color-orig1111",

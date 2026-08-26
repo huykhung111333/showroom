@@ -19,7 +19,7 @@ import {
   completeUpload,
   createUpload,
   loadAdminAsset,
-  loadAdminAssets,
+  loadAdminAssetsPage,
   loadUploadCapabilities,
   uploadAssetFile,
 } from "../adminApi";
@@ -92,7 +92,7 @@ export function GalleryPanel({ adminApiKey }) {
       loading: true,
       error: null,
     }));
-    loadAdminAssets(adminApiKey, {
+    loadAdminAssetsPage(adminApiKey, {
       kind: "IMAGE",
       status: "READY",
       limit: 48,
@@ -100,10 +100,10 @@ export function GalleryPanel({ adminApiKey }) {
       tags: ["PRODUCT_GALLERY", "CAPTURE"],
       signal: controller.signal,
     })
-      .then((items) => {
+      .then((page) => {
         if (!active) return;
         setImageLibrary({
-          items: sortImageAssets(items),
+          items: sortImageAssets(page.data),
           loading: false,
           loaded: true,
           error: null,

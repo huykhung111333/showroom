@@ -75,6 +75,41 @@ test("showroom: v1 snapshots opt into the legacy lighting profile without losing
   assert.deepEqual(result.lightingConfig.ceilingLights, snapshot.lightingConfig.ceilingLights);
 });
 
+test("product: v1 snapshots upgrade to a safe Studio lighting contract", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: 1,
+    name: "Legacy product",
+    lightingConfig: {
+      ambientIntensity: 0.8,
+      dirIntensity: 1.2,
+      hdrPublicUrl: "https://assets.example/studio.hdr",
+    },
+  });
+
+  assert.equal(result.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
+  assert.deepEqual(result.lightingConfig, {
+    presentation: "studio",
+    ambientIntensity: 0.8,
+    dirIntensity: 1.2,
+    fillIntensity: 0.36,
+    shadowEnabled: true,
+    sun: { azimuthDegrees: 175, elevationDegrees: 24 },
+  });
+});
+
+test("product: v2 Daylight snapshots upgrade to the safe window-facing defaults", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: 2,
+    lightingConfig: {
+      presentation: "daylight",
+      sun: { azimuthDegrees: 180, elevationDegrees: 45 },
+    },
+  });
+
+  assert.equal(result.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
+  assert.deepEqual(result.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
+});
+
 test("showroom: writes keep placement identity but omit resolved runtime URLs", () => {
   const result = prepareShowroomConfigSnapshotForWrite({
     placements: [{

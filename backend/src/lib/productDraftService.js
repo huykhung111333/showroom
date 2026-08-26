@@ -12,6 +12,7 @@ import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./pr
 import { evaluateModelComplexity } from "./modelComplexity.js";
 import { normalizeProductConfigSnapshot } from "./configSnapshotVersioning.js";
 import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
+import { normalizeProductLightingConfig, validateProductLightingConfig } from "./productLightingConfig.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -54,6 +55,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
             : {}),
           ...nextConfig,
         });
+    assertValidProductLightingConfiguration(merged);
     const listProjection = buildDraftListProjection(merged, existing);
 
     if (baseRevision != null) {
@@ -86,6 +88,7 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
   }
 
   const configSnapshot = normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {}));
+  assertValidProductLightingConfiguration(configSnapshot);
   try {
     return await client.productDraft.create({
       data: {
@@ -132,10 +135,10 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   });
   if (!product) throw new ApiError(404, "Product not found");
 
-  const config = (product.draft?.configSnapshot &&
+  const config = normalizeProductConfigSnapshot((product.draft?.configSnapshot &&
     typeof product.draft.configSnapshot === "object")
     ? product.draft.configSnapshot
-    : {};
+    : {});
 
   await assertProductDraftReferencesAccessible(
     actor,
@@ -150,6 +153,8 @@ export async function validateProductDraftForPublish(productId, actor, client = 
 
   const errors = [];
   const warnings = [];
+
+  errors.push(...validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode }));
 
   errors.push(...validateSceneCollectionIds(config.gallery, {
     path: "gallery",
@@ -220,6 +225,14 @@ export async function validateProductDraftForPublish(productId, actor, client = 
         });
       }
     }
+  }
+
+  if (config.introConfig?.enabled !== true || config.introConfig?.autoPlay !== true) {
+    errors.push({
+      code: "INTRO_ANIMATION_REQUIRED",
+      field: "introConfig",
+      message: "An enabled intro animation is required to publish",
+    });
   }
 
   const thumbnailAssetId = config.thumbnailAssetId ?? product.thumbnailAssetId;
@@ -592,8 +605,23 @@ export async function publishProductDraft(productId, actor, client = prisma) {
 }
 
 function normalizeDraftEnvironment(config) {
-  if (!("environmentConfig" in config)) return config;
-  return { ...config, environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig) };
+  const lightingErrors = validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode });
+  if (lightingErrors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: lightingErrors });
+  }
+
+  const normalized = "environmentConfig" in config
+    ? { ...config, environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig) }
+    : config;
+  if (!("lightingConfig" in normalized)) return normalized;
+  return { ...normalized, lightingConfig: normalizeProductLightingConfig(normalized.lightingConfig) };
+}
+
+function assertValidProductLightingConfiguration(config) {
+  const lightingErrors = validateProductLightingConfig(config?.lightingConfig, { viewMode: config?.viewMode });
+  if (lightingErrors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: lightingErrors });
+  }
 }
 
 export async function preflightProductPublishAssets(productId, client = prisma) {
@@ -865,11 +893,11 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
 
   const newId = randomUUID();
   const baseConfig = source.draft?.configSnapshot ?? {};
-  const newConfig = {
+  const newConfig = normalizeProductConfigSnapshot({
     ...baseConfig,
     name,
     slug: undefined,
-  };
+  });
   return client.$transaction(async (tx) => {
     // The draft snapshot and Product relation are both copied and may diverge.
     // Validate independently so a valid snapshot cannot mask a cross-org
@@ -890,7 +918,7 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
         createdByUserId: actor?.userId ?? null,
         environmentConfig: source.environmentConfig,
         floorConfig: source.floorConfig,
-        lightingConfig: source.lightingConfig,
+        lightingConfig: normalizeProductLightingConfig(source.lightingConfig),
         cameraConfig: source.cameraConfig,
         introConfig: source.introConfig,
       },
@@ -926,7 +954,7 @@ async function extractLiveFields(config, product, client = prisma) {
   if (config.thumbnailAssetId !== undefined) fields.thumbnailAssetId = config.thumbnailAssetId ?? null;
   if (config.environmentConfig !== undefined) fields.environmentConfig = normalizeProductEnvironmentConfig(config.environmentConfig);
   if (config.floorConfig !== undefined) fields.floorConfig = config.floorConfig ?? null;
-  if (config.lightingConfig !== undefined) fields.lightingConfig = config.lightingConfig ?? null;
+  if (config.lightingConfig !== undefined) fields.lightingConfig = normalizeProductLightingConfig(config.lightingConfig);
   if (config.cameraConfig !== undefined) fields.cameraConfig = config.cameraConfig ?? null;
   if (config.introConfig !== undefined) fields.introConfig = config.introConfig ?? null;
   fields.defaultColorId = config.defaultColorId ?? null;

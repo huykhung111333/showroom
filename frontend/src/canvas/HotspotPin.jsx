@@ -95,7 +95,7 @@ export function HotspotPin({ active = false, content = null, frameInterval = 1, 
   });
 
   return (
-    <Html position={position} center>
+    <Html position={position} center zIndexRange={[9, 0]}>
       <button
         ref={buttonRef}
         type="button"

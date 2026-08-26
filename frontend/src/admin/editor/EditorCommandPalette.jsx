@@ -1,7 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Command } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Box,
+  Clapperboard,
+  Command,
+  Eye,
+  Focus,
+  Image,
+  Layers3,
+  MapPin,
+  Palette,
+  Redo2,
+  Save,
+  Send,
+  Undo2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
+import { createProductEditorCommandItems } from "./productEditorCommands";
+
+const commandIcons = {
+  "workspace:asset": Box,
+  "workspace:settings": Palette,
+  "workspace:gallery": Image,
+  "workspace:variants": Layers3,
+  "workspace:hotspot": MapPin,
+  "workspace:intro": Clapperboard,
+  "workspace:preview": Eye,
+  publish: Send,
+  save: Save,
+  undo: Undo2,
+  redo: Redo2,
+  focus: Focus,
+};
 
 export function EditorCommandPalette() {
   const { t } = useTranslation("editor");
@@ -15,28 +45,34 @@ export function EditorCommandPalette() {
   const triggerSave = useProductEditorStore((state) => state._triggerImmediateSave);
   const toggleCanvasFocusMode = useProductEditorStore((state) => state.toggleCanvasFocusMode);
 
-  const commands = useMemo(() => [
-    ...[
-      ["asset", "product"],
-      ["settings", "appearance"],
-      ["gallery", "media"],
-      ["variants", "variants"],
-      ["hotspot", "annotations"],
-      ["intro", "presentation"],
-      ["preview", "preview"],
-    ].map(([mode, label]) => ({
-      id: `workspace-${mode}`,
-      label: t("commandPalette.openWorkspace", { workspace: t(`commandPalette.workspaces.${label}`) }),
-      run: () => setEditorMode(mode),
-    })),
-    { id: "publish", label: t("commandPalette.openPublish"), run: () => setInspectorTab("publish") },
-    { id: "save", label: t("commandPalette.save"), run: triggerSave },
-    { id: "undo", label: t("commandPalette.undo"), run: undoDraft },
-    { id: "redo", label: t("commandPalette.redo"), run: redoDraft },
-    { id: "focus", label: t("commandPalette.focusCanvas"), run: toggleCanvasFocusMode },
-  ], [redoDraft, setEditorMode, setInspectorTab, t, toggleCanvasFocusMode, triggerSave, undoDraft]);
+  const executeCommand = useCallback((id) => {
+    if (id.startsWith("workspace:")) {
+      setEditorMode(id.slice("workspace:".length));
+      return;
+    }
+    if (id === "publish") setInspectorTab("publish");
+    if (id === "save") triggerSave();
+    if (id === "undo") undoDraft();
+    if (id === "redo") redoDraft();
+    if (id === "focus") toggleCanvasFocusMode();
+  }, [redoDraft, setEditorMode, setInspectorTab, toggleCanvasFocusMode, triggerSave, undoDraft]);
+  const commands = useMemo(
+    () => createProductEditorCommandItems(t, { execute: executeCommand }),
+    [executeCommand, t],
+  );
 
-  const filteredCommands = commands.filter((command) => command.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filteredCommands = commands.filter((command) => (
+    command.label.toLocaleLowerCase().includes(normalizedQuery)
+    || command.description?.toLocaleLowerCase().includes(normalizedQuery)
+  ));
+  const commandGroups = [
+    { id: "workspace", label: t("commandPalette.groups.workspace") },
+    { id: "actions", label: t("commandPalette.groups.actions") },
+  ].map((group) => ({
+    ...group,
+    commands: filteredCommands.filter((command) => command.group === group.id),
+  })).filter((group) => group.commands.length > 0);
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -82,10 +118,23 @@ export function EditorCommandPalette() {
               }}
             />
             <div className="pe-command-results" role="listbox">
-              {filteredCommands.map((command) => (
-                <button key={command.id} type="button" role="option" aria-selected="false" onClick={() => execute(command)}>
-                  {command.label}
-                </button>
+              {commandGroups.map((group) => (
+                <div key={group.id} className={`pe-command-group pe-command-group--${group.id}`} role="group" aria-label={group.label}>
+                  <div className="pe-command-group__label">{group.label}</div>
+                  {group.commands.map((command) => {
+                    const Icon = commandIcons[command.id] ?? Command;
+                    return (
+                      <button key={command.id} type="button" role="option" aria-selected="false" onClick={() => execute(command)}>
+                        <span className="pe-command-result__icon" aria-hidden="true"><Icon size={16} /></span>
+                        <span className="pe-command-result__content">
+                          <span className="pe-command-result__label">{command.label}</span>
+                          {command.description && <span className="pe-command-result__description">{command.description}</span>}
+                        </span>
+                        {command.shortcut && <kbd className="pe-command-result__shortcut">{command.shortcut}</kbd>}
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
               {filteredCommands.length === 0 && <p>{t("commandPalette.noResults")}</p>}
             </div>

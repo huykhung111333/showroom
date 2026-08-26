@@ -4,8 +4,10 @@ import { useGLTF } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
 import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
-import { ProductKeyLight } from "../../canvas/ProductKeyLight";
 import { ProductEnvironment } from "../../canvas/ProductEnvironment";
+import { ProductDaylightRoom } from "../../canvas/ProductDaylightRoom";
+import { ProductLightingRig } from "../../canvas/ProductLightingRig";
+import { isDaylightRoomVisible } from "../../canvas/productLighting";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -190,32 +192,23 @@ class ModelErrorBoundary extends Component {
 export function EditorScene({
   activeColor, activeMaterial, modelUrl, draftConfig, environmentRetryToken = 0, environmentTimedOut = false,
   modelRetryToken = 0, modelTimedOut = false, selectedMaterialTargetName, viewMode,
-  onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile,
+  onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile, lightingTarget,
 }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
   const environmentConfig = draftConfig?.environmentConfig ?? null;
 
   const isShowcase = viewMode === "showcase";
-  const showHdrBackground = shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const daylightRoomVisible = isDaylightRoomVisible(lighting, viewMode);
+  const showHdrBackground = !daylightRoomVisible && shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = !daylightRoomVisible && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const ambientIntensity = lighting.ambientIntensity ?? 0.6;
-  const dirIntensity = lighting.dirIntensity ?? 1.0;
-  const shadowEnabled = lighting.shadowEnabled !== false;
-  const showFloor = !isShowcase && floor.visible !== false;
-  const showGrid  = !isShowcase && floor.showGrid !== false;
+  const showFloor = !daylightRoomVisible && !isShowcase && floor.visible !== false;
+  const showGrid  = !daylightRoomVisible && !isShowcase && floor.showGrid !== false;
 
   return (
     <>
-      {/* Ambient */}
-      <ambientLight intensity={ambientIntensity} />
-
-      {/* Key light */}
-      <ProductKeyLight intensity={dirIntensity} castShadow={shadowEnabled && qualityProfile?.shadowEnabled !== false} shadowMapSize={qualityProfile?.shadowMapSize} />
-
-      {/* Fill light */}
-      <directionalLight position={[-3, 4, -3]} intensity={dirIntensity * 0.3} />
+      <ProductLightingRig lightingConfig={lighting} qualityProfile={qualityProfile} target={lightingTarget} />
 
       {/* Environment */}
       <ProductEnvironment
@@ -229,6 +222,7 @@ export function EditorScene({
         timedOut={environmentTimedOut}
       />
       {showFallbackBackground && <ShowcaseBackground />}
+      {daylightRoomVisible && <ProductDaylightRoom />}
 
       {/* Floor grid */}
       {showGrid && (

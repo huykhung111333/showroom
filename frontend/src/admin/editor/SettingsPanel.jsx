@@ -3,6 +3,14 @@ import { useTranslation } from "react-i18next";
 import { Camera, Library, RotateCcw } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
+import { resolveZoomLimits, resolveZoomOutMode } from "../../viewer/viewerConfig";
+import {
+  createProductLightingPreset,
+  normalizeProductLightingConfig,
+  PRODUCT_LIGHTING_PRESENTATIONS,
+  PRODUCT_SUN_LIMITS,
+  PRODUCT_SUN_PRESETS,
+} from "../../canvas/productLighting";
 import { PresetPickerModal } from "./PresetPickerModal";
 import { EditorIconButton } from "./EditorIconButton";
 import { loadAdminEnvironments } from "../adminApi";
@@ -23,13 +31,14 @@ export function SettingsPanel({ adminApiKey }) {
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
   const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
+  const modelFrame = useProductEditorStore((s) => s.modelFrame);
   const [presetModal, setPresetModal] = useState(null);
   const [environmentCatalog, setEnvironmentCatalog] = useState({ loading: true, items: [], error: false });
 
   useEffect(() => {
     const controller = new AbortController();
     loadAdminEnvironments(adminApiKey, { status: "PUBLIC", signal: controller.signal })
-      .then((items) => setEnvironmentCatalog({ loading: false, items: Array.isArray(items) ? items : items.data ?? [], error: false }))
+      .then((page) => setEnvironmentCatalog({ loading: false, items: page.data, error: false }))
       .catch((error) => {
         if (error.name !== "AbortError") setEnvironmentCatalog({ loading: false, items: [], error: true });
       });
@@ -38,6 +47,18 @@ export function SettingsPanel({ adminApiKey }) {
 
   function updateSection(section, patch) {
     updateConfig({ [section]: { ...(draftConfig[section] ?? {}), ...patch } });
+  }
+
+  function updateLighting(patch) {
+    const current = normalizeProductLightingConfig(draftConfig.lightingConfig);
+    const next = {
+      ...current,
+      ...patch,
+      sun: patch.sun ? { ...current.sun, ...patch.sun } : current.sun,
+    };
+    updateConfig({
+      lightingConfig: normalizeProductLightingConfig(next),
+    });
   }
 
   function setCameraViewFromCurrent() {
@@ -57,25 +78,40 @@ export function SettingsPanel({ adminApiKey }) {
   );
   const selectedEnvironmentAvailable = !environmentId || readyEnvironments.some((item) => item.id === environmentId);
   const floor = draftConfig.floorConfig ?? {};
-  const lighting = draftConfig.lightingConfig ?? {};
+  const lighting = normalizeProductLightingConfig(draftConfig.lightingConfig);
+  const isShowcase = (draftConfig.viewMode ?? "orbit") === "showcase";
+  const isDaylight = lighting.presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT;
   const camera = draftConfig.cameraConfig ?? {};
   const hdrBackgroundVisible = Boolean(environmentId) && selectedEnvironmentAvailable && env.showBackground !== false;
   const hdrBlur = clamp(Number(env.backgroundBlurriness ?? DEFAULT_HDR_BACKGROUND_BLUR), 0, 1);
   const minZoom = normalizeZoom(camera.minDistance, DEFAULT_MIN_ZOOM);
-  const maxZoom = normalizeZoom(camera.maxDistance, DEFAULT_MAX_ZOOM);
+  const zoomOutMode = resolveZoomOutMode(camera);
+  const maxZoom = resolveZoomLimits(camera, modelFrame).maxDistance;
 
   function updateZoomLimit(key, rawValue) {
     const value = normalizeZoom(rawValue, key === "minDistance" ? DEFAULT_MIN_ZOOM : DEFAULT_MAX_ZOOM);
     if (key === "minDistance") {
       const nextMin = clamp(value, MIN_ZOOM_LIMIT, Math.max(MIN_ZOOM_LIMIT, maxZoom - ZOOM_GAP));
       const nextMax = Math.max(maxZoom, nextMin + ZOOM_GAP);
-      updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax) });
+      updateSection("cameraConfig", zoomOutMode === "auto"
+        ? { minDistance: roundZoom(nextMin) }
+        : { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax), zoomOutMode: "manual" });
       return;
     }
 
     const nextMax = clamp(value, Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP), MAX_ZOOM_LIMIT);
     const nextMin = Math.min(minZoom, nextMax - ZOOM_GAP);
-    updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax) });
+    updateSection("cameraConfig", { minDistance: roundZoom(nextMin), maxDistance: roundZoom(nextMax), zoomOutMode: "manual" });
+  }
+
+  function setAutomaticZoomOut(enabled) {
+    if (!enabled) {
+      updateSection("cameraConfig", { maxDistance: roundZoom(maxZoom), zoomOutMode: "manual" });
+      return;
+    }
+    const { maxDistance, ...withoutManualLimit } = camera;
+    void maxDistance;
+    updateConfig({ cameraConfig: { ...withoutManualLimit, zoomOutMode: "auto" } });
   }
 
   function updateEnvironment(patch) {
@@ -109,8 +145,6 @@ export function SettingsPanel({ adminApiKey }) {
           onClose={() => setPresetModal(null)}
         />
       )}
-
-      <h2 className="pe-workspace-heading">{t("settingsPanel.appearance")}</h2>
 
       <ViewGroup title={t("settingsPanel.environment")}>
         <ControlRow label={t("settingsPanel.hdr")}>
@@ -146,13 +180,76 @@ export function SettingsPanel({ adminApiKey }) {
       </ViewGroup>
 
       <ViewGroup
-        title={t("settingsPanel.floor")}
+        title={t("settingsPanel.floorAndLighting")}
         action={
-          <EditorIconButton aria-label={t("settingsPanel.browseFloorPresets")} tooltip={t("settingsPanel.browseFloorPresets")} onClick={() => setPresetModal("floor")}>
-            <Library size={14} strokeWidth={1.9} />
-          </EditorIconButton>
+          <>
+            <EditorIconButton aria-label={t("settingsPanel.browseFloorPresets")} tooltip={t("settingsPanel.browseFloorPresets")} onClick={() => setPresetModal("floor")}>
+              <Library size={14} strokeWidth={1.9} />
+            </EditorIconButton>
+            <EditorIconButton aria-label={t("settingsPanel.browseLightingPresets")} tooltip={t("settingsPanel.browseLightingPresets")} onClick={() => setPresetModal("lighting")}>
+              <Library size={14} strokeWidth={1.9} />
+            </EditorIconButton>
+          </>
         }
       >
+        <ControlRow label={t("settingsPanel.presentation")}>
+          <div className="pe-view-segment" role="group" aria-label={t("settingsPanel.presentation")}>
+            {[PRODUCT_LIGHTING_PRESENTATIONS.STUDIO, PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT].map((presentation) => {
+              const active = lighting.presentation === presentation;
+              return (
+                <button
+                  key={presentation}
+                  type="button"
+                  className={active ? "is-active" : ""}
+                  aria-pressed={active}
+                  aria-describedby={presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && isShowcase ? "product-daylight-unavailable" : undefined}
+                  disabled={presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && isShowcase}
+                  onClick={() => updateConfig({ lightingConfig: createProductLightingPreset(presentation) })}
+                >
+                  {t(`settingsPanel.presentations.${presentation}`)}
+                </button>
+              );
+            })}
+          </div>
+        </ControlRow>
+        {isShowcase && (
+          <p className="pe-muted" id="product-daylight-unavailable">{t("settingsPanel.daylightUnavailableInShowcase")}</p>
+        )}
+        {lighting.presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && (
+          <>
+            <ControlRow label={t("settingsPanel.sunPresets")}>
+              <div className="pe-view-three-up" role="group" aria-label={t("settingsPanel.sunPresets")}>
+                {Object.entries(PRODUCT_SUN_PRESETS).map(([name, sun]) => (
+                  <button key={name} type="button" onClick={() => updateLighting({ sun })}>
+                    {t(`settingsPanel.sun.${name.toLowerCase()}`)}
+                  </button>
+                ))}
+              </div>
+            </ControlRow>
+            <ControlRow label={t("settingsPanel.sunAzimuth")}>
+              <input
+                className="pe-view-select"
+                max={PRODUCT_SUN_LIMITS.maxAzimuthDegrees}
+                min={PRODUCT_SUN_LIMITS.minAzimuthDegrees}
+                onChange={(event) => updateLighting({ sun: { azimuthDegrees: Number(event.target.value) } })}
+                step="1"
+                type="number"
+                value={lighting.sun.azimuthDegrees}
+              />
+            </ControlRow>
+            <ControlRow label={t("settingsPanel.sunElevation")}>
+              <input
+                className="pe-view-select"
+                max={PRODUCT_SUN_LIMITS.maxElevationDegrees}
+                min={PRODUCT_SUN_LIMITS.minElevationDegrees}
+                onChange={(event) => updateLighting({ sun: { elevationDegrees: Number(event.target.value) } })}
+                step="1"
+                type="number"
+                value={lighting.sun.elevationDegrees}
+              />
+            </ControlRow>
+          </>
+        )}
         <ToggleRow
           checked={floor.visible !== false}
           label={t("settingsPanel.floor")}
@@ -171,45 +268,44 @@ export function SettingsPanel({ adminApiKey }) {
             </div>
           </ControlRow>
         )}
-      </ViewGroup>
-
-      <ViewGroup
-        title={t("settingsPanel.lighting")}
-        action={
-          <EditorIconButton aria-label={t("settingsPanel.browseLightingPresets")} tooltip={t("settingsPanel.browseLightingPresets")} onClick={() => setPresetModal("lighting")}>
-            <Library size={14} strokeWidth={1.9} />
-          </EditorIconButton>
-        }
-      >
         <SliderRow
           label={t("settingsPanel.ambient")}
           max="2"
           min="0"
           step="0.05"
-          value={lighting.ambientIntensity ?? 0.6}
-          valueLabel={`${((lighting.ambientIntensity ?? 0.6) * 100).toFixed(0)}%`}
-          onChange={(value) => updateSection("lightingConfig", { ambientIntensity: value })}
+          value={lighting.ambientIntensity}
+          valueLabel={`${(lighting.ambientIntensity * 100).toFixed(0)}%`}
+          onChange={(value) => updateLighting({ ambientIntensity: value })}
         />
         <SliderRow
           label={t("settingsPanel.keyLight")}
           max="3"
           min="0"
           step="0.05"
-          value={lighting.dirIntensity ?? 1.0}
-          valueLabel={`${((lighting.dirIntensity ?? 1.0) * 100).toFixed(0)}%`}
-          onChange={(value) => updateSection("lightingConfig", { dirIntensity: value })}
+          value={lighting.dirIntensity}
+          valueLabel={`${(lighting.dirIntensity * 100).toFixed(0)}%`}
+          onChange={(value) => updateLighting({ dirIntensity: value })}
+        />
+        <SliderRow
+          label={t("settingsPanel.fillLight")}
+          max="2"
+          min="0"
+          step="0.05"
+          value={lighting.fillIntensity}
+          valueLabel={`${(lighting.fillIntensity * 100).toFixed(0)}%`}
+          onChange={(value) => updateLighting({ fillIntensity: value })}
         />
         <ToggleRow
-          checked={lighting.shadowEnabled !== false}
+          checked={lighting.shadowEnabled}
           label={t("settingsPanel.shadows")}
-          onChange={(checked) => updateSection("lightingConfig", { shadowEnabled: checked })}
+          onChange={(checked) => updateLighting({ shadowEnabled: checked })}
         />
       </ViewGroup>
 
       <h2 className="pe-workspace-heading" data-editor-focus="experience" tabIndex={-1}>{t("settingsPanel.experience")}</h2>
 
       <ViewGroup title={t("settingsPanel.publicViewMode")}>
-        <div className="pe-view-segment" role="radiogroup" aria-label={t("settingsPanel.publicViewMode")}>
+        <div className="pe-view-segment" role="group" aria-label={t("settingsPanel.publicViewMode")}>
           {VIEW_MODES.map((mode) => {
             const active = (draftConfig.viewMode ?? "orbit") === mode.value;
             return (
@@ -218,6 +314,8 @@ export function SettingsPanel({ adminApiKey }) {
                 type="button"
                 className={active ? "is-active" : ""}
                 aria-pressed={active}
+                aria-describedby={mode.value === "showcase" && isDaylight ? "product-showcase-unavailable" : undefined}
+                disabled={mode.value === "showcase" && isDaylight}
                 onClick={() => updateConfig({ viewMode: mode.value })}
               >
                 {t(mode.labelKey)}
@@ -225,6 +323,9 @@ export function SettingsPanel({ adminApiKey }) {
             );
           })}
         </div>
+        {isDaylight && (
+          <p className="pe-muted" id="product-showcase-unavailable">{t("settingsPanel.showcaseUnavailableInDaylight")}</p>
+        )}
       </ViewGroup>
 
       <ViewGroup
@@ -270,12 +371,18 @@ export function SettingsPanel({ adminApiKey }) {
         />
         <SliderRow
           label={t("settingsPanel.maxZoom")}
+          disabled={zoomOutMode === "auto"}
           max={MAX_ZOOM_LIMIT}
           min={Math.min(MAX_ZOOM_LIMIT, minZoom + ZOOM_GAP)}
           step="0.5"
           value={maxZoom}
           valueLabel={maxZoom.toFixed(1)}
           onChange={(value) => updateZoomLimit("maxDistance", value)}
+        />
+        <ToggleRow
+          checked={zoomOutMode === "auto"}
+          label={t("settingsPanel.automaticZoomOut")}
+          onChange={setAutomaticZoomOut}
         />
       </ViewGroup>
     </div>

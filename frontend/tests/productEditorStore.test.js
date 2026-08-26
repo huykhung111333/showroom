@@ -283,6 +283,55 @@ describe("useProductEditorStore", () => {
       getState().setEditorMode("invalid-mode");
       assert.equal(getState().editorMode, "settings");
     });
+
+    it("returns from preview to the authoring workspace that opened it", () => {
+      getState().setEditorMode("hotspot");
+      getState().setEditorMode("preview");
+
+      assert.equal(getState().editorMode, "preview");
+      assert.equal(getState().previewReturnMode, "hotspot");
+
+      getState().exitPreview();
+
+      assert.equal(getState().editorMode, "hotspot");
+      assert.equal(getState().previewReturnMode, null);
+    });
+
+    it("does not replace the preview return workspace when preview is requested twice", () => {
+      getState().setEditorMode("gallery");
+      getState().setEditorMode("preview");
+      getState().setEditorMode("preview");
+      getState().exitPreview();
+
+      assert.equal(getState().editorMode, "gallery");
+    });
+
+    it("cancels a hotspot placement or move when leaving the Hotspots workspace", () => {
+      getState().setEditorMode("hotspot");
+      getState().setHotspotPlacementMode("surface");
+      getState().setEditorMode("gallery");
+
+      assert.equal(getState().editorMode, "gallery");
+      assert.equal(getState().hotspotPlacementMode, "idle");
+      assert.equal(getState().movingHotspotLocalId, null);
+
+      getState().setEditorMode("hotspot");
+      getState().startMovingHotspot("hotspot-1");
+      getState().setEditorMode("preview");
+
+      assert.equal(getState().hotspotPlacementMode, "idle");
+      assert.equal(getState().movingHotspotLocalId, null);
+    });
+
+    it("clears the selected hotspot when leaving the Hotspots workspace", () => {
+      getState().setEditorMode("hotspot");
+      getState().selectHotspot("hotspot-1");
+
+      getState().setEditorMode("gallery");
+
+      assert.equal(getState().editorMode, "gallery");
+      assert.equal(getState().selectedHotspotLocalId, null);
+    });
   });
 
   describe("gallery actions", () => {
@@ -1155,6 +1204,14 @@ describe("useProductEditorStore", () => {
       assert.deepEqual(getState().currentCameraState, { position: [2, 3, 4], target: [0.5, 0, -1] });
       assert.equal(getState().isDirty, false);
       assert.equal(getState()._autosaveTimer, timerBefore);
+    });
+
+    it("stores the normalized model frame only for the current editor session", () => {
+      getState().setModelFrame({ center: [0, 1, 0], size: [2, 2, 0.5] });
+      assert.deepEqual(getState().modelFrame, { center: [0, 1, 0], size: [2, 2, 0.5] });
+
+      getState().init("prod-2", { name: "Next", status: "DRAFT" }, { name: "Next" }, null, null);
+      assert.equal(getState().modelFrame, null);
     });
 
     it("addTourStep can capture the current editor camera state", () => {

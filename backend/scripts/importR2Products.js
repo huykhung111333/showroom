@@ -21,6 +21,7 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { createAdminClient } from "../../scripts/lib/adminClient.js";
+import { readAdminListEnvelope } from "../../scripts/lib/adminListEnvelope.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
@@ -102,9 +103,9 @@ async function ensureAsset(key, dryRun) {
     return create.json;
   }
   if (create.status === 409 || (create.json?.message ?? "").includes("already exists")) {
-    const list = await api("GET", `/api/admin/assets?kind=MODEL`, null);
+    const list = await api("GET", `/api/admin/assets?kind=MODEL&q=${encodeURIComponent(key)}&limit=100&offset=0`, null);
     if (list.ok) {
-      const existing = list.json.find((a) => a.key === key);
+      const existing = readAdminListEnvelope(list.json, "asset lookup").data.find((a) => a.key === key);
       if (existing) {
         console.log(`    Asset already exists: ${existing.id} status=${existing.status}`);
         return existing;
@@ -140,9 +141,9 @@ async function ensureProduct(pid, name, key, config, dryRun) {
     return create.json;
   }
   if (create.status === 409 || (create.json?.message ?? "").toLowerCase().includes("unique")) {
-    const list = await api("GET", "/api/admin/products");
+    const list = await api("GET", `/api/admin/products?q=${encodeURIComponent(pid)}&limit=100&offset=0`);
     if (list.ok) {
-      const existing = list.json.find((p) => p.id === pid);
+      const existing = readAdminListEnvelope(list.json, "product lookup").data.find((p) => p.id === pid);
       if (existing) {
         console.log(`    Product already exists: ${existing.id} status=${existing.status}`);
         return existing;

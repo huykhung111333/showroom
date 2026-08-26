@@ -5,7 +5,7 @@ import { getAnchorLabel } from "../../canvas/hotspotAnchors";
 import { listHotspotLayers } from "../../canvas/hotspotLayers";
 import { normalizeFocus } from "../../canvas/hotspotSchema";
 import { RichBodyText } from "../../canvas/RichBodyText";
-import { loadAdminAssets } from "../adminApi";
+import { loadAdminAssetsPage } from "../adminApi";
 import { computeHotspotCameraPosition, useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
@@ -466,16 +466,16 @@ function HotspotMediaField({ adminApiKey, media, onChange }) {
     fetchedRef.current = true;
     let active = true;
     setLibrary((state) => ({ ...state, loading: true, error: null }));
-    loadAdminAssets(adminApiKey, {
+    loadAdminAssetsPage(adminApiKey, {
       kind: "IMAGE",
       status: "READY",
       limit: 48,
       excludePreviewOutputs: true,
       tags: ["HOTSPOT_MEDIA", "CAPTURE", "PRODUCT_GALLERY"],
     })
-      .then((items) => {
+      .then((page) => {
         if (!active) return;
-        setLibrary({ items: Array.isArray(items) ? items : [], loading: false, loaded: true, error: null });
+        setLibrary({ items: page.data, loading: false, loaded: true, error: null });
       })
       .catch((error) => {
         if (!active) return;

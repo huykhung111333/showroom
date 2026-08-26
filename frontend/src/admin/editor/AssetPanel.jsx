@@ -6,7 +6,7 @@ import {
   cancelUpload,
   completeUpload,
   createUpload,
-  loadAdminAssets,
+  loadAdminAssetsPage,
   loadUploadCapabilities,
   uploadAssetFile,
 } from "../adminApi";
@@ -15,7 +15,7 @@ import { AdminError } from "../AdminCommon";
 import { EditorIconButton } from "./EditorIconButton";
 import { EditorSection, EditorSectionHeader } from "./EditorPanelPrimitives";
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 8;
 
 function DropZone({ disabled, onFile }) {
   const { t } = useTranslation("editor");
@@ -259,9 +259,9 @@ export function AssetPanel({ adminApiKey }) {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    loadAdminAssets(adminApiKey, { kind: "MODEL", signal: ctrl.signal })
-      .then((items) => {
-        setAssets(items.filter((a) => a.key.startsWith("models/")));
+    loadAdminAssetsPage(adminApiKey, { kind: "MODEL", limit: 100, signal: ctrl.signal })
+      .then((page) => {
+        setAssets(page.data.filter((a) => a.key.startsWith("models/")));
         setLoadState((state) => ({ ...state, assets: "ready", assetsError: null }));
       })
       .catch((error) => {

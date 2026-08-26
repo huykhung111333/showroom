@@ -1,9 +1,11 @@
 import { ApiError } from "../middleware/errors.js";
 import { assertReadyAsset } from "./assetService.js";
+import { previewJobInclude } from "./assetPreviewService.js";
+import { resolveContentVisual } from "./contentVisualService.js";
 import { storageProvider } from "./storageProvider.js";
 
 export const productConfigInclude = {
-  modelAsset: true,
+  modelAsset: { include: previewJobInclude },
   thumbnailAsset: true,
   publishedConfig: true,
   hotspots: { orderBy: { displayOrder: "asc" } },
@@ -15,7 +17,7 @@ export const productConfigInclude = {
 export function serializeProduct(req, product) {
   const { modelAsset, thumbnailAsset, publishedConfig, draft: _draft, ...productFields } = product;
   const modelKey = modelAsset?.key ?? (product.modelUrl || null);
-  const thumbnailKey = thumbnailAsset?.key ?? null;
+  const visual = resolveContentVisual(req, { manualAsset: thumbnailAsset, sourceAsset: modelAsset });
   const snapshot = publishedConfig?.configSnapshot && typeof publishedConfig.configSnapshot === "object"
     ? publishedConfig.configSnapshot
     : null;
@@ -28,7 +30,8 @@ export function serializeProduct(req, product) {
       : undefined,
     modelKey,
     modelUrl: modelKey ? storageProvider.resolvePublicUrl(modelKey, req) : null,
-    thumbnailUrl: thumbnailKey ? storageProvider.resolvePublicUrl(thumbnailKey, req) : null,
+    thumbnailUrl: visual.url,
+    visual,
     modelAsset: modelAsset
       ? {
           id: modelAsset.id,
