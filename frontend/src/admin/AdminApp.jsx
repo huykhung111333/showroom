@@ -38,6 +38,7 @@ import { OrganizationsPage, UsersPage } from "./AccountPages.jsx";
 import { ADMIN_SIDEBAR_MODES, readAdminSidebarMode, writeAdminSidebarMode } from "./sidebarPreference.js";
 import { SHOWROOM_EDITOR_VIEWPORT_QUERY } from "./showroomEditorViewport.js";
 import { ADMIN_ROUTE_TITLE_KEYS } from "./adminDocumentTitles.js";
+import { clearAdminListCache } from "./primitives/adminListCache.js";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
 // mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
@@ -45,12 +46,16 @@ import { ADMIN_ROUTE_TITLE_KEYS } from "./adminDocumentTitles.js";
 // updates once mounted.
 initAdminTheme();
 
-const ProductListPage = lazy(() => import("./ProductsPage").then((m) => ({ default: m.ProductListPage })));
+const loadProductListPage = () => import("./ProductsPage");
+const loadShowroomsPage = () => import("./ShowroomsPage");
+const loadEnvironmentListPage = () => import("./EnvironmentPages");
+const loadAssetListPage = () => import("./AssetPages");
+const ProductListPage = lazy(() => loadProductListPage().then((m) => ({ default: m.ProductListPage })));
 const AssetCreatePage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetCreatePage })));
-const AssetListPage = lazy(() => import("./AssetPages").then((m) => ({ default: m.AssetListPage })));
-const EnvironmentListPage = lazy(() => import("./EnvironmentPages").then((m) => ({ default: m.EnvironmentListPage })));
+const AssetListPage = lazy(() => loadAssetListPage().then((m) => ({ default: m.AssetListPage })));
+const EnvironmentListPage = lazy(() => loadEnvironmentListPage().then((m) => ({ default: m.EnvironmentListPage })));
 const OpsOverviewPage = lazy(() => import("./OpsOverviewPage").then((m) => ({ default: m.OpsOverviewPage })));
-const ShowroomsPage = lazy(() => import("./ShowroomsPage").then((m) => ({ default: m.ShowroomsPage })));
+const ShowroomsPage = lazy(() => loadShowroomsPage().then((m) => ({ default: m.ShowroomsPage })));
 const ShowroomEditorPage = lazy(() => import("./ShowroomEditorPage").then((m) => ({ default: m.ShowroomEditorPage })));
 const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => ({ default: m.ProductEditorPage })));
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
@@ -145,6 +150,7 @@ export function AdminApp({ location, navigate }) {
     setMe((current) => current ? { ...current, ...payload, user: { ...current.user, ...payload.user } } : current);
   }, []);
   const handleProfileSessionExpired = useCallback(() => {
+    clearAdminListCache();
     setMe(null);
     setAuthStatus("anonymous");
   }, []);
@@ -239,6 +245,15 @@ export function AdminApp({ location, navigate }) {
   useEffect(() => {
     mainRef.current?.focus();
   }, [location.pathname]);
+
+  // Keep the sibling catalog chunk warm after authentication without keeping
+  // two route trees mounted.  The next switch can therefore render its cached
+  // list response inside the same viewport shell instead of showing a lazy
+  // route fallback.
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    Promise.all([loadProductListPage(), loadShowroomsPage(), loadEnvironmentListPage(), loadAssetListPage()]).catch(() => {});
+  }, [authStatus]);
 
   if (!isDesktopViewport) {
     return <AdminDesktopGate />;
@@ -467,8 +482,9 @@ export function AdminApp({ location, navigate }) {
 
         <main className="admin-main" id="admin-main" tabIndex={-1} ref={mainRef}>
           <Suspense fallback={<AdminRouteLoading />}>
-          {route.kind === "ops-overview" && <OpsOverviewPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "ops-overview" && <OpsOverviewPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} permissions={me.permissions} />}
+          {route.kind === "products-list" && <ProductListPage adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "showrooms-list" && <ShowroomsPage adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} />}
           {route.kind === "product-edit" && (
             <ProductEditorPage
               key={routeKey}
@@ -480,12 +496,11 @@ export function AdminApp({ location, navigate }) {
               onNavigate={navigate}
             />
           )}
-          {route.kind === "showrooms-list" && <ShowroomsPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
-          {route.kind === "assets-list" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
-          {route.kind === "asset-create" && <AssetCreatePage key={routeKey} adminApiKey={adminApiKey} onNavigate={navigate} />}
-          {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
-          {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
+          {route.kind === "environments-list" && <EnvironmentListPage adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} />}
+          {route.kind === "assets-list" && <AssetListPage key="assets" adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
+          {route.kind === "asset-create" && <AssetCreatePage key={routeKey} adminApiKey={adminApiKey} listSearch={location.search} onNavigate={navigate} />}
+          {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
+          {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
           {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
           {["organizations-list", "users-list"].includes(route.kind) && (
             <AccountRoutePages

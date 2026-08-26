@@ -4,6 +4,7 @@ import {
   ArrowUp,
   CheckCheck,
   Clock3,
+  Filter,
   Image as ImageIcon,
   ImageOff,
   Pencil,
@@ -20,16 +21,22 @@ import {
   EmptyState,
   FormSkeleton,
   Modal,
-  Pagination,
+  CompactPager,
   SortableHeader,
   StatusBadge,
   useToast,
 } from "./AdminCommon";
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
-import { DataTable } from "./primitives/DataTable.jsx";
+import { AdminListWorkspace } from "./primitives/AdminListWorkspace.jsx";
+import { CatalogFilterRow } from "./primitives/CatalogFilterRow.jsx";
+import { CatalogListContext, CatalogListToolbar } from "./primitives/CatalogListToolbar.jsx";
+import { CatalogTableFrame, CatalogTableLoadingRows } from "./primitives/CatalogTableFrame.jsx";
 import { getAssetPublicAvailabilityState } from "./assetPublicAvailability.js";
 import { getAssetDisplayParts } from "./assetListPresentation.js";
-import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
+import { useAdminListSearch } from "./primitives/useAdminListSearch.js";
+import { useAdminResourceList } from "./primitives/useAdminResourceList.js";
+import { useCatalogListUrlState } from "./primitives/useCatalogListUrlState.js";
+import { useCatalogPageBounds } from "./primitives/useCatalogPageBounds.js";
 import {
   attachAssetPreviewImage,
   cancelUpload,
@@ -70,10 +77,19 @@ const SIZE_FILTER_VALUES = ["ALL", "EMPTY", "LT_1MB", "GTE_1MB"];
 const VALIDATED_FILTER_VALUES = ["ALL", "VALIDATED", "NEVER"];
 
 const ASSET_PAGE_SIZE = 20;
-const SEARCH_DEBOUNCE_MS = 300;
 
 const ASSET_NAME_MAX_LENGTH = 255;
 const ASSET_DESCRIPTION_MAX_LENGTH = 500;
+
+function buildAssetRoute(path, listSearch, updates = {}) {
+  const params = new URLSearchParams(listSearch);
+  for (const [key, value] of Object.entries(updates)) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
 
 export function AssetStatus({ asset }) {
   const { t } = useTranslation("admin");
@@ -95,83 +111,84 @@ function PublicAvailabilityBadge({ asset }) {
   );
 }
 
-export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "assets-list", assetId = null }) {
+export function AssetListPage({ adminApiKey, cacheScope, onNavigate, search, routeKind = "assets-list", assetId = null }) {
   const { t } = useTranslation("admin");
   const formatSize = useFormatSize();
   const formatDate = useFormatDate();
   const formatReferenceCount = useFormatReferenceCount();
-  const { status: statusFilter, q, sort, order, offset } = parseListParams(search);
-  const searchParams = new URLSearchParams(search);
+  const catalog = useCatalogListUrlState({ path: "/admin/assets", search, onNavigate, pageSize: ASSET_PAGE_SIZE });
+  const { status: statusFilter, q, sort, order, limit, offset } = catalog;
+  const searchParams = new URLSearchParams(catalog.search);
   const kindFilter = searchParams.get("kind") ?? "";
   const sizeFilter = searchParams.get("sizeFilter") ?? "";
   const validatedFilter = searchParams.get("validated") ?? "";
-  const [queryInput, setQueryInput] = useState(q);
-  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loadedKey, setLoadedKey] = useState(null);
+  const [filtersOpen, setFiltersOpen] = useState(() => Boolean(statusFilter || kindFilter || sizeFilter || validatedFilter));
   const [actionId, setActionId] = useState(null);
-  const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [referenceDialog, setReferenceDialog] = useState(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [validationProgress, setValidationProgress] = useState(null);
   const toast = useToast();
-  const loading = loadedKey !== search;
 
   // Keep the visible search box in sync when the URL's own q changes from
   // elsewhere (back/forward, a shared link) — adjusted during render per
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes,
   // not in an effect, so it can't cascade an extra render.
-  if (q !== queryInputSyncedTo) {
-    setQueryInputSyncedTo(q);
-    setQueryInput(q);
-  }
-
-  useEffect(() => {
-    if (queryInput === q) return undefined;
-    const timer = setTimeout(() => {
-      onNavigate(buildListUrl("/admin/assets", search, { q: queryInput }));
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
-  }, [queryInput, q]);
-
-  const load = useCallback((options = {}) => loadAdminAssetsPage(adminApiKey, options).then((res) => {
-    setItems(res.data.map(withDisplayName));
-    setTotal(res.total);
-    setLoadedKey(search);
-    setActionId(null);
-    setError(null);
-  }).catch((err) => {
-    if (err.name === "AbortError") return;
-    setLoadedKey(search);
-    setActionId(null);
-    setError(err);
-  }), [adminApiKey, search]);
-
   // The full set of current list params, matching the URL — every refresh
   // (initial load, poll, or a post-action reload after validate/delete/
   // backfill) must query with this whole set, not a hand-picked subset, or
   // the table silently shows results for a different query than the URL
   // (and `loading = loadedKey !== search` never notices, since load() always
   // stamps loadedKey with the current `search` regardless of what was asked for).
-  const listParams = {
-    limit: ASSET_PAGE_SIZE,
-    offset,
-    ...(kindFilter ? { kind: kindFilter } : {}),
-    ...(statusFilter ? { status: statusFilter } : {}),
-    ...(sizeFilter ? { sizeFilter } : {}),
-    ...(validatedFilter ? { validated: validatedFilter } : {}),
-    ...(q ? { q } : {}),
-    ...(sort ? { sort, order } : {}),
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    load({ ...listParams, signal: controller.signal });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- listParams is derived fresh from these same deps every render
-  }, [load, offset, kindFilter, statusFilter, sizeFilter, validatedFilter, q, sort, order]);
+  const loadPage = useCallback(async ({ signal }) => {
+    const params = new URLSearchParams(catalog.search);
+    const requestStatus = params.get("status") ?? "";
+    const requestKind = params.get("kind") ?? "";
+    const requestSizeFilter = params.get("sizeFilter") ?? "";
+    const requestValidated = params.get("validated") ?? "";
+    const requestQuery = params.get("q") ?? "";
+    const requestSort = params.get("sort") ?? "";
+    const requestOrder = params.get("order") ?? "";
+    const requestOffset = Number(params.get("offset") ?? 0) || 0;
+    const response = await loadAdminAssetsPage(adminApiKey, {
+      limit,
+      offset: requestOffset,
+      ...(requestKind ? { kind: requestKind } : {}),
+      ...(requestStatus ? { status: requestStatus } : {}),
+      ...(requestSizeFilter ? { sizeFilter: requestSizeFilter } : {}),
+      ...(requestValidated ? { validated: requestValidated } : {}),
+      ...(requestQuery ? { q: requestQuery } : {}),
+      ...(requestSort ? { sort: requestSort, order: requestOrder } : {}),
+      signal,
+    });
+    return { ...response, data: response.data.map(withDisplayName) };
+  }, [adminApiKey, catalog.search, limit]);
+  const {
+    items,
+    total,
+    setItems,
+    error,
+    hasLoadedResponse,
+    initialLoading,
+    refreshing,
+    retry,
+    dismissError,
+    refresh,
+    invalidateCache,
+  } = useAdminResourceList({
+    adminApiKey,
+    cacheScope,
+    list: "assets",
+    search: catalog.search,
+    loadPage,
+  });
+  const [queryInput, setQueryInput] = useAdminListSearch({
+    query: q,
+    search: catalog.search,
+    path: "/admin/assets",
+    onNavigate,
+  });
+  useCatalogPageBounds({ hasLoadedResponse, total, itemCount: items.length, offset, limit, navigate: catalog.navigate });
 
   const previewPollRef = useRef(null);
   useEffect(() => {
@@ -188,7 +205,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
     let attempts = 0;
     previewPollRef.current = setInterval(() => {
       attempts += 1;
-      load(listParams);
+      void refresh().catch(() => {});
       if (attempts >= 5) {
         clearInterval(previewPollRef.current);
         previewPollRef.current = null;
@@ -197,12 +214,14 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
   }
 
   useEffect(() => {
+    const scrollContainer = document.getElementById("admin-main");
+    if (!scrollContainer) return undefined;
     function onScroll() {
-      setShowBackToTop(window.scrollY > 560);
+      setShowBackToTop(scrollContainer.scrollTop > 560);
     }
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    scrollContainer.addEventListener("scroll", onScroll, { passive: true });
+    return () => scrollContainer.removeEventListener("scroll", onScroll);
   }, []);
 
   const isBatchValidating = actionId === "all";
@@ -212,48 +231,51 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
   const sortState = { key: sort || null, direction: order };
 
   function updateFilter(key, value) {
-    onNavigate(buildListUrl("/admin/assets", search, { [key]: value }));
+    catalog.navigate({ [key]: value });
   }
 
   function clearFilters() {
-    onNavigate("/admin/assets");
+    catalog.navigate({ kind: "", status: "", sizeFilter: "", validated: "" });
   }
 
   function toggleSort(column) {
     const next = sort !== column ? "asc" : order === "asc" ? "desc" : null;
-    onNavigate(buildListUrl("/admin/assets", search, next ? { sort: column, order: next } : { sort: "", order: "" }));
+    catalog.navigate(next ? { sort: column, order: next } : { sort: "", order: "" });
   }
 
   function paginate(newOffset) {
-    onNavigate(buildListUrl("/admin/assets", search, { offset: newOffset > 0 ? String(newOffset) : "" }));
+    catalog.navigate({ offset: newOffset > 0 ? String(newOffset) : "" });
   }
 
   async function validateOne(asset) {
     setActionId(asset.id);
-    setError(null);
+    setActionError(null);
     setItems((current) => current.map((item) => (item.id === asset.id ? { ...item, status: "PROCESSING" } : item)));
     try {
       const updated = await validateAsset(asset.id, adminApiKey);
       setActionId(null);
       setItems((current) => current.map((item) => (item.id === updated.id ? withDisplayName(updated) : item)));
+      invalidateCache();
       toast?.(t("assets.toastValidated", { key: asset.key }));
     } catch (err) {
       setActionId(null);
-      setError(err);
+      setActionError(err);
       setItems((current) => current.map((item) => (item.id === asset.id ? { ...item, status: asset.status } : item)));
     }
   }
 
   async function validateAll() {
     setActionId("all");
-    setError(null);
+    setActionError(null);
     try {
       const result = await validateAllAssets(adminApiKey, { onProgress: setValidationProgress });
-      await load(listParams);
+      invalidateCache();
+      await refresh();
+      setActionId(null);
       toast?.(t("assets.toastValidatedAll", { count: result.processed ?? result.validated?.length ?? 0 }));
     } catch (err) {
       setActionId(null);
-      setError(err);
+      setActionError(err);
     } finally {
       setValidationProgress(null);
     }
@@ -261,39 +283,51 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
 
   async function generateMissingPreviews() {
     setActionId("preview-backfill");
-    setError(null);
+    setActionError(null);
     try {
       const result = await backfillAssetPreviews({ onlyMissing: true, limit: 50 }, adminApiKey);
-      await load(listParams);
+      invalidateCache();
+      await refresh();
+      setActionId(null);
       pollAfterPreviewQueued();
-      toast?.(t("assets.toastQueuedPreviewJobs", { count: result.queued }));
+      toast?.(
+        result.skippedMissingFingerprint > 0
+          ? t("assets.toastQueuedPreviewJobsWithMissingFingerprint", {
+              count: result.queued,
+              skipped: result.skippedMissingFingerprint,
+            })
+          : t("assets.toastQueuedPreviewJobs", { count: result.queued }),
+      );
     } catch (err) {
       setActionId(null);
-      setError(err);
+      setActionError(err);
     }
   }
 
   async function regeneratePreview(asset) {
     setActionId(`preview-${asset.id}`);
-    setError(null);
+    setActionError(null);
     try {
       await regenerateAssetPreview(asset.id, adminApiKey);
-      await load(listParams);
+      invalidateCache();
+      await refresh();
+      setActionId(null);
       pollAfterPreviewQueued();
       toast?.(t("assets.toastQueuedPreviewRegen", { key: asset.key }));
     } catch (err) {
       setActionId(null);
-      setError(err);
+      setActionError(err);
     }
   }
 
-  function closeModal() {
-    void load(listParams);
-    onNavigate("/admin/assets");
+  function closeModal(message = "") {
+    invalidateCache();
+    void refresh().catch(() => {});
+    onNavigate(buildAssetRoute("/admin/assets", catalog.search, { message }), { replace: true });
   }
 
   return (
-    <section className="admin-list-page">
+    <section className="admin-list-page admin-list-page--viewport admin-assets-list">
       {referenceDialog && (
         <AssetModalFrame
           title={t("assets.referencedByTitle")}
@@ -318,7 +352,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
           </section>
         </AssetModalFrame>
       )}
-      {showUploadModal && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={onNavigate} modal onClose={closeModal} />}
+      {showUploadModal && <AssetUploadPage adminApiKey={adminApiKey} onNavigate={onNavigate} listSearch={catalog.search} modal onClose={closeModal} />}
       {showEditModal && <AssetEditorPage adminApiKey={adminApiKey} assetId={assetId} search={search} onNavigate={onNavigate} modal onClose={closeModal} />}
 
       {searchParams.get("message") && !showUploadModal && !showEditModal && <p className="admin-success">{searchParams.get("message")}</p>}
@@ -335,12 +369,18 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
         </div>
       )}
 
-      {loading && <p className="admin-muted">{t("assets.loading")}</p>}
-      {!loading && error && <AdminError error={error} />}
+      {(error || actionError) && (
+        <div className="admin-products-list-error">
+          <AdminError error={error ?? actionError} onDismiss={error ? dismissError : () => setActionError(null)} />
+          {error && <button type="button" className="admin-assets-button" onClick={retry}>{t("retry")}</button>}
+        </div>
+      )}
 
-      {!loading && !error && (
-        <>
-          <div className="admin-assets-topbar">
+      <AdminListWorkspace
+        className="admin-assets-workspace"
+        filtersOpen={filtersOpen}
+        toolbar={(
+          <CatalogListToolbar label={t("assets.filtersAriaLabel")}>
             <label className="admin-assets-toolbar__search">
               <span className="admin-assets-searchbox">
                 <Search size={15} />
@@ -354,15 +394,18 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 />
               </span>
             </label>
-            <label className="admin-assets-toolbar__status">
-              <span>{t("products.statusLabel")}</span>
-              <select className="admin-select" value={statusFilter} onChange={(event) => updateFilter("status", event.target.value)}>
-                <option value="">{t("products.allStatuses")}</option>
-                {STATUS_VALUES.map((value) => <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>)}
-              </select>
-            </label>
-            <div className="admin-assets-toolbar__summary" aria-label={t("assets.searchResultsSummaryAriaLabel")}>
-              <span>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</span>
+            <button type="button" className={`admin-assets-button admin-list-toolbar__filter-toggle${activeFilterCount > 0 ? " is-active" : ""}`} aria-expanded={filtersOpen} aria-controls="asset-filters" onClick={() => setFiltersOpen((open) => !open)}>
+              <Filter size={14} aria-hidden="true" /><span>{t("products.filtersHeading")}</span>
+              {activeFilterCount > 0 && <span className="admin-list-toolbar__filter-count">{activeFilterCount}</span>}
+            </button>
+            <CatalogListContext>
+              <strong>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</strong>
+            </CatalogListContext>
+            <div className="admin-list-toolbar__pagination">
+              <span className={`admin-list-toolbar__refreshing${refreshing ? " admin-list-toolbar__refreshing--visible" : ""}`} aria-hidden={!refreshing}>
+                <RefreshCcw className="admin-list-toolbar__refreshing-icon" size={13} aria-hidden="true" />
+              </span>
+              <CompactPager hasPrev={offset > 0} hasNext={offset + limit < total} onPrev={() => paginate(Math.max(0, offset - limit))} onNext={() => paginate(offset + limit)} />
             </div>
             <div className="admin-assets-actions">
               <button
@@ -397,28 +440,24 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                 aria-label={t("assets.uploadAsset")}
                 title={t("assets.uploadAsset")}
                 disabled={isBatchValidating}
-                onClick={() => onNavigate("/admin/assets/upload")}
+                onClick={() => onNavigate(buildAssetRoute("/admin/assets/upload", catalog.search))}
               >
                 <Upload size={14} />
                 <span className="admin-assets-button__label">{t("assets.uploadAsset")}</span>
               </button>
             </div>
-          </div>
+          </CatalogListToolbar>
+        )}
 
-          <section className="admin-assets-filters" aria-label={t("assets.filtersAriaLabel")}>
-            <div className="admin-assets-filters__header">
-              <strong><Search size={14} /> {t("products.filtersHeading")}</strong>
-              <button
-                type="button"
-                className="admin-assets-filters__clear"
-                disabled={activeFilterCount === 0}
-                onClick={clearFilters}
-              >
-                {t("products.clearFilters")}
-              </button>
-              <span>{t("products.activeFiltersCount", { count: activeFilterCount })}</span>
-            </div>
-            <div className="admin-assets-filters__grid">
+        filters={filtersOpen ? (
+          <CatalogFilterRow id="asset-filters" label={t("products.filtersHeading")} activeCount={activeFilterCount} onClear={clearFilters} clearLabel={t("products.clearFilters")}>
+            <label className="admin-assets-filter-field">
+              <span>{t("products.statusLabel")}</span>
+              <select className="admin-select" value={statusFilter} onChange={(event) => updateFilter("status", event.target.value)}>
+                <option value="">{t("products.allStatuses")}</option>
+                {STATUS_VALUES.map((value) => <option key={value} value={value}>{t(`status.${value}`, { ns: "common" })}</option>)}
+              </select>
+            </label>
               <label className="admin-assets-filter-field">
                 <span>{t("assets.kindFilterLabel")}</span>
                 <select className="admin-select" value={kindFilter} onChange={(event) => updateFilter("kind", event.target.value)}>
@@ -446,33 +485,35 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                   ))}
                 </select>
               </label>
-            </div>
-          </section>
+          </CatalogFilterRow>
+        ) : null}
+      >
+        <div className="admin-list-results admin-assets-results">
 
-          {items.length === 0 && (
+          {!initialLoading && !error && items.length === 0 && (
             <EmptyState icon={ImageOff} title={total === 0 && !q && !kindFilter && !statusFilter ? t("assets.emptyNoAssets") : t("assets.emptyNoMatch")} />
           )}
-          {items.length > 0 && (
-            <DataTable tableClassName="admin-assets-table admin-assets-catalog-table">
+          {(initialLoading || items.length > 0) && (
+            <CatalogTableFrame tableClassName="admin-assets-table admin-assets-catalog-table">
               <thead>
                 <tr>
                   <th>{t("assets.colPreview")}</th>
                   <SortableHeader label={t("products.colName")} column="key" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "key")} />
                   <th>{t("assets.colType")}</th>
-                  <SortableHeader label={t("assets.colFile")} column="sizeBytes" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "sizeBytes")} />
+                  <SortableHeader className="admin-assets-column--file" label={t("assets.colFile")} column="sizeBytes" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "sizeBytes")} />
                   <SortableHeader label={t("assets.colLastValidated")} column="lastValidatedAt" sort={sortState} onToggle={toggleSort} directionLabels={sortDirectionLabels(t, "lastValidatedAt")} />
-                  <th>{t("assets.colPublicAvailability")}</th>
+                  <th className="admin-assets-column--availability">{t("assets.colPublicAvailability")}</th>
                   <th>{t("assets.colReferencedBy")}</th>
                   <th aria-label={t("actions.actionsColumnLabel", { ns: "common" })} />
                 </tr>
               </thead>
               <tbody>
-                {items.map((asset) => (
+                {initialLoading ? <CatalogTableLoadingRows columns={8} /> : items.map((asset) => (
                   <tr key={asset.id} className="admin-assets-row">
                     <td className="admin-assets-image-cell">
                       <div className="admin-assets-preview-cell">
                         <AssetImageState asset={asset} hideEmptyStateLabel />
-                        <PreviewStatusBadge asset={asset} />
+                        <PreviewStatusBadge asset={asset} compact />
                       </div>
                     </td>
                     <td className="admin-assets-name-cell">
@@ -487,14 +528,14 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                         <StatusBadge status={asset.status} />
                       </div>
                     </td>
-                    <td>
+                    <td className="admin-assets-column--file">
                       <div className="admin-assets-file-stack">
                         <span className="admin-assets-file-size">{formatSize(asset.sizeBytes)}</span>
                         <span className="admin-assets-file-mime">{asset.mimeType ?? "-"}</span>
                       </div>
                     </td>
                     <td><span className="admin-assets-validation-date">{formatDate(asset.lastValidatedAt)}</span></td>
-                    <td><PublicAvailabilityBadge asset={asset} /></td>
+                    <td className="admin-assets-column--availability"><PublicAvailabilityBadge asset={asset} /></td>
                     <td>
                       <div className="admin-assets-ref-cell">
                         {(asset.referencedBy?.length ?? 0) > 0 ? (
@@ -538,7 +579,7 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                             label: t("assets.editAsset"),
                             icon: Pencil,
                             disabled: isBatchValidating,
-                            onSelect: () => onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit`),
+                            onSelect: () => onNavigate(buildAssetRoute(`/admin/assets/${encodeURIComponent(asset.id)}/edit`, catalog.search)),
                           },
                         ]}
                       />
@@ -547,16 +588,10 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
                   </tr>
                 ))}
               </tbody>
-            </DataTable>
+            </CatalogTableFrame>
           )}
           {items.length > 0 && (
-            <Pagination
-              page={Math.floor(offset / ASSET_PAGE_SIZE)}
-              pageCount={Math.max(1, Math.ceil(total / ASSET_PAGE_SIZE))}
-              total={total}
-              pageSize={ASSET_PAGE_SIZE}
-              goTo={(nextPage) => paginate(nextPage * ASSET_PAGE_SIZE)}
-            />
+            <div className="admin-catalog-bottom-pager"><CompactPager hasPrev={offset > 0} hasNext={offset + limit < total} onPrev={() => paginate(Math.max(0, offset - limit))} onNext={() => paginate(offset + limit)} /></div>
           )}
           {showBackToTop && (
             <button
@@ -564,18 +599,18 @@ export function AssetListPage({ adminApiKey, onNavigate, search, routeKind = "as
               className="admin-assets-backtotop"
               aria-label={t("assets.backToTop")}
               title={t("assets.backToTop")}
-              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              onClick={() => document.getElementById("admin-main")?.scrollTo({ top: 0, behavior: "smooth" })}
             >
               <ArrowUp size={16} />
             </button>
           )}
-        </>
-      )}
+        </div>
+      </AdminListWorkspace>
     </section>
   );
 }
 
-export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClose = null }) {
+export function AssetUploadPage({ adminApiKey, onNavigate, listSearch = "", modal = false, onClose = null }) {
   const { t } = useTranslation("admin");
   const formatSize = useFormatSize();
   const [capabilities, setCapabilities] = useState(null);
@@ -586,7 +621,6 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
   const [state, setState] = useState({ phase: "idle", progress: 0, asset: null, error: null });
   const [controller, setController] = useState(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState(null);
-  const toast = useToast();
 
   useEffect(() => {
     loadUploadCapabilities(adminApiKey)
@@ -662,8 +696,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
     } finally {
       setController(null);
       if (closeAfterSuccess) {
-        toast?.(successMessage);
-        onClose?.();
+        onClose?.(successMessage);
       }
     }
   }
@@ -782,14 +815,14 @@ export function AssetUploadPage({ adminApiKey, onNavigate, modal = false, onClos
               {t("assets.uploadAsset")}
             </button>
             {!isUploading && (
-              <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? handleClose() : onNavigate("/admin/assets"))}>
+              <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? handleClose() : onNavigate(buildAssetRoute("/admin/assets", listSearch)))}>
                 <X size={14} />
                 {t("actions.cancel", { ns: "common" })}
               </button>
             )}
             {isUploading && <button type="button" className="admin-assets-button admin-assets-button--danger" onClick={abort}><X size={14} />{t("assets.abort")}</button>}
             {state.asset && ["invalid", "failed", "pending"].includes(state.phase) && (
-              <button type="button" className="admin-assets-button" onClick={() => onNavigate(`/admin/assets/${encodeURIComponent(state.asset.id)}/edit`)}>
+              <button type="button" className="admin-assets-button" onClick={() => onNavigate(buildAssetRoute(`/admin/assets/${encodeURIComponent(state.asset.id)}/edit`, listSearch))}>
                 <Pencil size={14} />
                 {t("assets.openAsset")}
               </button>
@@ -1019,7 +1052,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
               <CheckCheck size={14} />
               {state.saving ? t("assets.saving") : t("assets.saveChanges")}
             </button>
-            <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? onClose?.() : onNavigate("/admin/assets"))}>
+            <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => (modal ? onClose?.() : onNavigate(buildAssetRoute("/admin/assets", search)))}>
               <X size={14} />
               {modal ? t("actions.cancel", { ns: "common" }) : t("assets.backToList")}
             </button>
@@ -1043,7 +1076,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
   );
 }
 
-export function AssetCreatePage({ adminApiKey, onNavigate }) {
+export function AssetCreatePage({ adminApiKey, onNavigate, listSearch = "" }) {
   const { t } = useTranslation("admin");
   const [form, setForm] = useState({ key: "", kind: "MODEL", status: "READY", name: "", description: "" });
   const [state, setState] = useState({ saving: false, error: null });
@@ -1059,7 +1092,9 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
         ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
       }, adminApiKey);
-      onNavigate(`/admin/assets/${encodeURIComponent(asset.id)}/edit?message=${encodeURIComponent(t("messages.createdSuccessfully", { ns: "common" }))}`);
+      onNavigate(buildAssetRoute(`/admin/assets/${encodeURIComponent(asset.id)}/edit`, listSearch, {
+        message: t("messages.createdSuccessfully", { ns: "common" }),
+      }));
     } catch (error) {
       setState({ saving: false, error });
     }
@@ -1103,7 +1138,7 @@ export function AssetCreatePage({ adminApiKey, onNavigate }) {
             <Upload size={14} />
             {state.saving ? t("products.creating") : t("assets.createAssetButton")}
           </button>
-          <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate("/admin/assets")}>
+          <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate(buildAssetRoute("/admin/assets", listSearch))}>
             <X size={14} />
             {t("actions.cancel", { ns: "common" })}
           </button>
@@ -1617,11 +1652,22 @@ function AssetImageState({ asset, size = "default", hideEmptyStateLabel = false 
   const { t } = useTranslation("admin");
   const preview = useAssetImageState(asset);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [failedPreviewUrl, setFailedPreviewUrl] = useState(null);
+  const displayPreview = failedPreviewUrl === preview.url
+    ? {
+        ...preview,
+        url: null,
+        label: t("assets.imageError"),
+        badgeLabel: t("assets.errorBadge"),
+        tone: "error",
+        icon: <TriangleAlert size={16} />,
+      }
+    : preview;
 
   return (
     <>
-      <div className={`admin-assets-preview admin-assets-preview--${preview.tone}${size === "large" ? " admin-assets-preview--large" : ""}`}>
-        {preview.url ? (
+      <div className={`admin-assets-preview admin-assets-preview--${displayPreview.tone}${size === "large" ? " admin-assets-preview--large" : ""}`}>
+        {displayPreview.url ? (
           <button
             type="button"
             className="admin-assets-preview-clickable"
@@ -1629,22 +1675,22 @@ function AssetImageState({ asset, size = "default", hideEmptyStateLabel = false 
             title={t("assets.clickToEnlarge")}
             onClick={() => setLightboxOpen(true)}
           >
-            <img className="admin-assets-image-thumb" src={preview.url} alt="" loading="lazy" />
+            <img className="admin-assets-image-thumb" src={displayPreview.url} alt="" loading="lazy" onError={() => setFailedPreviewUrl(preview.url)} />
           </button>
         ) : (
           <div
             className="admin-assets-preview__empty"
             role={hideEmptyStateLabel ? undefined : "status"}
-            aria-label={hideEmptyStateLabel ? undefined : preview.label}
+            aria-label={hideEmptyStateLabel ? undefined : displayPreview.label}
             aria-hidden={hideEmptyStateLabel ? "true" : undefined}
-            title={preview.label}
+            title={displayPreview.label}
           >
-            {preview.icon}
+            {displayPreview.icon}
           </div>
         )}
       </div>
-      {lightboxOpen && preview.url && (
-        <ImageLightbox url={preview.url} onClose={() => setLightboxOpen(false)} />
+      {lightboxOpen && displayPreview.url && (
+        <ImageLightbox url={displayPreview.url} onClose={() => setLightboxOpen(false)} />
       )}
     </>
   );
@@ -1665,12 +1711,17 @@ function ImageLightbox({ url, onClose }) {
   );
 }
 
-function PreviewStatusBadge({ asset }) {
+function PreviewStatusBadge({ asset, compact = false }) {
   const preview = useAssetImageState(asset);
   return (
-    <span className={`admin-assets-preview-badge admin-assets-preview-badge--${preview.tone}`}>
+    <span
+      className={`admin-assets-preview-badge admin-assets-preview-badge--${preview.tone}${compact ? " admin-assets-preview-badge--compact" : ""}`}
+      role={compact ? "img" : undefined}
+      aria-label={compact ? preview.badgeLabel : undefined}
+      title={compact ? preview.badgeLabel : undefined}
+    >
       {preview.icon}
-      {preview.badgeLabel}
+      {!compact && preview.badgeLabel}
     </span>
   );
 }

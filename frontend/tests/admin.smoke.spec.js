@@ -348,7 +348,10 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(asset) });
       return;
     }
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify(assets) });
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: assets, total: assets.length, limit: 100, offset: 0 }),
+    });
   });
   await page.route("**/api/admin/audit-events**", async (route) => {
     await route.fulfill({
@@ -441,7 +444,6 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   }
 
   await expect(page.getByRole("button", { name: /Asset issues/ })).toContainText("1");
-  await expect(page.getByText("Invalid referenced asset")).toBeVisible();
   await page.getByRole("button", { name: /Asset issues/ }).click();
   await expect(page).toHaveURL(/\/admin\/assets\?status=INVALID/);
 
@@ -451,6 +453,7 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   // it in Asset Health is plain text, not a dead link).
   await page.goBack();
   await expect(page).toHaveURL(/\/admin(?:\?view=attention)?$/);
+  await page.getByRole("button", { name: /Show 1 more groups/ }).click();
   const missingPreviewRow = page.getByRole("button", { name: /Missing preview image/ });
   await expect(missingPreviewRow).toBeVisible();
   await missingPreviewRow.click();
@@ -866,13 +869,14 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
 });
 
 test("account navigation keeps the sticky toolbar fixed while the next list loads", async ({ page, expectConsoleError }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
   const organizations = Array.from({ length: 20 }, (_, index) => ({
     id: `layout-org-${index}`,
     name: `Layout Organization ${index}`,
     slug: `layout-organization-${index}`,
     status: "ACTIVE",
   }));
-  const users = Array.from({ length: 20 }, (_, index) => ({
+  const users = Array.from({ length: 60 }, (_, index) => ({
     id: `layout-user-${index}`,
     email: `layout-user-${index}@example.com`,
     displayName: `Layout User ${index}`,
@@ -912,37 +916,42 @@ test("account navigation keeps the sticky toolbar fixed while the next list load
   const loadingY = (await toolbar.boundingBox()).y;
   const loadingHeight = await main.evaluate((element) => element.scrollHeight);
   releaseUsers();
-  await expect(page.locator(".admin-users-table tbody tr")).toHaveCount(20);
+  await expect(page.locator(".admin-users-table tbody tr")).toHaveCount(60);
   const loadedY = (await toolbar.boundingBox()).y;
   const loadedHeight = await main.evaluate((element) => element.scrollHeight);
 
+  expect(Math.abs(loadedY - loadingY)).toBeLessThan(1);
+  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThan(80);
+
   const scrollLayout = await page.evaluate(() => {
     const adminMain = document.querySelector(".admin-main");
+    const tableWrapper = document.querySelector(".admin-account-route-panel:not([hidden]) .admin-table-wrapper");
     return {
       documentHeight: document.documentElement.scrollHeight,
       viewportHeight: document.documentElement.clientHeight,
-      viewportWidth: window.innerWidth,
-      documentWidth: document.documentElement.clientWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: document.documentElement.clientWidth,
       bodyHeight: document.body.scrollHeight,
       bodyViewportHeight: document.body.clientHeight,
-      mainOverflowY: getComputedStyle(adminMain).overflowY,
-      mainScrollbarWidth: getComputedStyle(adminMain).scrollbarWidth,
-      mainScrollHeight: adminMain.scrollHeight,
-      mainClientHeight: adminMain.clientHeight,
+      mainOverflowY: adminMain ? getComputedStyle(adminMain).overflowY : null,
+      mainScrollbarWidth: adminMain ? getComputedStyle(adminMain).scrollbarWidth : null,
+      tableOverflowY: tableWrapper ? getComputedStyle(tableWrapper).overflowY : null,
+      tableScrollHeight: tableWrapper?.scrollHeight ?? 0,
+      tableClientHeight: tableWrapper?.clientHeight ?? 0,
     };
   });
 
-  expect(Math.abs(loadedY - loadingY)).toBeLessThan(1);
-  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThan(80);
   expect(scrollLayout.documentHeight).toBe(scrollLayout.viewportHeight);
   expect(scrollLayout.documentWidth).toBe(scrollLayout.viewportWidth);
   expect(scrollLayout.bodyHeight).toBe(scrollLayout.bodyViewportHeight);
   expect(scrollLayout.mainOverflowY).toBe("auto");
   expect(scrollLayout.mainScrollbarWidth).toBe("none");
-  expect(scrollLayout.mainScrollHeight).toBeGreaterThan(scrollLayout.mainClientHeight);
+  expect(scrollLayout.tableOverflowY).toBe("auto");
+  expect(scrollLayout.tableScrollHeight).toBeGreaterThan(scrollLayout.tableClientHeight);
 
-  await main.evaluate((element) => { element.scrollTop = 200; });
-  await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const activeTable = page.locator(".admin-account-route-panel:not([hidden]) .admin-table-wrapper");
+  await activeTable.evaluate((element) => { element.scrollTop = 200; });
+  await expect.poll(() => activeTable.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
 test("user admin: create, edit, and disable/enable via the action menu", async ({ page, expectConsoleError }) => {
@@ -1003,7 +1012,7 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
     await expect(page.getByRole("row", { name: nameA })).toBeVisible();
     await expect(page.getByRole("row", { name: nameB })).toBeVisible();
 
-    await page.getByRole("button", { name: "Name" }).click();
+    await page.locator("thead").getByRole("button", { name: "Showroom", exact: true }).click();
     await expect(page).toHaveURL(/sort=name&order=asc/);
     await expect(page.locator("tbody tr").first()).toContainText(nameB);
 
@@ -1136,7 +1145,7 @@ test("asset upload validates files and completes READY with mocked progress", as
   await expect(uploadDialog.getByLabel(/Storage key/)).toHaveValue(/^models\/binhhoa-[a-z0-9]{8}\.glb$/);
   await uploadDialog.getByRole("button", { name: "Upload Asset" }).click();
   await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeHidden();
-  await expect(page).toHaveURL(/\/admin\/assets$/);
+  await expect(page).toHaveURL(/\/admin\/assets\?message=Asset\+uploaded/);
   await expect(page.getByText("Asset uploaded.")).toBeVisible();
 });
 
@@ -1298,6 +1307,18 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(page.getByRole("searchbox", { name: "Search assets by name, key, or MIME type" })).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "Preview" })).toHaveCount(1);
   await expect(table.locator("thead th")).toHaveCount(8);
+
+  const toolbar = page.locator(".admin-list-toolbar");
+  await toolbar.getByRole("button", { name: "More actions", exact: true }).click();
+  const toolbarMenu = page.locator(".admin-list-toolbar .admin-action-menu__popover");
+  await expect(toolbarMenu).toBeVisible();
+  expect(await toolbarMenu.locator("[role=menuitem]").evaluate((item) => {
+    const bounds = item.getBoundingClientRect();
+    const element = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    return Boolean(element?.closest(".admin-list-toolbar .admin-action-menu__popover"));
+  })).toBe(true);
+  await toolbar.getByRole("button", { name: "More actions", exact: true }).click();
+
   await expect(table.locator("tbody tr", { hasText: "Hero image" }).locator("img")).toHaveCount(1);
   await expect(table.locator("tbody tr", { hasText: "Chair model" }).locator("img")).toHaveCount(0);
   await expect(table.locator("tbody tr", { hasText: "Legacy product asset" })).toBeVisible();
@@ -1317,6 +1338,8 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(table.locator("tbody tr")).toHaveCount(4, { timeout: 15_000 });
 
   const filters = page.locator(".admin-assets-filters");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await expect(filters).toBeVisible();
   await filters.getByLabel("Kind").selectOption("IMAGE");
   await expect(table.locator("tbody tr")).toHaveCount(1);
   await expect(table.locator("tbody tr")).toContainText("Hero image");
@@ -1327,9 +1350,9 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(table.locator("tbody tr")).toContainText("Chair model");
   await filters.getByLabel("Validated").selectOption("");
 
-  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
-  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
-  await expect(table.locator("tbody tr").first()).toContainText("Studio HDR");
+  await table.locator("thead .admin-table-sort").first().click();
+  await table.locator("thead .admin-table-sort").first().click();
+  await expect(table.locator("tbody tr").first()).toContainText("Legacy product asset");
 
   const validatePromise = page.waitForResponse("**/api/admin/assets/validate-all");
   await page.getByRole("button", { name: "Validate all" }).click();

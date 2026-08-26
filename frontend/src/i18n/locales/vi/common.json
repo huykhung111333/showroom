@@ -63,6 +63,8 @@
     "UNLISTED": "Không niêm yết",
     "ARCHIVED": "Đã lưu trữ",
     "READY": "Sẵn sàng",
+    "INVALID": "Không hợp lệ",
+    "MISSING": "Thiếu",
     "SUCCESS": "Thành công",
     "PROCESSING": "Đang xử lý",
     "PENDING": "Đang chờ",

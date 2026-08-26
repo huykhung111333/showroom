@@ -24,7 +24,7 @@ import {
   VisualAssetsPanel,
 } from "./OpsOverviewVisuals.jsx";
 import {
-  loadAdminAssets,
+  loadAdminAssetsPage,
   loadAdminProductsPage,
   loadAdminShowrooms,
   loadAssetStatusCounts,
@@ -45,9 +45,11 @@ import {
 } from "./opsOverviewPresentation";
 
 const PAGE_LIMIT = 100;
+const AUDIT_READ_PERMISSIONS = new Set(["system.audit.read", "org.audit.read"]);
 
-export function OpsOverviewPage({ adminApiKey, onNavigate, search = "" }) {
+export function OpsOverviewPage({ adminApiKey, onNavigate, permissions = [], search = "" }) {
   const { t } = useTranslation("admin");
+  const canReadAudit = permissions.some((permission) => AUDIT_READ_PERMISSIONS.has(permission));
   const [state, setState] = useState({
     loading: true,
     refreshing: false,
@@ -69,20 +71,20 @@ export function OpsOverviewPage({ adminApiKey, onNavigate, search = "" }) {
     if (refreshing) {
       setState((current) => ({ ...current, refreshing: true, errors: [] }));
     }
-    const result = await fetchOpsOverviewSources(adminApiKey);
+    const result = await fetchOpsOverviewSources(adminApiKey, { canReadAudit });
     if (requestIdRef.current === requestId) {
       setState((current) => mergeOverviewState(current, result));
     }
-  }, [adminApiKey]);
+  }, [adminApiKey, canReadAudit]);
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
-    fetchOpsOverviewSources(adminApiKey).then((result) => {
+    fetchOpsOverviewSources(adminApiKey, { canReadAudit }).then((result) => {
       if (requestIdRef.current === requestId) {
         setState((current) => mergeOverviewState(current, result));
       }
     });
-  }, [adminApiKey]);
+  }, [adminApiKey, canReadAudit]);
 
   const overview = useMemo(() => buildOpsOverview({
     products: state.products,
@@ -146,7 +148,14 @@ export function OpsOverviewPage({ adminApiKey, onNavigate, search = "" }) {
       {state.errors.length > 0 && (
         <div className="admin-ops-alerts">
           {state.errors.map((entry) => (
-            <AdminError key={entry.area} error={{ message: `${entry.area}: ${entry.message}` }} />
+            <AdminError
+              key={entry.area}
+              error={{ message: `${entry.area}: ${entry.message}` }}
+              onDismiss={() => setState((current) => ({
+                ...current,
+                errors: current.errors.filter((currentEntry) => currentEntry.area !== entry.area),
+              }))}
+            />
           ))}
         </div>
       )}
@@ -505,7 +514,7 @@ function OpsOverviewSkeleton() {
   );
 }
 
-async function fetchOpsOverviewSources(adminApiKey) {
+async function fetchOpsOverviewSources(adminApiKey, { canReadAudit }) {
   const [
     productsResult,
     productTotalsResult,
@@ -520,10 +529,10 @@ async function fetchOpsOverviewSources(adminApiKey) {
     loadProductStatusCounts(adminApiKey),
     loadAdminShowrooms(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
     loadShowroomStatusCounts(adminApiKey),
-    loadAdminAssets(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
+    loadAdminAssetsPage(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }).then((page) => page.data),
     loadAssetStatusCounts(adminApiKey),
     loadAssetTriage(adminApiKey),
-    loadAuditEvents(adminApiKey, { limit: 100, offset: 0 }),
+    canReadAudit ? loadAuditEvents(adminApiKey, { limit: 100, offset: 0 }) : Promise.resolve({ items: [] }),
   ]);
 
   return {

@@ -1,10 +1,18 @@
-import { validateProductsResponse } from "../api/responseValidation";
+import { validateProductCatalogResponse } from "../api/responseValidation";
 import { captureApiError } from "../monitoring";
 import { buildAuthHeaders } from "./authHeaders";
 import { getCsrfToken, setCsrfToken } from "./csrfToken";
 
 const API_BASE_URL = normalizeBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+
+function validateAdminListEnvelope(response) {
+  if (!response || !Array.isArray(response.data) || !Number.isInteger(response.total) || response.total < 0 ||
+    !Number.isInteger(response.limit) || response.limit <= 0 || !Number.isInteger(response.offset) || response.offset < 0) {
+    throw new Error("Admin list response must be a paginated envelope");
+  }
+  return response;
+}
 
 // Session login: sets an httpOnly cookie server-side and returns the /me
 // payload plus a CSRF token. No token is stored in client-side storage.
@@ -100,30 +108,20 @@ export function setUserEnabled(id, enabled, adminApiKey) {
   });
 }
 
-export async function loadAdminProducts(adminApiKey, options = {}) {
-  const params = new URLSearchParams();
-  if (options.status) params.set("status", options.status);
-  if (options.assetId) params.set("assetId", options.assetId);
-  const query = params.size > 0 ? `?${params}` : "";
-  const products = await fetchJson(`/admin/products${query}`, {
-    ...options,
-    adminApiKey,
-  });
-  return validateProductsResponse(products);
-}
-
 export async function loadAdminProductsPage(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
   if (options.assetId) params.set("assetId", options.assetId);
+  if (options.missingPreview) params.set("missingPreview", "true");
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.order) params.set("order", options.order);
-  if (options.limit !== undefined) params.set("limit", String(options.limit));
-  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  params.set("limit", String(options.limit ?? 100));
+  params.set("offset", String(options.offset ?? 0));
   const query = params.size > 0 ? `?${params}` : "";
   const response = await fetchJson(`/admin/products${query}`, { ...options, adminApiKey });
-  return { data: validateProductsResponse(response.data ?? []), total: response.total ?? 0 };
+  const catalog = validateProductCatalogResponse(response);
+  return catalog;
 }
 
 export function loadProductStatusCounts(adminApiKey, options = {}) {
@@ -151,19 +149,11 @@ export async function loadAdminAssetsPage(adminApiKey, options = {}) {
   // The list is always bounded server-side; default to the max page so pickers
   // that want "as many as possible" still get a single bounded request.
   params.set("limit", String(options.limit ?? 100));
-  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  params.set("offset", String(options.offset ?? 0));
   if (options.excludePreviewOutputs) params.set("excludePreviewOutputs", "true");
   if (options.tags?.length) params.set("tags", options.tags.join(","));
-  const res = await fetchJson(`/admin/assets?${params}`, { ...options, adminApiKey });
-  // Tolerate either the envelope or a bare array (older/other callers).
-  return Array.isArray(res) ? { data: res, total: res.length, limit: res.length, offset: 0 } : res;
-}
-
-// Convenience: the data array only. Keeps every existing array-based consumer
-// working while the request stays bounded.
-export async function loadAdminAssets(adminApiKey, options = {}) {
-  const page = await loadAdminAssetsPage(adminApiKey, options);
-  return page.data;
+  const response = await fetchJson(`/admin/assets?${params}`, { ...options, adminApiKey });
+  return validateAdminListEnvelope(response);
 }
 
 export function loadAdminAsset(assetId, adminApiKey, options = {}) {
@@ -457,21 +447,20 @@ export function deleteInvalidAssets(adminApiKey) {
   return fetchJson("/admin/assets/delete-invalid", { method: "POST", adminApiKey });
 }
 
-export function loadAdminEnvironments(adminApiKey, options = {}) {
+export async function loadAdminEnvironments(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
   if (options.isDefault !== undefined) params.set("isDefault", String(options.isDefault));
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.order) params.set("order", options.order);
-  // Omitting limit/offset keeps the existing unpaginated plain-array response
-  // (ShowroomEditorPage.jsx's environment-preset picker relies on this — see
-  // adminEnvironmentRoutes.js). Only pass them when a caller actually wants
-  // the paginated { data, total, limit, offset } envelope.
-  if (options.limit !== undefined) params.set("limit", String(options.limit));
-  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  // Every admin environment list response is a paginated catalog envelope;
+  // editor pickers deliberately request a bounded page as well.
+  params.set("limit", String(options.limit ?? 100));
+  params.set("offset", String(options.offset ?? 0));
   const query = params.size > 0 ? `?${params}` : "";
-  return fetchJson(`/admin/environments${query}`, { ...options, adminApiKey });
+  const response = await fetchJson(`/admin/environments${query}`, { ...options, adminApiKey });
+  return validateAdminListEnvelope(response);
 }
 
 export function loadAdminEnvironment(environmentId, adminApiKey, options = {}) {
@@ -492,17 +481,19 @@ export function loadAuditEvents(adminApiKey, options = {}) {
   return fetchJson(`/admin/audit-events${query}`, { ...options, adminApiKey });
 }
 
-export function loadAdminShowrooms(adminApiKey, options = {}) {
+export async function loadAdminShowrooms(adminApiKey, options = {}) {
   const params = new URLSearchParams();
   if (options.status) params.set("status", options.status);
   if (options.spaceType) params.set("spaceType", options.spaceType);
+  if (options.missingPreview) params.set("missingPreview", "true");
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.order) params.set("order", options.order);
-  if (options.limit) params.set("limit", options.limit);
-  if (options.offset) params.set("offset", String(options.offset));
+  params.set("limit", String(options.limit ?? 100));
+  params.set("offset", String(options.offset ?? 0));
   const query = params.size > 0 ? `?${params}` : "";
-  return fetchJson(`/admin/showrooms${query}`, { ...options, adminApiKey });
+  const response = await fetchJson(`/admin/showrooms${query}`, { ...options, adminApiKey });
+  return validateAdminListEnvelope(response);
 }
 
 export function loadShowroomStatusCounts(adminApiKey, options = {}) {
@@ -551,6 +542,13 @@ export function publishShowroomEditor(showroomId, version, adminApiKey) {
   return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/publish`, {
     method: "POST",
     body: JSON.stringify(version == null ? {} : { version }),
+    adminApiKey,
+  });
+}
+
+export function requestShowroomGeneratedPreview(showroomId, adminApiKey) {
+  return fetchJson(`/admin/showrooms/${encodeURIComponent(showroomId)}/generated-preview`, {
+    method: "POST",
     adminApiKey,
   });
 }

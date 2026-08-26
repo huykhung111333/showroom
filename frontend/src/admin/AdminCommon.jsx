@@ -10,7 +10,7 @@ export { getFieldError };
 
 // ── Error / Validation ─────────────────────────────────────────────────────
 
-export function AdminError({ error }) {
+export function AdminError({ error, onDismiss }) {
   const { t } = useTranslation("common");
   // Two validation-error shapes coexist in the API: a flat `validationErrors`
   // array (publish-gate checks in assetService/productLifecycle/etc.) and Zod's
@@ -21,7 +21,12 @@ export function AdminError({ error }) {
   const validationErrors = error.details?.validationErrors;
   const formErrors = error.details?.formErrors;
   return (
-    <div className="admin-error" role="alert">
+    <div className={`admin-error${onDismiss ? " admin-error--dismissible" : ""}`} role="alert">
+      {onDismiss && (
+        <button type="button" className="admin-error-dismiss" onClick={onDismiss} aria-label={t("actions.dismiss")} title={t("actions.dismiss")}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      )}
       <div>{error.message}</div>
       {error.requestId && <div>{t("error.requestIdLabel")} <code>{error.requestId}</code></div>}
       {Array.isArray(validationErrors) && validationErrors.length > 0 && (
@@ -488,7 +493,7 @@ export function CompactPager({ hasPrev, hasNext, onPrev, onNext, disabled = fals
 // lets a caller show column-specific text (e.g. "Oldest first"/"Newest first"
 // for a date column) instead of the generic A-Z/Z-A default.
 
-export function SortableHeader({ label, column, sort, onToggle, directionLabels }) {
+export function SortableHeader({ label, column, sort, onToggle, directionLabels, className = "" }) {
   const { t } = useTranslation("common");
   const active = sort.key === column;
   const direction = active ? sort.direction : null;
@@ -499,7 +504,7 @@ export function SortableHeader({ label, column, sort, onToggle, directionLabels 
   const title = active ? `${label}: ${directionText}` : t("sortHeader.noneTitle", { label });
 
   return (
-    <th aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
+    <th className={className || undefined} aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
       <button
         type="button"
         className={`admin-table-sort${active ? " admin-table-sort--active" : ""}`}

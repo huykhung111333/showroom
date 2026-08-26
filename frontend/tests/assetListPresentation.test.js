@@ -32,8 +32,9 @@ describe("Asset list presentation", () => {
     assert.equal(vi.assets.colPreview, "Xem trước");
     assert.match(
       assetPages,
-      /className="admin-assets-preview-cell"[\s\S]*?<AssetImageState asset=\{asset\} hideEmptyStateLabel \/>[\s\S]*?<PreviewStatusBadge asset=\{asset\} \/>/,
+      /className="admin-assets-preview-cell"[\s\S]*?<AssetImageState asset=\{asset\} hideEmptyStateLabel \/>[\s\S]*?<PreviewStatusBadge asset=\{asset\} compact \/>/,
     );
+    assert.match(assetPages, /admin-assets-preview-badge--compact/);
   });
 
   it("keeps record rows neutral instead of tinting them by asset kind", () => {
