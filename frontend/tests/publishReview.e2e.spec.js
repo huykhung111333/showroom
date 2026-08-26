@@ -131,7 +131,7 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   // validateProductDraftForPublish also requires a slug, which POST / doesn't set.
   const draftRes = await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `review-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `review-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
   expect(draftRes.ok()).toBe(true);
 
@@ -176,7 +176,7 @@ test("ORG_ADMIN rejects with a comment from the queue — the comment reaches th
   const product = await createRes.json();
   await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `reject-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `reject-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
 
   await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
@@ -217,7 +217,7 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   const product = await createRes.json();
   await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `override-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `override-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
 
   await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
