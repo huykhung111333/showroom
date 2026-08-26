@@ -57,6 +57,13 @@ async function selectProductWorkspaceSection(page, context, section) {
   await sectionTabs.getByRole("tab", { name: section }).click();
 }
 
+async function openPublishInspector(page) {
+  const releaseState = page.getByRole("button", { name: "Release state" });
+  if (await releaseState.getAttribute("aria-expanded") !== "true") {
+    await releaseState.click();
+  }
+}
+
 /** POST /api/admin/products (create draft) using the test-only admin API key. */
 async function createDraftViaApi(name, extra = {}) {
   const res = await fetch(`${BACKEND}/api/admin/products`, {
@@ -96,7 +103,7 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   const autosave = page.locator(".pe-autosave");
   await expect(autosave).toBeVisible();
 
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
 
   // Version panel shows "Last published" (chair is published)
   await expect(page.locator(".pe-panel--version")).toContainText("Last published");
@@ -195,7 +202,7 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
   const publishBtn = page.locator(".pe-publish-btn");
   await expect(publishBtn).toBeDisabled();
 
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
 
   // Checklist must list at least one error
   const errorItems = page.locator(".pe-checklist-item--error");
@@ -252,7 +259,7 @@ test("revert to published restores a changed setting", async ({ page }) => {
   await page.locator(".pe-autosave").filter({ hasText: /saved/i }).waitFor({ timeout: 10_000 }).catch(() => {});
 
   // Click Revert to published and confirm in the accessible app dialog.
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
   await page.locator(".pe-panel--version").getByRole("button", { name: /revert/i }).click();
   const revertResponsePromise = page.waitForResponse((response) => response.url().endsWith("/api/admin/products/chair/revert") && response.request().method() === "POST");
   await page.getByRole("dialog", { name: /revert the product draft/i }).getByRole("button", { name: /revert draft/i }).click();
@@ -296,7 +303,7 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
     // Publish button shows its transient success state, then the version panel
     // reflects the new published timestamp.
     await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
-    await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+    await openPublishInspector(page);
     await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
   } finally {
     // This test publishes a real product; other e2e specs (e.g. public-routes.smoke.spec.js)
@@ -477,10 +484,11 @@ test("leaving Annotations clears an armed hotspot tool before returning", async 
 test("editor exposes persistent inspector, resizable panels, focus canvas, and command palette", async ({ page }) => {
   await openEditor(page, "chair");
 
-  const inspectorTabs = page.getByRole("tablist", { name: "Inspector" });
-  await expect(inspectorTabs).toBeVisible();
-  await expect(inspectorTabs.getByRole("tab", { name: "Product" })).toBeVisible();
-  await expect(inspectorTabs.getByRole("tab", { name: "Publish" })).toBeVisible();
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  await expect(inspector).toBeVisible();
+  await expect(page.getByRole("button", { name: "Release state" })).toBeVisible();
+  await openPublishInspector(page);
+  await expect(inspector.getByText("Publish Checklist")).toBeVisible();
   await expect(page.getByRole("separator", { name: "Resize workspace panel" })).toBeVisible();
   await expect(page.getByRole("separator", { name: "Resize inspector panel" })).toBeVisible();
   const leftSeparator = page.getByRole("separator", { name: "Resize workspace panel" });
