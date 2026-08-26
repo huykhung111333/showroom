@@ -425,7 +425,7 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
       && lastGroupBox.y + lastGroupBox.height - controlsBox.y <= 320;
   }).toBe(true);
 
-  const selectedViewMode = page.locator(".pv-segmented button.is-active");
+  const selectedViewMode = page.getByRole("group", { name: "Chế độ xem" }).getByRole("button", { pressed: true });
   await expect(selectedViewMode).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => selectedViewMode.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
   await expect.poll(async () => page.locator(".pv-gallery-frame img").evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");

@@ -26,7 +26,7 @@ test("spawn point authoring saves and reloads through the current editor UI", as
     await expect(xInput).toHaveValue("3");
 
     const saveResponse = waitForDraftSave(page, showroom.id);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await saveFromMore(page);
     const saved = await saveResponse;
     expect(saved.ok()).toBe(true);
     const savedBody = await saved.json();
@@ -491,7 +491,7 @@ test("capturing the viewport as a thumbnail: local storage can't promote it, so 
     const capabilities = page.waitForResponse(
       (response) => response.request().method() === "GET" && response.url().endsWith("/api/admin/uploads/capabilities"),
     );
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await saveFromMore(page);
     await capabilities;
 
     const banner = page.locator(".v2-promotion-banner");
@@ -709,7 +709,7 @@ test("ceiling lights place continuously, ignore camera drags, cancel, undo and r
     await expect(page.getByText("2/12", { exact: true })).toBeVisible();
 
     const saveResponse = waitForDraftSave(page, showroom.id);
-    await page.getByRole("banner").getByRole("button", { name: "Save", exact: true }).click();
+    await saveFromMore(page);
     expect((await saveResponse).ok()).toBe(true);
     await page.reload();
     await expectWorkspace(page, "Scene");
@@ -731,6 +731,12 @@ async function openAdmin(page, path) {
   await page.getByLabel("Password").fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function saveFromMore(page) {
+  const topbar = page.getByRole("banner");
+  await topbar.getByRole("button", { name: "More", exact: true }).click();
+  await topbar.getByRole("group", { name: "More" }).getByRole("button", { name: "Save", exact: true }).click();
 }
 
 async function expectWorkspace(page, workspace) {
