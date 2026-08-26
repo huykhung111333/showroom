@@ -16,6 +16,7 @@ import { previewJobInclude } from "../lib/assetPreviewService.js";
 import { resolveContentVisual } from "../lib/contentVisualService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
+import { normalizeProductConfigSnapshot } from "../lib/configSnapshotVersioning.js";
 import { csrfProtection } from "../lib/csrf.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
 import { assertResourceAccess, requirePermission } from "../middleware/authz.js";
@@ -399,11 +400,17 @@ router.get(
 
 async function serializePublishedProductConfig(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = getPublishedSnapshot(serialized);
+  const source = normalizeProductConfigSnapshot(getPublishedSnapshot(serialized));
+  const normalizedSerialized = serialized.publishedConfig?.configSnapshot && typeof serialized.publishedConfig.configSnapshot === "object"
+    ? {
+        ...serialized,
+        publishedConfig: { ...serialized.publishedConfig, configSnapshot: source },
+      }
+    : serialized;
   const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
-    ...serialized,
+    ...normalizedSerialized,
     ...serializePublicProductVisual(req, product, gallery),
     environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? serialized.environmentConfig),
     floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
@@ -425,9 +432,7 @@ async function serializePublishedProductConfig(req, product) {
 }
 
 async function serializeDraftProductConfig(req, product) {
-  const source = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
-    ? product.draft.configSnapshot
-    : {};
+  const source = normalizeProductConfigSnapshot(product.draft?.configSnapshot);
   const modelAssetId = source.modelAssetId ?? product.modelAssetId;
   const modelAsset = modelAssetId
     ? await prisma.asset.findUnique({ where: { id: modelAssetId } })

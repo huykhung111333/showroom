@@ -235,21 +235,27 @@ router.get(
       { allowMissingForSystem: true },
     );
 
-    const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+    const draftSource = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+      ? normalizeProductConfigSnapshot(product.draft.configSnapshot)
+      : null;
+    const draftSnapshot = draftSource
       ? {
-          ...product.draft.configSnapshot,
-          environmentConfig: await resolveProductEnvironmentConfig(req, product.draft.configSnapshot.environmentConfig),
-          gallery: await serializeGalleryItems(req, product.draft.configSnapshot.gallery),
+          ...draftSource,
+          environmentConfig: await resolveProductEnvironmentConfig(req, draftSource.environmentConfig),
+          gallery: await serializeGalleryItems(req, draftSource.gallery),
         }
       : null;
 
     const rawPublishedSnapshot = product.publishedConfig?.configSnapshot ??
       (product.publishedAt ? buildPublishedSnapshotFromProduct(product) : null);
-    const publishedSnapshot = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
+    const publishedSource = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
+      ? normalizeProductConfigSnapshot(rawPublishedSnapshot)
+      : null;
+    const publishedSnapshot = publishedSource
       ? {
-          ...rawPublishedSnapshot,
-          environmentConfig: await resolveProductEnvironmentConfig(req, rawPublishedSnapshot.environmentConfig),
-          gallery: await serializeGalleryItems(req, rawPublishedSnapshot.gallery),
+          ...publishedSource,
+          environmentConfig: await resolveProductEnvironmentConfig(req, publishedSource.environmentConfig),
+          gallery: await serializeGalleryItems(req, publishedSource.gallery),
         }
       : null;
 

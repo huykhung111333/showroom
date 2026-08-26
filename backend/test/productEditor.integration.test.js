@@ -133,7 +133,16 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: { name: "Editor Test", slug: "editor-test", introConfig: { enabled: true, autoPlay: false } },
+      configSnapshot: {
+        schemaVersion: 2,
+        name: "Editor Test",
+        slug: "editor-test",
+        introConfig: { enabled: true, autoPlay: false },
+        lightingConfig: {
+          presentation: "daylight",
+          sun: { azimuthDegrees: 180, elevationDegrees: 45 },
+        },
+      },
       previewToken: randomUUID(),
     },
   });
@@ -149,6 +158,8 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     assert.ok(Array.isArray(body.checklist.warnings));
     assert.ok(body.checklist.errors.some((error) => error.code === "INTRO_ANIMATION_REQUIRED"));
     assert.equal(body.publishedConfig, null);
+    assert.equal(body.draft.configSnapshot.schemaVersion, 3);
+    assert.deepEqual(body.draft.configSnapshot.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });
@@ -235,6 +246,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
       previewToken,
       previewTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       configSnapshot: {
+        schemaVersion: 2,
         name: "Draft Preview Name",
         slug: "draft-preview-name",
         modelAssetId: asset.id,
@@ -242,6 +254,25 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
         thumbnailAssetId: imageAsset.id,
         hotspotNavigation: { enabled: true, showNumbers: false },
         colors: [{ id: "color-preview", label: "Preview", value: "#ffffff", preserveOriginal: true }],
+        lightingConfig: {
+          presentation: "daylight",
+          sun: { azimuthDegrees: 180, elevationDegrees: 45 },
+        },
+      },
+    },
+  });
+  await prisma.productPublishedConfig.create({
+    data: {
+      id: randomUUID(),
+      productId,
+      configSnapshot: {
+        schemaVersion: 2,
+        name: "Published Daylight Name",
+        slug: "published-daylight-name",
+        lightingConfig: {
+          presentation: "daylight",
+          sun: { azimuthDegrees: 180, elevationDegrees: 45 },
+        },
       },
     },
   });
@@ -258,9 +289,19 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.match(body.modelUrl, /model\.glb/);
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
+    assert.deepEqual(body.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
+    assert.equal(body.publishedConfig.configSnapshot.schemaVersion, 3);
 
     // T9: preview responses must not leak the bearer token via Referer.
     assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
+
+    const published = await fetch(`${apiBaseUrl}/products/${productId}/config`, {
+      headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
+    });
+    const publishedBody = await published.json();
+    assert.equal(published.status, 200);
+    assert.deepEqual(publishedBody.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
+    assert.equal(publishedBody.publishedConfig.configSnapshot.schemaVersion, 3);
 
     const bad = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=wrong-token`, {
       headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
