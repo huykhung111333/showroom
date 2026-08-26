@@ -15,9 +15,16 @@ import { streamToFileWithSha256, streamToSha256 } from "../storageStream.js";
 
 export { InvalidStorageKeyError, MissingStorageObjectError };
 
-export const STORAGE_DIRECTORY = fileURLToPath(
-  new URL("../../../storage", import.meta.url),
-);
+const TEST_STORAGE_DIRECTORY = process.env.NODE_ENV === "test"
+  ? process.env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  : null;
+
+// Test runners supply an isolated fixture root. Runtime local storage remains
+// the repository's backend/storage directory and cannot be redirected by this
+// test-only variable in development or production.
+export const STORAGE_DIRECTORY = TEST_STORAGE_DIRECTORY
+  ? path.resolve(TEST_STORAGE_DIRECTORY)
+  : fileURLToPath(new URL("../../../storage", import.meta.url));
 
 const MIME_TYPES = {
   ".glb": "model/gltf-binary",

@@ -47,3 +47,18 @@ test("runPreviewQueueReport reports zero age when the queue is empty", async () 
   assert.equal(report.oldestPendingJobId, null);
   assert.equal(report.oldestPendingJobAgeMs, 0);
 });
+
+test("runPreviewQueueReport includes fenced Showroom preview metrics when available", async () => {
+  const jobModel = {
+    count: async ({ where }) => where.status === "PENDING" ? 2 : where.status === "PROCESSING" ? 1 : 3,
+    findFirst: async () => ({ id: "showroom-job", requestedAt: new Date("2026-07-26T11:55:00Z") }),
+  };
+  const report = await runPreviewQueueReport({ assetPreviewJob: jobModel, showroomPreviewJob: jobModel }, new Date("2026-07-26T12:00:00Z"));
+  assert.deepEqual(report.showroom, {
+    queueDepth: 2,
+    processingCount: 1,
+    oldestPendingJobId: "showroom-job",
+    oldestPendingJobAgeMs: 5 * 60_000,
+    failedLastHour: 3,
+  });
+});

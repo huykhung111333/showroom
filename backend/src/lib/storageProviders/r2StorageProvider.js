@@ -28,6 +28,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
+        ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
     });
   const bucket = config.bucketName;

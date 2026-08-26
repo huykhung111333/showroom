@@ -39,6 +39,18 @@ enum AssetPreviewJobStatus {
   FAILED
 }
 
+enum AssetPreviewMode {
+  AUTO
+  MANUAL
+}
+
+enum ShowroomPreviewJobStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
 enum AssetQualityTier {
   BALANCED
   CONSTRAINED
@@ -199,6 +211,7 @@ model Asset {
   showroomPlacements         ShowroomPlacement[]     @relation("ShowroomPlacementAsset")
   previewSourceJobs          AssetPreviewJob[]       @relation("AssetPreviewSource")
   previewOutputJobs          AssetPreviewJob[]       @relation("AssetPreviewOutput")
+  showroomPreviewOutputJobs  ShowroomPreviewJob[]    @relation("ShowroomPreviewOutput")
   derivativeSourceJobs       AssetDerivativeJob[]    @relation("AssetDerivativeSource")
   selectedDerivativeJobs     AssetDerivativeJob[]    @relation("AssetDerivativeSelectedOutput")
   derivativeJobId            String?
@@ -265,19 +278,27 @@ model AssetPreviewJob {
   sourceKind         AssetKind
   purpose            AssetPreviewPurpose   @default(PRIMARY_PREVIEW)
   status             AssetPreviewJobStatus @default(PENDING)
+  mode               AssetPreviewMode      @default(AUTO)
+  generation         Int                    @default(0)
+  sourceFingerprint  String?
+  rendererVersion    String                 @default("preview-v1")
+  activeAttemptToken String?                @unique
   outputImageAssetId String?
   outputImageAsset   Asset?                @relation("AssetPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: SetNull)
   attemptCount       Int                   @default(0)
   lastError          Json?
   requestedBy        String?
   requestedAt        DateTime              @default(now())
+  nextRetryAt        DateTime?
   startedAt          DateTime?
+  lastHeartbeatAt    DateTime?
   completedAt        DateTime?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
   @@unique([sourceAssetId, purpose])
-  @@index([status, requestedAt])
+  @@index([status, nextRetryAt, requestedAt])
+  @@index([sourceAssetId, mode, generation])
   @@index([outputImageAssetId])
 }
 
@@ -585,6 +606,7 @@ model Showroom {
   template          ShowroomTemplate?        @relation(fields: [templateId], references: [id], onDelete: SetNull)
   thumbnailAssetId  String?
   thumbnailAsset    Asset?                   @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  previewJobs       ShowroomPreviewJob[]
   roomConfig        Json?
   environmentConfig Json?
   exteriorConfig    Json?
@@ -617,6 +639,37 @@ model Showroom {
   @@index([slug])
   @@index([organizationId])
   @@index([deletedAt])
+}
+
+model ShowroomPreviewJob {
+  id                 String                    @id @default(cuid())
+  showroomId         String
+  showroom           Showroom                  @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  purpose            String                    @default("CARD")
+  status             ShowroomPreviewJobStatus  @default(PENDING)
+  generation         Int                       @default(0)
+  sourceFingerprint  String
+  rendererVersion    String                    @default("showroom-preview-v1")
+  configSnapshot     Json                      @default("{}")
+  dependencySnapshot Json                      @default("[]")
+  activeAttemptToken String?                   @unique
+  outputImageAssetId String?
+  outputImageAsset   Asset?                    @relation("ShowroomPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: Restrict)
+  attemptCount       Int                       @default(0)
+  lastError          Json?
+  requestedBy        String?
+  requestedAt        DateTime                  @default(now())
+  nextRetryAt        DateTime?
+  startedAt          DateTime?
+  lastHeartbeatAt    DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@unique([showroomId, purpose])
+  @@index([status, nextRetryAt, requestedAt])
+  @@index([showroomId, generation])
+  @@index([outputImageAssetId])
 }
 
 model ShowroomPlacement {

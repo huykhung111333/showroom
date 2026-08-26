@@ -12,6 +12,8 @@ import { isValidHotspotId, recordHotspotClick } from "../lib/hotspotClicks.js";
 import { isValidTourRuntimeMode, recordTourRuntimeMode } from "../lib/tourRuntimeModeCounts.js";
 import { resolveHotspotMediaUrls } from "../lib/hotspotMedia.js";
 import { storageProvider } from "../lib/storageProvider.js";
+import { previewJobInclude } from "../lib/assetPreviewService.js";
+import { resolveContentVisual } from "../lib/contentVisualService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
 import { csrfProtection } from "../lib/csrf.js";
@@ -98,7 +100,7 @@ router.use(requireAdminApiKey);
 router.use(csrfProtection);
 
 const publicProductCardInclude = {
-  modelAsset: true,
+  modelAsset: { include: previewJobInclude },
   thumbnailAsset: true,
   publishedConfig: true,
 };
@@ -402,7 +404,7 @@ async function serializePublishedProductConfig(req, product) {
 
   return {
     ...serialized,
-    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+    ...serializePublicProductVisual(req, product, gallery),
     environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? serialized.environmentConfig),
     floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
@@ -611,7 +613,7 @@ async function serializePublishedProductDetail(req, product) {
 
   return {
     ...serialized,
-    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+    ...serializePublicProductVisual(req, product, gallery),
     gallery,
     // Prefer the schema-v2 snapshot over the lossy relational hotspots and
     // resolve action.media.assetKey to a URL, matching
@@ -626,7 +628,7 @@ async function serializePublishedProductCard(req, product) {
   const gallery = await serializePublishedGallery(req, serialized);
   return {
     ...serialized,
-    thumbnailUrl: resolvePublicThumbnailUrl(serialized, gallery),
+    ...serializePublicProductVisual(req, product, gallery),
   };
 }
 
@@ -642,10 +644,13 @@ async function serializePublishedGallery(req, serialized, source = getPublishedS
   return serializeGalleryItems(req, gallerySource);
 }
 
-function resolvePublicThumbnailUrl(serialized, gallery = []) {
-  if (serialized.thumbnailUrl) return serialized.thumbnailUrl;
-  const fallback = Array.isArray(gallery) ? gallery.find((item) => item?.url)?.url : null;
-  return fallback ?? null;
+function serializePublicProductVisual(req, product, gallery = []) {
+  const visual = resolveContentVisual(req, {
+    manualAsset: product.thumbnailAsset,
+    gallery,
+    sourceAsset: product.modelAsset,
+  });
+  return { thumbnailUrl: visual.url, visual };
 }
 
 router.patch(

@@ -71,6 +71,7 @@ test("12 showroom cards stay below 50 KB and independent of 200/500-placement sc
         "spaceType",
         "thumbnailAssetId",
         "thumbnailUrl",
+        "visual",
       ]);
       assert.equal("placements" in card, false);
       assert.equal("draft" in card, false);

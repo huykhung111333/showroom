@@ -288,6 +288,9 @@ function describeAuditedMutation(req) {
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/preview\/rotate$/))) {
     return simpleTargetAction("showroom.preview-rotate", "Showroom", result[1]);
   }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/generated-preview$/))) {
+    return simpleTargetAction("showroom.preview.generate", "Showroom", result[1]);
+  }
   if (req.method === "POST" && (result = match(/^\/api\/admin\/showrooms\/([^/]+)\/reviews$/))) {
     return (body) => ({
       action: "publish_review.submit",

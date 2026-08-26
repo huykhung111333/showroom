@@ -209,7 +209,12 @@ router.post(
       limit: req.validatedBody.limit ?? 50,
       onlyMissing: req.validatedBody.onlyMissing ?? true,
     });
-    res.json({ queued: result.queued, skipped: result.skipped, limit: result.limit });
+    res.json({
+      queued: result.queued,
+      skipped: result.skipped,
+      skippedMissingFingerprint: result.skippedMissingFingerprint,
+      limit: result.limit,
+    });
   }),
 );
 

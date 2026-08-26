@@ -1,9 +1,11 @@
 import path from "node:path";
+import { Readable } from "node:stream";
 import {
   MissingStorageObjectError,
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
+import { streamToSha256 } from "../storageStream.js";
 
 export function createPublicR2StorageProvider({ config, fetchImpl = fetch }) {
   const publicBaseUrl = config.publicBaseUrl;
@@ -68,6 +70,24 @@ export function createPublicR2StorageProvider({ config, fetchImpl = fetch }) {
       if (response.status === 404) throw new MissingStorageObjectError(normalizedKey);
       if (!response.ok) throw new StorageOperationError("public R2 Range GET");
       return Buffer.from(await response.arrayBuffer());
+    },
+    async hashObject(key, { maxBytes, expectedSizeBytes = null, signal } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      const response = await fetchImpl(resolveUrl(normalizedKey), { signal });
+      if (response.status === 404) throw new MissingStorageObjectError(normalizedKey);
+      if (!response.ok || !response.body) throw new StorageOperationError("public R2 streamed hash GET");
+      const contentLength = Number(response.headers.get("content-length"));
+      if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
+        throw new StorageOperationError("public R2 streamed hash GET");
+      }
+      if (expectedSizeBytes !== null && contentLength !== Number(expectedSizeBytes)) {
+        throw new StorageOperationError("public R2 streamed hash GET");
+      }
+      return streamToSha256(Readable.fromWeb(response.body), {
+        maxBytes,
+        expectedSizeBytes: contentLength,
+        signal,
+      });
     },
     async putObject() {
       throw new StorageOperationError("public R2 put");

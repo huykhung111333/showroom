@@ -2,7 +2,12 @@ import prisma from "./prisma.js";
 import { isPublicVerificationFresh, verifyPublicAsset } from "./assetPublicVerifier.js";
 import { storageProvider } from "./storageProvider.js";
 import { storageConfig } from "./storageProvider.js";
-import { previewJobInclude, sanitizePreviewError } from "./assetPreviewService.js";
+import {
+  enqueueAutomaticPreviewJob,
+  isPreviewV2Enabled,
+  previewJobInclude,
+  sanitizePreviewError,
+} from "./assetPreviewService.js";
 import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
@@ -12,13 +17,14 @@ import { ASSET_RULES, expectedContentTypes, isAssetStorageKeyAllowed } from "./a
 import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
 import { enqueueAssetDerivativeJobs } from "./assetDerivativeService.js";
 import { logger } from "./logger.js";
+import { collectGltfDependencyKeys } from "./previewWorkspace.js";
 import {
   PRODUCT_CONFIG_SCHEMA_VERSION,
   SHOWROOM_CONFIG_SCHEMA_VERSION,
 } from "./configSnapshotVersioning.js";
 
 const VALIDATE_ALL_LIMIT = 50;
-export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 3;
+export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 4;
 export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "relational-asset-ids",
   "showroom-snapshot-placements",
@@ -28,6 +34,7 @@ export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "product-preset-thumbnail",
   "product-hotspot-media-key",
   "preview-source-output-jobs",
+  "showroom-preview-output-jobs",
   "derivative-source-selected-artifact-jobs",
   "legacy-product-modelUrl",
   "legacy-environment-hdrUrl",
@@ -42,6 +49,7 @@ export const assetReferenceInclude = {
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
   previewOutputJobs: { select: { id: true } },
+  showroomPreviewOutputJobs: { select: { id: true, showroomId: true, status: true } },
   derivativeSourceJobs: { select: { id: true, tier: true, status: true } },
   selectedDerivativeJobs: { select: { id: true, tier: true, status: true } },
   derivativeJob: { select: { id: true, tier: true, status: true } },
@@ -69,16 +77,26 @@ export function serializeAsset(req, asset, extraReferences) {
           id: previewJob.id,
           purpose: previewJob.purpose,
           status: previewJob.status,
+          mode: previewJob.mode ?? "AUTO",
+          generation: previewJob.generation ?? 0,
+          rendererVersion: previewJob.rendererVersion ?? "preview-v1",
           attemptCount: previewJob.attemptCount,
           requestedBy: previewJob.requestedBy,
           requestedAt: previewJob.requestedAt,
           startedAt: previewJob.startedAt,
           completedAt: previewJob.completedAt,
+          nextRetryAt: previewJob.nextRetryAt ?? null,
           outputImageAssetId: previewJob.outputImageAssetId,
           lastError: previewJob.lastError ? sanitizePreviewError(previewJob.lastError) : null,
         }
       : null,
     previewStatus: previewJob?.status ?? null,
+    previewMode: previewJob?.mode ?? null,
+    previewRefreshing: Boolean(
+      previewJob?.outputImageAssetId && ["PENDING", "PROCESSING"].includes(previewJob?.status),
+    ),
+    previewNextRetryAt: previewJob?.nextRetryAt ?? null,
+    previewGeneration: previewJob?.generation ?? null,
     previewJobId: previewJob?.id ?? null,
     previewRequestedAt: previewJob?.requestedAt ?? null,
     previewCompletedAt: previewJob?.completedAt ?? null,
@@ -96,6 +114,7 @@ export function serializeAsset(req, asset, extraReferences) {
     showroomTemplateThumbnails: undefined,
     previewSourceJobs: undefined,
     previewOutputJobs: undefined,
+    showroomPreviewOutputJobs: undefined,
     derivativeSourceJobs: undefined,
     selectedDerivativeJobs: undefined,
     derivativeJob: undefined,
@@ -143,6 +162,11 @@ export function collectAssetReferenceEntries(asset, extraReferences) {
         type: "PREVIEW_SOURCE",
         id: item.id,
         name: item.purpose,
+      })),
+      ...(asset.showroomPreviewOutputJobs ?? []).map((item) => ({
+        type: "SHOWROOM_PREVIEW_OUTPUT",
+        id: item.id,
+        name: item.showroomId,
       })),
       ...(asset.derivativeSourceJobs ?? []).map((item) => ({
         type: "DERIVATIVE_SOURCE",
@@ -266,6 +290,9 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
       }, "asset derivative enqueue failed after validation");
     }
   }
+  if (isPreviewV2Enabled() && ["MODEL", "HDR"].includes(validated.kind) && validated.status === "READY") {
+    await enqueueAutomaticPreviewJob(validated, "asset-validation", client);
+  }
   // Local/test validation must remain offline. Production/staging validates the
   // visitor-facing Worker URL separately from the storage-provider inspection.
   if (!storageConfig.publicVerification.verifyOnValidate) return validated;
@@ -315,6 +342,7 @@ export function isAssetReferenced(asset) {
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
     (asset.previewSourceJobs?.length ?? 0) > 0 ||
     (asset.previewOutputJobs?.length ?? 0) > 0 ||
+    (asset.showroomPreviewOutputJobs?.length ?? 0) > 0 ||
     (asset.derivativeSourceJobs?.length ?? 0) > 0 ||
     (asset.selectedDerivativeJobs?.length ?? 0) > 0 ||
     Boolean(asset.derivativeJob)
@@ -791,8 +819,15 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
       modelComplexityBudget = { level: "unknown", violations: [] };
     }
   }
+  if (asset.kind === "MODEL" && details.extension === ".gltf" && errors.length === 0) {
+    try {
+      await inspectGltfDependencyPolicy(provider, storageKey);
+    } catch {
+      errors.push(validationError("GLTF_DEPENDENCY_INVALID", "glTF dependencies must be local, safe and available"));
+    }
+  }
   let contentSha256 = null;
-  if (asset.kind === "MODEL" && errors.length === 0 && typeof provider.hashObject === "function") {
+  if (["MODEL", "HDR"].includes(asset.kind) && errors.length === 0 && typeof provider.hashObject === "function") {
     const hashed = await provider.hashObject(storageKey, {
       maxBytes: storageConfig.maxBytesByKind[asset.kind],
       expectedSizeBytes: details.sizeBytes,
@@ -810,6 +845,13 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
     },
     errors,
   };
+}
+
+async function inspectGltfDependencyPolicy(provider, storageKey) {
+  if (typeof provider.readObject !== "function" || typeof provider.inspect !== "function") throw new Error("unsupported");
+  const source = await provider.readObject(storageKey, { maxBytes: 5 * 1024 * 1024 });
+  const dependencies = collectGltfDependencyKeys(storageKey, JSON.parse(source.body.toString("utf8")));
+  for (const key of dependencies.values()) await provider.inspect(key);
 }
 
 function validateModelHeader(header, extension, sizeBytes) {

@@ -12,7 +12,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const storageDirectory = path.resolve(__dirname, "../storage");
+// Match setupE2EDatabase.js: never clean the development storage directory.
+const storageDirectory = process.env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  ? path.resolve(process.env.TEST_LOCAL_STORAGE_DIRECTORY)
+  : path.resolve(__dirname, "../.e2e-storage");
 
 const ROOT_DATABASE_URL = process.env.DATABASE_URL;
 if (!ROOT_DATABASE_URL) throw new Error("DATABASE_URL is required");

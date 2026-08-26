@@ -1,5 +1,6 @@
-import { storageProvider } from "./storageProvider.js";
 import { encodeCursorForSort } from "./publicCatalogQuery.js";
+import { resolveContentVisual, resolveGeneratedVisual } from "./contentVisualService.js";
+import { SHOWROOM_PREVIEW_PURPOSE } from "./showroomPreviewService.js";
 
 export const publicShowroomCardSelect = {
   id: true,
@@ -9,7 +10,17 @@ export const publicShowroomCardSelect = {
   spaceType: true,
   thumbnailAssetId: true,
   thumbnailAsset: {
-    select: { key: true },
+    select: { key: true, kind: true, status: true },
+  },
+  previewJobs: {
+    where: { purpose: SHOWROOM_PREVIEW_PURPOSE },
+    take: 1,
+    orderBy: { updatedAt: "desc" },
+    select: {
+      status: true,
+      completedAt: true,
+      outputImageAsset: { select: { key: true, kind: true, status: true } },
+    },
   },
   publishedAt: true,
   _count: {
@@ -18,6 +29,13 @@ export const publicShowroomCardSelect = {
 };
 
 export function serializePublicShowroomCard(req, showroom) {
+  const manual = resolveContentVisual(req, { manualAsset: showroom.thumbnailAsset });
+  const capture = resolveGeneratedVisual(req, showroom.previewJobs?.[0] ?? null, "SHOWROOM_CAPTURE");
+  const visual = manual.origin === "MANUAL"
+    ? manual
+    : capture?.url && capture.status === "READY"
+      ? capture
+      : manual;
   return {
     id: showroom.id,
     name: showroom.name,
@@ -25,9 +43,8 @@ export function serializePublicShowroomCard(req, showroom) {
     description: showroom.description,
     spaceType: showroom.spaceType,
     thumbnailAssetId: showroom.thumbnailAssetId,
-    thumbnailUrl: showroom.thumbnailAsset?.key
-      ? storageProvider.resolvePublicUrl(showroom.thumbnailAsset.key, req)
-      : null,
+    thumbnailUrl: visual.url,
+    visual,
     placementCount: showroom._count?.placements ?? 0,
     publishedAt: showroom.publishedAt,
   };

@@ -107,8 +107,40 @@ services:
     restart: unless-stopped
     init: true
     shm_size: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=1536m,mode=1777
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2560m
+    cpus: 1.5
+
+  showroom-preview-worker:
+    image: vuhera-preview-worker:${RELEASE_TAG:?Production release tag is required}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.preview-worker
+    command: ["node", "scripts/showroomPreviewWorker.js"]
+    env_file:
+      - ${VUHERA_ENV_FILE:-/opt/vuhera/shared/.env.production}
+    environment:
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["showroom-previews"]
+    restart: unless-stopped
+    init: true
+    shm_size: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=1536m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 2560m
     cpus: 1.5
 

@@ -36,7 +36,11 @@ const testUrl = new URL(ROOT_DATABASE_URL);
 testUrl.pathname = `/${E2E_DATABASE}`;
 const E2E_DATABASE_URL = testUrl.toString();
 
-const storageDirectory = path.resolve(backendDir, "storage");
+// Keep disposable browser-test bytes separate from backend/storage, which is
+// also used by local development. Teardown may safely remove this directory.
+const storageDirectory = process.env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  ? path.resolve(process.env.TEST_LOCAL_STORAGE_DIRECTORY)
+  : path.resolve(backendDir, ".e2e-storage");
 
 const admin = new pg.Client({ connectionString: adminUrl.toString() });
 await admin.connect();

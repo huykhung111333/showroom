@@ -7,10 +7,55 @@ import { chromium } from "playwright";
 const BACKEND_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const THREE_ROOT = path.join(BACKEND_ROOT, "node_modules", "three");
 const VIEWPORT = { width: 768, height: 768 };
+export const MAX_SHOWROOM_PREVIEW_MODELS = 2;
 
 let rendererServerPromise = null;
 
 export async function renderPreviewPng({ assetKind, assetUrl, timeoutMs = 45_000 }) {
+  return captureRenderer({
+    mode: "asset",
+    params: { kind: assetKind, url: assetUrl },
+    viewport: VIEWPORT,
+    timeoutMs,
+  });
+}
+
+/**
+ * Captures an assembled Showroom from only loopback URLs materialized by the
+ * worker. The renderer never receives a public R2 URL or browser credentials.
+ */
+export async function renderShowroomPreviewPng({ scene, timeoutMs = 90_000 }) {
+  const normalizedScene = {
+    ...(scene && typeof scene === "object" ? scene : {}),
+    placements: selectShowroomPreviewPlacements(scene?.placements),
+  };
+  return captureRenderer({
+    mode: "showroom",
+    params: { scene: JSON.stringify(normalizedScene) },
+    viewport: { width: 960, height: 540 },
+    timeoutMs,
+  });
+}
+
+// Card artwork is an asynchronous enrichment, not an alternate public Viewer.
+// Bound GPU/decoder work so a dense published showroom cannot monopolize the
+// single production renderer or leave the event loop unable to report a result.
+export function selectShowroomPreviewPlacements(placements, limit = MAX_SHOWROOM_PREVIEW_MODELS) {
+  const boundedLimit = Math.max(1, Math.min(MAX_SHOWROOM_PREVIEW_MODELS, Number(limit) || MAX_SHOWROOM_PREVIEW_MODELS));
+  return (Array.isArray(placements) ? placements : [])
+    .filter((placement) => (
+      placement?.visible !== false
+      && typeof (placement?.url ?? placement?.assetId) === "string"
+      && (placement.url ?? placement.assetId)
+    ))
+    .sort((left, right) => (
+      Number(left.displayOrder ?? 0) - Number(right.displayOrder ?? 0)
+      || String(left.id ?? left.assetId ?? left.url).localeCompare(String(right.id ?? right.assetId ?? right.url))
+    ))
+    .slice(0, boundedLimit);
+}
+
+async function captureRenderer({ mode, params, viewport, timeoutMs }) {
   const renderServer = await getRendererServer();
   const browser = await chromium.launch({
     headless: true,
@@ -18,10 +63,12 @@ export async function renderPreviewPng({ assetKind, assetUrl, timeoutMs = 45_000
   });
 
   try {
-    const page = await browser.newPage({ viewport: VIEWPORT });
+    const page = await browser.newPage({ viewport });
     const url = new URL("/render", renderServer.origin);
-    url.searchParams.set("kind", assetKind);
-    url.searchParams.set("url", assetUrl);
+    url.searchParams.set("mode", mode);
+    url.searchParams.set("width", String(viewport.width));
+    url.searchParams.set("height", String(viewport.height));
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     // "load" instead of "networkidle": resolves once the page HTML + JS modules
     // are parsed; large asset files are fetched dynamically inside the script and
     // must complete within the waitForFunction timeout below, not here.
@@ -29,11 +76,16 @@ export async function renderPreviewPng({ assetKind, assetUrl, timeoutMs = 45_000
     // Third argument is options — the second argument is the optional page-function
     // arg (unused here).  Passing timeout as the second arg was a pre-existing bug
     // that made Playwright use its 30 s default instead of our configured timeout.
-    await page.waitForFunction(
-      () => window.__previewState === "ready" || window.__previewState === "error",
-      undefined,
-      { timeout: timeoutMs },
-    );
+    try {
+      await page.waitForFunction(
+        () => window.__previewState === "ready" || window.__previewState === "error",
+        undefined,
+        { timeout: timeoutMs },
+      );
+    } catch (error) {
+      if (mode === "showroom" && error?.name === "TimeoutError") error.code = "SHOWROOM_PREVIEW_TIMEOUT";
+      throw error;
+    }
     const previewState = await page.evaluate(() => ({
       state: window.__previewState,
       error: window.__previewError ?? null,
@@ -88,6 +140,9 @@ async function startRendererServer() {
   });
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  // The renderer is reused by long-lived workers, but pure test/process
+  // callers must still be able to exit after their browser closes.
+  server.unref();
   const address = server.address();
   return {
     server,
@@ -131,12 +186,15 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
       window.__previewError = null;
 
       const params = new URLSearchParams(location.search);
+      const mode = params.get("mode") || "asset";
       const kind = params.get("kind");
       const assetUrl = params.get("url");
+      const width = Math.max(320, Math.min(1920, Number(params.get("width")) || 768));
+      const height = Math.max(320, Math.min(1920, Number(params.get("height")) || 768));
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
       renderer.setPixelRatio(1);
-      renderer.setSize(768, 768, false);
+      renderer.setSize(width, height, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
@@ -144,7 +202,7 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color("#0b0d12");
-      const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+      const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 100);
       camera.position.set(0, 1.1, 4.5);
       camera.lookAt(0, 0.75, 0);
 
@@ -258,13 +316,82 @@ const RENDER_PAGE_HTML = String.raw`<!doctype html>
         camera.lookAt(0, 0.65, 0);
       }
 
-      (async () => {
-        if (!assetUrl || !kind) {
-          fail("PREVIEW_INPUT_INVALID", "Missing asset URL or kind");
-          return;
+      function vector(value, fallback) {
+        return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : fallback;
+      }
+
+      function addShowroomFloor(sceneConfig) {
+        const room = sceneConfig.roomConfig || {};
+        const width = Number.isFinite(room.width) ? Math.max(4, Math.min(80, room.width)) : 14;
+        const depth = Number.isFinite(room.depth) ? Math.max(4, Math.min(80, room.depth)) : 14;
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(width, depth),
+          new THREE.MeshStandardMaterial({ color: sceneConfig.floorConfig?.color || room.floorColor || "#e7e9ed", roughness: 0.82, metalness: 0 }),
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+      }
+
+      async function loadShowroomModel(loader, placement) {
+        const gltf = await loader.loadAsync(placement.url);
+        const root = gltf.scene ?? gltf.scenes?.[0];
+        if (!root) throw new Error("Showroom model scene missing");
+        root.position.fromArray(vector(placement.position, [0, 0, 0]));
+        root.rotation.fromArray(vector(placement.rotation, [0, 0, 0]));
+        root.scale.fromArray(vector(placement.scale, [1, 1, 1]));
+        root.traverse((node) => { if (node.isMesh) { node.castShadow = false; node.receiveShadow = false; } });
+        scene.add(root);
+        return root;
+      }
+
+      async function renderShowroom() {
+        let sceneConfig;
+        try { sceneConfig = JSON.parse(params.get("scene") || "{}"); } catch { throw new Error("Showroom scene input is invalid"); }
+        const placements = Array.isArray(sceneConfig.placements) ? sceneConfig.placements.filter((placement) => placement?.visible !== false && placement?.url) : [];
+        if (sceneConfig.templateUrl) placements.unshift({ url: sceneConfig.templateUrl, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] });
+        if (placements.length === 0) throw new Error("Showroom has no renderable models");
+
+        scene.background = new THREE.Color(sceneConfig.backgroundConfig?.color || "#dfe5ed");
+        addShowroomFloor(sceneConfig);
+        // Preview artwork uses a deliberately cheaper lighting profile than the
+        // interactive visitor scene. Shadow maps for every mesh can stall
+        // headless SwiftShader before it gets a chance to signal completion.
+        renderer.shadowMap.enabled = false;
+        keyLight.castShadow = false;
+        const loader = new GLTFLoader();
+        const roots = [];
+        for (const placement of placements) roots.push(await loadShowroomModel(loader, placement));
+        if (sceneConfig.environmentUrl) {
+          const hdrTexture = await new RGBELoader().loadAsync(sceneConfig.environmentUrl);
+          hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
+          scene.environment = hdrTexture;
+        } else {
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
         }
+
+        // A viewer's saved camera may legitimately face an empty part of a
+        // room. Cover artwork always frames its selected geometry instead.
+        const bounds = new THREE.Box3();
+        for (const root of roots) bounds.expandByObject(root);
+        if (bounds.isEmpty()) throw new Error("Showroom has no visible bounds");
+        const size = bounds.getSize(new THREE.Vector3());
+        const center = bounds.getCenter(new THREE.Vector3());
+        const distance = Math.max(6, size.length() * 1.15);
+        camera.fov = 48;
+        camera.position.set(center.x + distance * 0.75, center.y + distance * 0.48, center.z + distance * 0.82);
+        camera.lookAt(center.x, center.y + Math.max(0.5, size.y * 0.18), center.z);
+        camera.near = Math.max(0.05, distance / 80);
+        camera.far = distance * 20;
+        camera.updateProjectionMatrix();
+      }
+
+      (async () => {
         try {
-          if (kind === "MODEL") await renderModel();
+          if (mode === "showroom") await renderShowroom();
+          else if (!assetUrl || !kind) throw new Error("Missing asset URL or kind");
+          else if (kind === "MODEL") await renderModel();
           else if (kind === "HDR") await renderHdr();
           else throw new Error("Unsupported preview kind");
           complete();

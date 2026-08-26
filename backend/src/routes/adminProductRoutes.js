@@ -7,6 +7,7 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { assertReadyAsset } from "../lib/assetService.js";
+import { previewJobInclude } from "../lib/assetPreviewService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { publishProductDraft, serializeProductForEditor } from "../lib/productDraftService.js";
 import { statusCounts } from "../lib/statusCounts.js";
@@ -31,16 +32,15 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
-    // When the caller explicitly provides pagination params, return a page
-    // object { data, total, limit, offset } so the client can display a
-    // correct total count and navigate pages. Without explicit params the
-    // response stays as a plain array for backward-compat callers (editor).
-    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 200) : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
     if (status && !PRODUCT_STATUSES.includes(status)) {
       throw new ApiError(400, "Invalid product status");
     }
+    if (req.query.missingPreview !== undefined && req.query.missingPreview !== "true") {
+      throw new ApiError(400, "Invalid missing preview filter");
+    }
+    const missingPreview = req.query.missingPreview === "true";
     // Combined via AND (not a flat spread) because resourceScopeWhere() and the
     // q-search condition below each need their own OR clause — spreading both
     // into one object literal would have the later `OR` key silently overwrite
@@ -50,6 +50,7 @@ router.get(
         resourceScopeWhere(req.actor),
         ...(status ? [{ status }] : []),
         ...(req.query.assetId ? [{ modelAssetId: req.query.assetId }] : []),
+        ...(missingPreview ? [{ thumbnailAssetId: null }] : []),
         // Draft list projections prevent unpublished metadata from leaking via
         // Product, while still making the visible admin name searchable.
         ...(q ? [{ OR: [
@@ -66,39 +67,23 @@ router.get(
     // A single-column sort ties on repeated values (e.g. many products sharing
     // a status), which reshuffles rows across offset pages. Break ties on the
     // unique id so pagination stays stable regardless of sortField — same
-    // convention as Organizations/Users/Assets. The unpaginated (editor
-    // asset-picker) fallback keeps its original fixed order since it has no
-    // sort/order UI to drive it.
-    const orderBy = paginate
-      ? sortField === "name"
-        ? [{ draft: { listName: sortOrder } }, { name: sortOrder }, { id: "asc" }]
-        : sortField === "updatedAt"
-          ? [{ draft: { updatedAt: sortOrder } }, { updatedAt: sortOrder }, { id: "asc" }]
-          : [{ [sortField]: sortOrder }, { id: "asc" }]
-      : { createdAt: "desc" };
-
-    if (paginate) {
-      const [products, total] = await Promise.all([
-        prisma.product.findMany({
-          where,
-          orderBy,
-          take: limit,
-          skip: offset,
-          include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true, draft: { select: { configSnapshot: true, listName: true, listDescription: true, revision: true, updatedAt: true } } },
-        }),
-        prisma.product.count({ where }),
-      ]);
-      res.json({ data: products.map((product) => serializeProductList(req, product)), total, limit, offset });
-    } else {
-      const products = await prisma.product.findMany({
+    // convention as Organizations/Users/Assets.
+    const orderBy = sortField === "name"
+      ? [{ draft: { listName: sortOrder } }, { name: sortOrder }, { id: "asc" }]
+      : sortField === "updatedAt"
+        ? [{ draft: { updatedAt: sortOrder } }, { updatedAt: sortOrder }, { id: "asc" }]
+        : [{ [sortField]: sortOrder }, { id: "asc" }];
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({
         where,
         orderBy,
         take: limit,
         skip: offset,
-        include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true, draft: { select: { configSnapshot: true, listName: true, listDescription: true, revision: true, updatedAt: true } } },
-      });
-      res.json(products.map((product) => serializeProductList(req, product)));
-    }
+        include: { modelAsset: { include: previewJobInclude }, thumbnailAsset: true, publishedConfig: true, draft: { select: { configSnapshot: true, listName: true, listDescription: true, revision: true, updatedAt: true } } },
+      }),
+      prisma.product.count({ where }),
+    ]);
+    res.json({ data: products.map((product) => serializeProductList(req, product)), total, limit, offset });
   }),
 );
 

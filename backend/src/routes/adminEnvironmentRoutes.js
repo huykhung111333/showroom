@@ -5,6 +5,8 @@ import { ApiError, asyncHandler } from "../middleware/errors.js";
 import prisma from "../lib/prisma.js";
 import { parsePagination } from "../lib/pagination.js";
 import { serializeAsset } from "../lib/assetService.js";
+import { previewJobInclude } from "../lib/assetPreviewService.js";
+import { resolveContentVisual } from "../lib/contentVisualService.js";
 import { normalizeEnvironmentHdrKey, resolveEnvironmentHdrSource } from "../lib/environmentAssets.js";
 import { storageProvider } from "../lib/storageProvider.js";
 
@@ -12,36 +14,24 @@ const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
 router.use(requireSystemManageForMutations);
 
-const environmentInclude = { hdrAsset: true };
+const environmentInclude = { hdrAsset: { include: previewJobInclude } };
 const ENVIRONMENT_STATUSES = new Set(["DRAFT", "PUBLIC", "ARCHIVED"]);
 const ENVIRONMENT_SORT_FIELDS = new Set(["name", "status", "createdAt", "updatedAt", "environmentIntensity"]);
-// Default order preserved exactly for the unpaginated (backward-compat) path
-// below — ShowroomEditorPage.jsx's environment-preset picker calls this
-// endpoint with no limit/offset and expects the default surfaced first.
-const DEFAULT_ORDER_BY = [{ isDefault: "desc" }, { name: "asc" }];
+// All environment list callers receive the bounded catalog envelope. Picker
+// callers request a deliberately bounded page; stable pagination is completed
+// by the id tie-breaker below.
 
 router.get(
   "/",
   asyncHandler(async (req, res) => {
     await ensureDefaultEnvironment();
-    // When the caller explicitly provides pagination params, return a page
-    // object { data, total, limit, offset } with server-side q/sort/order so
-    // the admin list screen can display a correct total and navigate pages.
-    // Without explicit params the response stays a plain array in the
-    // existing default-first order, for the showroom/product editors'
-    // environment-preset pickers (outside the current contract; see docs/ROADMAP.md).
-    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
-    if (!paginate) {
-      const environments = await prisma.environment.findMany({
-        include: environmentInclude,
-        orderBy: DEFAULT_ORDER_BY,
-      });
-      res.json(environments.map((environment) => serializeEnvironment(req, environment)));
-      return;
-    }
-
+    // Every caller receives { data, total, limit, offset }, including bounded
+    // picker queries, with server-side q/sort/order for stable pagination.
     if (req.query.isDefault && !["true", "false"].includes(req.query.isDefault)) {
       throw new ApiError(400, "Invalid isDefault filter");
+    }
+    if (req.query.status && !ENVIRONMENT_STATUSES.has(req.query.status)) {
+      throw new ApiError(400, "Invalid environment status filter");
     }
     const { limit, offset } = parsePagination(req.query);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
@@ -231,6 +221,7 @@ async function ensureDefaultEnvironment(client = prisma) {
 
 function serializeEnvironment(req, environment) {
   const { hdrUrl, hdrReady } = resolveEnvironmentHdrSource(environment);
+  const visual = resolveContentVisual(req, { sourceAsset: environment.hdrAsset });
   const warnings = [];
   if (!environment.hdrAssetId) warnings.push("HDR_ASSET_NOT_LINKED");
   else if (!environment.hdrAsset) warnings.push("HDR_ASSET_MISSING");
@@ -249,6 +240,7 @@ function serializeEnvironment(req, environment) {
     status: environment.status,
     hdrPublicUrl: hdrReady ? storageProvider.resolvePublicUrl(hdrUrl, req) : null,
     hdrReady,
+    visual,
     warnings,
     hdrAssetId: environment.hdrAssetId,
     hdrAsset: environment.hdrAsset

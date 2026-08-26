@@ -1,5 +1,7 @@
 FROM node:24-bookworm-slim
 
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
 # Chromium system dependencies required by Playwright's bundled Chromium.
 # This list covers the minimal set for headless WebGL (SwiftShader) rendering.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -43,4 +45,9 @@ RUN npx playwright install chromium
 # Copy application source after dependencies to maximise cache reuse.
 COPY . .
 
-CMD ["node", "scripts/previewWorker.js"]
+RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && chown -R app:app /app /ms-playwright
+
+USER app
+
+CMD ["sh", "-c", "if [ \"$PREVIEW_V2_ENABLED\" = \"true\" ]; then exec node scripts/previewWorkerV2.js; else exec node scripts/previewWorker.js; fi"]

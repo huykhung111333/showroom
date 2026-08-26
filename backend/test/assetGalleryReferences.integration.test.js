@@ -48,7 +48,7 @@ async function createImageAsset(key) {
 }
 
 test("reference matrix is versioned and collector output is stable by asset/type/id", async () => {
-  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 3);
+  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 4);
   assert.deepEqual(ASSET_REFERENCE_SHAPES, [
     "relational-asset-ids",
     "showroom-snapshot-placements",
@@ -58,6 +58,7 @@ test("reference matrix is versioned and collector output is stable by asset/type
     "product-preset-thumbnail",
     "product-hotspot-media-key",
     "preview-source-output-jobs",
+    "showroom-preview-output-jobs",
     "derivative-source-selected-artifact-jobs",
     "legacy-product-modelUrl",
     "legacy-environment-hdrUrl",
@@ -354,6 +355,46 @@ test("asset used as a pending preview source cannot be deleted", async () => {
   } finally {
     await prisma.assetPreviewJob.deleteMany({ where: { sourceAssetId: sourceAsset.id } });
     await prisma.asset.deleteMany({ where: { id: sourceAsset.id } });
+  }
+});
+
+test("a completed showroom capture output cannot be deleted and is disclosed in referencedBy", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const outputAsset = await createImageAsset(`public/previews/showrooms/v1/capture-${suffix}.webp`);
+  const showroom = await prisma.showroom.create({
+    data: { name: `Capture Output Showroom ${suffix}`, status: "PUBLISHED", publishedAt: new Date() },
+  });
+  const fingerprint = "c".repeat(64);
+
+  try {
+    const job = await prisma.showroomPreviewJob.create({
+      data: {
+        showroomId: showroom.id,
+        sourceFingerprint: fingerprint,
+        status: "READY",
+        outputImageAssetId: outputAsset.id,
+        completedAt: new Date(),
+      },
+    });
+
+    const detailResult = await request(`/admin/assets/${outputAsset.id}`);
+    assert.equal(detailResult.response.status, 200);
+    const reference = detailResult.body.referencedBy.find((entry) => entry.type === "SHOWROOM_PREVIEW_OUTPUT");
+    assert.ok(reference, "completed showroom capture must be listed as a reference");
+    assert.equal(reference.id, job.id);
+    assert.equal(reference.name, showroom.id);
+
+    const deleteResult = await request(`/admin/assets/${outputAsset.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409, "completed showroom capture output must not be deletable");
+    await assert.rejects(
+      prisma.asset.delete({ where: { id: outputAsset.id } }),
+      { code: "P2003" },
+      "database constraint must protect the output even if the API guard is bypassed",
+    );
+  } finally {
+    await prisma.showroomPreviewJob.deleteMany({ where: { showroomId: showroom.id } });
+    await prisma.showroom.deleteMany({ where: { id: showroom.id } });
+    await prisma.asset.deleteMany({ where: { id: outputAsset.id } });
   }
 });
 

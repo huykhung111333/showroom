@@ -973,6 +973,19 @@ test("draft PATCH and publish validation reject non-positive placement scale", a
   );
 });
 
+test("generated showroom image endpoint rejects drafts before it can queue work", async () => {
+  const created = await adminShowroomRequest("", {
+    method: "POST",
+    body: JSON.stringify({ name: `Generated Preview Draft ${randomUUID().slice(0, 8)}` }),
+  });
+  assert.equal(created.response.status, 201);
+
+  const generated = await adminShowroomRequest(`/${created.body.id}/generated-preview`, { method: "POST" });
+  assert.equal(generated.response.status, 409);
+  assert.equal(generated.body.message, "Only published showrooms can generate an automatic image");
+  assert.equal(await prisma.showroomPreviewJob.count({ where: { showroomId: created.body.id } }), 0);
+});
+
 async function adminShowroomRequest(path, options = {}) {
   const response = await fetch(`${apiBaseUrl}/admin/showrooms${path}`, {
     ...options,

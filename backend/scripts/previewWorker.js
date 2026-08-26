@@ -6,7 +6,7 @@ import { recordAuditEvent } from "../src/lib/audit.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
 import {
   claimNextPreviewJob,
-  getPreviewImageKey,
+  getLegacyPreviewImageKey,
   loadPreviewJob,
   markPreviewJobFailed,
   markPreviewJobReady,
@@ -78,7 +78,7 @@ async function processOneJob() {
       assetUrl,
       timeoutMs: JOB_TIMEOUT_MS,
     });
-    const previewKey = getPreviewImageKey(job.sourceAsset);
+    const previewKey = getLegacyPreviewImageKey(job.sourceAsset);
     if (typeof storageProvider.putObject !== "function") {
       throw withCode(new Error(`Storage provider "${storageProvider.name}" does not support worker preview uploads`), "PREVIEW_STORAGE_UNSUPPORTED");
     }

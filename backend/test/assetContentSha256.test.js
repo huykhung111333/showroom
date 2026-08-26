@@ -35,3 +35,37 @@ test("asset inspection records an authoritative SHA-256 from a bounded provider 
   assert.equal(hashOptions.expectedSizeBytes, 12);
   assert.ok(hashOptions.maxBytes >= 12);
 });
+
+test("HDR inspection records the same authoritative SHA-256 contract", async () => {
+  const result = await inspectAssetCandidate(
+    { kind: "HDR", metadata: null },
+    "environments/example.hdr",
+    {
+      inspect: async () => ({ extension: ".hdr", mimeType: "image/vnd.radiance", sizeBytes: 16, etag: null }),
+      readHeader: async () => Buffer.from("#?RADIANCE\nFORMAT"),
+      async hashObject(_key, options) {
+        assert.equal(options.expectedSizeBytes, 16);
+        return { sizeBytes: 16, sha256: SHA256 };
+      },
+    },
+  );
+
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.contentSha256, SHA256);
+});
+
+test("glTF validation rejects an external dependency before it becomes READY", async () => {
+  const document = Buffer.from(JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "https://bad.example/model.bin" }] }));
+  const result = await inspectAssetCandidate(
+    { kind: "MODEL", metadata: null },
+    "models/chair/scene.gltf",
+    {
+      inspect: async () => ({ extension: ".gltf", mimeType: "model/gltf+json", sizeBytes: document.length, etag: null }),
+      readHeader: async () => document.subarray(0, 128),
+      readObject: async () => ({ body: document }),
+      readRange: async () => Buffer.alloc(0),
+      hashObject: async () => ({ sha256: SHA256 }),
+    },
+  );
+  assert.ok(result.errors.some((error) => error.code === "GLTF_DEPENDENCY_INVALID"));
+});

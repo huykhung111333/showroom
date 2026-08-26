@@ -15,6 +15,7 @@ import {
   preloadEnvironmentsForShowrooms,
   publishShowroomDraft,
   publishShowroomDraftWithin,
+  scheduleShowroomPreviewAfterPublish,
   serializeShowroomConfig,
   serializeShowroom,
   showroomInclude,
@@ -33,6 +34,7 @@ import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenServi
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 
 const SHOWROOM_STATUSES = ["DRAFT", "PUBLISHED", "UNLISTED", "ARCHIVED"];
+const SHOWROOM_SPACE_TYPES = ["INFINITE_STUDIO", "BOUNDED_ROOM", "TEMPLATE"];
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -76,6 +78,16 @@ router.get(
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (req.query.missingPreview !== undefined && req.query.missingPreview !== "true") {
+      throw new ApiError(400, "Invalid missing preview filter");
+    }
+    if (req.query.status && !SHOWROOM_STATUSES.includes(req.query.status)) {
+      throw new ApiError(400, "Invalid showroom status filter");
+    }
+    if (req.query.spaceType && !SHOWROOM_SPACE_TYPES.includes(req.query.spaceType)) {
+      throw new ApiError(400, "Invalid showroom space type filter");
+    }
+    const missingPreview = req.query.missingPreview === "true";
     // Combined via AND (not a flat spread) because resourceScopeWhere() and the
     // q-search condition below each need their own OR clause — spreading both
     // into one object literal would have the later `OR` key silently overwrite
@@ -85,6 +97,7 @@ router.get(
         resourceScopeWhere(req.actor),
         ...(req.query.status ? [{ status: req.query.status }] : []),
         ...(req.query.spaceType ? [{ spaceType: req.query.spaceType }] : []),
+        ...(missingPreview ? [{ thumbnailAssetId: null }] : []),
         ...(q
           ? [{
               OR: [
@@ -336,6 +349,9 @@ router.post(
         await publishShowroomDraftWithin(tx, candidate, req.actor);
         return tx.publishReview.findUnique({ where: { id: review.id } });
       });
+      scheduleShowroomPreviewAfterPublish(req.params.id, req.actor).catch((error) => {
+        req.log?.warn({ err: error, event: "showroom_preview_enqueue_failed", showroomId: req.params.id });
+      });
       res.json(updatedReview);
     } catch (error) {
       // Persist STALE only after the rollback; otherwise it would roll back
@@ -435,7 +451,32 @@ router.post(
       await publishShowroomDraftWithin(tx, candidate, req.actor);
       return tx.publishReview.findUnique({ where: { id: review.id } });
     });
+    scheduleShowroomPreviewAfterPublish(req.params.id, req.actor).catch((error) => {
+      req.log?.warn({ err: error, event: "showroom_preview_enqueue_failed", showroomId: req.params.id });
+    });
     res.json(updated);
+  }),
+);
+
+router.post(
+  "/:id/generated-preview",
+  asyncHandler(async (req, res) => {
+    const showroom = await requireShowroom(req.params.id, req.actor, "publish");
+    if (showroom.status !== "PUBLISHED") {
+      throw new ApiError(409, "Only published showrooms can generate an automatic image");
+    }
+    const job = await scheduleShowroomPreviewAfterPublish(showroom.id, req.actor);
+    if (!job) {
+      throw new ApiError(409, "Automatic showroom image generation is disabled or has no published snapshot");
+    }
+    // Job ids and storage keys remain internal. The Admin UI only needs the
+    // state needed to show feedback while the fenced worker owns execution.
+    res.status(job.status === "READY" ? 200 : 202).json({
+      status: job.status,
+      generation: job.generation,
+      requestedAt: job.requestedAt,
+      completedAt: job.completedAt,
+    });
   }),
 );
 

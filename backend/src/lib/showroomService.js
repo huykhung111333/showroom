@@ -13,6 +13,13 @@ import {
 } from "./configSnapshotVersioning.js";
 import { ACTIVE_DERIVATIVE_RECIPE_VERSION } from "./assetDerivativeService.js";
 import { computeDraftHash } from "./publishReviewService.js";
+import { previewJobInclude } from "./assetPreviewService.js";
+import { emptyVisual, resolveContentVisual, resolveGeneratedVisual } from "./contentVisualService.js";
+import {
+  enqueueShowroomPreviewJob,
+  isShowroomPreviewEnabled,
+  SHOWROOM_PREVIEW_PURPOSE,
+} from "./showroomPreviewService.js";
 
 const MODEL_WARNING_BYTES = 10_000_000;
 const MANY_PLACEMENTS_WARNING = 20;
@@ -51,9 +58,15 @@ export const showroomPlacementAssetInclude = {
 
 export const showroomInclude = {
   thumbnailAsset: true,
+  previewJobs: {
+    where: { purpose: SHOWROOM_PREVIEW_PURPOSE },
+    take: 1,
+    orderBy: { updatedAt: "desc" },
+    include: { outputImageAsset: true },
+  },
   template: {
     include: {
-      modelAsset: true,
+      modelAsset: { include: previewJobInclude },
       thumbnailAsset: true,
     },
   },
@@ -591,10 +604,97 @@ export async function publishShowroomDraft(showroomId, actor, { expectedVersion 
     throw new ApiError(400, "Showroom cannot be published", { validationErrors: result.errors });
   }
 
-  return client.$transaction(async (tx) => {
+  const published = await client.$transaction(async (tx) => {
     await lockShowroomDraftCandidate(tx, candidate);
     return publishShowroomDraftWithin(tx, candidate, actor);
   });
+  // A capture failure is never allowed to roll back a completed publish. The
+  // caller receives the published Showroom immediately; retries are owned by
+  // the independent, fenced job.
+  scheduleShowroomPreviewAfterPublish(showroomId, actor, client).catch((error) => {
+    console.warn("showroom preview enqueue failed", { showroomId, code: error?.code ?? "UNCLASSIFIED" });
+  });
+  return published;
+}
+
+export async function scheduleShowroomPreviewAfterPublish(showroomId, actor, client = prisma) {
+  if (!isShowroomPreviewEnabled()) return null;
+  const input = await buildShowroomPreviewInput(showroomId, client);
+  if (!input) return null;
+  const { enqueueShowroomPreviewExecution } = await import("./previewQueue.js");
+  return enqueueShowroomPreviewJob({
+    showroom: input.showroom,
+    snapshot: input.snapshot,
+    dependencies: input.dependencies,
+    requestedBy: actor?.userId ?? actor?.username ?? "showroom-publish",
+    client,
+    enqueue: enqueueShowroomPreviewExecution,
+  });
+}
+
+async function buildShowroomPreviewInput(showroomId, client) {
+  const showroom = await client.showroom.findUnique({
+    where: { id: showroomId },
+    select: {
+      id: true,
+      templateId: true,
+      spaceType: true,
+      publishedConfig: { select: { configSnapshot: true } },
+    },
+  });
+  if (!showroom?.publishedConfig?.configSnapshot) return null;
+
+  const config = normalizeShowroomConfigSnapshot(objectOrEmpty(showroom.publishedConfig.configSnapshot));
+  const templateId = config.templateId ?? showroom.templateId;
+  const environmentId = config.environmentConfig?.environmentId ?? config.environmentConfig?.id ?? null;
+  const [template, environment] = await Promise.all([
+    templateId ? client.showroomTemplate.findUnique({ where: { id: templateId }, select: { modelAssetId: true } }) : null,
+    environmentId ? client.environment.findUnique({ where: { id: environmentId }, select: { hdrAssetId: true } }) : null,
+  ]);
+  const assetIds = new Set(
+    (Array.isArray(config.placements) ? config.placements : [])
+      .map((placement) => placement?.assetId)
+      .filter(Boolean),
+  );
+  if (template?.modelAssetId) assetIds.add(template.modelAssetId);
+  if (environment?.hdrAssetId) assetIds.add(environment.hdrAssetId);
+  const assets = assetIds.size
+    ? await client.asset.findMany({
+      where: { id: { in: [...assetIds] }, status: "READY" },
+      select: { id: true, key: true, kind: true, sizeBytes: true, contentSha256: true },
+    })
+    : [];
+  const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  if ([...assetIds].some((assetId) => !assetsById.has(assetId))) {
+    const error = new Error("Showroom preview source asset is no longer ready");
+    error.code = "SHOWROOM_PREVIEW_SOURCE_CHANGED";
+    throw error;
+  }
+  const dependencies = [...assetsById.values()].map((asset) => ({
+    ...asset,
+    sizeBytes: asset.sizeBytes == null ? null : Number(asset.sizeBytes),
+  }));
+  const snapshot = {
+    spaceType: config.spaceType ?? showroom.spaceType,
+    roomConfig: config.roomConfig ?? null,
+    lightingConfig: config.lightingConfig ?? null,
+    backgroundConfig: config.backgroundConfig ?? null,
+    floorConfig: config.floorConfig ?? null,
+    wallConfig: config.wallConfig ?? null,
+    startCamera: config.startCamera ?? null,
+    templateAssetId: template?.modelAssetId ?? null,
+    environmentAssetId: environment?.hdrAssetId ?? null,
+    placements: (Array.isArray(config.placements) ? config.placements : []).map((placement) => ({
+      id: placement?.id ?? placement?.localId ?? null,
+      assetId: placement?.assetId ?? null,
+      position: placement?.position ?? [0, 0, 0],
+      rotation: placement?.rotation ?? [0, 0, 0],
+      scale: placement?.scale ?? [1, 1, 1],
+      visible: placement?.visible !== false,
+      displayOrder: placement?.displayOrder ?? 0,
+    })),
+  };
+  return { showroom, snapshot, dependencies };
 }
 
 export async function serializeShowroom(req, showroom, {
@@ -628,6 +728,8 @@ export async function serializeShowroom(req, showroom, {
       : null,
     serializeShowroomGallery(req, liveGallerySource),
   ]);
+  const template = serializeTemplate(req, showroom.template);
+  const visual = resolveShowroomVisual(req, showroom, template, gallery, environmentCache);
   return {
     id: showroom.id,
     name: showroom.name,
@@ -637,9 +739,11 @@ export async function serializeShowroom(req, showroom, {
     spaceType: showroom.spaceType,
     templateId: showroom.templateId,
     thumbnailAssetId: showroom.thumbnailAssetId ?? null,
-    thumbnailUrl: showroom.thumbnailAsset?.key ? storageProvider.resolvePublicUrl(showroom.thumbnailAsset.key, req) : null,
+    thumbnailUrl: visual.url,
+    visual,
+    previewJob: serializeShowroomPreviewJob(showroom.previewJobs?.[0] ?? null),
     gallery,
-    template: serializeTemplate(req, showroom.template),
+    template,
     roomConfig: showroom.roomConfig,
     environmentConfig,
     exteriorConfig: normalizeExteriorConfig(showroom.exteriorConfig),
@@ -858,7 +962,7 @@ export async function preloadEnvironmentsForShowrooms(showrooms, client = prisma
   if (ids.size === 0) return new Map();
   const environments = await client.environment.findMany({
     where: { id: { in: [...ids] } },
-    include: { hdrAsset: true },
+    include: { hdrAsset: { include: previewJobInclude } },
   });
   return new Map(environments.map((environment) => [environment.id, environment]));
 }
@@ -907,6 +1011,7 @@ function collectEnvironmentId(ids, environmentConfig) {
 
 export function serializeTemplate(req, template) {
   if (!template) return null;
+  const visual = resolveContentVisual(req, { manualAsset: template.thumbnailAsset, sourceAsset: template.modelAsset });
   return {
     id: template.id,
     name: template.name,
@@ -914,10 +1019,39 @@ export function serializeTemplate(req, template) {
     modelAssetId: template.modelAssetId,
     modelUrl: template.modelAsset?.key ? storageProvider.resolvePublicUrl(template.modelAsset.key, req) : null,
     thumbnailAssetId: template.thumbnailAssetId,
-    thumbnailUrl: template.thumbnailAsset?.key ? storageProvider.resolvePublicUrl(template.thumbnailAsset.key, req) : null,
+    thumbnailUrl: visual.url,
+    visual,
     metadata: template.metadata,
     createdAt: template.createdAt,
     updatedAt: template.updatedAt,
+  };
+}
+
+function resolveShowroomVisual(req, showroom, template, gallery, environmentCache) {
+  const preferred = resolveContentVisual(req, { manualAsset: showroom.thumbnailAsset, gallery });
+  if (preferred.origin === "MANUAL" || preferred.origin === "GALLERY") return preferred;
+  const capture = resolveGeneratedVisual(req, showroom.previewJobs?.[0] ?? null, "SHOWROOM_CAPTURE");
+  if (capture?.url && capture.status === "READY") return capture;
+  if (template?.visual?.url) return { ...template.visual, origin: "TEMPLATE_PREVIEW" };
+  const environmentId = showroom.environmentConfig?.environmentId ?? showroom.environmentConfig?.id;
+  const environment = environmentId && environmentCache?.has(environmentId) ? environmentCache.get(environmentId) : null;
+  const environmentVisual = resolveContentVisual(req, { sourceAsset: environment?.hdrAsset });
+  if (environmentVisual.url) return { ...environmentVisual, origin: "ENVIRONMENT_PREVIEW" };
+  return emptyVisual();
+}
+
+function serializeShowroomPreviewJob(job) {
+  if (!job) return null;
+  return {
+    status: job.status,
+    generation: job.generation,
+    rendererVersion: job.rendererVersion,
+    attemptCount: job.attemptCount,
+    requestedAt: job.requestedAt,
+    startedAt: job.startedAt,
+    completedAt: job.completedAt,
+    nextRetryAt: job.nextRetryAt,
+    outputImageAssetId: job.outputImageAssetId,
   };
 }
 
@@ -942,7 +1076,7 @@ async function serializeEnvironmentConfig(req, environmentConfig, { client = pri
     } else {
       environment = await client.environment.findUnique({
         where: { id: config.id },
-        include: { hdrAsset: true },
+        include: { hdrAsset: { include: previewJobInclude } },
       });
       cache?.set(config.id, environment ?? null);
     }

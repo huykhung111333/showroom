@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assetReferenceInclude, inspectAssetCandidate, serializeAsset } from "./assetService.js";
-import { enqueuePrimaryPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
+import { enqueueAutomaticPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
 import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { canAccessResource } from "./authz.js";
@@ -303,6 +303,7 @@ export async function completeAssetUploadSession(req, sessionId, {
           mimeType: inspection.mimeType,
           sizeBytes: BigInt(inspection.sizeBytes),
           checksum: inspection.checksum ?? null,
+          contentSha256: inspection.contentSha256 ?? null,
           metadata: inspection.metadata,
           validationErrors: null,
           lastValidatedAt: completedAt,
@@ -385,7 +386,7 @@ function serializeSession(req, session, upload) {
 
 async function ensureCompletedSessionPreview(req, session, client) {
   if (session.asset && PREVIEWABLE_ASSET_KINDS.has(session.asset.kind)) {
-    await enqueuePrimaryPreviewJob(session.asset, "upload-session-complete", client);
+    await enqueueAutomaticPreviewJob(session.asset, "upload-session-complete", client);
     session = await requireSession(client, session.id);
   }
   return serializeSession(req, session, null);

@@ -159,6 +159,15 @@ test("upload sessions are idempotent and create an Asset only after validation",
   assert.equal(completed.response.status, 200, JSON.stringify(completed.body));
   assert.equal(completed.body.status, "COMPLETED");
   assert.equal(completed.body.asset.status, "READY");
+  const storedAsset = await prisma.asset.findUniqueOrThrow({
+    where: { id: completed.body.asset.id },
+    select: { contentSha256: true },
+  });
+  assert.equal(
+    storedAsset.contentSha256,
+    createHash("sha256").update(validObject().header).digest("hex"),
+    "upload sessions must persist the fingerprint required by Preview V2",
+  );
   assert.equal(objects.has(stagingKey), true, "staging remains until upload capability drain and sweeper reconciliation");
   assert.equal(objects.has(completed.body.asset.key), true);
 

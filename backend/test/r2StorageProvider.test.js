@@ -17,6 +17,19 @@ const config = {
   publicBaseUrl: "https://assets.example.com/base",
 };
 
+test("storage config accepts an optional R2 session token", () => {
+  const parsed = parseStorageConfig({
+    STORAGE_PROVIDER: "r2",
+    R2_ACCOUNT_ID: "account",
+    R2_BUCKET_NAME: "bucket",
+    R2_ACCESS_KEY_ID: "key",
+    R2_SECRET_ACCESS_KEY: "secret",
+    R2_SESSION_TOKEN: "session-token",
+    R2_PUBLIC_BASE_URL: "https://assets.example.com",
+  });
+  assert.equal(parsed.r2.sessionToken, "session-token");
+});
+
 function temporaryPath(label) {
   return path.join(tmpdir(), `showroom-r2-${label}-${randomUUID()}.bin`);
 }
@@ -421,7 +434,10 @@ test("development public R2 provider inspects and reads assets without private c
           },
         });
       }
-      return new Response(Buffer.from("glTF"), { status: 206 });
+      return new Response(Buffer.from("glTF"), {
+        status: 206,
+        headers: { "content-length": "4" },
+      });
     },
   });
 
@@ -435,5 +451,15 @@ test("development public R2 provider inspects and reads assets without private c
   assert.deepEqual(
     await provider.readHeader("public/products/chair/model/original.glb", 4),
     Buffer.from("glTF"),
+  );
+  assert.deepEqual(
+    await provider.hashObject("public/products/chair/model/original.glb", {
+      maxBytes: 32,
+      expectedSizeBytes: 4,
+    }),
+    {
+      sizeBytes: 4,
+      sha256: createHash("sha256").update("glTF").digest("hex"),
+    },
   );
 });
