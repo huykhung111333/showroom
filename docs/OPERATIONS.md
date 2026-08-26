@@ -47,7 +47,10 @@ Important groups:
 - Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. Cross-site Vercel/Render
   requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
 - Storage: `STORAGE_PROVIDER`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE_URL`.
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, optional `R2_SESSION_TOKEN`,
+  `R2_PUBLIC_BASE_URL`. `R2_PUBLIC_READ_ONLY=true` is development-only and
+  permits validated reads through the public Worker; it cannot upload or render
+  previews.
 - Asset limits and preview: `ASSET_MAX_*`, `PREVIEW_TOKEN_TTL_DAYS`,
   `PREVIEW_WORKER_*`, `PREVIEW_RENDER_TIMEOUT_MS`, `PREVIEW_STORAGE_ORIGIN`.
 - Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
@@ -148,15 +151,14 @@ https://vite.dev/guide/backend-integration.html#using-vite-manifest.
 
 ## Dependency vulnerability gate (SEC-003, SEC-004)
 
-Two independently-maintained gates both run as part of `release:verify` —
-kept both after a branch merge rather than guessing which exception set is
-still current without a fresh `npm audit` run to check.
+Two audit commands run as part of `release:verify`; both read the same
+canonical exception inventory: `scripts/dependency-audit-policy.json`.
 
 `scripts/audit-gate.js` runs `npm audit --omit=dev` for `backend`,
 `frontend`, and `workers/asset-proxy`. Any high/critical finding in the
 production dependency graph fails the gate unless it matches an approved,
-unexpired entry in `security-exceptions.json` (repo root). Dev/build-only
-findings — present with a plain `npm audit` but not with `--omit=dev` — are
+unexpired temporary exception in `scripts/dependency-audit-policy.json`.
+Dev/build-only findings — present with a plain `npm audit` but not with `--omit=dev` — are
 reported for visibility only and never gate.
 
 Each exception entry must record `package`, `workspace`, `advisory`,
@@ -175,6 +177,12 @@ with a representative GLB/texture corpus pass, or `react-router@8` with a
 routing/E2E regression pass) and is tracked separately, not done as part of
 wiring this gate.
 
+As of 2026-08-22, temporary backend entries for `@prisma/config` and
+`deepmerge-ts` expire 2026-09-21. They are restricted to Prisma CLI reads of
+this repository's trusted local configuration and are not loaded by the server
+runtime. Re-review them on every Prisma upgrade and remove them as soon as
+upstream resolves the chain.
+
 `npm run security:audit` (`scripts/verify-dependency-audits.js`) is a second,
 independently-maintained gate against `scripts/dependency-audit-policy.json`
 — the machine-readable reachability inventory for backend, frontend, and
@@ -192,12 +200,14 @@ override until `ndarray-pixels` declares a non-vulnerable compatible range.
 After any GLTF/image dependency change, run the dependency-tree assertion and
 the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
 
-**Follow-up (not yet done):** the two gates above overlap significantly —
-`prisma`, `@prisma/dev`, and `react-router` each appear in both exception
-files with different dispositions/expiries, a leftover of merging two
-branches that built this independently. Consolidate into one canonical
-exception file after a fresh `npm audit` run confirms which findings are
-still live.
+### Canonical exception inventory
+
+`scripts/dependency-audit-policy.json` is the only approved exception inventory.
+Both `scripts/audit-gate.js` and `npm run security:audit` fail closed against it.
+The legacy root `security-exceptions.json` is intentionally removed; do not add
+a second exception file. As of 2026-08-22, the temporary production entries
+cover only the Prisma CLI configuration chain and retain their documented
+owners, mitigations, and expiry dates in the canonical policy.
 
 ## Backup/restore drill (O2) — completed 2026-07-26
 
@@ -692,6 +702,113 @@ reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
+### Preview Worker V2 rollout
+
+V2 is guarded by `PREVIEW_V2_ENABLED=false` by default. Before setting it to
+`true`, run the reviewed release image against the target database:
+
+```powershell
+cd backend
+npm run prisma:migrate:deploy
+npm run preview:queue:migrate
+npm run preview:queue:setup
+```
+
+On the production Compose host, run the two queue scripts from the
+`preview-worker` release image, not the slim `migrate` image (which contains
+Prisma but not `backend/scripts/`), and use `--no-deps` so the one-off command
+does not recreate PostgreSQL:
+
+```sh
+docker compose -f compose.production.yaml run --rm --no-deps preview-worker node scripts/migratePreviewQueue.js
+docker compose -f compose.production.yaml run --rm --no-deps preview-worker node scripts/setupPreviewQueues.js
+```
+
+`preview:queue:migrate` is the only approved pg-boss schema writer; the API
+and worker use `migrate:false` and fail closed when the schema is missing. The
+preview-worker image chooses the V2 consumer only when the flag is true. V2
+reads source bytes from private storage into a disposable `/tmp` workspace and
+only serves that workspace from localhost to Chromium. It never renders an R2
+public URL. Keep one V2 consumer at concurrency one, retire the GitHub cron
+before enabling it. V2 requires the authoritative `contentSha256` fingerprint
+on every READY MODEL/HDR source; hash legacy sources before the preview
+backfill, in reviewed bounded batches:
+
+```powershell
+cd backend
+npm run preview:fingerprint-backfill -- --limit=25
+npm run preview:fingerprint-backfill -- --execute --limit=25 --after-id=<last-asset-id>
+npm run preview:backfill
+```
+
+The fingerprint command is dry-run by default; `--execute` streams and hashes
+only READY MODEL/HDR records with a null fingerprint, then applies a
+compare-and-swap update that also checks the key, size, and status. If a source
+changes while hashing it is skipped and reported, never overwritten. Repeat
+the dry-run until it reports no candidates, then submit preview backfill.
+The Admin backfill endpoint also skips and reports legacy sources still missing
+that fingerprint instead of returning a batch-wide `409`; validate those assets
+or run the approved command above. An ETag is not a substitute for SHA-256.
+
+Do not claim the two-minute P95 target from configuration. Capture queue age,
+render duration, success/retry/DLQ counts for a 10-preview/hour soak first.
+
+If a local V2 worker reports `STORAGE_OPERATION_FAILED` on every private GET
+immediately after rotating R2 keys, do not retry blindly. Development now
+fails fast with `R2_CREDENTIAL_ENV_CONFLICT` when an inherited shell
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, or `R2_SESSION_TOKEN` disagrees
+with `backend/.env`. Remove those stale exported variables and restart the
+worker; do not print or paste either credential into logs.
+
+### Assembled Showroom cover previews (feature-disabled)
+
+`ShowroomPreviewJob` is an additive, fenced state record for generated
+Showroom card images. It stores the published visual snapshot and immutable
+dependency fingerprints; `Showroom.thumbnailAssetId` and gallery media remain
+operator-controlled overrides. `SHOWROOM_PREVIEW_ENABLED=false` is the safe
+default. Do not enable it merely by deploying the code.
+
+After the database migration and the existing pg-boss setup have completed in
+the target environment, first run a dry-run and review its exact eligibility
+and skip counts plus the bounded candidate sample:
+
+```powershell
+cd backend
+npm run showroom-preview:backfill -- --limit=25
+```
+
+The command never writes unless both `--execute --confirm` are present. Its
+execute form also requires an explicit `--limit=1..200`; use the returned
+`nextCursor` as `--cursor=<id>` to continue the next bounded page. It skips
+manual thumbnail/gallery media, already-ready captures, and records without a
+published snapshot separately, so no editorial image is regenerated.
+
+Only after an explicitly approved production canary may an operator set
+`SHOWROOM_PREVIEW_ENABLED=true`, start the `showroom-previews` Compose profile
+(`showroom-preview-worker`), and submit a bounded batch:
+
+```powershell
+npm run showroom-preview:backfill -- --execute --confirm --limit=1
+```
+
+For an individual already-published Showroom, an authorized editor can use
+**Generate image**. It only queues the immutable published snapshot, returns
+safe state rather than a storage key/job id, and is audited as
+`showroom.preview.generate`; it never captures a draft or replaces a manual
+thumbnail.
+
+The worker materializes MODEL/HDR dependencies to disposable `/tmp`
+workspaces, serves them only through strict localhost file servers, renders a
+16:9 WebP card image, and publishes only if the generation/attempt fence still
+matches. It never renders a public R2 URL. Cover work is bounded to the first
+two visible placements ordered by `displayOrder`, with shadow maps disabled and
+an automatic geometry-bounds camera; the visitor renderer is not changed. A
+timeout is recorded as
+`SHOWROOM_PREVIEW_TIMEOUT`; worker logs include only duration and model/placement
+counts for diagnosis, never asset URLs or credentials. Stop the worker, disable
+the flag, and leave existing manual/gallery images untouched to roll back
+exposure; do not delete generated objects during rollback.
+
 ### Raw R2 library inventory (read-only)
 
 Use the raw R2 inventory before proposing any existing-object registration,
@@ -1139,6 +1256,25 @@ npm run staging:read
 npm run staging:account
 npm run staging:write
 ```
+
+`staging:read` invokes `smoke-read.js --environment=staging`. It rejects a
+production-looking backend or Worker origin before any network request, requires
+both origins to be plain HTTP(S) origins with an explicit staging/preview/test
+hostname label, and bounds public and
+authenticated requests to 15 seconds by default (`SMOKE_REQUEST_TIMEOUT_MS`
+overrides that duration). Do not work around this guard by invoking the script
+without its environment flag; use a separately named, explicitly approved
+production read-only procedure when production evidence is required.
+
+There is currently no isolated application staging backend. Do not point these
+commands at production or bypass their guard. For editor/runtime releases, run
+the local full gate and accepted-device evidence first, perform the approved
+production read-only health/critical-flow check, and retain the prior artifact
+for rollback. For a Viewer-flag candidate, deploy an immutable production
+artifact with the flag off before considering a separately verified activation.
+Because the Viewer flags are build-time and global, a percentage or per-operator
+production canary requires a future scoped runtime gate; it must not be claimed
+from the current artifact switches.
 
 `staging:write` is currently intentionally fail-closed before any mutation.
 The retired smoke used the legacy provisional-Asset upload API and depended on

@@ -23,9 +23,12 @@ const releaseVerifySource = await readFile(
   "utf8",
 );
 
-test("tracked dependency policy accepts a clean, empty inventory", () => {
+test("tracked dependency policy accepts the reviewed Prisma CLI inventory", () => {
   assert.deepEqual(validateDependencyAuditPolicy(policy), []);
-  assert.deepEqual(policy.findings, []);
+  assert.deepEqual(
+    policy.findings.map(({ package: packageName }) => packageName).sort(),
+    ["@prisma/config", "deepmerge-ts", "prisma"],
+  );
 });
 
 test("temporary exceptions require an owner, mitigation, and future expiry", () => {

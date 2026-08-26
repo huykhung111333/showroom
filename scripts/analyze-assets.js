@@ -19,6 +19,7 @@
  *   BACKEND_URL=https://... ADMIN_USERNAME=... ADMIN_PASSWORD=... node scripts/analyze-assets.js
  */
 import { createAdminClient } from "./lib/adminClient.js";
+import { collectAdminListPages } from "./lib/adminListEnvelope.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
@@ -158,24 +159,14 @@ console.log(`  4. Use Admin UI to replace asset references (atomic, rollback ava
 console.log(`  5. Validate and publish. Old assets remain until manually cleaned up.`);
 
 async function loadReadyAssets() {
-  const limit = 100;
-  const assets = [];
-
-  for (let offset = 0; ; offset += limit) {
-    const res = await adminFetch(`/api/admin/assets?status=READY&limit=${limit}&offset=${offset}`);
-
-    if (!res.ok) {
-      console.error(`ERROR: GET /api/admin/assets failed: HTTP ${res.status} — ${JSON.stringify(res.body)}`);
-      process.exit(1);
-    }
-
-    const page = res.body;
-    if (!Array.isArray(page)) {
-      console.error("ERROR: Unexpected response format from GET /api/admin/assets.");
-      process.exit(1);
-    }
-
-    assets.push(...page);
-    if (page.length < limit) return assets;
+  try {
+    return await collectAdminListPages(async ({ limit, offset }) => {
+      const res = await adminFetch(`/api/admin/assets?status=READY&limit=${limit}&offset=${offset}`);
+      if (!res.ok) throw new Error(`GET /api/admin/assets failed: HTTP ${res.status}`);
+      return res.body;
+    }, { endpoint: "READY assets" });
+  } catch (error) {
+    console.error(`ERROR: ${error.message}`);
+    process.exit(1);
   }
 }

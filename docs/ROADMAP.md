@@ -20,6 +20,16 @@ the current contract is in `PROJECT.md`.
   incident ownership, traffic/SLOs, and supported device/browser matrix.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
+- Execute Preview Worker V2 rollout: review/apply pg-boss migration and queue
+  setup, validate isolated private-storage renderer with GLB/glTF/HDR fixtures,
+  retire V1/GitHub cron, backfill at low priority, and retain 30-day queue/audit
+  evidence before removing V1. P95 <2 minutes remains unverified.
+- Run the separate Showroom-cover-preview rollout: apply the additive
+  `ShowroomPreviewJob` migration, keep `SHOWROOM_PREVIEW_ENABLED=false` through
+  local/staging smoke, inspect the dry-run candidate list, then start one
+  `showroom-previews` worker and submit a bounded backfill. Verify manual and
+  gallery precedence, stale-generation fencing, queue/DLQ counts and rendered
+  card quality before enabling any production exposure.
 - Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,
   issue least-privilege credentials, then prove presign freeze/drain,
   hold-preservation, late-PUT controls and quarantine restore. Cloudflare R2
@@ -81,11 +91,11 @@ the current contract is in `PROJECT.md`.
   writers, backfill parity, and a delete-guard rollout that retains authoritative
   scanning until parity is proven. The current production projection is missing
   209 live references and cannot authorize deletion.
-- Continue decomposing the 4,000+ line Showroom editor by capability: inspector,
-  save/API orchestration, camera/keyboard controller, and layout shell.
-- Migrate Showroom camera ownership and scene preparation to the reusable Product
-  motion/coordinator modules after Product staging evidence is accepted; do not
-  extend the older multi-writer/warm-up pattern meanwhile.
+- Finish converging Showroom camera ownership to the reusable Product motion
+  primitives after Product accepted-device evidence is collected. Showroom resource
+  preparation already uses the generation/attempt-scoped lifecycle with model
+  retry and HDR degradation; do not extend the remaining dedicated camera/
+  warm-up interaction pattern meanwhile.
 - Add an initial-route total bundle budget and use the new Viewer telemetry to
   decide whether further prefetch or a cache-lease/eviction design has measured
   benefit; do not add unconditional GPU eviction without that ownership model.

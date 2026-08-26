@@ -41,7 +41,7 @@ Implemented and covered in the current checkout:
   tested below 50 KB with representative 200/500-placement scenes.
 - Product Visual Editor with draft autosave, optimistic revision conflicts,
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
-  ordered hotspot navigation, intro animation, preview tokens, and click counts.
+  ordered hotspot navigation, required intro animation, preview tokens, and click counts.
   Product editor and all Product viewer modes share one camera-motion owner and
   one Product scene lifecycle controller (`useProductSceneLifecycle`), mounted
   above Canvas/Suspense so a hung Model or HDR request cannot suspend it. Model
@@ -67,9 +67,24 @@ Implemented and covered in the current checkout:
   URL state through `?product=<placement-id>` so browser Back closes the modal
   before leaving the showroom. Background scene rendering and interaction pause
   while a product surface is open.
+  The Look workspace offers Studio, Gallery and Immersive presets that apply
+  room finish, environment presentation and base lighting as one undoable
+  draft change. The selected HDR catalog asset is deliberately preserved; the
+  active preset is derived from draft values and reports `Customized` after a
+  manual override, without adding UI state to the snapshot.
+  The editor composition page stays below 900 lines; draft orchestration,
+  bootstrap, scene state/resources/canvas, selection, navigation, lighting,
+  placement, camera preview, workspace preferences and exit guards have
+  dedicated capability boundaries. These modules keep ephemeral workspace state
+  outside persisted snapshots and never write camera state per frame.
 - Admin Operations Console with light/dark theme, desktop gate, shared list/form
   primitives, URL-backed server queries, triage overview, audit, users,
   organizations, assets, environments, products, showrooms, and reviews.
+  Product, Showroom, Environment and Asset list endpoints share the bounded
+  `{ data, total, limit, offset }` envelope even for picker callers; list URLs
+  use common query state (`q`, `status`, `sort`, `order`, `limit`, `offset`,
+  `view`) plus resource filters. Legacy Environment `defaultState`/`edit`
+  links are normalized in the SPA to `isDefault` and `modal`/`item`.
 - STAFF authentication through bcrypt, opaque server sessions, httpOnly cookies,
   CSRF, login limits, forced temporary-password change, system/org roles,
   tenant scoping, session revocation, and per-user audit attribution.
@@ -107,6 +122,21 @@ Implemented and covered in the current checkout:
   MODEL/HDR preview jobs, cleanup/audit scripts, and a public Worker allowlist.
   Asset records also track whether the visitor-facing public origin has been
   verified; this is independent from private storage validation.
+  Preview Worker V2 is enabled only after its reviewed production canary. It adds
+  content-addressed 1024px WebP outputs, SHA-256 fingerprints for MODEL and
+  HDR, Postgres `pg-boss` execution queues, generation/attempt fencing and
+  private-storage workspaces. It is not a verified production capability until
+  the reviewed queue migration, isolated renderer release and rollout gates in
+  OPERATIONS are completed.
+  Product, Environment and Showroom responses expose an additive `visual`
+  provenance object while retaining `thumbnailUrl` for compatibility. Manual
+  thumbnails and gallery images always win. A fenced `ShowroomPreviewJob`
+  captures a published scene only behind `SHOWROOM_PREVIEW_ENABLED=false` by
+  default. Its worker intentionally renders at most two ordered model placements
+  without shadow maps and auto-frames those models instead of reusing the
+  visitor camera, so a dense or off-camera scene cannot monopolize or blank the
+  single headless card renderer. Its optional Compose worker profile and backfill
+  command require the explicit rollout sequence in OPERATIONS.
 - Vietnamese and English frontend UI. Operator-authored content is stored and
   displayed unchanged.
 
@@ -149,6 +179,16 @@ deployed without separate evidence.
   accurate without changing public Product metadata before publish.
 - Product drafts use optimistic `revision`; stale saves return
   `409 DRAFT_REVISION_CONFLICT`.
+- Product snapshot schema v3 normalizes `lightingConfig` to `studio` or
+  `daylight`. Its saved contract is presentation, ambient/key/fill intensity,
+  shadow toggle, and a Daylight sun constrained to azimuth `155–205°` and
+  elevation `5–30°`, which sends light through the fixed rear window. Daylight
+  is valid only in Orbit; missing or legacy values resolve to Studio or the
+  safe Daylight default. The Product Environment continues to persist catalog
+  identity/options only, never HDR or public URLs. v1/v2 Product drafts and
+  published configs are read-upgraded and can be converged with
+  `npm run config-snapshot:backfill` using the normal dry-run then explicit
+  apply procedure.
 - Publish validates complete configuration, tenant-scoped references, required
   READY assets, and domain-specific constraints before writing public state.
 - Showroom lifecycle mutations use the status endpoint; publication always uses
@@ -271,6 +311,14 @@ deployed without separate evidence.
   its READY HDR asset to a public URL; snapshots never persist that URL. Empty or
   unresolved environments use Default Studio, and Product runtime does not load
   Drei third-party presets.
+- Product Daylight has a fixed room with a rear wall aperture, sill and muntins
+  that cast/receive VSM shadows. It is shown only in Orbit, where it replaces
+  the generic floor/grid and suppresses an HDR backdrop; it cannot be authored
+  or published with Showcase. Legacy Showcase/Daylight snapshots fall back to
+  Studio for visitors. The static sky/garden beyond the aperture is
+  presentation-only and has no saved exterior controls.
+  Product Editor, admin preview, public detail, quick-view and showroom modal
+  share the same resolver; visitors may compare Studio/Daylight locally only.
 - Scene readiness is owned by one lifecycle controller
   (`frontend/src/scene-preparation/`) shared by Product Editor and every
   Product Viewer mode: `loading -> assembled -> preparing -> ready | degraded |

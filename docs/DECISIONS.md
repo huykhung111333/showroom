@@ -1,5 +1,43 @@
 # Decisions
 
+## Preview Worker V2
+
+Preview execution is owned by PostgreSQL `pg-boss` on the VPS; `AssetPreviewJob`
+remains the API/audit state record. V2 uses content-addressed WebP keys under
+`public/previews/v2/`, renderer version in cache identity, AUTO/MANUAL mode,
+generation fencing and an active attempt token. GLB/glTF/HDR rendering reads
+private storage only; glTF dependencies must be local safe descendants of the
+source directory. The Shopify `screenshot-glb` 4.1.0 file-server pattern is
+vendored under `backend/vendor/` with MIT notice, adapted to deny traversal and
+remote URLs. V2 is feature-disabled until its operational rollout is verified.
+
+## Generated visual provenance and Showroom cover captures
+
+Image selection is resolved at read time, never by writing a generated public
+URL into Product, Environment or Showroom records. The additive `visual`
+contract reports the selected URL, origin and job state; existing
+`thumbnailUrl` remains a compatibility alias. Manual thumbnails, then gallery
+images, take precedence over generated outputs.
+
+`ShowroomPreviewJob` snapshots the visual scene and READY source dependencies
+at publish time, hashes both with the renderer version, and fences every claim,
+heartbeat and completion on generation plus attempt token. Output keys are
+immutable, and the output IMAGE FK is restrictive so a referenced capture
+cannot be deleted. The renderer sees only materialized private MODEL/HDR bytes through
+localhost servers. `SHOWROOM_PREVIEW_ENABLED` is false by default and the
+Compose service is an opt-in profile, so a schema/code deploy cannot enable it
+or replace editorial media.
+
+Cover rendering is deliberately not a second visitor renderer: it keeps the
+first two visible placements ordered by `displayOrder` and disables shadow maps
+in headless Chromium. This bounded, deterministic card budget prevents a dense
+published scene from starving the single queue consumer. Card framing uses the
+selected geometry bounds, not the saved visitor camera; the interactive
+Showroom keeps its own full scene and lighting behavior.
+The renderer version is part of the immutable output identity and is bumped
+when card composition changes, so an older generated image is never silently
+reused after a renderer fix.
+
 ## Bounded JSON snapshots for dense Showroom drafts
 
 Admin JSON requests are capped at 1 MiB. Showroom saves use a full,
@@ -48,6 +86,21 @@ history.
   `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2-v4 during
   reader-first rollout; this avoids requiring a permanent dual-read branch
   after convergence.
+- Product lighting is a separate v3 snapshot contract rather than a subset of
+  the Showroom lighting model: `presentation` is `studio` or `daylight`, with
+  ambient/key/fill intensity, shadow enablement and constrained Daylight sun
+  angles. Missing/legacy Product lighting deliberately resolves to Studio so a
+  read or deploy cannot alter an existing presentation. The v1/v2→v3 reader
+  upgrade also replaces an unsafe legacy Daylight sun with the safe default and
+  drops unknown lighting runtime fields; the existing bounded
+  `config-snapshot:backfill` command is the documented convergence procedure
+  for untouched ProductDraft and ProductPublishedConfig rows.
+- Product Daylight deliberately uses a fixed Orbit-only room instead of the
+  configurable Showroom exterior system. Real rear-wall/window geometry casts
+  and receives VSM shadows, but there are no local/ceiling lights, AO, bloom,
+  volumetrics, room sizing or exterior author controls. Daylight is an Orbit
+  contract: authors must choose Studio before Showcase, the API rejects the
+  incompatible combination, and legacy public snapshots fall back to Studio.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 
@@ -174,6 +227,9 @@ history.
   desktop gate; the Showroom 3D editor additionally requires 1280×720.
 - Admin lists use server-driven bounded pagination, allowlisted sort/filter, and
   URL state. Mobile-specific Admin CRUD is not currently supported.
+- The four operational catalog APIs (Products, Showrooms, Environments and
+  Assets) always return `{ data, total, limit, offset }`; UI list state has a
+  shared URL contract, while resource-only filters remain explicit query keys.
 - Product catalog opens a full interactive 3D quick-view modal before detail;
   its compact information and controls rail is on the left, while the right
   rail suggests other catalog models that replace the preview in place. It

@@ -3,8 +3,8 @@
 //
 // Runs `npm audit --omit=dev` for each given workspace so only the
 // production dependency graph is gated. A high/critical finding fails the
-// gate unless it matches an approved, unexpired entry in
-// `security-exceptions.json` at the repo root. Dev/build-only findings
+// gate unless it matches an approved, unexpired entry in the canonical
+// `scripts/dependency-audit-policy.json` inventory. Dev/build-only findings
 // (present with `npm audit` but not with `--omit=dev`) are reported
 // separately and never fail the gate.
 
@@ -63,7 +63,7 @@ for (const workspace of workspaces) {
 if (unapproved.length) {
   console.error(
     `\n[audit-gate] FAILED: ${unapproved.length} unapproved high/critical production advisory(ies). ` +
-      `Fix the dependency or add a reachability/owner/mitigation/expiry entry to security-exceptions.json and get it approved.`,
+      `Fix the dependency or add a reviewed temporary exception to scripts/dependency-audit-policy.json.`,
   );
   process.exit(1);
 }
@@ -95,10 +95,12 @@ function isExpired(expiry) {
 }
 
 async function loadExceptions() {
-  const content = await readFile(path.join(root, "security-exceptions.json"), "utf8").catch(() => "[]");
-  const parsed = JSON.parse(content);
-  if (!Array.isArray(parsed)) throw new Error("security-exceptions.json must be a JSON array");
-  return parsed;
+  const content = await readFile(path.join(root, "scripts", "dependency-audit-policy.json"), "utf8");
+  const policy = JSON.parse(content);
+  if (!Array.isArray(policy.findings)) throw new Error("dependency-audit-policy.json must contain findings");
+  return policy.findings
+    .filter((finding) => finding.disposition === "temporary-exception")
+    .map((finding) => ({ ...finding, approved: true, expiry: finding.expiresOn }));
 }
 
 function npmAuditJson(workspace, { omitDev }) {

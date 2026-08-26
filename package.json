@@ -6,7 +6,7 @@
     "release:verify": "node scripts/release-verify.js",
     "security:audit": "node scripts/verify-dependency-audits.js",
     "security:policy:test": "node --test scripts/lib/dependencyAuditPolicy.test.js",
-    "staging:read": "node scripts/smoke-read.js",
+    "staging:read": "node scripts/smoke-read.js --environment=staging",
     "staging:account": "node scripts/smoke-account-system.js",
     "staging:write": "node scripts/smoke-write.js --allow-staging-write"
   }
