@@ -57,7 +57,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     floorConfig: { pattern: "grid" },
     lightingConfig: { ambientIntensity: 0.9 },
     cameraConfig: { fov: 55 },
-    introConfig: { presetId: "dolly_in", durationMs: 1200 },
+    introConfig: { enabled: true, autoPlay: true, presetId: "dolly_in", durationMs: 1200 },
     gallery: [{ id: "g1", assetId: imageAsset.id, title: "Hero", altText: "Hero shot" }],
     colors: [
       { id: "original", label: "Original", preserveOriginal: true, value: null },
