@@ -53,10 +53,12 @@ import {
   readCatalogState,
   updateCatalogParams,
 } from "./catalogQuery";
-import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedShowrooms } from "./publicApi";
+import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedReleaseNotes, fetchPublishedShowrooms } from "./publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { selectLandingShowrooms, showroomEnterHref } from "./landingShowrooms.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
+import { ReleaseNotesDialog } from "../release-notes/ReleaseNotesDialog.jsx";
+import { getUnseenReleaseNoteIds, markReleaseNotesSeen } from "../release-notes/releaseNoteVisibility.js";
 
 export default function PublicWebsite() {
   return (
@@ -211,12 +213,18 @@ function LandingPage() {
   });
   const productsState = usePublishedProducts(3);
   const showroomsState = usePublishedShowroomsList(6);
+  const releaseNotesState = usePublishedReleaseNotes(100);
   const navigate = useNavigate();
   const [heroQuery, setHeroQuery] = useState("");
+  const [releaseNotesDismissed, setReleaseNotesDismissed] = useState(false);
   const landingShowrooms = selectLandingShowrooms(showroomsState.showrooms);
   const landingShowroomsState = { ...showroomsState, showrooms: landingShowrooms };
   const featuredShowroom = landingShowrooms[0];
   const featuredShowroomTo = showroomEnterHref(featuredShowroom);
+
+  const releaseNotesOpen = !releaseNotesDismissed
+    && !releaseNotesState.loading
+    && getUnseenReleaseNoteIds(releaseNotesState.notes).length > 0;
 
   function handleHeroSearchSubmit(event) {
     event.preventDefault();
@@ -226,6 +234,21 @@ function LandingPage() {
 
   return (
     <div className="public-landing">
+      <ReleaseNotesDialog
+        labels={{
+          eyebrow: t("releaseNotes.eyebrow"),
+          title: t("releaseNotes.title"),
+          history: t("releaseNotes.history"),
+          close: t("releaseNotes.close"),
+          acknowledge: t("releaseNotes.acknowledge"),
+        }}
+        notes={releaseNotesState.notes}
+        onClose={() => {
+          markReleaseNotesSeen(releaseNotesState.notes.map((note) => note.id));
+          setReleaseNotesDismissed(true);
+        }}
+        open={releaseNotesOpen}
+      />
       <section className="public-landing-hero">
         <span className="public-landing-hero-index" aria-hidden="true">01 / 04</span>
         <div className="public-landing-hero-copy">
@@ -1189,6 +1212,22 @@ function usePublishedProducts(limit = 12) {
   }
 
   return { ...state, retry };
+}
+
+function usePublishedReleaseNotes(limit = 100) {
+  const [state, setState] = useState({ notes: [], loading: true });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPublishedReleaseNotes({ signal: controller.signal, query: new URLSearchParams({ limit: String(limit), offset: "0" }) })
+      .then((catalog) => setState({ notes: catalog.data, loading: false }))
+      .catch((error) => {
+        if (error.name !== "AbortError") setState({ notes: [], loading: false });
+      });
+    return () => controller.abort();
+  }, [limit]);
+
+  return state;
 }
 
 // Reconstructs the full accumulated list on cold load / filter change / an

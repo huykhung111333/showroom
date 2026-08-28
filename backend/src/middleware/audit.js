@@ -95,6 +95,16 @@ function describeAuditedMutation(req) {
   const match = (pattern) => path.match(pattern);
   let result;
 
+  if (req.method === "POST" && path === "/api/admin/release-notes") {
+    return (body) => ({ action: "release_note.create", targetType: "ReleaseNote", targetId: body?.id });
+  }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/release-notes\/([^/]+)$/))) {
+    return simpleTargetAction("release_note.update", "ReleaseNote", result[1]);
+  }
+  if (req.method === "POST" && (result = match(/^\/api\/admin\/release-notes\/([^/]+)\/(publish|archive)$/))) {
+    return simpleTargetAction(`release_note.${result[2]}`, "ReleaseNote", result[1]);
+  }
+
   if (req.method === "POST" && path === "/api/admin/uploads") {
     return (body) => ({
       action: "upload.create",

@@ -110,6 +110,41 @@ export function validateShowroomCatalogResponse(value) {
   };
 }
 
+export function validateReleaseNotesResponse(value) {
+  assertObject(value, "release notes catalog");
+  if (!Array.isArray(value.data)) {
+    throw createMalformedApiError("release notes catalog.data must be an array");
+  }
+
+  return {
+    data: value.data.map((note, index) => {
+      const path = `release notes catalog.data[${index}]`;
+      assertObject(note, path);
+      assertObject(note.body, `${path}.body`);
+      if (note.body.type !== "doc" || !Array.isArray(note.body.content)) {
+        throw createMalformedApiError(`${path}.body must be a release note document`);
+      }
+      return {
+        id: requireNonEmptyString(note.id, `${path}.id`),
+        title: requireNonEmptyString(note.title, `${path}.title`),
+        body: note.body,
+        publishedAt: requireNonEmptyString(note.publishedAt, `${path}.publishedAt`),
+        createdAt: normalizeOptionalString(note.createdAt, `${path}.createdAt`),
+        images: optionalArray(note.images, `${path}.images`).map((image, imageIndex) => {
+          assertObject(image, `${path}.images[${imageIndex}]`);
+          return {
+            id: requireNonEmptyString(image.id, `${path}.images[${imageIndex}].id`),
+            url: requireNonEmptyString(image.url, `${path}.images[${imageIndex}].url`),
+          };
+        }),
+      };
+    }),
+    total: requireNonNegativeInteger(value.total, "release notes catalog.total"),
+    limit: requireNonNegativeInteger(value.limit, "release notes catalog.limit"),
+    offset: requireNonNegativeInteger(value.offset, "release notes catalog.offset"),
+  };
+}
+
 function normalizeModelAsset(value, path) {
   if (value == null) return null;
   assertObject(value, path);

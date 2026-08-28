@@ -12,6 +12,12 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum ReleaseNoteStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 enum AssetKind {
   MODEL
   HDR
@@ -215,6 +221,7 @@ model Asset {
   showroomPreviewOutputJobs  ShowroomPreviewJob[]    @relation("ShowroomPreviewOutput")
   derivativeSourceJobs       AssetDerivativeJob[]    @relation("AssetDerivativeSource")
   selectedDerivativeJobs     AssetDerivativeJob[]    @relation("AssetDerivativeSelectedOutput")
+  releaseNoteImages          ReleaseNoteImage[]
   derivativeJobId            String?
   derivativeJob              AssetDerivativeJob?     @relation("AssetDerivativeArtifact", fields: [derivativeJobId], references: [id], onDelete: Restrict)
   tags                       AssetTag[]
@@ -838,6 +845,42 @@ model AuditEvent {
   @@index([actorUserId, createdAt])
 }
 
+// A release note is authored as a bounded, structured document. Published
+// content is immutable so the public history remains an accurate record of a
+// production release; only the status may subsequently become ARCHIVED.
+model ReleaseNote {
+  id              String            @id @default(cuid())
+  title           String
+  body            Json
+  status          ReleaseNoteStatus @default(DRAFT)
+  publishedAt     DateTime?
+  archivedAt      DateTime?
+  createdByUserId String?
+  createdBy       User?             @relation("ReleaseNoteCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  images          ReleaseNoteImage[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([status, publishedAt, id])
+  @@index([createdByUserId, createdAt])
+}
+
+// Asset IDs, never public URLs or storage keys, are persisted in authored
+// release-note content. This relation keeps Asset lifecycle/reference checks
+// aware of images that a published note still needs.
+model ReleaseNoteImage {
+  id            String      @id @default(cuid())
+  releaseNoteId String
+  releaseNote   ReleaseNote @relation(fields: [releaseNoteId], references: [id], onDelete: Cascade)
+  assetId       String
+  asset         Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  position      Int
+  createdAt     DateTime    @default(now())
+
+  @@unique([releaseNoteId, assetId])
+  @@index([assetId])
+}
+
 model User {
   id                      String                   @id @default(cuid())
   email                   String                   @unique
@@ -864,6 +907,7 @@ model User {
   submittedPublishReviews PublishReview[]          @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[]          @relation("PublishReviewReviewer")
   accountTokens           AccountToken[]
+  releaseNotesCreated     ReleaseNote[]             @relation("ReleaseNoteCreator")
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
 

@@ -106,6 +106,15 @@ starts the application services, verifies API/frontend health and rejects a
 restarting preview worker before atomically switching `current`. Database
 rollback is deliberately not automatic.
 
+### Release notes
+
+The additive migration `20260829090000_add_release_notes` creates the release
+note and image-reference tables. Deploy it with the backend before a frontend
+that fetches `/api/release-notes`; the normal immutable Compose release command
+above applies the migration before switching `current`. Roll back application
+code independently if necessary, but never drop the release-note tables or
+rewrite published note history.
+
 `vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
 locally. `verify-backup-restore.sh` verifies the latest checksum and restores it
 into an isolated temporary database before dropping only that temporary

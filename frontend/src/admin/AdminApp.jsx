@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  Megaphone,
   Menu,
   Monitor,
   Package,
@@ -39,6 +40,8 @@ import { ADMIN_SIDEBAR_MODES, readAdminSidebarMode, writeAdminSidebarMode } from
 import { SHOWROOM_EDITOR_VIEWPORT_QUERY } from "./showroomEditorViewport.js";
 import { ADMIN_ROUTE_TITLE_KEYS } from "./adminDocumentTitles.js";
 import { clearAdminListCache } from "./primitives/adminListCache.js";
+import { fetchPublishedReleaseNotes } from "../public/publicApi.js";
+import { ReleaseNotesDialog } from "../release-notes/ReleaseNotesDialog.jsx";
 
 // Applied synchronously on module evaluation (before AdminApp's first render),
 // mirroring frontend/src/i18n/index.js's synchronous init — avoids a flash of
@@ -61,6 +64,7 @@ const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => (
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
+const ReleaseNotesPage = lazy(() => import("./ReleaseNotesPage").then((m) => ({ default: m.ReleaseNotesPage })));
 const StaffProfilePage = lazy(() => import("./ProfilePage").then((m) => ({ default: m.StaffProfilePage })));
 const SecurityPage = lazy(() => import("../account/SecurityPage.jsx").then((m) => ({ default: m.SecurityPage })));
 
@@ -77,6 +81,7 @@ const NAV_ITEMS = [
   { group: "content", kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
   { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
+  { group: "admin", kinds: ["release-notes"], labelKey: "releaseNotes", href: "/admin/release-notes", icon: Megaphone, anyPermission: ["system.release_notes.manage"] },
   { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
   { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
 ];
@@ -87,6 +92,7 @@ const NAV_ITEMS = [
 const DESKTOP_MIN_WIDTH_QUERY = "(min-width: 1024px)";
 const AUTH_RETRY_MIN_VISIBLE_MS = 650;
 const ADMIN_RELEASE = import.meta.env.VITE_SENTRY_RELEASE?.trim() || "v0.0.0";
+let adminReleaseNotesAcknowledged = false;
 
 function AdminDesktopGate() {
   const { t } = useTranslation("admin");
@@ -312,6 +318,7 @@ export function AdminApp({ location, navigate }) {
   if (route.kind === "product-visual-editor") {
     return (
       <ToastProvider>
+        <AdminReleaseNotesModal />
         <Suspense fallback={<AdminRouteLoading label={t("routeLoading.productEditor")} />}>
           <ProductVisualEditorPage
             key={routeKey}
@@ -330,6 +337,7 @@ export function AdminApp({ location, navigate }) {
   if (route.kind === "showroom-editor") {
     return (
       <ToastProvider>
+        <AdminReleaseNotesModal />
         <Suspense fallback={<AdminRouteLoading label={t("routeLoading.showroomEditor")} />}>
           <ShowroomEditorPage
             key={routeKey}
@@ -369,6 +377,7 @@ export function AdminApp({ location, navigate }) {
 
   return (
     <ToastProvider>
+    <AdminReleaseNotesModal />
     <a className="admin-skip-link" href="#admin-main">{t("topbar.skipToContent")}</a>
     <div className="admin-shell" data-sidebar-mode={sidebarMode}>
       {sidebarOpen && (
@@ -502,6 +511,7 @@ export function AdminApp({ location, navigate }) {
           {route.kind === "asset-upload" && <AssetListPage key="assets" adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} routeKind={route.kind} />}
           {route.kind === "asset-edit" && <AssetListPage key="assets" adminApiKey={adminApiKey} cacheScope={me.user.id} search={location.search} onNavigate={navigate} routeKind={route.kind} assetId={route.id} />}
           {route.kind === "audit-events" && <AuditPage adminApiKey={adminApiKey} search={location.search} onNavigate={navigate} />}
+          {route.kind === "release-notes" && <ReleaseNotesPage adminApiKey={adminApiKey} />}
           {["organizations-list", "users-list"].includes(route.kind) && (
             <AccountRoutePages
               routeKind={route.kind}
@@ -520,6 +530,42 @@ export function AdminApp({ location, navigate }) {
       </div>
     </div>
     </ToastProvider>
+  );
+}
+
+function AdminReleaseNotesModal() {
+  const { t } = useTranslation("admin");
+  const [notes, setNotes] = useState([]);
+  const [open, setOpen] = useState(!adminReleaseNotesAcknowledged);
+
+  useEffect(() => {
+    if (adminReleaseNotesAcknowledged) return undefined;
+    const controller = new AbortController();
+    fetchPublishedReleaseNotes({ signal: controller.signal, query: new URLSearchParams({ limit: "100", offset: "0" }) })
+      .then((catalog) => {
+        setNotes(catalog.data);
+        setOpen(catalog.data.length > 0);
+      })
+      .catch(() => setOpen(false));
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <ReleaseNotesDialog
+      labels={{
+        eyebrow: t("releaseNotes.modalEyebrow"),
+        title: t("releaseNotes.modalTitle"),
+        history: t("releaseNotes.modalHistory"),
+        close: t("releaseNotes.modalClose"),
+        acknowledge: t("releaseNotes.modalAcknowledge"),
+      }}
+      notes={notes}
+      onClose={() => {
+        adminReleaseNotesAcknowledged = true;
+        setOpen(false);
+      }}
+      open={open}
+    />
   );
 }
 
@@ -872,6 +918,7 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/organizations") return { kind: "organizations-list" };
   if (pathname === "/admin/users") return { kind: "users-list" };
   if (pathname === "/admin/publish-reviews") return { kind: "publish-reviews" };
+  if (pathname === "/admin/release-notes") return { kind: "release-notes" };
   if (pathname === "/admin/profile") return { kind: "profile" };
   if (pathname === "/admin/profile/security") return { kind: "security" };
   const product = pathname.match(/^\/admin\/products\/([^/]+)\/edit$/);

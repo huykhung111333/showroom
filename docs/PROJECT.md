@@ -85,6 +85,13 @@ Implemented and covered in the current checkout:
   use common query state (`q`, `status`, `sort`, `order`, `limit`, `offset`,
   `view`) plus resource filters. Legacy Environment `defaultState`/`edit`
   links are normalized in the SPA to `isDefault` and `modal`/`item`.
+- Release notes are manually authored by `SYSTEM_ADMIN` in a constrained rich
+  document editor (headings, lists, checklist, links and READY IMAGE assets).
+  Drafts can be edited, published notes are immutable, and archival hides a
+  note from the public endpoint without rewriting its history. The public home
+  dialog opens once per newly published note per browser; Admin opens the same
+  published history on each application load. Image references resolve their
+  public URL only in responses and protect the referenced Asset from deletion.
 - STAFF authentication through bcrypt, opaque server sessions, httpOnly cookies,
   CSRF, login limits, forced temporary-password change, system/org roles,
   tenant scoping, session revocation, and per-user audit attribution.
@@ -196,6 +203,10 @@ deployed without separate evidence.
   apply procedure.
 - Publish validates complete configuration, tenant-scoped references, required
   READY assets, and domain-specific constraints before writing public state.
+- Release note bodies use a strict, versionless structured document contract;
+  only `SYSTEM_ADMIN` may create, change a DRAFT, publish or archive them.
+  Publishing fixes the body/title for history, and response-time asset URL
+  resolution keeps provider URLs out of the stored document.
 - Showroom lifecycle mutations use the status endpoint; publication always uses
   the validated publish/review path.
 - Showroom snapshot schema v5 keeps `lightingConfig.renderProfile`, the v3
