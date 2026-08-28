@@ -746,8 +746,8 @@ npm run preview:queue:migrate
 npm run preview:queue:setup
 ```
 
-The same migration set includes `AssetPreviewJob.renderProfile`,
-`renderFingerprint`, and `PreviewWorkerHeartbeat`; do not enable the V2
+  The same migration set includes `AssetPreviewJob.renderProfile`,
+  `renderFingerprint`, `PreviewWorkerHeartbeat`, and `PreviewArtifactCleanup`; do not enable the V2
 consumer against a database that has not applied the release migrations. The
 worker records an `ASSET_V2` heartbeat every 15 seconds. Its enabled Compose
 container checks the row every 30 seconds and becomes unhealthy after three
@@ -921,16 +921,20 @@ npm run preview:cleanup:dry-run
 npm run preview:cleanup -- --execute --confirm
 ```
 
-`preview:audit` is read-only. For V3 it also verifies the normalized composition
-fingerprint and immutable expected output key, so profile/key drift is reported
-before any cleanup decision. `preview:cleanup` defaults to dry-run; applying
-requires both `--execute --confirm`, preserves output assets referenced by
-Product, Showroom, or ShowroomTemplate thumbnails, and deletes its storage
-object before its database row. The R2 adapter intentionally reports no safe
-preview-artifact delete capability, so an R2 apply fails closed rather than
-attempting an unsafe delete. Run and retain the dry-run JSON candidate list
-before any approved local-storage apply; R2 cleanup remains an inventory and
-maintenance decision, not a worker action.
+  `preview:audit` is read-only. For V3 it also verifies the normalized composition
+  fingerprint and immutable expected output key, so profile/key drift is reported
+  before any cleanup decision. `preview:cleanup` defaults to dry-run; applying
+  requires both `--execute --confirm` and rechecks relational and snapshot-JSON
+  references in a serializable transaction. It creates a durable
+  `PreviewArtifactCleanup` tombstone and removes the orphan Asset row before
+  issuing R2 `DeleteObject`; a new relational reference therefore makes the
+  transaction fail, while a storage error leaves a retryable tombstone instead
+  of reopening the reference race. `public/previews/` is a system-only namespace
+  and cannot be used through asset upload/admin key declarations. The V2 worker
+  drains one bounded cleanup batch at boot and every six hours by default
+  (`PREVIEW_CLEANUP_INTERVAL_MS`, clamped to 5 minutes–24 hours); maintenance
+  errors are logged as safe codes and never stop rendering. Run and retain the
+  dry-run JSON candidate list before a manual apply.
 
 The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
