@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import "dotenv/config";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import prisma from "../src/lib/prisma.js";
 import { recordAuditEvent } from "../src/lib/audit.js";
@@ -22,9 +22,11 @@ import { getPreviewBoss, stopPreviewBoss } from "../src/lib/previewQueue.js";
 import { materializePreviewWorkspace, removePreviewWorkspace } from "../src/lib/previewWorkspace.js";
 import { renderShowroomPreviewPng, selectShowroomPreviewPlacements } from "../src/lib/previewRenderer.js";
 import { startRestrictedFileServer } from "../vendor/screenshot-glb-v4.1.0/restrictedFileServer.js";
+import { recordPreviewWorkerHeartbeat } from "../src/lib/previewWorkerHeartbeat.js";
 
 const TIMEOUT_MS = Math.max(20_000, Number(process.env.SHOWROOM_PREVIEW_RENDER_TIMEOUT_MS ?? 120_000));
 let stopping = false;
+const WORKER_INSTANCE_ID = randomUUID();
 
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => { stopping = true; });
 
@@ -174,23 +176,42 @@ async function putNoClobber(key, body) {
 async function main() {
   if (!isShowroomPreviewEnabled()) throw new Error("SHOWROOM_PREVIEW_ENABLED=true is required for the showroom preview consumer");
   const boss = await getPreviewBoss();
-  while (!stopping) {
-    let queueName = SHOWROOM_PREVIEW_QUEUE_INTERACTIVE;
-    let [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
-    if (!queueJob) {
-      queueName = SHOWROOM_PREVIEW_QUEUE_BACKFILL;
-      [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+  await recordPreviewWorkerHeartbeat({
+    workerKind: "SHOWROOM",
+    instanceId: WORKER_INSTANCE_ID,
+    rendererVersion: "showroom-preview-v2",
+    client: prisma,
+  });
+  const heartbeat = setInterval(() => {
+    recordPreviewWorkerHeartbeat({
+      workerKind: "SHOWROOM",
+      instanceId: WORKER_INSTANCE_ID,
+      rendererVersion: "showroom-preview-v2",
+      client: prisma,
+    }).catch((error) => console.error("Showroom preview worker heartbeat failed", error));
+  }, 15_000);
+  heartbeat.unref();
+  try {
+    while (!stopping) {
+      let queueName = SHOWROOM_PREVIEW_QUEUE_INTERACTIVE;
+      let [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+      if (!queueJob) {
+        queueName = SHOWROOM_PREVIEW_QUEUE_BACKFILL;
+        [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+      }
+      if (!queueJob) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      try {
+        await processJob(queueJob);
+        await boss.complete(queueName, queueJob.id);
+      } catch (error) {
+        await boss.fail(queueName, queueJob.id, { code: sanitizeShowroomPreviewError(error).code });
+      }
     }
-    if (!queueJob) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      continue;
-    }
-    try {
-      await processJob(queueJob);
-      await boss.complete(queueName, queueJob.id);
-    } catch (error) {
-      await boss.fail(queueName, queueJob.id, { code: sanitizeShowroomPreviewError(error).code });
-    }
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

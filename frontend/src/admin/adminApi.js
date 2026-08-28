@@ -277,9 +277,10 @@ export function validateAsset(assetId, adminApiKey) {
   });
 }
 
-export function regenerateAssetPreview(assetId, adminApiKey) {
+export function regenerateAssetPreview(assetId, adminApiKey, renderProfile) {
   return fetchJson(`/admin/assets/${encodeURIComponent(assetId)}/preview/regenerate`, {
     method: "POST",
+    ...(renderProfile ? { body: JSON.stringify({ renderProfile }) } : {}),
     adminApiKey,
   });
 }

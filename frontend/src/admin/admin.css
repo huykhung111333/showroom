@@ -1044,6 +1044,48 @@
   box-shadow: 0 0 0 3px var(--adm-green-bg);
 }
 
+.admin-login-password-input {
+  position: relative;
+  height: 3rem;
+}
+
+.admin-login-password-input input {
+  display: block;
+  padding-right: 3rem;
+}
+
+.admin-login-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--adm-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.admin-login-password-toggle:hover {
+  color: var(--adm-text);
+  background: var(--adm-hover);
+}
+
+.admin-login-password-toggle:focus-visible {
+  outline: 2px solid var(--adm-green);
+  outline-offset: 1px;
+}
+
+.admin-login-password-toggle svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 .admin-login-submit {
   width: 100%;
   min-height: 3rem;
@@ -6253,6 +6295,7 @@
   .admin-sidebar-link,
   .admin-topbar-menu,
   .admin-login-field input,
+  .admin-login-password-toggle,
   .admin-login-submit,
   .admin-auth-secondary {
     transition: none;
@@ -7520,6 +7563,28 @@
   padding-bottom: 0;
 }
 
+.admin-asset-preview-profile {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+.admin-asset-preview-profile legend,
+.admin-asset-preview-profile > .admin-muted,
+.admin-asset-preview-profile > .admin-error {
+  grid-column: 1 / -1;
+}
+
+.admin-asset-preview-profile label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+@media (max-width: 640px) {
+  .admin-asset-preview-profile {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-list-page.admin-list-page--viewport:not(.admin-audit-page) {
   display: flex;
   flex-direction: column;
@@ -7531,6 +7596,34 @@
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
+}
+
+.admin-list-failure {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.admin-list-failure__card {
+  display: grid;
+  width: min(32rem, 100%);
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--adm-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--adm-card);
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.12);
+}
+
+.admin-list-failure__card .admin-error {
+  margin: 0;
+}
+
+.admin-list-failure__actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .admin-route-loading {

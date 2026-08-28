@@ -51,6 +51,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
       signedRead: true,
       authenticatedRead: false,
       safeProfileMediaDelete: false,
+      safePreviewArtifactDelete: false,
     },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {

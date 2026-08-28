@@ -80,6 +80,7 @@ export function serializeAsset(req, asset, extraReferences) {
           mode: previewJob.mode ?? "AUTO",
           generation: previewJob.generation ?? 0,
           rendererVersion: previewJob.rendererVersion ?? "preview-v1",
+          renderProfile: previewJob.renderProfile ?? null,
           attemptCount: previewJob.attemptCount,
           requestedBy: previewJob.requestedBy,
           requestedAt: previewJob.requestedAt,

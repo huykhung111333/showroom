@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import "dotenv/config";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
 import prisma from "../src/lib/prisma.js";
@@ -15,15 +15,18 @@ import {
   markPreviewV2Retry,
   PREVIEW_QUEUE_BACKFILL,
   PREVIEW_QUEUE_INTERACTIVE,
+  PREVIEW_RENDERER_VERSION,
   sanitizePreviewError,
 } from "../src/lib/assetPreviewService.js";
 import { getPreviewBoss, stopPreviewBoss } from "../src/lib/previewQueue.js";
 import { materializePreviewWorkspace, removePreviewWorkspace } from "../src/lib/previewWorkspace.js";
 import { startRestrictedFileServer } from "../vendor/screenshot-glb-v4.1.0/restrictedFileServer.js";
 import { renderPreviewPng } from "../src/lib/previewRenderer.js";
+import { recordPreviewWorkerHeartbeat } from "../src/lib/previewWorkerHeartbeat.js";
 
 const TIMEOUT_MS = Math.max(10_000, Number(process.env.PREVIEW_RENDER_TIMEOUT_MS ?? 90_000));
 let stopping = false;
+const WORKER_INSTANCE_ID = randomUUID();
 
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => { stopping = true; });
 
@@ -35,6 +38,7 @@ async function processJob(queueJob) {
     jobId: claimed.id,
     generation: claimed.generation,
     sourceFingerprint: claimed.sourceFingerprint,
+    renderFingerprint: claimed.renderFingerprint,
     activeAttemptToken: claimed.activeAttemptToken,
   };
   const heartbeat = setInterval(() => {
@@ -51,10 +55,15 @@ async function processJob(queueJob) {
     const png = await renderPreviewPng({
       assetKind: claimed.sourceKind,
       assetUrl: new URL(`/${workspace.entryName}`, server.origin).toString(),
+      renderProfile: claimed.renderProfile,
       timeoutMs: TIMEOUT_MS,
     });
     const webp = await sharp(png).resize(1024, 1024, { fit: "cover" }).webp({ quality: 90 }).toBuffer();
-    const outputKey = getPreviewImageKey({ ...claimed.sourceAsset, rendererVersion: claimed.rendererVersion });
+    const outputKey = getPreviewImageKey({
+      ...claimed.sourceAsset,
+      rendererVersion: claimed.rendererVersion,
+      renderProfile: claimed.renderProfile,
+    });
     await putPreviewNoClobber(outputKey, webp);
     const imageAsset = await resolveAssetForKey(outputKey, "IMAGE", prisma);
     const published = await markPreviewV2Ready(fence, imageAsset.id, prisma);
@@ -129,25 +138,44 @@ async function putPreviewNoClobber(key, body) {
 async function main() {
   if (process.env.PREVIEW_V2_ENABLED !== "true") throw new Error("PREVIEW_V2_ENABLED=true is required for V2 consumer");
   const boss = await getPreviewBoss();
+  await recordPreviewWorkerHeartbeat({
+    workerKind: "ASSET_V2",
+    instanceId: WORKER_INSTANCE_ID,
+    rendererVersion: PREVIEW_RENDERER_VERSION,
+    client: prisma,
+  });
+  const heartbeat = setInterval(() => {
+    recordPreviewWorkerHeartbeat({
+      workerKind: "ASSET_V2",
+      instanceId: WORKER_INSTANCE_ID,
+      rendererVersion: PREVIEW_RENDERER_VERSION,
+      client: prisma,
+    }).catch((error) => console.error("Preview V2 worker heartbeat failed", error));
+  }, 15_000);
+  heartbeat.unref();
   // Explicit fetch order enforces the service-level priority invariant: a
   // backfill job is fetched only after interactive returns no runnable job.
-  while (!stopping) {
-    let queueName = PREVIEW_QUEUE_INTERACTIVE;
-    let [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
-    if (!queueJob) {
-      queueName = PREVIEW_QUEUE_BACKFILL;
-      [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+  try {
+    while (!stopping) {
+      let queueName = PREVIEW_QUEUE_INTERACTIVE;
+      let [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+      if (!queueJob) {
+        queueName = PREVIEW_QUEUE_BACKFILL;
+        [queueJob] = await boss.fetch(queueName, { includeMetadata: true, batchSize: 1 });
+      }
+      if (!queueJob) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      try {
+        await processJob(queueJob);
+        await boss.complete(queueName, queueJob.id);
+      } catch (error) {
+        await boss.fail(queueName, queueJob.id, { code: sanitizePreviewError(error).code });
+      }
     }
-    if (!queueJob) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      continue;
-    }
-    try {
-      await processJob(queueJob);
-      await boss.complete(queueName, queueJob.id);
-    } catch (error) {
-      await boss.fail(queueName, queueJob.id, { code: sanitizePreviewError(error).code });
-    }
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

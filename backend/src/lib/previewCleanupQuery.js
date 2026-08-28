@@ -26,11 +26,16 @@ export async function runPreviewCleanup({ prisma, storageProvider, dryRun = fals
     return { candidateAssetIds, candidateKeys, deleted: 0 };
   }
 
+  if (storageProvider.capabilities?.safePreviewArtifactDelete !== true) {
+    throw new Error("Preview cleanup requires a safe storage delete capability");
+  }
+
   let deleted = 0;
   for (const asset of candidates) {
-    if (typeof storageProvider.deleteObject === "function") {
-      await storageProvider.deleteObject(asset.key).catch(() => {});
+    if (typeof storageProvider.deleteObject !== "function") {
+      throw new Error("Preview cleanup requires a storage delete capability");
     }
+    await storageProvider.deleteObject(asset.key);
     await prisma.asset.delete({ where: { id: asset.id } });
     deleted += 1;
   }

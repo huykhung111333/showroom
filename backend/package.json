@@ -34,6 +34,8 @@
     "tour:migration:audit": "node scripts/auditGuidedTourMigration.js",
     "tour:runtime-mode:report": "node scripts/reportTourRuntimeModeCounts.js",
     "preview:queue:report": "node scripts/reportPreviewQueue.js",
+    "preview:worker:health": "node scripts/previewWorkerHealthCheck.js",
+    "preview:v2:canary:verify": "node scripts/verifyPreviewV2Canary.js",
     "content:audit": "node scripts/auditProductionContent.js",
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
     "showroom:lighting-audit": "node scripts/auditShowroomLighting.js",

@@ -35,7 +35,7 @@ export async function getPreviewBoss() {
   return bossPromise;
 }
 
-export async function enqueuePreviewExecution({ jobId, sourceAssetId, generation, sourceFingerprint, queueMode }) {
+export async function enqueuePreviewExecution({ jobId, sourceAssetId, generation, sourceFingerprint, renderFingerprint, queueMode }) {
   const boss = await getPreviewBoss();
   const queue = queueMode === "BACKFILL" ? PREVIEW_QUEUE_BACKFILL : PREVIEW_QUEUE_INTERACTIVE;
   return boss.upsert(queue, {
@@ -43,6 +43,7 @@ export async function enqueuePreviewExecution({ jobId, sourceAssetId, generation
     sourceAssetId,
     generation,
     sourceFingerprint,
+    renderFingerprint,
   }, {
     singletonKey: sourceAssetId,
     priority: queueMode === "BACKFILL" ? 1 : 10,

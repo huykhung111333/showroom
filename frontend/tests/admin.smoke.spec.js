@@ -17,10 +17,36 @@ async function openAdmin(page, path, expectConsoleError) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);
   await page.getByLabel("Username").fill("testadmin");
-  await page.getByLabel("Password").fill("testpassword");
+  await page.locator('input[name="password"]').fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
+
+test("asset detail exposes bounded preview composition controls and explains the V2 gate", async ({ page, expectConsoleError }) => {
+  const headers = { "x-admin-api-key": "test-admin-key" };
+  const listed = await page.request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&limit=50`, { headers });
+  expect(listed.ok()).toBe(true);
+  const models = (await listed.json()).data;
+  const asset = models.find((item) => item.key === "models/product.glb");
+  expect(asset).toBeTruthy();
+
+  await openAdmin(page, `/admin/assets/${encodeURIComponent(asset.id)}/edit`, expectConsoleError);
+  await expect(page.getByRole("group", { name: "Preview composition" })).toBeVisible();
+  await expect(page.getByLabel("Camera")).toHaveValue("AUTO_BOUNDS");
+  await expect(page.getByLabel("Background")).toHaveValue("AUTO_CONTRAST");
+  await expect(page.getByText("Composition overrides require Preview Worker V2.")).toBeVisible();
+
+  await page.getByLabel("Background").selectOption("STUDIO_DARK");
+  expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
+  const responsePromise = page.waitForResponse((response) => (
+    response.url().endsWith(`/api/admin/assets/${asset.id}/preview/regenerate`)
+    && response.request().method() === "POST"
+  ));
+  await page.getByRole("button", { name: "Regenerate preview" }).last().click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(409);
+  await expect(page.getByText("Preview render profiles require Preview Worker V2")).toBeVisible();
+});
 
 async function assertOpsOverviewLayout(page) {
   const layout = await page.evaluate(() => {

@@ -91,6 +91,7 @@ enum AssetPreviewPurpose {
 }
 
 enum AssetPurposeTag {
+  PRODUCT_EXPERIENCE_ROOM
   PRODUCT_GALLERY
   PRODUCT_THUMBNAIL
   SHOWROOM_GALLERY
@@ -282,6 +283,8 @@ model AssetPreviewJob {
   generation         Int                    @default(0)
   sourceFingerprint  String?
   rendererVersion    String                 @default("preview-v1")
+  renderProfile      Json                   @default("{}")
+  renderFingerprint  String?
   activeAttemptToken String?                @unique
   outputImageAssetId String?
   outputImageAsset   Asset?                @relation("AssetPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: SetNull)
@@ -299,7 +302,17 @@ model AssetPreviewJob {
   @@unique([sourceAssetId, purpose])
   @@index([status, nextRetryAt, requestedAt])
   @@index([sourceAssetId, mode, generation])
+  @@index([renderFingerprint])
   @@index([outputImageAssetId])
+}
+
+model PreviewWorkerHeartbeat {
+  workerKind      String   @id
+  instanceId      String
+  rendererVersion String
+  lastSeenAt      DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 model AssetDerivativeJob {
@@ -467,8 +480,8 @@ model Product {
   cameraConfig          Json?
   introConfig           Json?
   hotspots              Hotspot[]
-  hotspotClickCounts    HotspotClickCount[]
-  tourRuntimeModeCounts TourRuntimeModeCount[]
+  hotspotClickCounts      HotspotClickCount[]
+  tourRuntimeModeCounts   TourRuntimeModeCount[]
   tourSteps             TourStep[]
   colors                ProductColor[]
   materials             ProductMaterial[]

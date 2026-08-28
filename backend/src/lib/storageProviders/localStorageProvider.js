@@ -44,6 +44,7 @@ export const localStorageProvider = {
     signedRead: false,
     authenticatedRead: true,
     safeProfileMediaDelete: true,
+    safePreviewArtifactDelete: true,
   },
   validateKey,
   resolvePublicUrl,

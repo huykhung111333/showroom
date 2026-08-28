@@ -610,7 +610,7 @@ export function AssetListPage({ adminApiKey, cacheScope, onNavigate, search, rou
   );
 }
 
-export function AssetUploadPage({ adminApiKey, onNavigate, listSearch = "", modal = false, onClose = null }) {
+export function AssetUploadPage({ adminApiKey, onNavigate, listSearch = "", modal = false, onClose = null, defaultTags = [] }) {
   const { t } = useTranslation("admin");
   const formatSize = useFormatSize();
   const [capabilities, setCapabilities] = useState(null);
@@ -678,6 +678,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, listSearch = "", moda
         declaredContentType: resolveContentType(file, ext),
         ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
+        ...(kind === "MODEL" && defaultTags.length ? { tags: defaultTags } : {}),
       }, adminApiKey);
       setState({ phase: "uploading", progress: 0, asset: prepared.asset, error: null });
       await uploadAssetFile(prepared.upload, file, {
@@ -849,7 +850,7 @@ export function AssetUploadPage({ adminApiKey, onNavigate, listSearch = "", moda
 
 export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, modal = false, onClose = null }) {
   const { t } = useTranslation("admin");
-  const [form, setForm] = useState({ name: "", description: "", status: "READY", key: "", kind: "MODEL" });
+  const [form, setForm] = useState({ name: "", description: "", status: "READY", key: "", kind: "MODEL", tags: [] });
   const [asset, setAsset] = useState(null);
   const [state, setState] = useState({ loading: true, saving: false, validating: false, completing: false, deleting: false, regenerating: false, error: null });
   const toast = useToast();
@@ -866,6 +867,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
           status: item.status,
           key: item.key,
           kind: item.kind,
+          tags: item.tags ?? [],
         });
         setState((current) => ({ ...current, loading: false }));
       })
@@ -900,6 +902,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         status: form.status,
         ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
+        tags: form.tags,
       };
       const saved = await updateAsset(assetId, payload, adminApiKey);
       setAsset(saved);
@@ -910,6 +913,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         status: saved.status,
         key: saved.key,
         kind: saved.kind,
+        tags: saved.tags ?? [],
       });
       setState((current) => ({ ...current, saving: false }));
       toast?.(t("assets.toastSaved"));
@@ -945,6 +949,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
         status: updated.status,
         key: updated.key,
         kind: updated.kind,
+        tags: updated.tags ?? [],
       });
       setState((current) => ({ ...current, validating: false }));
       toast?.(t("assets.toastValidationCompleted"));
@@ -1008,7 +1013,11 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
                   value={form.kind}
                   disabled={isReferenced}
                   title={isReferenced ? t("assets.kindLockedTitle") : undefined}
-                  onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value }))}
+                  onChange={(event) => setForm((current) => ({
+                    ...current,
+                    kind: event.target.value,
+                    ...(event.target.value === "MODEL" ? {} : { tags: current.tags.filter((tag) => tag !== "PRODUCT_EXPERIENCE_ROOM") }),
+                  }))}
                 >
                   {kindOptions.map((kind) => <option key={kind}>{kind}</option>)}
                 </select>
@@ -1027,6 +1036,21 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
                 <span>{t("assets.publicUrlLabel")}</span>
                 <input value={asset?.publicUrl ?? ""} readOnly disabled />
               </label>
+              {form.kind === "MODEL" && (
+                <label className="admin-toggle-row admin-asset-form-grid__full">
+                  <input
+                    type="checkbox"
+                    checked={form.tags.includes("PRODUCT_EXPERIENCE_ROOM")}
+                    onChange={(event) => setForm((current) => ({
+                      ...current,
+                      tags: event.target.checked
+                        ? [...new Set([...current.tags, "PRODUCT_EXPERIENCE_ROOM"])]
+                        : current.tags.filter((tag) => tag !== "PRODUCT_EXPERIENCE_ROOM"),
+                    }))}
+                  />
+                  <span>{t("assets.experienceRoomTag")}</span>
+                </label>
+              )}
             </fieldset>
 
             {asset && (
@@ -1078,7 +1102,7 @@ export function AssetEditorPage({ adminApiKey, assetId, onNavigate, search, moda
 
 export function AssetCreatePage({ adminApiKey, onNavigate, listSearch = "" }) {
   const { t } = useTranslation("admin");
-  const [form, setForm] = useState({ key: "", kind: "MODEL", status: "READY", name: "", description: "" });
+  const [form, setForm] = useState({ key: "", kind: "MODEL", status: "READY", name: "", description: "", tags: [] });
   const [state, setState] = useState({ saving: false, error: null });
 
   async function save(event) {
@@ -1091,6 +1115,7 @@ export function AssetCreatePage({ adminApiKey, onNavigate, listSearch = "" }) {
         status: form.status,
         ...(form.name.trim() ? { name: form.name.trim() } : {}),
         ...(form.description.trim() ? { description: form.description.trim() } : {}),
+        tags: form.tags,
       }, adminApiKey);
       onNavigate(buildAssetRoute(`/admin/assets/${encodeURIComponent(asset.id)}/edit`, listSearch, {
         message: t("messages.createdSuccessfully", { ns: "common" }),
@@ -1114,7 +1139,11 @@ export function AssetCreatePage({ adminApiKey, onNavigate, listSearch = "" }) {
           </label>
           <label>
             <span>{t("assets.kindLabel")}</span>
-            <select value={form.kind} onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value }))}>
+            <select value={form.kind} onChange={(event) => setForm((current) => ({
+              ...current,
+              kind: event.target.value,
+              ...(event.target.value === "MODEL" ? {} : { tags: current.tags.filter((tag) => tag !== "PRODUCT_EXPERIENCE_ROOM") }),
+            }))}>
               {["MODEL", "HDR", "IMAGE", "OTHER"].map((kind) => <option key={kind}>{kind}</option>)}
             </select>
           </label>
@@ -1124,6 +1153,21 @@ export function AssetCreatePage({ adminApiKey, onNavigate, listSearch = "" }) {
               {["READY", "PENDING", "INVALID", "MISSING"].map((status) => <option key={status}>{status}</option>)}
             </select>
           </label>
+          {form.kind === "MODEL" && (
+            <label className="admin-toggle-row">
+              <input
+                type="checkbox"
+                checked={form.tags.includes("PRODUCT_EXPERIENCE_ROOM")}
+                onChange={(event) => setForm((current) => ({
+                  ...current,
+                  tags: event.target.checked
+                    ? [...new Set([...current.tags, "PRODUCT_EXPERIENCE_ROOM"])]
+                    : current.tags.filter((tag) => tag !== "PRODUCT_EXPERIENCE_ROOM"),
+                }))}
+              />
+              <span>{t("assets.experienceRoomTag")}</span>
+            </label>
+          )}
           <label>
             <span className="admin-field-label-row">{t("assets.assetNameLabel")} <CharacterCounter value={form.name} max={ASSET_NAME_MAX_LENGTH} /></span>
             <input maxLength={ASSET_NAME_MAX_LENGTH} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
@@ -1205,6 +1249,12 @@ function AssetDetails({
   const references = asset.referencedBy ?? [];
   const showActions = hasStagedUpload || Boolean(onValidate) || Boolean(onDelete);
   const canUploadPreviewImage = Boolean(adminApiKey && onAssetUpdated);
+  const canRegeneratePreview = Boolean(
+    adminApiKey
+    && onAssetUpdated
+    && ["MODEL", "HDR"].includes(asset.kind)
+    && asset.status === "READY",
+  );
   // Provisional-Asset retry is disabled with its unsafe legacy backend path.
   // New uploads use AssetUploadSession; existing rows require operator triage.
   const canRetryUpload = false;
@@ -1283,7 +1333,68 @@ function AssetDetails({
           onAttached={onAssetUpdated}
         />
       )}
+      {canRegeneratePreview && (
+        <PreviewRegenerationPanel
+          asset={asset}
+          adminApiKey={adminApiKey}
+          disabled={asset.previewStatus === "PROCESSING"}
+          onQueued={onAssetUpdated}
+        />
+      )}
       <pre className="admin-json-output">{JSON.stringify({ metadata: asset.metadata, validationErrors: asset.validationErrors, referencedBy: references }, null, 2)}</pre>
+    </fieldset>
+  );
+}
+
+function PreviewRegenerationPanel({ asset, adminApiKey, disabled, onQueued }) {
+  const { t } = useTranslation("admin");
+  const [cameraMode, setCameraMode] = useState("AUTO_BOUNDS");
+  const [backgroundMode, setBackgroundMode] = useState("AUTO_CONTRAST");
+  const [state, setState] = useState({ queueing: false, error: null });
+
+  async function submit() {
+    setState({ queueing: true, error: null });
+    const renderProfile = cameraMode === "AUTO_BOUNDS" && backgroundMode === "AUTO_CONTRAST"
+      ? undefined
+      : {
+          ...(cameraMode !== "AUTO_BOUNDS" ? { camera: { mode: cameraMode } } : {}),
+          ...(backgroundMode !== "AUTO_CONTRAST" ? { background: { mode: backgroundMode } } : {}),
+        };
+    try {
+      const result = await regenerateAssetPreview(asset.id, adminApiKey, renderProfile);
+      onQueued({ ...asset, previewStatus: result.previewStatus, previewMode: "AUTO" });
+      setState({ queueing: false, error: null });
+    } catch (error) {
+      setState({ queueing: false, error });
+    }
+  }
+
+  return (
+    <fieldset className="admin-fieldset admin-asset-preview-profile">
+      <legend>{t("assets.previewCompositionLegend")}</legend>
+      <p className="admin-muted">{t("assets.previewCompositionHint")}</p>
+      <label>
+        <span>{t("assets.previewCameraLabel")}</span>
+        <select value={cameraMode} disabled={disabled || state.queueing} onChange={(event) => setCameraMode(event.target.value)}>
+          <option value="AUTO_BOUNDS">{t("assets.previewCameraAuto")}</option>
+          <option value="THREE_QUARTER_LEFT">{t("assets.previewCameraLeft")}</option>
+          <option value="THREE_QUARTER_RIGHT">{t("assets.previewCameraRight")}</option>
+        </select>
+      </label>
+      <label>
+        <span>{t("assets.previewBackgroundLabel")}</span>
+        <select value={backgroundMode} disabled={disabled || state.queueing} onChange={(event) => setBackgroundMode(event.target.value)}>
+          <option value="AUTO_CONTRAST">{t("assets.previewBackgroundAuto")}</option>
+          <option value="STUDIO_LIGHT">{t("assets.previewBackgroundLight")}</option>
+          <option value="STUDIO_NEUTRAL">{t("assets.previewBackgroundNeutral")}</option>
+          <option value="STUDIO_DARK">{t("assets.previewBackgroundDark")}</option>
+        </select>
+      </label>
+      <button type="button" className="admin-assets-button" disabled={disabled || state.queueing} onClick={submit}>
+        <RefreshCcw size={14} />
+        {state.queueing ? t("assets.queueingPreviewRegen") : t("assets.regeneratePreview")}
+      </button>
+      {state.error && <AdminError error={state.error} />}
     </fieldset>
   );
 }

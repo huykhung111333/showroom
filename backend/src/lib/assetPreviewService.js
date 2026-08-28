@@ -2,11 +2,15 @@ import prisma from "./prisma.js";
 import { randomUUID } from "node:crypto";
 import { ApiError } from "../middleware/errors.js";
 import { logger } from "./logger.js";
+import {
+  createAssetPreviewRenderProfile,
+  getAssetPreviewCompositionFingerprint,
+} from "./assetPreviewComposition.js";
 
 export const PREVIEWABLE_ASSET_KINDS = new Set(["MODEL", "HDR"]);
 export const PRIMARY_PREVIEW_PURPOSE = "PRIMARY_PREVIEW";
 export const PREVIEW_BACKFILL_LIMIT_MAX = 100;
-export const PREVIEW_RENDERER_VERSION = "preview-v2";
+export const PREVIEW_RENDERER_VERSION = "preview-v3";
 export const PREVIEW_QUEUE_INTERACTIVE = "asset-preview-interactive";
 export const PREVIEW_QUEUE_BACKFILL = "asset-preview-backfill";
 
@@ -60,7 +64,8 @@ export function getPreviewImageKey(sourceAsset) {
   if (!SAFE_ASSET_ID_PATTERN.test(id)) throw new ApiError(400, "Preview requires a safe asset id");
   const fingerprint = normalizePreviewFingerprint(sourceAsset?.contentSha256);
   const rendererVersion = normalizeRendererVersion(sourceAsset?.rendererVersion ?? PREVIEW_RENDERER_VERSION);
-  return `public/previews/v2/${id}/${fingerprint}/${rendererVersion}.webp`;
+  const compositionFingerprint = getAssetPreviewCompositionFingerprint(sourceAsset?.renderProfile);
+  return `public/previews/v3/${id}/${fingerprint}/${rendererVersion}/${compositionFingerprint}.webp`;
 }
 
 // Kept only for the V1 consumer while a release has PREVIEW_V2_ENABLED=false.
@@ -71,10 +76,12 @@ export function getLegacyPreviewImageKey(sourceAsset) {
 
 export async function enqueuePreviewV2Job(
   sourceAsset,
-  { requestedBy, queueMode = "INTERACTIVE", client = prisma } = {},
+  { requestedBy, queueMode = "INTERACTIVE", renderProfile, client = prisma, enqueue = null } = {},
 ) {
   assertPreviewableSourceAsset(sourceAsset);
   const sourceFingerprint = normalizePreviewFingerprint(sourceAsset.contentSha256);
+  const normalizedRenderProfile = createAssetPreviewRenderProfile(renderProfile);
+  const renderFingerprint = getAssetPreviewCompositionFingerprint(normalizedRenderProfile);
   const existing = await client.assetPreviewJob.findUnique({
     where: { sourceAssetId_purpose: { sourceAssetId: sourceAsset.id, purpose: PRIMARY_PREVIEW_PURPOSE } },
   });
@@ -95,6 +102,8 @@ export async function enqueuePreviewV2Job(
       generation: 1,
       sourceFingerprint,
       rendererVersion: PREVIEW_RENDERER_VERSION,
+      renderProfile: normalizedRenderProfile,
+      renderFingerprint,
       attemptCount: 0,
       lastError: null,
       requestedBy,
@@ -109,6 +118,8 @@ export async function enqueuePreviewV2Job(
       generation: { increment: 1 },
       sourceFingerprint,
       rendererVersion: PREVIEW_RENDERER_VERSION,
+      renderProfile: normalizedRenderProfile,
+      renderFingerprint,
       activeAttemptToken: null,
       lastError: null,
       requestedBy,
@@ -119,12 +130,13 @@ export async function enqueuePreviewV2Job(
     },
     include: { outputImageAsset: { select: outputImageAssetSelect } },
   });
-  const { enqueuePreviewExecution } = await import("./previewQueue.js");
-  await enqueuePreviewExecution({
+  const enqueueExecution = enqueue ?? (await import("./previewQueue.js")).enqueuePreviewExecution;
+  await enqueueExecution({
     jobId: job.id,
     sourceAssetId: sourceAsset.id,
     generation: job.generation,
     sourceFingerprint,
+    renderFingerprint,
     queueMode,
   });
   return job;
@@ -134,6 +146,8 @@ export async function attachPreviewV2Image(sourceAsset, imageAsset, client = pri
   assertPreviewableSourceAsset(sourceAsset);
   const now = new Date();
   const sourceFingerprint = normalizePreviewFingerprint(sourceAsset.contentSha256);
+  const renderProfile = createAssetPreviewRenderProfile();
+  const renderFingerprint = getAssetPreviewCompositionFingerprint(renderProfile);
   return client.assetPreviewJob.upsert({
     where: { sourceAssetId_purpose: { sourceAssetId: sourceAsset.id, purpose: PRIMARY_PREVIEW_PURPOSE } },
     create: {
@@ -145,6 +159,8 @@ export async function attachPreviewV2Image(sourceAsset, imageAsset, client = pri
       generation: 1,
       sourceFingerprint,
       rendererVersion: PREVIEW_RENDERER_VERSION,
+      renderProfile,
+      renderFingerprint,
       outputImageAssetId: imageAsset.id,
       requestedBy: "manual-image",
       requestedAt: now,
@@ -156,6 +172,9 @@ export async function attachPreviewV2Image(sourceAsset, imageAsset, client = pri
       mode: "MANUAL",
       generation: { increment: 1 },
       sourceFingerprint,
+      rendererVersion: PREVIEW_RENDERER_VERSION,
+      renderProfile,
+      renderFingerprint,
       activeAttemptToken: null,
       outputImageAssetId: imageAsset.id,
       lastError: null,
@@ -172,6 +191,7 @@ export async function claimPreviewV2Attempt({
   jobId,
   generation,
   sourceFingerprint,
+  renderFingerprint,
   client = prisma,
 }) {
   const activeAttemptToken = randomUUID();
@@ -184,6 +204,7 @@ export async function claimPreviewV2Attempt({
       generation,
       sourceFingerprint: normalizePreviewFingerprint(sourceFingerprint),
       rendererVersion: PREVIEW_RENDERER_VERSION,
+      renderFingerprint: normalizePreviewFingerprint(renderFingerprint),
     },
     data: {
       status: "PROCESSING",
@@ -252,7 +273,7 @@ export async function markPreviewV2Failed(fence, error, client = prisma) {
   return updated.count === 1;
 }
 
-function previewV2FenceWhere({ jobId, generation, sourceFingerprint, activeAttemptToken }) {
+function previewV2FenceWhere({ jobId, generation, sourceFingerprint, renderFingerprint, activeAttemptToken }) {
   return {
     id: jobId,
     status: "PROCESSING",
@@ -260,13 +281,22 @@ function previewV2FenceWhere({ jobId, generation, sourceFingerprint, activeAttem
     generation,
     sourceFingerprint: normalizePreviewFingerprint(sourceFingerprint),
     rendererVersion: PREVIEW_RENDERER_VERSION,
+    renderFingerprint: normalizePreviewFingerprint(renderFingerprint),
     activeAttemptToken,
   };
 }
 
-export async function enqueuePrimaryPreviewJob(sourceAsset, requestedBy, client = prisma) {
+export async function enqueuePrimaryPreviewJob(
+  sourceAsset,
+  requestedBy,
+  client = prisma,
+  { renderProfile } = {},
+) {
   if (isPreviewV2Enabled()) {
-    return enqueuePreviewV2Job(sourceAsset, { requestedBy, client });
+    return enqueuePreviewV2Job(sourceAsset, { requestedBy, renderProfile, client });
+  }
+  if (renderProfile !== undefined) {
+    throw new ApiError(409, "Preview render profiles require Preview Worker V2");
   }
   assertPreviewableSourceAsset(sourceAsset);
   return client.assetPreviewJob.upsert({

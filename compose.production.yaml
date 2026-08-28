@@ -104,6 +104,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - if [ "$${PREVIEW_V2_ENABLED}" != "true" ]; then exit 0; fi; node scripts/previewWorkerHealthCheck.js --worker=ASSET_V2 --max-age-seconds=45
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
     restart: unless-stopped
     init: true
     shm_size: 512m
@@ -130,6 +138,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - if [ "$${SHOWROOM_PREVIEW_ENABLED}" != "true" ]; then exit 0; fi; node scripts/previewWorkerHealthCheck.js --worker=SHOWROOM --max-age-seconds=45
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
     profiles: ["showroom-previews"]
     restart: unless-stopped
     init: true
