@@ -132,3 +132,27 @@ test("preview cleanup skips a candidate that gained a reference before its trans
   assert.equal(cleanupQueued, false);
   assert.equal(result.deleted, 0);
 });
+
+test("preview cleanup drains an existing tombstone even if candidate reference scanning fails", async () => {
+  const calls = [];
+  const prisma = {
+    asset: { findMany: async () => [] },
+    previewArtifactCleanup: {
+      findMany: async () => [{ id: "cleanup-1", objectKey: "public/previews/old.webp", attempts: 0 }],
+      deleteMany: async () => calls.push("tombstone"),
+      updateMany: async () => { throw new Error("must not retry"); },
+    },
+  };
+
+  await assert.rejects(
+    runPreviewCleanup({
+      prisma,
+      storageProvider: { deleteObject: async () => calls.push("storage") },
+      dryRun: false,
+      getExtraReferences: async () => { throw Object.assign(new Error("scan incomplete"), { details: { code: "ASSET_REFERENCE_SCAN_INCOMPLETE" } }); },
+    }),
+    /scan incomplete/,
+  );
+
+  assert.deepEqual(calls, ["storage", "tombstone"]);
+});

@@ -31,13 +31,12 @@ export async function runPreviewCleanup({
   limit = PREVIEW_CLEANUP_BATCH_LIMIT,
   getExtraReferences = buildExtraAssetReferenceMap,
 }) {
-  const candidates = await prisma.asset.findMany(previewCleanupAssetQuery());
-  const extraReferences = await getExtraReferences(prisma);
-  const unreferenced = candidates.filter((asset) => (extraReferences.get(asset.id)?.length ?? 0) === 0);
-  const candidateAssetIds = unreferenced.map((asset) => asset.id);
-  const candidateKeys = unreferenced.map((asset) => asset.key);
-
   if (dryRun) {
+    const candidates = await prisma.asset.findMany(previewCleanupAssetQuery());
+    const extraReferences = await getExtraReferences(prisma);
+    const unreferenced = candidates.filter((asset) => (extraReferences.get(asset.id)?.length ?? 0) === 0);
+    const candidateAssetIds = unreferenced.map((asset) => asset.id);
+    const candidateKeys = unreferenced.map((asset) => asset.key);
     return { candidateAssetIds, candidateKeys, deleted: 0 };
   }
 
@@ -45,6 +44,15 @@ export async function runPreviewCleanup({
     throw new Error("Preview cleanup requires a storage delete capability");
   }
 
+  // Tombstones are already protected by the database reference fence. Drain
+  // them before scanning mutable JSON snapshots so a malformed legacy snapshot
+  // cannot indefinitely retain an object that no Asset can reference anymore.
+  const recovered = await processPreviewArtifactCleanupBatch({ prisma, storageProvider, limit });
+  const candidates = await prisma.asset.findMany(previewCleanupAssetQuery());
+  const extraReferences = await getExtraReferences(prisma);
+  const unreferenced = candidates.filter((asset) => (extraReferences.get(asset.id)?.length ?? 0) === 0);
+  const candidateAssetIds = unreferenced.map((asset) => asset.id);
+  const candidateKeys = unreferenced.map((asset) => asset.key);
   let queued = 0;
   for (const asset of unreferenced.slice(0, normalizeLimit(limit))) {
     if (await claimPreviewArtifactCleanup(asset.id, { prisma, getExtraReferences })) queued += 1;
@@ -56,7 +64,7 @@ export async function runPreviewCleanup({
     candidateKeys,
     queued,
     retained: candidateAssetIds.length - queued,
-    deleted: cleanup.deleted,
+    deleted: recovered.deleted + cleanup.deleted,
     pending: cleanup.pending,
   };
 }

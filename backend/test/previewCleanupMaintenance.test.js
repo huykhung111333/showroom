@@ -42,3 +42,18 @@ test("preview cleanup maintenance serializes runs and keeps the render worker al
     { event: "preview_cleanup_maintenance_completed", queued: 2, deleted: 1, pending: 1 },
   ]);
 });
+
+test("preview cleanup maintenance logs a safe application error code", async () => {
+  const logs = [];
+  const maintenance = createPreviewCleanupMaintenance({
+    intervalMs: 5 * 60 * 1000,
+    runCleanup: async () => { throw Object.assign(new Error("scan incomplete"), { details: { code: "ASSET_REFERENCE_SCAN_INCOMPLETE" } }); },
+    setIntervalFn: () => ({ unref: () => {} }),
+    clearIntervalFn: () => {},
+    log: (event) => logs.push(event),
+  });
+
+  await maintenance.run();
+
+  assert.deepEqual(logs, [{ event: "preview_cleanup_maintenance_failed", errorCode: "ASSET_REFERENCE_SCAN_INCOMPLETE" }]);
+});

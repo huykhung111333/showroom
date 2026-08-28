@@ -596,33 +596,39 @@ function assertSnapshotRowsSupported(rows, kind) {
       "url",
       "publicUrl",
       "thumbnailUrl",
-    ]);
+    ], { allowBlankStrings: true });
     if (kind === "showroom") {
       assertOptionalObjectArray(snapshot.placements, ["assetId"]);
-      assertOptionalObject(snapshot.environmentConfig, ["hdrUrl", "hdrPublicUrl"]);
+      assertOptionalObject(snapshot.environmentConfig, ["hdrUrl", "hdrPublicUrl"], { allowBlankStrings: true });
     } else {
       assertOptionalString(snapshot.modelAssetId);
       assertOptionalObjectArray(snapshot.hotspots, []);
       for (const hotspot of snapshot.hotspots ?? []) {
-        assertOptionalString(hotspot?.action?.media?.assetKey);
+        assertOptionalLocatorString(hotspot?.action?.media?.assetKey);
       }
     }
   }
 }
 
-function assertOptionalObjectArray(value, stringFields) {
+function assertOptionalObjectArray(value, stringFields, { allowBlankStrings = false } = {}) {
   if (value === undefined || value === null) return;
   if (!Array.isArray(value)) failReferenceScan();
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item)) failReferenceScan();
-    for (const field of stringFields) assertOptionalString(item[field]);
+    for (const field of stringFields) {
+      if (allowBlankStrings) assertOptionalLocatorString(item[field]);
+      else assertOptionalString(item[field]);
+    }
   }
 }
 
-function assertOptionalObject(value, stringFields) {
+function assertOptionalObject(value, stringFields, { allowBlankStrings = false } = {}) {
   if (value === undefined || value === null) return;
   if (typeof value !== "object" || Array.isArray(value)) failReferenceScan();
-  for (const field of stringFields) assertOptionalString(value[field]);
+  for (const field of stringFields) {
+    if (allowBlankStrings) assertOptionalLocatorString(value[field]);
+    else assertOptionalString(value[field]);
+  }
 }
 
 function assertOptionalString(value) {
@@ -852,6 +858,13 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
     },
     errors,
   };
+}
+
+// Legacy snapshots serialized absent URL/key locators as an empty string. They
+// cannot resolve to an Asset and are therefore equivalent to an omitted locator
+// for reference safety; IDs and structural fields stay strict.
+function assertOptionalLocatorString(value) {
+  if (value !== undefined && value !== null && typeof value !== "string") failReferenceScan();
 }
 
 async function inspectGltfDependencyPolicy(provider, storageKey) {

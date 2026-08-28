@@ -45,6 +45,7 @@ export function createPreviewCleanupMaintenance({
 }
 
 function cleanupErrorCode(error) {
-  const code = typeof error?.code === "string" ? error.code.trim().toUpperCase() : "";
+  const candidate = error?.details?.code ?? error?.code;
+  const code = typeof candidate === "string" ? candidate.trim().toUpperCase() : "";
   return /^[A-Z0-9_]{1,40}$/.test(code) ? code : "STORAGE_DELETE_FAILED";
 }
