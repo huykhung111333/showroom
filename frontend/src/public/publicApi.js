@@ -3,6 +3,7 @@ import {
   validateProductCatalogResponse,
   validateProductConfigResponse,
   validateProductsResponse,
+  validateReleaseNotesResponse,
   validateShowroomCatalogResponse,
 } from "../api/responseValidation";
 import { normalizeShowroomAdaptiveQuality } from "../quality/showroomAdaptiveQuality.js";
@@ -75,6 +76,13 @@ export async function fetchPublishedShowrooms(options = {}) {
   const query = options.query ? `?${options.query}` : "";
   return validateShowroomCatalogResponse(
     await fetchPublicJson(`/showrooms${query}`, options),
+  );
+}
+
+export async function fetchPublishedReleaseNotes(options = {}) {
+  const query = options.query ? `?${options.query}` : "";
+  return validateReleaseNotesResponse(
+    await fetchPublicJson(`/release-notes${query}`, options),
   );
 }
 

@@ -119,6 +119,13 @@
     "loadingMore": "Loading...",
     "refineSearch": "Refine your search to see more results."
   },
+  "releaseNotes": {
+    "eyebrow": "What's new",
+    "title": "Latest updates",
+    "history": "Earlier updates",
+    "close": "Close release notes",
+    "acknowledge": "Continue exploring"
+  },
   "products": {
     "badge": "Published catalog",
     "title": "Explore our products",

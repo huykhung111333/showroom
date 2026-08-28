@@ -12,6 +12,12 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum ReleaseNoteStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 enum AssetKind {
   MODEL
   HDR
@@ -217,6 +223,7 @@ model Asset {
   selectedDerivativeJobs     AssetDerivativeJob[]    @relation("AssetDerivativeSelectedOutput")
   derivativeJobId            String?
   derivativeJob              AssetDerivativeJob?     @relation("AssetDerivativeArtifact", fields: [derivativeJobId], references: [id], onDelete: Restrict)
+  releaseNoteImages          ReleaseNoteImage[]
   tags                       AssetTag[]
   usageRecords               AssetUsage[]
   uploadSession              AssetUploadSession?
@@ -864,11 +871,46 @@ model User {
   submittedPublishReviews PublishReview[]          @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[]          @relation("PublishReviewReviewer")
   accountTokens           AccountToken[]
+  releaseNotesCreated     ReleaseNote[]             @relation("ReleaseNoteCreator")
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
 
   @@index([status])
   @@index([accountType])
+}
+
+// A release note is a bounded structured document. Once published, its content
+// remains immutable; archival only removes it from the public feed.
+model ReleaseNote {
+  id              String            @id @default(cuid())
+  title           String
+  body            Json
+  status          ReleaseNoteStatus @default(DRAFT)
+  publishedAt     DateTime?
+  archivedAt      DateTime?
+  createdByUserId String?
+  createdBy       User?             @relation("ReleaseNoteCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  images          ReleaseNoteImage[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([status, publishedAt, id])
+  @@index([createdByUserId, createdAt])
+}
+
+// Persist asset IDs, never storage URLs, so URL resolution stays request-time
+// and referenced images cannot be deleted while a note uses them.
+model ReleaseNoteImage {
+  id            String      @id @default(cuid())
+  releaseNoteId String
+  releaseNote   ReleaseNote @relation(fields: [releaseNoteId], references: [id], onDelete: Cascade)
+  assetId       String
+  asset         Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  position      Int
+  createdAt     DateTime    @default(now())
+
+  @@unique([releaseNoteId, assetId])
+  @@index([assetId])
 }
 
 enum AccountTokenPurpose {
