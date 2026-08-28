@@ -7,12 +7,14 @@ export function previewCleanupAssetQuery() {
       productThumbnails: { none: {} },
       showroomThumbnails: { none: {} },
       showroomTemplateThumbnails: { none: {} },
+      showroomPreviewOutputJobs: { none: {} },
     },
     include: {
       previewOutputJobs: { select: { id: true } },
       productThumbnails: { select: { id: true } },
       showroomThumbnails: { select: { id: true } },
       showroomTemplateThumbnails: { select: { id: true } },
+      showroomPreviewOutputJobs: { select: { id: true } },
     },
   };
 }
