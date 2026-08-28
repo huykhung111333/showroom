@@ -83,7 +83,7 @@ async function processOneJob() {
       throw withCode(new Error(`Storage provider "${storageProvider.name}" does not support worker preview uploads`), "PREVIEW_STORAGE_UNSUPPORTED");
     }
     await storageProvider.putObject(previewKey, imageBuffer, "image/png");
-    const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma);
+    const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma, { allowSystemPreviewArtifact: true });
     await markPreviewJobReady(job.id, imageAsset.id, prisma);
     await recordAuditEvent({
       action: "asset.preview-job-state-change",

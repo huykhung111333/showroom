@@ -31,9 +31,14 @@ export const ASSET_RULES = {
 };
 
 const RESERVED_NON_ASSET_PREFIXES = [
+  "public/previews/",
   "user-content/avatar-uploads/",
   "user-content/avatars/",
 ];
+
+export function isSystemPreviewArtifactKey(key) {
+  return typeof key === "string" && key.startsWith("public/previews/");
+}
 
 export function isAssetStorageKeyAllowed(key) {
   return typeof key === "string"

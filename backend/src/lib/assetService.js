@@ -13,7 +13,12 @@ import {
   MissingStorageObjectError,
 } from "./storageErrors.js";
 import { ApiError } from "../middleware/errors.js";
-import { ASSET_RULES, expectedContentTypes, isAssetStorageKeyAllowed } from "./assetRules.js";
+import {
+  ASSET_RULES,
+  expectedContentTypes,
+  isAssetStorageKeyAllowed,
+  isSystemPreviewArtifactKey,
+} from "./assetRules.js";
 import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
 import { enqueueAssetDerivativeJobs } from "./assetDerivativeService.js";
 import { logger } from "./logger.js";
@@ -190,9 +195,10 @@ export function collectAssetReferenceEntries(asset, extraReferences) {
       .sort((left, right) => left.type.localeCompare(right.type) || left.id.localeCompare(right.id));
 }
 
-export async function resolveAssetForKey(key, kind, client = prisma) {
+export async function resolveAssetForKey(key, kind, client = prisma, { allowSystemPreviewArtifact = false } = {}) {
   const normalizedKey = storageProvider.validateKey(key);
-  if (!isAssetStorageKeyAllowed(normalizedKey)) {
+  if (!isAssetStorageKeyAllowed(normalizedKey)
+    && !(allowSystemPreviewArtifact && isSystemPreviewArtifactKey(normalizedKey))) {
     throw new ApiError(400, "Asset key uses a reserved non-Asset namespace");
   }
   const existing = await client.asset.findUnique({ where: { key: normalizedKey } });

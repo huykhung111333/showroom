@@ -943,6 +943,23 @@ model ProfileMediaCleanup {
   @@index([nextAttemptAt, createdAt])
 }
 
+// Preview assets have immutable keys but R2 DeleteObject has no conditional
+// delete. A tombstone survives after the asset row is transactionally removed,
+// allowing object deletion to retry without reopening a reference race.
+model PreviewArtifactCleanup {
+  id               String   @id @default(cuid())
+  sourceAssetId    String   @unique
+  objectKey        String   @unique
+  expectedChecksum String?
+  attempts         Int      @default(0)
+  lastErrorCode    String?
+  nextAttemptAt    DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([nextAttemptAt, createdAt])
+}
+
 model ProductFavorite {
   userId    String
   productId String

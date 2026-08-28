@@ -65,7 +65,7 @@ async function processJob(queueJob) {
       renderProfile: claimed.renderProfile,
     });
     await putPreviewNoClobber(outputKey, webp);
-    const imageAsset = await resolveAssetForKey(outputKey, "IMAGE", prisma);
+    const imageAsset = await resolveAssetForKey(outputKey, "IMAGE", prisma, { allowSystemPreviewArtifact: true });
     const published = await markPreviewV2Ready(fence, imageAsset.id, prisma);
     await recordAuditEvent({
       action: "asset.preview-v2-state-change", targetType: "Asset", targetId: claimed.sourceAssetId,
