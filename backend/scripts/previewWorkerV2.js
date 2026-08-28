@@ -23,6 +23,11 @@ import { materializePreviewWorkspace, removePreviewWorkspace } from "../src/lib/
 import { startRestrictedFileServer } from "../vendor/screenshot-glb-v4.1.0/restrictedFileServer.js";
 import { renderPreviewPng } from "../src/lib/previewRenderer.js";
 import { recordPreviewWorkerHeartbeat } from "../src/lib/previewWorkerHeartbeat.js";
+import { runPreviewCleanup } from "../src/lib/previewCleanupQuery.js";
+import {
+  createPreviewCleanupMaintenance,
+  resolvePreviewCleanupIntervalMs,
+} from "../src/lib/previewCleanupMaintenance.js";
 
 const TIMEOUT_MS = Math.max(10_000, Number(process.env.PREVIEW_RENDER_TIMEOUT_MS ?? 90_000));
 let stopping = false;
@@ -153,6 +158,14 @@ async function main() {
     }).catch((error) => console.error("Preview V2 worker heartbeat failed", error));
   }, 15_000);
   heartbeat.unref();
+  const cleanupMaintenance = createPreviewCleanupMaintenance({
+    intervalMs: resolvePreviewCleanupIntervalMs(),
+    runCleanup: () => runPreviewCleanup({ prisma, storageProvider, dryRun: false }),
+    log: (event) => console.log(JSON.stringify(event)),
+  });
+  // On boot, drain only a bounded cleanup batch. Later runs are periodic and
+  // failure-isolated so R2 maintenance cannot interrupt preview rendering.
+  await cleanupMaintenance.run();
   // Explicit fetch order enforces the service-level priority invariant: a
   // backfill job is fetched only after interactive returns no runnable job.
   try {
@@ -176,6 +189,7 @@ async function main() {
     }
   } finally {
     clearInterval(heartbeat);
+    cleanupMaintenance.stop();
   }
 }
 
