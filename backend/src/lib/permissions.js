@@ -11,6 +11,7 @@ export const PERMISSIONS = Object.freeze({
   SYSTEM_AUDIT_READ: "system.audit.read",
   SYSTEM_PUBLISH_REVIEW: "system.publish.review",
   SYSTEM_PUBLISH_OVERRIDE: "system.publish.override",
+  SYSTEM_RELEASE_NOTES_MANAGE: "system.release_notes.manage",
   ORG_USERS_MANAGE: "org.users.manage",
   ORG_CONTENT_WRITE: "org.content.write",
   ORG_CONTENT_PUBLISH: "org.content.publish",
@@ -29,6 +30,7 @@ const ALL_SYSTEM_PERMISSIONS = [
   PERMISSIONS.SYSTEM_AUDIT_READ,
   PERMISSIONS.SYSTEM_PUBLISH_REVIEW,
   PERMISSIONS.SYSTEM_PUBLISH_OVERRIDE,
+  PERMISSIONS.SYSTEM_RELEASE_NOTES_MANAGE,
 ];
 
 const ALL_ORG_PERMISSIONS = [

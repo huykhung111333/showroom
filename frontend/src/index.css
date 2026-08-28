@@ -6237,6 +6237,33 @@ label.v2-panel-search {
   flex-shrink: 0;
 }
 
+/* Shared public/admin release-note dialog. */
+.release-notes-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: min(46rem, calc(100vh - 2rem)); padding: 0; overflow: hidden; border: 1px solid rgba(15, 23, 42, 0.16); border-radius: 14px; color: #172033; background: #fff; box-shadow: 0 24px 72px rgba(15, 23, 42, 0.36); }
+.release-notes-dialog::backdrop { background: rgba(15, 23, 42, 0.58); backdrop-filter: blur(3px); }
+.release-notes-dialog__header, .release-notes-dialog__footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem 1.5rem; }
+.release-notes-dialog__header { border-bottom: 1px solid rgba(15, 23, 42, 0.1); }
+.release-notes-dialog__header p, .release-notes-dialog__history { margin: 0 0 0.3rem; color: #64748b; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.release-notes-dialog__header h1 { margin: 0; font-size: 1.35rem; }
+.release-notes-dialog__close { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 auto; place-items: center; border: 0; border-radius: 7px; color: #475569; background: transparent; cursor: pointer; }
+.release-notes-dialog__close:hover, .release-notes-dialog__close:focus-visible { color: #0f172a; background: #f1f5f9; outline: 2px solid #38bdf8; outline-offset: 2px; }
+.release-notes-dialog__body { max-height: calc(min(46rem, 100vh - 2rem) - 10rem); padding: 1.5rem; overflow-y: auto; }
+.release-notes-dialog__note + .release-notes-dialog__note { margin-top: 2rem; padding-top: 1.75rem; border-top: 1px solid rgba(15, 23, 42, 0.1); }
+.release-notes-dialog__note h2 { margin: 0; font-size: 1.25rem; }
+.release-notes-dialog__note time { display: block; margin-top: 0.35rem; color: #64748b; font-size: 0.82rem; }
+.release-note-document { margin-top: 1rem; color: #334155; line-height: 1.65; }
+.release-note-document h2, .release-note-document h3, .release-note-document h4 { margin: 1.25rem 0 0.5rem; color: #172033; line-height: 1.25; }
+.release-note-document p { margin: 0.65rem 0; }
+.release-note-document ul, .release-note-document ol { margin: 0.65rem 0; padding-left: 1.35rem; }
+.release-note-document__tasks { padding-left: 0; list-style: none; }
+.release-note-document__tasks li { display: flex; gap: 0.45rem; align-items: flex-start; }
+.release-note-document__tasks input { margin-top: 0.38rem; accent-color: #0f766e; }
+.release-note-document img { display: block; max-width: 100%; height: auto; margin: 1rem 0; border-radius: 8px; }
+.release-note-document a { color: #0369a1; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+.release-notes-dialog__footer { justify-content: flex-end; border-top: 1px solid rgba(15, 23, 42, 0.1); }
+.release-notes-dialog__acknowledge { min-height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 7px; color: #fff; background: #0f766e; font: inherit; font-weight: 700; cursor: pointer; }
+.release-notes-dialog__acknowledge:hover, .release-notes-dialog__acknowledge:focus-visible { background: #115e59; outline: 3px solid rgba(13, 148, 136, 0.35); outline-offset: 2px; }
+@media (max-width: 560px) { .release-notes-dialog { width: calc(100vw - 1rem); max-height: calc(100vh - 1rem); } .release-notes-dialog__header, .release-notes-dialog__footer, .release-notes-dialog__body { padding-right: 1rem; padding-left: 1rem; } }
+
 /* Compact loading overlay — contained within the modal (position: absolute, not fixed) */
 
 .showroom-loading-overlay--compact {

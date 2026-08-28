@@ -177,6 +177,12 @@ history.
   changes. Review publication and review status update share one transaction.
 - Showroom lifecycle changes use an allowlisted status endpoint; a status change
   cannot bypass publish validation.
+- Release notes are a system-owned publishing stream, not product/showroom
+  draft data. Only `SYSTEM_ADMIN` can author their constrained structured rich
+  documents, insert READY IMAGE Asset references, publish or archive. A
+  published note is immutable; a correction is a new note so public and Admin
+  history remains auditable. Asset URLs are response-only and a release-note
+  reference blocks destructive Asset deletion.
 
 ## Frontend and UX
 
