@@ -20,10 +20,10 @@ the current contract is in `PROJECT.md`.
   incident ownership, traffic/SLOs, and supported device/browser matrix.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
-- Execute Preview Worker V2 rollout: review/apply pg-boss migration and queue
-  setup, validate isolated private-storage renderer with GLB/glTF/HDR fixtures,
-  retire V1/GitHub cron, backfill at low priority, and retain 30-day queue/audit
-  evidence before removing V1. P95 <2 minutes remains unverified.
+- Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
+  pg-boss, composition and heartbeat migrations, verified queue setup, worker
+  heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded
+  backfill and 30-day queue/audit evidence before declaring P95 <2 minutes.
 - Run the separate Showroom-cover-preview rollout: apply the additive
   `ShowroomPreviewJob` migration, keep `SHOWROOM_PREVIEW_ENABLED=false` through
   local/staging smoke, inspect the dry-run candidate list, then start one

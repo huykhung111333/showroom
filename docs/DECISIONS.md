@@ -3,13 +3,20 @@
 ## Preview Worker V2
 
 Preview execution is owned by PostgreSQL `pg-boss` on the VPS; `AssetPreviewJob`
-remains the API/audit state record. V2 uses content-addressed WebP keys under
-`public/previews/v2/`, renderer version in cache identity, AUTO/MANUAL mode,
-generation fencing and an active attempt token. GLB/glTF/HDR rendering reads
-private storage only; glTF dependencies must be local safe descendants of the
-source directory. The Shopify `screenshot-glb` 4.1.0 file-server pattern is
-vendored under `backend/vendor/` with MIT notice, adapted to deny traversal and
-remote URLs. V2 is feature-disabled until its operational rollout is verified.
+remains the API/audit state record. V3 uses content-addressed WebP keys under
+`public/previews/v3/`, renderer version and a versioned render-profile
+fingerprint in cache identity, AUTO/MANUAL mode, generation fencing and an
+active attempt token. The default profile deterministically frames object
+bounds and chooses a contrast-aware studio backdrop from material luminance;
+admin callers may select only allowlisted 3/4 camera and studio-background
+presets. GLB/glTF/HDR rendering reads private storage only; glTF dependencies
+must be local safe descendants of the source directory. The Shopify
+`screenshot-glb` 4.1.0 file-server pattern is vendored under `backend/vendor/`
+with MIT notice, adapted to deny traversal and remote URLs. A heartbeat row is
+the liveness contract for the asset and Showroom consumers; container health
+checks fail when the enabled worker is missing or stale. The 2026-08-28
+production canary verified the enabled V2/V3 asset worker; the rollout evidence
+and remaining soak target are recorded in `OPERATIONS.md`.
 
 ## Generated visual provenance and Showroom cover captures
 

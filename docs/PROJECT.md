@@ -125,9 +125,14 @@ Implemented and covered in the current checkout:
   Preview Worker V2 is enabled only after its reviewed production canary. It adds
   content-addressed 1024px WebP outputs, SHA-256 fingerprints for MODEL and
   HDR, Postgres `pg-boss` execution queues, generation/attempt fencing and
-  private-storage workspaces. It is not a verified production capability until
-  the reviewed queue migration, isolated renderer release and rollout gates in
-  OPERATIONS are completed.
+  private-storage workspaces. V3 also persists a versioned, bounded render
+  profile (camera direction and studio backdrop) and includes its fingerprint
+  in the output key; the default auto profile frames bounds and selects a
+  contrast-aware backdrop. The Admin regeneration API may select only those
+  bounded presets, never a visitor camera or arbitrary rendering code. The
+  reviewed production canary, migration and queue setup completed on
+  2026-08-28; `OPERATIONS.md` records the remaining 30-day soak/P95 evidence
+  before declaring an SLO.
   Product, Environment and Showroom responses expose an additive `visual`
   provenance object while retaining `thumbnailUrl` for compatibility. Manual
   thumbnails and gallery images always win. A fenced `ShowroomPreviewJob`

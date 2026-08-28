@@ -746,6 +746,25 @@ npm run preview:queue:migrate
 npm run preview:queue:setup
 ```
 
+The same migration set includes `AssetPreviewJob.renderProfile`,
+`renderFingerprint`, and `PreviewWorkerHeartbeat`; do not enable the V2
+consumer against a database that has not applied the release migrations. The
+worker records an `ASSET_V2` heartbeat every 15 seconds. Its enabled Compose
+container checks the row every 30 seconds and becomes unhealthy after three
+misses. Operators can make the same read-only check without starting work:
+
+```powershell
+cd backend
+npm run preview:worker:health -- --worker=ASSET_V2 --max-age-seconds=45
+npm run preview:v2:canary:verify -- --environment staging
+```
+
+The canary verifier is read-only: it checks the installed pg-boss schema, the
+fresh `ASSET_V2` heartbeat, V3 preview audit, and queue counts in one JSON
+record. Production requires `--environment production --allow-production-read`.
+It exits nonzero for a missing/stale worker, unavailable queue, or audit
+findings; it neither enables a flag nor enqueues, deletes, or backfills work.
+
 On the production Compose host, run the two queue scripts from the
 `preview-worker` release image, not the slim `migrate` image (which contains
 Prisma but not `backend/scripts/`), and use `--no-deps` so the one-off command
@@ -781,6 +800,19 @@ the dry-run until it reports no candidates, then submit preview backfill.
 The Admin backfill endpoint also skips and reports legacy sources still missing
 that fingerprint instead of returning a batch-wide `409`; validate those assets
 or run the approved command above. An ETag is not a substitute for SHA-256.
+
+The current V3 renderer stores a normalized, versioned profile on each queued
+job. Its default selects an object-bounds camera and an automatic light/neutral/
+dark studio backdrop based on model-material luminance. An authorized admin may
+call `POST /api/admin/assets/:id/preview/regenerate` with an optional bounded
+`renderProfile` (`THREE_QUARTER_LEFT`/`THREE_QUARTER_RIGHT` and
+`STUDIO_LIGHT`/`STUDIO_NEUTRAL`/`STUDIO_DARK`); arbitrary camera coordinates,
+visitor state, URLs, and renderer options are rejected. The profile fingerprint
+is part of the immutable output key, so a policy change cannot overwrite an
+older result. Inspect the profile and safe preview status through the normal
+Admin asset response; do not use job IDs as an operational control plane. The
+legacy V1 consumer rejects an override with `409` rather than silently ignoring
+it; use default regeneration until V2 is canaried and enabled.
 
 Do not claim the two-minute P95 target from configuration. Capture queue age,
 render duration, success/retry/DLQ counts for a 10-preview/hour soak first.
@@ -886,13 +918,19 @@ $env:PREVIEW_WORKER_ONCE='1'; npm run preview:worker
 npm run preview:backfill
 npm run preview:audit
 npm run preview:cleanup:dry-run
-npm run preview:cleanup
+npm run preview:cleanup -- --execute --confirm
 ```
 
-`preview:audit` is read-only. `preview:cleanup` deletes orphan output assets and
-protects output assets referenced by Product, Showroom, or ShowroomTemplate
-thumbnails. Run `preview:cleanup:dry-run` first and preserve its JSON candidate
-list for comparison with the approved apply run.
+`preview:audit` is read-only. For V3 it also verifies the normalized composition
+fingerprint and immutable expected output key, so profile/key drift is reported
+before any cleanup decision. `preview:cleanup` defaults to dry-run; applying
+requires both `--execute --confirm`, preserves output assets referenced by
+Product, Showroom, or ShowroomTemplate thumbnails, and deletes its storage
+object before its database row. The R2 adapter intentionally reports no safe
+preview-artifact delete capability, so an R2 apply fails closed rather than
+attempting an unsafe delete. Run and retain the dry-run JSON candidate list
+before any approved local-storage apply; R2 cleanup remains an inventory and
+maintenance decision, not a worker action.
 
 The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
@@ -1156,6 +1194,12 @@ Queue depth and oldest-pending-job age are exposed via
 authored content or PII). This is what should feed an eventual O3/OPS-002
 alert once an uptime/alerting destination exists; today it's a manual
 check, not a subscribed alert.
+
+Production canary on 2026-08-28 verified the V2/V3 asset worker with a fresh
+heartbeat, pg-boss schema, zero queue backlog and a clean V3 preview audit.
+The VPS `preview-worker` is the automatic consumer; the legacy GitHub V1
+workflow is disabled. Admin regeneration remains the manual path and enqueues
+bounded work for that consumer rather than running Chromium in the API process.
 
 ### Upload-session expiry sweep
 
