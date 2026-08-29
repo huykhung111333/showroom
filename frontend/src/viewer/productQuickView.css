@@ -88,7 +88,7 @@
 }
 
 .public-product-viewer--quick-view-full .pv-quick-view-customization__trigger[aria-expanded="true"] {
-  visibility: hidden;
+  opacity: 0;
   pointer-events: none;
 }
 

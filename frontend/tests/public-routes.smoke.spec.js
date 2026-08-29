@@ -181,6 +181,10 @@ test("landing hero cycles through a complete image set without visitor input", a
 });
 
 test("catalog product cards open a full 3D experience inside the quick-view modal", async ({ page }) => {
+  // This single flow exercises a real software-rendered Three.js canvas across
+  // desktop, phone and intermediate layouts, then loads a second model. Its
+  // acceptance scope is intentionally broader than the normal smoke budget.
+  test.setTimeout(240_000);
   const configRequests = [];
   // Runtime-path counters are asynchronous analytics and are outside this
   // interaction flow; keep a product swap from making that fire-and-forget

@@ -424,9 +424,11 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
       if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveTour(1);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveTour(-1);
       } else if (event.key === "Escape" && !revealedHotspotId) {
         stopTour();
@@ -434,8 +436,8 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
         event.stopImmediatePropagation();
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
   }, [revealedHotspotId, tourEnabled, tourState.active]);
 
@@ -446,9 +448,11 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
       if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveHotspotNavigation(1);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveHotspotNavigation(-1);
       } else if (event.key === "Escape" && activeHotspotNavigationIndex >= 0 && !revealedHotspotId) {
         closeHotspotNavigation();
@@ -456,8 +460,8 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
         event.stopImmediatePropagation();
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
     // moveHotspotNavigation is refreshed whenever the state it reads below changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, revealedHotspotId, tourState.active]);
@@ -482,7 +486,8 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
     pendingHotspotActionRef.current = null;
     hotspotPointerDownRef.current = false;
     setRevealedHotspotId(null);
-    setActiveHotspotId(null);
+    // Keep the annotation navigation dock available while the customer rotates
+    // the model; closing the selected annotation is an explicit action.
   }
 
   function copyLink() {
