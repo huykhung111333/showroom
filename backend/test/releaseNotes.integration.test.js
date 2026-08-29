@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
-process.env.PUBLIC_STORAGE_BASE_URL ??= "http://cdn.example/storage";
+process.env.STORAGE_PROVIDER = "local";
+process.env.PUBLIC_STORAGE_BASE_URL = "http://cdn.example/storage";
 
 const [{ default: prisma }, { shutdownServer, startServer }, { assertAssetCanBeDeleted }] = await Promise.all([
   import("../src/lib/prisma.js"),
