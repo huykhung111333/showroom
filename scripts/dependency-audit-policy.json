@@ -1,9 +1,52 @@
 {
   "schemaVersion": 2,
-  "reviewedOn": "2026-08-09",
+  "reviewedOn": "2026-08-29",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
   ],
-  "findings": []
+  "findings": [
+    {
+      "workspace": "backend",
+      "package": "@prisma/config",
+      "advisoryIds": ["npm:1145093"],
+      "range": ">=6.13.0-dev.1",
+      "severity": "high",
+      "auditScope": "production",
+      "disposition": "temporary-exception",
+      "reachability": "Loaded only by Prisma CLI while it reads this repository's trusted local Prisma configuration; absent from the running server, routes, and workers.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "npm audit follows @prisma/client's Prisma peer dependency even though @prisma/config is never imported by the production server runtime.",
+      "mitigation": "Restrict Prisma CLI execution to trusted repository configuration, re-check every Prisma upgrade, and remove after upstream adopts a patched deepmerge-ts.",
+      "expiresOn": "2026-09-21"
+    },
+    {
+      "workspace": "backend",
+      "package": "deepmerge-ts",
+      "advisoryIds": ["npm:1145093"],
+      "range": "<8.0.0",
+      "severity": "high",
+      "auditScope": "production",
+      "disposition": "temporary-exception",
+      "reachability": "Reachable only through @prisma/config in the out-of-process Prisma CLI path; production request handlers do not load or merge Prisma configuration.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The recursive merge advisory applies to crafted configuration objects, while CLI reads are limited to this trusted repository configuration.",
+      "mitigation": "Do not run Prisma CLI against untrusted repositories; re-check on every Prisma upgrade and remove when upstream patches the chain.",
+      "expiresOn": "2026-09-21"
+    },
+    {
+      "workspace": "backend",
+      "package": "prisma",
+      "advisoryIds": ["npm:1145093"],
+      "range": ">=6.13.0-dev.1",
+      "severity": "high",
+      "auditScope": "production",
+      "disposition": "temporary-exception",
+      "reachability": "Prisma is a development CLI and @prisma/client peer dependency; the running server never imports Prisma CLI, @prisma/dev, or its configuration tooling.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "npm audit classifies the peer dependency as production-reachable although it is used only by out-of-process generate, migrate, and Studio commands.",
+      "mitigation": "Keep Prisma CLI out of server runtime, re-check on every Prisma upgrade, and remove when a patched compatible Prisma release is available.",
+      "expiresOn": "2026-10-23"
+    }
+  ]
 }
