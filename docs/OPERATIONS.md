@@ -44,8 +44,9 @@ Important groups:
 - Database/runtime: `DATABASE_URL`, `PORT`, `NODE_ENV`, `TRUST_PROXY`,
   `CORS_ORIGIN`.
 - Initial STAFF seed: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`.
-- Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. Cross-site Vercel/Render
-  requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
+- Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. The current same-origin VPS
+  deployment uses `SESSION_COOKIE_SAMESITE=lax` with Secure cookies. Any future
+  cross-site frontend/API deployment requires `none` and Secure cookies.
 - Storage: `STORAGE_PROVIDER`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, optional `R2_SESSION_TOKEN`,
   `R2_PUBLIC_BASE_URL`. `R2_PUBLIC_READ_ONLY=true` is development-only and
@@ -105,6 +106,12 @@ logical backup, applies Prisma migrations, idempotently seeds the SYSTEM_ADMIN,
 starts the application services, verifies API/frontend health and rejects a
 restarting preview worker before atomically switching `current`. Database
 rollback is deliberately not automatic.
+
+Release `release-notes-vps-20260829T144800Z-a61f205` deployed the manually
+authored Release Notes feature on 2026-08-29. It applied additive migration
+`20260829090000_add_release_notes`; public `/api/live`, `/api/ready`,
+`/api/health`, and `/api/release-notes` returned `200` afterward. The homepage
+also loaded without browser console errors and requested the release-notes feed.
 
 `vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
 locally. `verify-backup-restore.sh` verifies the latest checksum and restores it
@@ -274,13 +281,12 @@ PostgreSQL client tools on the host.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Render runs the API service's `npm run prisma:migrate:deploy` as its
-   `preDeployCommand` before starting the new release. A failed migration must
-   fail the deployment and leave the previous release serving traffic.
-   `npm start` is schema-read-only; keep migrations additive and backward
-   compatible rather than adding migration work back to process startup.
-4. Deploy backend, preview worker, asset Worker, then frontend with verified
-   environment values and CORS/cookie settings.
+3. The VPS `deploy/production/deploy.sh` runs `npm run prisma:migrate:deploy`
+   after the checksummed backup and before replacing API/frontend/worker
+   containers. A failed migration fails the release; `npm start` is
+   schema-read-only, so keep migrations additive and backward compatible.
+4. Deploy the versioned Compose release with verified environment values and
+   CORS/cookie settings; deploy the asset Worker separately when it changes.
 5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.
 6. Run read-only smoke. Run write smoke only on staging with explicit approval
    and cleanup enabled.

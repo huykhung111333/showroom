@@ -1,6 +1,6 @@
 # Project
 
-Last verified against the local checkout and VPS deployment: 2026-08-12.
+Last verified against the local checkout and VPS deployment: 2026-08-29.
 
 ## Product and components
 
