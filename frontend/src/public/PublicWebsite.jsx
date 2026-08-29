@@ -221,12 +221,6 @@ function LandingPage() {
   const featuredShowroomTo = showroomEnterHref(featuredShowroom);
   const releaseNotesState = usePublishedReleaseNotes(100);
   const [releaseNotesDismissed, setReleaseNotesDismissed] = useState(false);
-  const navigate = useNavigate();
-  const [heroQuery, setHeroQuery] = useState("");
-  const landingShowrooms = selectLandingShowrooms(showroomsState.showrooms);
-  const landingShowroomsState = { ...showroomsState, showrooms: landingShowrooms };
-  const featuredShowroom = landingShowrooms[0];
-  const featuredShowroomTo = showroomEnterHref(featuredShowroom);
 
   const releaseNotesOpen = !releaseNotesDismissed
     && !releaseNotesState.loading
