@@ -14,4 +14,6 @@ test("development release note describes this demo release in Vietnamese only", 
   assert.doesNotMatch(source, /Demo release|illustrative data|Production-only|Quick View/, "Development release-note copy must not introduce English prose");
   assert.match(adminSource, /await import\("\.\.\/release-notes\/developmentReleaseNote\.js"\)/);
   assert.match(publicSource, /await import\("\.\.\/release-notes\/developmentReleaseNote\.js"\)/);
+  assert.match(adminSource, /import\.meta\.env\.VITE_E2E !== "true"/);
+  assert.match(publicSource, /import\.meta\.env\.VITE_E2E !== "true"/);
 });

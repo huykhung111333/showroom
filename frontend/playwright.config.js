@@ -127,6 +127,10 @@ export default defineConfig({
       env: {
         ...env,
         VITE_API_BASE_URL: backendUrl,
+        // Release notes for a local development build are intentionally shown
+        // to developers. Keep the E2E fixture focused on the route it is
+        // testing rather than leaving that announcement dialog on top of it.
+        VITE_E2E: "true",
         // Adaptive quality is OFF in normal builds. E2E explicitly enables it
         // so the browser suite can exercise the gated selection path.
         VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",

@@ -543,7 +543,7 @@ function AdminReleaseNotesModal() {
     const controller = new AbortController();
     fetchPublishedReleaseNotes({ signal: controller.signal, query: new URLSearchParams({ limit: "100", offset: "0" }) })
       .then(async (catalog) => {
-        const releaseNotes = import.meta.env.DEV
+        const releaseNotes = import.meta.env.DEV && import.meta.env.VITE_E2E !== "true"
           ? (await import("../release-notes/developmentReleaseNote.js")).withDevelopmentReleaseNote(catalog.data)
           : catalog.data;
         if (controller.signal.aborted) return;
