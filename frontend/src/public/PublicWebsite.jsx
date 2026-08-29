@@ -240,6 +240,8 @@ function LandingPage() {
           title: t("releaseNotes.title"),
           latest: t("releaseNotes.latest"),
           history: t("releaseNotes.history"),
+          showHistory: t("releaseNotes.showHistory", { count: Math.max(releaseNotesState.notes.length - 1, 0) }),
+          hideHistory: t("releaseNotes.hideHistory"),
           close: t("releaseNotes.close"),
           acknowledge: t("releaseNotes.acknowledge"),
         }}

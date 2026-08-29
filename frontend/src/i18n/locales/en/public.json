@@ -124,6 +124,8 @@
     "title": "Latest updates",
     "latest": "Latest",
     "history": "Earlier updates",
+    "showHistory": "Show {{count}} earlier updates",
+    "hideHistory": "Hide earlier updates",
     "close": "Close release notes",
     "acknowledge": "Continue exploring"
   },

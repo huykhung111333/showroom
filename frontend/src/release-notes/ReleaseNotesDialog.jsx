@@ -1,10 +1,15 @@
-import { Fragment, useEffect, useRef } from "react";
-import { CalendarDays, History, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarDays, Sparkles } from "lucide-react";
 import { ReleaseNoteDocument } from "./ReleaseNoteDocument.jsx";
-import { getReleaseNoteCardState } from "./releaseNoteVisibility.js";
+import { shouldRenderReleaseNote } from "./releaseNoteVisibility.js";
 
 export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
   const dialogRef = useRef(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const visibleHistoryNotes = notes.filter((_, index) => index > 0 && shouldRenderReleaseNote(index, historyExpanded));
+  const historyToggleLabel = historyExpanded
+    ? (labels.hideHistory ?? labels.history)
+    : (labels.showHistory ?? labels.history);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -17,6 +22,7 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
   }, [open]);
 
   function requestClose() {
+    setHistoryExpanded(false);
     onClose?.();
   }
 
@@ -33,25 +39,44 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
           <p>{labels.eyebrow}</p>
           <h1 id="release-notes-dialog-title">{labels.title}</h1>
         </div>
-        <button aria-label={labels.close} className="release-notes-dialog__close" onClick={requestClose} type="button">
-          <X aria-hidden="true" />
-        </button>
       </div>
       <div className="release-notes-dialog__body">
-        {notes.map((note, index) => {
-          const { isLatest, showHistoryDivider } = getReleaseNoteCardState(index);
-          return <Fragment key={note.id}>
-            {showHistoryDivider ? <div className="release-notes-dialog__history-divider"><History aria-hidden="true" /><span>{labels.history}</span></div> : null}
-            <article className={`release-notes-dialog__note${isLatest ? " is-latest" : " is-history"}`}>
-              <div className="release-notes-dialog__note-meta">
-                {isLatest ? <span className="release-notes-dialog__status"><Sparkles aria-hidden="true" />{labels.latest ?? labels.eyebrow}</span> : null}
-                <time dateTime={note.publishedAt}><CalendarDays aria-hidden="true" />{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(note.publishedAt))}</time>
-              </div>
-              <h2>{note.title}</h2>
-              <ReleaseNoteDocument document={note.body} images={note.images} />
-            </article>
-          </Fragment>;
-        })}
+        {notes.slice(0, 1).map((note) => (
+          <article className="release-notes-dialog__note is-latest" key={note.id}>
+            <div className="release-notes-dialog__note-meta">
+              <span className="release-notes-dialog__status"><Sparkles aria-hidden="true" />{labels.latest ?? labels.eyebrow}</span>
+              <time dateTime={note.publishedAt}><CalendarDays aria-hidden="true" />{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(note.publishedAt))}</time>
+            </div>
+            <h2>{note.title}</h2>
+            <ReleaseNoteDocument document={note.body} images={note.images} />
+          </article>
+        ))}
+        {notes.length > 1 ? (
+          <div className="release-notes-dialog__history-divider">
+            <button
+              aria-controls="release-notes-history"
+              aria-expanded={historyExpanded}
+              className="release-notes-dialog__history-toggle"
+              onClick={() => setHistoryExpanded((expanded) => !expanded)}
+              type="button"
+            >
+              {historyToggleLabel}
+            </button>
+          </div>
+        ) : null}
+        {historyExpanded ? (
+          <div className="release-notes-dialog__history-list" id="release-notes-history">
+            {visibleHistoryNotes.map((note) => (
+              <article className="release-notes-dialog__note is-history" key={note.id}>
+                <div className="release-notes-dialog__note-meta">
+                  <time dateTime={note.publishedAt}><CalendarDays aria-hidden="true" />{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(note.publishedAt))}</time>
+                </div>
+                <h2>{note.title}</h2>
+                <ReleaseNoteDocument document={note.body} images={note.images} />
+              </article>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="release-notes-dialog__footer">
         <button className="release-notes-dialog__acknowledge" onClick={requestClose} type="button">{labels.acknowledge}</button>

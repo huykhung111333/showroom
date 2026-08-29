@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  getReleaseNoteCardState,
   getUnseenReleaseNoteIds,
   markReleaseNotesSeen,
   readSeenReleaseNoteIds,
+  shouldRenderReleaseNote,
 } from "../src/release-notes/releaseNoteVisibility.js";
 import { toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
 
@@ -29,12 +29,9 @@ test("malformed saved browser data does not block release notes", () => {
   assert.deepEqual(getUnseenReleaseNoteIds([{ id: "note" }], storage), ["note"]);
 });
 
-test("only the newest note is highlighted and history starts once", () => {
-  assert.deepEqual([0, 1, 2].map(getReleaseNoteCardState), [
-    { isLatest: true, showHistoryDivider: false },
-    { isLatest: false, showHistoryDivider: true },
-    { isLatest: false, showHistoryDivider: false },
-  ]);
+test("earlier release notes stay hidden until the history toggle is expanded", () => {
+  assert.deepEqual([0, 1, 2].map((index) => shouldRenderReleaseNote(index, false)), [true, false, false]);
+  assert.deepEqual([0, 1, 2].map((index) => shouldRenderReleaseNote(index, true)), [true, true, true]);
 });
 
 test("editor-only Tiptap attributes are removed before a release note is persisted", () => {
