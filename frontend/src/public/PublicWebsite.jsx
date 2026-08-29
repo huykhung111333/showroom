@@ -238,6 +238,7 @@ function LandingPage() {
         labels={{
           eyebrow: t("releaseNotes.eyebrow"),
           title: t("releaseNotes.title"),
+          latest: t("releaseNotes.latest"),
           history: t("releaseNotes.history"),
           close: t("releaseNotes.close"),
           acknowledge: t("releaseNotes.acknowledge"),

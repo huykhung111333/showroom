@@ -1,6 +1,10 @@
 const STORAGE_KEY = "showroom.release-notes.seen-v1";
 const MAX_STORED_IDS = 500;
 
+export function getReleaseNoteCardState(index) {
+  return { isLatest: index === 0, showHistoryDivider: index === 1 };
+}
+
 export function getUnseenReleaseNoteIds(notes, storage = window.localStorage) {
   const seenIds = readSeenReleaseNoteIds(storage);
   return notes.map((note) => note.id).filter((id) => !seenIds.has(id));

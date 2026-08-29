@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { ExternalLink } from "lucide-react";
 
 export function ReleaseNoteDocument({ document, images = [] }) {
   const imageUrlById = new Map(images.map((image) => [image.id, image.url]));
@@ -36,7 +37,7 @@ function MarkedText({ node }) {
   for (const mark of node.marks ?? []) {
     if (mark.type === "bold") value = <strong>{value}</strong>;
     if (mark.type === "italic") value = <em>{value}</em>;
-    if (mark.type === "link" && isSafeHttpUrl(mark.attrs?.href)) value = <a href={mark.attrs.href} target="_blank" rel="noreferrer">{value}</a>;
+    if (mark.type === "link" && isSafeHttpUrl(mark.attrs?.href)) value = <a href={mark.attrs.href} target="_blank" rel="noreferrer">{value}<ExternalLink aria-hidden="true" /></a>;
   }
   return <Fragment>{value}</Fragment>;
 }

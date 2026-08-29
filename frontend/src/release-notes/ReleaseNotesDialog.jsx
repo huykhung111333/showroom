@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { Fragment, useEffect, useRef } from "react";
+import { CalendarDays, History, Sparkles, X } from "lucide-react";
 import { ReleaseNoteDocument } from "./ReleaseNoteDocument.jsx";
+import { getReleaseNoteCardState } from "./releaseNoteVisibility.js";
 
 export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
   const dialogRef = useRef(null);
@@ -37,14 +38,20 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
         </button>
       </div>
       <div className="release-notes-dialog__body">
-        {notes.map((note, index) => (
-          <article className="release-notes-dialog__note" key={note.id}>
-            {index > 0 ? <p className="release-notes-dialog__history">{labels.history}</p> : null}
-            <h2>{note.title}</h2>
-            <time dateTime={note.publishedAt}>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(note.publishedAt))}</time>
-            <ReleaseNoteDocument document={note.body} images={note.images} />
-          </article>
-        ))}
+        {notes.map((note, index) => {
+          const { isLatest, showHistoryDivider } = getReleaseNoteCardState(index);
+          return <Fragment key={note.id}>
+            {showHistoryDivider ? <div className="release-notes-dialog__history-divider"><History aria-hidden="true" /><span>{labels.history}</span></div> : null}
+            <article className={`release-notes-dialog__note${isLatest ? " is-latest" : " is-history"}`}>
+              <div className="release-notes-dialog__note-meta">
+                {isLatest ? <span className="release-notes-dialog__status"><Sparkles aria-hidden="true" />{labels.latest ?? labels.eyebrow}</span> : null}
+                <time dateTime={note.publishedAt}><CalendarDays aria-hidden="true" />{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(note.publishedAt))}</time>
+              </div>
+              <h2>{note.title}</h2>
+              <ReleaseNoteDocument document={note.body} images={note.images} />
+            </article>
+          </Fragment>;
+        })}
       </div>
       <div className="release-notes-dialog__footer">
         <button className="release-notes-dialog__acknowledge" onClick={requestClose} type="button">{labels.acknowledge}</button>

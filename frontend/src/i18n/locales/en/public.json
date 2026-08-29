@@ -122,6 +122,7 @@
   "releaseNotes": {
     "eyebrow": "What's new",
     "title": "Latest updates",
+    "latest": "Latest",
     "history": "Earlier updates",
     "close": "Close release notes",
     "acknowledge": "Continue exploring"

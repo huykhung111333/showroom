@@ -7086,7 +7086,10 @@ label.v2-panel-search {
 /* Public release notes are a compact changelog, deliberately isolated from
    the oversized editorial type scale used by the landing hero. */
 .public-site--landing .release-notes-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(39rem, calc(100vw - 2rem));
+  height: min(40rem, calc(100vh - 2rem));
   max-height: min(40rem, calc(100vh - 2rem));
   border: 1px solid rgba(20, 18, 16, 0.18);
   border-radius: 10px;
@@ -7163,8 +7166,12 @@ label.v2-panel-search {
 .public-site--landing .release-notes-dialog__body {
   display: grid;
   gap: 0.75rem;
-  max-height: calc(min(40rem, 100vh - 2rem) - 8.5rem);
+  min-height: 0;
+  max-height: none;
   padding: 1rem 1.25rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #eee7dc;
 }
 
@@ -7177,10 +7184,71 @@ label.v2-panel-search {
   box-shadow: 0 8px 20px rgba(42, 33, 24, 0.05);
 }
 
+.public-site--landing .release-notes-dialog__note.is-latest {
+  border-left-width: 4px;
+  box-shadow: 0 10px 24px rgba(42, 33, 24, 0.08);
+}
+
+.public-site--landing .release-notes-dialog__note.is-history {
+  border-left-color: rgba(20, 18, 16, 0.32);
+  background: rgba(255, 253, 248, 0.86);
+}
+
 .public-site--landing .release-notes-dialog__note + .release-notes-dialog__note {
   margin-top: 0;
   padding-top: 1rem;
   border-top: 1px solid rgba(20, 18, 16, 0.13);
+}
+
+.public-site--landing .release-notes-dialog__history-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.25rem 0 -0.1rem;
+  color: var(--public-muted-ink);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.public-site--landing .release-notes-dialog__history-divider svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--public-accent);
+}
+
+.public-site--landing .release-notes-dialog__note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.7rem;
+}
+
+.public-site--landing .release-notes-dialog__status,
+.public-site--landing .release-notes-dialog__note time {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.28rem 0.5rem;
+  border: 1px solid rgba(20, 18, 16, 0.14);
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.public-site--landing .release-notes-dialog__status {
+  color: #fff;
+  background: var(--public-accent);
+}
+
+.public-site--landing .release-notes-dialog__status svg,
+.public-site--landing .release-notes-dialog__note time svg {
+  width: 0.8rem;
+  height: 0.8rem;
 }
 
 .public-site--landing .release-notes-dialog__note h2 {
@@ -7193,14 +7261,8 @@ label.v2-panel-search {
 }
 
 .public-site--landing .release-notes-dialog__note time {
-  width: fit-content;
-  margin-top: 0.5rem;
-  padding: 0.2rem 0.45rem;
-  color: var(--public-muted-ink);
-  background: var(--public-paper);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  color: var(--public-ink);
+  background: #f3ede3;
 }
 
 .public-site--landing .release-note-document {
@@ -7220,6 +7282,9 @@ label.v2-panel-search {
 .public-site--landing .release-note-document p { margin: 0.45rem 0; }
 .public-site--landing .release-note-document :is(ul, ol) { margin: 0.55rem 0; padding-left: 1.15rem; }
 .public-site--landing .release-note-document li + li { margin-top: 0.2rem; }
+.public-site--landing .release-note-document li::marker { color: var(--public-accent); }
+.public-site--landing .release-note-document a { display: inline-flex; align-items: center; gap: 0.22rem; color: var(--public-accent); font-weight: 800; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+.public-site--landing .release-note-document a svg { width: 0.8rem; height: 0.8rem; flex: 0 0 auto; }
 
 .public-site--landing .release-notes-dialog__footer {
   min-height: 0;
@@ -7245,12 +7310,12 @@ label.v2-panel-search {
 }
 
 @media (max-width: 560px) {
-  .public-site--landing .release-notes-dialog { width: calc(100vw - 1rem); max-height: calc(100vh - 1rem); }
+  .public-site--landing .release-notes-dialog { width: calc(100vw - 1rem); height: min(40rem, calc(100vh - 1rem)); max-height: calc(100vh - 1rem); }
   .public-site--landing .release-notes-dialog__header,
   .public-site--landing .release-notes-dialog__body,
   .public-site--landing .release-notes-dialog__footer { padding-right: 0.9rem; padding-left: 0.9rem; }
   .public-site--landing .release-notes-dialog__header::after { right: 0.9rem; left: 0.9rem; }
-  .public-site--landing .release-notes-dialog__body { max-height: calc(100vh - 8rem); }
+  .public-site--landing .release-notes-dialog__body { max-height: none; }
 }
 
 /* Compact loading overlay — contained within the modal (position: absolute, not fixed) */
