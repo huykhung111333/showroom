@@ -226,11 +226,9 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
   useEffect(() => {
     if (!quickViewFull || !modelReady) return undefined;
     const timeoutId = window.setTimeout(() => {
-      pendingHotspotActionRef.current = null;
-      hotspotPointerDownRef.current = false;
-      setActiveHotspotId(null);
-      setRevealedHotspotId(null);
-      setHotspotInteractionProductId(null);
+      // This delayed setup only gates marker mounting. It can run after a
+      // visitor has already used keyboard annotation navigation, so it must
+      // never reset their active interaction state.
       setHotspotReadyProductId(product.id);
     }, 150);
     return () => window.clearTimeout(timeoutId);
