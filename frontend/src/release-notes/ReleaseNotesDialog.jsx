@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, Sparkles } from "lucide-react";
 import { ReleaseNoteDocument } from "./ReleaseNoteDocument.jsx";
 import { shouldRenderReleaseNote } from "./releaseNoteVisibility.js";
 
-export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
+export function ReleaseNotesDialog({ labels, notes, onClose, open, variant = "public" }) {
   const dialogRef = useRef(null);
+  const titleId = useId();
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const visibleHistoryNotes = notes.filter((_, index) => index > 0 && shouldRenderReleaseNote(index, historyExpanded));
   const historyToggleLabel = historyExpanded
@@ -29,8 +30,8 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
 
   return (
     <dialog
-      aria-labelledby="release-notes-dialog-title"
-      className={`release-notes-dialog${historyExpanded ? " is-history-expanded" : ""}`}
+      aria-labelledby={titleId}
+      className={`release-notes-dialog release-notes-dialog--${variant}${historyExpanded ? " is-history-expanded" : ""}`}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
       ref={dialogRef}
@@ -39,7 +40,7 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
       <div className="release-notes-dialog__header">
         <div>
           <p>{labels.eyebrow}</p>
-          <h1 id="release-notes-dialog-title">{labels.title}</h1>
+          <h1 id={titleId}>{labels.title}</h1>
         </div>
       </div>
       <div className="release-notes-dialog__body">

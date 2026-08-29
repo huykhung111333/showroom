@@ -160,13 +160,17 @@ export function ReleaseNotesPage({ adminApiKey }) {
         labels={{
           eyebrow: t("releaseNotes.previewEyebrow"),
           title: t("releaseNotes.previewTitle"),
+          latest: t("releaseNotes.modalLatest"),
           history: t("releaseNotes.modalHistory"),
+          showHistory: t("releaseNotes.modalShowHistory"),
+          hideHistory: t("releaseNotes.modalHideHistory"),
           close: t("releaseNotes.modalClose"),
           acknowledge: t("releaseNotes.previewClose"),
         }}
         notes={[previewNote]}
         onClose={() => setPreviewOpen(false)}
         open={previewOpen}
+        variant="admin"
       />
       <aside className="release-notes-page__history" aria-label={t("releaseNotes.historyLabel")}>
         <div className="release-notes-page__history-header">

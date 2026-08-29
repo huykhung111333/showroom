@@ -63,6 +63,15 @@ test("the latest public release note uses a compact editorial hierarchy", () => 
   assert.match(styles, /\.public-site--landing \.release-note-document__change-label\s*\{[^}]*font-size:\s*0\.58rem/);
 });
 
+test("the admin release-notes dialog uses the Admin theme tokens and compact status metadata", () => {
+  assert.match(releaseNotesDialogSource, /release-notes-dialog--\$\{variant\}/);
+  assert.match(styles, /\/\* Admin release-note dialog: compact operational update feed\. \*\//);
+  assert.match(styles, /\.release-notes-dialog--admin\s*\{[^}]*color:\s*var\(--adm-text\)/);
+  assert.match(styles, /\.release-notes-dialog--admin\s*\{[^}]*background:\s*var\(--adm-panel\)/);
+  assert.match(styles, /\.release-notes-dialog--admin \.release-notes-dialog__status\s*\{[^}]*background:\s*var\(--adm-green\)/);
+  assert.match(styles, /\.release-notes-dialog--admin \.release-notes-dialog__body\s*\{[^}]*scrollbar-color:\s*rgb\(var\(--adm-scrollbar-thumb-rgb\)\)/);
+});
+
 test("the release-notes dialog receives initial focus instead of its first content link", () => {
   assert.match(releaseNotesDialogSource, /dialog\.focus\(\{ preventScroll: true \}\)/);
   assert.match(releaseNotesDialogSource, /tabIndex=\{-1\}/);

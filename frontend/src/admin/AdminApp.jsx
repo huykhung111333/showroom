@@ -553,7 +553,10 @@ function AdminReleaseNotesModal() {
       labels={{
         eyebrow: t("releaseNotes.modalEyebrow"),
         title: t("releaseNotes.modalTitle"),
+        latest: t("releaseNotes.modalLatest"),
         history: t("releaseNotes.modalHistory"),
+        showHistory: t("releaseNotes.modalShowHistory"),
+        hideHistory: t("releaseNotes.modalHideHistory"),
         close: t("releaseNotes.modalClose"),
         acknowledge: t("releaseNotes.modalAcknowledge"),
       }}
@@ -563,6 +566,7 @@ function AdminReleaseNotesModal() {
         setOpen(false);
       }}
       open={open}
+      variant="admin"
     />
   );
 }
