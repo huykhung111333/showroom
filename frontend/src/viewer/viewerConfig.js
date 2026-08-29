@@ -1,9 +1,13 @@
 import { normalizeFocus } from "../canvas/hotspotSchema.js";
+import {
+  normalizeProductViewMode,
+  PRODUCT_VIEW_MODE_IDS,
+} from "../../../shared/productViewModes.js";
 
-export const VIEW_MODES = [
-  { value: "orbit", label: "Orbit" },
-  { value: "showcase", label: "Showcase" },
-];
+export const VIEW_MODES = PRODUCT_VIEW_MODE_IDS.map((value) => ({
+  value,
+  label: value === "orbit" ? "Orbit" : "Showcase",
+}));
 
 export function normalizePositiveNumber(value, fallback) {
   const numeric = Number(value);
@@ -50,7 +54,7 @@ export function cloneViewerDefaults(config) {
 }
 
 export function normalizeViewMode(value) {
-  return VIEW_MODES.some((mode) => mode.value === value) ? value : "orbit";
+  return normalizeProductViewMode(value);
 }
 
 export function getTourSteps(config) {

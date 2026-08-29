@@ -13,6 +13,8 @@ import { evaluateModelComplexity } from "./modelComplexity.js";
 import { normalizeProductConfigSnapshot } from "./configSnapshotVersioning.js";
 import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
 import { normalizeProductLightingConfig, validateProductLightingConfig } from "./productLightingConfig.js";
+import { validateProductExperienceConfig } from "./productExperienceConfig.js";
+import { isProductViewMode } from "../../../shared/productViewModes.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -154,7 +156,9 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   const errors = [];
   const warnings = [];
 
+  errors.push(...validateProductViewMode(config.viewMode));
   errors.push(...validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode }));
+  errors.push(...validateProductExperienceConfig(config.experienceConfig, config));
 
   errors.push(...validateSceneCollectionIds(config.gallery, {
     path: "gallery",
@@ -224,6 +228,27 @@ export async function validateProductDraftForPublish(productId, actor, client = 
           message: "Model complexity has not been calculated; revalidate the asset before rollout",
         });
       }
+    }
+  }
+
+  if (config.viewMode === "experience" && config.experienceConfig?.roomAssetId) {
+    const roomAsset = await client.asset.findUnique({
+      where: { id: config.experienceConfig.roomAssetId },
+      include: { tags: { select: { tag: true } } },
+    });
+    const roomIssue = getAssetPublishIssue(roomAsset, "MODEL", "experience room", {
+      field: "experienceConfig.roomAssetId",
+    });
+    if (roomIssue) {
+      errors.push(roomIssue.code.startsWith("PUBLIC_ASSET_")
+        ? roomIssue
+        : { ...roomIssue, code: "EXPERIENCE_ROOM_NOT_READY", field: "experienceConfig.roomAssetId" });
+    } else if (!roomAsset.tags.some(({ tag }) => tag === "PRODUCT_EXPERIENCE_ROOM")) {
+      errors.push({
+        code: "EXPERIENCE_ROOM_NOT_TAGGED",
+        field: "experienceConfig.roomAssetId",
+        message: "Experience room must be tagged for Product Experience",
+      });
     }
   }
 
@@ -605,9 +630,12 @@ export async function publishProductDraft(productId, actor, client = prisma) {
 }
 
 function normalizeDraftEnvironment(config) {
+  const viewModeErrors = validateProductViewMode(config.viewMode);
   const lightingErrors = validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode });
-  if (lightingErrors.length) {
-    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: lightingErrors });
+  if (viewModeErrors.length || lightingErrors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", {
+      validationErrors: [...viewModeErrors, ...lightingErrors],
+    });
   }
 
   const normalized = "environmentConfig" in config
@@ -618,10 +646,22 @@ function normalizeDraftEnvironment(config) {
 }
 
 function assertValidProductLightingConfiguration(config) {
+  const viewModeErrors = validateProductViewMode(config?.viewMode);
   const lightingErrors = validateProductLightingConfig(config?.lightingConfig, { viewMode: config?.viewMode });
-  if (lightingErrors.length) {
-    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: lightingErrors });
+  const experienceErrors = validateProductExperienceConfig(config?.experienceConfig, config);
+  const errors = [...viewModeErrors, ...lightingErrors, ...experienceErrors];
+  if (errors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: errors });
   }
+}
+
+function validateProductViewMode(viewMode) {
+  if (viewMode === undefined || isProductViewMode(viewMode)) return [];
+  return [{
+    code: "INVALID_PRODUCT_VIEW_MODE",
+    field: "viewMode",
+    message: "View mode must be orbit, showcase, or experience",
+  }];
 }
 
 export async function preflightProductPublishAssets(productId, client = prisma) {

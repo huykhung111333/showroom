@@ -85,6 +85,27 @@
     "tour": "Tour",
     "intro": "Presentation"
   },
+  "workspaceNavigation": {
+    "ariaLabel": "Product editor workspaces",
+    "contextLabel": "Workspace",
+    "sectionLabel": "Section",
+    "contextSwitcher": "Workspace: {{workspace}}",
+    "sectionSwitcher": "Section: {{section}}",
+    "groups": {
+      "product": "Product",
+      "space": "3D space",
+      "content": "Content"
+    },
+    "items": {
+      "model": "Model",
+      "variants": "Variants",
+      "appearance": "Appearance",
+      "view": "View mode",
+      "media": "Media",
+      "hotspots": "Hotspots",
+      "intro": "Introduction"
+    }
+  },
   "canvasToolbar": {
     "ariaLabel": "Canvas controls",
     "undo": "Undo",
@@ -407,6 +428,15 @@
   "settingsPanel": {
     "appearance": "Appearance",
     "experience": "Experience",
+    "sectionsAriaLabel": "Appearance settings",
+    "tabs": {
+      "environment": "Environment",
+      "lighting": "Lighting",
+      "camera": "Camera",
+      "view": "View mode"
+    },
+    "quickSetup": "Quick setup",
+    "fineTuneLighting": "Fine-tune lighting",
     "environment": "Environment",
     "floorAndLighting": "Floor & lighting",
     "hdr": "HDR",
@@ -426,6 +456,39 @@
     "daylightUnavailableInShowcase": "Daylight requires Orbit view. Choose Orbit before enabling Daylight.",
     "showcaseUnavailableInDaylight": "Choose Studio lighting before switching to Showcase view.",
     "presentations": { "studio": "Studio", "daylight": "Daylight" },
+  "experienceRoom": "Experience room",
+  "selectedRoom": "Selected room",
+    "productPlacement": "Place product",
+    "grounding": "Surface placement",
+    "groundingModes": { "auto": "Auto-ground", "manual": "Manual placement" },
+    "groundingAutoHint": "Uses the real geometry to place the product on its support surface; Y adds extra lift.",
+    "roomNavigation": "Room navigation",
+    "rotationLimit": "Rotation limit",
+    "horizontalLimit": "Horizontal turn (degrees)",
+    "verticalLimit": "Vertical view (degrees)",
+    "rotationModes": { "auto": "Automatic from room", "free": "Free rotation", "custom": "Custom" },
+    "rotationFields": { "leftDegrees": "Left", "rightDegrees": "Right", "minPolarDegrees": "Top", "maxPolarDegrees": "Bottom" },
+    "roomNavigationHint": "The camera always stops before walls. Automatic mode limits directions that are too close to a wall.",
+    "roomNavigationWarning": "No safe viewing direction was found from the current placement. Move, rotate, or scale down the product.",
+    "resetRoomNavigation": "Reset room navigation",
+      "room": "Room GLB",
+      "roomLoadFailed": "Room catalog could not be loaded.",
+      "roomHint": "Choose a tagged GLB room, or upload a new one. The product transform is saved with this product only.",
+      "roomRequired": "Choose a room before publishing Experience mode.",
+      "chooseRoom": "Choose or upload room",
+      "changeRoom": "Change room",
+      "manageRooms": "Manage library",
+      "roomPickerTitle": "Choose Experience room",
+      "roomSearch": "Search room library…",
+      "uploadRoom": "Upload room GLB",
+      "uploadAndUse": "Upload and use",
+      "roomUploadInvalid": "Choose a .glb or .gltf room file.",
+      "roomUploadNotReady": "The room could not be validated. Choose another GLB.",
+      "resetTransform": "Reset product transform",
+      "transformTool": "Viewport tool",
+      "transformTools": { "translate": "Move", "rotate": "Rotate", "scale": "Scale" },
+      "rooms": { "none": "Select a room", "loading": "Loading rooms…", "empty": "No ready room GLBs found.", "previous": "Previous", "next": "Next" },
+    "transform": { "position": "Product position", "autoPosition": "Position and lift", "rotation": "Product rotation", "scale": "Product scale" },
     "sunPresets": "Sun presets",
     "sun": { "morning": "Morning", "noon": "Noon", "afternoon": "Afternoon" },
     "sunAzimuth": "Sun azimuth (155–205°)",
@@ -455,7 +518,8 @@
     },
     "viewModes": {
       "orbit": "Orbit",
-      "showcase": "Showcase"
+      "showcase": "Showcase",
+      "experience": "Experience"
     }
   },
   "presetPickerModal": {
@@ -574,7 +638,9 @@
     "modelFileInvalid": "The model file is invalid or uses an unsupported format.",
     "retryModelLoad": "Retry",
     "modelDegraded": "Model ready (degraded — using fallback environment or renderer path)",
-    "environmentDegraded": "Environment degraded — showing Default Studio"
+    "environmentDegraded": "Environment degraded — showing Default Studio",
+    "roomLoadError": "The Experience room could not be loaded.",
+    "replaceRoom": "Replace room"
   },
   "galleryPanel": {
     "thumbnail": "Catalog cover",

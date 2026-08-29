@@ -80,4 +80,13 @@ describe("Products and showrooms catalog presentation", () => {
     assert.doesNotMatch(productsPage, /admin-products-toolbar/);
     assert.doesNotMatch(showroomsPage, /admin-showrooms-toolbar/);
   });
+
+  it("uses a focused recovery state when the initial product catalog request fails", () => {
+    assert.match(productsPage, /const hasFatalListError = !initialLoading && listError && !hasLoadedResponse;/);
+    assert.match(productsPage, /hasFatalListError \? \(/);
+    assert.match(productsPage, /<ProductListFailure/);
+    assert.match(productsPage, /function ProductListFailure\(\{ error, retrying, onRetry, retryLabel \}\)/);
+    assert.match(adminCss, /\.admin-list-failure\s*\{[^}]*place-items:\s*center;/s);
+    assert.match(adminCss, /\.admin-list-failure__card\s*\{[^}]*width:\s*min\(32rem,\s*100%\)/s);
+  });
 });

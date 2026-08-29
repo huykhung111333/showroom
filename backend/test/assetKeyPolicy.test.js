@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isAssetStorageKeyAllowed, validateUploadDeclaration } from "../src/lib/assetRules.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
-import { assetCreateSchema, assetUpdateSchema } from "../src/validation/assetSchemas.js";
+import { assetCreateSchema, assetPreviewRegenerateSchema, assetUpdateSchema } from "../src/validation/assetSchemas.js";
 
 test("Asset boundaries reserve profile-media namespaces", () => {
   for (const key of [
@@ -22,6 +22,17 @@ test("Asset boundaries reserve profile-media namespaces", () => {
     }), (error) => error.status === 400);
   }
   assert.equal(isAssetStorageKeyAllowed("images/catalog/product.webp"), true);
+});
+
+test("manual preview regeneration accepts only bounded composition overrides", () => {
+  assert.deepEqual(assetPreviewRegenerateSchema.parse({
+    renderProfile: { camera: { mode: "THREE_QUARTER_LEFT" }, background: { mode: "STUDIO_NEUTRAL" } },
+  }), {
+    renderProfile: { camera: { mode: "THREE_QUARTER_LEFT" }, background: { mode: "STUDIO_NEUTRAL" } },
+  });
+  assert.equal(assetPreviewRegenerateSchema.safeParse({
+    renderProfile: { camera: { mode: "VISITOR_CAMERA" } },
+  }).success, false);
 });
 
 test("canonical key resolver rejects profile media before database access", async () => {

@@ -10,7 +10,7 @@ const ACTION_BY_FIELD = {
   environmentConfig: { mode: "settings", inspectorTab: "product", focusTarget: "appearance" },
   floorConfig: { mode: "settings", inspectorTab: "product", focusTarget: "appearance" },
   lightingConfig: { mode: "settings", inspectorTab: "product", focusTarget: "appearance" },
-  cameraConfig: { mode: "settings", inspectorTab: "product", focusTarget: "experience" },
+  cameraConfig: { mode: "settings", inspectorTab: "product", focusTarget: "appearance" },
   introConfig: { mode: "intro", inspectorTab: "product", focusTarget: "presentation" },
 };
 

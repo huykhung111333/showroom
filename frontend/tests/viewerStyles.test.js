@@ -17,7 +17,9 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 // concatenate both so these source-text assertions still find them.
 const css = readFileSync(join(__dir, "../src/index.css"), "utf8")
   + "\n"
-  + readFileSync(join(__dir, "../src/showroom-v2/showroomV2.css"), "utf8");
+  + readFileSync(join(__dir, "../src/showroom-v2/showroomV2.css"), "utf8")
+  + "\n"
+  + readFileSync(join(__dir, "../src/viewer/productQuickView.css"), "utf8");
 
 /** Extract the first CSS rule block for a given selector. */
 function ruleBlock(selector) {
@@ -151,5 +153,22 @@ describe("public product viewer cursor affordance", () => {
     const webglCanvasBlock = ruleBlock(".pv-canvas canvas");
     assert.ok(webglCanvasBlock, ".pv-canvas canvas rule not found in index.css");
     assert.match(webglCanvasBlock, /cursor:\s*inherit\s*;/, "the WebGL canvas should inherit the viewer cursor");
+  });
+});
+
+describe("quick-view ambient background", () => {
+  it("adds a CSS-only animated ambient layer behind the 3D canvas", () => {
+    const block = ruleBlock(".public-product-viewer--quick-view-full .pv-canvas::before");
+    assert.ok(block, "quick-view ambient canvas layer must exist");
+    assert.match(block, /animation:\s*pv-quick-view-ambient/, "ambient layer must animate independently of the 3D scene");
+    assert.match(css, /@keyframes\s+pv-quick-view-ambient/, "ambient keyframes must exist");
+  });
+
+  it("disables ambient motion when reduced motion is requested", () => {
+    assert.match(
+      css,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*pv-canvas::before[\s\S]*animation:\s*none/,
+      "ambient animation must respect prefers-reduced-motion",
+    );
   });
 });

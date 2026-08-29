@@ -1,7 +1,31 @@
 # Controlled Asset Cleanup Todo
 
-Last updated: 2026-08-04. Local implementation is in progress; no production
-mutation or provider change is authorized.
+Last updated: 2026-08-12. Production cleanup, content rebuild, Internet asset
+acquisition, and data seeding are authorized, subject to the exact manifest,
+recovery, presign-drain, bounded-batch, and verification gates in `plan.md`.
+
+## Current VPS baseline
+
+- [x] Count all current DB entities: 0 Assets/Environments/Showrooms, 1 accidental `ZZZZ` draft Product, 1 SYSTEM_ADMIN.
+- [x] Inventory every active R2 namespace: 147 objects, 1,058,911,783 bytes; uploads/quarantine/profile namespaces empty.
+- [x] Stream SHA-256 every object: 75 unique contents, 54 exact-duplicate groups, 599,841,752 exact-duplicate bytes reclaimable.
+- [x] Inspect all 30 unique MODEL contents: two cross-hash geometry duplicate groups identified; `studio-2` generations still need visual keeper review.
+- [ ] Persist and checksum the canonical pre-cleanup manifest outside Git.
+- [ ] Obtain the required adversarial plan/executor review and reconcile findings.
+
+## Current cleanup and data rebuild
+
+- [ ] Implement presign freeze plus manifest/journal/quarantine cleanup executor and failure-injection tests.
+- [ ] Rehearse one-object quarantine/delete/restore and late-PUT stop behavior outside production.
+- [ ] Classify all 147 objects and approve keeper/delete rationale for exact and near duplicates.
+- [ ] Delete the accidental `ZZZZ` Product through an audited service path.
+- [ ] Apply one production R2 canary, reconcile, then bounded batches; repeat inventory after late-write window.
+- [ ] Build an idempotent existing-R2 Asset/Product/Environment/Showroom seed tool using current contracts.
+- [ ] Seed at least 20 Products, 6 Environments, and 6 Showrooms with complete thumbnails, variants, hotspots, galleries, placements, and navigation.
+- [ ] Seed representative organizations/users/reviews/audit/customer library data without committing credentials.
+- [ ] Roll out account flags in dependency order; keep avatar disabled until private R2 cleanup is proven.
+- [ ] Verify every public, Admin, and enabled Account screen plus CRUD/upload/validation/3D viewer flows.
+- [ ] Reconcile final DB/R2 manifests, restore backup, run `npm run release:verify`, and complete the requirement audit.
 
 ## Evidence and recovery
 

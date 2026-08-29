@@ -148,3 +148,31 @@ test("POST /admin/uploads with tags persists AssetTag rows visible on create and
     await prisma.asset.deleteMany({ where: { id: created.body.asset.id } });
   }
 });
+
+test("PATCH /admin/assets can mark a MODEL as an Experience room but rejects other kinds", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const model = await prisma.asset.create({
+    data: { key: `models/room-${suffix}.glb`, kind: "MODEL", status: "READY" },
+  });
+  const image = await prisma.asset.create({
+    data: { key: `images/not-a-room-${suffix}.png`, kind: "IMAGE", status: "READY" },
+  });
+
+  try {
+    const marked = await request(`/admin/assets/${model.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ tags: ["PRODUCT_EXPERIENCE_ROOM"] }),
+    });
+    assert.equal(marked.response.status, 200);
+    assert.deepEqual(marked.body.tags, ["PRODUCT_EXPERIENCE_ROOM"]);
+
+    const rejected = await request(`/admin/assets/${image.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ tags: ["PRODUCT_EXPERIENCE_ROOM"] }),
+    });
+    assert.equal(rejected.response.status, 400);
+    assert.equal(rejected.body.details.code, "EXPERIENCE_ROOM_REQUIRES_MODEL");
+  } finally {
+    await prisma.asset.deleteMany({ where: { id: { in: [model.id, image.id] } } });
+  }
+});

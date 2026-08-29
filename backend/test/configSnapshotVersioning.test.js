@@ -110,6 +110,39 @@ test("product: v2 Daylight snapshots upgrade to the safe window-facing defaults"
   assert.deepEqual(result.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
 });
 
+test("product: v3 Daylight Orbit snapshots remain unroomed after room-skin retirement", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: 3,
+    viewMode: "orbit",
+    lightingConfig: { presentation: "daylight" },
+  });
+
+  assert.equal(result.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
+  assert.equal("roomSkinId" in result, false);
+});
+
+test("product: v3 Studio snapshots retain their current no-room appearance", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: 3,
+    viewMode: "orbit",
+    lightingConfig: { presentation: "studio" },
+  });
+
+  assert.equal(result.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
+  assert.equal("roomSkinId" in result, false);
+});
+
+test("product: an explicit null room skin removes a former Daylight presentation skin", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: PRODUCT_CONFIG_SCHEMA_VERSION,
+    viewMode: "orbit",
+    lightingConfig: { presentation: "studio" },
+    roomSkinId: null,
+  });
+
+  assert.equal("roomSkinId" in result, false);
+});
+
 test("showroom: writes keep placement identity but omit resolved runtime URLs", () => {
   const result = prepareShowroomConfigSnapshotForWrite({
     placements: [{

@@ -5,9 +5,12 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
   const source = sourceConfig && typeof sourceConfig === "object" ? sourceConfig : {};
   const modelUrl = source.modelUrl ?? options.modelUrl ?? null;
   const viewMode = normalizeViewMode(source.viewMode);
+  const lightingConfig = resolveViewerLightingConfig(viewMode, source.lightingConfig);
+  const sourceWithoutRoomSkin = cloneJson(source);
+  delete sourceWithoutRoomSkin.roomSkinId;
 
   return {
-    ...cloneJson(source),
+    ...sourceWithoutRoomSkin,
     id: source.id ?? options.id ?? "preview",
     name: source.name ?? options.name ?? "Product Preview",
     description: source.description ?? "",
@@ -19,7 +22,8 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
     viewMode,
     environmentConfig: cloneConfigObject(source.environmentConfig),
     floorConfig: cloneConfigObject(source.floorConfig),
-    lightingConfig: resolveViewerLightingConfig(viewMode, source.lightingConfig),
+    lightingConfig,
+    experienceConfig: cloneConfigObject(source.experienceConfig),
     cameraConfig: cloneConfigObject(source.cameraConfig),
     introConfig: cloneConfigObject(source.introConfig),
     productInfo: cloneConfigObject(source.productInfo) ?? {},
@@ -36,10 +40,12 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
 
 export function createViewerInitialState(config) {
   const viewMode = normalizeViewMode(config?.viewMode);
+  const lightingConfig = resolveViewerLightingConfig(viewMode, config?.lightingConfig);
   return {
     viewMode,
     floorConfig: cloneConfigObject(config?.floorConfig),
-    lightingConfig: resolveViewerLightingConfig(viewMode, config?.lightingConfig),
+    lightingConfig,
+    experienceConfig: cloneConfigObject(config?.experienceConfig),
     environmentConfig: cloneConfigObject(config?.environmentConfig),
     cameraConfig: cloneConfigObject(config?.cameraConfig),
     introConfig: cloneConfigObject(config?.introConfig),

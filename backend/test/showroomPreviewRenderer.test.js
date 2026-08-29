@@ -5,12 +5,30 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import {
   MAX_SHOWROOM_PREVIEW_MODELS,
+  renderPreviewPng,
   renderShowroomPreviewPng,
   selectShowroomPreviewPlacements,
 } from "../src/lib/previewRenderer.js";
 import { startRestrictedFileServer } from "../vendor/screenshot-glb-v4.1.0/restrictedFileServer.js";
 
 const fixtureRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+
+test("asset preview renderer applies the versioned composition profile to a loopback model", async () => {
+  const server = await startRestrictedFileServer(fixtureRoot);
+  try {
+    const png = await renderPreviewPng({
+      assetKind: "MODEL",
+      assetUrl: `${server.origin}/preview-triangle.gltf`,
+      timeoutMs: 30_000,
+    });
+    const image = await sharp(png).metadata();
+    assert.equal(image.width, 768);
+    assert.equal(image.height, 768);
+    assert.equal(image.format, "png");
+  } finally {
+    await server.close();
+  }
+});
 
 test("showroom cover preview bounds model work deterministically", () => {
   const placements = Array.from({ length: MAX_SHOWROOM_PREVIEW_MODELS + 3 }, (_, index) => ({

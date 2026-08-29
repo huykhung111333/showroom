@@ -51,7 +51,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     description: "A fully-populated product used to guard the snapshot contract.",
     modelAssetId: modelAsset.id,
     thumbnailAssetId: imageAsset.id,
-    viewMode: "turntable",
+    viewMode: "orbit",
     productInfo: { sku: "RT-001", price: "42" },
     environmentConfig: { environmentId: environment.id, intensity: 0.7 },
     floorConfig: { pattern: "grid" },
@@ -97,7 +97,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     // Scalars / nested config survive.
     assert.equal(pub.name, RICH_CONFIG.name);
     assert.equal(pub.description, RICH_CONFIG.description);
-    assert.equal(pub.viewMode, "turntable");
+    assert.equal(pub.viewMode, "orbit");
     assert.deepEqual(pub.productInfo, RICH_CONFIG.productInfo);
     assert.equal(pub.environmentConfig.intensity, 0.7);
     assert.equal(pub.floorConfig.pattern, "grid");

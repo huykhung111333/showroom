@@ -35,10 +35,13 @@ Implemented and covered in the current checkout:
   Three/R3F/Drei from their static graph and that Product and Showroom viewers
   remain separate dynamic chunks.
   Public showroom lists return only the dedicated card projection (identity,
-  description, space type, thumbnail, placement count and publish time);
-  placements and published scene snapshots remain detail-only. The list uses
-  one bounded projection query plus one count, and its 12-card contract is
-  tested below 50 KB with representative 200/500-placement scenes.
+  description, space type, thumbnail, placement count, publish time and at
+  most two gallery images). Gallery entries are resolved only from the
+  published snapshot and only when their Assets are READY IMAGE records; their
+  public shape is `{ id, url, altText }`, never an asset key or other internal
+  metadata. Placements and published scene snapshots remain detail-only. The
+  list uses bounded card, published-gallery JSON projection, gallery-asset and count queries, and its 12-card
+  contract is tested below 50 KB with representative 200/500-placement scenes.
 - Product Visual Editor with draft autosave, optimistic revision conflicts,
   validation, publish/revert/duplicate, variants, gallery, hotspot schema v2,
   ordered hotspot navigation, required intro animation, preview tokens, and click counts.
@@ -184,16 +187,29 @@ deployed without separate evidence.
   accurate without changing public Product metadata before publish.
 - Product drafts use optimistic `revision`; stale saves return
   `409 DRAFT_REVISION_CONFLICT`.
-- Product snapshot schema v3 normalizes `lightingConfig` to `studio` or
-  `daylight`. Its saved contract is presentation, ambient/key/fill intensity,
-  shadow toggle, and a Daylight sun constrained to azimuth `155–205°` and
-  elevation `5–30°`, which sends light through the fixed rear window. Daylight
-  is valid only in Orbit; missing or legacy values resolve to Studio or the
-  safe Daylight default. The Product Environment continues to persist catalog
-  identity/options only, never HDR or public URLs. v1/v2 Product drafts and
+- Product snapshot schema v7 adds `experience` beside `orbit` and
+  `showcase`. An Experience snapshot persists only a tagged room
+  `roomAssetId` and the product transform
+  (`position`, radians `rotation`, `scale`, `groundingMode`) and `cameraSafety`; it never persists a room
+  public URL or copied Asset data. The room must be a tenant-accessible,
+  READY `MODEL` tagged `PRODUCT_EXPERIENCE_ROOM`. Admin and public reads
+  resolve the current URL transiently. Publish validates readiness, tag,
+  access and public availability. Public serialization falls back to Orbit if
+  the room can no longer be resolved; the client also falls back on a room
+  loading error or timeout while leaving the product usable. Legacy
+  `roomSkinId` is discarded on read and resolves to Orbit. The historic
+  room-skin aggregate table is retained until a separately approved retention
+  migration. The Product Environment continues to persist catalog
+  identity/options only, never HDR or public URLs. Older Product drafts and
   published configs are read-upgraded and can be converged with
   `npm run config-snapshot:backfill` using the normal dry-run then explicit
   apply procedure.
+- `experienceConfig.cameraSafety` defaults to `auto`, which samples opaque room
+  geometry at runtime to constrain the safe orbit arc. Authors may choose
+  unrestricted rotation (`free`) or degree bounds around the home view
+  (`custom`). The editor and public viewer share a two-sided opaque-mesh
+  camera guard that clamps before a wall; transparent meshes stay non-blocking
+  and room meshes remain pointer-transparent for product/hotspot selection.
 - Publish validates complete configuration, tenant-scoped references, required
   READY assets, and domain-specific constraints before writing public state.
 - Showroom lifecycle mutations use the status endpoint; publication always uses
@@ -312,6 +328,9 @@ deployed without separate evidence.
 - `CameraMotionController` is the only Product runtime allowed to write camera
   position and controls target. Intro, focus, reset, wheel and pointer input use
   the same precedence/state machine and commit pose only at transition or input end.
+  An automatic intro claims its scene generation once, after the model frame and
+  any Experience-room grounding/collision constraints have stabilized; the room
+  guard only publishes constraints and never rewrites the camera mid-track.
 - Product configuration stores an Environment catalog ID. API responses resolve
   its READY HDR asset to a public URL; snapshots never persist that URL. Empty or
   unresolved environments use Default Studio, and Product runtime does not load
@@ -319,11 +338,16 @@ deployed without separate evidence.
 - Product Daylight has a fixed room with a rear wall aperture, sill and muntins
   that cast/receive VSM shadows. It is shown only in Orbit, where it replaces
   the generic floor/grid and suppresses an HDR backdrop; it cannot be authored
-  or published with Showcase. Legacy Showcase/Daylight snapshots fall back to
-  Studio for visitors. The static sky/garden beyond the aperture is
-  presentation-only and has no saved exterior controls.
-  Product Editor, admin preview, public detail, quick-view and showroom modal
-  share the same resolver; visitors may compare Studio/Daylight locally only.
+  or published with Showcase. Its four code-owned finishes are
+  `daylight-classic`, `warm-home`, `neutral-gallery`, and `dark-luxe`; a skin
+  controls only room finishes and static window scenery, never HDR/IBL or
+  renderer lights. Product Editor selects the published default; the public
+  Viewer offers a memory-only override that never resets camera, variants or
+  hotspots. Legacy Showcase/Daylight snapshots fall back to Studio for
+  visitors. The static sky/garden has no saved exterior controls, room assets,
+  URLs, architecture editing or skin CRUD. Aggregate skin selections are
+  count-only per `(product, skin)` and contain no visitor identity or event
+  history.
 - Scene readiness is owned by one lifecycle controller
   (`frontend/src/scene-preparation/`) shared by Product Editor and every
   Product Viewer mode: `loading -> assembled -> preparing -> ready | degraded |

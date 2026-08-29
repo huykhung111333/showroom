@@ -85,6 +85,27 @@
     "tour": "Tham quan",
     "intro": "Trình bày"
   },
+  "workspaceNavigation": {
+    "ariaLabel": "Không gian làm việc của trình chỉnh sửa sản phẩm",
+    "contextLabel": "Không gian làm việc",
+    "sectionLabel": "Mục",
+    "contextSwitcher": "Không gian làm việc: {{workspace}}",
+    "sectionSwitcher": "Mục: {{section}}",
+    "groups": {
+      "product": "Sản phẩm",
+      "space": "Không gian 3D",
+      "content": "Nội dung"
+    },
+    "items": {
+      "model": "Mô hình",
+      "variants": "Biến thể",
+      "appearance": "Diện mạo",
+      "view": "Chế độ xem",
+      "media": "Ảnh & video",
+      "hotspots": "Điểm nhấn",
+      "intro": "Mở đầu"
+    }
+  },
   "canvasToolbar": {
     "ariaLabel": "Điều khiển canvas",
     "undo": "Hoàn tác",
@@ -405,6 +426,15 @@
   "settingsPanel": {
     "appearance": "Diện mạo",
     "experience": "Trải nghiệm",
+    "sectionsAriaLabel": "Các nhóm thiết lập diện mạo",
+    "tabs": {
+      "environment": "Môi trường",
+      "lighting": "Ánh sáng",
+      "camera": "Camera",
+      "view": "Chế độ xem"
+    },
+    "quickSetup": "Thiết lập nhanh",
+    "fineTuneLighting": "Tinh chỉnh ánh sáng",
     "environment": "Môi trường",
     "floorAndLighting": "Sàn & ánh sáng",
     "hdr": "HDR",
@@ -424,6 +454,39 @@
     "daylightUnavailableInShowcase": "Ánh sáng ban ngày cần chế độ Xoay quanh. Hãy chọn Xoay quanh trước khi bật ánh sáng ban ngày.",
     "showcaseUnavailableInDaylight": "Hãy chọn ánh sáng Studio trước khi chuyển sang chế độ Trưng bày.",
     "presentations": { "studio": "Studio", "daylight": "Ánh sáng ban ngày" },
+  "experienceRoom": "Phòng trải nghiệm",
+  "selectedRoom": "Phòng đã chọn",
+    "productPlacement": "Đặt sản phẩm",
+    "grounding": "Bám bề mặt",
+    "groundingModes": { "auto": "Tự động bám sàn", "manual": "Căn thủ công" },
+    "groundingAutoHint": "Dùng hình học thật để đặt sản phẩm chạm mặt đỡ; giá trị Y là độ nâng thêm.",
+    "roomNavigation": "Điều hướng trong phòng",
+    "rotationLimit": "Giới hạn xoay",
+    "horizontalLimit": "Quay ngang (độ)",
+    "verticalLimit": "Góc nhìn dọc (độ)",
+    "rotationModes": { "auto": "Tự động theo phòng", "free": "Xoay tự do", "custom": "Tùy chỉnh" },
+    "rotationFields": { "leftDegrees": "Trái", "rightDegrees": "Phải", "minPolarDegrees": "Trên", "maxPolarDegrees": "Dưới" },
+    "roomNavigationHint": "Camera luôn dừng trước tường. Chế độ tự động giới hạn các hướng nhìn quá sát tường.",
+    "roomNavigationWarning": "Không tìm thấy hướng nhìn an toàn từ vị trí hiện tại. Hãy di chuyển, xoay hoặc thu nhỏ sản phẩm.",
+    "resetRoomNavigation": "Đặt lại điều hướng phòng",
+    "room": "GLB phòng",
+    "roomLoadFailed": "Không thể tải danh mục phòng.",
+    "roomHint": "Chọn GLB phòng đã gắn nhãn hoặc tải GLB mới. Transform sản phẩm chỉ áp dụng cho sản phẩm này.",
+    "roomRequired": "Hãy chọn phòng trước khi xuất bản mode Trải nghiệm.",
+    "chooseRoom": "Chọn hoặc tải phòng",
+    "changeRoom": "Đổi phòng",
+    "manageRooms": "Quản lý thư viện",
+    "roomPickerTitle": "Chọn phòng Trải nghiệm",
+    "roomSearch": "Tìm trong thư viện phòng…",
+    "uploadRoom": "Tải GLB phòng",
+    "uploadAndUse": "Tải lên và sử dụng",
+    "roomUploadInvalid": "Hãy chọn tệp phòng .glb hoặc .gltf.",
+    "roomUploadNotReady": "Không thể kiểm tra GLB phòng. Hãy chọn tệp khác.",
+    "resetTransform": "Đặt lại transform sản phẩm",
+    "transformTool": "Công cụ viewport",
+    "transformTools": { "translate": "Di chuyển", "rotate": "Xoay", "scale": "Tỉ lệ" },
+    "rooms": { "none": "Chọn phòng", "loading": "Đang tải phòng…", "empty": "Chưa có GLB phòng sẵn sàng.", "previous": "Trước", "next": "Sau" },
+    "transform": { "position": "Vị trí sản phẩm", "autoPosition": "Vị trí và độ nâng", "rotation": "Xoay sản phẩm", "scale": "Tỉ lệ sản phẩm" },
     "sunPresets": "Mẫu ánh nắng",
     "sun": { "morning": "Buổi sáng", "noon": "Buổi trưa", "afternoon": "Buổi chiều" },
     "sunAzimuth": "Góc phương vị mặt trời (155–205°)",
@@ -453,7 +516,8 @@
     },
     "viewModes": {
       "orbit": "Xoay quanh",
-      "showcase": "Trưng bày"
+      "showcase": "Trưng bày",
+      "experience": "Trải nghiệm"
     }
   },
   "presetPickerModal": {
@@ -559,7 +623,9 @@
     "modelFileInvalid": "File mô hình không hợp lệ hoặc dùng định dạng chưa được hỗ trợ.",
     "retryModelLoad": "Thử lại",
     "modelDegraded": "Mô hình đã sẵn sàng (chế độ suy giảm — dùng môi trường hoặc renderer dự phòng)",
-    "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio"
+    "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio",
+    "roomLoadError": "Không thể tải phòng Trải nghiệm.",
+    "replaceRoom": "Thay phòng"
   },
   "galleryPanel": {
     "thumbnail": "Ảnh bìa danh mục",

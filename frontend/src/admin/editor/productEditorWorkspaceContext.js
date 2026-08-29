@@ -1,32 +1,33 @@
-export const PRODUCT_EDITOR_CONTEXTS = Object.freeze({
-  PRODUCT: "product",
-  APPEARANCE: "appearance",
-  EXPERIENCE: "experience",
-});
+export const PRODUCT_EDITOR_NAVIGATION_GROUPS = Object.freeze([
+  {
+    id: "product",
+    labelKey: "workspaceNavigation.groups.product",
+    items: [
+      { mode: "asset", labelKey: "workspaceNavigation.items.model", inspectorTab: "product" },
+      { mode: "variants", labelKey: "workspaceNavigation.items.variants", inspectorTab: "selection" },
+    ],
+  },
+  {
+    id: "space",
+    labelKey: "workspaceNavigation.groups.space",
+    items: [
+      { mode: "settings", labelKey: "workspaceNavigation.items.appearance", inspectorTab: "selection" },
+      { mode: "view", labelKey: "workspaceNavigation.items.view", inspectorTab: "selection" },
+    ],
+  },
+  {
+    id: "content",
+    labelKey: "workspaceNavigation.groups.content",
+    items: [
+      { mode: "gallery", labelKey: "workspaceNavigation.items.media", inspectorTab: "selection" },
+      { mode: "hotspot", labelKey: "workspaceNavigation.items.hotspots", inspectorTab: "selection" },
+      { mode: "intro", labelKey: "workspaceNavigation.items.intro", inspectorTab: "selection" },
+    ],
+  },
+]);
 
-const CONTEXT_DEFINITIONS = Object.freeze({
-  [PRODUCT_EDITOR_CONTEXTS.PRODUCT]: { modes: ["asset"], defaultMode: "asset", inspectorTab: "product" },
-  [PRODUCT_EDITOR_CONTEXTS.APPEARANCE]: { modes: ["settings", "variants"], defaultMode: "settings", inspectorTab: "selection" },
-  [PRODUCT_EDITOR_CONTEXTS.EXPERIENCE]: { modes: ["gallery", "hotspot", "intro"], defaultMode: "gallery", inspectorTab: "selection" },
-});
-
-export function getProductEditorContextForMode(mode) {
-  return Object.entries(CONTEXT_DEFINITIONS).find(([, definition]) => definition.modes.includes(mode))?.[0]
-    ?? PRODUCT_EDITOR_CONTEXTS.PRODUCT;
-}
-
-export function getDefaultProductEditorModeForContext(context) {
-  return CONTEXT_DEFINITIONS[context]?.defaultMode ?? CONTEXT_DEFINITIONS[PRODUCT_EDITOR_CONTEXTS.PRODUCT].defaultMode;
-}
-
-export function getProductEditorModesForContext(context) {
-  return [...(CONTEXT_DEFINITIONS[context]?.modes ?? CONTEXT_DEFINITIONS[PRODUCT_EDITOR_CONTEXTS.PRODUCT].modes)];
-}
-
-export function resolveProductEditorContextSelection(context, currentMode) {
-  const definition = CONTEXT_DEFINITIONS[context] ?? CONTEXT_DEFINITIONS[PRODUCT_EDITOR_CONTEXTS.PRODUCT];
-  return {
-    mode: definition.modes.includes(currentMode) ? currentMode : definition.defaultMode,
-    inspectorTab: definition.inspectorTab,
-  };
+export function getProductEditorNavigationItem(mode) {
+  return PRODUCT_EDITOR_NAVIGATION_GROUPS
+    .flatMap((group) => group.items)
+    .find((item) => item.mode === mode) ?? null;
 }

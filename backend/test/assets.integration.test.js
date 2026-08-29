@@ -287,6 +287,21 @@ test("preview regenerate and backfill queue jobs for ready MODEL/HDR assets", as
   assert.equal(result.body.previewStatus, "PENDING");
   assert.ok(result.body.previewJobId);
 
+  const unavailableProfile = await request(`/admin/assets/${chairAsset.id}/preview/regenerate`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ renderProfile: { background: { mode: "STUDIO_DARK" } } }),
+  });
+  assert.equal(unavailableProfile.response.status, 409);
+  assert.match(unavailableProfile.body.message, /require Preview Worker V2/i);
+
+  const invalidProfile = await request(`/admin/assets/${chairAsset.id}/preview/regenerate`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ renderProfile: { camera: { mode: "VISITOR_CAMERA" } } }),
+  });
+  assert.equal(invalidProfile.response.status, 400);
+
   result = await request(`/admin/assets/${hdrAsset.id}/preview/regenerate`, {
     method: "POST",
     headers: adminHeaders,

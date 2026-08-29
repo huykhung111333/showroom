@@ -51,5 +51,8 @@ export async function assertProductDraftReferencesAccessible(
     if (asset && reference.purpose === "hotspotMedia" && reference.mediaType && reference.mediaType !== "none" && asset.kind !== "IMAGE") {
       throw new ApiError(400, "Hotspot media does not reference an image asset");
     }
+    if (asset && reference.purpose === "experienceRoom" && asset.kind !== "MODEL") {
+      throw new ApiError(400, "Experience room does not reference a model asset");
+    }
   }
 }

@@ -7,6 +7,8 @@
     "ariaLabel": "Điều khiển trình xem",
     "showUi": "Hiện giao diện",
     "heading": "Điều khiển",
+    "customize": "Tùy chỉnh xem",
+    "explore": "Khám phá sản phẩm",
     "expand": "Mở rộng điều khiển trình xem",
     "collapse": "Thu gọn điều khiển trình xem",
     "expandTitle": "Mở rộng điều khiển",
@@ -31,7 +33,8 @@
   },
   "viewMode": {
     "orbit": "Xoay quanh",
-    "showcase": "Trưng bày"
+    "showcase": "Trưng bày",
+    "experience": "Trải nghiệm"
   },
   "environmentPreset": {
     "none": "Không có",
@@ -51,6 +54,8 @@
     "modelLoadError": "Không thể tải tệp mô hình.",
     "retryModelLoad": "Thử lại",
     "environmentDegraded": "Môi trường bị suy giảm — đang hiển thị Default Studio",
+    "experienceRoomUnavailable": "Không thể tải phòng Trải nghiệm — đang chuyển sang chế độ Xoay quanh.",
+    "retryExperienceRoom": "Thử lại phòng",
     "tourStopFallback": "Điểm dừng tham quan",
     "tourPrevious": "Trước",
     "tourNext": "Tiếp theo",

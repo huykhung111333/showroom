@@ -65,7 +65,7 @@ test("POST / creates product + draft, returns 201 with id and editorUrl", async 
       shadowEnabled: true,
       sun: { azimuthDegrees: 175, elevationDegrees: 24 },
     },
-    schemaVersion: 3,
+    schemaVersion: 7,
   });
 
   await prisma.productDraft.deleteMany({ where: { productId: body.id } });
@@ -158,7 +158,7 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     assert.ok(Array.isArray(body.checklist.warnings));
     assert.ok(body.checklist.errors.some((error) => error.code === "INTRO_ANIMATION_REQUIRED"));
     assert.equal(body.publishedConfig, null);
-    assert.equal(body.draft.configSnapshot.schemaVersion, 3);
+    assert.equal(body.draft.configSnapshot.schemaVersion, 7);
     assert.deepEqual(body.draft.configSnapshot.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
@@ -290,7 +290,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
     assert.deepEqual(body.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
-    assert.equal(body.publishedConfig.configSnapshot.schemaVersion, 3);
+    assert.equal(body.publishedConfig.configSnapshot.schemaVersion, 7);
 
     // T9: preview responses must not leak the bearer token via Referer.
     assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
@@ -301,7 +301,28 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     const publishedBody = await published.json();
     assert.equal(published.status, 200);
     assert.deepEqual(publishedBody.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
-    assert.equal(publishedBody.publishedConfig.configSnapshot.schemaVersion, 3);
+    assert.equal(publishedBody.publishedConfig.configSnapshot.schemaVersion, 7);
+    assert.equal("roomSkinId" in publishedBody, false);
+
+    await prisma.productPublishedConfig.update({
+      where: { productId },
+      data: {
+        configSnapshot: {
+          schemaVersion: 4,
+          name: "Published Daylight Name",
+          slug: "published-daylight-name",
+          viewMode: "orbit",
+          lightingConfig: { presentation: "daylight" },
+          roomSkinId: "retired-skin",
+        },
+      },
+    });
+    const fallback = await fetch(`${apiBaseUrl}/products/${productId}/config`);
+    const fallbackBody = await fallback.json();
+    assert.equal(fallback.status, 200);
+    assert.equal(fallbackBody.viewMode, "orbit");
+    assert.equal("roomSkinId" in fallbackBody, false);
+    assert.equal("roomSkinId" in fallbackBody.publishedConfig.configSnapshot, false);
 
     const bad = await fetch(`${apiBaseUrl}/products/${productId}/config?preview=wrong-token`, {
       headers: { "x-admin-api-key": process.env.ADMIN_API_KEY },
@@ -423,6 +444,7 @@ test("PATCH /:id/draft persists Product Daylight safely and rejects an invalid w
       shadowEnabled: true,
       sun: { azimuthDegrees: 205, elevationDegrees: 14 },
     });
+    assert.equal("roomSkinId" in draft.configSnapshot, false);
 
     const invalid = await adminRequest(`/${productId}/draft`, {
       method: "PATCH",
@@ -443,6 +465,15 @@ test("PATCH /:id/draft persists Product Daylight safely and rejects an invalid w
       (error) => error.code === "INVALID_PRODUCT_DAYLIGHT_VIEW_MODE",
     ));
 
+    const invalidViewMode = await adminRequest(`/${productId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ config: { viewMode: "retired-view-mode" } }),
+    });
+    assert.equal(invalidViewMode.response.status, 400);
+    assert.ok(invalidViewMode.body.details.validationErrors.some(
+      (error) => error.code === "INVALID_PRODUCT_VIEW_MODE",
+    ));
+
     await prisma.productDraft.update({
       where: { productId },
       data: {
@@ -460,6 +491,7 @@ test("PATCH /:id/draft persists Product Daylight safely and rejects an invalid w
     assert.ok(invalidPublish.body.details.validationErrors.some(
       (error) => error.code === "INVALID_PRODUCT_DAYLIGHT_VIEW_MODE",
     ));
+
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
     await prisma.product.delete({ where: { id: productId } });

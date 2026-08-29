@@ -7,6 +7,8 @@
     "ariaLabel": "Viewer controls",
     "showUi": "Show UI",
     "heading": "Controls",
+    "customize": "Customize view",
+    "explore": "Explore product",
     "expand": "Expand viewer controls",
     "collapse": "Collapse viewer controls",
     "expandTitle": "Expand controls",
@@ -31,7 +33,8 @@
   },
   "viewMode": {
     "orbit": "Orbit",
-    "showcase": "Showcase"
+    "showcase": "Showcase",
+    "experience": "Experience"
   },
   "environmentPreset": {
     "none": "None",
@@ -51,6 +54,8 @@
     "modelLoadError": "Model file could not be loaded.",
     "retryModelLoad": "Retry",
     "environmentDegraded": "Environment degraded — showing Default Studio",
+    "experienceRoomUnavailable": "The experience room could not be loaded — showing Orbit view.",
+    "retryExperienceRoom": "Retry room",
     "tourStopFallback": "Tour stop",
     "tourPrevious": "Previous",
     "tourNext": "Next",

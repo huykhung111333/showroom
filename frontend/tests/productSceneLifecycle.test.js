@@ -8,15 +8,9 @@ const manifest = [
 ];
 
 test("a repeat identical resource-ready event notifies subscribers exactly once, not forever", () => {
-  // Regression: a non-memoized onModelReady/onEnvironmentReady callback
-  // re-fires on every parent render because its identity changes each time
-  // (useProductSceneLifecycle returns a fresh object every call). Each
-  // refire redispatches the same RESOURCE_READY event. If the controller
-  // renotified on every one of those repeats, React would re-render ->
-  // refire the effect -> dispatch again, forever. Caught by a live
-  // showroom.smoke.spec.js run (a "Showcase" button Playwright could never
-  // click because the page never stopped re-rendering), not by any test
-  // above this one — none of them dispatch the same event twice.
+  // Resource loaders can safely repeat their ready signal. The controller must
+  // not notify subscribers again, even if an integrating component mistakenly
+  // reports the same terminal resource state more than once.
   const controller = createSceneLifecycleController({ generation: "g1", manifest });
   let notifications = 0;
   controller.subscribe(() => { notifications += 1; });

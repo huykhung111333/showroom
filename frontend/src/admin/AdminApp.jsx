@@ -6,6 +6,8 @@ import {
   Building2,
   Check,
   ClipboardList,
+  Eye,
+  EyeOff,
   Globe2,
   LayoutDashboard,
   ListChecks,
@@ -540,9 +542,13 @@ function AdminReleaseNotesModal() {
     if (adminReleaseNotesAcknowledged) return undefined;
     const controller = new AbortController();
     fetchPublishedReleaseNotes({ signal: controller.signal, query: new URLSearchParams({ limit: "100", offset: "0" }) })
-      .then((catalog) => {
-        setNotes(catalog.data);
-        setOpen(catalog.data.length > 0);
+      .then(async (catalog) => {
+        const releaseNotes = import.meta.env.DEV
+          ? (await import("../release-notes/developmentReleaseNote.js")).withDevelopmentReleaseNote(catalog.data)
+          : catalog.data;
+        if (controller.signal.aborted) return;
+        setNotes(releaseNotes);
+        setOpen(releaseNotes.length > 0);
       })
       .catch(() => setOpen(false));
     return () => controller.abort();
@@ -710,18 +716,20 @@ function AdminAuthErrorScreen({ kind, retryCount, onRetry, onContinue }) {
 
 function AdminLoginScreen({ onLogin }) {
   const { t } = useTranslation("admin");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!username.trim() || !password) return;
+    const credentials = new FormData(e.currentTarget);
+    const username = String(credentials.get("username") ?? "").trim();
+    const password = String(credentials.get("password") ?? "");
+    if (!username || !password) return;
     setLoading(true);
     setError(null);
     try {
-      const me = await loginAdmin(username.trim(), password);
+      const me = await loginAdmin(username, password);
       onLogin(me);
     } catch (err) {
       if (err.status === 401) {
@@ -783,29 +791,37 @@ function AdminLoginScreen({ onLogin }) {
                 <input
                   name="username"
                   type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
                   autoFocus
                   placeholder="admin"
+                  required
                 />
               </label>
               <label className="admin-login-field">
                 <span>{t("login.password")}</span>
-                <input
-                  name="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                />
+                <div className="admin-login-password-input">
+                  <input
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="admin-login-password-toggle"
+                    aria-label={t(showPassword ? "login.hidePassword" : "login.showPassword")}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                  </button>
+                </div>
               </label>
               {error && <p className="admin-error" role="alert">{error}</p>}
               <button
                 type="submit"
                 className="admin-login-submit"
-                disabled={loading || !username.trim() || !password}
+                disabled={loading}
               >
                 {loading ? t("login.signingIn") : t("login.signIn")}
               </button>

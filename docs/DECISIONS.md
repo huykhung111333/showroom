@@ -93,21 +93,41 @@ history.
   `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2-v4 during
   reader-first rollout; this avoids requiring a permanent dual-read branch
   after convergence.
-- Product lighting is a separate v3 snapshot contract rather than a subset of
-  the Showroom lighting model: `presentation` is `studio` or `daylight`, with
-  ambient/key/fill intensity, shadow enablement and constrained Daylight sun
-  angles. Missing/legacy Product lighting deliberately resolves to Studio so a
-  read or deploy cannot alter an existing presentation. The v1/v2→v3 reader
-  upgrade also replaces an unsafe legacy Daylight sun with the safe default and
-  drops unknown lighting runtime fields; the existing bounded
+- Product lighting remains a separate snapshot contract: `presentation` is
+  `studio` or `daylight`, with ambient/key/fill intensity, shadow enablement
+  and constrained Daylight sun angles. Missing/legacy Product lighting resolves
+  to Studio so a read or deploy cannot alter an existing presentation.
+- Product snapshot v6 adds collision-aware Experience camera safety. Its
+  `cameraSafety` setting is configuration only: `auto` samples the current GLB
+  at runtime, `free` keeps unrestricted azimuth, and `custom` stores degree
+  bounds around the default view. No raycast result or room URL is persisted.
+  Admin preview and public viewer share an opaque-mesh, two-sided guard so
+  walls remain visually opaque while room meshes never capture product or
+  hotspot pointer events.
+- Product snapshot v7 adds `productTransform.groundingMode`. New Experience
+  room selections use `auto`: the editor and public viewer raycast opaque room
+  meshes at a bounded product footprint and align the product's measured lower
+  bound to the highest support hit. `position.y` then remains an explicit
+  authored lift. Legacy snapshots normalize to `manual`, preserving existing
+  visual placement. The grounding query runs only after model, room or
+  transform changes and reuses the private collision raycast, so it cannot
+  capture product/hotspot pointer events or persist runtime raycast results.
+- Product snapshot v5 replaces the procedural room-skin registry with the
+  asset-backed `experience` mode. The snapshot has exactly one
+  `experienceConfig.roomAssetId` and a manually authored product transform;
+  room URLs and embedded Asset records are response-only. Only READY MODEL
+  assets tagged `PRODUCT_EXPERIENCE_ROOM` may be selected. Product authors
+  can tag existing models or upload a GLB from the picker; normal Asset
+  reference/access/delete guards apply. Public and Admin serializers resolve
+  the current room URL without persisting it. Publish blocks an unusable room;
+  public rendering falls back to Orbit for an unavailable room and the client
+  retries failed/timed-out room loads without losing the product viewer.
+  Reader-first normalization drops all legacy `roomSkinId` fields and
+  restores Orbit. `ProductRoomSkinSelectionCount` is intentionally retained
+  for historical retention and is no longer read or written; its physical
+  removal requires a separate approved migration. The existing bounded
   `config-snapshot:backfill` command is the documented convergence procedure
   for untouched ProductDraft and ProductPublishedConfig rows.
-- Product Daylight deliberately uses a fixed Orbit-only room instead of the
-  configurable Showroom exterior system. Real rear-wall/window geometry casts
-  and receives VSM shadows, but there are no local/ceiling lights, AO, bloom,
-  volumetrics, room sizing or exterior author controls. Daylight is an Orbit
-  contract: authors must choose Studio before Showcase, the API rejects the
-  incompatible combination, and legacy public snapshots fall back to Studio.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 

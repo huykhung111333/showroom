@@ -6235,251 +6235,322 @@ code {
   }
 }
 
-/* Homepage discovery refresh: use published showroom imagery as the hero proof,
-   while keeping the 3D runtime deferred to the visitor's explicit action. */
-.public-landing-featured {
-  align-self: center;
+/* Landing page image-first composition. Kept together so this public surface
+   has one intentional cascade rather than accumulating page-specific patches. */
+.public-site--landing .public-landing {
+  overflow: hidden;
+  background: var(--landing-paper);
+}
+
+.public-site--landing .public-landing-hero,
+.public-site--landing .public-landing-section,
+.public-site--landing .public-landing-cta {
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 4rem);
+}
+
+.public-site--landing .public-landing-hero {
   display: grid;
-  grid-template-rows: minmax(18rem, 1fr) auto;
-  min-width: 0;
-  border: 1px solid var(--landing-ink);
-  background: #fffdf8;
-  box-shadow: 14px 14px 0 var(--landing-paper-deep);
+  width: 100%;
+  max-width: none;
+  grid-template-columns: minmax(0, 0.94fr) minmax(20rem, 1.06fr);
+  gap: clamp(2rem, 5vw, 6rem);
+  min-height: calc(100svh - 72px);
+  padding-block: clamp(1.5rem, 4vw, 4rem);
+  box-sizing: border-box;
+  background: linear-gradient(115deg, rgba(244, 240, 232, 0.97), rgba(244, 240, 232, 0.74)), url("/images/landing/hero-material-texture-v2.webp") center / cover;
 }
 
-.public-landing-featured--fallback {
-  grid-template-rows: auto;
+.public-site--landing .public-landing-hero::before { display: none; }
+.public-site--landing .public-landing-hero-index { grid-column: 1 / -1; margin: 0; }
+.public-site--landing .public-landing-hero-copy { align-self: center; max-width: 42rem; padding: 0; }
+.public-site--landing .public-landing-hero-copy > p { max-width: 35rem; }
+
+.public-site--landing .public-landing-actions { margin-top: 1.75rem; }
+.public-site--landing .public-landing-button { min-height: 2.75rem; transition: transform 200ms ease, opacity 200ms ease, background-color 200ms ease; }
+.public-site--landing .public-landing-button:hover { transform: translateY(-2px); }
+
+.public-site--landing .public-landing-hero-search {
+  max-width: 32rem;
+  margin-top: 2.25rem;
+  opacity: 0.78;
 }
 
-.public-landing-featured--fallback .public-landing-featured__visual {
-  min-height: 7rem;
+.public-site--landing .public-landing-hero__visual {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  min-height: clamp(23rem, 50vw, 42rem);
+  overflow: hidden;
+  background: var(--landing-paper-deep);
+  color: var(--landing-paper);
 }
 
-.public-landing-cta {
+.public-site--landing .public-landing-hero__visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 200ms ease;
+}
+
+.public-site--landing .public-landing-hero__visual:hover img,
+.public-site--landing .public-landing-hero__visual:focus-visible img { transform: scale(1.02); }
+
+.public-site--landing .public-landing-hero__caption,
+.public-site--landing .public-landing-hero__visual--fallback > span {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  left: 1rem;
+  padding: 0.75rem 1rem;
+  background: rgba(20, 18, 16, 0.82);
+  color: var(--landing-paper);
+  font: 700 0.72rem/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.public-site--landing .public-landing-showrooms { background: #eee7dc; }
+.public-site--landing .public-landing-showroom-mosaic {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr 0.9fr;
+  align-items: start;
+  gap: clamp(1rem, 2vw, 2rem);
+}
+
+.public-site--landing .public-landing-showroom-mosaic__card { display: grid; gap: 0.85rem; min-width: 0; }
+.public-site--landing .public-landing-showroom-mosaic__card--2 { padding-top: clamp(2rem, 8vw, 8rem); }
+.public-site--landing .public-landing-showroom-mosaic__card--3 { padding-top: clamp(0rem, 4vw, 4rem); }
+.public-site--landing .public-landing-showroom-mosaic__cover { display: block; aspect-ratio: 4 / 5; overflow: hidden; background: var(--landing-paper-deep); }
+.public-site--landing .public-landing-showroom-mosaic__card--2 .public-landing-showroom-mosaic__cover { aspect-ratio: 1 / 1; }
+.public-site--landing .public-landing-showroom-mosaic__card--3 .public-landing-showroom-mosaic__cover { aspect-ratio: 5 / 6; }
+.public-site--landing .public-landing-showroom-mosaic img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 200ms ease; }
+.public-site--landing .public-landing-showroom-mosaic__cover:hover img,
+.public-site--landing .public-landing-showroom-mosaic__cover:focus-visible img { transform: scale(1.02); }
+.public-site--landing .public-landing-showroom-mosaic__details { display: grid; gap: 0.35rem; }
+.public-site--landing .public-landing-showroom-mosaic__details p,
+.public-site--landing .public-landing-showroom-mosaic__details span { margin: 0; color: var(--landing-muted); font: 700 0.67rem/1.3 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+.public-site--landing .public-landing-showroom-mosaic__details h3 { margin: 0; font-size: clamp(1.35rem, 2vw, 2rem); line-height: 1; }
+.public-site--landing .public-landing-showroom-mosaic__details a { display: inline-flex; min-height: 2.75rem; align-items: center; color: inherit; text-decoration: none; }
+.public-site--landing .public-landing-showroom-mosaic__gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.public-site--landing .public-landing-showroom-mosaic__gallery img { aspect-ratio: 1 / 1; }
+
+.public-site--landing .public-landing-products {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(rgba(244, 240, 232, 0.91), rgba(244, 240, 232, 0.96)), url("/images/landing/products-background-v2.webp") center / cover;
+}
+
+.public-site--landing .public-landing-products-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: clamp(1rem, 2vw, 1.5rem); }
+.public-site--landing .public-landing-product-card { display: grid; align-content: start; gap: 0.75rem; min-width: 0; }
+.public-site--landing .public-landing-product-card > a { display: block; aspect-ratio: 4 / 5; overflow: hidden; background: var(--landing-paper-deep); }
+.public-site--landing .public-landing-product-card > a img { width: 100%; height: 100%; object-fit: cover; transition: transform 200ms ease; }
+.public-site--landing .public-landing-product-card > a:hover img,
+.public-site--landing .public-landing-product-card > a:focus-visible img { transform: scale(1.02); }
+.public-site--landing .public-landing-product-card > div { display: grid; align-content: start; gap: 0.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--landing-line); }
+.public-site--landing .public-landing-product-card h3,
+.public-site--landing .public-landing-product-card p { margin: 0; }
+.public-site--landing .public-landing-product-card p { color: var(--landing-muted); line-height: 1.45; }
+.public-site--landing .public-landing-product-card div > a { display: inline-flex; min-height: 2rem; align-items: center; gap: 0.4rem; margin-top: 0.125rem; color: var(--landing-ink); font: 700 0.65rem/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+
+.public-site--landing .public-landing-journey {
+  position: relative;
+  border-top: 1px solid var(--landing-line);
+  background: linear-gradient(rgba(20, 18, 16, 0.78), rgba(20, 18, 16, 0.84)), url("/images/landing/journey-background-v2.webp") center / cover;
+}
+
+.public-site--landing .public-landing-journey .public-landing-section-heading > p,
+.public-site--landing .public-landing-journey .public-landing-section-heading > span,
+.public-site--landing .public-landing-journey .public-landing-section-heading h2 { color: var(--landing-paper); }
+.public-site--landing .public-landing-journey-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; border: 1px solid rgba(244, 240, 232, 0.4); background: rgba(244, 240, 232, 0.95); list-style: none; }
+.public-site--landing .public-landing-journey-step { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem; min-height: 15rem; padding: clamp(1.25rem, 2.25vw, 2rem); background: #fffdf8; }
+.public-site--landing .public-landing-journey-step + .public-landing-journey-step { border-left: 1px solid var(--landing-ink); }
+.public-site--landing .public-landing-journey-step__index { margin: 0; color: var(--landing-accent); font: 700 0.68rem/1 var(--sans); letter-spacing: 0.13em; text-transform: uppercase; }
+.public-site--landing .public-landing-journey-step__icon { grid-column: 1 / -1; display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border: 1px solid var(--landing-ink); border-radius: 50%; }
+.public-site--landing .public-landing-journey-step__icon svg { width: 1.15rem; height: 1.15rem; stroke-width: 1.5; }
+.public-site--landing .public-landing-journey-step__visual { grid-column: 1 / -1; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid rgba(36, 32, 27, 0.12); background: #e8e1d7; }
+.public-site--landing .public-landing-journey-step__visual img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; transition: transform 200ms ease; }
+.public-site--landing .public-landing-journey-step:hover .public-landing-journey-step__visual img { transform: scale(1.02); }
+.public-site--landing .public-landing-journey-step h3,
+.public-site--landing .public-landing-journey-step p { grid-column: 1 / -1; }
+.public-site--landing .public-landing-journey-step h3 { margin: 0; color: var(--landing-ink); font-family: "Segoe UI", Arial, sans-serif; font-size: clamp(1.25rem, 1.75vw, 1.6rem); line-height: 1.08; }
+.public-site--landing .public-landing-journey-step p { max-width: 23rem; margin: 0; color: var(--landing-muted); line-height: 1.55; }
+
+.public-site--landing .public-landing-cta {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background-image:
-    linear-gradient(90deg, rgba(233, 226, 215, 0.98) 0%, rgba(233, 226, 215, 0.93) 52%, rgba(233, 226, 215, 0.72) 100%),
-    url("/images/landing/showroom-detail-v1.webp");
-  background-position: center, right clamp(1rem, 5vw, 5rem) center;
-  background-repeat: no-repeat;
-  background-size: cover, clamp(14rem, 28vw, 25rem);
-}
-
-.public-landing-cta > * {
-  position: relative;
-  z-index: 1;
-}
-
-.public-landing-featured__visual {
-  position: relative;
-  display: grid;
-  min-height: clamp(18rem, 31vw, 29rem);
-  place-items: center;
-  overflow: hidden;
-  border-bottom: 1px solid var(--landing-ink);
-  color: var(--landing-ink);
-  background: var(--landing-paper-deep);
-}
-
-.public-landing-featured__visual > svg {
-  width: 3.5rem;
-  height: 3.5rem;
-  stroke-width: 1.15;
-}
-
-.public-landing-featured__visual > img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 280ms ease-out;
+  max-width: none;
+  min-height: 28rem;
+  padding-block: clamp(4rem, 9vw, 8rem);
+  background-image: linear-gradient(90deg, rgba(20, 18, 16, 0.92), rgba(20, 18, 16, 0.7) 52%, rgba(20, 18, 16, 0.12)), url("/images/landing/cta-background-v2.webp");
+  background-position: center;
+  background-size: cover;
+  color: var(--landing-paper);
 }
 
-.public-landing-featured:hover .public-landing-featured__visual > img,
-.public-landing-featured__visual:focus-visible > img {
-  transform: scale(1.025);
+.public-site--landing .public-landing-cta h2,
+.public-site--landing .public-landing-cta > p { color: var(--landing-paper); }
+.public-site--landing .public-landing-cta > * { position: relative; z-index: 1; }
+.public-site--landing .public-landing-cta .public-landing-button--primary { background: var(--landing-paper); color: var(--landing-ink); }
+
+/* Each editorial section gets one restrained entrance as it reaches the viewport. */
+.public-site--landing .public-landing-reveal {
+  position: relative;
+  opacity: 0;
+  transform: translateY(2.75rem);
+  transition: opacity 680ms ease-out, transform 820ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.public-landing-featured__visual:focus-visible,
-.public-landing-featured__action:focus-visible {
-  outline: 3px solid var(--landing-accent);
-  outline-offset: 3px;
+.public-site--landing .public-landing-reveal::after {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: clamp(1rem, 4vw, 4rem);
+  left: clamp(1rem, 4vw, 4rem);
+  height: 1px;
+  content: "";
+  pointer-events: none;
+  background: color-mix(in srgb, var(--landing-accent) 65%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 820ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
 }
 
-.public-landing-featured__body {
-  display: grid;
-  align-content: start;
-  gap: 0.75rem;
-  min-height: 0;
-  padding: clamp(1.25rem, 2.5vw, 2rem);
+.public-site--landing .public-landing-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
 }
 
-.public-landing-featured__body > h2 {
-  margin: 0;
-  color: var(--landing-ink);
-  font-family: "Segoe UI", Arial, sans-serif;
-  font-size: clamp(1.65rem, 2.5vw, 2.5rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
+.public-site--landing .public-landing-reveal.is-revealed::after { transform: scaleX(1); }
+
+.public-site--landing .public-landing-reveal .public-landing-section-heading,
+.public-site--landing .public-landing-reveal .public-landing-products-layout,
+.public-site--landing .public-landing-reveal .public-landing-showroom-mosaic,
+.public-site--landing .public-landing-reveal .public-landing-journey-list {
+  opacity: 0;
+  transform: translateY(1.25rem);
+  transition: opacity 440ms ease-out 80ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
 }
 
-.public-landing-featured__body > p:not(.public-landing-featured__eyebrow) {
-  max-width: 38rem;
-  margin: 0;
-  color: var(--landing-muted);
-  line-height: 1.55;
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-section-heading,
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-products-layout,
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-showroom-mosaic,
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-journey-list {
+  opacity: 1;
+  transform: translateY(0);
 }
 
-.public-landing-featured__eyebrow,
-.public-landing-journey-step__index {
-  margin: 0;
-  color: var(--landing-accent);
-  font: 700 0.68rem/1 var(--sans);
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+.public-site--landing .public-landing-reveal .public-landing-product-card,
+.public-site--landing .public-landing-reveal .public-landing-journey-step {
+  opacity: 0;
+  transform: translateY(1rem);
+  transition: opacity 380ms ease-out, transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.public-landing-featured__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  color: var(--landing-ink);
-  font: 650 0.73rem/1.25 var(--sans);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-product-card,
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-journey-step {
+  opacity: 1;
+  transform: translateY(0);
 }
 
-.public-landing-featured__meta > span + span {
-  padding-left: 1rem;
-  border-left: 1px solid var(--landing-line);
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-product-card:nth-child(2),
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-journey-step:nth-child(2) { transition-delay: 80ms; }
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-product-card:nth-child(3),
+.public-site--landing .public-landing-reveal.is-revealed .public-landing-journey-step:nth-child(3) { transition-delay: 160ms; }
+
+.public-site--landing .public-landing-cta.public-landing-reveal > p,
+.public-site--landing .public-landing-cta.public-landing-reveal h2,
+.public-site--landing .public-landing-cta.public-landing-reveal .public-landing-button {
+  opacity: 0;
+  transform: translateY(1rem);
+  transition: opacity 420ms ease-out, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.public-landing-featured__action {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 0.45rem;
-  min-height: 2.75rem;
-  margin-top: 0.25rem;
-  color: var(--landing-ink);
-  font: 700 0.72rem/1 var(--sans);
-  letter-spacing: 0.08em;
-  text-decoration: none;
-  text-transform: uppercase;
+.public-site--landing .public-landing-cta.public-landing-reveal.is-revealed > p,
+.public-site--landing .public-landing-cta.public-landing-reveal.is-revealed h2,
+.public-site--landing .public-landing-cta.public-landing-reveal.is-revealed .public-landing-button {
+  opacity: 1;
+  transform: translateY(0);
 }
 
-.public-landing-featured__action:hover { color: var(--landing-accent); }
+.public-site--landing .public-landing-cta.public-landing-reveal.is-revealed h2 { transition-delay: 80ms; }
+.public-site--landing .public-landing-cta.public-landing-reveal.is-revealed .public-landing-button { transition-delay: 160ms; }
 
-.public-landing-featured--loading .public-landing-featured__body > .skeleton:nth-child(1) { width: 28%; height: 0.7rem; }
-.public-landing-featured--loading .public-landing-featured__body > .skeleton:nth-child(2) { width: 72%; height: 2rem; }
-.public-landing-featured--loading .public-landing-featured__body > .skeleton:nth-child(3) { width: 100%; height: 1rem; }
-
-.public-landing-journey { border-top: 1px solid var(--landing-line); }
-
-.public-landing-journey-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--landing-ink);
-  list-style: none;
-}
-
-.public-landing-journey-step {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 1.5rem;
-  min-height: 15rem;
-  padding: clamp(1.25rem, 2.25vw, 2rem);
-  background: #fffdf8;
-}
-
-.public-landing-journey-step + .public-landing-journey-step { border-left: 1px solid var(--landing-ink); }
-
-.public-landing-journey-step__icon {
-  grid-column: 1 / -1;
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border: 1px solid var(--landing-ink);
-  border-radius: 50%;
-}
-
-.public-landing-journey-step__icon svg { width: 1.15rem; height: 1.15rem; stroke-width: 1.5; }
-
-.public-landing-journey-step__visual {
-  grid-column: 1 / -1;
-  display: block;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border: 1px solid rgba(36, 32, 27, 0.12);
-  background: #e8e1d7;
-}
-
-.public-landing-journey-step__visual img {
-  display: block;
+/* Footer carries the same destination and navigation cues as the rest of the site. */
+.public-site--landing .public-footer {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  transition: transform 450ms ease;
-}
-
-.public-landing-journey-step:hover .public-landing-journey-step__visual img {
-  transform: scale(1.035);
-}
-
-.public-landing-journey-step h3,
-.public-landing-journey-step p { grid-column: 1 / -1; }
-
-.public-landing-journey-step h3 {
+  max-width: none;
   margin: 0;
-  color: var(--landing-ink);
-  font-family: "Segoe UI", Arial, sans-serif;
-  font-size: clamp(1.25rem, 1.75vw, 1.6rem);
-  line-height: 1.08;
+  padding: clamp(2rem, 5vw, 4rem) clamp(1rem, 4vw, 4rem) 1.25rem;
+  border-top: 1px solid rgba(244, 240, 232, 0.16);
+  background: #171412;
+  color: var(--landing-paper);
 }
 
-.public-landing-journey-step p {
-  max-width: 23rem;
-  margin: 0;
-  color: var(--landing-muted);
-  line-height: 1.55;
+.public-footer__main,
+.public-footer__meta {
+  display: grid;
+  width: min(100%, 84rem);
+  margin-inline: auto;
 }
 
-.public-landing-products { border-top: 1px solid var(--landing-line); }
-.public-landing-showrooms { background: var(--landing-paper-deep); }
+.public-footer__main { grid-template-columns: minmax(0, 1.5fr) minmax(9rem, 0.7fr) auto; gap: clamp(1.5rem, 5vw, 5rem); align-items: start; }
+.public-footer__brand { display: grid; gap: 0.75rem; max-width: 26rem; }
+.public-footer__brand > a { color: inherit; font: 800 0.82rem/1 var(--sans); letter-spacing: 0.16em; text-decoration: none; }
+.public-footer__brand p { margin: 0; color: rgba(244, 240, 232, 0.66); font: 400 0.9rem/1.5 var(--sans); letter-spacing: 0; text-transform: none; }
+.public-footer__navigation { display: grid; gap: 0.5rem; }
+.public-footer__navigation > span { margin-bottom: 0.25rem; color: rgba(244, 240, 232, 0.5); font: 700 0.62rem/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
+.public-footer__navigation a { width: fit-content; color: inherit; font: 600 0.78rem/1.3 var(--sans); letter-spacing: 0.03em; text-decoration: none; text-transform: none; }
+.public-footer__navigation a:hover,
+.public-footer__navigation a:focus-visible,
+.public-footer__meta a:hover,
+.public-footer__meta a:focus-visible { color: var(--landing-accent); }
+.public-footer__cta { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.5rem; padding: 0 1rem; color: var(--landing-ink); background: var(--landing-paper); font: 800 0.66rem/1 var(--sans); letter-spacing: 0.08em; text-decoration: none; text-transform: uppercase; }
+.public-footer__cta svg { width: 1rem; height: 1rem; }
+.public-footer__meta { grid-template-columns: 1fr auto; gap: 1rem; margin-top: clamp(2rem, 5vw, 4rem); padding-top: 1rem; border-top: 1px solid rgba(244, 240, 232, 0.16); color: rgba(244, 240, 232, 0.46); font: 500 0.65rem/1.3 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.public-footer__meta a { color: inherit; text-decoration: none; }
 
-@media (max-width: 900px) {
-  .public-landing-featured { grid-template-rows: minmax(16rem, 56vw) auto; }
-  .public-landing-journey-list { grid-template-columns: 1fr; }
-  .public-landing-journey-step { min-height: 0; grid-template-columns: auto 1fr; }
-  .public-landing-journey-step + .public-landing-journey-step { border-top: 1px solid var(--landing-ink); border-left: 0; }
-  .public-landing-journey-step__icon { grid-column: 2; grid-row: 1; justify-self: end; }
-  .public-landing-journey-step h3,
-  .public-landing-journey-step p { grid-column: 1 / -1; }
-}
+.public-site--landing .public-landing a:focus-visible,
+.public-site--landing .public-landing button:focus-visible { outline: 3px solid var(--landing-accent); outline-offset: 3px; }
 
-@media (max-width: 640px) {
-  .public-landing-featured { box-shadow: 8px 8px 0 var(--landing-paper-deep); }
-  .public-landing-featured__visual { min-height: 14rem; }
-  .public-landing-featured--fallback .public-landing-featured__visual { display: grid; min-height: 10rem; }
-  .public-landing-featured__body { min-height: 0; }
-  .public-landing-journey-step { gap: 0.75rem; padding: 1.25rem; }
-  .public-landing-cta {
-    background-image:
-      linear-gradient(180deg, rgba(233, 226, 215, 0.96) 0%, rgba(233, 226, 215, 0.88) 100%),
-      url("/images/landing/showroom-detail-v1.webp");
-    background-position: center, right -3rem bottom -2rem;
-    background-size: cover, 14rem;
-  }
+@media (max-width: 800px) {
+  .public-site--landing .public-landing-hero { grid-template-columns: 1fr; min-height: calc(100svh - 72px); }
+  .public-site--landing .public-landing-showroom-mosaic,
+  .public-site--landing .public-landing-products-layout { grid-template-columns: 1fr; }
+  .public-site--landing .public-landing-showroom-mosaic__card--2,
+  .public-site--landing .public-landing-showroom-mosaic__card--3 { padding-top: 0; }
+  .public-site--landing .public-landing-showroom-mosaic__cover,
+  .public-site--landing .public-landing-showroom-mosaic__card--2 .public-landing-showroom-mosaic__cover,
+  .public-site--landing .public-landing-showroom-mosaic__card--3 .public-landing-showroom-mosaic__cover { aspect-ratio: 4 / 3; }
+  .public-site--landing .public-landing-product-card > a { aspect-ratio: 4 / 3; }
+  .public-site--landing .public-landing-cta { min-height: 23rem; background-image: linear-gradient(rgba(20, 18, 16, 0.9), rgba(20, 18, 16, 0.5)), url("/images/landing/cta-background-v2.webp"); }
+  .public-site--landing .public-landing-journey-list { grid-template-columns: 1fr; }
+  .public-site--landing .public-landing-journey-step { min-height: 0; grid-template-columns: auto 1fr; }
+  .public-site--landing .public-landing-journey-step + .public-landing-journey-step { border-top: 1px solid var(--landing-ink); border-left: 0; }
+  .public-site--landing .public-landing-journey-step__icon { grid-column: 2; grid-row: 1; justify-self: end; }
+  .public-footer__main { grid-template-columns: 1fr; gap: 1.75rem; }
+  .public-footer__cta { width: fit-content; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .public-landing-featured__visual > img { transition: none; }
-  .public-landing-featured:hover .public-landing-featured__visual > img { transform: none; }
+  .public-site--landing .public-landing *,
+  .public-site--landing .public-landing *::before,
+  .public-site--landing .public-landing *::after { scroll-behavior: auto; transition: none !important; }
+  .public-site--landing .public-landing a:hover { transform: none; }
+  .public-site--landing .public-landing-reveal,
+  .public-site--landing .public-landing-reveal::after,
+  .public-site--landing .public-landing-reveal .public-landing-section-heading,
+  .public-site--landing .public-landing-reveal .public-landing-products-layout,
+  .public-site--landing .public-landing-reveal .public-landing-showroom-mosaic,
+  .public-site--landing .public-landing-reveal .public-landing-journey-list,
+  .public-site--landing .public-landing-reveal .public-landing-product-card,
+  .public-site--landing .public-landing-reveal .public-landing-journey-step,
+  .public-site--landing .public-landing-cta.public-landing-reveal > p,
+  .public-site--landing .public-landing-cta.public-landing-reveal h2,
+  .public-site--landing .public-landing-cta.public-landing-reveal .public-landing-button { opacity: 1; transform: none; }
 }
 
 @media (max-width: 600px) {
@@ -8402,6 +8473,364 @@ label.v2-panel-search {
     left: 0.75rem;
   }
 }
+
+/* Landing hero: a compact showroom carousel replaces unreliable generated captures. */
+.public-site--landing .public-landing-hero__carousel {
+  isolation: isolate;
+}
+
+.public-site--landing .public-landing-hero__carousel-slide {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+
+.public-site--landing .public-landing-hero__carousel-slide:focus-visible {
+  outline: 2px solid var(--landing-accent);
+  outline-offset: -4px;
+}
+
+.public-site--landing .public-landing-hero__carousel-controls,
+.public-site--landing .public-landing-hero__carousel-indicators {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.public-site--landing .public-landing-hero__carousel-controls {
+  top: 1rem;
+  right: 1rem;
+}
+
+.public-site--landing .public-landing-hero__carousel-controls button {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(244, 240, 232, 0.4);
+  border-radius: 50%;
+  color: var(--landing-paper);
+  background: rgba(20, 18, 16, 0.78);
+  cursor: pointer;
+}
+
+.public-site--landing .public-landing-hero__carousel-controls button:hover,
+.public-site--landing .public-landing-hero__carousel-controls button:focus-visible {
+  border-color: var(--landing-paper);
+  background: var(--landing-accent);
+  outline: 0;
+}
+
+.public-site--landing .public-landing-hero__carousel-controls svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.public-site--landing .public-landing-hero__carousel-indicators {
+  top: 2.1rem;
+  left: 1rem;
+  align-items: center;
+}
+
+.public-site--landing .public-landing-hero__carousel-indicators button {
+  width: 1.75rem;
+  height: 0.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(244, 240, 232, 0.48);
+  cursor: pointer;
+}
+
+.public-site--landing .public-landing-hero__carousel-indicators button.is-active,
+.public-site--landing .public-landing-hero__carousel-indicators button:hover,
+.public-site--landing .public-landing-hero__carousel-indicators button:focus-visible {
+  background: var(--landing-paper);
+  outline: 0;
+}
+
+@media (max-width: 640px) {
+  .public-site--landing .public-landing-hero__carousel-controls {
+    top: 0.75rem;
+    right: 0.75rem;
+  }
+
+  .public-site--landing .public-landing-hero__carousel-indicators {
+    top: 1.75rem;
+    left: 0.75rem;
+  }
+}
+
+/* Landing finish: let the hero dissolve into the product story rather than
+   ending on a hard horizontal cut. These rules intentionally sit after the
+   generic public-footer reset, which is for catalogue pages only. */
+.public-site--landing .public-landing {
+  --landing-hero-transition: clamp(3rem, 6vw, 5.5rem);
+}
+
+.public-site--landing .public-landing-hero {
+  z-index: 1;
+  border-bottom: 0;
+}
+
+.public-site--landing .public-landing-hero::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  height: var(--landing-hero-transition);
+  background: linear-gradient(180deg, rgba(244, 240, 232, 0), rgba(244, 240, 232, 0.92) 78%, #f4f0e8);
+  content: "";
+  pointer-events: none;
+}
+
+.public-site--landing .public-landing-products {
+  margin-top: calc(-1 * var(--landing-hero-transition));
+  padding-top: calc(var(--landing-hero-transition) + clamp(2rem, 3vw, 2.75rem));
+  padding-bottom: clamp(2.5rem, 4vw, 3.5rem);
+}
+
+.public-site--landing .public-landing-products .public-landing-section-heading {
+  margin-bottom: clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.public-site.public-site--landing:not(.public-site--viewer) .public-footer {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(2rem, 5vw, 4rem) clamp(1rem, 4vw, 4rem) 1.25rem;
+  border-top: 1px solid rgba(244, 240, 232, 0.16);
+  background: #171412;
+  color: var(--landing-paper);
+}
+
+/* The landing page has a darker, calmer material base than catalogue pages. */
+.public-site--landing .public-landing-hero {
+  background: linear-gradient(115deg, rgba(214, 205, 193, 0.94), rgba(235, 229, 219, 0.66)), url("/images/landing/hero-material-texture-v2.webp") center / cover;
+}
+
+.public-site--landing .public-landing-product-card > div {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.public-site--landing .public-landing-hero-search {
+  align-items: center;
+  padding-left: 0.85rem;
+  border: 1px solid rgba(20, 18, 16, 0.42);
+  background: rgba(255, 253, 248, 0.56);
+  box-shadow: 0 0.75rem 2rem rgba(55, 45, 33, 0.08);
+}
+
+.public-site--landing .public-landing-hero-search > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--landing-accent);
+}
+
+.public-site--landing .public-landing-hero-search input {
+  padding-left: 0.7rem;
+}
+
+.public-site--landing .public-landing-hero-search button {
+  padding-inline: 1rem;
+  border-left: 1px solid rgba(20, 18, 16, 0.2);
+  background: rgba(255, 253, 248, 0.58);
+}
+
+.public-site--landing .public-brand {
+  font-size: 0.92rem;
+  letter-spacing: 0.13em;
+}
+
+.public-site--landing .public-footer__main {
+  grid-template-columns: minmax(13rem, 1.25fr) minmax(6.5rem, 0.5fr) minmax(10rem, 0.78fr) minmax(10rem, 0.78fr) auto;
+  gap: clamp(1.25rem, 3vw, 3.5rem);
+}
+
+.public-footer__studio,
+.public-footer__contact {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+}
+
+.public-footer__studio > span,
+.public-footer__contact > span {
+  margin-bottom: 0.25rem;
+  color: rgba(244, 240, 232, 0.5);
+  font: 700 0.62rem/1 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.public-footer__studio p,
+.public-footer__contact p {
+  margin: 0;
+  color: rgba(244, 240, 232, 0.7);
+  font: 400 0.8rem/1.45 var(--sans);
+}
+
+.public-footer__studio a,
+.public-footer__contact a {
+  width: fit-content;
+  color: var(--landing-paper);
+  font: 700 0.67rem/1.2 var(--sans);
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.public-footer__studio a:hover,
+.public-footer__studio a:focus-visible,
+.public-footer__contact a:hover,
+.public-footer__contact a:focus-visible { color: var(--landing-accent); }
+
+@keyframes landing-hero-copy-scroll {
+  to { opacity: 0.18; transform: translate3d(0, -3.5rem, 0); }
+}
+
+@keyframes landing-hero-visual-scroll {
+  to { opacity: 0.35; transform: translate3d(0, -1.75rem, 0) scale(0.985); }
+}
+
+@keyframes landing-hero-image-enter {
+  from { opacity: 0.4; transform: scale(1.035); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.public-site--landing .public-landing-hero__carousel-image { animation: landing-hero-image-enter 700ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+@supports (animation-timeline: view) {
+  .public-site--landing .public-landing-hero-copy {
+    animation: landing-hero-copy-scroll linear both;
+    animation-timeline: view();
+    animation-range: exit 0% exit 85%;
+  }
+
+  .public-site--landing .public-landing-hero__visual {
+    animation: landing-hero-visual-scroll linear both;
+    animation-timeline: view();
+    animation-range: exit 0% exit 85%;
+  }
+}
+
+@media (max-width: 1000px) {
+  .public-site--landing .public-footer__main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 800px) {
+  .public-site--landing .public-footer__main { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-site--landing .public-landing-hero-copy,
+  .public-site--landing .public-landing-hero__visual,
+  .public-site--landing .public-landing-hero__carousel-image { animation: none; }
+}
+
+/* Hero carousel: fixed-stage, horizontal movement and only a pause control. */
+.public-site--landing .public-landing-hero__visual {
+  height: clamp(30rem, 46vw, 41rem);
+  min-height: 0;
+  align-self: center;
+}
+
+.public-site--landing .public-landing-hero__carousel-slide {
+  position: relative;
+  overflow: hidden;
+}
+
+.public-site--landing .public-landing-hero__carousel-image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: none;
+  will-change: transform;
+}
+
+.public-site--landing .public-landing-hero__carousel-image--current { z-index: 1; animation: landing-hero-slide-in 680ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.public-site--landing .public-landing-hero__carousel-image--previous { z-index: 0; animation: landing-hero-slide-out 680ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.public-site--landing .public-landing-hero__caption { z-index: 2; }
+.public-site--landing .public-landing-hero__carousel-controls,
+.public-site--landing .public-landing-hero__carousel-indicators { z-index: 3; }
+.public-site--landing .public-landing-hero__carousel-controls button { width: 2.5rem; height: 2.5rem; }
+
+@keyframes landing-hero-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes landing-hero-slide-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(-20%); }
+}
+
+/* Focus appears around the search control as one unit, never as a broken input outline. */
+.public-site--landing .public-landing-hero-search:focus-within {
+  border-color: var(--landing-accent);
+  box-shadow: 0 0 0 3px rgba(193, 59, 52, 0.2), 0 0.75rem 2rem rgba(55, 45, 33, 0.08);
+}
+
+.public-site--landing .public-landing-hero-search input:focus-visible { outline: 0; }
+
+/* The landing entry combines one spatial showroom with two individual products. */
+.public-site--landing .public-landing-products-layout.has-showroom-feature {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+.public-site--landing .public-landing-showroom-feature {
+  display: grid;
+  grid-row: 1 / span 2;
+  align-content: start;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.public-site--landing .public-landing-showroom-feature > a {
+  display: block;
+  aspect-ratio: 5 / 6;
+  overflow: hidden;
+  background: var(--landing-paper-deep);
+}
+
+.public-site--landing .public-landing-showroom-feature img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 200ms ease; }
+.public-site--landing .public-landing-showroom-feature > a:hover img,
+.public-site--landing .public-landing-showroom-feature > a:focus-visible img { transform: scale(1.02); }
+.public-site--landing .public-landing-showroom-feature > div { display: grid; gap: 0.38rem; }
+.public-site--landing .public-landing-showroom-feature :is(p, h3, span) { margin: 0; }
+.public-site--landing .public-landing-showroom-feature p { color: var(--landing-accent); font: 700 0.64rem/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
+.public-site--landing .public-landing-showroom-feature h3 { font-size: clamp(1.35rem, 2vw, 2rem); line-height: 1.04; }
+.public-site--landing .public-landing-showroom-feature span { color: var(--landing-muted); font-size: 0.82rem; }
+.public-site--landing .public-landing-showroom-feature div > a { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.4rem; color: var(--landing-ink); font: 700 0.67rem/1 var(--sans); letter-spacing: 0.08em; text-decoration: none; text-transform: uppercase; }
+
+.public-site--landing .public-landing-products-layout.has-showroom-feature .public-landing-product-card { gap: 0.55rem; }
+.public-site--landing .public-landing-products-layout.has-showroom-feature .public-landing-product-card > a { aspect-ratio: 16 / 9; }
+
+.public-site--landing .public-landing-journey .public-landing-section-heading { margin-bottom: clamp(0.9rem, 2vw, 1.5rem); }
+.public-site--landing .public-landing-journey-step { min-height: 0; gap: 0.9rem; padding: clamp(1rem, 1.7vw, 1.4rem); align-content: start; }
+
+@media (max-width: 800px) {
+  .public-site--landing .public-landing-hero__visual { height: auto; min-height: 22rem; }
+  .public-site--landing .public-landing-products-layout.has-showroom-feature { grid-template-columns: 1fr; grid-template-rows: auto; }
+  .public-site--landing .public-landing-showroom-feature { grid-row: auto; }
+  .public-site--landing .public-landing-products-layout.has-showroom-feature .public-landing-product-card > a { aspect-ratio: 4 / 3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-site--landing .public-landing-hero__carousel-image--current,
+  .public-site--landing .public-landing-hero__carousel-image--previous { animation: none; }
+}
+
 /* Landing mobile interaction refinements */
 @media (max-width: 640px) {
   .public-site--landing .public-header {
@@ -8572,6 +9001,7 @@ label.v2-panel-search {
     margin-top: 2rem;
   }
 }
+
 /* Compact release-note editorial hierarchy */
 .public-site--landing .release-notes-dialog__note {
   padding: 0.875rem 0.875rem 0.875rem 1rem;
@@ -8634,6 +9064,7 @@ label.v2-panel-search {
   width: 0.28rem;
   height: 0.28rem;
 }
+
 /* Common public footer hierarchy */
 .public-site:not(.public-site--viewer) .public-footer {
   width: 100%;
@@ -8801,12 +9232,13 @@ label.v2-panel-search {
     box-sizing: border-box;
   }
 
-  .public-site:not(.public-site--viewer) .public-footer__meta {
-    grid-template-columns: 1fr;
-    gap: 0.65rem;
-    margin-top: 2rem;
-  }
+.public-site:not(.public-site--viewer) .public-footer__meta {
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+  margin-top: 2rem;
 }
+}
+
 /* Admin release-note dialog: compact operational update feed. */
 .release-notes-dialog--admin {
   display: grid;

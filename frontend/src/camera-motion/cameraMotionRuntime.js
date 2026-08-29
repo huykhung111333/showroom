@@ -34,3 +34,12 @@ export function createCameraMotionRuntime(onTransition) {
     },
   };
 }
+
+// ExperienceCameraGuard publishes a direction-specific cap here instead of
+// mutating OrbitControls.maxDistance (the configured author limit). Motion
+// code consumes the smaller value for wheel and programmed dolly movement.
+export function resolveCameraMotionMaxDistance(controls) {
+  const configured = Number.isFinite(controls?.maxDistance) ? controls.maxDistance : Infinity;
+  const collision = Number(controls?.userData?.experienceCameraMaxDistance);
+  return Number.isFinite(collision) && collision > 0 ? Math.min(configured, collision) : configured;
+}

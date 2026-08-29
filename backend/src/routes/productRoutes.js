@@ -16,6 +16,7 @@ import { previewJobInclude } from "../lib/assetPreviewService.js";
 import { resolveContentVisual } from "../lib/contentVisualService.js";
 import { isPreviewTokenExpired } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
+import { resolveProductExperienceConfig } from "../lib/productExperienceService.js";
 import { normalizeProductConfigSnapshot } from "../lib/configSnapshotVersioning.js";
 import { csrfProtection } from "../lib/csrf.js";
 import { requireAdminApiKey } from "../middleware/auth.js";
@@ -401,33 +402,39 @@ router.get(
 async function serializePublishedProductConfig(req, product) {
   const serialized = serializeProduct(req, product);
   const source = normalizeProductConfigSnapshot(getPublishedSnapshot(serialized));
+  const publicSource = source;
+  const experienceConfig = await resolveProductExperienceConfig(req, publicSource);
+  const viewMode = publicSource.viewMode === "experience" && !experienceConfig?.roomReady
+    ? "orbit"
+    : (publicSource.viewMode ?? serialized.viewMode ?? "orbit");
   const normalizedSerialized = serialized.publishedConfig?.configSnapshot && typeof serialized.publishedConfig.configSnapshot === "object"
     ? {
         ...serialized,
-        publishedConfig: { ...serialized.publishedConfig, configSnapshot: source },
+        publishedConfig: { ...serialized.publishedConfig, configSnapshot: publicSource },
       }
     : serialized;
-  const gallery = await serializePublishedGallery(req, serialized, source);
+  const gallery = await serializePublishedGallery(req, serialized, publicSource);
 
   return {
     ...normalizedSerialized,
     ...serializePublicProductVisual(req, product, gallery),
-    environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? serialized.environmentConfig),
-    floorConfig: source.floorConfig ?? serialized.floorConfig ?? null,
-    lightingConfig: source.lightingConfig ?? serialized.lightingConfig ?? null,
-    cameraConfig: source.cameraConfig ?? serialized.cameraConfig ?? null,
-    introConfig: source.introConfig ?? serialized.introConfig ?? null,
-    viewMode: source.viewMode ?? serialized.viewMode ?? "orbit",
-    productInfo: source.productInfo ?? serialized.productInfo ?? {},
+    environmentConfig: await resolveProductEnvironmentConfig(req, publicSource.environmentConfig ?? serialized.environmentConfig),
+    floorConfig: publicSource.floorConfig ?? serialized.floorConfig ?? null,
+    lightingConfig: publicSource.lightingConfig ?? serialized.lightingConfig ?? null,
+    experienceConfig,
+    cameraConfig: publicSource.cameraConfig ?? serialized.cameraConfig ?? null,
+    introConfig: publicSource.introConfig ?? serialized.introConfig ?? null,
+    viewMode,
+    productInfo: publicSource.productInfo ?? serialized.productInfo ?? {},
     gallery,
-    colors: Array.isArray(source.colors) ? source.colors : serialized.colors,
-    materials: Array.isArray(source.materials) ? source.materials : serialized.materials,
-    defaultColorId: source.defaultColorId ?? serialized.defaultColorId ?? null,
-    defaultMaterialId: source.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
-    hotspots: resolveHotspotMediaUrls(req, Array.isArray(source.hotspots) ? source.hotspots : serialized.hotspots),
-    hotspotNavigation: source.hotspotNavigation ?? serialized.hotspotNavigation ?? null,
-    tour: source.tour ?? serialized.tour ?? null,
-    tourSteps: Array.isArray(source.tour?.steps) ? source.tour.steps : serialized.tourSteps,
+    colors: Array.isArray(publicSource.colors) ? publicSource.colors : serialized.colors,
+    materials: Array.isArray(publicSource.materials) ? publicSource.materials : serialized.materials,
+    defaultColorId: publicSource.defaultColorId ?? serialized.defaultColorId ?? null,
+    defaultMaterialId: publicSource.defaultMaterialId ?? serialized.defaultMaterialId ?? null,
+    hotspots: resolveHotspotMediaUrls(req, Array.isArray(publicSource.hotspots) ? publicSource.hotspots : serialized.hotspots),
+    hotspotNavigation: publicSource.hotspotNavigation ?? serialized.hotspotNavigation ?? null,
+    tour: publicSource.tour ?? serialized.tour ?? null,
+    tourSteps: Array.isArray(publicSource.tour?.steps) ? publicSource.tour.steps : serialized.tourSteps,
   };
 }
 
@@ -467,6 +474,7 @@ async function serializeDraftProductConfig(req, product) {
     environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? product.environmentConfig),
     floorConfig: source.floorConfig ?? product.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? product.lightingConfig ?? null,
+    experienceConfig: await resolveProductExperienceConfig(req, source),
     cameraConfig: source.cameraConfig ?? product.cameraConfig ?? null,
     introConfig: source.introConfig ?? product.introConfig ?? null,
     viewMode: source.viewMode ?? "orbit",
@@ -613,13 +621,14 @@ router.get(
 
 async function serializePublishedProductDetail(req, product) {
   const serialized = serializeProduct(req, product);
-  const source = getPublishedSnapshot(serialized);
+  const source = normalizeProductConfigSnapshot(getPublishedSnapshot(serialized));
   const gallery = await serializePublishedGallery(req, serialized, source);
 
   return {
     ...serialized,
     ...serializePublicProductVisual(req, product, gallery),
     gallery,
+    experienceConfig: await resolveProductExperienceConfig(req, source),
     // Prefer the schema-v2 snapshot over the lossy relational hotspots and
     // resolve action.media.assetKey to a URL, matching
     // serializePublishedProductConfig — this endpoint was silently dropping

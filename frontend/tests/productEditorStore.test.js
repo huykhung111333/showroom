@@ -272,7 +272,7 @@ describe("useProductEditorStore", () => {
 
   describe("setEditorMode", () => {
     it("accepts known modes", () => {
-      for (const mode of ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"]) {
+      for (const mode of ["settings", "view", "asset", "gallery", "variants", "intro", "hotspot", "preview"]) {
         getState().setEditorMode(mode);
         assert.equal(getState().editorMode, mode);
       }

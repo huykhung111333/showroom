@@ -153,6 +153,63 @@ test("legacy Showcase Daylight falls back to Studio in the visitor runtime", () 
   assert.equal(runtime.lightingConfig.presentation, "studio");
 });
 
+test("Experience carries its resolved room and manual product transform into viewer state", () => {
+  const runtime = buildViewerRuntimeConfig({
+    viewMode: "experience",
+    experienceConfig: {
+      roomAssetId: "room-loft",
+      roomUrl: "https://assets.example/rooms/loft.glb",
+      productTransform: { position: [1, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+      cameraSafety: { rotationMode: "custom", custom: { leftDegrees: 80, rightDegrees: 100, minPolarDegrees: 5, maxPolarDegrees: 80 } },
+    },
+  });
+  const initialState = createViewerInitialState(runtime);
+
+  assert.equal(runtime.experienceConfig.roomAssetId, "room-loft");
+  assert.equal(initialState.experienceConfig.roomUrl, "https://assets.example/rooms/loft.glb");
+  assert.equal(initialState.experienceConfig.cameraSafety.rotationMode, "custom");
+});
+
+test("published snapshots retain the server-resolved HDR and Experience room URLs", () => {
+  const product = validateProductConfigResponse({
+    id: "experience-product",
+    name: "Experience product",
+    modelUrl: "https://assets.example/models/product.glb",
+    publishedConfig: {
+      publishedAt: "2026-08-29T00:00:00.000Z",
+      configSnapshot: {
+        viewMode: "experience",
+        environmentConfig: { environmentId: "studio", intensity: 1 },
+        experienceConfig: { roomAssetId: "room-1" },
+      },
+    },
+    environmentConfig: {
+      environmentId: "studio",
+      intensity: 1,
+      hdrPublicUrl: "https://assets.example/environments/studio.hdr",
+      hdrReady: true,
+    },
+    experienceConfig: {
+      roomAssetId: "room-1",
+      roomUrl: "https://assets.example/rooms/room-1.glb",
+      roomReady: true,
+    },
+  });
+
+  assert.equal(product.environmentConfig.hdrPublicUrl, "https://assets.example/environments/studio.hdr");
+  assert.equal(product.experienceConfig.roomUrl, "https://assets.example/rooms/room-1.glb");
+});
+
+test("retired room-skin fields are not used by the visitor runtime", () => {
+  const runtime = buildViewerRuntimeConfig({
+    viewMode: "orbit",
+    lightingConfig: { presentation: "daylight" },
+    roomSkinId: "retired-skin",
+  });
+
+  assert.equal("roomSkinId" in runtime, false);
+});
+
 test("resolveZoomLimits derives a conservative zoom-out cap from the normalized model frame", () => {
   const limits = resolveZoomLimits({}, { size: [2, 2, 2] });
 

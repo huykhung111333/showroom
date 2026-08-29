@@ -51,6 +51,7 @@ export function recordHotspotClick(productId, hotspotId) {
   }).catch(() => {});
 }
 
+
 // Fire-and-forget runtime-path analytics (count-only, no PII — see backend
 // tourRuntimeModeCounts.js). Never awaited by the caller and never throws;
 // a lost count must never surface as a viewer error. Backs Phase 5/G2's

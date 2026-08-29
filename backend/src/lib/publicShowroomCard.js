@@ -1,6 +1,9 @@
 import { encodeCursorForSort } from "./publicCatalogQuery.js";
+import { Prisma } from "@prisma/client";
 import { resolveContentVisual, resolveGeneratedVisual } from "./contentVisualService.js";
 import { SHOWROOM_PREVIEW_PURPOSE } from "./showroomPreviewService.js";
+
+const PUBLIC_GALLERY_LIMIT = 2;
 
 export const publicShowroomCardSelect = {
   id: true,
@@ -45,6 +48,7 @@ export function serializePublicShowroomCard(req, showroom) {
     thumbnailAssetId: showroom.thumbnailAssetId,
     thumbnailUrl: visual.url,
     visual,
+    gallery: serializePublicGallery(req, showroom.publishedGallery, showroom.galleryAssets),
     placementCount: showroom._count?.placements ?? 0,
     publishedAt: showroom.publishedAt,
   };
@@ -71,11 +75,82 @@ export async function listPublicShowroomCards(req, catalogQuery, client) {
   ]);
   const hasMore = cursorCapable && items.length > limit;
   const rows = hasMore ? items.slice(0, limit) : items;
+  const publishedGalleryByShowroomId = await loadPublishedGallery(rows, client);
+  const rowsWithGallery = rows.map((showroom) => ({
+    ...showroom,
+    publishedGallery: publishedGalleryByShowroomId.get(showroom.id) ?? [],
+  }));
+  const galleryAssetIds = [...new Set(rowsWithGallery.flatMap((showroom) => getPublicGalleryItems(
+    showroom.publishedGallery,
+  ).map((item) => item.assetId ?? item.imageAssetId).filter(Boolean)))];
+  const galleryAssets = galleryAssetIds.length > 0
+    ? await client.asset.findMany({
+      where: { id: { in: galleryAssetIds }, kind: "IMAGE", status: "READY" },
+      select: { id: true, key: true, kind: true, status: true },
+    })
+    : [];
+  const galleryAssetById = new Map(galleryAssets.map((asset) => [asset.id, asset]));
   return {
-    data: rows.map((item) => serializePublicShowroomCard(req, item)),
+    data: rowsWithGallery.map((item) => serializePublicShowroomCard(req, {
+      ...item,
+      galleryAssets: galleryAssetIds.length > 0
+        ? galleryAssetIds.map((id) => galleryAssetById.get(id)).filter(Boolean)
+        : [],
+    })),
     total,
     limit,
     offset,
     ...(cursorCapable ? { nextCursor: hasMore ? encodeCursorForSort(sort, rows[rows.length - 1]) : null } : {}),
   };
+}
+
+async function loadPublishedGallery(rows, client) {
+  if (rows.length === 0) return new Map();
+  // Prisma cannot select one JSON property from a relation. Keep the catalog
+  // card query free of the dense scene snapshot, and ask Postgres to return
+  // only its first two gallery items from the immutable published config.
+  const publishedGalleries = await client.$queryRaw`
+    SELECT
+      "showroomId",
+      COALESCE((
+        SELECT jsonb_agg(item.value ORDER BY item.ordinality)
+        FROM jsonb_array_elements(
+          CASE
+            WHEN jsonb_typeof("configSnapshot" -> 'gallery') = 'array'
+              THEN "configSnapshot" -> 'gallery'
+            ELSE '[]'::jsonb
+          END
+        ) WITH ORDINALITY AS item(value, ordinality)
+        WHERE item.ordinality <= ${PUBLIC_GALLERY_LIMIT}
+      ), '[]'::jsonb) AS gallery
+    FROM "ShowroomPublishedConfig"
+    WHERE "showroomId" IN (${Prisma.join(rows.map((showroom) => Prisma.sql`${showroom.id}`))})
+  `;
+  return new Map(publishedGalleries.map((row) => [row.showroomId, row.gallery]));
+}
+
+function serializePublicGallery(req, gallery, assets = []) {
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+  const seen = new Set();
+  const publicGallery = [];
+
+  for (const item of getPublicGalleryItems(gallery)) {
+    const assetId = item?.assetId ?? item?.imageAssetId;
+    const asset = assetById.get(assetId);
+    const publicId = typeof item?.id === "string" ? item.id.trim() : "";
+    if (!publicId || !asset || asset.kind !== "IMAGE" || asset.status !== "READY" || !asset.key || seen.has(asset.id)) continue;
+    seen.add(asset.id);
+    publicGallery.push({
+      id: publicId,
+      url: resolveContentVisual(req, { manualAsset: asset }).url,
+      altText: typeof item?.altText === "string" && item.altText.trim() ? item.altText.trim() : null,
+    });
+    if (publicGallery.length === PUBLIC_GALLERY_LIMIT) break;
+  }
+
+  return publicGallery;
+}
+
+function getPublicGalleryItems(gallery) {
+  return Array.isArray(gallery) ? gallery.slice(0, PUBLIC_GALLERY_LIMIT) : [];
 }

@@ -40,20 +40,19 @@ node scripts/generateAdminCredentials.js "<PASSWORD_AT_LEAST_12_CHARS>" admin
 ```
 
 Copy the generated `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` values into
-`backend/.env`, then start the API:
+`backend/.env`. Install the frontend dependencies once, then start the frontend
+and API together from the repository root:
 
 ```powershell
-npm run dev
-```
-
-In another terminal:
-
-```powershell
-cd frontend
+cd ../frontend
 npm install
 Copy-Item .env.example .env
+
+cd ..
 npm run dev
 ```
+
+Press `Ctrl+C` once to stop both processes.
 
 The example backend environment uses local asset storage. Set
 `STORAGE_PROVIDER=r2` only after configuring the required R2 variables.

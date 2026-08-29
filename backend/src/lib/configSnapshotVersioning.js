@@ -16,7 +16,7 @@
 
 import { normalizeProductLightingConfig } from "./productLightingConfig.js";
 
-export const PRODUCT_CONFIG_SCHEMA_VERSION = 3;
+export const PRODUCT_CONFIG_SCHEMA_VERSION = 7;
 export const SHOWROOM_CONFIG_SCHEMA_VERSION = 5;
 export const SHOWROOM_CONFIG_MIN_WRITE_SCHEMA_VERSION = 2;
 
@@ -49,6 +49,22 @@ const PRODUCT_UPGRADES = {
     ...snapshot,
     lightingConfig: normalizeProductLightingConfig(snapshot?.lightingConfig),
   }),
+  // v4 recorded a procedural Daylight room skin. Keep this reader step so
+  // interrupted v3 rollouts remain legible before v5 retires the feature.
+  3: (snapshot) => (
+    snapshot
+  ),
+  // v5 replaces the fixed procedural room with the asset-backed Experience
+  // mode. Legacy skins intentionally collapse back to ordinary Orbit; room
+  // URLs are response-only and must never become persisted configuration.
+  4: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
+  // v6 adds persisted authoring preferences for collision-aware Experience
+  // camera rotation. Legacy rooms stay usable with the safe automatic mode.
+  5: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
+  // v7 adds an explicit product-to-room grounding preference. Existing
+  // authored transforms remain manual so opening a legacy product cannot
+  // unexpectedly move it; new room selections opt into auto grounding.
+  6: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
 };
 
 const SHOWROOM_UPGRADES = {
@@ -195,7 +211,62 @@ export function resolveShowroomConfigWriteSchemaVersion(env = process.env) {
 }
 
 export function normalizeProductConfigSnapshot(snapshot) {
-  return normalize(snapshot, PRODUCT_UPGRADES, PRODUCT_CONFIG_SCHEMA_VERSION);
+  const normalized = normalize(snapshot, PRODUCT_UPGRADES, PRODUCT_CONFIG_SCHEMA_VERSION);
+  // Preserve a future writer's payload untouched during rollback, matching the
+  // generic normalizer's no-downgrade guarantee.
+  return normalized.schemaVersion > PRODUCT_CONFIG_SCHEMA_VERSION
+    ? normalized
+    : normalizeProductExperienceSnapshot(normalized);
+}
+
+function normalizeProductExperienceSnapshot(snapshot) {
+  const source = snapshot && typeof snapshot === "object" ? snapshot : {};
+  const { roomSkinId: _roomSkinId, experienceConfig, ...withoutRoomSkin } = source;
+  if (!experienceConfig || typeof experienceConfig !== "object" || Array.isArray(experienceConfig)) {
+    return withoutRoomSkin;
+  }
+  const {
+    roomAsset: _roomAsset,
+    roomPublicUrl: _roomPublicUrl,
+    roomUrl: _roomUrl,
+    ...persistedExperienceConfig
+  } = experienceConfig;
+  return {
+    ...withoutRoomSkin,
+    experienceConfig: {
+      ...persistedExperienceConfig,
+      productTransform: normalizeProductExperienceTransform(persistedExperienceConfig.productTransform),
+      cameraSafety: normalizeExperienceCameraSafety(persistedExperienceConfig.cameraSafety),
+    },
+  };
+}
+
+function normalizeProductExperienceTransform(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const vector = (key, fallback) => Array.isArray(source[key]) && source[key].length === 3 && source[key].every(Number.isFinite)
+    ? [...source[key]]
+    : fallback;
+  return {
+    groundingMode: source.groundingMode === "auto" ? "auto" : "manual",
+    position: vector("position", [0, 0, 0]),
+    rotation: vector("rotation", [0, 0, 0]),
+    scale: vector("scale", [1, 1, 1]),
+  };
+}
+
+function normalizeExperienceCameraSafety(value) {
+  const rotationMode = ["auto", "free", "custom"].includes(value?.rotationMode) ? value.rotationMode : "auto";
+  const custom = value?.custom ?? {};
+  const number = (key, min, max, fallback) => Number.isFinite(custom[key]) && custom[key] >= min && custom[key] <= max ? custom[key] : fallback;
+  return {
+    rotationMode,
+    custom: {
+      leftDegrees: number("leftDegrees", 0, 180, 180),
+      rightDegrees: number("rightDegrees", 0, 180, 180),
+      minPolarDegrees: number("minPolarDegrees", 0, 87, 0),
+      maxPolarDegrees: number("maxPolarDegrees", 1, 88, 88),
+    },
+  };
 }
 
 export function normalizeShowroomConfigSnapshot(snapshot) {

@@ -26,6 +26,7 @@ import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftC
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
+import { resolveProductExperienceConfig } from "../lib/productExperienceService.js";
 import { normalizeProductConfigSnapshot } from "../lib/configSnapshotVersioning.js";
 
 const router = express.Router();
@@ -242,6 +243,7 @@ router.get(
       ? {
           ...draftSource,
           environmentConfig: await resolveProductEnvironmentConfig(req, draftSource.environmentConfig),
+          experienceConfig: await resolveProductExperienceConfig(req, draftSource),
           gallery: await serializeGalleryItems(req, draftSource.gallery),
         }
       : null;
@@ -255,6 +257,7 @@ router.get(
       ? {
           ...publishedSource,
           environmentConfig: await resolveProductEnvironmentConfig(req, publishedSource.environmentConfig),
+          experienceConfig: await resolveProductExperienceConfig(req, publishedSource),
           gallery: await serializeGalleryItems(req, publishedSource.gallery),
         }
       : null;

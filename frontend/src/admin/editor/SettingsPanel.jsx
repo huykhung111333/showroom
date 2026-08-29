@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Library, RotateCcw } from "lucide-react";
+import { Camera, ChevronDown, Library, RotateCcw } from "lucide-react";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { DEFAULT_HDR_BACKGROUND_BLUR } from "../../viewer/environmentDisplay";
 import { resolveZoomLimits, resolveZoomOutMode } from "../../viewer/viewerConfig";
+import { normalizeExperienceCameraSafety } from "../../canvas/experienceCameraSafety";
+import { normalizeProductExperienceTransform } from "../../canvas/productExperienceTransform";
 import {
   createProductLightingPreset,
   normalizeProductLightingConfig,
@@ -13,11 +15,13 @@ import {
 } from "../../canvas/productLighting";
 import { PresetPickerModal } from "./PresetPickerModal";
 import { EditorIconButton } from "./EditorIconButton";
+import { ExperienceRoomPicker } from "./ExperienceRoomPicker";
 import { loadAdminEnvironments } from "../adminApi";
 
 const VIEW_MODES = [
   { value: "orbit", labelKey: "settingsPanel.viewModes.orbit" },
   { value: "showcase", labelKey: "settingsPanel.viewModes.showcase" },
+  { value: "experience", labelKey: "settingsPanel.viewModes.experience" },
 ];
 
 const DEFAULT_MIN_ZOOM = 0.5;
@@ -26,16 +30,21 @@ const MIN_ZOOM_LIMIT = 0.1;
 const MAX_ZOOM_LIMIT = 100;
 const ZOOM_GAP = 0.1;
 
-export function SettingsPanel({ adminApiKey }) {
+export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance" }) {
   const { t } = useTranslation("editor");
   const draftConfig = useProductEditorStore((s) => s.draftConfig);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
+  const experienceTransformTool = useProductEditorStore((s) => s.experienceTransformTool);
+  const setExperienceTransformTool = useProductEditorStore((s) => s.setExperienceTransformTool);
+  const experienceCameraSafetyStatus = useProductEditorStore((s) => s.experienceCameraSafetyStatus);
   const currentCameraState = useProductEditorStore((s) => s.currentCameraState);
   const modelFrame = useProductEditorStore((s) => s.modelFrame);
   const [presetModal, setPresetModal] = useState(null);
   const [environmentCatalog, setEnvironmentCatalog] = useState({ loading: true, items: [], error: false });
+  const [roomPickerOpen, setRoomPickerOpen] = useState(false);
 
   useEffect(() => {
+    if (workspace !== "appearance") return undefined;
     const controller = new AbortController();
     loadAdminEnvironments(adminApiKey, { status: "PUBLIC", signal: controller.signal })
       .then((page) => setEnvironmentCatalog({ loading: false, items: page.data, error: false }))
@@ -43,7 +52,7 @@ export function SettingsPanel({ adminApiKey }) {
         if (error.name !== "AbortError") setEnvironmentCatalog({ loading: false, items: [], error: true });
       });
     return () => controller.abort();
-  }, [adminApiKey]);
+  }, [adminApiKey, workspace]);
 
   function updateSection(section, patch) {
     updateConfig({ [section]: { ...(draftConfig[section] ?? {}), ...patch } });
@@ -58,6 +67,12 @@ export function SettingsPanel({ adminApiKey }) {
     };
     updateConfig({
       lightingConfig: normalizeProductLightingConfig(next),
+    });
+  }
+
+  function setLightingPresentation(presentation) {
+    updateConfig({
+      lightingConfig: createProductLightingPreset(presentation),
     });
   }
 
@@ -80,6 +95,7 @@ export function SettingsPanel({ adminApiKey }) {
   const floor = draftConfig.floorConfig ?? {};
   const lighting = normalizeProductLightingConfig(draftConfig.lightingConfig);
   const isShowcase = (draftConfig.viewMode ?? "orbit") === "showcase";
+  const isExperience = (draftConfig.viewMode ?? "orbit") === "experience";
   const isDaylight = lighting.presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT;
   const camera = draftConfig.cameraConfig ?? {};
   const hdrBackgroundVisible = Boolean(environmentId) && selectedEnvironmentAvailable && env.showBackground !== false;
@@ -87,6 +103,18 @@ export function SettingsPanel({ adminApiKey }) {
   const minZoom = normalizeZoom(camera.minDistance, DEFAULT_MIN_ZOOM);
   const zoomOutMode = resolveZoomOutMode(camera);
   const maxZoom = resolveZoomLimits(camera, modelFrame).maxDistance;
+  const experienceRoomAsset = draftConfig.experienceConfig?.roomAsset;
+  const experienceRoomId = draftConfig.experienceConfig?.roomAssetId;
+  const experienceRoomName = experienceRoomAsset?.name ?? experienceRoomId;
+  const experienceCameraSafety = normalizeExperienceCameraSafety(draftConfig.experienceConfig?.cameraSafety);
+  const experienceProductTransform = normalizeProductExperienceTransform(draftConfig.experienceConfig?.productTransform);
+  const experienceTransformKey = {
+    translate: "position",
+    rotate: "rotation",
+    scale: "scale",
+  }[experienceTransformTool] ?? "position";
+  const showAppearance = workspace === "appearance";
+  const showView = workspace === "view";
 
   function updateZoomLimit(key, rawValue) {
     const value = normalizeZoom(rawValue, key === "minDistance" ? DEFAULT_MIN_ZOOM : DEFAULT_MAX_ZOOM);
@@ -136,8 +164,46 @@ export function SettingsPanel({ adminApiKey }) {
     });
   }
 
+  function updateExperienceTransform(key, index, value) {
+    const current = experienceProductTransform;
+    const next = Array.isArray(current[key]) ? [...current[key]] : (key === "scale" ? [1, 1, 1] : [0, 0, 0]);
+    const numeric = Number(value);
+    next[index] = key === "rotation" ? numeric * Math.PI / 180 : numeric;
+    updateConfig({ experienceConfig: { ...draftConfig.experienceConfig, productTransform: { ...current, [key]: next } } });
+  }
+
+  function updateExperienceGroundingMode(groundingMode) {
+    updateConfig({ experienceConfig: {
+      ...draftConfig.experienceConfig,
+      productTransform: { ...experienceProductTransform, groundingMode },
+    } });
+  }
+
+  function updateExperienceCameraSafety(patch) {
+    const current = normalizeExperienceCameraSafety(draftConfig.experienceConfig?.cameraSafety);
+    updateConfig({ experienceConfig: {
+      ...draftConfig.experienceConfig,
+      cameraSafety: { ...current, ...patch, custom: { ...current.custom, ...(patch.custom ?? {}) } },
+    } });
+  }
+
+  function selectExperienceRoom(asset) {
+    updateConfig({
+      experienceConfig: {
+        roomAssetId: asset.id,
+        // This response-only URL is removed by the snapshot write normalizer.
+        roomAsset: { id: asset.id, name: asset.name ?? asset.key ?? asset.id },
+        roomUrl: asset.publicUrl ?? null,
+        productTransform: draftConfig.experienceConfig?.productTransform
+          ? experienceProductTransform
+          : { groundingMode: "auto", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        cameraSafety: draftConfig.experienceConfig?.cameraSafety ?? normalizeExperienceCameraSafety(),
+      },
+    });
+  }
+
   return (
-    <div className="pe-view-panel" data-editor-focus="appearance" tabIndex={-1}>
+    <div className="pe-view-panel" data-editor-focus={showView ? "view" : "appearance"} tabIndex={-1}>
       {presetModal && (
         <PresetPickerModal
           category={presetModal}
@@ -145,8 +211,16 @@ export function SettingsPanel({ adminApiKey }) {
           onClose={() => setPresetModal(null)}
         />
       )}
+      <ExperienceRoomPicker
+        adminApiKey={adminApiKey}
+        onClose={() => setRoomPickerOpen(false)}
+        onManageLibrary={() => onNavigate?.("/admin/assets?tags=PRODUCT_EXPERIENCE_ROOM")}
+        onSelect={selectExperienceRoom}
+        open={roomPickerOpen}
+        selectedAssetId={draftConfig.experienceConfig?.roomAssetId}
+      />
 
-      <ViewGroup title={t("settingsPanel.environment")}>
+      {showAppearance && <ViewGroup title={t("settingsPanel.quickSetup")}>
         <ControlRow label={t("settingsPanel.hdr")}>
           <select
             className="pe-view-select"
@@ -177,21 +251,15 @@ export function SettingsPanel({ adminApiKey }) {
           valueLabel={`${Math.round(hdrBlur * 100)}%`}
           onChange={(value) => updateEnvironment({ backgroundBlurriness: clamp(value, 0, 1) })}
         />
-      </ViewGroup>
+        <ToggleRow
+          checked={floor.visible !== false}
+          label={t("settingsPanel.floor")}
+          onChange={(checked) => updateSection("floorConfig", { visible: checked })}
+        />
+      </ViewGroup>}
 
-      <ViewGroup
-        title={t("settingsPanel.floorAndLighting")}
-        action={
-          <>
-            <EditorIconButton aria-label={t("settingsPanel.browseFloorPresets")} tooltip={t("settingsPanel.browseFloorPresets")} onClick={() => setPresetModal("floor")}>
-              <Library size={14} strokeWidth={1.9} />
-            </EditorIconButton>
-            <EditorIconButton aria-label={t("settingsPanel.browseLightingPresets")} tooltip={t("settingsPanel.browseLightingPresets")} onClick={() => setPresetModal("lighting")}>
-              <Library size={14} strokeWidth={1.9} />
-            </EditorIconButton>
-          </>
-        }
-      >
+      {showAppearance && <>
+      <ViewGroup title={t("settingsPanel.lighting")}>
         <ControlRow label={t("settingsPanel.presentation")}>
           <div className="pe-view-segment" role="group" aria-label={t("settingsPanel.presentation")}>
             {[PRODUCT_LIGHTING_PRESENTATIONS.STUDIO, PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT].map((presentation) => {
@@ -204,7 +272,7 @@ export function SettingsPanel({ adminApiKey }) {
                   aria-pressed={active}
                   aria-describedby={presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && isShowcase ? "product-daylight-unavailable" : undefined}
                   disabled={presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && isShowcase}
-                  onClick={() => updateConfig({ lightingConfig: createProductLightingPreset(presentation) })}
+                  onClick={() => setLightingPresentation(presentation)}
                 >
                   {t(`settingsPanel.presentations.${presentation}`)}
                 </button>
@@ -212,9 +280,23 @@ export function SettingsPanel({ adminApiKey }) {
             })}
           </div>
         </ControlRow>
-        {isShowcase && (
-          <p className="pe-muted" id="product-daylight-unavailable">{t("settingsPanel.daylightUnavailableInShowcase")}</p>
-        )}
+        {isShowcase && <p className="pe-muted" id="product-daylight-unavailable">{t("settingsPanel.daylightUnavailableInShowcase")}</p>}
+      </ViewGroup>
+      <ViewGroup
+        title={t("settingsPanel.fineTuneLighting")}
+        collapsible
+        defaultOpen={false}
+        action={
+          <>
+            <EditorIconButton aria-label={t("settingsPanel.browseFloorPresets")} tooltip={t("settingsPanel.browseFloorPresets")} onClick={() => setPresetModal("floor")}>
+              <Library size={14} strokeWidth={1.9} />
+            </EditorIconButton>
+            <EditorIconButton aria-label={t("settingsPanel.browseLightingPresets")} tooltip={t("settingsPanel.browseLightingPresets")} onClick={() => setPresetModal("lighting")}>
+              <Library size={14} strokeWidth={1.9} />
+            </EditorIconButton>
+          </>
+        }
+      >
         {lighting.presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT && (
           <>
             <ControlRow label={t("settingsPanel.sunPresets")}>
@@ -250,11 +332,6 @@ export function SettingsPanel({ adminApiKey }) {
             </ControlRow>
           </>
         )}
-        <ToggleRow
-          checked={floor.visible !== false}
-          label={t("settingsPanel.floor")}
-          onChange={(checked) => updateSection("floorConfig", { visible: checked })}
-        />
         {floor.visible !== false && (
           <ControlRow label={t("settingsPanel.color")}>
             <div className="pe-view-color-control">
@@ -301,9 +378,9 @@ export function SettingsPanel({ adminApiKey }) {
           onChange={(checked) => updateLighting({ shadowEnabled: checked })}
         />
       </ViewGroup>
+      </>}
 
-      <h2 className="pe-workspace-heading" data-editor-focus="experience" tabIndex={-1}>{t("settingsPanel.experience")}</h2>
-
+      {showView && <>
       <ViewGroup title={t("settingsPanel.publicViewMode")}>
         <div className="pe-view-segment" role="group" aria-label={t("settingsPanel.publicViewMode")}>
           {VIEW_MODES.map((mode) => {
@@ -316,7 +393,10 @@ export function SettingsPanel({ adminApiKey }) {
                 aria-pressed={active}
                 aria-describedby={mode.value === "showcase" && isDaylight ? "product-showcase-unavailable" : undefined}
                 disabled={mode.value === "showcase" && isDaylight}
-                onClick={() => updateConfig({ viewMode: mode.value })}
+                onClick={() => updateConfig({
+                  viewMode: mode.value,
+                  ...(mode.value === "experience" ? {} : { experienceConfig: null }),
+                })}
               >
                 {t(mode.labelKey)}
               </button>
@@ -328,7 +408,108 @@ export function SettingsPanel({ adminApiKey }) {
         )}
       </ViewGroup>
 
-      <ViewGroup
+      {isExperience && <ViewGroup title={t("settingsPanel.experienceRoom")}>
+        {experienceRoomId ? (
+          <>
+            <div className="pe-experience-room-summary">
+              <span>
+                <small>{t("settingsPanel.selectedRoom")}</small>
+                <strong title={experienceRoomName}>{experienceRoomName}</strong>
+              </span>
+              <button className="pe-btn" onClick={() => setRoomPickerOpen(true)} type="button">{t("settingsPanel.changeRoom")}</button>
+            </div>
+            <p className="pe-muted">{t("settingsPanel.roomHint")}</p>
+          </>
+        ) : (
+          <>
+            <p className="pe-muted">{t("settingsPanel.roomHint")}</p>
+            <button className="pe-btn pe-experience-room-select" onClick={() => setRoomPickerOpen(true)} type="button">{t("settingsPanel.chooseRoom")}</button>
+            <p className="pe-error">{t("settingsPanel.roomRequired")}</p>
+          </>
+        )}
+      </ViewGroup>}
+
+      {isExperience && experienceRoomId && (
+        <ViewGroup title={t("settingsPanel.productPlacement")}>
+          <ControlRow label={t("settingsPanel.grounding")}>
+            <select className="pe-view-select" value={experienceProductTransform.groundingMode} onChange={(event) => updateExperienceGroundingMode(event.target.value)}>
+              <option value="auto">{t("settingsPanel.groundingModes.auto")}</option>
+              <option value="manual">{t("settingsPanel.groundingModes.manual")}</option>
+            </select>
+          </ControlRow>
+          {experienceProductTransform.groundingMode === "auto" && <p className="pe-muted">{t("settingsPanel.groundingAutoHint")}</p>}
+          <ControlRow label={t("settingsPanel.transformTool")}>
+            <div className="pe-view-three-up" role="group" aria-label={t("settingsPanel.transformTool")}>
+              {["translate", "rotate", "scale"].map((tool) => (
+                <button className={experienceTransformTool === tool ? "is-active" : ""} key={tool} onClick={() => setExperienceTransformTool(tool)} type="button">
+                  {t(`settingsPanel.transformTools.${tool}`)}
+                </button>
+              ))}
+            </div>
+          </ControlRow>
+          <ControlRow label={experienceTransformKey === "position" && experienceProductTransform.groundingMode === "auto"
+            ? t("settingsPanel.transform.autoPosition")
+            : t(`settingsPanel.transform.${experienceTransformKey}`)}>
+            <div className="pe-view-three-up">
+              {[0, 1, 2].map((index) => <label key={index} className="pe-view-field">
+                <span>{["X", "Y", "Z"][index]}</span>
+                <input
+                  step="0.01"
+                  type="number"
+                  value={experienceTransformKey === "rotation"
+                    ? Number(((draftConfig.experienceConfig?.productTransform?.rotation?.[index] ?? 0) * 180 / Math.PI).toFixed(3))
+                    : (draftConfig.experienceConfig?.productTransform?.[experienceTransformKey]?.[index] ?? (experienceTransformKey === "scale" ? 1 : 0))}
+                  onChange={(event) => updateExperienceTransform(experienceTransformKey, index, event.target.value)}
+                />
+              </label>)}
+            </div>
+          </ControlRow>
+          <button
+            className="pe-btn"
+            onClick={() => updateConfig({ experienceConfig: {
+              ...draftConfig.experienceConfig,
+              productTransform: { groundingMode: experienceProductTransform.groundingMode, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            } })}
+            type="button"
+          >
+            {t("settingsPanel.resetTransform")}
+          </button>
+        </ViewGroup>
+      )}
+
+      {isExperience && experienceRoomId && (
+        <ViewGroup title={t("settingsPanel.roomNavigation")}>
+          <ControlRow label={t("settingsPanel.rotationLimit")}>
+            <select className="pe-view-select" value={experienceCameraSafety.rotationMode} onChange={(event) => updateExperienceCameraSafety({ rotationMode: event.target.value })}>
+              <option value="auto">{t("settingsPanel.rotationModes.auto")}</option>
+              <option value="free">{t("settingsPanel.rotationModes.free")}</option>
+              <option value="custom">{t("settingsPanel.rotationModes.custom")}</option>
+            </select>
+          </ControlRow>
+          {experienceCameraSafety.rotationMode === "custom" && <>
+            <ControlRow label={t("settingsPanel.horizontalLimit")}>
+              <div className="pe-view-three-up">
+                {["leftDegrees", "rightDegrees"].map((key) => <label key={key} className="pe-view-field"><span>{t(`settingsPanel.rotationFields.${key}`)}</span><input max="180" min="0" step="1" type="number" value={experienceCameraSafety.custom[key]} onChange={(event) => updateExperienceCameraSafety({ custom: { [key]: Number(event.target.value) } })} /></label>)}
+              </div>
+            </ControlRow>
+            <ControlRow label={t("settingsPanel.verticalLimit")}>
+              <div className="pe-view-three-up">
+                {["minPolarDegrees", "maxPolarDegrees"].map((key) => <label key={key} className="pe-view-field"><span>{t(`settingsPanel.rotationFields.${key}`)}</span><input max="88" min="0" step="1" type="number" value={experienceCameraSafety.custom[key]} onChange={(event) => updateExperienceCameraSafety({ custom: { [key]: Number(event.target.value) } })} /></label>)}
+              </div>
+            </ControlRow>
+          </>}
+          <p className="pe-muted">{t("settingsPanel.roomNavigationHint")}</p>
+          {experienceCameraSafetyStatus === "warning" && <p className="pe-warning" role="status">{t("settingsPanel.roomNavigationWarning")}</p>}
+          <button className="pe-btn" onClick={() => updateExperienceCameraSafety(normalizeExperienceCameraSafety())} type="button">{t("settingsPanel.resetRoomNavigation")}</button>
+        </ViewGroup>
+      )}
+
+      </>}
+
+      {showAppearance && <ViewGroup
+        key="camera"
+        collapsible
+        defaultOpen={false}
         title={t("settingsPanel.camera")}
         action={
           <>
@@ -384,19 +565,25 @@ export function SettingsPanel({ adminApiKey }) {
           label={t("settingsPanel.automaticZoomOut")}
           onChange={setAutomaticZoomOut}
         />
-      </ViewGroup>
+      </ViewGroup>}
     </div>
   );
 }
 
-function ViewGroup({ action = null, children, title }) {
+function ViewGroup({ action = null, children, collapsible = false, defaultOpen = true, title }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="pe-view-group">
       <div className="pe-view-group__header">
-        <h3 className="pe-panel-title">{title}</h3>
+        {collapsible ? (
+          <button className="pe-view-group__toggle" type="button" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+            <span className="pe-panel-title">{title}</span>
+            <ChevronDown aria-hidden="true" className={open ? "is-open" : ""} size={14} />
+          </button>
+        ) : <h3 className="pe-panel-title">{title}</h3>}
         {action ? <div className="pe-view-group__action">{action}</div> : null}
       </div>
-      <div className="pe-view-group__body">{children}</div>
+      {(!collapsible || open) && <div className="pe-view-group__body">{children}</div>}
     </section>
   );
 }

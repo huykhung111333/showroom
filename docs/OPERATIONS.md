@@ -13,12 +13,21 @@ npm install
 npm run prisma:generate
 npm run prisma:migrate:deploy
 npm run seed
-npm run dev
 
 cd ../frontend
 npm install
-npm run dev
 
+cd ..
+npm run dev
+```
+
+`npm run dev` starts the frontend and API together; press `Ctrl+C` once to
+stop both processes. It uses `backend/.env` as the source of local R2
+credentials, ignoring stale `R2_*` variables inherited from the terminal.
+
+Run the asset Worker separately only when it is needed:
+
+```powershell
 cd ../workers/asset-proxy
 npm install
 npm test

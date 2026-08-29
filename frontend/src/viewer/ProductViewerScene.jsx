@@ -9,9 +9,8 @@ import {
   shouldUseShowcaseFallbackBackground,
 } from "./environmentDisplay";
 import { ProductEnvironment } from "../canvas/ProductEnvironment";
-import { ProductDaylightRoom } from "../canvas/ProductDaylightRoom";
+import { ProductExperienceRoom } from "../canvas/ProductExperienceRoom";
 import { ProductLightingRig } from "../canvas/ProductLightingRig";
-import { isDaylightRoomVisible } from "../canvas/productLighting";
 import { ProductViewerModel } from "./ProductViewerModel";
 import { ViewerHotspots } from "./ViewerHotspots";
 
@@ -63,7 +62,15 @@ export function ProductViewerScene({
   onEnvironmentReady,
   onModelError,
   onModelReady,
+  onRoomCollisionRoot,
+  roomCollisionRoot,
   qualityProfile,
+  experienceConfig,
+  onRoomError,
+  onRoomReady,
+  productTransform,
+  roomRetryToken = 0,
+  roomTimedOut = false,
   selectedMaterialTargetName,
   showHotspotNumbers,
   viewMode,
@@ -71,12 +78,12 @@ export function ProductViewerScene({
   const floor = floorConfig ?? {};
   const lighting = lightingConfig ?? {};
   const isShowcase = viewMode === "showcase";
-  const daylightRoomVisible = isDaylightRoomVisible(lighting, viewMode);
-  const showHdrBackground = !daylightRoomVisible && shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = !daylightRoomVisible && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const isExperience = viewMode === "experience";
+  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const showFloor = !daylightRoomVisible && !isShowcase && floor.visible !== false;
-  const showGrid = !daylightRoomVisible && !isShowcase && floor.showGrid !== false;
+  const showFloor = !isExperience && !isShowcase && floor.visible !== false;
+  const showGrid = !isExperience && !isShowcase && floor.showGrid !== false;
 
   return (
     <>
@@ -94,7 +101,14 @@ export function ProductViewerScene({
         timedOut={environmentTimedOut}
       />
       {showFallbackBackground && <ShowcaseBackground />}
-      {daylightRoomVisible && <ProductDaylightRoom />}
+      {isExperience && <ProductExperienceRoom
+        onCollisionRoot={onRoomCollisionRoot}
+        onError={onRoomError}
+        onReady={onRoomReady}
+        retryToken={roomRetryToken}
+        timedOut={roomTimedOut}
+        url={experienceConfig?.roomUrl}
+      />}
 
       {showGrid && (
         <gridHelper args={[20, 40, "#2d3748", "#1e2533"]} position={[0, 0.001, 0]} />
@@ -119,6 +133,8 @@ export function ProductViewerScene({
         activeMaterial={activeMaterial}
         onModelError={onModelError}
         onModelReady={onModelReady}
+        productTransform={productTransform}
+        roomCollisionRoot={roomCollisionRoot}
         retryToken={modelRetryToken}
         selectedMaterialTargetName={selectedMaterialTargetName}
         timedOut={modelTimedOut}

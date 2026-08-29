@@ -42,11 +42,16 @@ describe("Product Editor modes", () => {
     assert.ok(editorPageSource.includes("setLoadAttempt"));
   });
 
-  it("uses visible, semantic workspace tabs instead of icon-only navigation", () => {
+  it("uses a two-level workspace hierarchy instead of a flat all-tasks menu", () => {
+    assert.ok(modeTabsSource.includes('role="navigation"'));
+    assert.ok(modeTabsSource.includes('aria-current={active ? "page" : undefined}'));
+    assert.ok(modeTabsSource.includes("PRODUCT_EDITOR_NAVIGATION_GROUPS"));
     assert.ok(modeTabsSource.includes('role="tablist"'));
     assert.ok(modeTabsSource.includes('role="tab"'));
-    assert.ok(modeTabsSource.includes('className="pe-mode-tab-label"'));
-    assert.ok(!modeTabsSource.includes('className="sr-only"'));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__contexts"));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__section-actions"));
+    assert.ok(!editorPageSource.includes('role="tabpanel"'));
+    assert.ok(editorPageSource.includes('role="region"'));
   });
 
   it("keeps Daylight and Showcase mutually exclusive with an accessible explanation", () => {
@@ -55,37 +60,48 @@ describe("Product Editor modes", () => {
     assert.ok(settingsPanelSource.includes("showcaseUnavailableInDaylight"));
   });
 
-  it("uses text-only workspace tabs to preserve label width in narrow panels", () => {
+  it("uses text-only workspace navigation to preserve label width in narrow panels", () => {
     assert.ok(!modeTabsSource.includes('from "lucide-react"'));
     assert.ok(!modeTabsSource.includes("<Icon"));
   });
 
-  it("uses a flat active workspace tab with an underline instead of a raised card", () => {
-    const activeTabCss = editorCssSource.match(/\.pe-mode-tab--active\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    assert.ok(editorCssSource.includes(".pe-mode-tab--active::after"));
-    assert.ok(!activeTabCss.includes("border-color:"));
-    assert.ok(!activeTabCss.includes("box-shadow:"));
+  it("uses a compact active workspace navigation item instead of a raised tab", () => {
+    const activeItemCss = editorCssSource.match(/\.pe-workspace-nav__item\.is-active\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    assert.ok(activeItemCss.includes("border-color:"));
+    assert.ok(activeItemCss.includes("background:"));
+    assert.ok(!activeItemCss.includes("box-shadow:"));
   });
 
-  it("keeps the task contexts and all Experience subtabs on one row", () => {
-    const modeTabsCss = editorCssSource.match(/\.pe-mode-tabs\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    assert.ok(modeTabsCss.includes("grid-template-columns: 0.85fr 1fr 1.35fr"));
-    assert.ok(modeTabsSource.includes("pe-mode-subtabs"));
-    assert.ok(modeTabsSource.includes("PRODUCT_EDITOR_CONTEXTS"));
-    assert.ok(!modeTabsSource.includes("PRODUCT_EDITOR_CONTEXTS.REVIEW"));
+  it("shows only the selected workspace's tasks beneath the primary context bar", () => {
+    const workspaceContextsCss = editorCssSource.match(/\.pe-workspace-nav__contexts\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    assert.ok(workspaceContextsCss.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"));
+    assert.ok(modeTabsSource.includes("PRODUCT_EDITOR_NAVIGATION_GROUPS"));
+    assert.ok(!modeTabsSource.includes("pe-mode-subtabs"));
+    assert.ok(!modeTabsSource.includes("PRODUCT_EDITOR_CONTEXTS"));
     assert.ok(modeTabsSource.includes('editorMode === "preview") return null'));
-    const experienceSubtabsCss = editorCssSource.match(/\.pe-mode-subtabs--experience\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    assert.ok(experienceSubtabsCss.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"));
-    assert.ok(!editorCssSource.includes(".pe-mode-subtabs--experience .pe-mode-subtab:last-child"));
-    assert.ok(editorCssSource.includes(".pe-mode-subtab > span"));
+    assert.ok(!modeTabsSource.includes("pe-workspace-nav__group-label"));
+    assert.ok(editorCssSource.includes(".pe-workspace-nav__item"));
   });
 
-  it("centers workspace labels and lets the Model library use the panel height", () => {
-    const modeTabCss = editorCssSource.match(/\.pe-mode-tab\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  it("uses the Showroom-style compact workspace switcher in a narrow sidebar", () => {
+    const compactTriggerCss = editorCssSource.match(/\.pe-workspace-nav__compact-switcher__trigger\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const compactValueCss = editorCssSource.match(/\.pe-workspace-nav__compact-value\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(modeTabsSource.includes('aria-haspopup="menu"'));
+    assert.ok(modeTabsSource.includes('role="menu"'));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__compact"));
+    assert.ok(editorCssSource.includes("container-name: product-editor-sidebar"));
+    assert.ok(editorCssSource.includes("@container product-editor-sidebar (max-width: 229px)"));
+    assert.ok(compactTriggerCss.includes("border: 0"));
+    assert.ok(compactValueCss.includes("display: inline-flex"));
+  });
+
+  it("uses full-width workspace links and lets the Model library use the panel height", () => {
+    const navItemCss = editorCssSource.match(/\.pe-workspace-nav__item\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
     const assetPanelCss = editorCssSource.match(/\.pe-asset-panel\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
     const assetListCss = editorCssSource.match(/\.pe-asset-list\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
 
-    assert.ok(modeTabCss.includes("justify-content: center"));
+    assert.ok(navItemCss.includes("flex: 1 1 0"));
     assert.ok(assetPanelSource.includes("const PAGE_SIZE = 8"));
     assert.ok(assetPanelCss.includes("min-height: 100%"));
     assert.ok(assetListCss.includes("flex: 1 1 auto"));
@@ -155,11 +171,11 @@ describe("Product Editor modes", () => {
     assert.ok(canvasToolbarSource.includes("toggleCanvasFocusMode"));
   });
 
-  it("keeps inline panel toggles from covering the sidebar and inspector headers", () => {
-    const sidebarTabsCss = editorCssSource.match(/\.pe-sidebar-left \.pe-mode-tabs\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  it("keeps inline panel toggles clear of the final workspace context without shrinking the navigation", () => {
+    const finalWorkspaceContextCss = editorCssSource.match(/\.pe-workspace-nav__context:last-child\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
     const releaseCss = editorCssSource.match(/\.pe-inspector-release\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
 
-    assert.ok(sidebarTabsCss.includes("padding-right: 38px"));
+    assert.ok(finalWorkspaceContextCss.includes("padding-right: 30px"));
     assert.ok(releaseCss.includes("padding: 0.55rem 0.75rem 0.55rem 42px"));
     assert.ok(!editorCssSource.includes("right: -34px"));
     assert.ok(!editorCssSource.includes("left: -34px"));
@@ -198,16 +214,37 @@ describe("Product Editor modes", () => {
     assert.ok(editorSceneSource.includes("setSelectedMaterialTarget"));
   });
 
-  it("separates Appearance and Experience without repeating the active workspace heading", () => {
-    assert.ok(settingsPanelSource.includes('data-editor-focus="appearance"'));
+  it("keeps Appearance and View mode in separate direct workspaces", () => {
+    assert.ok(settingsPanelSource.includes('data-editor-focus={showView ? "view" : "appearance"}'));
+    assert.ok(settingsPanelSource.includes('workspace = "appearance"'));
     assert.ok(!settingsPanelSource.includes('<h2 className="pe-workspace-heading">{t("settingsPanel.appearance")}</h2>'));
-    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.floorAndLighting")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.quickSetup")}'));
     assert.ok(!settingsPanelSource.includes('title={t("settingsPanel.floor")}'));
-    assert.ok(!settingsPanelSource.includes('title={t("settingsPanel.lighting")}'));
-    assert.ok(settingsPanelSource.includes('settingsPanel.experience'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.lighting")}'));
+    assert.ok(settingsPanelSource.includes('showView &&'));
     assert.ok(settingsPanelSource.includes('settingsPanel.automaticZoomOut'));
     assert.ok(settingsPanelSource.includes('disabled={zoomOutMode === "auto"}'));
     assert.ok(!introPanelSource.includes('className="pe-editor-advanced"'));
+  });
+
+  it("enables the Experience placement gizmo in both workspaces that expose its tools", () => {
+    assert.ok(editorSceneSource.includes('const canEditExperienceTransform = ["settings", "view"].includes(editorMode);'));
+    assert.ok(editorSceneSource.includes('if (!showTransformGizmo || !canEditExperienceTransform) return productGroup;'));
+  });
+
+  it("keeps routine appearance setup visible and advanced lighting on demand", () => {
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.fineTuneLighting")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.camera")}'));
+    assert.ok(settingsPanelSource.includes('collapsible'));
+    assert.ok(settingsPanelSource.includes('defaultOpen={false}'));
+  });
+
+  it("uses collapsible Appearance groups and a dedicated View mode workspace", () => {
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.fineTuneLighting")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.camera")}'));
+    assert.ok(editorPageSource.includes('workspace="view"'));
+    assert.ok(!settingsPanelSource.includes("const APPEARANCE_TABS"));
+    assert.ok(!settingsPanelSource.includes('role="tablist"'));
   });
 
   it("keeps required Intro animation controls always visible without optional toggles", () => {

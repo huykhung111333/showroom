@@ -273,12 +273,14 @@ export function ProductVisualEditorPage({
       <div
         className="pe-left-panels"
         id="product-editor-workspace-panel"
-        role="tabpanel"
+        role="region"
+        aria-label={t(EDITOR_MODE_PANEL_LABEL_KEYS[editorMode] ?? "workspaceNavigation.ariaLabel")}
         tabIndex={-1}
         data-editor-focus={EDITOR_MODE_FOCUS_TARGETS[editorMode]}
       >
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
-        {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
+        {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} onNavigate={handleNavigateAway} />}
+        {editorMode === "view" && <SettingsPanel adminApiKey={adminApiKey} onNavigate={handleNavigateAway} workspace="view" />}
         {editorMode === "gallery" && <GalleryPanel adminApiKey={adminApiKey} />}
         {editorMode === "variants" && <VariantsPanel />}
         {editorMode === "intro" && <IntroPanel />}
@@ -364,8 +366,19 @@ export function ProductVisualEditorPage({
 const EDITOR_MODE_FOCUS_TARGETS = {
   asset: "model",
   settings: "appearance",
+  view: "view",
   gallery: "media",
   variants: "variants",
   hotspot: "annotations",
   intro: "presentation",
+};
+
+const EDITOR_MODE_PANEL_LABEL_KEYS = {
+  asset: "workspaceNavigation.items.model",
+  variants: "workspaceNavigation.items.variants",
+  settings: "workspaceNavigation.items.appearance",
+  view: "workspaceNavigation.items.view",
+  gallery: "workspaceNavigation.items.media",
+  hotspot: "workspaceNavigation.items.hotspots",
+  intro: "workspaceNavigation.items.intro",
 };

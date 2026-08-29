@@ -16,6 +16,7 @@ import { resolveModelLoadErrorKey } from "../../scene-preparation/modelLoadError
 import { ProductPerformanceMonitor } from "../../quality/ProductPerformanceMonitor";
 import { useProductQuality } from "../../quality/useProductQuality";
 import { resolveZoomLimits } from "../../viewer/viewerConfig";
+import { ExperienceCameraGuard } from "../../canvas/ExperienceCameraGuard";
 
 function CameraController({ fov }) {
   const { camera } = useThree();
@@ -80,6 +81,10 @@ function shouldIgnoreHotspotFocusShortcut(event) {
 export function ProductEditorCanvas() {
   const { t } = useTranslation("editor");
   const draftConfig    = useProductEditorStore((s) => s.draftConfig);
+  const updateConfig = useProductEditorStore((s) => s.updateConfig);
+  const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
+  const experienceTransformTool = useProductEditorStore((s) => s.experienceTransformTool);
+  const setExperienceCameraSafetyStatus = useProductEditorStore((s) => s.setExperienceCameraSafetyStatus);
   const productMeta    = useProductEditorStore((s) => s.productMeta);
   const editorMode     = useProductEditorStore((s) => s.editorMode);
   const placementMode  = useProductEditorStore((s) => s.hotspotPlacementMode);
@@ -102,6 +107,8 @@ export function ProductEditorCanvas() {
   const cameraResetCounter = useProductEditorStore((s) => s._cameraResetCounter);
   const focusSaveTimerRef = useRef(null);
   const [focusSaveState, setFocusSaveState] = useState("idle");
+  const [transformDragging, setTransformDragging] = useState(false);
+  const [roomCollisionRoot, setRoomCollisionRoot] = useState(null);
   const modelFrame = useProductEditorStore((s) => s.modelFrame);
   const setModelFrame = useProductEditorStore((s) => s.setModelFrame);
   const quality = useProductQuality(productMeta?.modelAsset?.metadata?.modelComplexity);
@@ -178,24 +185,28 @@ export function ProductEditorCanvas() {
 
   const viewMode = draftConfig.viewMode ?? "orbit";
   const isShowcase  = viewMode === "showcase";
+  const isExperience = viewMode === "experience";
   const activeVariant = resolveActiveVariant(draftConfig, previewColorId, previewMaterialId);
   const zoomLimits = resolveZoomLimits(draftConfig.cameraConfig, modelFrame);
   const environmentUrl = draftConfig.environmentConfig?.hdrPublicUrl ?? null;
+  const roomUrl = isExperience ? draftConfig.experienceConfig?.roomUrl ?? null : null;
 
   // Asset identity only (A4): color/material selection reapplies overrides to
   // the clone already in the scene graph and must not spawn a new resource
   // generation or re-run renderer preparation.
-  const sceneGeneration = `${modelUrl ?? "none"}:${environmentUrl ?? "studio"}`;
+  const sceneGeneration = `${modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${roomUrl ?? "no-room"}`;
   const sceneManifest = useMemo(() => (modelUrl ? [
     { id: "model", required: true, canDegrade: false },
     ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
-  ] : []), [environmentUrl, modelUrl]);
+    ...(roomUrl ? [{ id: "room", required: true, canDegrade: false }] : []),
+  ] : []), [environmentUrl, modelUrl, roomUrl]);
   // Placeholders pending X4 device benchmarking (see "Open decisions before
   // activation" in tasks/product-scene-lifecycle-architecture-plan.md) —
   // double the existing renderer-preparation budget below.
   const resourceTimeouts = useMemo(() => ({
     model: quality.tier === "constrained" ? 12_000 : 8_000,
     environment: quality.tier === "constrained" ? 12_000 : 8_000,
+    room: quality.tier === "constrained" ? 12_000 : 8_000,
   }), [quality.tier]);
   const rendererTimeoutMs = quality.tier === "constrained" ? 6_000 : 4_000;
 
@@ -208,8 +219,10 @@ export function ProductEditorCanvas() {
 
   const modelTimedOut = sceneState.resources.model === "timed_out";
   const environmentTimedOut = sceneState.resources.environment === "timed_out";
+  const roomTimedOut = sceneState.resources.room === "timed_out";
   const modelRetryToken = sceneState.attempts.model ?? 0;
   const environmentRetryToken = sceneState.attempts.environment ?? 0;
+  const roomRetryToken = sceneState.attempts.room ?? 0;
   // A retry must target a URL THREE.js's FileLoader has never seen before —
   // its own per-URL in-flight-request map has no public way to clear a
   // request that never settled (see resourceRetryUrl.js) — so a retry
@@ -217,6 +230,7 @@ export function ProductEditorCanvas() {
   // (HDR's equivalent busting lives inside ProductEnvironment.jsx itself,
   // which already owns environmentRetryToken/environmentTimedOut.)
   const modelFetchUrl = withRetryCacheBuster(modelUrl, modelRetryToken);
+  const roomFetchUrl = roomUrl ? withRetryCacheBuster(roomUrl, roomRetryToken) : null;
 
   const handleModelReady = useCallback((event) => {
     if (!event?.url || event.url !== modelFetchUrl) return;
@@ -249,9 +263,23 @@ export function ProductEditorCanvas() {
   const handleEnvironmentError = useCallback(() => {
     lifecycle.reportResourceFailed("environment", "HDR_LOAD");
   }, [lifecycle]);
+  const handleRoomReady = useCallback((url) => {
+    if (url === roomFetchUrl) lifecycle.reportResourceReady("room");
+  }, [lifecycle, roomFetchUrl]);
+  const handleRoomError = useCallback((error) => {
+    lifecycle.reportResourceFailed("room", error?.message ?? "ROOM_LOAD");
+  }, [lifecycle]);
+  const handleRetryRoom = useCallback(() => {
+    if (roomUrl) useGLTF.clear?.(roomUrl);
+    lifecycle.retryResource("room");
+  }, [lifecycle, roomUrl]);
+  const handleTransformCommit = useCallback((productTransform) => {
+    updateConfig({ experienceConfig: { ...draftConfig.experienceConfig, productTransform } });
+  }, [draftConfig.experienceConfig, updateConfig]);
 
   const showNoModel = !modelUrl;
-  const showLoadError = modelUrl && sceneState.status === "failed";
+  const showLoadError = modelUrl && ["failed", "timed_out"].includes(sceneState.resources.model);
+  const roomLoadError = Boolean(roomUrl) && ["failed", "timed_out"].includes(sceneState.resources.room);
   const modelLoadErrorKey = resolveModelLoadErrorKey(sceneState.result);
   const loadingPhase = ["assembled", "preparing"].includes(sceneState.status)
     ? "warming"
@@ -304,13 +332,22 @@ export function ProductEditorCanvas() {
           modelRetryToken={modelRetryToken}
           modelTimedOut={modelTimedOut}
           modelUrl={modelFetchUrl}
+          roomRetryToken={roomRetryToken}
+          roomTimedOut={roomTimedOut}
           lightingTarget={modelTarget}
           onEnvironmentError={handleEnvironmentError}
           onEnvironmentReady={handleEnvironmentReady}
           onModelError={handleModelError}
           onModelReady={handleModelReady}
+          onRoomError={handleRoomError}
+          onRoomCollisionRoot={setRoomCollisionRoot}
+          roomCollisionRoot={roomCollisionRoot}
+          onRoomReady={handleRoomReady}
+          onTransformCommit={handleTransformCommit}
+          onTransformDragging={setTransformDragging}
           selectedMaterialTargetName={selectedMaterialTargetName}
           qualityProfile={quality.profile}
+          transformTool={experienceTransformTool}
           viewMode={viewMode}
         />
         <OrbitControls
@@ -324,6 +361,7 @@ export function ProductEditorCanvas() {
           maxPolarAngle={isShowcase ? Math.PI : ORBIT_MAX_POLAR_ANGLE}
           enablePan={!isShowcase}
           enableZoom={false}
+          enabled={!transformDragging}
         />
         <CameraMotionController
           focusRequest={cameraFocusRequest}
@@ -333,6 +371,14 @@ export function ProductEditorCanvas() {
           introRequestKey={`${cameraHomeKey}:${replayCounter}`}
           onCommit={setCurrentCameraState}
           resetKey={cameraResetCounter}
+        />
+        <ExperienceCameraGuard
+          enabled={isExperience && !roomLoadError}
+          onAnalysis={setExperienceCameraSafetyStatus}
+          productFrame={modelFrame}
+          qualityProfile={quality.profile}
+          roomRoot={roomCollisionRoot}
+          safety={draftConfig.experienceConfig?.cameraSafety}
         />
         <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
           <GizmoViewport
@@ -349,6 +395,13 @@ export function ProductEditorCanvas() {
             percent={0}
             phase={loadingPhase}
           />
+        )}
+        {roomLoadError && (
+          <div className="pe-canvas-room-error" role="alert">
+            <span>{t("productEditorCanvas.roomLoadError")}</span>
+            <button type="button" onClick={handleRetryRoom}>{t("retry")}</button>
+            <button type="button" onClick={() => setEditorMode("settings")}>{t("productEditorCanvas.replaceRoom")}</button>
+          </div>
         )}
         {isPlacingHotspot && (
           <div className="pe-canvas-placement-hint" role="status">
@@ -392,6 +445,7 @@ export function ProductEditorCanvas() {
         {environmentTimedOut && (
           <span className="pe-canvas-status-degraded" role="status">{t("productEditorCanvas.environmentDegraded")}</span>
         )}
+        {roomLoadError && <span className="pe-canvas-status-degraded">{t("productEditorCanvas.roomLoadError")}</span>}
         <span>{t("productEditorCanvas.materialTargets", { count: modelMaterialOptions.length })}</span>
         <span>{t("productEditorCanvas.colorsCount", { count: draftConfig.colors?.length ?? 0 })}</span>
         <span>{t("productEditorCanvas.materialsCount", { count: draftConfig.materials?.length ?? 0 })}</span>

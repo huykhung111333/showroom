@@ -84,13 +84,25 @@ describe("admin login split layout", () => {
   });
 
   it("keeps the production sign-in contract and accessible feedback intact", () => {
-    assert.ok(source.includes("loginAdmin(username.trim(), password)"));
+    assert.ok(source.includes("loginAdmin(username, password)"));
     assert.ok(source.includes('autoComplete="username"'));
     assert.ok(source.includes('autoComplete="current-password"'));
     assert.ok(source.includes('name="username"'));
     assert.ok(source.includes('name="password"'));
     assert.ok(source.includes('role="alert"'));
-    assert.ok(source.includes("disabled={loading || !username.trim() || !password}"));
+    assert.ok(source.includes("disabled={loading}"));
+  });
+
+  it("keeps browser-autofilled credentials submittable", () => {
+    assert.ok(source.includes("new FormData(e.currentTarget)"));
+    assert.ok(source.includes('required'));
+    assert.ok(source.includes("disabled={loading}"));
+  });
+
+  it("centers the password-visibility control inside the password field", () => {
+    assert.match(styles, /\.admin-login-password-input\s*\{[^}]*height:\s*3rem;/s);
+    assert.match(styles, /\.admin-login-password-input input\s*\{[^}]*display:\s*block;/s);
+    assert.match(styles, /\.admin-login-password-toggle\s*\{[^}]*transform:\s*translateY\(-50%\);/s);
   });
 
   it("does not apply the split shell to forced password change", () => {

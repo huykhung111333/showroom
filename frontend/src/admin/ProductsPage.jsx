@@ -76,6 +76,7 @@ export function ProductListPage({ adminApiKey, cacheScope = null, search, onNavi
     invalidateCache,
   } = useAdminResourceList({ adminApiKey, cacheScope, list: "products", search: catalogSearch, loadPage });
   const loading = initialLoading || refreshing;
+  const hasFatalListError = !initialLoading && listError && !hasLoadedResponse;
 
   function updateStatusFilter(value) {
     catalog.navigate({ status: value });
@@ -256,7 +257,7 @@ export function ProductListPage({ adminApiKey, cacheScope = null, search, onNavi
       )}
 
       {new URLSearchParams(search).get("message") && <p className="admin-success">{new URLSearchParams(search).get("message")}</p>}
-      {!initialLoading && listError && (
+      {!hasFatalListError && !initialLoading && listError && (
         <div className="admin-products-list-error">
           <AdminError error={listError} onDismiss={dismissError} />
           <button type="button" className="admin-assets-button" onClick={retryProducts} disabled={loading}>
@@ -265,6 +266,14 @@ export function ProductListPage({ adminApiKey, cacheScope = null, search, onNavi
         </div>
       )}
 
+      {hasFatalListError ? (
+        <ProductListFailure
+          error={listError}
+          retrying={loading}
+          onRetry={retryProducts}
+          retryLabel={loading ? t("products.retrying") : t("products.retry")}
+        />
+      ) : (
       <AdminListWorkspace
         className="admin-products-workspace"
         filtersOpen={filtersOpen}
@@ -473,7 +482,23 @@ export function ProductListPage({ adminApiKey, cacheScope = null, search, onNavi
           </div>
         )}
       </AdminListWorkspace>
+      )}
     </section>
+  );
+}
+
+function ProductListFailure({ error, retrying, onRetry, retryLabel }) {
+  return (
+    <div className="admin-list-failure">
+      <div className="admin-list-failure__card">
+        <AdminError error={error} />
+        <div className="admin-list-failure__actions">
+          <button type="button" className="admin-assets-button admin-assets-button--primary" onClick={onRetry} disabled={retrying}>
+            {retryLabel}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

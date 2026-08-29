@@ -1,13 +1,12 @@
-import { Component, Suspense, useEffect, useMemo } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
+import { TransformControls, useGLTF } from "@react-three/drei";
 import { Box3, CanvasTexture, Vector3 } from "three";
 import { createMeshSurfaceAnchor, selectFrontFacingHit } from "../../canvas/hotspotAnchors";
 import { enableModelShadows } from "../../canvas/modelShadows";
 import { ProductEnvironment } from "../../canvas/ProductEnvironment";
-import { ProductDaylightRoom } from "../../canvas/ProductDaylightRoom";
 import { ProductLightingRig } from "../../canvas/ProductLightingRig";
-import { isDaylightRoomVisible } from "../../canvas/productLighting";
+import { ProductExperienceRoom } from "../../canvas/ProductExperienceRoom";
 import { HotspotPlacer } from "./HotspotPlacer";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import {
@@ -22,6 +21,8 @@ import {
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "../../viewer/environmentDisplay";
+import { transformProductFrame } from "../../canvas/productExperienceTransform";
+import { useProductExperienceGrounding } from "../../canvas/useProductExperienceGrounding";
 
 function ShowcaseBackground() {
   const { scene } = useThree();
@@ -45,7 +46,10 @@ function ShowcaseBackground() {
   return null;
 }
 
-function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMaterialTargetName, url }) {
+function ProductModel({
+  activeColor, activeMaterial, onModelReady, onTransformCommit, onTransformDragging,
+  productTransform, roomCollisionRoot, selectedMaterialTargetName, showTransformGizmo, transformTool, url,
+}) {
   const { scene } = useGLTF(url);
   const { camera } = useThree();
   const editorMode = useProductEditorStore((s) => s.editorMode);
@@ -142,15 +146,68 @@ function ProductModel({ activeColor, activeMaterial, onModelReady, selectedMater
 
   const materialOptions = useMemo(() => collectModelMaterialOptions(cloned), [cloned]);
 
-  useEffect(() => {
-    onModelReady?.({ frame, materialOptions, url });
-  }, [frame, materialOptions, onModelReady, url]);
+  const productGroupRef = useRef(null);
+  const { groundingOffsetY, position, transform } = useProductExperienceGrounding({
+    productGroupRef,
+    productTransform,
+    roomRoot: roomCollisionRoot,
+  });
+  const renderedTransform = useMemo(() => ({ ...transform, position }), [position, transform]);
 
-  return (
-    <group position={offset} scale={[scale, scale, scale]} onClick={handleSurfaceClick}>
-      <primitive object={cloned} />
+  useEffect(() => {
+    onModelReady?.({ frame: transformProductFrame(frame, renderedTransform), materialOptions, url });
+  }, [frame, materialOptions, onModelReady, renderedTransform, url]);
+
+  const productGroup = (
+    <group ref={productGroupRef} position={position} rotation={transform.rotation} scale={transform.scale}>
+      <group position={offset} scale={[scale, scale, scale]} onClick={handleSurfaceClick}>
+        <primitive object={cloned} />
+      </group>
     </group>
   );
+
+  // TransformControls must never intercept the surface clicks used by the
+  // Hotspot and Variants editors. Both Experience workspaces that expose
+  // placement tools must mount the same gizmo.
+  const canEditExperienceTransform = ["settings", "view"].includes(editorMode);
+  if (!showTransformGizmo || !canEditExperienceTransform) return productGroup;
+  return (
+    <ExperienceTransformGizmo
+      groundingMode={transform.groundingMode}
+      groundingOffsetY={groundingOffsetY}
+      onCommit={onTransformCommit}
+      onDragging={onTransformDragging}
+      tool={transformTool}
+    >
+      {productGroup}
+    </ExperienceTransformGizmo>
+  );
+}
+
+function ExperienceTransformGizmo({ children, groundingMode, groundingOffsetY, onCommit, onDragging, tool }) {
+  const controlsRef = useRef(null);
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return undefined;
+    const handleDragging = (event) => onDragging?.(event.value === true);
+    const handleMouseUp = () => {
+      const object = controls.object;
+      if (!object) return;
+      onCommit?.({
+        groundingMode,
+        position: [object.position.x, object.position.y - groundingOffsetY, object.position.z],
+        rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+        scale: object.scale.toArray(),
+      });
+    };
+    controls.addEventListener("dragging-changed", handleDragging);
+    controls.addEventListener("mouseUp", handleMouseUp);
+    return () => {
+      controls.removeEventListener("dragging-changed", handleDragging);
+      controls.removeEventListener("mouseUp", handleMouseUp);
+    };
+  }, [groundingMode, groundingOffsetY, onCommit, onDragging]);
+  return <TransformControls ref={controlsRef} mode={tool}>{children}</TransformControls>;
 }
 
 function ModelFallback() {
@@ -191,20 +248,22 @@ class ModelErrorBoundary extends Component {
 
 export function EditorScene({
   activeColor, activeMaterial, modelUrl, draftConfig, environmentRetryToken = 0, environmentTimedOut = false,
-  modelRetryToken = 0, modelTimedOut = false, selectedMaterialTargetName, viewMode,
-  onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, qualityProfile, lightingTarget,
+  modelRetryToken = 0, modelTimedOut = false, roomRetryToken = 0, roomTimedOut = false, selectedMaterialTargetName, viewMode,
+  onEnvironmentError, onEnvironmentReady, onModelError, onModelReady, onRoomCollisionRoot, onRoomError, onRoomReady,
+  onTransformCommit, onTransformDragging, qualityProfile, lightingTarget, roomCollisionRoot, transformTool,
 }) {
   const floor = draftConfig?.floorConfig ?? {};
   const lighting = draftConfig?.lightingConfig ?? {};
+  const experienceConfig = draftConfig?.experienceConfig ?? null;
   const environmentConfig = draftConfig?.environmentConfig ?? null;
 
   const isShowcase = viewMode === "showcase";
-  const daylightRoomVisible = isDaylightRoomVisible(lighting, viewMode);
-  const showHdrBackground = !daylightRoomVisible && shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = !daylightRoomVisible && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const isExperience = viewMode === "experience";
+  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode);
+  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const showFloor = !daylightRoomVisible && !isShowcase && floor.visible !== false;
-  const showGrid  = !daylightRoomVisible && !isShowcase && floor.showGrid !== false;
+  const showFloor = !isExperience && !isShowcase && floor.visible !== false;
+  const showGrid  = !isExperience && !isShowcase && floor.showGrid !== false;
 
   return (
     <>
@@ -222,7 +281,14 @@ export function EditorScene({
         timedOut={environmentTimedOut}
       />
       {showFallbackBackground && <ShowcaseBackground />}
-      {daylightRoomVisible && <ProductDaylightRoom />}
+      {isExperience && <ProductExperienceRoom
+        onCollisionRoot={onRoomCollisionRoot}
+        onError={onRoomError}
+        onReady={onRoomReady}
+        retryToken={roomRetryToken}
+        timedOut={roomTimedOut}
+        url={experienceConfig?.roomUrl}
+      />}
 
       {/* Floor grid */}
       {showGrid && (
@@ -255,7 +321,13 @@ export function EditorScene({
               activeColor={activeColor}
               activeMaterial={activeMaterial}
               onModelReady={onModelReady}
+              onTransformCommit={onTransformCommit}
+              onTransformDragging={onTransformDragging}
+              productTransform={experienceConfig?.productTransform}
+              roomCollisionRoot={roomCollisionRoot}
               selectedMaterialTargetName={selectedMaterialTargetName}
+              showTransformGizmo={isExperience && Boolean(experienceConfig?.roomUrl)}
+              transformTool={transformTool}
               url={modelUrl}
             />
           </Suspense>

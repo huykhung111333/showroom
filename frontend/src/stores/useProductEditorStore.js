@@ -15,7 +15,7 @@ const AUTOSAVE_DELAY_MS = 1500;
 // Successive updateConfig() calls closer together than this share one undo
 // entry — groups a single slider-drag/keystroke-burst gesture into one step.
 const UNDO_COALESCE_MS = 600;
-const EDITOR_MODES = ["settings", "asset", "gallery", "variants", "intro", "hotspot", "preview"];
+const EDITOR_MODES = ["settings", "view", "asset", "gallery", "variants", "intro", "hotspot", "preview"];
 export const ORIGINAL_COLOR_ID = "original";
 const ORIGINAL_COLOR = {
   id: ORIGINAL_COLOR_ID,
@@ -86,6 +86,8 @@ export const useProductEditorStore = create((set, get) => ({
     status: "idle", // idle | loading | ready | failed — see reportActiveModelStatus
   },
   selectedMaterialTargetName: null,
+  experienceTransformTool: "translate",
+  experienceCameraSafetyStatus: "idle",
   previewColorId: null,
   previewMaterialId: null,
   undoToast: null,
@@ -226,6 +228,8 @@ export const useProductEditorStore = create((set, get) => ({
         status: base.modelAssetId || base.modelUrl || productMeta?.modelUrl ? "ready" : "idle",
       },
       selectedMaterialTargetName: null,
+      experienceTransformTool: "translate",
+      experienceCameraSafetyStatus: "idle",
       previewColorId: base.defaultColorId ?? null,
       previewMaterialId: base.defaultMaterialId ?? null,
       undoToast: null,
@@ -423,6 +427,16 @@ export const useProductEditorStore = create((set, get) => ({
 
   setCurrentCameraState(cameraState) {
     set({ currentCameraState: cameraState ?? null });
+  },
+
+  setExperienceTransformTool(tool) {
+    if (["translate", "rotate", "scale"].includes(tool)) set({ experienceTransformTool: tool });
+  },
+
+  setExperienceCameraSafetyStatus(status) {
+    if (["idle", "ready", "constrained", "warning", "custom"].includes(status)) {
+      set({ experienceCameraSafetyStatus: status });
+    }
   },
 
   setModelFrame(frame) {

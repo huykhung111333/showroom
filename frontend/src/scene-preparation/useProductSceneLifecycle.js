@@ -32,11 +32,15 @@ export function useProductSceneLifecycle({ generation, manifest, timeouts = {} }
 
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 
-  return {
+  // Callers pass these callbacks into Suspense children. Preserve their
+  // container identity across parent-only renders; otherwise those children
+  // re-run their ready effects, write the same model frame, and trigger the
+  // next parent render forever.
+  return useMemo(() => ({
     state,
     reportResourceReady: controller.reportResourceReady,
     reportResourceFailed: controller.reportResourceFailed,
     retryResource: controller.retryResource,
     completeRendererPreparation: controller.completeRendererPreparation,
-  };
+  }), [controller, state]);
 }

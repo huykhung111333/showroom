@@ -16,13 +16,14 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   Box,
-  Check,
   ChevronLeft,
   Grid2X2,
   List,
   Search,
   MapPinned,
   MousePointerClick,
+  Pause,
+  Play,
   Share2,
   X,
 } from "lucide-react";
@@ -105,7 +106,6 @@ function LegacyProductRedirect() {
 }
 
 function ChromeLayout() {
-  const { t } = useTranslation("public");
   const location = useLocation();
   const variant = location.pathname === "/" ? "landing" : "content";
   return (
@@ -114,8 +114,48 @@ function ChromeLayout() {
       <main id="public-main">
         <Outlet />
       </main>
-      <footer className="public-footer">{t("footer.tagline")}</footer>
+      <PublicFooter />
     </div>
+  );
+}
+
+function PublicFooter() {
+  const { t } = useTranslation("public");
+  const year = new Date().getFullYear();
+
+  return (
+    <footer className="public-footer">
+      <div className="public-footer__main">
+        <div className="public-footer__brand">
+          <Link to="/">SHOWROOM / 3D</Link>
+          <p>{t("footer.tagline")}</p>
+        </div>
+        <nav className="public-footer__navigation" aria-label={t("footer.navigationLabel")}>
+          <h2 className="public-footer__heading">{t("footer.explore")}</h2>
+          <Link to="/">{t("nav.home")}</Link>
+          <Link to="/products">{t("nav.products")}</Link>
+          <Link to="/showrooms">{t("nav.showrooms")}</Link>
+        </nav>
+        <section className="public-footer__studio">
+          <h2 className="public-footer__heading">{t("footer.studioLabel")}</h2>
+          <p>{t("footer.studioDescription")}</p>
+          <Link to="/products">{t("footer.studioLink")}</Link>
+        </section>
+        <section className="public-footer__contact">
+          <h2 className="public-footer__heading">{t("footer.contactLabel")}</h2>
+          <p>{t("footer.contactDescription")}</p>
+          <Link to="/showrooms">{t("footer.contactLink")}</Link>
+        </section>
+        <Link className="public-footer__cta" to="/showrooms">
+          {t("footer.cta")}
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="public-footer__meta">
+        <span>{t("footer.copyright", { year })}</span>
+        <a href="#public-main">{t("footer.backToTop")}</a>
+      </div>
+    </footer>
   );
 }
 
@@ -215,9 +255,12 @@ function LandingPage() {
   const showroomsState = usePublishedShowroomsList(6);
   const navigate = useNavigate();
   const [heroQuery, setHeroQuery] = useState("");
+  const [activeHeroIndex, setActiveHeroIndex] = useState(0);
   const landingShowrooms = selectLandingShowrooms(showroomsState.showrooms);
-  const landingShowroomsState = { ...showroomsState, showrooms: landingShowrooms };
-  const featuredShowroom = landingShowrooms[0];
+  const heroShowrooms = landingShowrooms.slice(0, 4);
+  const heroSlides = buildHeroCarouselSlides(heroShowrooms);
+  const resolvedHeroIndex = heroSlides.length > 0 ? activeHeroIndex % heroSlides.length : 0;
+  const featuredShowroom = heroSlides[resolvedHeroIndex]?.showroom;
   const featuredShowroomTo = showroomEnterHref(featuredShowroom);
   const releaseNotesState = usePublishedReleaseNotes(100);
   const [releaseNotesDismissed, setReleaseNotesDismissed] = useState(false);
@@ -253,29 +296,18 @@ function LandingPage() {
         open={releaseNotesOpen}
       />
       <section className="public-landing-hero">
-        <span className="public-landing-hero-index" aria-hidden="true">01 / 04</span>
+        <span className="public-landing-hero-index" aria-hidden="true">
+          {String(resolvedHeroIndex + 1).padStart(2, "0")} / {String(Math.max(heroSlides.length, 1)).padStart(2, "0")}
+        </span>
         <div className="public-landing-hero-copy">
           <Badge className="public-landing-badge" variant="info">
             {t("landing.heroEyebrow")}
           </Badge>
           <h1><span>{t("landing.heroTitleLive")}</span></h1>
           <p>{t("landing.heroDescriptionLive")}</p>
-          <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
-            <input
-              id="public-landing-hero-search"
-              name="q"
-              aria-label={t("landing.searchAriaLabel")}
-              autoComplete="off"
-              onChange={(event) => setHeroQuery(event.target.value)}
-              placeholder={t("landing.searchPlaceholder")}
-              type="search"
-              value={heroQuery}
-            />
-            <button type="submit">{t("landing.searchButton")}</button>
-          </form>
           <div className="public-landing-actions">
-            <Link className="public-landing-button public-landing-button--primary" to={featuredShowroomTo}>
-              {featuredShowroom ? t("landing.ctaFeaturedShowroom") : t("landing.ctaExploreShowrooms")}
+            <Link className="public-landing-button public-landing-button--primary" to={featuredShowroomTo} aria-label={featuredShowroom ? t("landing.ctaFeaturedShowroom") : undefined}>
+              {featuredShowroom ? t("landing.ctaEnterShowroom") : t("landing.ctaExploreShowrooms")}
               <ArrowRight aria-hidden="true" />
             </Link>
             <Link className="public-landing-button public-landing-button--secondary" to="/products">
@@ -283,16 +315,40 @@ function LandingPage() {
               <ArrowRight aria-hidden="true" />
             </Link>
           </div>
-          <div className="public-landing-status" aria-label={t("landing.platformCapabilities")}>
-            <span><Check aria-hidden="true" /> {t("landing.capabilityBrowserBased")}</span>
-            <span><Check aria-hidden="true" /> {t("landing.capabilityShareable")}</span>
-            <span><Check aria-hidden="true" /> {t("landing.capabilityGuided")}</span>
-          </div>
+          <form className="public-landing-hero-search" onSubmit={handleHeroSearchSubmit} role="search">
+            <Search aria-hidden="true" />
+            <input id="public-landing-hero-search" name="q" aria-label={t("landing.searchAriaLabel")} autoComplete="off" onChange={(event) => setHeroQuery(event.target.value)} placeholder={t("landing.searchPlaceholder")} type="search" value={heroQuery} />
+            <button type="submit">{t("landing.searchButton")}</button>
+          </form>
         </div>
-        <FeaturedShowroom state={landingShowroomsState} />
+        <LandingHeroCarousel
+          activeIndex={resolvedHeroIndex}
+          onActiveIndexChange={setActiveHeroIndex}
+          slides={heroSlides}
+        />
       </section>
 
-      <section className="public-landing-section public-landing-journey" aria-labelledby="landing-journey">
+      {landingShowrooms.length > 0 ? (
+        <LandingRevealSection className="public-landing-section public-landing-showrooms" aria-labelledby="landing-showrooms">
+          <div className="public-landing-section-heading">
+            <p>{t("landing.showroomsKicker")}</p>
+            <h2 id="landing-showrooms">{t("landing.showroomsTitle")}</h2>
+            <span>{t("landing.showroomsDescription")}</span>
+          </div>
+          <ShowroomMosaic showrooms={landingShowrooms.slice(0, 3)} />
+        </LandingRevealSection>
+      ) : null}
+
+      <LandingRevealSection className="public-landing-section public-landing-products" aria-labelledby="landing-products">
+        <div className="public-landing-section-heading">
+          <p>{t("landing.productsKicker")}</p>
+          <h2 id="landing-products">{t("landing.productsTitle")}</h2>
+          <span>{t("landing.productsDescription")}</span>
+        </div>
+        <LandingProductState showroom={landingShowrooms[0]} state={productsState} />
+      </LandingRevealSection>
+
+      <LandingRevealSection className="public-landing-section public-landing-journey" aria-labelledby="landing-journey">
         <div className="public-landing-section-heading">
           <p>{t("landing.journeyKicker")}</p>
           <h2 id="landing-journey">{t("landing.journeyTitle")}</h2>
@@ -321,109 +377,257 @@ function LandingPage() {
             description={t("landing.journeyStep3Description")}
           />
         </ol>
-      </section>
+      </LandingRevealSection>
 
-      <section className="public-landing-section public-landing-products" aria-labelledby="landing-products">
-        <div className="public-landing-section-heading">
-          <p>{t("landing.productsKicker")}</p>
-          <h2 id="landing-products">{t("landing.productsTitle")}</h2>
-          <span>{t("landing.productsDescription")}</span>
-        </div>
-        <ProductState state={productsState} limit={3} />
-      </section>
-
-      {landingShowrooms.length > 0 ? (
-        <section className="public-landing-section public-landing-showrooms" aria-labelledby="landing-showrooms">
-          <div className="public-landing-section-heading">
-            <p>{t("landing.showroomsKicker")}</p>
-            <h2 id="landing-showrooms">{t("landing.showroomsTitle")}</h2>
-            <span>{t("landing.showroomsDescription")}</span>
-          </div>
-          <ShowroomPreviewState limit={3} state={landingShowroomsState} />
-        </section>
-      ) : null}
-
-      <section className="public-landing-cta">
+      <LandingRevealSection className="public-landing-cta">
         <p>{t("landing.ctaKicker")}</p>
         <h2>{t("landing.ctaTitle")}</h2>
         <Link className="public-landing-button public-landing-button--primary" to="/showrooms">
           {t("landing.ctaButton")}
           <ArrowRight aria-hidden="true" />
         </Link>
-      </section>
+      </LandingRevealSection>
     </div>
   );
 }
 
-function FeaturedShowroom({ state }) {
-  const { t } = useTranslation("public");
+function LandingRevealSection({ children, className, ...props }) {
+  const sectionRef = useRef(null);
+  const [isRevealed, setIsRevealed] = useState(() => (
+    typeof window === "undefined"
+    || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    || !("IntersectionObserver" in window)
+  ));
 
-  if (state.loading) {
-    return (
-      <div className="public-landing-featured public-landing-featured--loading" aria-busy="true" aria-label={t("landing.featuredLoading")}>
-        <span className="public-landing-featured__visual skeleton" />
-        <div className="public-landing-featured__body">
-          <span className="skeleton" />
-          <span className="skeleton" />
-          <span className="skeleton" />
-        </div>
-      </div>
-    );
-  }
-
-  const showroom = state.showrooms[0];
-  if (!showroom) {
-    return (
-      <aside className="public-landing-featured public-landing-featured--fallback">
-        <span className="public-landing-featured__visual" aria-hidden="true">
-          <img src="/images/landing/showroom-fallback-v1.webp" alt="" decoding="async" fetchPriority="high" loading="eager" />
-        </span>
-        <div className="public-landing-featured__body">
-          <p className="public-landing-featured__eyebrow">{t("landing.featuredKicker")}</p>
-          <h2>{t("landing.featuredFallbackTitle")}</h2>
-          <p>{state.error ? t("landing.featuredError") : t("landing.featuredFallbackDescription")}</p>
-          <Link className="public-landing-featured__action" to="/showrooms">
-            {t("landing.ctaExploreShowrooms")} <ArrowRight aria-hidden="true" />
-          </Link>
-        </div>
-      </aside>
-    );
-  }
-
-  const enterTo = showroomEnterHref(showroom);
-  const description = showroom.description ?? t("showrooms.fallbackDescription", { count: showroom.placementCount ?? 0 });
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (
+      !section
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      || !("IntersectionObserver" in window)
+    ) return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsRevealed(entry.isIntersecting);
+    }, { rootMargin: "0px 0px -5%", threshold: 0.05 });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <article className="public-landing-featured">
-      <Link className="public-landing-featured__visual" to={enterTo} aria-label={t("landing.featuredAriaLabel", { name: showroom.name })}>
-        <LandingHeroVisual url={showroom.thumbnailUrl} visual={showroom.visual} />
-      </Link>
-      <div className="public-landing-featured__body">
-        <p className="public-landing-featured__eyebrow">{t("landing.featuredKicker")}</p>
-        <h2>{showroom.name}</h2>
-        <div className="public-landing-featured__meta">
-          <span>{t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}</span>
-          <span>{t("showrooms.placementsCount", { count: showroom.placementCount ?? 0 })}</span>
-        </div>
-        <p>{description}</p>
-        <Link className="public-landing-featured__action" to={enterTo}>
-          {t("landing.ctaEnterShowroom")} <ArrowRight aria-hidden="true" />
-        </Link>
-      </div>
-    </article>
+    <section
+      {...props}
+      className={`${className} public-landing-reveal${isRevealed ? " is-revealed" : ""}`}
+      ref={sectionRef}
+    >
+      {children}
+    </section>
   );
 }
 
-function LandingHeroVisual({ url, visual }) {
-  const { t } = useTranslation("public");
-  const [imageFailed, setImageFailed] = useState(false);
+const LANDING_HERO_FALLBACK_IMAGES = [
+  "/images/landing/hero-showroom-fallback-v2.webp",
+  "/images/landing/showroom-detail-v1.webp",
+  "/images/landing/journey-space-v1.webp",
+];
 
-  if (!url || imageFailed) return <MapPinned aria-hidden="true" />;
+function buildHeroCarouselSlides(showrooms) {
+  const slides = showrooms.flatMap((showroom) => {
+    const imageUrls = [
+      ...(showroom.gallery ?? []).map((image) => image?.url),
+      showroom.visual?.isAutoGenerated ? null : showroom.thumbnailUrl,
+    ].filter(Boolean);
+    const uniqueImageUrls = [...new Set(imageUrls)].slice(0, 3);
+    return uniqueImageUrls.map((imageUrl, imageIndex) => ({
+      id: `${showroom.id}-${imageIndex}`,
+      imageUrl,
+      showroom,
+    }));
+  });
+
+  const usedImageUrls = new Set(slides.map((slide) => slide.imageUrl));
+  const anchorShowroom = showrooms[0] ?? null;
+  for (const imageUrl of LANDING_HERO_FALLBACK_IMAGES) {
+    if (slides.length >= 3) break;
+    if (!usedImageUrls.has(imageUrl)) {
+      slides.push({ id: `fallback-${slides.length}`, imageUrl, showroom: anchorShowroom });
+      usedImageUrls.add(imageUrl);
+    }
+  }
+  return slides;
+}
+
+function LandingHeroCarousel({ activeIndex, onActiveIndexChange, slides }) {
+  const { t } = useTranslation("public");
+  const [isPaused, setIsPaused] = useState(false);
+  const [previousSlide, setPreviousSlide] = useState(null);
+  const previousIndexRef = useRef(activeIndex);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => (
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ));
+  const hasMultipleSlides = slides.length > 1;
+  const slide = slides[activeIndex] ?? null;
+  const showroom = slide?.showroom ?? null;
+
+  useEffect(() => {
+    const previousIndex = previousIndexRef.current;
+    if (previousIndex !== activeIndex) {
+      setPreviousSlide(slides[previousIndex] ?? null);
+      previousIndexRef.current = activeIndex;
+    }
+  }, [activeIndex, slides]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const handleChange = (event) => setPrefersReducedMotion(event.matches);
+    mediaQuery.addEventListener("change", handleChange);
+    return () => mediaQuery.removeEventListener("change", handleChange);
+  }, []);
+
+  useEffect(() => {
+    if (!hasMultipleSlides || isPaused || prefersReducedMotion) return undefined;
+    const timer = window.setInterval(() => {
+      onActiveIndexChange((activeIndex + 1) % slides.length);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [activeIndex, hasMultipleSlides, isPaused, onActiveIndexChange, prefersReducedMotion, slides.length]);
+
+  const imageUrl = slide?.imageUrl ?? "/images/landing/hero-showroom-fallback-v2.webp";
+  const enterTo = showroomEnterHref(showroom);
+
   return (
-    <>
-      <img src={url} alt="" decoding="async" fetchPriority="high" loading="eager" onError={() => setImageFailed(true)} />
-      {visual?.isAutoGenerated === true && visual.status === "READY" ? <span className="public-generated-visual-label">{t("visual.autoGenerated")}</span> : null}
-    </>
+    <section
+      aria-label={t("landing.heroCarouselAriaLabel")}
+      aria-roledescription="carousel"
+      className="public-landing-hero__carousel public-landing-hero__visual"
+    >
+      <Link
+        className="public-landing-hero__carousel-slide"
+        to={enterTo}
+        aria-label={showroom ? t("landing.featuredAriaLabel", { name: showroom.name }) : t("landing.ctaExploreShowrooms")}
+      >
+        {previousSlide ? (
+          <img
+            className="public-landing-hero__carousel-image public-landing-hero__carousel-image--previous"
+            src={previousSlide.imageUrl}
+            alt=""
+            aria-hidden="true"
+          />
+        ) : null}
+        <img
+          className="public-landing-hero__carousel-image public-landing-hero__carousel-image--current"
+          src={imageUrl}
+          key={slide?.id ?? "fallback"}
+          alt={showroom && imageUrl !== "/images/landing/hero-showroom-fallback-v2.webp" ? showroom.name : ""}
+          decoding="async"
+          fetchPriority="high"
+          loading="eager"
+          onError={(event) => {
+            event.currentTarget.onerror = null;
+            event.currentTarget.src = "/images/landing/hero-showroom-fallback-v2.webp";
+            event.currentTarget.alt = "";
+          }}
+          onAnimationEnd={() => setPreviousSlide(null)}
+        />
+        <span className="public-landing-hero__caption">
+          {showroom ? showroom.name : t("landing.ctaExploreShowrooms")}
+        </span>
+      </Link>
+      {hasMultipleSlides ? (
+        <div className="public-landing-hero__carousel-controls">
+          <button
+            aria-label={isPaused ? t("landing.heroCarouselPlay") : t("landing.heroCarouselPause")}
+            aria-pressed={isPaused}
+            onClick={() => setIsPaused((paused) => !paused)}
+            type="button"
+          >
+            {isPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+          </button>
+        </div>
+      ) : null}
+      {hasMultipleSlides ? (
+        <div className="public-landing-hero__carousel-indicators" aria-label={t("landing.heroCarouselAriaLabel")}>
+          {slides.map((item, index) => (
+            <button
+              aria-label={t("landing.heroCarouselSlide", { name: item.showroom?.name ?? t("landing.ctaExploreShowrooms") })}
+              aria-current={index === activeIndex ? "true" : undefined}
+              className={index === activeIndex ? "is-active" : ""}
+              key={item.id}
+              onClick={() => onActiveIndexChange(index)}
+              type="button"
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ShowroomMosaic({ showrooms }) {
+  const { t } = useTranslation("public");
+  return (
+    <div className="public-landing-showroom-mosaic">
+      {showrooms.map((showroom, showroomIndex) => {
+        const enterTo = showroomEnterHref(showroom);
+        return (
+          <article className={`public-landing-showroom-mosaic__card public-landing-showroom-mosaic__card--${showroomIndex + 1}`} key={showroom.id}>
+            <Link className="public-landing-showroom-mosaic__cover" to={enterTo}>
+              <img src={showroom.thumbnailUrl} alt={showroom.name} decoding="async" loading="lazy" />
+            </Link>
+            <div className="public-landing-showroom-mosaic__details">
+              <p>{t(`showroom.spaceType.${showroom.spaceType}`, { defaultValue: showroom.spaceType })}</p>
+              <h3><Link to={enterTo}>{showroom.name}</Link></h3>
+              <span>{t("landing.showroomPlacements", { count: showroom.placementCount ?? 0 })}</span>
+            </div>
+            <div className="public-landing-showroom-mosaic__gallery">
+              {showroom.gallery.slice(0, 2).map((image) => (
+                <img key={image.id} src={image.url} alt={image.altText ?? showroom.name} decoding="async" loading="lazy" />
+              ))}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function LandingProductState({ showroom, state }) {
+  const { t } = useTranslation("public");
+  if (state.loading) return <ProductGridSkeleton />;
+  if (state.error) return <ProductsLoadError onRetry={state.retry} />;
+  const products = state.products.slice(0, 2);
+  if (products.length === 0) return <ProductsEmptyState query={state.query} />;
+  const showroomHref = showroomEnterHref(showroom);
+  const showroomName = showroom?.name ?? t("nav.showrooms");
+  const showroomImage = showroom?.thumbnailUrl ?? "/images/landing/showroom-fallback-v1.webp";
+  const showroomDescription = showroom
+    ? t("landing.showroomPlacements", { count: showroom.placementCount ?? 0 })
+    : t("landing.showroomFallbackDescription");
+  return (
+    <div className="public-landing-products-layout has-showroom-feature">
+      <article className="public-landing-showroom-feature">
+        <Link to={showroomHref}>
+          <img src={showroomImage} alt={showroom ? showroomName : ""} decoding="async" loading="lazy" />
+        </Link>
+        <div>
+          <p>{showroom ? t("landing.showroomStatus") : t("landing.showroomsKicker")}</p>
+          <h3>{showroomName}</h3>
+          <span>{showroomDescription}</span>
+          <Link to={showroomHref}>{showroom ? t("landing.ctaEnterShowroom") : t("landing.ctaExploreShowrooms")} <ArrowRight aria-hidden="true" /></Link>
+        </div>
+      </article>
+      {products.map((product, index) => (
+        <article className={`public-landing-product-card public-landing-product-card--${index + 1}`} key={product.id}>
+          <Link to={`/products/${encodeURIComponent(product.id)}`}>
+            <PublicCardVisual url={product.thumbnailUrl} visual={product.visual} Fallback={Box} />
+          </Link>
+          <div>
+            <h3>{product.name}</h3>
+            <p>{product.description}</p>
+            <Link to={getProductQuickViewUrl(product.id, new URLSearchParams())}>{t("products.viewProduct")} <ArrowRight aria-hidden="true" /></Link>
+          </div>
+        </article>
+      ))}
+    </div>
   );
 }
 
@@ -470,17 +674,6 @@ function ProductsPage() {
     );
   }, [setSearchParams]);
 
-  const handleOpenPreviewRecommendation = useCallback(function handleOpenPreviewRecommendation(productId) {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("preview", productId);
-        return next;
-      },
-      { replace: true },
-    );
-  }, [setSearchParams]);
-
   return (
     <section className="public-section public-page-intro public-products-page">
       <ProductsPageHeader />
@@ -505,7 +698,6 @@ function ProductsPage() {
       {previewProductId && (
         <ProductQuickViewModal
           onClose={handleClosePreview}
-          onOpenRecommendation={handleOpenPreviewRecommendation}
           product={previewProduct}
           productId={previewProductId}
           recommendations={productsState.products}
@@ -804,14 +996,15 @@ function PublicProductViewerPage({ productId, previewToken }) {
   );
 }
 
-function ProductQuickViewModal({ onClose, onOpenRecommendation, product, productId, recommendations }) {
+function ProductQuickViewModal({ onClose, product, productId, recommendations }) {
   const { t } = useTranslation("public");
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
   const previousFocusRef = useRef(null);
   const [configRetryNonce, setConfigRetryNonce] = useState(0);
+  const activeProductId = productId;
   const [state, setState] = useState({ product: null, loading: true, error: null });
-  const productName = state.product?.name ?? product?.name ?? productId;
+  const productName = state.product?.name ?? product?.name ?? activeProductId;
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement;
@@ -823,6 +1016,9 @@ function ProductQuickViewModal({ onClose, onOpenRecommendation, product, product
 
     function handleCancel(event) {
       event.preventDefault();
+      // Closing the native dialog first avoids leaving its top-layer element
+      // behind while the query-param navigation unmounts this component.
+      if (dialog.open) dialog.close();
       onClose();
     }
 
@@ -836,7 +1032,7 @@ function ProductQuickViewModal({ onClose, onOpenRecommendation, product, product
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPublishedProductConfig(productId, { signal: controller.signal })
+    fetchPublishedProductConfig(activeProductId, { signal: controller.signal })
       .then((productConfig) => {
         setState({ product: productConfig, loading: false, error: null });
       })
@@ -844,7 +1040,14 @@ function ProductQuickViewModal({ onClose, onOpenRecommendation, product, product
         if (error.name !== "AbortError") setState({ product: null, loading: false, error });
       });
     return () => controller.abort();
-  }, [configRetryNonce, productId]);
+  }, [activeProductId, configRetryNonce]);
+
+  const handleOpenRecommendation = useCallback((nextProductId) => {
+    if (!nextProductId || nextProductId === activeProductId) return;
+    const nextSearch = new URLSearchParams(window.location.search);
+    nextSearch.set("preview", nextProductId);
+    window.location.assign(`${window.location.pathname}?${nextSearch.toString()}${window.location.hash}`);
+  }, [activeProductId]);
 
   function retryConfig() {
     setState({ product: null, loading: true, error: null });
@@ -906,8 +1109,8 @@ function ProductQuickViewModal({ onClose, onOpenRecommendation, product, product
             </div>
             <Suspense fallback={null}>
               <QuickViewRecommendationPanel
-                currentProductId={state.product?.id ?? productId}
-                onOpen={onOpenRecommendation}
+                currentProductId={state.product?.id ?? activeProductId}
+                onOpen={handleOpenRecommendation}
                 products={recommendations}
               />
             </Suspense>
@@ -950,6 +1153,9 @@ function QuickViewDemoDetails({ product }) {
         <h2>{product.name}</h2>
         <p>{description}</p>
       </div>
+      <p className="public-product-quick-view__details-disclaimer" role="note">
+        {t("quickView.demo.disclaimer")}
+      </p>
       <div className="public-product-quick-view__details-metrics" aria-label={t("quickView.demo.metricsAriaLabel")}>
         <span><strong>{QUICK_VIEW_LAYOUT_DEMO.views}</strong>{t("quickView.demo.views")}</span>
         <span><strong>{QUICK_VIEW_LAYOUT_DEMO.favorites}</strong>{t("quickView.demo.favorites")}</span>
@@ -1134,7 +1340,7 @@ function PublicCardVisual({ url, visual, Fallback }) {
   if (!url || imageFailed) return <Fallback aria-hidden="true" />;
   return (
     <>
-      <img src={url} alt="" loading="lazy" onError={() => setImageFailed(true)} />
+      <img src={url} alt="" decoding="async" loading="lazy" onError={() => setImageFailed(true)} />
       {visual?.isAutoGenerated === true && visual.status === "READY" ? <span className="public-generated-visual-label">{t("visual.autoGenerated")}</span> : null}
     </>
   );
@@ -1199,7 +1405,12 @@ function usePublishedReleaseNotes(limit = 100) {
   useEffect(() => {
     const controller = new AbortController();
     fetchPublishedReleaseNotes({ signal: controller.signal, query: new URLSearchParams({ limit: String(limit), offset: "0" }) })
-      .then((catalog) => setState({ notes: catalog.data, loading: false }))
+      .then(async (catalog) => {
+        const notes = import.meta.env.DEV
+          ? (await import("../release-notes/developmentReleaseNote.js")).withDevelopmentReleaseNote(catalog.data)
+          : catalog.data;
+        if (!controller.signal.aborted) setState({ notes, loading: false });
+      })
       .catch((error) => {
         if (error.name !== "AbortError") setState({ notes: [], loading: false });
       });
@@ -1360,44 +1571,4 @@ function usePublishedShowroomsList(limit = 12) {
   }, []);
 
   return state;
-}
-
-function ShowroomPreviewState({ limit, state }) {
-  const { t } = useTranslation("public");
-
-  if (state.loading) {
-    return <ProductGridSkeleton />;
-  }
-
-  if (state.error) {
-    return <PublicStatus error>{t("showrooms.previewLoadError")}</PublicStatus>;
-  }
-
-  const showrooms = limit ? state.showrooms.slice(0, limit) : state.showrooms;
-  if (showrooms.length === 0) {
-    return <PublicStatus>{t("showrooms.emptyDefault")}</PublicStatus>;
-  }
-
-  return (
-    <div className="public-catalog-list">
-      {showrooms.map((showroom) => (
-        <article className="public-catalog-card" key={showroom.id}>
-          <Link className="public-catalog-link" to={showroomEnterHref(showroom)}>
-            <span className="public-catalog-thumb public-catalog-thumb--showroom" aria-hidden="true">
-              <PublicCardVisual url={showroom.thumbnailUrl} visual={showroom.visual} Fallback={MapPinned} />
-            </span>
-            <div className="public-catalog-main">
-              <div className="public-catalog-meta">
-                <Badge className="public-content-badge" size="sm" variant="info">{t("landing.showroomStatus")}</Badge>
-                <span>{t("landing.showroomPlacements", { count: showroom.placementCount ?? 0 })}</span>
-              </div>
-              <h2>{showroom.name}</h2>
-              <p>{showroom.description ?? t("landing.showroomFallbackDescription")}</p>
-            </div>
-            <span className="public-catalog-action">{t("landing.ctaEnterShowroom")} <ArrowRight aria-hidden="true" /></span>
-          </Link>
-        </article>
-      ))}
-    </div>
-  );
 }
