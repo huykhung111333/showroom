@@ -38,6 +38,7 @@ export const assetReferenceInclude = {
   showroomPlacements: { select: { id: true, showroomId: true, instanceLabel: true } },
   showroomTemplates: { select: { id: true, name: true } },
   showroomTemplateThumbnails: { select: { id: true, name: true } },
+  releaseNoteImages: { select: { id: true, releaseNote: { select: { title: true } } } },
   previewOutputJobs: { select: { id: true } },
   tags: { select: { tag: true } },
   ...previewJobInclude,
@@ -88,6 +89,7 @@ export function serializeAsset(req, asset, extraReferences) {
     showroomPlacements: undefined,
     showroomTemplates: undefined,
     showroomTemplateThumbnails: undefined,
+    releaseNoteImages: undefined,
     previewSourceJobs: undefined,
     previewOutputJobs: undefined,
   };
@@ -129,6 +131,11 @@ export function collectAssetReferenceEntries(asset, extraReferences) {
         type: "SHOWROOM_TEMPLATE_THUMBNAIL",
         id: item.id,
         name: item.name,
+      })),
+      ...(asset.releaseNoteImages ?? []).map((item) => ({
+        type: "RELEASE_NOTE_IMAGE",
+        id: item.id,
+        name: item.releaseNote?.title ?? null,
       })),
       ...(asset.previewSourceJobs ?? []).map((item) => ({
         type: "PREVIEW_SOURCE",
@@ -265,6 +272,7 @@ export function isAssetReferenced(asset) {
     (asset.showroomPlacements?.length ?? 0) > 0 ||
     (asset.showroomTemplates?.length ?? 0) > 0 ||
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
+    (asset.releaseNoteImages?.length ?? 0) > 0 ||
     (asset.previewSourceJobs?.length ?? 0) > 0 ||
     (asset.previewOutputJobs?.length ?? 0) > 0
   );

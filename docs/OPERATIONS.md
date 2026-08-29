@@ -71,6 +71,16 @@ Important groups:
 - `GET /api/health`: operator detail including dependencies; do not use it as a
   liveness restart trigger.
 
+### Release notes
+
+The additive migration `20260829090000_add_release_notes` creates release-note
+and image-reference tables. Render applies Prisma migrations in its configured
+pre-deploy command, before the new frontend is served. Roll back application
+code independently if needed; do not drop release-note tables or rewrite
+published-note history. Public notes are served through `GET /api/release-notes`
+with `Cache-Control: no-store` so a newly published note is discoverable on the
+next home-page visit.
+
 `render.yaml` configures Render's single HTTP health check as `/api/ready`,
 because Render uses it to decide when to route traffic. Configure any separate
 uptime/liveness monitor to call `/api/live`; verify that provider setting during

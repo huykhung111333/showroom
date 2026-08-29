@@ -30,6 +30,9 @@ const hasAdminCreds = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 // public surface. Fork/branch runs without the secret leave it unset and still
 // skip transparently.
 const REQUIRE_ADMIN = process.env.SMOKE_REQUIRE_ADMIN === "1" || process.argv.includes("--require-admin");
+const REQUEST_TIMEOUT_MS = 20_000;
+const HEALTH_RETRY_ATTEMPTS = 12;
+const HEALTH_RETRY_DELAY_MS = 10_000;
 const { adminFetch } = hasAdminCreds
   ? createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
   : { adminFetch: null };
@@ -54,11 +57,30 @@ function skip(label, reason) {
 }
 
 async function get(url, headers = {}) {
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const body = res.headers.get("content-type")?.includes("json")
     ? await res.json().catch(() => null)
     : await res.text().catch(() => null);
   return { status: res.status, headers: res.headers, body };
+}
+
+async function getHealthWithRetry(url) {
+  let lastResponse = null;
+  let lastError = null;
+  for (let attempt = 1; attempt <= HEALTH_RETRY_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await get(url);
+      if (response.status === 200) return response;
+      lastResponse = response;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < HEALTH_RETRY_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, HEALTH_RETRY_DELAY_MS));
+    }
+  }
+  if (lastResponse) return lastResponse;
+  throw lastError ?? new Error("health request failed");
 }
 
 // ── 1. Health ────────────────────────────────────────────────────────────────
@@ -67,7 +89,7 @@ async function checkHealth() {
   console.log("\n[health]");
   let res;
   try {
-    res = await get(`${BACKEND_URL}/api/health`);
+    res = await getHealthWithRetry(`${BACKEND_URL}/api/health`);
   } catch (err) {
     fail("GET /api/health reachable", err.message);
     return false;
@@ -187,7 +209,7 @@ async function checkRangeReads(assets) {
     const url = asset.publicUrl;
     if (!url) { fail(`Range read ${asset.key}`, "no publicUrl in response"); continue; }
     try {
-      const res = await fetch(url, { headers: { Range: "bytes=0-11" } });
+      const res = await fetch(url, { headers: { Range: "bytes=0-11" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       [206, 200].includes(res.status)
         ? ok(`Range read ${asset.key} → ${res.status}`)
         : fail(`Range read ${asset.key}`, `got ${res.status}`);
@@ -225,7 +247,7 @@ async function checkWorkerPrivatePrefixes() {
 
   for (const path of blocked) {
     try {
-      const res = await fetch(`${WORKER_URL}/${path}`);
+      const res = await fetch(`${WORKER_URL}/${path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       res.status === 404
         ? ok(`Worker blocks /${path} → 404`)
         : fail(`Worker blocks /${path} → 404`, `got ${res.status}`);

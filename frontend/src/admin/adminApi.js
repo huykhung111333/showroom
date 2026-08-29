@@ -37,6 +37,36 @@ export async function logoutAdmin() {
   }
 }
 
+// --- Release notes ---
+
+export function loadAdminReleaseNotes(adminApiKey, options = {}) {
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return fetchJson(`/admin/release-notes?${params}`, { ...options, adminApiKey });
+}
+
+export function loadAdminReleaseNote(id, adminApiKey, options = {}) {
+  return fetchJson(`/admin/release-notes/${encodeURIComponent(id)}`, { ...options, adminApiKey });
+}
+
+export function createReleaseNote(payload, adminApiKey) {
+  return fetchJson("/admin/release-notes", { method: "POST", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function updateReleaseNote(id, payload, adminApiKey) {
+  return fetchJson(`/admin/release-notes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload), adminApiKey });
+}
+
+export function publishReleaseNote(id, adminApiKey) {
+  return fetchJson(`/admin/release-notes/${encodeURIComponent(id)}/publish`, { method: "POST", adminApiKey });
+}
+
+export function archiveReleaseNote(id, adminApiKey) {
+  return fetchJson(`/admin/release-notes/${encodeURIComponent(id)}/archive`, { method: "POST", adminApiKey });
+}
+
 // Self-service password change. Also the only way out of a fresh account's
 // forced PENDING_PASSWORD_CHANGE status (see AdminApp's login gate).
 export async function changePassword(currentPassword, newPassword) {

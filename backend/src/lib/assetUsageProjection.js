@@ -24,6 +24,7 @@ const RELATION_TYPES = [
   ["showroomPlacements", "SHOWROOM_PLACEMENT"],
   ["showroomTemplates", "SHOWROOM_TEMPLATE_MODEL"],
   ["showroomTemplateThumbnails", "SHOWROOM_TEMPLATE_THUMBNAIL"],
+  ["releaseNoteImages", "RELEASE_NOTE_IMAGE"],
   ["previewSourceJobs", "PREVIEW_SOURCE"],
   ["previewOutputJobs", "PREVIEW_OUTPUT"],
 ];

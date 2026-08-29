@@ -28,6 +28,8 @@ import adminEnvironmentRoutes from "./routes/adminEnvironmentRoutes.js";
 import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
 import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
+import adminReleaseNoteRoutes from "./routes/adminReleaseNoteRoutes.js";
+import releaseNoteRoutes from "./routes/releaseNoteRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
 import { createAccountAuthRouter } from "./routes/accountAuthRoutes.js";
@@ -188,6 +190,7 @@ app.get("/", (req, res) => {
 app.use("/api/products", auditAdminMutation);
 app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
+app.use("/api/release-notes", releaseNoteRoutes);
 app.use("/api/admin/organizations", adminOrganizationRoutes);
 app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin/products", adminProductRoutes);
@@ -200,6 +203,7 @@ app.use("/api/admin/showrooms", adminShowroomRoutes);
 app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
+app.use("/api/admin/release-notes", adminReleaseNoteRoutes);
 
 // Test-only diagnostic: exposes what the EMAIL_PROVIDER=log adapter has
 // "sent" in-process, so E2E tests can retrieve a real verification/reset

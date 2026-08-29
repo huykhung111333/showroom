@@ -89,6 +89,13 @@
     "loadingMore": "Đang tải...",
     "refineSearch": "Hãy thu hẹp tìm kiếm để xem thêm kết quả."
   },
+  "releaseNotes": {
+    "eyebrow": "Có gì mới",
+    "title": "Cập nhật mới nhất",
+    "history": "Các cập nhật trước đó",
+    "close": "Đóng ghi chú phát hành",
+    "acknowledge": "Tiếp tục khám phá"
+  },
   "products": {
     "badge": "Danh mục đã xuất bản",
     "title": "Khám phá sản phẩm của chúng tôi",
