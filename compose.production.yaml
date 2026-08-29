@@ -71,7 +71,8 @@ services:
   frontend:
     image: vuhera-frontend:${RELEASE_TAG:?Production release tag is required}
     build:
-      context: ./frontend
+      context: .
+      dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ${PUBLIC_APP_ORIGIN:?Public application origin is required}
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
