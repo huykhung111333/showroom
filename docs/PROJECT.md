@@ -54,6 +54,12 @@ Implemented and covered in the current checkout:
 - Admin Operations Console with light/dark theme, desktop gate, shared list/form
   primitives, URL-backed server queries, triage overview, audit, users,
   organizations, assets, environments, products, showrooms, and reviews.
+- Release notes are manually authored by `SYSTEM_ADMIN` in a constrained rich
+  document editor (headings, lists, checklists, safe links, and READY IMAGE
+  assets). Drafts can be changed; published notes are immutable and archival
+  removes a note from the public feed without rewriting history. The home-page
+  dialog appears once per new note per browser, while Admin displays the
+  published history on each application load.
 - STAFF authentication through bcrypt, opaque server sessions, httpOnly cookies,
   CSRF, login limits, forced temporary-password change, system/org roles,
   tenant scoping, session revocation, and per-user audit attribution.
