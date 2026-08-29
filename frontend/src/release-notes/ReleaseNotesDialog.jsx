@@ -17,6 +17,7 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
     if (open && !dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
+      dialog.focus({ preventScroll: true });
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
@@ -33,6 +34,7 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
       ref={dialogRef}
+      tabIndex={-1}
     >
       <div className="release-notes-dialog__header">
         <div>

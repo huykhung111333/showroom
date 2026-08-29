@@ -8572,3 +8572,65 @@ label.v2-panel-search {
     margin-top: 2rem;
   }
 }
+/* Compact release-note editorial hierarchy */
+.public-site--landing .release-notes-dialog__note {
+  padding: 0.875rem 0.875rem 0.875rem 1rem;
+}
+
+.public-site--landing .release-notes-dialog__note-meta {
+  gap: 0.35rem;
+  margin-bottom: 0.55rem;
+}
+
+.public-site--landing .release-notes-dialog__status,
+.public-site--landing .release-notes-dialog__note time {
+  padding: 0.22rem 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.03em;
+}
+
+.public-site--landing .release-notes-dialog__note.is-latest h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.28rem;
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+}
+
+.public-site--landing .release-notes-dialog__note.is-history h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.98rem;
+  line-height: 1.2;
+}
+
+.public-site--landing .release-note-document {
+  margin-top: 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.public-site--landing .release-note-document :is(h2, h3, h4) {
+  margin-top: 0.8rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.9rem;
+  line-height: 1.22;
+}
+
+.public-site--landing .release-note-document p { margin: 0.35rem 0; }
+.public-site--landing .release-note-document :is(ul, ol) { margin: 0.45rem 0; }
+.public-site--landing .release-note-document li + li { margin-top: 0.15rem; }
+
+.public-site--landing .release-note-document__change-label {
+  gap: 0.2rem;
+  margin-right: 0.25rem;
+  padding: 0.04rem 0.24rem;
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.035em;
+}
+
+.public-site--landing .release-note-document__change-label::before {
+  width: 0.28rem;
+  height: 0.28rem;
+}

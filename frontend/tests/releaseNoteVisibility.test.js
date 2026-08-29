@@ -10,6 +10,7 @@ import {
 import { getReleaseNoteChangeType, toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
 
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+const releaseNotesDialogSource = readFileSync(new URL("../src/release-notes/ReleaseNotesDialog.jsx", import.meta.url), "utf8");
 
 function createStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -52,6 +53,19 @@ test("a closed public release-notes dialog is not rendered after acknowledgement
     styles,
     /\.public-site--landing \.release-notes-dialog:not\(\[open\]\)\s*\{\s*display:\s*none\s*;/,
   );
+});
+
+test("the latest public release note uses a compact editorial hierarchy", () => {
+  assert.match(styles, /\/\* Compact release-note editorial hierarchy \*\//);
+  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-family:\s*Georgia/);
+  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-size:\s*1\.28rem/);
+  assert.match(styles, /\.public-site--landing \.release-note-document\s*\{[^}]*font-size:\s*0\.82rem/);
+  assert.match(styles, /\.public-site--landing \.release-note-document__change-label\s*\{[^}]*font-size:\s*0\.58rem/);
+});
+
+test("the release-notes dialog receives initial focus instead of its first content link", () => {
+  assert.match(releaseNotesDialogSource, /dialog\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(releaseNotesDialogSource, /tabIndex=\{-1\}/);
 });
 
 test("editor-only Tiptap attributes are removed before a release note is persisted", () => {
