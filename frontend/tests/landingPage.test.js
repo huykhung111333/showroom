@@ -130,3 +130,12 @@ describe("redesigned public landing page", () => {
     assert.match(robots, /Disallow: \/admin\//);
   });
 });
+  it("keeps landing controls compact and readable on mobile", () => {
+    assert.match(styles, /\/\* Landing mobile interaction refinements \*\//);
+    assert.match(styles, /\.public-site--landing \.public-landing-hero-index\s*\{[^}]*position:\s*static/);
+    assert.match(styles, /\.public-site--landing \.public-landing-hero-search button\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+    assert.match(styles, /\.public-site--landing \.public-landing-hero__carousel-controls button\s*\{[^}]*background:\s*transparent/);
+    assert.match(styles, /\.public-site--landing \.public-landing-journey-step__icon\s*\{[^}]*position:\s*absolute/);
+    assert.match(styles, /\.public-site--landing \.public-footer__navigation\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(styles, /\.public-site--landing \.public-header \.language-switcher\s*\{[^}]*grid-column:\s*2/);
+  });
