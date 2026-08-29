@@ -17,6 +17,7 @@
  */
 export function createAdminClient({ apiBase, username, password }) {
   const base = apiBase.replace(/\/+$/, "");
+  const requestTimeoutMs = 20_000;
   const cookieJar = new Map();
   let csrfToken = null;
   let loggedIn = false;
@@ -26,6 +27,7 @@ export function createAdminClient({ apiBase, username, password }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ emailOrUsername: username, password }),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
     storeSetCookies(res.headers);
     if (!res.ok) {
@@ -49,6 +51,7 @@ export function createAdminClient({ apiBase, username, password }) {
     const res = await fetch(`${base}${path}`, {
       ...options,
       headers,
+      signal: options.signal ?? AbortSignal.timeout(requestTimeoutMs),
     });
     storeSetCookies(res.headers);
     const body = res.status === 204 ? null : await res.json().catch(() => null);
