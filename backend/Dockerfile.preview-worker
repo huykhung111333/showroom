@@ -31,11 +31,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Install Node dependencies first (layer-cached if package.json unchanged).
-COPY package*.json ./
+COPY backend/package.json backend/package-lock.json ./
 RUN npm ci
 
-COPY prisma ./prisma
-COPY prisma.config.ts ./
+COPY backend/prisma ./prisma
+COPY backend/prisma.config.ts ./
 RUN DATABASE_URL=postgresql://prisma:prisma@127.0.0.1:5432/prisma_build npm run prisma:generate \
     && npm prune --omit=dev
 
@@ -43,7 +43,8 @@ RUN DATABASE_URL=postgresql://prisma:prisma@127.0.0.1:5432/prisma_build npm run 
 RUN npx playwright install chromium
 
 # Copy application source after dependencies to maximise cache reuse.
-COPY . .
+COPY backend .
+COPY shared /shared
 
 RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
     && chown -R app:app /app /ms-playwright

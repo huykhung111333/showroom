@@ -7,12 +7,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./
 RUN npm ci
 
-COPY prisma ./prisma
-COPY prisma.config.ts ./
-COPY src ./src
+COPY backend/prisma ./prisma
+COPY backend/prisma.config.ts ./
+COPY backend/src ./src
+COPY shared /shared
 RUN DATABASE_URL=postgresql://prisma:prisma@127.0.0.1:5432/prisma_build npm run prisma:generate
 
 FROM node:24-bookworm-slim AS api
@@ -26,10 +27,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system app && useradd --system --gid app --home-dir /app app
-COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 RUN npm prune --omit=dev && npm cache clean --force
-COPY --chown=app:app src ./src
+COPY --chown=app:app backend/src ./src
+COPY --chown=app:app shared /shared
 
 USER app
 EXPOSE 4000

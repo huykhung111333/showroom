@@ -21,7 +21,8 @@ services:
   migrate:
     image: vuhera-migrate:${RELEASE_TAG:?Production release tag is required}
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: migrate
     env_file:
       - ${VUHERA_ENV_FILE:-/opt/vuhera/shared/.env.production}
@@ -37,7 +38,8 @@ services:
   api:
     image: vuhera-api:${RELEASE_TAG:?Production release tag is required}
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: api
     env_file:
       - ${VUHERA_ENV_FILE:-/opt/vuhera/shared/.env.production}
@@ -96,8 +98,8 @@ services:
   preview-worker:
     image: vuhera-preview-worker:${RELEASE_TAG:?Production release tag is required}
     build:
-      context: ./backend
-      dockerfile: Dockerfile.preview-worker
+      context: .
+      dockerfile: backend/Dockerfile.preview-worker
     env_file:
       - ${VUHERA_ENV_FILE:-/opt/vuhera/shared/.env.production}
     environment:
