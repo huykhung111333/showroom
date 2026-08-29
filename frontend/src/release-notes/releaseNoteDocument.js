@@ -3,6 +3,27 @@ export const EMPTY_RELEASE_NOTE_DOCUMENT = Object.freeze({
   content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }],
 });
 
+const CHANGE_TYPE_BY_LABEL = new Map([
+  ["moi", "new"],
+  ["cai thien", "improved"],
+  ["cap nhat", "updated"],
+  ["thay doi", "changed"],
+  ["da xoa", "removed"],
+  ["chuyen dich", "moved"],
+  ["new", "new"],
+  ["improved", "improved"],
+  ["updated", "updated"],
+  ["changed", "changed"],
+  ["removed", "removed"],
+  ["moved", "moved"],
+]);
+
+export function getReleaseNoteChangeType(value) {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/gi, "d").toLowerCase();
+  return CHANGE_TYPE_BY_LABEL.get(normalized) ?? null;
+}
+
 export function toEditorDocument(document, assetsById) {
   return transformNodes(document, (node) => {
     if (node.type !== "image") return node;

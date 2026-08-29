@@ -6,7 +6,7 @@ import {
   readSeenReleaseNoteIds,
   shouldRenderReleaseNote,
 } from "../src/release-notes/releaseNoteVisibility.js";
-import { toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
+import { getReleaseNoteChangeType, toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
 
 function createStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -32,6 +32,16 @@ test("malformed saved browser data does not block release notes", () => {
 test("earlier release notes stay hidden until the history toggle is expanded", () => {
   assert.deepEqual([0, 1, 2].map((index) => shouldRenderReleaseNote(index, false)), [true, false, false]);
   assert.deepEqual([0, 1, 2].map((index) => shouldRenderReleaseNote(index, true)), [true, true, true]);
+});
+
+test("release note change labels resolve to distinct semantic types", () => {
+  assert.equal(getReleaseNoteChangeType("Mới"), "new");
+  assert.equal(getReleaseNoteChangeType("Cải thiện"), "improved");
+  assert.equal(getReleaseNoteChangeType("Cập nhật"), "updated");
+  assert.equal(getReleaseNoteChangeType("Thay đổi"), "changed");
+  assert.equal(getReleaseNoteChangeType("Đã xoá"), "removed");
+  assert.equal(getReleaseNoteChangeType("Chuyển dịch"), "moved");
+  assert.equal(getReleaseNoteChangeType("Nội dung thường"), null);
 });
 
 test("editor-only Tiptap attributes are removed before a release note is persisted", () => {

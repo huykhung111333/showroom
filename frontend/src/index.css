@@ -7087,15 +7087,19 @@ label.v2-panel-search {
    the oversized editorial type scale used by the landing hero. */
 .public-site--landing .release-notes-dialog {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
   width: min(39rem, calc(100vw - 2rem));
-  height: min(40rem, calc(100vh - 2rem));
   max-height: min(40rem, calc(100vh - 2rem));
   border: 1px solid rgba(20, 18, 16, 0.18);
   border-radius: 10px;
   color: var(--public-ink);
   background: var(--public-surface);
   box-shadow: 0 24px 64px rgba(20, 18, 16, 0.28);
+}
+
+.public-site--landing .release-notes-dialog.is-history-expanded {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(40rem, calc(100vh - 2rem));
 }
 
 .public-site--landing .release-notes-dialog::backdrop {
@@ -7144,7 +7148,7 @@ label.v2-panel-search {
   display: grid;
   gap: 0.75rem;
   min-height: 0;
-  max-height: none;
+  max-height: calc(min(40rem, 100vh - 2rem) - 9rem);
   padding: 1rem 1.25rem;
   overflow-x: hidden;
   overflow-y: auto;
@@ -7275,7 +7279,14 @@ label.v2-panel-search {
 .public-site--landing .release-note-document :is(ul, ol) { margin: 0.55rem 0; padding-left: 1.15rem; }
 .public-site--landing .release-note-document li + li { margin-top: 0.2rem; }
 .public-site--landing .release-note-document li::marker { color: var(--public-accent); }
-.public-site--landing .release-note-document li > p > strong:first-child { display: inline-flex; margin-right: 0.35rem; padding: 0.08rem 0.3rem; border: 1px solid rgba(194, 45, 73, 0.28); color: var(--public-accent); background: rgba(194, 45, 73, 0.08); font-size: 0.67rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.public-site--landing .release-note-document__change-label { display: inline-flex; align-items: center; gap: 0.28rem; margin-right: 0.35rem; padding: 0.08rem 0.32rem; border: 1px solid currentColor; font-size: 0.67rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.public-site--landing .release-note-document__change-label::before { width: 0.38rem; height: 0.38rem; border-radius: 50%; background: currentColor; content: ""; }
+.public-site--landing .release-note-document__change-label--new { color: #b4234a; background: #fff0f4; }
+.public-site--landing .release-note-document__change-label--improved { color: #0f766e; background: #ecfdf5; }
+.public-site--landing .release-note-document__change-label--updated { color: #1d4ed8; background: #eff6ff; }
+.public-site--landing .release-note-document__change-label--changed { color: #a16207; background: #fffbeb; }
+.public-site--landing .release-note-document__change-label--removed { color: #b91c1c; background: #fef2f2; }
+.public-site--landing .release-note-document__change-label--moved { color: #7e22ce; background: #faf5ff; }
 .public-site--landing .release-note-document a { display: inline-flex; align-items: center; gap: 0.22rem; color: var(--public-accent); font-weight: 800; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
 .public-site--landing .release-note-document a svg { width: 0.8rem; height: 0.8rem; flex: 0 0 auto; }
 
@@ -7303,7 +7314,7 @@ label.v2-panel-search {
 }
 
 @media (max-width: 560px) {
-  .public-site--landing .release-notes-dialog { width: calc(100vw - 1rem); height: min(40rem, calc(100vh - 1rem)); max-height: calc(100vh - 1rem); }
+  .public-site--landing .release-notes-dialog { width: calc(100vw - 1rem); max-height: calc(100vh - 1rem); }
   .public-site--landing .release-notes-dialog__header,
   .public-site--landing .release-notes-dialog__body,
   .public-site--landing .release-notes-dialog__footer { padding-right: 0.9rem; padding-left: 0.9rem; }

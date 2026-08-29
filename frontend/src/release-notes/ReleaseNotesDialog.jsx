@@ -29,7 +29,7 @@ export function ReleaseNotesDialog({ labels, notes, onClose, open }) {
   return (
     <dialog
       aria-labelledby="release-notes-dialog-title"
-      className="release-notes-dialog"
+      className={`release-notes-dialog${historyExpanded ? " is-history-expanded" : ""}`}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
       ref={dialogRef}
