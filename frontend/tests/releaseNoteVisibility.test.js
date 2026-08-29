@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   getUnseenReleaseNoteIds,
@@ -7,6 +8,8 @@ import {
   shouldRenderReleaseNote,
 } from "../src/release-notes/releaseNoteVisibility.js";
 import { getReleaseNoteChangeType, toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
+
+const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 
 function createStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -42,6 +45,13 @@ test("release note change labels resolve to distinct semantic types", () => {
   assert.equal(getReleaseNoteChangeType("Đã xoá"), "removed");
   assert.equal(getReleaseNoteChangeType("Chuyển dịch"), "moved");
   assert.equal(getReleaseNoteChangeType("Nội dung thường"), null);
+});
+
+test("a closed public release-notes dialog is not rendered after acknowledgement", () => {
+  assert.match(
+    styles,
+    /\.public-site--landing \.release-notes-dialog:not\(\[open\]\)\s*\{\s*display:\s*none\s*;/,
+  );
 });
 
 test("editor-only Tiptap attributes are removed before a release note is persisted", () => {

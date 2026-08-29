@@ -7097,6 +7097,10 @@ label.v2-panel-search {
   box-shadow: 0 24px 64px rgba(20, 18, 16, 0.28);
 }
 
+.public-site--landing .release-notes-dialog:not([open]) {
+  display: none;
+}
+
 .public-site--landing .release-notes-dialog.is-history-expanded {
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: min(40rem, calc(100vh - 2rem));
