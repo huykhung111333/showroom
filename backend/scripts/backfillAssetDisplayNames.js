@@ -9,12 +9,12 @@ if (!process.env.TARGET_ENVIRONMENT) throw new Error("TARGET_ENVIRONMENT is requ
 if (process.env.SHOWROOM_ENVIRONMENT !== process.env.TARGET_ENVIRONMENT) {
   throw new Error("SHOWROOM_ENVIRONMENT must match TARGET_ENVIRONMENT");
 }
-if (production && (!process.argv.includes("--allow-production-write") || !process.argv.includes("--confirm-production-write"))) {
+if (execute && production && (!process.argv.includes("--allow-production-write") || !process.argv.includes("--confirm-production-write"))) {
   throw new Error("Production execution requires --allow-production-write --confirm-production-write");
 }
 
 const assets = await prisma.asset.findMany({
-  where: { metadata: { path: ["name"], equals: null } },
+  where: { deletedAt: null },
   select: {
     id: true, key: true, kind: true, metadata: true,
     uploadSession: { select: { name: true, filename: true } },
@@ -27,7 +27,9 @@ const assets = await prisma.asset.findMany({
   take: 500,
 });
 
-const changes = assets.map((asset) => ({ id: asset.id, name: missingAssetDisplayName(asset) }));
+const changes = assets
+  .filter((asset) => typeof asset.metadata?.name !== "string" || !asset.metadata.name.trim())
+  .map((asset) => ({ id: asset.id, name: missingAssetDisplayName(asset) }));
 if (execute) {
   await prisma.$transaction(changes.map(({ id, name }) => prisma.asset.update({
     where: { id },
