@@ -9002,7 +9002,8 @@ label.v2-panel-search {
   }
 }
 
-/* Compact release-note editorial hierarchy */
+/* Release notes follow the public UI's sans-serif hierarchy: the dialog is
+   distinctive through its overlay and accent, not through a second typeface. */
 .public-site--landing .release-notes-dialog__note {
   padding: 0.875rem 0.875rem 0.875rem 1rem;
 }
@@ -9015,36 +9016,36 @@ label.v2-panel-search {
 .public-site--landing .release-notes-dialog__status,
 .public-site--landing .release-notes-dialog__note time {
   padding: 0.22rem 0.4rem;
-  font-family: var(--mono);
-  font-size: 0.6rem;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 0.68rem;
   letter-spacing: 0.03em;
 }
 
 .public-site--landing .release-notes-dialog__note.is-latest h2 {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.28rem;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 1.2rem;
   font-weight: 700;
-  line-height: 1.14;
-  letter-spacing: -0.025em;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 
 .public-site--landing .release-notes-dialog__note.is-history h2 {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 0.98rem;
-  line-height: 1.2;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 .public-site--landing .release-note-document {
   margin-top: 0.65rem;
-  font-size: 0.82rem;
-  line-height: 1.55;
+  font-size: 0.92rem;
+  line-height: 1.6;
 }
 
 .public-site--landing .release-note-document :is(h2, h3, h4) {
   margin-top: 0.8rem;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 0.9rem;
-  line-height: 1.22;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 .public-site--landing .release-note-document p { margin: 0.35rem 0; }
@@ -9055,8 +9056,8 @@ label.v2-panel-search {
   gap: 0.2rem;
   margin-right: 0.25rem;
   padding: 0.04rem 0.24rem;
-  font-family: var(--mono);
-  font-size: 0.58rem;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 0.62rem;
   letter-spacing: 0.035em;
 }
 

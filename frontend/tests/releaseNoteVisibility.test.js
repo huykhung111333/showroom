@@ -55,12 +55,12 @@ test("a closed public release-notes dialog is not rendered after acknowledgement
   );
 });
 
-test("the latest public release note uses a compact editorial hierarchy", () => {
-  assert.match(styles, /\/\* Compact release-note editorial hierarchy \*\//);
-  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-family:\s*Georgia/);
-  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-size:\s*1\.28rem/);
-  assert.match(styles, /\.public-site--landing \.release-note-document\s*\{[^}]*font-size:\s*0\.82rem/);
-  assert.match(styles, /\.public-site--landing \.release-note-document__change-label\s*\{[^}]*font-size:\s*0\.58rem/);
+test("the latest public release note uses the public UI sans-serif hierarchy", () => {
+  assert.match(styles, /Release notes follow the public UI's sans-serif hierarchy/);
+  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-family:\s*"Segoe UI", Arial, sans-serif/);
+  assert.match(styles, /\.public-site--landing \.release-notes-dialog__note\.is-latest h2\s*\{[^}]*font-size:\s*1\.2rem/);
+  assert.match(styles, /\.public-site--landing \.release-note-document\s*\{[^}]*font-size:\s*0\.92rem/);
+  assert.match(styles, /\.public-site--landing \.release-note-document__change-label\s*\{[^}]*font-size:\s*0\.62rem/);
 });
 
 test("the admin release-notes dialog uses the Admin theme tokens and compact status metadata", () => {
