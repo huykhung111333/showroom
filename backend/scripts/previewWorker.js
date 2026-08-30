@@ -4,6 +4,7 @@ import prisma from "../src/lib/prisma.js";
 import { storageProvider } from "../src/lib/storageProvider.js";
 import { recordAuditEvent } from "../src/lib/audit.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
+import { previewDisplayName } from "../src/lib/assetDisplayName.js";
 import {
   claimNextPreviewJob,
   getLegacyPreviewImageKey,
@@ -84,6 +85,7 @@ async function processOneJob() {
     }
     await storageProvider.putObject(previewKey, imageBuffer, "image/png");
     const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma, { allowSystemPreviewArtifact: true });
+    await prisma.asset.update({ where: { id: imageAsset.id }, data: { metadata: { ...(imageAsset.metadata ?? {}), name: previewDisplayName(job.sourceAsset) } } });
     await markPreviewJobReady(job.id, imageAsset.id, prisma);
     await recordAuditEvent({
       action: "asset.preview-job-state-change",

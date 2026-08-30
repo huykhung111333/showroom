@@ -7,6 +7,7 @@ import prisma from "../src/lib/prisma.js";
 import { storageProvider } from "../src/lib/storageProvider.js";
 import { recordAuditEvent } from "../src/lib/audit.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
+import { previewDisplayName } from "../src/lib/assetDisplayName.js";
 import {
   claimPreviewV2Attempt,
   getPreviewImageKey,
@@ -71,6 +72,7 @@ async function processJob(queueJob) {
     });
     await putPreviewNoClobber(outputKey, webp);
     const imageAsset = await resolveAssetForKey(outputKey, "IMAGE", prisma, { allowSystemPreviewArtifact: true });
+    await prisma.asset.update({ where: { id: imageAsset.id }, data: { metadata: { ...(imageAsset.metadata ?? {}), name: previewDisplayName(claimed.sourceAsset) } } });
     const published = await markPreviewV2Ready(fence, imageAsset.id, prisma);
     await recordAuditEvent({
       action: "asset.preview-v2-state-change", targetType: "Asset", targetId: claimed.sourceAssetId,

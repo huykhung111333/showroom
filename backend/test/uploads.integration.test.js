@@ -104,6 +104,7 @@ test("upload sessions are idempotent and create an Asset only after validation",
     key: uniqueKey(),
     kind: "MODEL",
     filename: "session-model.glb",
+    name: "Session model",
     declaredSizeBytes: 12,
     declaredContentType: "model/gltf-binary",
   };
@@ -159,6 +160,7 @@ test("upload sessions are idempotent and create an Asset only after validation",
   assert.equal(completed.response.status, 200, JSON.stringify(completed.body));
   assert.equal(completed.body.status, "COMPLETED");
   assert.equal(completed.body.asset.status, "READY");
+  assert.equal(completed.body.asset.metadata.name, input.name);
   const storedAsset = await prisma.asset.findUniqueOrThrow({
     where: { id: completed.body.asset.id },
     select: { contentSha256: true },

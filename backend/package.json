@@ -40,6 +40,7 @@
     "tour:migration": "node scripts/migrateGuidedTourToHotspots.js",
     "showroom:lighting-audit": "node scripts/auditShowroomLighting.js",
     "asset:tags:backfill": "node scripts/backfillAssetPurposeTags.js",
+    "asset:display-names:backfill": "node scripts/backfillAssetDisplayNames.js",
     "config-snapshot:backfill": "node scripts/backfillConfigSnapshotVersion.js",
     "asset-usage:backfill": "node scripts/assetUsageProjection.js backfill",
     "asset-usage:reconcile": "node scripts/assetUsageProjection.js reconcile",

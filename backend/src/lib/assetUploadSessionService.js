@@ -304,7 +304,10 @@ export async function completeAssetUploadSession(req, sessionId, {
           sizeBytes: BigInt(inspection.sizeBytes),
           checksum: inspection.checksum ?? null,
           contentSha256: inspection.contentSha256 ?? null,
-          metadata: inspection.metadata,
+          metadata: {
+            ...inspection.metadata,
+            name: session.name?.trim() || session.filename,
+          },
           validationErrors: null,
           lastValidatedAt: completedAt,
           organizationId: session.organizationId,
