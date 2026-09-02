@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-const fieldsSource = readFileSync(new URL("../src/admin/showroom-editor/InspectorFields.jsx", import.meta.url), "utf8");
-const showroomInspectorSource = readFileSync(new URL("../src/admin/showroom-editor/ShowroomInspector.jsx", import.meta.url), "utf8");
-const lightingPanelSource = readFileSync(new URL("../src/admin/showroom-editor/LightingPanel.jsx", import.meta.url), "utf8");
-const waypointsPanelSource = readFileSync(new URL("../src/admin/showroom-editor/WaypointsPanel.jsx", import.meta.url), "utf8");
-const scenePanelSource = readFileSync(new URL("../src/admin/showroom-editor/ScenePanel.jsx", import.meta.url), "utf8");
-const waypointSource = readFileSync(new URL("../src/admin/showroom-editor/WaypointInspector.jsx", import.meta.url), "utf8");
-const mediaSource = readFileSync(new URL("../src/admin/showroom-editor/MediaGalleryInspector.jsx", import.meta.url), "utf8");
-const workspacePanelsSource = readFileSync(new URL("../src/admin/showroom-editor/ShowroomEditorWorkspacePanels.jsx", import.meta.url), "utf8");
-const panelChromeSource = readFileSync(new URL("../src/admin/showroom-editor/EditorPanelChrome.jsx", import.meta.url), "utf8");
-const cssSource = readFileSync(new URL("../src/showroom-v2/showroomV2.css", import.meta.url), "utf8");
+const readSource = (url) => readFileSync(url, "utf8").replace(/\r\n/g, "\n");
+const fieldsSource = readSource(new URL("../src/admin/showroom-editor/InspectorFields.jsx", import.meta.url));
+const showroomInspectorSource = readSource(new URL("../src/admin/showroom-editor/ShowroomInspector.jsx", import.meta.url));
+const lightingPanelSource = readSource(new URL("../src/admin/showroom-editor/LightingPanel.jsx", import.meta.url));
+const waypointsPanelSource = readSource(new URL("../src/admin/showroom-editor/WaypointsPanel.jsx", import.meta.url));
+const scenePanelSource = readSource(new URL("../src/admin/showroom-editor/ScenePanel.jsx", import.meta.url));
+const waypointSource = readSource(new URL("../src/admin/showroom-editor/WaypointInspector.jsx", import.meta.url));
+const mediaSource = readSource(new URL("../src/admin/showroom-editor/MediaGalleryInspector.jsx", import.meta.url));
+const workspacePanelsSource = readSource(new URL("../src/admin/showroom-editor/ShowroomEditorWorkspacePanels.jsx", import.meta.url));
+const panelChromeSource = readSource(new URL("../src/admin/showroom-editor/EditorPanelChrome.jsx", import.meta.url));
+const cssSource = readSource(new URL("../src/showroom-v2/showroomV2.css", import.meta.url));
 
 describe("Showroom editor inspector presentation", () => {
   it("keeps accordion relationships valid while a section is collapsed", () => {

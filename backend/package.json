@@ -97,6 +97,7 @@
     "prisma": "^7.9.1"
   },
   "overrides": {
-    "sharp": "$sharp"
+    "sharp": "$sharp",
+    "mysql2": "^3.24.3"
   }
 }
