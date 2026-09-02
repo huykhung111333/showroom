@@ -3,6 +3,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 import {
   createCommunityContent,
+  createCommunityReport,
   deleteOwnCommunityContent,
   listPublicCommunityContent,
   updateOwnCommunityContent,
@@ -10,6 +11,7 @@ import {
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import {
   communityListQuerySchema,
+  communityReportSchema,
   communityTargetIdSchema,
   createProductReviewSchema,
   createShowroomCommentSchema,
@@ -21,6 +23,7 @@ export function createPublicCommunityRouter(config, dependencies) {
   const router = express.Router();
   router.use(featureGate(config));
   const createLimiters = createMutationLimiters(config);
+  const reportLimiters = createReportLimiters(config);
 
   router.get("/products/:productId/reviews", asyncHandler(async (req, res) => {
     const productId = parseBoundary(communityTargetIdSchema, req.params.productId, "Invalid Product id");
@@ -39,6 +42,18 @@ export function createPublicCommunityRouter(config, dependencies) {
       res.status(201).json(review);
     }),
   );
+  router.post(
+    "/reviews/:id/reports",
+    csrfMiddleware,
+    requireCustomerMiddleware,
+    ...reportLimiters,
+    validateBody(communityReportSchema),
+    asyncHandler(async (req, res) => {
+      const id = parseBoundary(communityTargetIdSchema, req.params.id, "Invalid review id");
+      await createCommunityReport("PRODUCT_REVIEW", req.actor.userId, id, req.validatedBody, client);
+      res.status(204).end();
+    }),
+  );
 
   router.get("/showrooms/:showroomId/comments", asyncHandler(async (req, res) => {
     const showroomId = parseBoundary(communityTargetIdSchema, req.params.showroomId, "Invalid Showroom id");
@@ -55,6 +70,18 @@ export function createPublicCommunityRouter(config, dependencies) {
       const showroomId = parseBoundary(communityTargetIdSchema, req.params.showroomId, "Invalid Showroom id");
       const comment = await createCommunityContent("SHOWROOM_COMMENT", req.actor.userId, showroomId, req.validatedBody, client);
       res.status(201).json(comment);
+    }),
+  );
+  router.post(
+    "/comments/:id/reports",
+    csrfMiddleware,
+    requireCustomerMiddleware,
+    ...reportLimiters,
+    validateBody(communityReportSchema),
+    asyncHandler(async (req, res) => {
+      const id = parseBoundary(communityTargetIdSchema, req.params.id, "Invalid comment id");
+      await createCommunityReport("SHOWROOM_COMMENT", req.actor.userId, id, req.validatedBody, client);
+      res.status(204).end();
     }),
   );
 
@@ -110,6 +137,22 @@ function createMutationLimiters(config) {
     legacyHeaders: false,
     skip: () => process.env.NODE_ENV === "test",
     handler: (req, res, next) => next(new ApiError(429, message)),
+  }));
+}
+
+function createReportLimiters(config) {
+  const settings = [
+    [config.rateLimits.communityReportPerHourUser, (req) => req.actor.userId],
+    [config.rateLimits.communityReportPerHourIp, (req) => ipKeyGenerator(req.ip)],
+  ];
+  return settings.map(([limit, keyGenerator]) => rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit,
+    keyGenerator,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === "test",
+    handler: (req, res, next) => next(new ApiError(429, "Too many community reports")),
   }));
 }
 

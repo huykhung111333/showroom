@@ -24,6 +24,8 @@ const RATE_LIMITS = Object.freeze({
   COMMUNITY_CREATE_PER_HOUR_USER: ["communityCreatePerHourUser", 10],
   COMMUNITY_CREATE_PER_HOUR_IP: ["communityCreatePerHourIp", 20],
   COMMUNITY_UPDATE_PER_HOUR_USER: ["communityUpdatePerHourUser", 20],
+  COMMUNITY_REPORT_PER_HOUR_USER: ["communityReportPerHourUser", 10],
+  COMMUNITY_REPORT_PER_HOUR_IP: ["communityReportPerHourIp", 20],
 });
 
 export function parseAccountFeatureConfig(env = process.env, storageCapabilities = {}) {

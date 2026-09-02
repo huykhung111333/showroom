@@ -36,6 +36,17 @@ export const updateCommunityContentSchema = z.object({
   body: communityBodySchema,
 }).strict();
 
+const communityReasonSchema = z.enum(["SPAM", "ABUSE", "HATE", "HARASSMENT", "PRIVACY", "ILLEGAL", "OTHER"]);
+
+export const communityReportSchema = z.object({
+  reason: communityReasonSchema,
+}).strict();
+
+export const communityModerationSchema = z.object({
+  status: z.enum(["PUBLISHED", "HIDDEN", "REMOVED"]),
+  reason: communityReasonSchema,
+}).strict();
+
 export const communityListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
   cursor: z.string().min(1).max(512).optional(),
