@@ -8,8 +8,8 @@ import { googleSubjectTombstoneData } from "./googleIdentityTombstoneService.js"
 
 /**
  * ACC-004 data export: everything a CUSTOMER's account currently holds that
- * is meaningfully "their data" — identity/preferences plus favorites and
- * view history. Excludes security-sensitive internals (password hash,
+ * is meaningfully "their data" — identity/preferences, favorites, view
+ * history, and authored Community content. Excludes security-sensitive internals (password hash,
  * session tokens, audit trail) which are operational records, not personal
  * data the account holder needs a portable copy of.
  */
@@ -20,11 +20,21 @@ export async function exportCustomerData(userId, client) {
   });
   if (!user || user.accountType !== "CUSTOMER") throw new ApiError(404, "Account not found");
 
-  const [productFavorites, showroomFavorites, productHistory, showroomHistory] = await Promise.all([
+  const [productFavorites, showroomFavorites, productHistory, showroomHistory, productReviews, showroomComments] = await Promise.all([
     client.productFavorite.findMany({ where: { userId }, select: { productId: true, createdAt: true } }),
     client.showroomFavorite.findMany({ where: { userId }, select: { showroomId: true, createdAt: true } }),
     client.productViewHistory.findMany({ where: { userId }, select: { productId: true, lastViewedAt: true, viewCount: true } }),
     client.showroomViewHistory.findMany({ where: { userId }, select: { showroomId: true, lastViewedAt: true, viewCount: true } }),
+    client.productReview.findMany({
+      where: { userId },
+      select: { id: true, productId: true, rating: true, body: true, status: true, moderationReason: true, createdAt: true, updatedAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
+    client.showroomComment.findMany({
+      where: { userId },
+      select: { id: true, showroomId: true, body: true, status: true, moderationReason: true, createdAt: true, updatedAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
   ]);
 
   return {
@@ -53,6 +63,10 @@ export async function exportCustomerData(userId, client) {
       products: productHistory.map((row) => ({ productId: row.productId, lastViewedAt: row.lastViewedAt, viewCount: row.viewCount })),
       showrooms: showroomHistory.map((row) => ({ showroomId: row.showroomId, lastViewedAt: row.lastViewedAt, viewCount: row.viewCount })),
     },
+    community: {
+      productReviews,
+      showroomComments,
+    },
   };
 }
 
@@ -65,7 +79,10 @@ export async function exportCustomerData(userId, client) {
  * not a live foreign key), so the audit trail survives closure unchanged —
  * this satisfies the retained-audit requirement without a separate step.
  * Personal behavioral data (avatar, favorites, view history) that has no
- * value once the account is closed is deleted outright. Hard-deleting the
+ * value once the account is closed is deleted outright. Authored Community
+ * bodies and review ratings are removed immediately and their rows retain only
+ * the deletion state, while reports and moderation/audit records remain for
+ * the documented retention period. Hard-deleting the
  * anonymized User row itself, if ever required, is a scheduled retention
  * concern (DATA-003/X5), not part of this immediate-closure action.
  * Favorites/history reference Product/Showroom rows the customer never
@@ -154,6 +171,14 @@ async function closeValidatedCustomerAccount(user, context, client, storage, goo
       tx.showroomViewHistory.deleteMany({ where: { userId: user.id } }),
       tx.productFavorite.deleteMany({ where: { userId: user.id } }),
       tx.showroomFavorite.deleteMany({ where: { userId: user.id } }),
+      tx.productReview.updateMany({
+        where: { userId: user.id },
+        data: { body: "", rating: null, status: "DELETED_BY_AUTHOR" },
+      }),
+      tx.showroomComment.updateMany({
+        where: { userId: user.id },
+        data: { body: "", status: "DELETED_BY_AUTHOR" },
+      }),
       tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: now } }),
       tx.accountToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } }),
       tx.oAuthTransaction.deleteMany({ where: { userId: user.id } }),

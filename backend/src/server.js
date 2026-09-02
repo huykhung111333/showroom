@@ -30,6 +30,7 @@ import adminShowroomRoutes from "./routes/adminShowroomRoutes.js";
 import adminShowroomTemplateRoutes from "./routes/adminShowroomTemplateRoutes.js";
 import adminPublishReviewRoutes from "./routes/adminPublishReviewRoutes.js";
 import adminReleaseNoteRoutes from "./routes/adminReleaseNoteRoutes.js";
+import adminCommunityRoutes from "./routes/adminCommunityRoutes.js";
 import releaseNoteRoutes from "./routes/releaseNoteRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
@@ -239,6 +240,7 @@ app.use("/api/admin/showroom-templates", adminShowroomTemplateRoutes);
 app.use("/api/admin/audit-events", adminAuditRoutes);
 app.use("/api/admin/publish-reviews", adminPublishReviewRoutes);
 app.use("/api/admin/release-notes", adminReleaseNoteRoutes);
+app.use("/api/admin/community", adminCommunityRoutes);
 
 // Test-only diagnostic: exposes what the EMAIL_PROVIDER=log adapter has
 // "sent" in-process, so E2E tests can retrieve a real verification/reset

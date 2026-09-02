@@ -66,6 +66,15 @@ const EMITTED_ACTIONS = [
   "organization.update",
   "organization.disable",
   "organization.enable",
+  // community moderation status transitions for reviews and showroom comments
+  "community.review.published",
+  "community.review.hidden",
+  "community.review.removed",
+  "community.review.moderate",
+  "community.comment.published",
+  "community.comment.hidden",
+  "community.comment.removed",
+  "community.comment.moderate",
 ];
 
 test("every emitted audit action is filterable via the registry", () => {

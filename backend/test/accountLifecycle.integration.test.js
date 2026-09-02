@@ -26,6 +26,9 @@ before(async () => {
 });
 
 after(async () => {
+  await prisma.contentReport.deleteMany({ where: { reporterUserId: { in: userIds } } });
+  await prisma.productReview.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.showroomComment.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.accountToken.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -65,6 +68,9 @@ test("ACC-004: GET /api/profile/export returns the account's own data, not secur
   await prisma.productFavorite.deleteMany({ where: { userId: user.id } });
   const product = await prisma.product.findFirstOrThrow({ where: { status: "PUBLISHED" }, select: { id: true } });
   await prisma.productFavorite.create({ data: { userId: user.id, productId: product.id } });
+  const review = await prisma.productReview.create({
+    data: { userId: user.id, productId: product.id, rating: 5, body: "Exported Community review" },
+  });
 
   const response = await fetch(`${base}/profile/export`, { headers: { Cookie: auth.header } });
   assert.equal(response.status, 200);
@@ -73,6 +79,18 @@ test("ACC-004: GET /api/profile/export returns the account's own data, not secur
   assert.equal(body.account.id, user.id);
   assert.equal(body.account.email, user.email);
   assert.equal(body.favorites.products.some((entry) => entry.productId === product.id), true);
+  assert.deepEqual(body.community.productReviews, [
+    {
+      id: review.id,
+      productId: product.id,
+      rating: 5,
+      body: "Exported Community review",
+      status: "PUBLISHED",
+      moderationReason: null,
+      createdAt: body.community.productReviews[0].createdAt,
+      updatedAt: body.community.productReviews[0].updatedAt,
+    },
+  ]);
   assert.equal("passwordHash" in body.account, false);
   assert.doesNotMatch(JSON.stringify(body), /passwordHash|tokenHash/i);
 });
@@ -94,6 +112,12 @@ test("ACC-004: closure anonymizes the account, purges personal data, revokes ses
   await prisma.productFavorite.deleteMany({ where: { userId: user.id } });
   await prisma.productFavorite.create({ data: { userId: user.id, productId: product.id } });
   await prisma.productViewHistory.create({ data: { userId: user.id, productId: product.id } });
+  const review = await prisma.productReview.create({
+    data: { userId: user.id, productId: product.id, rating: 4, body: "Delete this review on closure" },
+  });
+  const report = await prisma.contentReport.create({
+    data: { reporterUserId: user.id, targetType: "PRODUCT_REVIEW", targetId: review.id, reason: "OTHER" },
+  });
 
   const close = await fetch(`${base}/profile/close`, {
     method: "POST",
@@ -107,12 +131,18 @@ test("ACC-004: closure anonymizes the account, purges personal data, revokes ses
   assert.equal(closed.status, "DISABLED");
   assert.equal(closed.displayName, "Closed account");
 
-  const [favorites, history] = await Promise.all([
+  const [favorites, history, closedReview, retainedReport] = await Promise.all([
     prisma.productFavorite.count({ where: { userId: user.id } }),
     prisma.productViewHistory.count({ where: { userId: user.id } }),
+    prisma.productReview.findUniqueOrThrow({ where: { id: review.id } }),
+    prisma.contentReport.findUniqueOrThrow({ where: { id: report.id } }),
   ]);
   assert.equal(favorites, 0, "favorites must be purged on closure");
   assert.equal(history, 0, "view history must be purged on closure");
+  assert.equal(closedReview.status, "DELETED_BY_AUTHOR");
+  assert.equal(closedReview.body, "");
+  assert.equal(closedReview.rating, null);
+  assert.equal(retainedReport.id, report.id, "reports must outlive account closure for retention");
 
   const activeSessions = await prisma.session.count({ where: { userId: user.id, revokedAt: null } });
   assert.equal(activeSessions, 0, "every session must be revoked, including the one used to close the account");

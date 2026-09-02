@@ -54,9 +54,10 @@ Important groups:
   `CUSTOMER_GOOGLE_AUTH_ENABLED`, `CUSTOMER_COMMUNITY_ENABLED`,
   `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`, `ACCOUNT_LIBRARY_ENABLED`,
   `ACCOUNT_HISTORY_ENABLED`; all default false. Community uses bounded
-  `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`, and
-  `COMMUNITY_UPDATE_PER_HOUR_USER` limits. Keep it disabled until real email
-  verification delivery and the remaining moderation operation are proven.
+  `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`,
+  `COMMUNITY_UPDATE_PER_HOUR_USER`, `COMMUNITY_REPORT_PER_HOUR_USER`, and
+  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until real email
+  verification delivery and the Customer/Admin operational UI are proven.
 - Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
   server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
   `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
@@ -375,13 +376,16 @@ session. No real email provider is wired in yet (`EMAIL_PROVIDER=log` prints
 the link to stdout); see the Environment contract section above.
 
 `GET /api/profile/export` returns the signed-in CUSTOMER's own identity,
-profile preferences, favorites, and view history as JSON (never the password
+profile preferences, favorites, view history, and authored Community
+content/status as JSON (never the password
 hash or session/token internals). `POST /api/profile/close` requires
 re-entering the current password, then: deletes the avatar, favorites, and
 view history outright (personal behavioral data with no further use);
 anonymizes the `User` row (email freed for reuse, `status: DISABLED`)
 instead of removing it; and revokes every session including the one used to
-close the account. The `AuditEvent` trail is never touched — its actor
+close the account. It also clears every authored Community body and Product
+rating and marks that content `DELETED_BY_AUTHOR`; `ContentReport` and
+moderation records remain for their normal retention. The `AuditEvent` trail is never touched — its actor
 fields are a point-in-time snapshot, not a live reference, so it survives
 closure unchanged. Hard-deleting an anonymized/closed `User` row, if ever
 required, is a scheduled retention concern (DATA-003/X5), not part of this
