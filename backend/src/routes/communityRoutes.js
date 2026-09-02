@@ -5,12 +5,14 @@ import {
   createCommunityContent,
   createCommunityReport,
   deleteOwnCommunityContent,
+  listOwnCommunityContent,
   listPublicCommunityContent,
   updateOwnCommunityContent,
 } from "../lib/communityService.js";
 import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import {
   communityListQuerySchema,
+  accountCommunityListQuerySchema,
   communityReportSchema,
   communityTargetIdSchema,
   createProductReviewSchema,
@@ -105,6 +107,10 @@ export function createAccountCommunityRouter(config, dependencies) {
   });
 
   for (const [plural, type] of [["reviews", "PRODUCT_REVIEW"], ["comments", "SHOWROOM_COMMENT"]]) {
+    router.get(`/${plural}`, asyncHandler(async (req, res) => {
+      const query = parseBoundary(accountCommunityListQuerySchema, req.query, "Invalid community query");
+      res.json(await listOwnCommunityContent(type, req.actor.userId, query, client));
+    }));
     router.patch(`/${plural}/:id`, updateLimiter, validateBody(updateCommunityContentSchema), asyncHandler(async (req, res) => {
       const id = parseBoundary(communityTargetIdSchema, req.params.id, "Invalid community content id");
       res.json(await updateOwnCommunityContent(type, req.actor.userId, id, req.validatedBody, client));
