@@ -75,6 +75,31 @@ export function archiveReleaseNote(id, adminApiKey) {
   return fetchJson(`/admin/release-notes/${encodeURIComponent(id)}/archive`, { method: "POST", adminApiKey });
 }
 
+// --- Community moderation ---
+
+export function loadCommunityModerationPage(collection, adminApiKey, options = {}) {
+  const safeCollection = communityCollection(collection);
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  params.set("limit", String(options.limit ?? 20));
+  params.set("offset", String(options.offset ?? 0));
+  return fetchJson(`/admin/community/${safeCollection}?${params}`, { ...options, adminApiKey }).then(validateAdminListEnvelope);
+}
+
+export function moderateCommunityContent(collection, id, payload, adminApiKey) {
+  const safeCollection = communityCollection(collection);
+  return fetchJson(`/admin/community/${safeCollection}/${encodeURIComponent(id)}/moderation`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    adminApiKey,
+  });
+}
+
+function communityCollection(collection) {
+  if (collection === "reviews" || collection === "comments") return collection;
+  throw new TypeError("Unknown community collection");
+}
+
 // Self-service password change. Also the only way out of a fresh account's
 // forced PENDING_PASSWORD_CHANGE status (see AdminApp's login gate).
 export async function changePassword(currentPassword, newPassword) {
