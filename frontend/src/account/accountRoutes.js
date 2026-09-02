@@ -10,6 +10,7 @@ const ACCOUNT_ROUTES = new Map([
   ["/account/security", "security"],
   ["/account/favorites", "favorites"],
   ["/account/recently-viewed", "recently-viewed"],
+  ["/account/community", "community"],
   ["/account/privacy", "privacy"],
 ]);
 

@@ -62,6 +62,12 @@
 .account-library-pagination { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .account-library-pagination span { color: var(--account-muted); font-size: .85rem; text-align: center; }
 .account-library-back { width: fit-content; color: var(--account-accent); font-weight: 700; }
+.account-community-item { align-items: flex-start; }
+.account-community-item strong { color: var(--account-ink); }
+.account-community-actions, .account-community-actions form, .account-community-actions form > div { display: flex; gap: .5rem; }
+.account-community-actions form { display: grid; min-width: min(100%, 20rem); }
+.account-community-actions textarea { min-height: 6rem; resize: vertical; padding: .7rem; border: 1px solid var(--account-line); border-radius: var(--ui-radius-sm); color: var(--account-ink); background: var(--account-surface); font: inherit; }
+.account-community-actions textarea:focus-visible { outline: 3px solid color-mix(in srgb, var(--account-accent) 65%, white); outline-offset: 2px; }
 .account-security { display: grid; gap: 2rem; }
 .account-security-section { display: grid; gap: .75rem; padding-top: 1.5rem; border-top: 1px solid var(--account-line); }
 .account-security-section h2, .account-security-section h3, .account-security-section p { margin: 0; }
