@@ -21,6 +21,7 @@ test("feature flags default false and rate overrides use the locked defaults", (
   assert.deepEqual(config.features, {
     customerRegistrationEnabled: false,
     customerGoogleAuthEnabled: false,
+    customerCommunityEnabled: false,
     accountProfileEnabled: false,
     profileAvatarEnabled: false,
     accountLibraryEnabled: false,
@@ -47,6 +48,7 @@ test("parses enabled flags and bounded integer overrides", () => {
     {
       CUSTOMER_REGISTRATION_ENABLED: "true",
       CUSTOMER_GOOGLE_AUTH_ENABLED: "true",
+      CUSTOMER_COMMUNITY_ENABLED: "true",
       ACCOUNT_PROFILE_ENABLED: "true",
       PROFILE_AVATAR_ENABLED: "true",
       ACCOUNT_LIBRARY_ENABLED: "true",
@@ -139,6 +141,7 @@ test("public-read-only storage reports avatar false and serialization contains s
   assert.deepEqual(capabilities, {
     customerRegistrationEnabled: false,
     customerGoogleAuthEnabled: false,
+    customerCommunityEnabled: false,
     accountProfileEnabled: false,
     profileAvatarEnabled: false,
     accountLibraryEnabled: false,
