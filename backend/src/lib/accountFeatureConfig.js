@@ -1,6 +1,7 @@
 const FEATURE_FLAGS = Object.freeze({
   CUSTOMER_REGISTRATION_ENABLED: "customerRegistrationEnabled",
   CUSTOMER_GOOGLE_AUTH_ENABLED: "customerGoogleAuthEnabled",
+  CUSTOMER_COMMUNITY_ENABLED: "customerCommunityEnabled",
   ACCOUNT_PROFILE_ENABLED: "accountProfileEnabled",
   PROFILE_AVATAR_ENABLED: "profileAvatarEnabled",
   ACCOUNT_LIBRARY_ENABLED: "accountLibraryEnabled",
@@ -41,6 +42,7 @@ export function serializeAccountCapabilities(config) {
   return {
     customerRegistrationEnabled: Boolean(config.features.customerRegistrationEnabled),
     customerGoogleAuthEnabled: Boolean(config.features.customerGoogleAuthEnabled),
+    customerCommunityEnabled: Boolean(config.features.customerCommunityEnabled),
     accountProfileEnabled: Boolean(config.features.accountProfileEnabled),
     profileAvatarEnabled: Boolean(config.features.profileAvatarEnabled),
     accountLibraryEnabled: Boolean(config.features.accountLibraryEnabled),
