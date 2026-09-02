@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { ApiError } from "../middleware/errors.js";
-import { deleteAvatar } from "./avatarService.js";
-import { clearRecentlyViewed } from "./accountLibraryService.js";
+import { attemptProfileMediaCleanupByKey } from "./avatarService.js";
 import { profileMediaStorage } from "./profileMediaStorage.js";
 import { recordAuditEvent } from "./audit.js";
+import { googleSubjectTombstoneData } from "./googleIdentityTombstoneService.js";
 
 /**
  * ACC-004 data export: everything a CUSTOMER's account currently holds that
@@ -71,26 +71,52 @@ export async function exportCustomerData(userId, client) {
  * Favorites/history reference Product/Showroom rows the customer never
  * owned, so closing one account never deletes shared/referenced content.
  */
-export async function closeCustomerAccount(userId, currentPassword, context, client, storage = profileMediaStorage) {
+export async function closeCustomerAccount(userId, currentPassword, context, client, storage = profileMediaStorage, googleConfig = null) {
   const user = await client.user.findUnique({
     where: { id: userId },
     select: { id: true, email: true, passwordHash: true, accountType: true, status: true },
   });
   if (!user || user.accountType !== "CUSTOMER") throw new ApiError(404, "Account not found");
   if (user.status === "DISABLED") throw new ApiError(409, "This account is already closed");
+  if (!user.passwordHash) {
+    throw new ApiError(409, "Google reauthentication is required to close this account", {
+      code: "GOOGLE_REAUTH_REQUIRED",
+    });
+  }
   if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
     throw new ApiError(401, "Current password is incorrect");
   }
+  await closeValidatedCustomerAccount(user, context, client, storage, googleConfig);
+}
 
-  await deleteAvatar(userId, { client, storage });
-  await clearRecentlyViewed(userId, client);
-  await client.productFavorite.deleteMany({ where: { userId } });
-  await client.showroomFavorite.deleteMany({ where: { userId } });
+export async function closeCustomerAccountWithGoogleReauthentication(userId, subject, context, client, storage = profileMediaStorage, googleConfig = null) {
+  const user = await client.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, passwordHash: true, accountType: true, status: true },
+  });
+  if (!user || user.accountType !== "CUSTOMER") throw new ApiError(404, "Account not found");
+  if (user.status === "DISABLED") throw new ApiError(409, "This account is already closed");
 
+  const identity = await client.accountIdentity.findUnique({
+    where: { provider_subject: { provider: "GOOGLE", subject } },
+    select: { userId: true },
+  });
+  if (!identity || identity.userId !== userId) {
+    throw new ApiError(401, "Google reauthentication could not be verified");
+  }
+  await closeValidatedCustomerAccount(user, context, client, storage, googleConfig);
+}
+
+async function closeValidatedCustomerAccount(user, context, client, storage, googleConfig) {
   const anonymizedEmail = `closed-${randomUUID()}@closed.invalid`;
-  await client.$transaction([
-    client.user.update({
-      where: { id: userId },
+  const now = new Date();
+  let avatarKey = null;
+  await client.$transaction(async (tx) => {
+    // This update takes the User row lock before any dependent personal data
+    // is touched. A concurrent Google callback must use the same active-row
+    // guard, so it either commits first and is revoked here or fails closed.
+    const closed = await tx.user.updateMany({
+      where: { id: user.id, accountType: "CUSTOMER", status: "ACTIVE" },
       data: {
         email: anonymizedEmail,
         username: null,
@@ -99,16 +125,57 @@ export async function closeCustomerAccount(userId, currentPassword, context, cli
         avatarUrl: null,
         status: "DISABLED",
       },
-    }),
-    client.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-    client.accountToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } }),
-  ]);
+    });
+    if (closed.count !== 1) throw new ApiError(409, "This account is already closed");
+
+    const googleIdentities = await tx.accountIdentity.findMany({
+      where: { userId: user.id, provider: "GOOGLE" },
+      select: { subject: true },
+    });
+    if (googleIdentities.length && !googleConfig?.tombstoneSecret) {
+      throw new ApiError(503, "Google identity retention is not configured");
+    }
+
+    const profile = await tx.userProfile.findUnique({ where: { userId: user.id }, select: { avatarKey: true } });
+    avatarKey = profile?.avatarKey ?? null;
+    if (avatarKey) {
+      const cleared = await tx.userProfile.updateMany({ where: { userId: user.id, avatarKey }, data: { avatarKey: null } });
+      if (cleared.count) {
+        await tx.profileMediaCleanup.upsert({
+          where: { objectKey: avatarKey },
+          create: { objectKey: avatarKey, reason: "DELETED_AVATAR" },
+          update: {},
+        });
+      }
+    }
+
+    await Promise.all([
+      tx.productViewHistory.deleteMany({ where: { userId: user.id } }),
+      tx.showroomViewHistory.deleteMany({ where: { userId: user.id } }),
+      tx.productFavorite.deleteMany({ where: { userId: user.id } }),
+      tx.showroomFavorite.deleteMany({ where: { userId: user.id } }),
+      tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: now } }),
+      tx.accountToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } }),
+      tx.oAuthTransaction.deleteMany({ where: { userId: user.id } }),
+    ]);
+    for (const { subject } of googleIdentities) {
+      const data = googleSubjectTombstoneData(subject, googleConfig, now);
+      await tx.closedGoogleIdentityTombstone.upsert({
+        where: { keyVersion_subjectHash: { keyVersion: data.keyVersion, subjectHash: data.subjectHash } },
+        create: data,
+        update: { expiresAt: data.expiresAt },
+      });
+    }
+    await tx.accountIdentity.deleteMany({ where: { userId: user.id, provider: "GOOGLE" } });
+  });
+
+  if (avatarKey) void attemptProfileMediaCleanupByKey(avatarKey, { client, storage }).catch(() => {});
 
   await recordAuditEvent({
     action: "auth.close_account",
     targetType: "User",
-    targetId: userId,
-    actor: { userId, email: user.email },
+    targetId: user.id,
+    actor: { userId: user.id, email: user.email },
     success: true,
     requestId: context.requestId,
     ipAddress: context.ipAddress,

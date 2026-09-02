@@ -13,6 +13,7 @@ import {
 import { ensureStorageReady, STORAGE_DIRECTORY } from "./lib/storage.js";
 import { storageConfig, storageProvider } from "./lib/storageProvider.js";
 import { parseAccountFeatureConfig } from "./lib/accountFeatureConfig.js";
+import { parseGoogleOAuthConfig } from "./lib/googleOAuthConfig.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import productRoutes from "./routes/productRoutes.js";
 import adminProductRoutes from "./routes/adminProductRoutes.js";
@@ -33,6 +34,7 @@ import releaseNoteRoutes from "./routes/releaseNoteRoutes.js";
 import showroomRoutes from "./routes/showroomRoutes.js";
 import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRoutes.js";
 import { createAccountAuthRouter } from "./routes/accountAuthRoutes.js";
+import { createGoogleOAuthProfileRouter, createGoogleOAuthRouter } from "./routes/googleOAuthRoutes.js";
 import { createAccountLibraryRouter } from "./routes/accountLibraryRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
@@ -54,6 +56,7 @@ export const accountFeatureConfig = parseAccountFeatureConfig(
   process.env,
   storageProvider.capabilities,
 );
+export const googleOAuthConfig = parseGoogleOAuthConfig(process.env);
 const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
 let shutdownState = null;
 
@@ -142,6 +145,10 @@ app.use(
 );
 app.use("/api/account/auth", csrfProtection, createAccountAuthRouter(accountFeatureConfig));
 app.use(
+  "/api/account/auth",
+  createGoogleOAuthRouter({ config: googleOAuthConfig, accountFeatureConfig, client: prisma }),
+);
+app.use(
   "/api/account",
   createAccountLibraryRouter(accountFeatureConfig, {
     client: prisma,
@@ -151,9 +158,20 @@ app.use(
 );
 app.use("/api/profile", auditSelfServiceMutation);
 app.use(
+  "/api/profile/google",
+  createGoogleOAuthProfileRouter({
+    config: googleOAuthConfig,
+    accountFeatureConfig,
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireCustomerMiddleware: requireCustomer,
+  }),
+);
+app.use(
   "/api/profile",
   createProfileRouter(accountFeatureConfig, {
     client: prisma,
+    googleOAuthConfig,
     csrfMiddleware: csrfProtection,
     requireCustomerMiddleware: requireCustomer,
   }),

@@ -159,6 +159,93 @@ history.
 - STAFF and CUSTOMER identities share session primitives but remain strict
   account-type boundaries. CUSTOMER never receives Admin permissions.
 - CUSTOMER capabilities are default-off, dependency-validated feature flags.
+- Customer identity and community V1 is approved. The Google identity flow is
+  implemented behind a default-false capability, while community remains
+  unfinished. It adds
+  Google OIDC alongside the existing email/password Customer path, favorites
+  and history. Google uses the server-side authorization-code flow with state,
+  nonce and PKCE; the backend verifies the returned ID token and creates the
+  existing opaque Showroom session. Only the provider's immutable `sub` is an
+  identity key. No Google access/refresh token is retained because Showroom
+  does not call Google APIs. The OAuth transaction stores only a hashed state,
+  is browser-bound, single-use and short-lived; its signed httpOnly cookie
+  protects the PKCE verifier/nonce and is cleared on every terminal callback.
+  LINK/CLOSE transactions additionally persist the initiating opaque session
+  ID and reject callback completion from any replacement session of the same
+  Customer. A per-IP start limiter and expiry/used-row cleanup keep the public
+  initiation surface bounded.
+  Callback handling allowlists the return path and exact redirect URI, and
+  validates discovery issuer, signature/JWKS, `iss`, `aud`/`azp`, `exp`/`iat`,
+  nonce and `email_verified`; tokens, authorization codes, state and verifier
+  must never enter logs, audit or Sentry.
+
+  A new Google `sub` is never auto-linked solely by matching email to an
+  existing password account: if that email belongs to any existing Customer,
+  callback ends without creating/linking a session and directs the Customer to
+  a separately authenticated link flow. Linking requires a current Customer
+  session, fresh password and audit; its callback independently rechecks the
+  exact server session. A changed
+  Google email never silently mutates `User.email`; an established identity is
+  still accepted only after the full token validation above. A Google-only
+  Customer has `passwordHash = null`; every login/reset/change/close consumer
+  must branch safely rather than passing null to bcrypt; the database also
+  requires a password hash for every STAFF row. Google-only closure
+  requires a fresh Google reauthentication: the short-lived transaction asks
+  for the essential `auth_time` claim and rejects one predating its start (with
+  a small clock-skew allowance), then verifies the returned subject is linked
+  to the same Customer. STAFF always retains a local
+  password. Google identity creation requires a server-verified
+  `email_verified` claim.
+- `CUSTOMER_GOOGLE_AUTH_ENABLED` and `CUSTOMER_COMMUNITY_ENABLED` will be
+  default-false, independently dependency-validated capabilities. Community
+  must remain inaccessible until real email-verification delivery is proven;
+  code presence or a frontend capability response never grants access.
+- Community V1 consists of one Customer-owned Product review per Product
+  (integer rating 1--5 plus plain-text body) and plain-text, top-level
+  Showroom comments. Only email-verified Customers, including verified Google
+  identities, may create them; only `PUBLISHED` Products and `PUBLISHED`
+  Showrooms may be targeted. `UNLISTED`, draft and archived targets neither
+  accept community writes nor expose existing community content. Reviews/
+  comments are immediately public, while the public payload exposes only the
+  content ID, author's display name and timestamps--never email, Customer ID
+  or private avatar URL. A Product rating is a community rating, not a
+  verified-purchase claim, and derives only from `PUBLISHED` reviews.
+- Customer content has `PUBLISHED`, `HIDDEN`, `REMOVED` and
+  `DELETED_BY_AUTHOR` states. Authors may edit/delete only their own content;
+  `SYSTEM_ADMIN` is the sole V1 moderator and all status changes are audited
+  with closed-vocabulary reason codes and explicit actions
+  `community.review.*`/`community.comment.*`. Readers may file one
+  reason-coded report per target; reports do not auto-hide content. Creation,
+  update and reporting have per-user/IP rate limits; bodies are normalized,
+  non-empty plain text with bounded Unicode length and never become unbounded
+  audit/Sentry metadata. Rich HTML, media, replies, reactions and public
+  avatars are deliberately out of scope.
+
+  Account export includes the Customer's own content and status. Closure must
+  atomically remove authored public bodies and review ratings from public
+  projections, mark the rows `DELETED_BY_AUTHOR`, revoke sessions, and disable
+  local login. Closure keeps reports, moderation records and audit for 365 days
+  under the normal legal-hold policy. It retains a versioned server-HMAC tombstone of the
+  Google `sub` for 90 days to prevent immediate re-enrolment, then deletes that
+  tombstone so the person may create a new account. The raw provider subject is
+  not retained after closure. The current and (only during rotation) prior
+  HMAC keys are both checked, so a secret rotation cannot bypass the 90-day
+  hold; the prior key remains configured until its tombstones expire. Closure
+  performs all database mutations atomically, then queues avatar-object
+  cleanup after commit. Tombstone and expired/used OAuth-transaction cleanup
+  default to dry-run and only delete with an explicit execute/confirmation
+  command. `AccountIdentity` has
+  a restrictive user FK, so cascade behavior cannot choose this policy.
+- The future schema is additive: `AccountIdentity`, a single-use expiring OAuth
+  transaction, `ProductReview`, `ShowroomComment` and `ContentReport`. Review
+  uniqueness is enforced by `(userId, productId)` and the PostgreSQL migration
+  enforces the 1--5 range. `AccountIdentity` is unique on `(provider, subject)`;
+  report target/reason are enums and duplicate-report behavior is unique per
+  reporter/target. Content rows retain immutable creation timestamps,
+  moderation actor/time/reason and indexes for their public target/status
+  ordering. Public lists use bounded stable cursor pagination and filter to
+  `PUBLISHED`; private and Admin lists retain the current `{ data, total,
+  limit, offset }` convention. New public/API fields are additive only.
 - Organization resources are tenant-scoped. Shared/system resources remain
   shared; duplication into an org receives destination ownership and revalidates
   copied references.

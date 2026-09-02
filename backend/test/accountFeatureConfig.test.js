@@ -20,6 +20,7 @@ test("feature flags default false and rate overrides use the locked defaults", (
 
   assert.deepEqual(config.features, {
     customerRegistrationEnabled: false,
+    customerGoogleAuthEnabled: false,
     accountProfileEnabled: false,
     profileAvatarEnabled: false,
     accountLibraryEnabled: false,
@@ -37,6 +38,7 @@ test("feature flags default false and rate overrides use the locked defaults", (
     emailVerificationResendPerHourEmail: 3,
     passwordResetRequestPerHourEmail: 3,
     passwordResetRequestPerHourIp: 10,
+    googleOAuthStartPerMinuteIp: 20,
   });
 });
 
@@ -44,6 +46,7 @@ test("parses enabled flags and bounded integer overrides", () => {
   const config = parseAccountFeatureConfig(
     {
       CUSTOMER_REGISTRATION_ENABLED: "true",
+      CUSTOMER_GOOGLE_AUTH_ENABLED: "true",
       ACCOUNT_PROFILE_ENABLED: "true",
       PROFILE_AVATAR_ENABLED: "true",
       ACCOUNT_LIBRARY_ENABLED: "true",
@@ -64,7 +67,7 @@ test("parses enabled flags and bounded integer overrides", () => {
   );
 
   assert.ok(Object.values(config.features).every((value) => value === true));
-  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 20]);
 });
 
 test("rejects invalid booleans and rate overrides outside 1..10000", () => {
@@ -118,7 +121,14 @@ test("history requires both profile and library", () => {
   assert.equal(config.features.accountHistoryEnabled, true);
 });
 
-test("public-read-only storage reports avatar false and serialization contains five booleans only", () => {
+test("Google Customer sign-in requires the authenticated profile surface for safe linking and closure", () => {
+  assert.throws(
+    () => parseAccountFeatureConfig({ CUSTOMER_GOOGLE_AUTH_ENABLED: "true" }),
+    /CUSTOMER_GOOGLE_AUTH_ENABLED requires ACCOUNT_PROFILE_ENABLED/,
+  );
+});
+
+test("public-read-only storage reports avatar false and serialization contains six booleans only", () => {
   const config = parseAccountFeatureConfig({}, {
     profileMediaWrite: false,
     signedRead: false,
@@ -128,6 +138,7 @@ test("public-read-only storage reports avatar false and serialization contains f
 
   assert.deepEqual(capabilities, {
     customerRegistrationEnabled: false,
+    customerGoogleAuthEnabled: false,
     accountProfileEnabled: false,
     profileAvatarEnabled: false,
     accountLibraryEnabled: false,

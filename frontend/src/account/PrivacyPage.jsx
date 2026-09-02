@@ -6,7 +6,7 @@ import { accountLibraryApi } from "./accountLibraryApi.js";
 import { ConfirmDialog } from "./PersonalLibraryPage.jsx";
 import { createProfileApi } from "./profileApi.js";
 
-export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = accountLibraryApi, onProfileUpdated, onSessionExpired }) {
+export function PrivacyPage({ csrfTokenProvider, googleAuthEnabled = false, initialMe, libraryApi = accountLibraryApi, onProfileUpdated, onSessionExpired }) {
   const { t } = useTranslation("account");
   const profileApi = useMemo(() => createProfileApi({ csrfTokenProvider }), [csrfTokenProvider]);
   const [historyEnabled, setHistoryEnabled] = useState(initialMe?.profile?.isHistoryEnabled === true);
@@ -79,6 +79,20 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
     }
   }
 
+  async function startGoogleClosure() {
+    setBusy(true);
+    setClosure((current) => ({ ...current, error: null }));
+    try {
+      const { authorizationUrl } = await profileApi.startGoogleClosure();
+      window.location.assign(authorizationUrl);
+    } catch (error) {
+      if (error.status === 401) onSessionExpired?.();
+      else setClosure((current) => ({ ...current, error: "generic" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (closure.closed) {
     return (
       <section className="account-profile account-security" aria-labelledby="privacy-title">
@@ -87,6 +101,8 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
       </section>
     );
   }
+
+  const isGoogleOnly = googleAuthEnabled && initialMe?.authentication?.hasPassword === false && initialMe?.authentication?.googleLinked === true;
 
   return (
     <section className="account-profile account-security" aria-labelledby="privacy-title">
@@ -121,7 +137,17 @@ export function PrivacyPage({ csrfTokenProvider, initialMe, libraryApi = account
             </Button>
           </div>
         )}
-        {closure.open && (
+        {closure.open && isGoogleOnly && (
+          <div>
+            <p>{t("privacy.googleClosureDescription")}</p>
+            {closure.error && <p className="account-form-error" role="alert">{t(`privacy.closureErrors.${closure.error}`)}</p>}
+            <div className="account-actions">
+              <Button disabled={busy} type="button" variant="danger" onClick={startGoogleClosure}>{t(busy ? "privacy.googleClosureStarting" : "privacy.googleClosureAction")}</Button>
+              <Button disabled={busy} type="button" onClick={() => setClosure({ open: false, password: "", error: null, closed: false })}>{t("security.cancel")}</Button>
+            </div>
+          </div>
+        )}
+        {closure.open && !isGoogleOnly && (
           <form onSubmit={handleCloseAccount} noValidate>
             <label className="account-field" htmlFor="privacy-closure-password">
               <span>{t("privacy.closurePasswordLabel")}</span>

@@ -6,6 +6,8 @@ import { logger } from "./logger.js";
 // list, so a missing entry silently makes those events un-filterable.
 export const AUDIT_ACTIONS = [
   "auth.login",
+  "auth.google_login",
+  "auth.google_link",
   "auth.register",
   "auth.verify_email",
   "auth.resend_verification",

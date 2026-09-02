@@ -89,6 +89,15 @@ export function createProfileApi({
         newPassword: values.newPassword,
       }),
     }),
+    startGoogleLink: (currentPassword, options = {}) => request("/api/profile/google/link", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify({ currentPassword }),
+    }),
+    startGoogleClosure: (options = {}) => request("/api/profile/google/close", {
+      ...options,
+      method: "POST",
+    }),
     initiateAvatarUpload: (file, options = {}) => request("/api/profile/avatar-uploads", {
       ...options,
       method: "POST",

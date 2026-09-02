@@ -1,5 +1,6 @@
 const FEATURE_FLAGS = Object.freeze({
   CUSTOMER_REGISTRATION_ENABLED: "customerRegistrationEnabled",
+  CUSTOMER_GOOGLE_AUTH_ENABLED: "customerGoogleAuthEnabled",
   ACCOUNT_PROFILE_ENABLED: "accountProfileEnabled",
   PROFILE_AVATAR_ENABLED: "profileAvatarEnabled",
   ACCOUNT_LIBRARY_ENABLED: "accountLibraryEnabled",
@@ -18,6 +19,7 @@ const RATE_LIMITS = Object.freeze({
   EMAIL_VERIFICATION_RESEND_PER_HOUR_EMAIL: ["emailVerificationResendPerHourEmail", 3],
   PASSWORD_RESET_REQUEST_PER_HOUR_EMAIL: ["passwordResetRequestPerHourEmail", 3],
   PASSWORD_RESET_REQUEST_PER_HOUR_IP: ["passwordResetRequestPerHourIp", 10],
+  GOOGLE_OAUTH_START_PER_MINUTE_IP: ["googleOAuthStartPerMinuteIp", 20],
 });
 
 export function parseAccountFeatureConfig(env = process.env, storageCapabilities = {}) {
@@ -38,6 +40,7 @@ export function parseAccountFeatureConfig(env = process.env, storageCapabilities
 export function serializeAccountCapabilities(config) {
   return {
     customerRegistrationEnabled: Boolean(config.features.customerRegistrationEnabled),
+    customerGoogleAuthEnabled: Boolean(config.features.customerGoogleAuthEnabled),
     accountProfileEnabled: Boolean(config.features.accountProfileEnabled),
     profileAvatarEnabled: Boolean(config.features.profileAvatarEnabled),
     accountLibraryEnabled: Boolean(config.features.accountLibraryEnabled),
@@ -62,6 +65,10 @@ function parseBoundedInteger(value, name, fallback) {
 }
 
 function assertFeatureDependencies(features, storageCapabilities) {
+  if (features.customerGoogleAuthEnabled && !features.accountProfileEnabled) {
+    throw new Error("CUSTOMER_GOOGLE_AUTH_ENABLED requires ACCOUNT_PROFILE_ENABLED");
+  }
+
   if (features.profileAvatarEnabled && !features.accountProfileEnabled) {
     throw new Error("PROFILE_AVATAR_ENABLED requires ACCOUNT_PROFILE_ENABLED");
   }

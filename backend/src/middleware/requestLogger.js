@@ -8,7 +8,7 @@ const REDACTED = "[REDACTED]";
 // tokens (see productRoutes.js, showroomRoutes.js) — the default req
 // serializer logs the full URL including query string, which would leak
 // them into every log line otherwise.
-const SENSITIVE_QUERY_PARAMS = new Set(["preview", "token"]);
+const SENSITIVE_QUERY_PARAMS = new Set(["preview", "token", "code", "state"]);
 
 function sanitizeUrl(rawUrl) {
   if (!rawUrl || !rawUrl.includes("?")) {

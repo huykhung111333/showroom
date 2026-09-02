@@ -21,6 +21,14 @@ describe("parseAccountRoute", () => {
 });
 
 describe("account API", () => {
+  it("builds a top-level Google authorization navigation URL without exposing secrets", () => {
+    const api = createAccountApi({ baseUrl: "https://api.example" });
+    assert.equal(
+      api.googleAuthorizationUrl("/account/security"),
+      "https://api.example/api/account/auth/google?returnTo=%2Faccount%2Fsecurity",
+    );
+  });
+
   it("boots capabilities and session with credentialed requests", async () => {
     const requests = [];
     const responses = [

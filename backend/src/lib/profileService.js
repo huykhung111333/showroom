@@ -12,6 +12,7 @@ const PROFILE_USER_SELECT = {
   id: true,
   email: true,
   displayName: true,
+  passwordHash: true,
   accountType: true,
   status: true,
   createdAt: true,
@@ -33,6 +34,11 @@ const PROFILE_USER_SELECT = {
       timezone: true,
       isHistoryEnabled: true,
     },
+  },
+  accountIdentities: {
+    where: { provider: "GOOGLE" },
+    select: { id: true },
+    take: 1,
   },
 };
 
@@ -90,6 +96,10 @@ async function serializeProfile(user, storage) {
       avatarUrl: await resolveAvatarUrl(profile.avatarKey, storage),
       createdAt: user.createdAt,
       lastLoginAt: user.lastLoginAt,
+    },
+    authentication: {
+      hasPassword: Boolean(user.passwordHash),
+      googleLinked: Boolean(user.accountIdentities?.length),
     },
     profile: {
       locale: profile.locale,

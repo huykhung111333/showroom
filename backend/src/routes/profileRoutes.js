@@ -13,7 +13,7 @@ import { CSRF_COOKIE_NAME, buildCsrfCookieOptions } from "../lib/csrf.js";
 
 export function createProfileRouter(
   config,
-  { client, requireCustomerMiddleware, csrfMiddleware },
+  { client, googleOAuthConfig = null, requireCustomerMiddleware, csrfMiddleware },
 ) {
   const router = express.Router();
   router.use((req, res, next) =>
@@ -84,6 +84,8 @@ export function createProfileRouter(
           ...req.validatedBody,
         },
         client,
+        undefined,
+        googleOAuthConfig,
       );
       await recordAuditEvent({
         action: "auth.change_password",

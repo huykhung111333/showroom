@@ -53,6 +53,26 @@ services:
         sync: false
       - key: CORS_ORIGIN
         sync: false
+      # Google Customer OAuth remains disabled until its migration and callback
+      # proof are complete. Keep every OAuth secret in Render, never in Git.
+      - key: CUSTOMER_GOOGLE_AUTH_ENABLED
+        sync: false
+      - key: ACCOUNT_PROFILE_ENABLED
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REDIRECT_URI
+        sync: false
+      - key: GOOGLE_OAUTH_COOKIE_SECRET
+        sync: false
+      - key: GOOGLE_IDENTITY_TOMBSTONE_SECRET
+        sync: false
+      - key: GOOGLE_IDENTITY_TOMBSTONE_KEY_VERSION
+        sync: false
+      - key: FRONTEND_BASE_URL
+        sync: false
       # Frontend (Vercel) and backend (Render) are on different registrable
       # domains, so the session cookie must be SameSite=None or browsers will
       # silently drop it on every cross-site Admin request. See
