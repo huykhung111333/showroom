@@ -21,6 +21,9 @@ const RATE_LIMITS = Object.freeze({
   PASSWORD_RESET_REQUEST_PER_HOUR_EMAIL: ["passwordResetRequestPerHourEmail", 3],
   PASSWORD_RESET_REQUEST_PER_HOUR_IP: ["passwordResetRequestPerHourIp", 10],
   GOOGLE_OAUTH_START_PER_MINUTE_IP: ["googleOAuthStartPerMinuteIp", 20],
+  COMMUNITY_CREATE_PER_HOUR_USER: ["communityCreatePerHourUser", 10],
+  COMMUNITY_CREATE_PER_HOUR_IP: ["communityCreatePerHourIp", 20],
+  COMMUNITY_UPDATE_PER_HOUR_USER: ["communityUpdatePerHourUser", 20],
 });
 
 export function parseAccountFeatureConfig(env = process.env, storageCapabilities = {}) {

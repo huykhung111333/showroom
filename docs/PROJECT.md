@@ -79,8 +79,16 @@ Implemented and covered in the current checkout:
   The R2 adapter remains delete-disabled because provider DeleteObject has no
   conditional generation contract; queued cleanup is evidence for the future
   controlled freeze executor, not permission for HEAD/GET-to-delete.
-  Five feature flags default to false, so code presence does not expose these
+  Seven feature flags default to false, so code presence does not expose these
   surfaces without an explicit rollout.
+- Community V1 has an additive data model and a default-false server API for
+  public, cursor-paged Product reviews and Showroom comments. It accepts
+  normalized bounded plain text only from email-verified Customers with CSRF,
+  owner-only edit/delete, per-user/IP limits, and PUBLISHED-target checks;
+  public responses contain only content IDs, display names, timestamps and
+  review ratings/bodies. Reporting, SYSTEM_ADMIN moderation/audit, account
+  export/closure extension, and UI remain rollout work, so
+  `CUSTOMER_COMMUNITY_ENABLED` must remain false.
 - Google Customer sign-in has an additive, default-false implementation behind
   `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow
   with state, nonce and S256 PKCE, a signed httpOnly transaction cookie and

@@ -57,6 +57,10 @@ services:
       # proof are complete. Keep every OAuth secret in Render, never in Git.
       - key: CUSTOMER_GOOGLE_AUTH_ENABLED
         sync: false
+      # Community API/data migrations are additive but remain disabled until
+      # real email delivery and moderation operations have been proven.
+      - key: CUSTOMER_COMMUNITY_ENABLED
+        sync: false
       - key: ACCOUNT_PROFILE_ENABLED
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
