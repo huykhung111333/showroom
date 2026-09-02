@@ -25,6 +25,15 @@ const publicSelect = {
   user: { select: { displayName: true } },
 };
 
+const ownSelect = {
+  id: true,
+  body: true,
+  status: true,
+  moderationReason: true,
+  createdAt: true,
+  updatedAt: true,
+};
+
 export async function listPublicCommunityContent(type, targetId, query, client) {
   const descriptor = descriptorFor(type);
   await requirePublishedTarget(descriptor, targetId, client);
@@ -75,6 +84,44 @@ export async function createCommunityContent(type, actorUserId, targetId, input,
     }
     throw error;
   }
+}
+
+export async function listOwnCommunityContent(type, actorUserId, query, client) {
+  const descriptor = descriptorFor(type);
+  const where = {
+    userId: actorUserId,
+    status: { not: "DELETED_BY_AUTHOR" },
+  };
+  const select = {
+    ...ownSelect,
+    [descriptor.targetField]: true,
+    ...(type === "PRODUCT_REVIEW" ? { rating: true } : {}),
+  };
+  const [rows, total] = await Promise.all([
+    client[descriptor.delegate].findMany({
+      where,
+      select,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: query.limit,
+      skip: query.offset,
+    }),
+    client[descriptor.delegate].count({ where }),
+  ]);
+  return {
+    data: rows.map((row) => ({
+      id: row.id,
+      targetId: row[descriptor.targetField],
+      ...(type === "PRODUCT_REVIEW" ? { rating: row.rating } : {}),
+      body: row.body,
+      status: row.status,
+      moderationReason: row.moderationReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    })),
+    total,
+    limit: query.limit,
+    offset: query.offset,
+  };
 }
 
 export async function updateOwnCommunityContent(type, actorUserId, id, input, client) {

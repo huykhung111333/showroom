@@ -48,6 +48,55 @@ test("server mounts Community behind the disabled-by-default capability", async 
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api/community/products/any/reviews`)).status, 404);
 });
 
+test("Customer activity lists are CSRF-protected, owner-scoped, and paginated", async (t) => {
+  let reviewQuery;
+  const client = {
+    productReview: {
+      findMany: async (query) => {
+        reviewQuery = query;
+        return [{
+          id: "review-1",
+          productId: "product-1",
+          rating: 5,
+          body: "A clear review.",
+          status: "PUBLISHED",
+          moderationReason: null,
+          createdAt: new Date("2026-09-03T00:00:00.000Z"),
+          updatedAt: new Date("2026-09-03T00:00:00.000Z"),
+        }];
+      },
+      count: async () => 1,
+    },
+    showroomComment: { findMany: async () => [], count: async () => 0 },
+  };
+  const { base } = await startApp(t, { client });
+
+  const response = await fetch(`${base}/api/account/community/reviews?limit=10&offset=0`, {
+    headers: { "X-CSRF-Token": "community-csrf", "X-Test-User": "customer-1" },
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    data: [{
+      id: "review-1",
+      targetId: "product-1",
+      rating: 5,
+      body: "A clear review.",
+      status: "PUBLISHED",
+      moderationReason: null,
+      createdAt: "2026-09-03T00:00:00.000Z",
+      updatedAt: "2026-09-03T00:00:00.000Z",
+    }],
+    total: 1,
+    limit: 10,
+    offset: 0,
+  });
+  assert.deepEqual(reviewQuery.where, { userId: "customer-1", status: { not: "DELETED_BY_AUTHOR" } });
+  assert.deepEqual(reviewQuery.orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
+  assert.equal(reviewQuery.take, 10);
+  assert.equal(reviewQuery.skip, 0);
+});
+
 test("Community public reads protect identity and Customer writes enforce verification, ownership, and published targets", { skip: !hasDatabase }, async (t) => {
   const { default: prisma } = await import("../src/lib/prisma.js");
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
