@@ -144,6 +144,43 @@ enum AccountType {
   CUSTOMER
 }
 
+// Community content is public only while PUBLISHED. Hidden and removed
+// content remains attributable for moderation/audit; author deletion removes
+// its public body or rating as part of account closure.
+enum CommunityContentStatus {
+  PUBLISHED
+  HIDDEN
+  REMOVED
+  DELETED_BY_AUTHOR
+}
+
+// Deliberately closed vocabularies: neither reports nor moderation reasons
+// accept unbounded free text that could become a second content store.
+enum CommunityModerationReason {
+  SPAM
+  ABUSE
+  HATE
+  HARASSMENT
+  PRIVACY
+  ILLEGAL
+  OTHER
+}
+
+enum CommunityContentTargetType {
+  PRODUCT_REVIEW
+  SHOWROOM_COMMENT
+}
+
+enum CommunityReportReason {
+  SPAM
+  ABUSE
+  HATE
+  HARASSMENT
+  PRIVACY
+  ILLEGAL
+  OTHER
+}
+
 enum ProfileAvatarUploadState {
   PENDING
   PROCESSING
@@ -501,6 +538,7 @@ model Product {
   showroomPlacements    ShowroomPlacement[]     @relation("ShowroomPlacementLinkedProduct")
   favorites             ProductFavorite[]
   viewHistory           ProductViewHistory[]
+  reviews               ProductReview[]
   organizationId        String?
   organization          Organization?           @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   createdByUserId       String?
@@ -648,6 +686,7 @@ model Showroom {
   publishedConfig   ShowroomPublishedConfig?
   favorites         ShowroomFavorite[]
   viewHistory       ShowroomViewHistory[]
+  comments          ShowroomComment[]
   organizationId    String?
   organization      Organization?            @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   createdByUserId   String?
@@ -872,6 +911,11 @@ model User {
   showroomFavorites       ShowroomFavorite[]
   productViewHistory      ProductViewHistory[]
   showroomViewHistory     ShowroomViewHistory[]
+  productReviews          ProductReview[]          @relation("ProductReviewAuthor")
+  moderatedProductReviews ProductReview[]          @relation("ProductReviewModerator")
+  showroomComments        ShowroomComment[]        @relation("ShowroomCommentAuthor")
+  moderatedShowroomComments ShowroomComment[]      @relation("ShowroomCommentModerator")
+  contentReports          ContentReport[]          @relation("ContentReportReporter")
   submittedPublishReviews PublishReview[]          @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[]          @relation("PublishReviewReviewer")
   accountTokens           AccountToken[]
@@ -1088,6 +1132,68 @@ model ShowroomFavorite {
 
   @@id([userId, showroomId])
   @@index([userId, createdAt])
+}
+
+// One Customer owns at most one review for each Product. Bodies and ratings
+// are cleared on author deletion by the closure service; the stable identity
+// and moderation metadata stay available for the defined retention window.
+model ProductReview {
+  id               String                    @id @default(cuid())
+  userId           String
+  user             User                      @relation("ProductReviewAuthor", fields: [userId], references: [id], onDelete: Restrict)
+  productId        String
+  product          Product                   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  rating           Int?
+  body             String
+  status           CommunityContentStatus    @default(PUBLISHED)
+  moderationReason CommunityModerationReason?
+  moderatedAt      DateTime?
+  moderatedByUserId String?
+  moderatedBy      User?                     @relation("ProductReviewModerator", fields: [moderatedByUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  @@unique([userId, productId])
+  @@index([productId, status, createdAt, id])
+  @@index([userId, createdAt, id])
+  @@index([moderatedByUserId, moderatedAt])
+}
+
+model ShowroomComment {
+  id               String                    @id @default(cuid())
+  userId           String
+  user             User                      @relation("ShowroomCommentAuthor", fields: [userId], references: [id], onDelete: Restrict)
+  showroomId       String
+  showroom         Showroom                  @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  body             String
+  status           CommunityContentStatus    @default(PUBLISHED)
+  moderationReason CommunityModerationReason?
+  moderatedAt      DateTime?
+  moderatedByUserId String?
+  moderatedBy      User?                     @relation("ShowroomCommentModerator", fields: [moderatedByUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  @@index([showroomId, status, createdAt, id])
+  @@index([userId, createdAt, id])
+  @@index([moderatedByUserId, moderatedAt])
+}
+
+// The target is intentionally a typed opaque id instead of a polymorphic
+// foreign key. It permits a single deduplicated report contract for both
+// content kinds while report records survive content/target deletion.
+model ContentReport {
+  id             String                     @id @default(cuid())
+  reporterUserId String
+  reporter       User                       @relation("ContentReportReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  targetType     CommunityContentTargetType
+  targetId       String
+  reason         CommunityReportReason
+  createdAt      DateTime                   @default(now())
+
+  @@unique([reporterUserId, targetType, targetId])
+  @@index([targetType, targetId, createdAt, id])
+  @@index([reporterUserId, createdAt, id])
 }
 
 model ProductViewHistory {
