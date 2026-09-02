@@ -107,6 +107,53 @@ export async function deleteOwnCommunityContent(type, actorUserId, id, client) {
   if (result.count !== 1) throw new ApiError(404, `${contentLabel(type)} not found`);
 }
 
+export async function createCommunityReport(type, reporterUserId, targetId, input, client) {
+  const descriptor = descriptorFor(type);
+  await requireVerifiedCustomer(reporterUserId, client);
+  const content = await client[descriptor.delegate].findFirst({
+    where: {
+      id: targetId,
+      status: "PUBLISHED",
+      [descriptor.targetDelegate]: { is: { status: "PUBLISHED" } },
+    },
+    select: { id: true },
+  });
+  if (!content) throw new ApiError(404, `${contentLabel(type)} not found`);
+  try {
+    await client.contentReport.create({
+      data: { reporterUserId, targetType: type, targetId, reason: input.reason },
+    });
+  } catch (error) {
+    if (error?.code === "P2002") throw new ApiError(409, "You have already reported this content");
+    throw error;
+  }
+}
+
+export async function moderateCommunityContent(type, moderatorUserId, id, input, client) {
+  const descriptor = descriptorFor(type);
+  const existing = await client[descriptor.delegate].findFirst({
+    where: { id, status: { not: "DELETED_BY_AUTHOR" } },
+    select: { id: true },
+  });
+  if (!existing) throw new ApiError(404, `${contentLabel(type)} not found`);
+  return client[descriptor.delegate].update({
+    where: { id },
+    data: {
+      status: input.status,
+      moderationReason: input.reason,
+      moderatedAt: new Date(),
+      moderatedByUserId: moderatorUserId,
+    },
+    select: {
+      id: true,
+      status: true,
+      moderationReason: true,
+      moderatedByUserId: true,
+      moderatedAt: true,
+    },
+  });
+}
+
 function descriptorFor(type) {
   const descriptor = CONTENT[type];
   if (!descriptor) throw new TypeError(`Unknown community content type: ${type}`);
