@@ -40,6 +40,9 @@ test("feature flags default false and rate overrides use the locked defaults", (
     passwordResetRequestPerHourEmail: 3,
     passwordResetRequestPerHourIp: 10,
     googleOAuthStartPerMinuteIp: 20,
+    communityCreatePerHourUser: 10,
+    communityCreatePerHourIp: 20,
+    communityUpdatePerHourUser: 20,
   });
 });
 
@@ -64,12 +67,15 @@ test("parses enabled flags and bounded integer overrides", () => {
       EMAIL_VERIFICATION_RESEND_PER_HOUR_EMAIL: "19",
       PASSWORD_RESET_REQUEST_PER_HOUR_EMAIL: "20",
       PASSWORD_RESET_REQUEST_PER_HOUR_IP: "21",
+      COMMUNITY_CREATE_PER_HOUR_USER: "22",
+      COMMUNITY_CREATE_PER_HOUR_IP: "23",
+      COMMUNITY_UPDATE_PER_HOUR_USER: "24",
     },
     PROFILE_MEDIA_CAPABILITIES,
   );
 
   assert.ok(Object.values(config.features).every((value) => value === true));
-  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 20]);
+  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 20, 22, 23, 24]);
 });
 
 test("rejects invalid booleans and rate overrides outside 1..10000", () => {
@@ -130,7 +136,7 @@ test("Google Customer sign-in requires the authenticated profile surface for saf
   );
 });
 
-test("public-read-only storage reports avatar false and serialization contains six booleans only", () => {
+test("public-read-only storage reports avatar false and serialization contains only feature booleans", () => {
   const config = parseAccountFeatureConfig({}, {
     profileMediaWrite: false,
     signedRead: false,

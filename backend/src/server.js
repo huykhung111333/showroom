@@ -36,6 +36,7 @@ import { createAccountCapabilitiesRouter } from "./routes/accountCapabilitiesRou
 import { createAccountAuthRouter } from "./routes/accountAuthRoutes.js";
 import { createGoogleOAuthProfileRouter, createGoogleOAuthRouter } from "./routes/googleOAuthRoutes.js";
 import { createAccountLibraryRouter } from "./routes/accountLibraryRoutes.js";
+import { createAccountCommunityRouter, createPublicCommunityRouter } from "./routes/communityRoutes.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
@@ -172,6 +173,14 @@ app.use(
   }),
 );
 app.use(
+  "/api/account/community",
+  createAccountCommunityRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireCustomerMiddleware: requireCustomer,
+  }),
+);
+app.use(
   "/api/profile",
   createProfileRouter(accountFeatureConfig, {
     client: prisma,
@@ -212,6 +221,14 @@ app.get("/", (req, res) => {
 app.use("/api/products", auditAdminMutation);
 app.use("/api/products", productRoutes);
 app.use("/api/showrooms", showroomRoutes);
+app.use(
+  "/api/community",
+  createPublicCommunityRouter(accountFeatureConfig, {
+    client: prisma,
+    csrfMiddleware: csrfProtection,
+    requireCustomerMiddleware: requireCustomer,
+  }),
+);
 app.use("/api/release-notes", releaseNoteRoutes);
 app.use("/api/admin/organizations", adminOrganizationRoutes);
 app.use("/api/admin/users", adminUserRoutes);
