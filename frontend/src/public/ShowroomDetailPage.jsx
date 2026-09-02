@@ -6,6 +6,7 @@ import { Badge } from "../components/ui/Badge";
 import { Breadcrumbs } from "./components/Breadcrumbs";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
+import { CommunityPanel } from "./components/CommunityPanel.jsx";
 import { fetchPublishedShowroom } from "./publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
@@ -146,6 +147,7 @@ function ShowroomDetailPageContent({ showroomId }) {
             </div>
           </div>
         )}
+        <CommunityPanel kind="comments" targetId={showroom.id} />
       </div>
     </section>
   );

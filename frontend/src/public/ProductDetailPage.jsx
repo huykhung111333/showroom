@@ -7,6 +7,7 @@ import { Breadcrumbs } from "./components/Breadcrumbs";
 import { ProductGalleryCarousel } from "./components/ProductGalleryCarousel";
 import { PublicStatus } from "./components/PublicStatus";
 import { FavoriteAction } from "./components/FavoriteAction.jsx";
+import { CommunityPanel } from "./components/CommunityPanel.jsx";
 import { fetchPublishedProduct } from "./publicApi";
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
@@ -99,6 +100,7 @@ function ProductDetailPageContent({ productId }) {
           </Link>
         </div>
       </div>
+      <CommunityPanel kind="reviews" targetId={product.id} />
     </section>
   );
 }

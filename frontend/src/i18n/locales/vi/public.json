@@ -195,3 +195,35 @@
     "returnHome": "Về trang chủ"
   }
 }
+  "community": {
+    "eyebrow": "Cộng đồng",
+    "reviews": "Đánh giá từ khách hàng",
+    "comments": "Trao đổi",
+    "rating": "Điểm đánh giá",
+    "ratingValue": "{{value}} trên 5",
+    "writeLabel": "Chia sẻ góc nhìn của bạn",
+    "submit": "Đăng",
+    "submitting": "Đang đăng…",
+    "signIn": "Đăng nhập tài khoản Khách hàng để đóng góp.",
+    "empty": "Chưa có nội dung công khai.",
+    "loadMore": "Tải thêm",
+    "report": "Báo cáo",
+    "reporting": "Đang báo cáo…",
+    "reportReason": "Lý do báo cáo",
+    "errors": {
+      "load": "Không thể tải nội dung cộng đồng.",
+      "session": "Hãy đăng nhập lại để tiếp tục.",
+      "verify": "Hãy xác minh email trước khi đóng góp.",
+      "submit": "Không thể đăng nội dung của bạn.",
+      "report": "Không thể gửi báo cáo này."
+    },
+    "reasons": {
+      "SPAM": "Spam",
+      "ABUSE": "Lạm dụng",
+      "HATE": "Thù ghét",
+      "HARASSMENT": "Quấy rối",
+      "PRIVACY": "Quyền riêng tư",
+      "ILLEGAL": "Nội dung trái pháp luật",
+      "OTHER": "Khác"
+    }
+  },

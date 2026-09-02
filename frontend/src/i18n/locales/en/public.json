@@ -197,3 +197,35 @@
     "returnHome": "Return home"
   }
 }
+  "community": {
+    "eyebrow": "Community",
+    "reviews": "Customer reviews",
+    "comments": "Conversation",
+    "rating": "Rating",
+    "ratingValue": "{{value}} out of 5",
+    "writeLabel": "Share your perspective",
+    "submit": "Publish",
+    "submitting": "Publishing…",
+    "signIn": "Sign in as a Customer to contribute.",
+    "empty": "No public contributions yet.",
+    "loadMore": "Load more",
+    "report": "Report",
+    "reporting": "Reporting…",
+    "reportReason": "Report reason",
+    "errors": {
+      "load": "Community content could not be loaded.",
+      "session": "Sign in again to continue.",
+      "verify": "Verify your email before contributing.",
+      "submit": "Your contribution could not be published.",
+      "report": "This report could not be submitted."
+    },
+    "reasons": {
+      "SPAM": "Spam",
+      "ABUSE": "Abuse",
+      "HATE": "Hate",
+      "HARASSMENT": "Harassment",
+      "PRIVACY": "Privacy",
+      "ILLEGAL": "Illegal content",
+      "OTHER": "Other"
+    }
+  },

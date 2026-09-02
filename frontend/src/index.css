@@ -6552,6 +6552,30 @@ label.v2-panel-search {
   border-color: var(--public-ink);
   background: var(--public-ink) !important;
   color: #fff !important;
+.public-community { border-top: 1px solid var(--public-line); margin-top: clamp(32px, 5vw, 64px); padding-top: 32px; }
+.public-community__heading { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; }
+.public-community__heading h2 { color: var(--public-ink); font-size: clamp(1.5rem, 3vw, 2.25rem); margin: 0; }
+.public-community__form { display: grid; gap: 12px; margin: 20px 0; max-width: 680px; }
+.public-community__form label, .public-community__report label { color: var(--public-muted-ink); display: grid; font-size: .9rem; gap: 6px; }
+.public-community textarea, .public-community select { background: var(--public-paper); border: 1px solid var(--public-line); border-radius: var(--public-radius-sm); color: var(--public-ink); font: inherit; padding: 10px 12px; }
+.public-community textarea { min-height: 112px; resize: vertical; }
+.public-community__signin, .public-community__empty, .public-community__item time { color: var(--public-muted-ink); }
+.public-community__signin a { color: var(--public-accent); font-weight: 700; }
+.public-community__list { display: grid; gap: 12px; list-style: none; margin: 20px 0; padding: 0; }
+.public-community__item { align-items: start; background: var(--public-surface); border: 1px solid var(--public-line); border-radius: var(--public-radius-sm); display: flex; gap: 16px; justify-content: space-between; padding: 16px; }
+.public-community__item strong { color: var(--public-ink); }
+.public-community__item p { color: var(--public-ink); line-height: 1.6; margin: 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.public-community__rating { color: var(--public-accent); font-size: .9rem; font-weight: 700; margin-left: 10px; }
+.public-community__report { display: grid; gap: 8px; min-width: 150px; }
+.public-community__report button { background: transparent; border: 1px solid var(--public-line); border-radius: 6px; color: var(--public-ink); cursor: pointer; min-height: 36px; padding: 6px 10px; }
+.public-community__report button:disabled { cursor: wait; opacity: .65; }
+.public-community__error { color: #b42318; margin: 8px 0; }
+
+@media (max-width: 620px) {
+  .public-community__heading, .public-community__item { align-items: stretch; flex-direction: column; }
+  .public-community__report { min-width: 0; }
+}
+
 }
 
 .public-site--content .public-showrooms-card .ui-button:hover {
