@@ -14,6 +14,8 @@ const COMMUNITY_CONFIG = {
   rateLimits: {
     communityCreatePerHourUser: 10,
     communityCreatePerHourIp: 20,
+    communityReportPerHourUser: 10,
+    communityReportPerHourIp: 20,
     communityUpdatePerHourUser: 20,
   },
 };
@@ -66,6 +68,7 @@ test("Community public reads protect identity and Customer writes enforce verifi
     prisma.showroom.create({ data: { name: `Community showroom ${suffix}`, status: "PUBLISHED" } }),
   ]);
   t.after(async () => {
+    await prisma.contentReport.deleteMany({ where: { reporterUserId: { in: [verified.id, unverified.id, other.id] } } });
     await prisma.productReview.deleteMany({ where: { productId: { in: [product.id, archivedProduct.id] } } });
     await prisma.showroomComment.deleteMany({ where: { showroomId: showroom.id } });
     await prisma.showroom.deleteMany({ where: { id: showroom.id } });
@@ -91,6 +94,10 @@ test("Community public reads protect identity and Customer writes enforce verifi
   assert.deepEqual(Object.keys(review).sort(), ["body", "createdAt", "displayName", "id", "rating", "updatedAt"]);
   assert.equal(review.displayName, "Verified Customer");
   assert.equal(review.body, "Great\nchair.");
+
+  const report = await post(`/api/community/reviews/${review.id}/reports`, other.id, { reason: "SPAM" });
+  assert.equal(report.status, 204);
+  assert.equal((await post(`/api/community/reviews/${review.id}/reports`, other.id, { reason: "ABUSE" })).status, 409);
 
   assert.equal((await post(`/api/community/products/${product.id}/reviews`, verified.id, { rating: 4, body: "Duplicate" })).status, 409);
   const publicReviews = await (await fetch(`${base}/api/community/products/${product.id}/reviews`)).json();

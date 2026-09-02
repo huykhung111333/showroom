@@ -43,6 +43,8 @@ test("feature flags default false and rate overrides use the locked defaults", (
     communityCreatePerHourUser: 10,
     communityCreatePerHourIp: 20,
     communityUpdatePerHourUser: 20,
+    communityReportPerHourUser: 10,
+    communityReportPerHourIp: 20,
   });
 });
 
@@ -70,12 +72,14 @@ test("parses enabled flags and bounded integer overrides", () => {
       COMMUNITY_CREATE_PER_HOUR_USER: "22",
       COMMUNITY_CREATE_PER_HOUR_IP: "23",
       COMMUNITY_UPDATE_PER_HOUR_USER: "24",
+      COMMUNITY_REPORT_PER_HOUR_USER: "25",
+      COMMUNITY_REPORT_PER_HOUR_IP: "26",
     },
     PROFILE_MEDIA_CAPABILITIES,
   );
 
   assert.ok(Object.values(config.features).every((value) => value === true));
-  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 20, 22, 23, 24]);
+  assert.deepEqual(Object.values(config.rateLimits), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 20, 22, 23, 24, 25, 26]);
 });
 
 test("rejects invalid booleans and rate overrides outside 1..10000", () => {
