@@ -114,8 +114,14 @@ Implemented and covered in the current checkout:
   normalized bounded plain text only from email-verified Customers with CSRF,
   owner-only edit/delete, per-user/IP limits, and PUBLISHED-target checks;
   public responses contain only content IDs, display names, timestamps and
-  review ratings/bodies. Reporting, SYSTEM_ADMIN moderation/audit, account
-  export/closure extension, and UI remain rollout work, so
+  review ratings/bodies. Verified Customers may submit one reason-coded
+  report per published target under separate per-user/IP limits;
+  `SYSTEM_ADMIN` has paginated review/comment/report operations and closed-
+  vocabulary moderation with bounded audit events. Account export includes
+  the Customer's own Community content/status; closure atomically erases
+  authored bodies and ratings and marks the rows `DELETED_BY_AUTHOR`, while
+  reports/moderation/audit remain under retention. Customer/Admin UI and
+  real-email rollout evidence remain work, so
   `CUSTOMER_COMMUNITY_ENABLED` must remain false.
 - Google Customer sign-in has an additive, default-false implementation behind
   `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow
@@ -141,18 +147,20 @@ Implemented and covered in the current checkout:
   rollout work, so the capability stays disabled.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
   hashed tokens (`AccountToken`), a pluggable `EMAIL_PROVIDER` adapter
-  (`log` only today — prints to stdout, delivers no real email; a real
-  provider is an open decision), and enumeration-safe registration/recovery
+  (`log` for local-only development or Resend with a verified sender domain),
+  and enumeration-safe registration/recovery
   responses that never reveal whether an email is already registered.
   Gated by the same `customerRegistrationEnabled` flag as registration.
 - Data export and account closure (ACC-004): `GET /api/profile/export`
-  returns the account's own identity/preferences/favorites/history as JSON;
+  returns the account's own identity/preferences/favorites/history and
+  authored Community content/status as JSON;
   `POST /api/profile/close` requires re-entering the current password,
   purges favorites/view history/avatar, revokes every session, and
   anonymizes the User row (soft delete — status `DISABLED`, email freed for
   reuse) rather than removing it, so the audit trail's point-in-time actor
-  snapshot survives closure unchanged. Closing one account never deletes a
-  Product/Showroom it referenced.
+  snapshot survives closure unchanged. Closure clears authored Community
+  bodies/ratings and retains their deletion state, reports and moderation
+  metadata. Closing one account never deletes a Product/Showroom it referenced.
 - Asset lifecycle with safe relative keys, local/R2 providers, idempotent
   `AssetUploadSession` staging, validation-before-Asset creation, asynchronous
   MODEL/HDR preview jobs, cleanup/audit scripts, and a public Worker allowlist.

@@ -98,6 +98,22 @@ function describeAuditedMutation(req) {
   if (req.method === "POST" && path === "/api/admin/release-notes") {
     return (body) => ({ action: "release_note.create", targetType: "ReleaseNote", targetId: body?.id });
   }
+  if (req.method === "PATCH" && (result = match(/^\/api\/admin\/community\/(reviews|comments)\/([^/]+)\/moderation$/))) {
+    const contentType = result[1] === "reviews" ? "review" : "comment";
+    const targetType = result[1] === "reviews" ? "ProductReview" : "ShowroomComment";
+    const status = ["PUBLISHED", "HIDDEN", "REMOVED"].includes(req.body?.status)
+      ? req.body.status.toLowerCase()
+      : "moderate";
+    return (body) => ({
+      action: `community.${contentType}.${status}`,
+      targetType,
+      targetId: decode(result[2]),
+      metadata: {
+        reason: req.body?.reason,
+        resultStatus: body?.status,
+      },
+    });
+  }
   if (req.method === "PATCH" && (result = match(/^\/api\/admin\/release-notes\/([^/]+)$/))) {
     return simpleTargetAction("release_note.update", "ReleaseNote", result[1]);
   }

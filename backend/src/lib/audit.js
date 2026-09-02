@@ -64,9 +64,17 @@ export const AUDIT_ACTIONS = [
   "organization.update",
   "organization.disable",
   "organization.enable",
+  "community.review.published",
+  "community.review.hidden",
+  "community.review.removed",
+  "community.review.moderate",
+  "community.comment.published",
+  "community.comment.hidden",
+  "community.comment.removed",
+  "community.comment.moderate",
 ];
 
-export const AUDIT_TARGET_TYPES = ["Asset", "AssetDerivativeJob", "AssetUploadSession", "Product", "Environment", "Showroom", "User", "Organization"];
+export const AUDIT_TARGET_TYPES = ["Asset", "AssetDerivativeJob", "AssetUploadSession", "Product", "Environment", "Showroom", "User", "Organization", "ProductReview", "ShowroomComment"];
 
 const SENSITIVE_KEY_PATTERN =
   /authorization|api.?key|avatar.?key|bytes|cookie|credential|hash|password|presigned|secret|stack|token|upload.?key|url/i;
