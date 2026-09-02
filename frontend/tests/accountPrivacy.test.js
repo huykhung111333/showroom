@@ -32,4 +32,11 @@ describe("account privacy center", () => {
     assert.match(page, /privacy\.closureTitle/);
     assert.match(page, /privacy\.closureErrors\.\$\{closure\.error\}/);
   });
+
+  it("uses a separate Google reauthentication start endpoint for Google-only accounts", () => {
+    const profileApiSource = readFileSync(new URL("../src/account/profileApi.js", import.meta.url), "utf8");
+    assert.match(page, /startGoogleClosure/);
+    assert.match(page, /googleAuthEnabled/);
+    assert.match(profileApiSource, /"\/api\/profile\/google\/close"/);
+  });
 });

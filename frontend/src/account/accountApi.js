@@ -125,6 +125,12 @@ export function createAccountApi({
       method: "POST",
       body: JSON.stringify(payload),
     })),
+    googleAuthorizationUrl(returnTo = "/account") {
+      if (!baseUrl) throw new AccountApiError("VITE_API_BASE_URL is not configured.");
+      const url = new URL(`${baseUrl}/api/account/auth/google`);
+      url.searchParams.set("returnTo", returnTo);
+      return url.toString();
+    },
     // Registration never authenticates the caller (ACC-002 — see
     // accountAuthRoutes.js): it always returns the same generic
     // { message } whether the email was new or already registered, and

@@ -10,7 +10,7 @@ export async function changeOwnPassword(
     where: { id: userId },
     select: { id: true, passwordHash: true, status: true },
   });
-  if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+  if (!user || !user.passwordHash || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
     throw new ApiError(401, "Current password is incorrect");
   }
 

@@ -155,9 +155,9 @@ export async function requestPasswordReset(email, context, client = prisma) {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await client.user.findUnique({
     where: { email: normalizedEmail },
-    select: { id: true, accountType: true, status: true },
+    select: { id: true, accountType: true, status: true, passwordHash: true },
   });
-  const eligible = Boolean(user) && user.accountType === "CUSTOMER" && user.status !== "DISABLED";
+  const eligible = Boolean(user) && user.accountType === "CUSTOMER" && user.status !== "DISABLED" && Boolean(user.passwordHash);
   if (eligible) {
     const token = await issueAccountToken(user.id, "PASSWORD_RESET", PASSWORD_RESET_TOKEN_TTL_MS, client);
     await sendEmailBestEffort(() => sendPasswordResetEmail({ to: normalizedEmail, resetUrl: buildResetPasswordUrl(token) }), "password_reset");

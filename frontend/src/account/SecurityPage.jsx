@@ -6,7 +6,7 @@ import { Button } from "../components/ui/Button.jsx";
 import { createProfileApi, profileApi } from "./profileApi.js";
 import "./account.css";
 
-export function SecurityPage({ api: providedApi, csrfTokenProvider, email, onProfileUpdated, onSignedOut, variant = "account" }) {
+export function SecurityPage({ api: providedApi, authentication, csrfTokenProvider, email, googleAuthEnabled = false, onProfileUpdated, onSignedOut, variant = "account" }) {
   const { t, i18n } = useTranslation("account");
   const api = useMemo(
     () => providedApi ?? (csrfTokenProvider ? createProfileApi({ csrfTokenProvider }) : profileApi),
@@ -18,6 +18,7 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, email, onPro
   const [confirmation, setConfirmation] = useState(null);
   const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [passwordErrors, setPasswordErrors] = useState({});
+  const [googleLink, setGoogleLink] = useState({ password: "", error: null });
   const noticeRef = useRef(null);
   const currentPasswordRef = useRef(null);
   const newPasswordRef = useRef(null);
@@ -123,6 +124,30 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, email, onPro
     }
   }
 
+  async function startGoogleLink(event) {
+    event.preventDefault();
+    if (!googleLink.password) {
+      setGoogleLink((current) => ({ ...current, error: "required" }));
+      return;
+    }
+    setBusy("google-link");
+    setGoogleLink((current) => ({ ...current, error: null }));
+    try {
+      const { authorizationUrl } = await api.startGoogleLink(googleLink.password);
+      window.location.assign(authorizationUrl);
+    } catch (error) {
+      if (error.status === 401 && /current password/i.test(error.message)) {
+        setGoogleLink({ password: "", error: "wrongPassword" });
+      } else if (error.status === 401) {
+        onSignedOut?.();
+      } else {
+        setGoogleLink((current) => ({ ...current, error: "generic" }));
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const rootClass = variant === "admin" ? "admin-card account-security admin-self-service" : "account-profile account-security";
   const fieldClass = variant === "admin" ? "account-security-field" : "account-field";
   const actionClass = variant === "admin" ? "admin-form-actions" : "account-profile-actions";
@@ -175,6 +200,16 @@ export function SecurityPage({ api: providedApi, csrfTokenProvider, email, onPro
           <div className={actionClass}><Button type="submit" variant="primary" disabled={Boolean(busy)}>{t(busy === "password" ? "security.changingPassword" : "security.changePassword")}</Button></div>
         </form>
       </section>
+
+      {variant === "account" && googleAuthEnabled && authentication?.hasPassword && !authentication?.googleLinked && (
+        <section className="account-security-section" aria-labelledby="security-google-link-title">
+          <header><div><PanelTitle id="security-google-link-title">{t("security.googleLinkTitle")}</PanelTitle><p>{t("security.googleLinkDescription")}</p></div></header>
+          <form className="account-security-form" onSubmit={startGoogleLink} noValidate>
+            <SecurityField className={fieldClass} error={googleLink.error && t(`security.googleLinkErrors.${googleLink.error}`)} id="security-google-link-password" label={t("security.currentPassword")}><input id="security-google-link-password" name="googleLinkPassword" type="password" autoComplete="current-password" value={googleLink.password} aria-invalid={Boolean(googleLink.error)} onChange={(event) => setGoogleLink({ password: event.target.value, error: null })} /></SecurityField>
+            <div className={actionClass}><Button type="submit" variant="secondary" disabled={Boolean(busy)}>{t(busy === "google-link" ? "security.googleLinkStarting" : "security.googleLinkAction")}</Button></div>
+          </form>
+        </section>
+      )}
 
       {confirmation && <ConfirmActionDialog title={t("security.confirmTitle")} description={t(confirmation.kind === "others" ? "security.confirmOthers" : confirmation.session.isCurrent ? "security.confirmCurrent" : "security.confirmSession")} confirmLabel={t(confirmation.kind === "others" ? "security.revokeOthers" : confirmation.session.isCurrent ? "security.signOutHere" : "security.revoke")} cancelLabel={t("security.cancel")} onCancel={() => setConfirmation(null)} onConfirm={confirmRevocation} />}
     </section>

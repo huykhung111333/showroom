@@ -170,7 +170,7 @@ export function createAccountAuthRouter(config) {
       }
       const passwordOk = await verifyPassword(password, user?.accountType === "CUSTOMER" ? user : null);
       if (!user || user.accountType !== "CUSTOMER" || !passwordOk || user.status === "DISABLED") {
-        if (user?.accountType === "CUSTOMER" && user.status !== "DISABLED") await registerFailedLogin(user);
+        if (user?.accountType === "CUSTOMER" && user.status !== "DISABLED" && user.passwordHash) await registerFailedLogin(user);
         await recordLoginAttempt({
           userId: user?.accountType === "CUSTOMER" ? user.id : null,
           emailOrUsername: email,

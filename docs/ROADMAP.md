@@ -108,14 +108,40 @@ the current contract is in `PROJECT.md`.
   only while that freeze is held. Preserve hold/recovery objects. Never use
   HEAD→DELETE or an age-only lifecycle as a substitute for this authority.
 
+## P1 — Customer identity and community V1
+
+- Complete the Google OIDC rollout. The default-false server authorization-code
+  flow, state/nonce/S256 PKCE, ID-token verification, opaque session creation,
+  identity collision refusal, explicit password-confirmed linking, and fresh
+  Google reauthentication before Google-only closure are in the checkout.
+  LINK/CLOSE callback completion is exact-session bound. Closure is atomic for
+  database data, queues external avatar cleanup after commit, stores only a
+  versioned HMAC Google-sub tombstone for 90 days, and has explicit tombstone
+  and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. Apply
+  the migration and prove the callback against distinct local/production
+  clients before enabling the flag. Do not store Google access/refresh tokens
+  or auto-link by email.
+- Implement Customer Product reviews (one 1--5 rating plus plain-text body per
+  Product), plain-text Showroom comments, reason-coded reporting, Customer
+  activity management and SYSTEM_ADMIN moderation/audit. Preserve public
+  privacy boundaries, pagination, ownership checks, email-verification gates,
+  rate limits and account export/closure semantics. Accept writes and publish
+  reads only for `PUBLISHED` targets; `UNLISTED`, drafts and archives must not
+  leak community content.
+- Provision distinct Google OAuth web credentials and allowed redirect URIs for
+  local and production only with explicit authorization. Prove real
+  verification-email delivery, Customer/STAFF cookie isolation, OAuth replay
+  protection and moderation/report handling before enabling either Customer
+  flag. Repository configuration alone is not rollout evidence. Account closure
+  deletes public bodies/ratings immediately, keeps reports/moderation/audit for
+  365 days under legal hold, and keeps only a server-HMAC Google-sub tombstone
+  for 90 days; do not let foreign-key cascade or anonymization alter that
+  approved policy.
+
 ## Future product work
 
-- MFA, OAuth/OIDC/SSO, verified email, invite/password reset, recovery and
-  multi-organization user membership.
-- CUSTOMER export and account closure. This requires retention/legal-hold rules,
-  async encrypted exports, recent reauthentication, cooling-off, idempotent
-  deletion/anonymization, audit, rollback and operator approval; no endpoint is
-  implemented today.
+- MFA, additional identity providers, SSO, Customer comparison, comment
+  replies/reactions/media, and multi-organization STAFF membership.
 - Video hotspot media after introducing a validated `VIDEO` AssetKind.
 - Rich hotspot marker shapes/icons/labels, a first-class layer registry, richer
   analytics without unnecessary PII, and per-mesh material mapping.
@@ -126,8 +152,8 @@ the current contract is in `PROJECT.md`.
 
 ## Pending decisions
 
-- Production identity provider and MFA requirements.
-- Production domains and provider ownership.
+- Production Google OAuth credential owner, redirect domains, sender-domain
+  verification and future MFA requirements.
 - Backup retention, restore owner, source-asset retention and legal requirements.
 - Expected traffic, SLOs and supported browser/device matrix.
 - Infinite Studio fallback for legacy radii and cross-device local-import

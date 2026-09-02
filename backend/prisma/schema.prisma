@@ -486,6 +486,10 @@ model Product {
   lightingConfig        Json?
   cameraConfig          Json?
   introConfig           Json?
+  // Lightweight, published catalog-only content. This is intentionally
+  // separate from the 3D configuration snapshot so list cards can carry
+  // concise merchandising metadata without loading a viewer configuration.
+  catalogMetadata       Json?
   hotspots              Hotspot[]
   hotspotClickCounts      HotspotClickCount[]
   tourRuntimeModeCounts   TourRuntimeModeCount[]
@@ -852,7 +856,7 @@ model User {
   displayName             String
   avatarUrl               String?
   accountType             AccountType              @default(STAFF)
-  passwordHash            String
+  passwordHash            String?
   status                  UserStatus               @default(ACTIVE)
   emailVerifiedAt         DateTime?
   lastLoginAt             DateTime?
@@ -871,6 +875,8 @@ model User {
   submittedPublishReviews PublishReview[]          @relation("PublishReviewSubmitter")
   reviewedPublishReviews  PublishReview[]          @relation("PublishReviewReviewer")
   accountTokens           AccountToken[]
+  accountIdentities       AccountIdentity[]
+  oauthTransactions       OAuthTransaction[]
   releaseNotesCreated     ReleaseNote[]             @relation("ReleaseNoteCreator")
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
@@ -916,6 +922,66 @@ model ReleaseNoteImage {
 enum AccountTokenPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
+}
+
+enum AccountIdentityProvider {
+  GOOGLE
+}
+
+enum OAuthTransactionPurpose {
+  LOGIN
+  LINK
+  CLOSE
+}
+
+// A provider subject is an immutable external identity key. Do not use an
+// email address for identity matching because providers allow it to change.
+model AccountIdentity {
+  id        String                  @id @default(cuid())
+  userId    String
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  provider  AccountIdentityProvider
+  subject   String
+  createdAt DateTime                @default(now())
+
+  @@unique([provider, subject])
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+// Only a SHA-256 hash of OAuth state is persisted. The browser-bound signed
+// cookie holds the raw state, PKCE verifier and nonce until the callback.
+model OAuthTransaction {
+  id         String                  @id @default(cuid())
+  stateHash  String                  @unique
+  purpose    OAuthTransactionPurpose @default(LOGIN)
+  userId     String?
+  // LINK and CLOSE must finish in the exact opaque session that started them.
+  // This is deliberately not a relation: Session rows can be retained and
+  // pruned independently of an expired OAuth transaction.
+  sessionId  String?
+  user       User?                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  returnPath String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime                @default(now())
+
+  @@index([expiresAt])
+  @@index([userId, sessionId, purpose, expiresAt])
+}
+
+// A closed account must not retain the raw Google subject. This HMAC-only
+// tombstone blocks immediate re-enrolment, then expires after the approved
+// retention window.
+model ClosedGoogleIdentityTombstone {
+  id          String   @id @default(cuid())
+  keyVersion  String
+  subjectHash String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
+  @@unique([keyVersion, subjectHash])
 }
 
 // Opaque random tokens (ACC-002, ACC-003): only the SHA-256 hash is stored,

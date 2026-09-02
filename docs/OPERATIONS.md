@@ -64,8 +64,17 @@ Important groups:
 - Asset limits and preview: `ASSET_MAX_*`, `PREVIEW_TOKEN_TTL_DAYS`,
   `PREVIEW_WORKER_*`, `PREVIEW_RENDER_TIMEOUT_MS`, `PREVIEW_STORAGE_ORIGIN`.
 - Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
-  `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`,
+  `CUSTOMER_GOOGLE_AUTH_ENABLED`, `ACCOUNT_PROFILE_ENABLED`, `PROFILE_AVATAR_ENABLED`,
   `ACCOUNT_LIBRARY_ENABLED`, `ACCOUNT_HISTORY_ENABLED`; all default false.
+- Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
+  server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
+  `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
+  `GOOGLE_IDENTITY_TOMBSTONE_SECRET` and key version. Keep all secrets only in
+  the deployment secret store. For a tombstone-key rotation, configure the
+  previous secret/key version too and retain it for at least 90 days. Use
+  separate OAuth web clients for `localhost` and production; do not add a
+  browser JavaScript origin for this server-side code flow. Limit public OAuth
+  starts with `GOOGLE_OAUTH_START_PER_MINUTE_IP` (default 20).
 - Email verification/reset (ACC-002, ACC-003): `EMAIL_PROVIDER` (`log` —
   prints the link to stdout, delivers nothing real; or `resend` — real
   delivery via `RESEND_API_KEY` + optional `RESEND_FROM_EMAIL`, see below),
@@ -469,6 +478,27 @@ required, is a scheduled retention concern (DATA-003/X5), not part of this
 immediate-closure action. Closing one account never deletes a Product or
 Showroom it referenced (favorites/history only ever reference content the
 customer never owned).
+
+Google Customer identity is still default-off. A password Customer starts an
+explicit link at `POST /api/profile/google/link` only after confirming the
+current password; the callback must retain the exact opaque Customer session.
+A Google-only Customer starts closure at `POST /api/profile/google/close`; the
+provider callback must carry a fresh `auth_time`, match the linked immutable
+subject and the exact original Customer session. Closure explicitly removes raw
+provider subjects, writes versioned HMAC tombstones for 90 days, and relies on
+the restrictive FK to block any unreviewed hard-delete path. Keep a previous
+tombstone secret/key version configured throughout its 90-day rotation window.
+Inspect scheduled retention before enabling the capability:
+
+```powershell
+cd backend
+npm run identity-tombstones:cleanup:dry-run
+# only in an approved maintenance run:
+npm run identity-tombstones:cleanup
+npm run oauth-transactions:cleanup:dry-run
+# only in an approved maintenance run:
+npm run oauth-transactions:cleanup
+```
 
 Avatar completion deliberately preserves the original client-writable staging
 object until the later of upload expiry or the capability expiry persisted after

@@ -49,6 +49,10 @@ export function validateProductsResponse(products) {
         product.updatedAt,
         `products[${index}].updatedAt`,
       ),
+      catalogMetadata: normalizeCatalogMetadata(
+        product.catalogMetadata,
+        `products[${index}].catalogMetadata`,
+      ),
       // List capabilities are advisory UI state only; the API remains the
       // authorization authority. Defaulting omitted fields preserves old
       // compatible list mocks/endpoints during a rolling deployment.
@@ -146,6 +150,20 @@ export function validateReleaseNotesResponse(value) {
     total: requireNonNegativeInteger(value.total, "release notes catalog.total"),
     limit: requireNonNegativeInteger(value.limit, "release notes catalog.limit"),
     offset: requireNonNegativeInteger(value.offset, "release notes catalog.offset"),
+  };
+}
+
+function normalizeCatalogMetadata(value, path) {
+  if (value == null) return null;
+  assertObject(value, path);
+  return {
+    category: normalizeOptionalString(value.category, `${path}.category`),
+    material: normalizeOptionalString(value.material, `${path}.material`),
+    variantCount: normalizeOptionalNonNegativeInteger(value.variantCount, `${path}.variantCount`),
+    views: normalizeOptionalNonNegativeInteger(value.views, `${path}.views`),
+    saves: normalizeOptionalNonNegativeInteger(value.saves, `${path}.saves`),
+    popularity: normalizeOptionalNonNegativeInteger(value.popularity, `${path}.popularity`),
+    updatedAt: normalizeOptionalString(value.updatedAt, `${path}.updatedAt`),
   };
 }
 
@@ -655,6 +673,11 @@ function requireNonNegativeInteger(value, path) {
   }
 
   return value;
+}
+
+function normalizeOptionalNonNegativeInteger(value, path) {
+  if (value == null) return null;
+  return requireNonNegativeInteger(value, path);
 }
 
 function optionalNonNegativeInteger(value, path) {

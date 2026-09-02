@@ -67,10 +67,10 @@ export default function AccountApp({ pathname }) {
     content = <AccountStatus error>{t(boot.error?.status === 403 ? "shell.staffSession" : "shell.loadError")}</AccountStatus>;
   } else if (route.kind === "register" && !boot.me) {
     content = boot.capabilities?.customerRegistrationEnabled
-      ? <AccountAuthPage api={accountApi} mode="register" onAuthenticated={handleAuthenticated} />
+      ? <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="register" onAuthenticated={handleAuthenticated} />
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "login" && !boot.me) {
-    content = <AccountAuthPage api={accountApi} mode="login" onAuthenticated={handleAuthenticated} />;
+    content = <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="login" onAuthenticated={handleAuthenticated} />;
   } else if (route.kind === "verify-email") {
     content = boot.capabilities?.customerRegistrationEnabled
       ? <VerifyEmailPage api={accountApi} />
@@ -88,7 +88,7 @@ export default function AccountApp({ pathname }) {
   } else if (route.kind === "profile" && !boot.me) {
     content = <AccountUnavailable title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
   } else if (route.kind === "security" && boot.me && boot.capabilities?.accountProfileEnabled) {
-    content = <SecurityPage csrfTokenProvider={accountApi.getCsrfToken} email={boot.me?.user?.email} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
+    content = <SecurityPage authentication={boot.me?.authentication} csrfTokenProvider={accountApi.getCsrfToken} email={boot.me?.user?.email} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
   } else if (route.kind === "security" && !boot.me) {
     content = <AccountUnavailable title={t("security.sessionRequiredTitle")} description={t("security.sessionRequiredDescription")} />;
   } else if (boot.me && ((route.kind === "favorites" && boot.capabilities?.accountLibraryEnabled) || (route.kind === "recently-viewed" && boot.capabilities?.accountHistoryEnabled))) {
@@ -96,7 +96,7 @@ export default function AccountApp({ pathname }) {
   } else if (["favorites", "recently-viewed"].includes(route.kind) && !boot.me) {
     content = <AccountUnavailable title={t("library.sessionRequiredTitle")} description={t("library.sessionRequiredDescription")} />;
   } else if (route.kind === "privacy" && boot.me && boot.capabilities?.accountProfileEnabled && boot.capabilities?.accountHistoryEnabled) {
-    content = <PrivacyPage csrfTokenProvider={accountApi.getCsrfToken} initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
+    content = <PrivacyPage csrfTokenProvider={accountApi.getCsrfToken} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "privacy" && !boot.me) {
     content = <AccountUnavailable title={t("privacy.sessionRequiredTitle")} description={t("privacy.sessionRequiredDescription")} />;
   } else if (boot.me) {

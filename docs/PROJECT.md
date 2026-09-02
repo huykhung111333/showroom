@@ -31,6 +31,9 @@ Implemented and covered in the current checkout:
 
 - Public product/showroom catalogs with server-side search, filters, sorting,
   pagination, URL state, loading/error/empty states, and lazy-loaded viewers.
+  Published product cards also expose bounded `catalogMetadata` (category,
+  material, variant count, engagement figures and presentation update time)
+  from the Product record; it is catalog content, not a viewer configuration.
   The production manifest gate verifies that catalog/list/detail routes exclude
   Three/R3F/Drei from their static graph and that Product and Showroom viewers
   remain separate dynamic chunks.
@@ -106,6 +109,28 @@ Implemented and covered in the current checkout:
   controlled freeze executor, not permission for HEAD/GET-to-delete.
   Five feature flags default to false, so code presence does not expose these
   surfaces without an explicit rollout.
+- Google Customer sign-in has an additive, default-false implementation behind
+  `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow
+  with state, nonce and S256 PKCE, a signed httpOnly transaction cookie and
+  one-time database state consumption. Google ID tokens are verified through
+  Google's official Node library before an opaque Showroom session is minted.
+  `AccountIdentity` keys the provider's immutable subject, never email; a new
+  Google subject cannot silently link to an existing email/password account.
+  A Customer may explicitly link Google only from their authenticated Security
+  page after reconfirming their local password; callback completion must still
+  bind to that exact opaque server session. Google-only closure initiates a short-lived
+  provider reauthentication request with essential `auth_time`, verifies it is
+  fresh, then deletes raw `AccountIdentity` subjects explicitly, creates an
+  versioned HMAC-only 90-day tombstone and revokes all sessions. Account closure
+  atomically changes database-held personal data; an avatar object is queued
+  for retryable storage cleanup only after that commit. The identity FK is
+  restrictive so a future hard delete cannot choose this retention policy by
+  cascade. Expired tombstones and used/expired OAuth transactions have explicit
+  dry-run/execute cleanup commands. Tombstone secret rotation retains the
+  immediately previous key version until its final tombstone has expired.
+  No Google access or refresh token is stored. The migration, deployment
+  secrets, distinct local credential and end-to-end callback evidence remain
+  rollout work, so the capability stays disabled.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
   hashed tokens (`AccountToken`), a pluggable `EMAIL_PROVIDER` adapter
   (`log` only today — prints to stdout, delivers no real email; a real

@@ -146,6 +146,13 @@ export async function deleteAvatar(userId, { client, storage }) {
   void attemptCleanupByKey(profile.avatarKey, { client, storage }).catch(() => {});
 }
 
+// Used after a committed lifecycle transaction has queued an avatar cleanup.
+// Storage deletion is intentionally outside that transaction and remains
+// retryable through ProfileMediaCleanup if the provider is unavailable.
+export async function attemptProfileMediaCleanupByKey(objectKey, { client, storage }) {
+  return attemptCleanupByKey(objectKey, { client, storage });
+}
+
 export async function queueExpiredAvatarUploads({ client, now = () => new Date() }) {
   const currentTime = now();
   const cutoff = new Date(currentTime.getTime() - STAGED_CLEANUP_AGE_MS);

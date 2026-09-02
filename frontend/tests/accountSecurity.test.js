@@ -29,4 +29,12 @@ describe("account security page", () => {
     assert.match(appSource, /href="\/account\/security"/);
     assert.match(appSource, /onSignedOut=\{handleSessionExpired\}/);
   });
+
+  it("offers a password-confirmed Google link flow without exposing OAuth secrets to the browser", () => {
+    const profileApiSource = readFileSync(new URL("../src/account/profileApi.js", import.meta.url), "utf8");
+    assert.match(pageSource, /startGoogleLink/);
+    assert.match(pageSource, /googleLink/);
+    assert.match(profileApiSource, /"\/api\/profile\/google\/link"/);
+    assert.doesNotMatch(profileApiSource, /GOOGLE_OAUTH_CLIENT_SECRET|clientSecret/);
+  });
 });

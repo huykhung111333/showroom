@@ -11,7 +11,7 @@ import {
 
 const FIELD_ORDER = ["displayName", "email", "password", "confirmPassword"];
 
-export function AccountAuthPage({ mode, onAuthenticated, api }) {
+export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticated, api }) {
   const { t } = useTranslation("account");
   const isRegister = mode === "register";
   const [values, setValues] = useState({
@@ -125,6 +125,14 @@ export function AccountAuthPage({ mode, onAuthenticated, api }) {
           {t(submitting ? `${mode}.submitting` : `${mode}.submit`)}
         </Button>
       </form>
+      {googleAuthEnabled && (
+        <div className="account-oauth">
+          <span>{t("google.orContinueWith")}</span>
+          <a className="ui-button ui-button--secondary account-oauth-button" href={api.googleAuthorizationUrl("/account")}>
+            {t("google.continue")}
+          </a>
+        </div>
+      )}
       <p className="account-auth-switch">
         {t(`${mode}.switchPrompt`)}{" "}
         <a href={isRegister ? "/account/login" : "/account/register"}>

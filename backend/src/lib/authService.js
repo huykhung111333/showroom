@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import prisma from "./prisma.js";
 import { generateSessionToken } from "./sessionToken.js";
 import { derivePermissions } from "./permissions.js";
+import { ApiError } from "../middleware/errors.js";
 
 export const LOCKOUT_THRESHOLD = 5;
 export const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
@@ -108,6 +109,20 @@ export async function createSession(userId, { maxAgeMs, ipAddress, userAgent }, 
     },
   });
   return { token, session };
+}
+
+// Google callbacks resolve an external identity before this step. Serialize the
+// final session creation with account closure so a closure either revokes this
+// session or blocks it from being created after the CUSTOMER is disabled.
+export async function createSessionForActiveCustomer(userId, options, client = prisma) {
+  return client.$transaction(async (tx) => {
+    const active = await tx.user.updateMany({
+      where: { id: userId, accountType: "CUSTOMER", status: "ACTIVE" },
+      data: { lastLoginAt: new Date() },
+    });
+    if (active.count !== 1) throw new ApiError(401, "Google sign-in could not be completed.");
+    return createSession(userId, options, tx);
+  });
 }
 
 /**
