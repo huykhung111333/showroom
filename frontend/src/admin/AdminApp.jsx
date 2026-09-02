@@ -54,6 +54,7 @@ const ProductEditorPage = lazy(() => import("./ProductEditorPage").then((m) => (
 const ProductVisualEditorPage = lazy(() => import("./editor/ProductVisualEditorPage").then((m) => ({ default: m.ProductVisualEditorPage })));
 const AuditPage = lazy(() => import("./AuditPage").then((m) => ({ default: m.AuditPage })));
 const PublishReviewsPage = lazy(() => import("./PublishReviewsPage").then((m) => ({ default: m.PublishReviewsPage })));
+const CommunityModerationPage = lazy(() => import("./CommunityModerationPage").then((m) => ({ default: m.CommunityModerationPage })));
 const ReleaseNotesPage = lazy(() => import("./ReleaseNotesPage").then((m) => ({ default: m.ReleaseNotesPage })));
 const StaffProfilePage = lazy(() => import("./ProfilePage").then((m) => ({ default: m.StaffProfilePage })));
 const SecurityPage = lazy(() => import("../account/SecurityPage.jsx").then((m) => ({ default: m.SecurityPage })));
@@ -71,6 +72,7 @@ const NAV_ITEMS = [
   { group: "content", kinds: ["environments-list"], labelKey: "environments", href: "/admin/environments", icon: Globe2 },
   { group: "library", kinds: ["assets-list", "asset-create", "asset-upload", "asset-edit"], labelKey: "assets", href: "/admin/assets", icon: Box },
   { group: "admin", kinds: ["audit-events"], labelKey: "auditLog", href: "/admin/audit-events", icon: ClipboardList },
+  { group: "admin", kinds: ["community"], labelKey: "community", href: "/admin/community", icon: ShieldAlert, anyPermission: ["system.users.manage"] },
   { group: "admin", kinds: ["release-notes"], labelKey: "releaseNotes", href: "/admin/release-notes", icon: Megaphone, anyPermission: ["system.release_notes.manage"] },
   { group: "admin", kinds: ["organizations-list"], labelKey: "organizations", href: "/admin/organizations", icon: Building2, anyPermission: ["system.organizations.manage"] },
   { group: "admin", kinds: ["users-list"], labelKey: "users", href: "/admin/users", icon: Users, anyPermission: ["system.users.manage", "org.users.manage"] },
@@ -444,6 +446,7 @@ export function AdminApp({ location, navigate }) {
             />
           )}
           {route.kind === "publish-reviews" && <PublishReviewsPage adminApiKey={adminApiKey} me={me} search={location.search} onNavigate={navigate} />}
+          {route.kind === "community" && <CommunityModerationPage adminApiKey={adminApiKey} />}
           {route.kind === "profile" && <StaffProfilePage key={routeKey} me={me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleProfileSessionExpired} />}
           {route.kind === "security" && <SecurityPage key={routeKey} csrfTokenProvider={getCsrfToken} email={me?.user?.email} onProfileUpdated={handleProfileUpdated} onSignedOut={handleProfileSessionExpired} variant="admin" />}
           {route.kind === "not-found" && <section className="admin-card"><h2>{t("notFound")}</h2></section>}
@@ -761,6 +764,7 @@ function parseAdminRoute(pathname) {
   if (pathname === "/admin/organizations") return { kind: "organizations-list" };
   if (pathname === "/admin/users") return { kind: "users-list" };
   if (pathname === "/admin/publish-reviews") return { kind: "publish-reviews" };
+  if (pathname === "/admin/community") return { kind: "community" };
   if (pathname === "/admin/release-notes") return { kind: "release-notes" };
   if (pathname === "/admin/profile") return { kind: "profile" };
   if (pathname === "/admin/profile/security") return { kind: "security" };

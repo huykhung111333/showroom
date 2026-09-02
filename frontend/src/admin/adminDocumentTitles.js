@@ -14,6 +14,7 @@ export const ADMIN_ROUTE_TITLE_KEYS = Object.freeze({
   "organizations-list": "organizations-list",
   "users-list": "users-list",
   "publish-reviews": "publish-reviews",
+  community: "community",
   "release-notes": "release-notes",
   profile: "profile",
   security: "security",

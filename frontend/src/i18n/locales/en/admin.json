@@ -17,6 +17,7 @@
     "organizations-list": "Organizations",
     "users-list": "Users",
     "publish-reviews": "Publish reviews",
+    "community": "Community moderation",
     "release-notes": "Release notes",
     "not-found": "Page not found",
     "loading": "Loading",
@@ -41,6 +42,7 @@
     "auditLog": "Audit Log",
     "releaseNotes": "Release Notes",
     "publishReviews": "Publish Reviews",
+    "community": "Community",
     "organizations": "Organizations",
     "users": "Users",
     "logOut": "Log out"
@@ -114,6 +116,10 @@
     "cancelToast": "Review canceled.",
     "overrideToast": "Published via override."
   },
+  "community": {
+    "collection": "Content type", "reviews": "Reviews", "comments": "Comments", "comment": "Comment", "status": "Status", "allStatuses": "All statuses", "author": "Author", "content": "Content", "moderate": "Moderation", "apply": "Apply", "empty": "No community content matches these filters.", "ratingValue": "{{value}} / 5",
+    "reasons": { "SPAM": "Spam", "ABUSE": "Abuse", "HATE": "Hate", "HARASSMENT": "Harassment", "PRIVACY": "Privacy", "ILLEGAL": "Illegal content", "OTHER": "Other" }
+  },
   "sidebar": {
     "subtitle": "Admin Panel",
     "collapse": "Collapse navigation",
@@ -142,6 +148,7 @@
     "organizations-list": "Organizations",
     "users-list": "Users",
     "publish-reviews": "Publish Reviews",
+    "community": "Community moderation",
     "release-notes": "Release Notes"
   },
   "routeLoading": {

@@ -17,6 +17,7 @@
     "organizations-list": "Tổ chức",
     "users-list": "Người dùng",
     "publish-reviews": "Duyệt xuất bản",
+    "community": "Kiểm duyệt cộng đồng",
     "release-notes": "Ghi chú phát hành",
     "not-found": "Không tìm thấy trang",
     "loading": "Đang tải",
@@ -41,6 +42,7 @@
     "auditLog": "Nhật ký hoạt động",
     "releaseNotes": "Ghi chú phát hành",
     "publishReviews": "Duyệt xuất bản",
+    "community": "Cộng đồng",
     "organizations": "Tổ chức",
     "users": "Người dùng",
     "logOut": "Đăng xuất"
@@ -114,6 +116,10 @@
     "cancelToast": "Đã huỷ review.",
     "overrideToast": "Đã xuất bản qua ép buộc."
   },
+  "community": {
+    "collection": "Loại nội dung", "reviews": "Đánh giá", "comments": "Bình luận", "comment": "Bình luận", "status": "Trạng thái", "allStatuses": "Tất cả trạng thái", "author": "Tác giả", "content": "Nội dung", "moderate": "Kiểm duyệt", "apply": "Áp dụng", "empty": "Không có nội dung cộng đồng khớp bộ lọc.", "ratingValue": "{{value}} / 5",
+    "reasons": { "SPAM": "Spam", "ABUSE": "Lạm dụng", "HATE": "Thù ghét", "HARASSMENT": "Quấy rối", "PRIVACY": "Quyền riêng tư", "ILLEGAL": "Nội dung trái pháp luật", "OTHER": "Khác" }
+  },
   "sidebar": {
     "subtitle": "Bảng quản trị",
     "collapse": "Thu gọn điều hướng",
@@ -142,6 +148,7 @@
     "organizations-list": "Tổ chức",
     "users-list": "Người dùng",
     "publish-reviews": "Duyệt xuất bản",
+    "community": "Kiểm duyệt cộng đồng",
     "release-notes": "Ghi chú phát hành"
   },
   "routeLoading": {
