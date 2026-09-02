@@ -142,9 +142,10 @@ Implemented and covered in the current checkout:
   cascade. Expired tombstones and used/expired OAuth transactions have explicit
   dry-run/execute cleanup commands. Tombstone secret rotation retains the
   immediately previous key version until its final tombstone has expired.
-  No Google access or refresh token is stored. The migration, deployment
-  secrets, distinct local credential and end-to-end callback evidence remain
-  rollout work, so the capability stays disabled.
+  No Google access or refresh token is stored. The production migration and
+  separate server-only local/production web-client configurations are in place;
+  end-to-end callback evidence remains rollout work, so the capability stays
+  disabled.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
   hashed tokens (`AccountToken`), a pluggable `EMAIL_PROVIDER` adapter
   (`log` for local-only development or Resend with a verified sender domain),
