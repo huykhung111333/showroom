@@ -42,8 +42,9 @@ test("showroom quality profile exposes its resolved tier and uses balanced as th
   assert.equal(getShowroomQualityProfile("unknown").tier, "balanced");
 });
 
-test("editor quality preview can force a tier without changing the detected default", () => {
+test("editor or E2E quality override can force a tier without changing the detected default", () => {
   assert.equal(resolveShowroomQualityTier({ detectedTier: "high", previewTier: "auto" }), "high");
   assert.equal(resolveShowroomQualityTier({ detectedTier: "high", previewTier: "constrained" }), "constrained");
+  assert.equal(resolveShowroomQualityTier({ detectedTier: "high", e2eTier: "constrained", previewTier: "high" }), "constrained");
   assert.equal(resolveShowroomQualityTier({ detectedTier: "balanced", previewTier: "invalid" }), "balanced");
 });

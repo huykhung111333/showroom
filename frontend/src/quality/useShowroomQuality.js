@@ -38,7 +38,12 @@ export function getShowroomQualityProfile(tier) {
   };
 }
 
-export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
+export function resolveShowroomQualityTier({ detectedTier, e2eTier, previewTier } = {}) {
+  // The isolated browser suite deliberately runs on a software WebGL backend.
+  // When its renderer identity is masked by the browser, capability detection
+  // cannot distinguish that backend from a fast GPU, so keep its quality cap
+  // explicit and confined to the E2E environment variable.
+  if (Object.hasOwn(SHOWROOM_EFFECT_QUALITY, e2eTier)) return e2eTier;
   if (Object.hasOwn(SHOWROOM_EFFECT_QUALITY, previewTier)) return previewTier;
   return Object.hasOwn(SHOWROOM_EFFECT_QUALITY, detectedTier) ? detectedTier : "balanced";
 }
@@ -57,6 +62,10 @@ export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
 export function useShowroomQuality({ previewTier = "auto" } = {}) {
   const capability = useMemo(() => detectProductCapability(), []);
   const detectedTier = useMemo(() => selectProductQualityTier({ capability }), [capability]);
-  const tier = resolveShowroomQualityTier({ detectedTier, previewTier });
+  const tier = resolveShowroomQualityTier({
+    detectedTier,
+    e2eTier: import.meta.env?.VITE_E2E_SHOWROOM_QUALITY_TIER,
+    previewTier,
+  });
   return useMemo(() => getShowroomQualityProfile(tier), [tier]);
 }
