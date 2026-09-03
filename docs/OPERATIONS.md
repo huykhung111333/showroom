@@ -56,8 +56,9 @@ Important groups:
   `ACCOUNT_HISTORY_ENABLED`; all default false. Community uses bounded
   `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`,
   `COMMUNITY_UPDATE_PER_HOUR_USER`, `COMMUNITY_REPORT_PER_HOUR_USER`, and
-  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until real email
-  verification delivery and the Customer/Admin operational UI are proven.
+  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until the
+  application-level verification-email flow and the Customer/Admin operational
+  UI are proven.
 - Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
   server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
   `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
