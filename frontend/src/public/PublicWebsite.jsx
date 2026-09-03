@@ -406,6 +406,7 @@ function FeatureCard({ description, icon: Icon, title, wide = false }) {
 
 function ProductsPage() {
   const { t } = useTranslation("public");
+  const location = useLocation();
   useDocumentMeta({
     title: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.products}`),
     description: t("products.description"),
@@ -417,6 +418,10 @@ function ProductsPage() {
   const productsState = { ...catalog, products: catalog.items };
   const previewProductId = searchParams.get("preview");
   const previewProduct = productsState.products.find((product) => product.id === previewProductId) ?? null;
+  const previewProductName =
+    location.state?.quickView?.productId === previewProductId && typeof location.state.quickView.productName === "string"
+      ? location.state.quickView.productName
+      : null;
 
   function updateCatalog(changes, options) {
     setSearchParams((previous) => updateCatalogParams(previous, changes, options), { replace: true });
@@ -461,6 +466,7 @@ function ProductsPage() {
           onClose={handleClosePreview}
           product={previewProduct}
           productId={previewProductId}
+          productName={previewProductName}
         />
       )}
     </section>
@@ -760,7 +766,7 @@ function PublicProductViewerPage({ productId, previewToken }) {
   );
 }
 
-function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId }) {
+function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId, productName: productNameHint }) {
   const { t } = useTranslation("public");
   const navigate = useNavigate();
   const dialogRef = useRef(null);
@@ -768,7 +774,7 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
   const previousFocusRef = useRef(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [state, setState] = useState({ product: null, loading: true, error: null });
-  const productName = state.product?.name ?? product?.name ?? productId;
+  const productName = state.product?.name ?? product?.name ?? productNameHint ?? productId;
   const catalogUrl = getCatalogUrlWithoutPreview(catalogSearchParams);
 
   useEffect(() => {
@@ -1027,6 +1033,7 @@ function ProductCard({ product, quickView = false, searchParams }) {
     <article className="public-products-card public-catalog-card">
       <Link
         className="public-products-card__link"
+        state={quickView ? { quickView: { productId: product.id, productName: product.name } } : undefined}
         to={primaryTo}
       >
         <span className="public-products-card__media" aria-hidden="true">
