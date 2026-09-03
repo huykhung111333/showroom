@@ -120,8 +120,9 @@ Implemented and covered in the current checkout:
   vocabulary moderation with bounded audit events. Account export includes
   the Customer's own Community content/status; closure atomically erases
   authored bodies and ratings and marks the rows `DELETED_BY_AUTHOR`, while
-  reports/moderation/audit remain under retention. Customer/Admin UI and
-  real-email rollout evidence remain work, so
+  reports/moderation/audit remain under retention. Production Resend transport
+  and its verified sender domain have passed a controlled delivery check, but
+  Customer/Admin UI and the approved application-level rollout remain work, so
   `CUSTOMER_COMMUNITY_ENABLED` must remain false.
 - Google Customer sign-in has an additive, default-false implementation behind
   `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow

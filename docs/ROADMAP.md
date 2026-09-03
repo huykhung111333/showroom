@@ -135,9 +135,11 @@ the current contract is in `PROJECT.md`.
   reads only for `PUBLISHED` targets; `UNLISTED`, drafts and archives must not
   leak community content.
 - Distinct local and production Google OAuth web credentials and exact redirect
-  URIs are configured. Prove real verification-email delivery, Customer/STAFF
-  cookie isolation, OAuth replay protection and moderation/report handling in
-  an approved controlled rollout before enabling either Customer flag.
+  URIs are configured. Resend transport from the verified production sender
+  has passed a controlled delivery check; prove the application verification-
+  email flow, Customer/STAFF cookie isolation, OAuth replay protection and
+  moderation/report handling in an approved controlled rollout before enabling
+  either Customer flag.
   Repository configuration alone is not rollout evidence. Account closure
   deletes public bodies/ratings immediately, keeps reports/moderation/audit for
   365 days under legal hold, and keeps only a server-HMAC Google-sub tombstone

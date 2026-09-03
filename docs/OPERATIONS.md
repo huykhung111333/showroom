@@ -70,7 +70,8 @@ Important groups:
   `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`,
   `COMMUNITY_UPDATE_PER_HOUR_USER`, `COMMUNITY_REPORT_PER_HOUR_USER`, and
   `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until real email
-  verification delivery and the Customer/Admin operational UI are proven.
+  application-level verification-email flow and the Customer/Admin operational
+  UI are proven.
 - Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
   server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
   `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
@@ -466,8 +467,10 @@ email verification. `POST /account/auth/verify-email`,
 `/resend-verification`, `/forgot-password`, `/reset-password` use
 `AccountToken` rows — random, SHA-256-hashed, single-use, expiring, mirroring
 `Session.tokenHash` — and a successful password reset revokes every existing
-session. No real email provider is wired in yet (`EMAIL_PROVIDER=log` prints
-the link to stdout); see the Environment contract section above.
+session. Production now uses the Resend provider with a verified sender, but
+all Customer flags remain disabled; do not treat provider availability as
+authorization to exercise this flow against Customers outside an approved
+controlled rollout. See the Environment contract section above.
 
 `GET /api/profile/export` returns the signed-in CUSTOMER's own identity,
 profile preferences, favorites, view history, and authored Community
@@ -652,25 +655,27 @@ database. It is engineering evidence only: headed checks on accepted physical
 hardware and the real-user study remain required before making a desirability
 claim.
 
-## Transactional email (Resend, EMAIL_PROVIDER) — configured 2026-07-26
+## Transactional email (Resend, EMAIL_PROVIDER) — verified 2026-09-03
 
-Release owner signed up for Resend (free tier) and provided an API key.
-`EMAIL_PROVIDER=resend` + `RESEND_API_KEY` set on Render production and
-staging; `FRONTEND_BASE_URL` fixed on production at the same time (see
-above). No verified sending domain exists yet, so `RESEND_FROM_EMAIL` is
-unset and defaults to Resend's shared sandbox address
-`onboarding@resend.dev`.
+Production on the VPS uses `EMAIL_PROVIDER=resend` with a dedicated
+Sending-access key held only in `/opt/vuhera/shared/.env.production` and the
+verified sender `no-reply@vuherastudio.cloud`. The provider key and sender
+must never enter Git, logs, shell history, or diagnostic output.
 
-**Confirmed live (not assumed):** Resend's sandbox domain restricts
-delivery to only the Resend account's own verified email address — a real
-registration attempt with any other recipient gets a 403
-(`"You can only send testing emails to your own email address"`). Until a
-real domain is verified in Resend and `RESEND_FROM_EMAIL` is set to an
-address on it, **verification and password-reset emails are not delivered
-to real customers** — only to the account owner's own inbox. Registration
-and login are not blocked by this (`emailVerifiedAt` is advisory, not a
-login gate), but "forgot password" is a dead end for anyone else until a
-domain is verified.
+**Confirmed live (not assumed):** Resend verified the domain's DKIM, SPF and
+MX records, the restarted API reported a healthy database/storage health check,
+and a controlled production transactional message was accepted and marked
+`delivered` by Resend. This proves the VPS transport configuration and sender
+domain. It does not authorize Customer rollout: keep
+`CUSTOMER_REGISTRATION_ENABLED`, `CUSTOMER_GOOGLE_AUTH_ENABLED`, and
+`CUSTOMER_COMMUNITY_ENABLED` false until the approved application-level
+verification-email, cookie-isolation, OAuth replay, and moderation checks are
+complete.
+
+**Historical staging resilience note:** the earlier sandbox rollout exposed a
+registration 500 when provider failures escaped account recovery. The
+`sendEmailBestEffort` regression coverage below remains required because a
+provider failure must not break enumeration-safe account responses.
 
 **Found and fixed a real bug this surfaced:** the first deploy of
 `EMAIL_PROVIDER=resend` made every registration on staging return 500 —
