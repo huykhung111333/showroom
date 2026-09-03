@@ -19,6 +19,7 @@
 
 import { createAdminClient } from "./lib/adminClient.js";
 import { getAssetItems } from "./lib/assetResponse.js";
+import { getEnvironmentItems } from "./lib/environmentResponse.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
 const WORKER_URL = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
@@ -152,8 +153,8 @@ async function checkEnvironments() {
   if (res.status !== 200) { fail("GET /api/admin/environments → 200", `got ${res.status}`); return; }
   ok("GET /api/admin/environments → 200");
 
-  const items = res.body;
-  if (!Array.isArray(items)) { fail("response is array", typeof items); return; }
+  const items = getEnvironmentItems(res.body);
+  if (!Array.isArray(items)) { fail("environment response has an items array", typeof res.body); return; }
   ok(`environment count: ${items.length}`);
 
   const defaults = items.filter((e) => e.isDefault);

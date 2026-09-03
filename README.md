@@ -83,8 +83,10 @@ npm test
 
 ## Runtime Summary
 
-- Frontend is a Vercel-hosted SPA.
-- Backend runs on Render and connects to PostgreSQL.
+- Frontend and API are served from the same production origin on the VPS:
+  `https://vuherastudio.cloud`.
+- PostgreSQL runs on that VPS; the deployment procedure and health checks are
+  documented in `docs/OPERATIONS.md`.
 - Assets are stored locally for development or in Cloudflare R2 for production.
 - R2 public reads go through the Worker and are restricted to allowed public
   prefixes.

@@ -44,8 +44,9 @@ Important groups:
 - Database/runtime: `DATABASE_URL`, `PORT`, `NODE_ENV`, `TRUST_PROXY`,
   `CORS_ORIGIN`.
 - Initial STAFF seed: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`.
-- Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. Cross-site Vercel/Render
-  requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
+- Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. The current same-origin VPS
+  deployment uses Secure, `SameSite=Lax` cookies. A future cross-site frontend/
+  API deployment requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
 - Storage: `STORAGE_PROVIDER`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE_URL`.
 - Asset limits and preview: `ASSET_MAX_*`, `PREVIEW_TOKEN_TTL_DAYS`,
@@ -86,27 +87,29 @@ Important groups:
 - `GET /api/health`: operator detail including dependencies; do not use it as a
   liveness restart trigger.
 
+Production is the same-origin VPS deployment at `https://vuherastudio.cloud`.
+The API, frontend and PostgreSQL are deployed with the production Compose
+release under `/opt/vuhera`; public R2 reads remain served through the
+Cloudflare Worker. The GitHub Production Health Check probes this origin's
+`/api/health` and `/`, plus the Worker's `/healthz`. Verify the deployed release
+tag, health response and feature flags after every production deployment.
+
 ### Release notes
 
 The additive migration `20260829090000_add_release_notes` creates release-note
-and image-reference tables. Render applies Prisma migrations in its configured
-pre-deploy command, before the new frontend is served. Roll back application
-code independently if needed; do not drop release-note tables or rewrite
-published-note history. Public notes are served through `GET /api/release-notes`
-with `Cache-Control: no-store` so a newly published note is discoverable on the
-next home-page visit.
+and image-reference tables. Run Prisma migration preflight and deployment as a
+separate, verified VPS release step before serving code that requires them. Roll
+back application code independently if needed; do not drop release-note tables
+or rewrite published-note history. Public notes are served through
+`GET /api/release-notes` with `Cache-Control: no-store` so a newly published
+note is discoverable on the next home-page visit.
 
-`render.yaml` configures Render's single HTTP health check as `/api/ready`,
-because Render uses it to decide when to route traffic. Configure any separate
-uptime/liveness monitor to call `/api/live`; verify that provider setting during
-the approved deployment review.
-
-Vercel must apply the tracked `frontend/vercel.json` header rule to every
-frontend route. Verify CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+After deployment, verify the headers served by the VPS frontend include CSP
+`frame-ancestors 'none'`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 strict-origin-when-cross-origin`, and the deny-by-default sensitive capability
-`Permissions-Policy` after deployment. HSTS remains provider-managed; the
-application config must not override or weaken it.
+`Permissions-Policy`. Do not weaken these headers to accommodate a provider
+toolbar or preview script.
 
 disposable database, checks tracked-file/secret safety, two dependency
 vulnerability gates, schema/migrations, backend and Worker tests, frontend
@@ -526,25 +529,21 @@ that section) — genuine live evidence the capture wiring works — but no one
 has actually opened the Sentry dashboard to confirm the event landed there
 end-to-end.
 
-## Transactional email (Resend, EMAIL_PROVIDER) — configured 2026-07-26
+## Transactional email (Resend, EMAIL_PROVIDER) — verified 2026-09-03
 
-Release owner signed up for Resend (free tier) and provided an API key.
-`EMAIL_PROVIDER=resend` + `RESEND_API_KEY` set on Render production and
-staging; `FRONTEND_BASE_URL` fixed on production at the same time (see
-above). No verified sending domain exists yet, so `RESEND_FROM_EMAIL` is
-unset and defaults to Resend's shared sandbox address
-`onboarding@resend.dev`.
+Production on the VPS uses `EMAIL_PROVIDER=resend` with a dedicated
+Sending-access key stored only in `/opt/vuhera/shared/.env.production` and a
+verified sender on `vuherastudio.cloud`. Provider credentials and sender
+configuration must never enter Git, logs, shell history or diagnostic output.
 
-**Confirmed live (not assumed):** Resend's sandbox domain restricts
-delivery to only the Resend account's own verified email address — a real
-registration attempt with any other recipient gets a 403
-(`"You can only send testing emails to your own email address"`). Until a
-real domain is verified in Resend and `RESEND_FROM_EMAIL` is set to an
-address on it, **verification and password-reset emails are not delivered
-to real customers** — only to the account owner's own inbox. Registration
-and login are not blocked by this (`emailVerifiedAt` is advisory, not a
-login gate), but "forgot password" is a dead end for anyone else until a
-domain is verified.
+**Confirmed live (not assumed):** Resend verified the domain's DKIM, SPF and
+MX records; a controlled production message was accepted and marked delivered;
+and the application registration flow successfully dispatched its verification
+email during a controlled test. This proves transport and application dispatch,
+not authorization for Customer rollout. Keep
+`CUSTOMER_REGISTRATION_ENABLED`, `CUSTOMER_GOOGLE_AUTH_ENABLED`, and
+`CUSTOMER_COMMUNITY_ENABLED` false until cookie isolation, OAuth replay and
+moderation checks have passed in their approved rollouts.
 
 **Found and fixed a real bug this surfaced:** the first deploy of
 `EMAIL_PROVIDER=resend` made every registration on staging return 500 —
