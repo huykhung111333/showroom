@@ -265,8 +265,7 @@
   "notFound": {
     "message": "Page not found.",
     "returnHome": "Return home"
-  }
-}
+  },
   "community": {
     "eyebrow": "Community",
     "reviews": "Customer reviews",
@@ -298,4 +297,5 @@
       "ILLEGAL": "Illegal content",
       "OTHER": "Other"
     }
-  },
+  }
+}
