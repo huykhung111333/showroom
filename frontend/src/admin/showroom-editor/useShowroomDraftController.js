@@ -174,7 +174,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       const preflight = await resolvePendingLocalCaptures();
       if (!preflight.ok) return;
       const editorData = await getShowroomEditorData(showroomId, adminApiKey);
-      const latestVersion = editorData.draft?.version ?? draftVersion;
+      const latestVersion = editorData.draft?.version ?? useShowroomEditorStore.getState().draftVersion;
       const dispatchedRevision = useShowroomEditorStore.getState().editRevision;
       const latestConfig = useShowroomEditorStore.getState().draftConfig;
       const body = await patchShowroomDraft(showroomStoreId, latestConfig, latestVersion, adminApiKey);
