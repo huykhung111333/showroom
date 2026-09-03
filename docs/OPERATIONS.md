@@ -136,11 +136,14 @@ reported. Policy matches the exact npm advisory ID set and affected range for
 each workspace/package; a new advisory on an excepted package is not inherited
 by the old exception.
 
-As verified on 2026-08-09, all workspaces report zero production and zero
-development findings. Frontend's transitive `nanoid` is patched at `3.3.18`,
-and an empty `findings` array is an explicitly valid policy state. The obsolete
-package-level `security-exceptions.json` and `scripts/audit-gate.js` were
-removed so a stale package name cannot silently waive a future advisory.
+As reviewed on 2026-09-03, the only production findings are the temporary
+Prisma CLI-path exceptions recorded in the policy; the only development finding
+is frontend's transitive `browserslist`, reported separately because it is not
+packaged into a deployed artifact. Frontend's transitive `nanoid` is patched at
+`3.3.18`. An empty `findings` array remains an explicitly valid policy state.
+The obsolete package-level `security-exceptions.json` and
+`scripts/audit-gate.js` were removed so a stale package name cannot silently
+waive a future advisory.
 
 The backend pins every transitive Sharp edge to the direct patched Sharp line
 through npm's documented `$sharp` override reference:

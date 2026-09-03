@@ -23,9 +23,9 @@ const releaseVerifySource = await readFile(
   "utf8",
 );
 
-test("the current empty finding inventory is valid after remediation", () => {
+test("the current dependency finding inventory is valid", () => {
   assert.deepEqual(validateDependencyAuditPolicy(policy), []);
-  assert.deepEqual(policy.findings, []);
+  assert.ok(policy.findings.length > 0);
 });
 
 test("temporary exceptions require an owner, mitigation, and future expiry", () => {
