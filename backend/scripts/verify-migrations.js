@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { cp, mkdtemp, mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,7 +13,7 @@ import { checkAssetCleanupMigrationState } from "./checkAssetCleanupMigrationSta
 
 const backendDir = path.resolve(import.meta.dirname, "..");
 dotenv.config({ path: path.join(backendDir, ".env") });
-const sourcePrismaDir = path.join(backendDir, "prisma");
+const rawSourcePrismaDir = path.join(backendDir, "prisma");
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
 const sourceUrl = new URL(process.env.DATABASE_URL);
 if (!["localhost", "127.0.0.1", "::1"].includes(sourceUrl.hostname)) {
@@ -31,6 +31,11 @@ const cleanupFenceName = `showroom_verify_cleanup_fence_${suffix}`;
 const interimCoordinationName = `showroom_verify_interim_coordination_${suffix}`;
 const schemaTargetName = `showroom_verify_schema_target_${suffix}`;
 const tempDir = await mkdtemp(path.join(tmpdir(), "showroom-migrations-"));
+// Prisma stores the byte-level migration checksum. Git for Windows may check
+// migration SQL out as CRLF while deployed Linux releases preserve the tracked
+// LF bytes that the cleanup preflight recognizes. Verify a canonical copy so
+// this cross-platform gate validates the same release artifact contract.
+const sourcePrismaDir = await prepareCanonicalPrismaSource();
 
 try {
   await createDatabase(cleanName);
@@ -170,6 +175,21 @@ async function preparePrismaThrough(lastMigration, { exclude = new Set() } = {})
   for (const name of names) {
     await cp(path.join(sourcePrismaDir, "migrations", name), path.join(target, "migrations", name), { recursive: true });
   }
+  return target;
+}
+
+async function prepareCanonicalPrismaSource() {
+  const target = path.join(tempDir, "prisma-current");
+  await cp(rawSourcePrismaDir, target, { recursive: true });
+  const migrationRoot = path.join(target, "migrations");
+  const migrations = await readdir(migrationRoot, { withFileTypes: true });
+  await Promise.all(migrations
+    .filter((entry) => entry.isDirectory())
+    .map(async (entry) => {
+      const migrationPath = path.join(migrationRoot, entry.name, "migration.sql");
+      const sql = await readFile(migrationPath, "utf8");
+      await writeFile(migrationPath, sql.replace(/\r\n/g, "\n"), "utf8");
+    }));
   return target;
 }
 
