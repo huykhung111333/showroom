@@ -68,13 +68,32 @@ async function get(url, headers = {}) {
   return { status: res.status, headers: res.headers, body };
 }
 
+async function getHealthWithRetry(url) {
+  let lastResponse = null;
+  let lastError = null;
+  for (let attempt = 1; attempt <= HEALTH_RETRY_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await get(url);
+      if (response.status === 200) return response;
+      lastResponse = response;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < HEALTH_RETRY_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, HEALTH_RETRY_DELAY_MS));
+    }
+  }
+  if (lastResponse) return lastResponse;
+  throw lastError ?? new Error("health request failed");
+}
+
 // ── 1. Health ────────────────────────────────────────────────────────────────
 
 async function checkHealth() {
   console.log("\n[health]");
   let res;
   try {
-    res = await get(`${BACKEND_URL}/api/health`);
+    res = await getHealthWithRetry(`${BACKEND_URL}/api/health`);
   } catch (err) {
     fail("GET /api/health reachable", err.message);
     return false;
@@ -210,7 +229,7 @@ async function checkRangeReads(assets) {
     const url = asset.publicUrl;
     if (!url) { fail(`Range read ${asset.key}`, "no publicUrl in response"); continue; }
     try {
-      const res = await fetch(url, { headers: { Range: "bytes=0-11" } });
+      const res = await fetch(url, { headers: { Range: "bytes=0-11" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       [206, 200].includes(res.status)
         ? ok(`Range read ${asset.key} → ${res.status}`)
         : fail(`Range read ${asset.key}`, `got ${res.status}`);
@@ -248,7 +267,7 @@ async function checkWorkerPrivatePrefixes() {
 
   for (const path of blocked) {
     try {
-      const res = await fetch(`${WORKER_URL}/${path}`);
+      const res = await fetch(`${WORKER_URL}/${path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       res.status === 404
         ? ok(`Worker blocks /${path} → 404`)
         : fail(`Worker blocks /${path} → 404`, `got ${res.status}`);

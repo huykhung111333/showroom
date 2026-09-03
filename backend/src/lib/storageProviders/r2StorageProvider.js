@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -18,6 +19,16 @@ import {
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
 import { streamToFileWithSha256, streamToSha256 } from "../storageStream.js";
+
+function isReservedQuarantineKey(key) {
+  return /^cleanup-quarantine\//i.test(key);
+}
+
+function assertOrdinaryWritableKey(key) {
+  if (isReservedQuarantineKey(key)) {
+    throw new StorageOperationError("cleanup quarantine writes require quarantineObject");
+  }
+}
 
 export function createR2StorageProvider({ config, client, getSignedUrl = awsGetSignedUrl }) {
   const r2Client =
@@ -55,7 +66,9 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     validateKey: validateStorageKey,
     resolvePublicUrl(key) {
-      return `${config.publicBaseUrl}/${validateStorageKey(key)}`;
+      const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
+      return `${config.publicBaseUrl}/${normalizedKey}`;
     },
     async ensureReady() {
       await send("readiness check", new HeadObjectCommand({ Bucket: bucket, Key: "__healthcheck__" }), {
@@ -120,6 +133,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedUpload({ key, contentType, expiresIn }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: normalizedKey,
@@ -142,6 +156,7 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
     },
     async createPresignedRead({ key, expiresIn = 300 }) {
       const normalizedKey = validateStorageKey(key);
+      assertOrdinaryWritableKey(normalizedKey);
       try {
         return {
           url: await getSignedUrl(
@@ -334,10 +349,111 @@ export function createR2StorageProvider({ config, client, getSignedUrl = awsGetS
         // removed by the bucket lifecycle policy without invalidating it.
       }
     },
-    async deleteObject(key) {
+    async quarantineObject(sourceKey, destinationKey, { sourceIdentity = null } = {}) {
+      const normalizedSourceKey = validateStorageKey(sourceKey);
+      const normalizedDestinationKey = validateStorageKey(destinationKey);
+      assertOrdinaryWritableKey(normalizedSourceKey);
+      const match = /^cleanup-quarantine\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(.+)$/.exec(normalizedDestinationKey);
+      if (!match || match[2] !== normalizedSourceKey) {
+        throw new StorageOperationError("cleanup quarantine destination");
+      }
+      if (!sourceIdentity?.etag || !Number.isInteger(sourceIdentity.sizeBytes) || sourceIdentity.sizeBytes < 0) {
+        throw new StorageOperationError("cleanup quarantine source identity");
+      }
+
+      let source;
+      try {
+        source = await r2Client.send(new GetObjectCommand({
+          Bucket: bucket,
+          Key: normalizedSourceKey,
+          IfMatch: quoteEtag(sourceIdentity.etag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedSourceKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+        throw sanitizeError("read cleanup source", error);
+      }
+      const sourceLength = Number(source.ContentLength);
+      if (!source.Body || sourceLength !== sourceIdentity.sizeBytes) {
+        throw new StorageObjectGenerationChangedError(normalizedSourceKey);
+      }
+
+      const sourceHash = createHash("sha256");
+      const sourceCounter = { bytes: 0 };
+      let copyResult;
+      try {
+        copyResult = await r2Client.send(new PutObjectCommand({
+          Bucket: bucket,
+          Key: normalizedDestinationKey,
+          Body: Readable.from(hashBodyChunks(source.Body, sourceHash, sourceCounter, sourceLength)),
+          ContentLength: sourceLength,
+          ContentType: source.ContentType ?? "application/octet-stream",
+          Metadata: source.Metadata,
+          IfNoneMatch: "*",
+        }));
+      } catch (error) {
+        source.Body.destroy?.();
+        try {
+          return await reconcileR2Quarantine({
+            client: r2Client,
+            bucket,
+            sourceKey: normalizedSourceKey,
+            destinationKey: normalizedDestinationKey,
+            sourceIdentity,
+          });
+        } catch (reconcileError) {
+          if (reconcileError?.code === "STORAGE_OBJECT_ALREADY_EXISTS") throw reconcileError;
+          if (isPreconditionFailed(error)) throw new StorageObjectAlreadyExistsError(normalizedDestinationKey);
+        }
+        throw sanitizeError("write cleanup quarantine", error);
+      }
+      if (sourceCounter.bytes !== sourceLength || !copyResult?.ETag) {
+        throw new StorageOperationError("cleanup quarantine copy verification");
+      }
+      const sourceChecksum = sourceHash.digest("hex");
+      const quarantineEtag = String(copyResult.ETag).replace(/^"|"$/g, "");
+
+      let copied;
+      try {
+        copied = await r2Client.send(new GetObjectCommand({
+          Bucket: bucket,
+          Key: normalizedDestinationKey,
+          IfMatch: quoteEtag(quarantineEtag),
+        }));
+      } catch (error) {
+        if (isMissing(error)) throw new MissingStorageObjectError(normalizedDestinationKey);
+        if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(normalizedDestinationKey);
+        throw sanitizeError("verify cleanup quarantine", error);
+      }
+      const copiedLength = Number(copied.ContentLength);
+      if (!copied.Body || copiedLength !== sourceLength) {
+        throw new StorageObjectGenerationChangedError(normalizedDestinationKey);
+      }
+      const copiedHash = createHash("sha256");
+      const copiedCounter = { bytes: 0 };
+      for await (const _chunk of hashBodyChunks(copied.Body, copiedHash, copiedCounter, sourceLength)) {
+        // Consume the exact destination generation to verify its full digest.
+      }
+      const copiedChecksum = copiedHash.digest("hex");
+      if (copiedCounter.bytes !== sourceLength || copiedChecksum !== sourceChecksum) {
+        throw new StorageOperationError("cleanup quarantine copy verification");
+      }
+      return {
+        key: normalizedDestinationKey,
+        sizeBytes: sourceLength,
+        contentType: source.ContentType ?? "application/octet-stream",
+        checksum: `sha256:${copiedChecksum}`,
+        etag: quarantineEtag,
+      };
+    },
+    async deleteObject(key, { allowCleanupQuarantine = false } = {}) {
+      const normalizedKey = validateStorageKey(key);
+      if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
+        throw new StorageOperationError("cleanup quarantine deletion requires explicit authorization");
+      }
       await send(
         "delete",
-        new DeleteObjectCommand({ Bucket: bucket, Key: validateStorageKey(key) }),
+        new DeleteObjectCommand({ Bucket: bucket, Key: normalizedKey }),
         { missingIsReady: true },
       );
     },
@@ -510,4 +626,69 @@ async function readBoundedBody(body, maxBytes) {
     throw new StorageOperationError("bounded read");
   }
   return buffer;
+}
+
+async function* hashBodyChunks(body, hash, counter, expectedBytes) {
+  if (!body?.[Symbol.asyncIterator]) throw new StorageOperationError("cleanup quarantine stream");
+  for await (const chunk of body) {
+    const buffer = typeof chunk === "number" ? Buffer.from([chunk]) : Buffer.from(chunk);
+    counter.bytes += buffer.length;
+    if (counter.bytes > expectedBytes) {
+      body.destroy?.();
+      throw new StorageOperationError("cleanup quarantine stream length");
+    }
+    hash.update(buffer);
+    yield buffer;
+  }
+}
+
+async function reconcileR2Quarantine({ client, bucket, sourceKey, destinationKey, sourceIdentity }) {
+  let source;
+  let destination;
+  try {
+    [source, destination] = await Promise.all([
+      client.send(new GetObjectCommand({
+        Bucket: bucket,
+        Key: sourceKey,
+        IfMatch: quoteEtag(sourceIdentity.etag),
+      })),
+      client.send(new GetObjectCommand({ Bucket: bucket, Key: destinationKey })),
+    ]);
+  } catch (error) {
+    if (isPreconditionFailed(error)) throw new StorageObjectGenerationChangedError(sourceKey);
+    if (isMissing(error)) throw error;
+    throw sanitizeError("reconcile cleanup quarantine", error);
+  }
+  const sourceLength = Number(source.ContentLength);
+  const destinationLength = Number(destination.ContentLength);
+  if (!source.Body || !destination.Body
+    || sourceLength !== sourceIdentity.sizeBytes
+    || destinationLength !== sourceLength
+    || !destination.ETag) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  const [sourceChecksum, destinationChecksum] = await Promise.all([
+    hashExactBody(source.Body, sourceLength),
+    hashExactBody(destination.Body, destinationLength),
+  ]);
+  if (sourceChecksum !== destinationChecksum) {
+    throw new StorageObjectAlreadyExistsError(destinationKey);
+  }
+  return {
+    key: destinationKey,
+    sizeBytes: sourceLength,
+    contentType: source.ContentType ?? "application/octet-stream",
+    checksum: `sha256:${destinationChecksum}`,
+    etag: String(destination.ETag).replace(/^"|"$/g, ""),
+  };
+}
+
+async function hashExactBody(body, expectedBytes) {
+  const hash = createHash("sha256");
+  const counter = { bytes: 0 };
+  for await (const _chunk of hashBodyChunks(body, hash, counter, expectedBytes)) {
+    // Consume the exact object generation while hashing it.
+  }
+  if (counter.bytes !== expectedBytes) throw new StorageOperationError("cleanup quarantine stream length");
+  return hash.digest("hex");
 }

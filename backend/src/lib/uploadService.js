@@ -7,6 +7,7 @@ import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { canAccessResource } from "./authz.js";
 import { ApiError } from "../middleware/errors.js";
+import { withAssetPresignLease } from "./assetCleanupMaintenance.js";
 
 export function serializeUploadCapabilities() {
   const { capabilities, name } = storageProvider;
@@ -23,6 +24,13 @@ export function serializeUploadCapabilities() {
 
 export async function createUpload(req, input) {
   assertDirectUpload();
+  return withAssetPresignLease(prisma, {
+    scope: "LEGACY_ASSET_UPLOAD",
+    maxTtlSeconds: storageConfig.presignedUploadTtlSeconds,
+  }, () => createUploadWithinPermit(req, input));
+}
+
+async function createUploadWithinPermit(req, input) {
   const requestedKey = storageProvider.validateKey(input.key);
   const key = input.assetId ? requestedKey : uniquifyKey(requestedKey);
   validateUploadDeclaration({

@@ -35,6 +35,7 @@ test("avatar lifecycle is owner-bound, idempotent, normalized, and independent f
     },
   };
   const client = {
+    assetCleanupOperation: { findFirst: async () => null },
     profileAvatarUpload: {
       create: async ({ data }) => uploads.set(data.id, { ...data, state: "PENDING", completedAt: null }),
       findFirst: async ({ where }) => uploads.get(where.id)?.userId === where.userId ? uploads.get(where.id) : null,

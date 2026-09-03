@@ -58,6 +58,7 @@ export const localStorageProvider = {
   downloadToFile,
   hashObject,
   promoteObject,
+  quarantineObject,
   deleteObject,
   ensureReady,
   listObjectsPage() { return { objects: [], nextCursor: null, complete: true }; },
@@ -82,11 +83,16 @@ export function validateKey(value) {
 
 async function ensureReady() {
   await mkdir(STORAGE_DIRECTORY, { recursive: true });
+  await mkdir(QUARANTINE_DIRECTORY, { recursive: true, mode: 0o700 });
   await access(STORAGE_DIRECTORY, constants.R_OK | constants.W_OK);
+  await access(QUARANTINE_DIRECTORY, constants.R_OK | constants.W_OK);
 }
 
 function resolvePublicUrl(key, req) {
   const normalizedKey = validateKey(key);
+  if (isReservedQuarantineKey(normalizedKey)) {
+    throw new InvalidStorageKeyError("Cleanup quarantine objects are private");
+  }
   const configuredBase = (process.env.PUBLIC_STORAGE_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const base = configuredBase || `${req.protocol}://${req.get("host")}/storage`;
   return `${base}/${normalizedKey}`;
@@ -106,7 +112,7 @@ async function inspect(key) {
   const normalizedKey = validateKey(key);
   let details;
   try {
-    details = await stat(resolvePath(normalizedKey));
+    details = await stat(resolvePath(normalizedKey), { bigint: true });
   } catch (error) {
     if (error.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
     throw error;
@@ -165,6 +171,7 @@ async function readRange(key, offset, length) {
 
 async function putObject(key, body, contentType = null, { ifNoneMatch = false } = {}) {
   const normalizedKey = validateKey(key);
+  assertOrdinaryWritableKey(normalizedKey);
   const fullPath = resolvePath(normalizedKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
   try {
@@ -211,6 +218,8 @@ async function readObject(key, { maxBytes = 5 * 1024 * 1024 } = {}) {
 async function promoteObject(sourceKey, destinationKey) {
   const normalizedSourceKey = validateKey(sourceKey);
   const normalizedDestinationKey = validateKey(destinationKey);
+  assertOrdinaryWritableKey(normalizedSourceKey);
+  assertOrdinaryWritableKey(normalizedDestinationKey);
   const destinationPath = resolvePath(normalizedDestinationKey);
   await mkdir(path.dirname(destinationPath), { recursive: true });
   try {
@@ -305,6 +314,9 @@ async function hashObject(key, { maxBytes, expectedSizeBytes = null, signal } = 
 
 async function deleteObject(key) {
   const normalizedKey = validateKey(key);
+  if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
+    throw new InvalidStorageKeyError("Cleanup quarantine deletion requires explicit authorization");
+  }
   try {
     await unlink(resolvePath(normalizedKey));
   } catch (error) {
@@ -320,6 +332,120 @@ function normalizeProfileMediaReadLimit(maxBytes) {
   return Math.min(parsed, 5 * 1024 * 1024);
 }
 
+function matchesLocalIdentity(actual, expected) {
+  return Boolean(expected?.generation)
+    && actual.sizeBytes === expected.sizeBytes
+    && actual.generation === expected.generation;
+}
+
+async function inspectHandle(handle, key) {
+  const details = await handle.stat({ bigint: true });
+  if (!details.isFile()) throw new MissingStorageObjectError(key);
+  const extension = path.extname(key).toLowerCase();
+  return {
+    key,
+    extension,
+    mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
+    sizeBytes: Number(details.size),
+    lastModified: new Date(Number(details.mtimeNs / 1_000_000n)),
+    generation: localGeneration(details),
+    etag: null,
+    checksum: null,
+  };
+}
+
+function localGeneration(details) {
+  return [details.dev, details.ino, details.size, details.mtimeNs, details.ctimeNs]
+    .map((value) => value.toString())
+    .join(":");
+}
+
+async function copyAndHashHandle(source, destination, sizeBytes) {
+  const hash = createHash("sha256");
+  const buffer = Buffer.alloc(Math.min(1024 * 1024, Math.max(1, sizeBytes)));
+  let position = 0;
+  while (position < sizeBytes) {
+    const length = Math.min(buffer.length, sizeBytes - position);
+    const { bytesRead } = await source.read(buffer, 0, length, position);
+    if (bytesRead !== length) throw new StorageOperationError("cleanup quarantine source read");
+    hash.update(buffer.subarray(0, bytesRead));
+    let written = 0;
+    while (written < bytesRead) {
+      const result = await destination.write(buffer, written, bytesRead - written, position + written);
+      if (result.bytesWritten < 1) throw new StorageOperationError("cleanup quarantine destination write");
+      written += result.bytesWritten;
+    }
+    position += bytesRead;
+  }
+  return hash.digest("hex");
+}
+
+async function hashHandle(handle, sizeBytes) {
+  const hash = createHash("sha256");
+  const buffer = Buffer.alloc(Math.min(1024 * 1024, Math.max(1, sizeBytes)));
+  let position = 0;
+  while (position < sizeBytes) {
+    const length = Math.min(buffer.length, sizeBytes - position);
+    const { bytesRead } = await handle.read(buffer, 0, length, position);
+    if (bytesRead !== length) throw new StorageOperationError("cleanup quarantine verification read");
+    hash.update(buffer.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  return hash.digest("hex");
+}
+
+async function reconcileExistingQuarantine({ sourceHandle, sourceIdentity, destinationPath, destinationKey }) {
+  const destinationHandle = await open(destinationPath, "r");
+  try {
+    const [after, destination] = await Promise.all([
+      inspectHandle(sourceHandle, sourceIdentity.key),
+      inspectHandle(destinationHandle, destinationKey),
+    ]);
+    if (!matchesLocalIdentity(after, sourceIdentity) || destination.sizeBytes !== sourceIdentity.sizeBytes) {
+      throw new StorageObjectAlreadyExistsError(destinationKey);
+    }
+    const [sourceChecksum, destinationChecksum] = await Promise.all([
+      hashHandle(sourceHandle, sourceIdentity.sizeBytes),
+      hashHandle(destinationHandle, destination.sizeBytes),
+    ]);
+    const currentPathIdentity = await inspect(sourceIdentity.key);
+    if (!matchesLocalIdentity(currentPathIdentity, sourceIdentity)) {
+      throw new StorageObjectGenerationChangedError(sourceIdentity.key);
+    }
+    if (sourceChecksum !== destinationChecksum) throw new StorageObjectAlreadyExistsError(destinationKey);
+    return quarantineResult(destinationKey, sourceIdentity, destinationChecksum);
+  } finally {
+    await destinationHandle.close();
+  }
+}
+
+function quarantineResult(key, sourceIdentity, checksum) {
+  return {
+    key,
+    sizeBytes: sourceIdentity.sizeBytes,
+    checksum: `sha256:${checksum}`,
+    contentType: sourceIdentity.mimeType,
+  };
+}
+
+function isQuarantineKey(key) {
+  return key.startsWith("cleanup-quarantine/");
+}
+
+function isReservedQuarantineKey(key) {
+  return /^cleanup-quarantine\//i.test(key);
+}
+
+function assertOrdinaryWritableKey(key) {
+  if (isReservedQuarantineKey(key)) {
+    throw new InvalidStorageKeyError("Cleanup quarantine writes require quarantineObject");
+  }
+}
+
 function resolvePath(key) {
-  return path.resolve(STORAGE_DIRECTORY, ...validateKey(key).split("/"));
+  const normalizedKey = validateKey(key);
+  if (isQuarantineKey(normalizedKey)) {
+    return path.resolve(QUARANTINE_DIRECTORY, ...normalizedKey.slice("cleanup-quarantine/".length).split("/"));
+  }
+  return path.resolve(STORAGE_DIRECTORY, ...normalizedKey.split("/"));
 }

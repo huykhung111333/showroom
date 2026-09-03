@@ -17,11 +17,21 @@ export function detectProductCapability(source = globalThis) {
   const matchMedia = typeof source.matchMedia === "function" ? source.matchMedia.bind(source) : () => ({ matches: false });
   const canvas = source.document?.createElement?.("canvas");
   const gl = canvas?.getContext?.("webgl2") ?? canvas?.getContext?.("webgl");
+  const rendererInfo = gl?.getExtension?.("WEBGL_debug_renderer_info");
+  const renderer = String(
+    rendererInfo
+      ? gl?.getParameter?.(rendererInfo.UNMASKED_RENDERER_WEBGL)
+      : gl?.getParameter?.(gl.RENDERER) ?? "",
+  );
   const capability = {
     coarsePointer: Boolean(matchMedia("(pointer: coarse)").matches),
     reducedMotion: Boolean(matchMedia("(prefers-reduced-motion: reduce)").matches),
     deviceMemory: Number(navigatorValue.deviceMemory ?? 0),
     maxTextureSize: Number(gl?.getParameter?.(gl.MAX_TEXTURE_SIZE) ?? 0),
+    // A software backend can advertise a large texture limit while still
+    // rendering far too slowly for shadows/composer passes. Treat the known
+    // fallback renderers as constrained instead of trusting that limit.
+    softwareRenderer: /swiftshader|llvmpipe|software|microsoft basic render/i.test(renderer),
   };
   gl?.getExtension?.("WEBGL_lose_context")?.loseContext?.();
   return capability;
@@ -30,6 +40,7 @@ export function detectProductCapability(source = globalThis) {
 export function selectProductQualityTier({ complexity, capability = {} } = {}) {
   if (
     capability.coarsePointer || capability.reducedMotion ||
+    capability.softwareRenderer ||
     (capability.deviceMemory > 0 && capability.deviceMemory <= 4) ||
     (capability.maxTextureSize > 0 && capability.maxTextureSize < 8192) ||
     exceedsRecommended(complexity)

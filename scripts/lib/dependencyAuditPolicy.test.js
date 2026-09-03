@@ -118,6 +118,29 @@ test("audit evaluation fails a production high still assigned to remediation", (
   );
 });
 
+test("an exception cannot waive a different advisory on the same package", () => {
+  const reports = structuredClone(fixture.reports);
+  for (const report of [reports[0].production, reports[0].full]) {
+    report.vulnerabilities["runtime-package"].via.push({ source: 9999, title: "new advisory" });
+  }
+  assert.ok(
+    evaluateDependencyAuditReports(reports, fixture.policy).errors.some(
+      (error) => error.includes("advisory identity") && error.includes("runtime-package"),
+    ),
+  );
+});
+
+test("an exception cannot waive a changed affected range", () => {
+  const reports = structuredClone(fixture.reports);
+  reports[0].production.vulnerabilities["runtime-package"].range = "<4.0.0";
+  reports[0].full.vulnerabilities["runtime-package"].range = "<4.0.0";
+  assert.ok(
+    evaluateDependencyAuditReports(reports, fixture.policy).errors.some(
+      (error) => error.includes("affected range") && error.includes("runtime-package"),
+    ),
+  );
+});
+
 test("the root release gate invokes the dependency audit command", () => {
   assert.equal(
     rootPackage.scripts["security:audit"],
