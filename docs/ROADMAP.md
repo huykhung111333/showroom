@@ -119,7 +119,7 @@ the current contract is in `PROJECT.md`.
   versioned HMAC Google-sub tombstone for 90 days, and has explicit tombstone
   and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. The
   production migration and separate server-only local/production web-client
-  configurations are in place. The local web client has completed a real
+  configurations are deployed behind the default-false Customer flags. The local web client has completed a real
   Customer callback against the migrated local database; Production remains
   deliberately disabled until a controlled callback window is approved. Do
   not store Google access/refresh tokens
@@ -128,7 +128,7 @@ the current contract is in `PROJECT.md`.
   Product), plain-text Showroom comments, reason-coded reporting, Customer
   activity management and SYSTEM_ADMIN moderation/audit. The Customer activity,
   public Product/Showroom contribution and report surfaces, and the System
-  Admin moderation workspace are in the checkout behind the default-false
+  Admin moderation workspace are deployed behind the default-false
   capability. Preserve public
   privacy boundaries, pagination, ownership checks, email-verification gates,
   rate limits and account export/closure semantics. Accept writes and publish
