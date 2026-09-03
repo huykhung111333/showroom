@@ -73,7 +73,10 @@ test("catalog product cards open a quick 3D preview modal", async ({ page }) => 
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toHaveCount(0);
 });
 
-test("quick preview preserves search params and can enter the full 3D viewer", async ({ page }) => {
+test("quick preview preserves search params and can enter the full 3D viewer", async ({
+  page,
+  expectConsoleError,
+}) => {
   await page.goto("/products?q=chair");
   await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
@@ -83,10 +86,21 @@ test("quick preview preserves search params and can enter the full 3D viewer", a
   await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
 
+  // Returning with the browser's Back button should retain the known public
+  // card while the catalog request is retried. This is intentionally an
+  // aborted request rather than a mocked response: it covers the transition
+  // where a real background reload is interrupted after the full viewer.
+  let returnCatalogRequestObserved = false;
+  expectConsoleError("Failed to load resource: net::ERR_FAILED");
+  await page.route("**/api/products?*", async (route) => {
+    returnCatalogRequestObserved = true;
+    await route.abort();
+  });
   await page.goBack();
   await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
   await expect(page.locator(".public-products-card").filter({ hasText: "Modern Chair" })).toHaveCount(1);
+  expect(returnCatalogRequestObserved).toBe(true);
 
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/products\?q=chair$/);
