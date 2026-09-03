@@ -62,7 +62,6 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
   const { setConflict, setConflictBusy, setSessionExpired, setSaveError, setPublishing, setReviews } = draftState;
 
   const showroomStoreId = useShowroomEditorStore((state) => state.showroomId);
-  const draftVersion = useShowroomEditorStore((state) => state.draftVersion);
   const checklist = useShowroomEditorStore((state) => state.checklist);
   const isDirty = useShowroomEditorStore((state) => state.isDirty);
   const initEditor = useShowroomEditorStore((state) => state.init);
@@ -131,7 +130,11 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     setAutosaveStatus("saving");
     setSaveError(null);
     try {
-      const body = await patchShowroomDraft(showroomStoreId, bodyConfig, draftVersion, adminApiKey);
+      // `saveDraft` is retained by the autosave timer. Reading the version from
+      // the store at dispatch prevents that timer from reusing the revision
+      // captured by an earlier render after a previous save has succeeded.
+      const currentDraftVersion = useShowroomEditorStore.getState().draftVersion;
+      const body = await patchShowroomDraft(showroomStoreId, bodyConfig, currentDraftVersion, adminApiKey);
       markSaved(body, dispatchedRevision, { preserveDraftConfig: pendingCapture });
       if (showToast) toast?.(t("toasts.showroomSaved"));
       return true;
