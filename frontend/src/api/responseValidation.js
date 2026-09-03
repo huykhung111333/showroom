@@ -580,11 +580,6 @@ function requireNonNegativeInteger(value, path) {
   return value;
 }
 
-function normalizeOptionalNonNegativeInteger(value, path) {
-  if (value == null) return null;
-  return requireNonNegativeInteger(value, path);
-}
-
 function optionalNonNegativeInteger(value, path) {
   if (value == null) return null;
   return requireNonNegativeInteger(value, path);

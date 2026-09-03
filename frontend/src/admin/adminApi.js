@@ -92,6 +92,21 @@ function communityCollection(collection) {
   throw new TypeError("Unknown community collection");
 }
 
+function validateAdminListEnvelope(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Admin list API must return an object");
+  }
+  if (!Array.isArray(value.data)) {
+    throw new TypeError("Admin list API data must be an array");
+  }
+  for (const name of ["total", "limit", "offset"]) {
+    if (!Number.isInteger(value[name]) || value[name] < 0) {
+      throw new TypeError(`Admin list API ${name} must be a non-negative integer`);
+    }
+  }
+  return value;
+}
+
 // Self-service password change. Also the only way out of a fresh account's
 // forced PENDING_PASSWORD_CHANGE status (see AdminApp's login gate).
 export async function changePassword(currentPassword, newPassword) {

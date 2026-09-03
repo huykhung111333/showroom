@@ -16,6 +16,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldAlert,
   Users,
   X,
 } from "lucide-react";
