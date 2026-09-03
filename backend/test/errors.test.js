@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorHandler, notFoundHandler } from "../src/middleware/errors.js";
+import { z } from "zod";
+import { errorHandler, notFoundHandler, validateBody } from "../src/middleware/errors.js";
 
 test("maps Prisma foreign key errors to 409 without logging a stack trace", async () => {
   const warnings = [];
@@ -66,4 +67,15 @@ test("returns request ID from the not found handler", async () => {
     message: "Route not found",
     requestId: "request-404",
   });
+});
+
+test("accepts an omitted JSON body when an endpoint schema accepts an empty object", () => {
+  const req = { body: undefined };
+  let nextError;
+  validateBody(z.object({ version: z.number().int().optional() }).strict())(req, {}, (error) => {
+    nextError = error;
+  });
+
+  assert.equal(nextError, undefined);
+  assert.deepEqual(req.validatedBody, {});
 });
