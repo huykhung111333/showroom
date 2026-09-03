@@ -93,7 +93,7 @@ Implemented and covered in the current checkout:
   the Customer's own Community content/status; closure atomically erases
   authored bodies and ratings and marks the rows `DELETED_BY_AUTHOR`, while
   reports/moderation/audit remain under retention. Customer/Admin UI and
-  real-email rollout evidence remain work, so
+  application-level verification-email rollout evidence remain work, so
   `CUSTOMER_COMMUNITY_ENABLED` must remain false.
 - Google Customer sign-in has an additive, default-false implementation behind
   `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow
