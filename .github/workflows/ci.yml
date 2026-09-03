@@ -115,12 +115,14 @@ jobs:
           - name: admin-and-product-editor
             renderer: swiftshader
             showroom_quality_tier: ""
+            production_server: ""
             files: >-
               tests/document-title.smoke.spec.js tests/admin.smoke.spec.js
               tests/productEditor.e2e.spec.js
           - name: public-and-publish
             renderer: swiftshader
             showroom_quality_tier: ""
+            production_server: ""
             files: >-
               tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
               tests/showroom.smoke.spec.js
@@ -129,6 +131,7 @@ jobs:
             # Chromium masks the software renderer identity on some hosted
             # runners, which would otherwise select high GPU effects.
             showroom_quality_tier: constrained
+            production_server: "true"
             files: >-
               tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
               tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js
@@ -157,6 +160,7 @@ jobs:
       STORAGE_PROVIDER: local
       E2E_CHROMIUM_RENDERER: ${{ matrix.suite.renderer }}
       VITE_E2E_SHOWROOM_QUALITY_TIER: ${{ matrix.suite.showroom_quality_tier }}
+      E2E_PRODUCTION_SERVER: ${{ matrix.suite.production_server }}
 
     steps:
       - name: Checkout

@@ -35,6 +35,10 @@ function getE2EDatabaseUrl() {
 }
 const E2E_DATABASE_URL = getE2EDatabaseUrl();
 const performanceRun = env.PERF_DEBUG === "1";
+// The CI 3D suite opts into the production server independently of PERF_DEBUG.
+// This preserves its software-renderer coverage while avoiding Vite's on-demand
+// source transformations competing with long R3F interaction flows.
+const useProductionServer = performanceRun || env.E2E_PRODUCTION_SERVER === "1";
 // The normal E2E default stays deterministic across local machines. The
 // dedicated GitHub 3D suite can opt into Chromium's renderer selection to
 // avoid starving R3F interaction flows on a forced SwiftShader backend.
@@ -108,7 +112,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: performanceRun
+      command: useProductionServer
         ? "npm run build && npm run serve:production"
         : `npm run dev -- --host localhost --port ${frontendPort}`,
       cwd: ".",
