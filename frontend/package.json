@@ -44,6 +44,11 @@
     "three": "^0.184.0",
     "zustand": "^5.0.14"
   },
+  "overrides": {
+    "three-stdlib": {
+      "fflate": "0.6.11"
+    }
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
     "@eslint/js": "^10.0.1",
