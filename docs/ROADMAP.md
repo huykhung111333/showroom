@@ -103,22 +103,28 @@ the current contract is in `PROJECT.md`.
   LINK/CLOSE callback completion is exact-session bound. Closure is atomic for
   database data, queues external avatar cleanup after commit, stores only a
   versioned HMAC Google-sub tombstone for 90 days, and has explicit tombstone
-  and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. Apply
-  the migration and prove the callback against distinct local/production
-  clients before enabling the flag. Do not store Google access/refresh tokens
+  and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. The
+  production migration and separate server-only local/production web-client
+  configurations are in place. The local web client has completed a real
+  Customer callback against the migrated local database; Production remains
+  deliberately disabled until a controlled callback window is approved. Do
+  not store Google access/refresh tokens
   or auto-link by email.
 - Implement Customer Product reviews (one 1--5 rating plus plain-text body per
   Product), plain-text Showroom comments, reason-coded reporting, Customer
-  activity management and SYSTEM_ADMIN moderation/audit. Preserve public
+  activity management and SYSTEM_ADMIN moderation/audit. The Customer activity,
+  public Product/Showroom contribution and report surfaces, and the System
+  Admin moderation workspace are in the checkout behind the default-false
+  capability. Preserve public
   privacy boundaries, pagination, ownership checks, email-verification gates,
   rate limits and account export/closure semantics. Accept writes and publish
   reads only for `PUBLISHED` targets; `UNLISTED`, drafts and archives must not
   leak community content.
-- Provision distinct Google OAuth web credentials and allowed redirect URIs for
-  local and production only with explicit authorization. Prove real
-  verification-email delivery, Customer/STAFF cookie isolation, OAuth replay
-  protection and moderation/report handling before enabling either Customer
-  flag. Repository configuration alone is not rollout evidence. Account closure
+- Distinct local and production Google OAuth web credentials and exact redirect
+  URIs are configured. Prove real verification-email delivery, Customer/STAFF
+  cookie isolation, OAuth replay protection and moderation/report handling in
+  an approved controlled rollout before enabling either Customer flag.
+  Repository configuration alone is not rollout evidence. Account closure
   deletes public bodies/ratings immediately, keeps reports/moderation/audit for
   365 days under legal hold, and keeps only a server-HMAC Google-sub tombstone
   for 90 days; do not let foreign-key cascade or anonymization alter that
