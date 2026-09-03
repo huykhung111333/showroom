@@ -173,10 +173,15 @@ test("landing hero cycles through a complete image set without visitor input", a
   const initialIndex = await indicators.evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute("aria-current") === "true"));
   const visual = page.locator(".public-landing-hero__visual");
   const before = await visual.boundingBox();
-  await page.waitForTimeout(250);
-  const nextIndex = await indicators.evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute("aria-current") === "true"));
+  await expect.poll(
+    () => indicators.evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute("aria-current") === "true")),
+    {
+      message: "the carousel should expose a different active slide before completing a full accelerated cycle",
+      intervals: [25, 25, 25, 25],
+      timeout: 1_000,
+    },
+  ).not.toBe(initialIndex);
   const after = await visual.boundingBox();
-  expect(nextIndex).not.toBe(initialIndex);
   expect(after?.height).toBe(before?.height);
 });
 
