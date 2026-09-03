@@ -7,6 +7,7 @@ import {
 
 export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
   high: Object.freeze({
+    antialias: true,
     postProcessingEnabled: true,
     ambientOcclusionEnabled: true,
     bloomEnabled: true,
@@ -14,6 +15,7 @@ export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
     composerSamples: 4,
   }),
   balanced: Object.freeze({
+    antialias: true,
     postProcessingEnabled: true,
     ambientOcclusionEnabled: false,
     bloomEnabled: true,
@@ -21,6 +23,10 @@ export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
     composerSamples: 2,
   }),
   constrained: Object.freeze({
+    // Multisample antialiasing is disproportionately expensive on software
+    // renderers and low-end GPUs. The constrained tier already trades visual
+    // polish for responsiveness by disabling shadows and composer passes.
+    antialias: false,
     postProcessingEnabled: false,
     ambientOcclusionEnabled: false,
     bloomEnabled: false,

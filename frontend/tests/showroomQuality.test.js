@@ -33,6 +33,7 @@ test("showroom quality policy deterministically caps effects by tier", () => {
   assert.equal(balanced.composerSamples, 2);
   assert.equal(constrained.composerSamples, 0);
   assert.equal(constrained.shadowEnabled, false);
+  assert.equal(constrained.antialias, false);
 });
 
 test("showroom quality profile exposes its resolved tier and uses balanced as the safe fallback", () => {
