@@ -193,8 +193,7 @@
   "notFound": {
     "message": "Không tìm thấy trang.",
     "returnHome": "Về trang chủ"
-  }
-}
+  },
   "community": {
     "eyebrow": "Cộng đồng",
     "reviews": "Đánh giá từ khách hàng",
@@ -226,4 +225,5 @@
       "ILLEGAL": "Nội dung trái pháp luật",
       "OTHER": "Khác"
     }
-  },
+  }
+}
