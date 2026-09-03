@@ -33,6 +33,8 @@ test("showroom quality policy deterministically caps effects by tier", () => {
   assert.equal(balanced.composerSamples, 2);
   assert.equal(constrained.composerSamples, 0);
   assert.equal(constrained.shadowEnabled, false);
+  assert.equal(high.antialias, true);
+  assert.equal(balanced.antialias, true);
   assert.equal(constrained.antialias, false);
 });
 
