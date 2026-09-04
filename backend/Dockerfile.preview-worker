@@ -1,4 +1,6 @@
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Chromium system dependencies required by Playwright's bundled Chromium.
 # This list covers the minimal set for headless WebGL (SwiftShader) rendering.
@@ -22,19 +24,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2 \
     libpango-1.0-0 \
     libcairo2 \
+    openssl \
     libatspi2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 # Install Node dependencies first (layer-cached if package.json unchanged).
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY backend/package.json backend/package-lock.json ./
+RUN npm ci
+
+COPY backend/prisma ./prisma
+COPY backend/prisma.config.ts ./
+RUN DATABASE_URL=postgresql://prisma:prisma@127.0.0.1:5432/prisma_build npm run prisma:generate \
+    && npm prune --omit=dev
 
 # Download Playwright's Chromium binary (~200 MB, cached as its own layer).
 RUN npx playwright install chromium
 
 # Copy application source after dependencies to maximise cache reuse.
-COPY . .
+COPY backend .
+COPY shared /shared
 
-CMD ["node", "scripts/previewWorker.js"]
+RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && chown -R app:app /app /ms-playwright
+
+USER app
+
+CMD ["sh", "-c", "if [ \"$PREVIEW_V2_ENABLED\" = \"true\" ]; then exec node scripts/previewWorkerV2.js; else exec node scripts/previewWorker.js; fi"]
