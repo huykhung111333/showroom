@@ -19,7 +19,7 @@ jobs:
       - name: Check backend health
         run: |
           RESPONSE=$(curl -sf --retry 3 --retry-all-errors --retry-delay 5 --max-time 45 \
-            https://showroom-api-gzdy.onrender.com/api/health)
+            https://vuherastudio.cloud/api/health)
           echo "$RESPONSE" | python3 -c "
           import sys, json
           data = json.load(sys.stdin)
@@ -45,6 +45,6 @@ jobs:
       - name: Check frontend loads
         run: |
           STATUS=$(curl -o /dev/null -s -w "%{http_code}" --retry 3 --retry-all-errors --retry-delay 3 --max-time 20 \
-            https://showroom-rho-inky.vercel.app/)
+            https://vuherastudio.cloud/)
           echo "Frontend: HTTP $STATUS"
           [ "$STATUS" = "200" ] || exit 1

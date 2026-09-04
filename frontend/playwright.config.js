@@ -10,10 +10,6 @@ const frontendPort = env.E2E_FRONTEND_PORT ?? "4173";
 const backendPort = env.E2E_BACKEND_PORT ?? "4100";
 const frontendUrl = `http://localhost:${frontendPort}`;
 const backendUrl = `http://localhost:${backendPort}`;
-// E2E owns its fixture directory. It must never share backend/storage with a
-// local development server because global teardown removes fixture bytes.
-const e2eStorageDirectory = env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
-  || path.resolve(__dirname, "../backend/.e2e-storage");
 
 // Derive the isolated E2E database URL from DATABASE_URL.
 // Falls back to reading backend/.env when DATABASE_URL is not in the shell environment.
@@ -39,7 +35,14 @@ function getE2EDatabaseUrl() {
 }
 const E2E_DATABASE_URL = getE2EDatabaseUrl();
 const performanceRun = env.PERF_DEBUG === "1";
-const softwarePerformanceRun = env.PERF_SOFTWARE_RENDERING === "1";
+// The CI 3D suite opts into the production server independently of PERF_DEBUG.
+// This preserves its software-renderer coverage while avoiding Vite's on-demand
+// source transformations competing with long R3F interaction flows.
+const useProductionServer = performanceRun || env.E2E_PRODUCTION_SERVER === "1";
+// The normal E2E default stays deterministic across local machines. The
+// dedicated GitHub 3D suite can opt into Chromium's renderer selection to
+// avoid starving R3F interaction flows on a forced SwiftShader backend.
+const useSwiftShader = !performanceRun && env.E2E_CHROMIUM_RENDERER !== "browser-default";
 
 export default defineConfig({
   testDir: "./tests",
@@ -71,15 +74,9 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         ...(env.PERF_DPR ? { deviceScaleFactor: Number(env.PERF_DPR) } : {}),
-        // Tests create isolated pages/contexts; keeping the browser headless by
-        // default prevents those fixtures from opening visible Chrome windows.
-        // Visual performance inspection remains an explicit opt-in.
-        headless: env.PERF_HEADED !== "1",
+        headless: env.PERF_HEADED === "1" ? false : undefined,
         launchOptions: {
-          // PERF_DEBUG normally preserves the host GPU for acceptance runs.
-          // The explicit software profile is for reproducible weak-renderer
-          // regression checks and must still initialize a WebGL context.
-          args: softwarePerformanceRun ? ["--use-angle=swiftshader"] : performanceRun ? [] : ["--use-angle=swiftshader"],
+          args: useSwiftShader ? ["--use-angle=swiftshader"] : [],
         },
       },
     },
@@ -98,11 +95,6 @@ export default defineConfig({
         PORT: backendPort,
         ...(E2E_DATABASE_URL ? { DATABASE_URL: E2E_DATABASE_URL } : {}),
         STORAGE_PROVIDER: "local",
-        // V2 uses pg-boss, which ordinary frontend E2E fixtures deliberately
-        // do not install. Keep the released V1 path explicit instead of
-        // inheriting a developer's backend/.env feature flag.
-        PREVIEW_V2_ENABLED: "false",
-        TEST_LOCAL_STORAGE_DIRECTORY: e2eStorageDirectory,
         PUBLIC_STORAGE_BASE_URL: `${backendUrl}/storage`,
         // Used to build the verify-email/reset-password links the
         // EMAIL_PROVIDER=log adapter captures (ACC-002, ACC-003) — must
@@ -120,23 +112,13 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: performanceRun
+      command: useProductionServer
         ? "npm run build && npm run serve:production"
         : `npm run dev -- --host localhost --port ${frontendPort}`,
       cwd: ".",
       env: {
         ...env,
         VITE_API_BASE_URL: backendUrl,
-        // Release notes for a local development build are intentionally shown
-        // to developers. Keep the E2E fixture focused on the route it is
-        // testing rather than leaving that announcement dialog on top of it.
-        VITE_E2E: "true",
-        // Adaptive quality is OFF in normal builds. E2E explicitly enables it
-        // so the browser suite can exercise the gated selection path.
-        VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",
-        // Streaming remains staged by default; run its dedicated browser and
-        // device matrix with this environment variable set to true.
-        VITE_SHOWROOM_STREAMING_ENABLED: env.VITE_SHOWROOM_STREAMING_ENABLED ?? "false",
       },
       url: frontendUrl,
       reuseExistingServer: false,

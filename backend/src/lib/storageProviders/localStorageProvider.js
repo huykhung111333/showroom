@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { access, link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +26,9 @@ const TEST_STORAGE_DIRECTORY = process.env.NODE_ENV === "test"
 export const STORAGE_DIRECTORY = TEST_STORAGE_DIRECTORY
   ? path.resolve(TEST_STORAGE_DIRECTORY)
   : fileURLToPath(new URL("../../../storage", import.meta.url));
+export const QUARANTINE_DIRECTORY = TEST_STORAGE_DIRECTORY
+  ? path.resolve(TEST_STORAGE_DIRECTORY, "..", "cleanup-quarantine")
+  : fileURLToPath(new URL("../../../storage-private/cleanup-quarantine", import.meta.url));
 
 const MIME_TYPES = {
   ".glb": "model/gltf-binary",
@@ -45,6 +49,7 @@ export const localStorageProvider = {
     authenticatedRead: true,
     safeProfileMediaDelete: true,
     safePreviewArtifactDelete: true,
+    verifiedQuarantine: true,
   },
   validateKey,
   resolvePublicUrl,
@@ -125,8 +130,9 @@ async function inspect(key) {
     key: normalizedKey,
     extension,
     mimeType: MIME_TYPES[extension] ?? "application/octet-stream",
-    sizeBytes: details.size,
-    lastModified: details.mtime,
+    sizeBytes: Number(details.size),
+    lastModified: new Date(Number(details.mtimeNs / 1_000_000n)),
+    generation: localGeneration(details),
     etag: null,
     checksum: null,
   };
@@ -232,6 +238,64 @@ async function promoteObject(sourceKey, destinationKey) {
   }
 }
 
+async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = {}) {
+  const normalizedSourceKey = validateKey(sourceKey);
+  const normalizedDestinationKey = validateKey(destinationKey);
+  assertOrdinaryWritableKey(normalizedSourceKey);
+  const match = /^cleanup-quarantine\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/(.+)$/.exec(normalizedDestinationKey);
+  if (!match || match[2] !== normalizedSourceKey) {
+    throw new StorageOperationError("cleanup quarantine destination");
+  }
+  const sourcePath = resolvePath(normalizedSourceKey);
+  const destinationPath = resolvePath(normalizedDestinationKey);
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  let sourceHandle;
+  let destinationHandle;
+  let createdDestination = false;
+  try {
+    sourceHandle = await open(sourcePath, "r");
+    const before = await inspectHandle(sourceHandle, normalizedSourceKey);
+    if (!matchesLocalIdentity(before, sourceIdentity)) {
+      throw new StorageOperationError("cleanup quarantine source identity");
+    }
+    try {
+      destinationHandle = await open(destinationPath, "wx+", 0o600);
+      createdDestination = true;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      return await reconcileExistingQuarantine({
+        sourceHandle,
+        sourceIdentity: before,
+        destinationPath,
+        destinationKey: normalizedDestinationKey,
+      });
+    }
+
+    const sourceChecksum = await copyAndHashHandle(sourceHandle, destinationHandle, before.sizeBytes);
+    await destinationHandle.sync();
+    const [after, destination] = await Promise.all([
+      inspectHandle(sourceHandle, normalizedSourceKey),
+      inspectHandle(destinationHandle, normalizedDestinationKey),
+    ]);
+    const destinationChecksum = await hashHandle(destinationHandle, destination.sizeBytes);
+    const currentPathIdentity = await inspect(normalizedSourceKey);
+    if (!matchesLocalIdentity(after, before)
+      || !matchesLocalIdentity(currentPathIdentity, before)
+      || destination.sizeBytes !== before.sizeBytes
+      || sourceChecksum !== destinationChecksum) {
+      throw new StorageOperationError("cleanup quarantine verification");
+    }
+    return quarantineResult(normalizedDestinationKey, before, destinationChecksum);
+  } catch (error) {
+    if (error?.code === "ENOENT") throw new MissingStorageObjectError(normalizedSourceKey);
+    if (createdDestination) await unlink(destinationPath).catch(() => {});
+    throw error;
+  } finally {
+    await destinationHandle?.close().catch(() => {});
+    await sourceHandle?.close().catch(() => {});
+  }
+}
+
 async function putFile(
   key,
   sourcePath,
@@ -239,6 +303,7 @@ async function putFile(
   { ifNoneMatch = false, signal } = {},
 ) {
   const normalizedKey = validateKey(key);
+  assertOrdinaryWritableKey(normalizedKey);
   const destinationPath = resolvePath(normalizedKey);
   const details = await stat(sourcePath).catch(() => null);
   if (!details?.isFile() || !Number.isSafeInteger(details.size) || details.size < 0) {
@@ -312,7 +377,7 @@ async function hashObject(key, { maxBytes, expectedSizeBytes = null, signal } = 
   });
 }
 
-async function deleteObject(key) {
+async function deleteObject(key, { allowCleanupQuarantine = false } = {}) {
   const normalizedKey = validateKey(key);
   if (isReservedQuarantineKey(normalizedKey) && !allowCleanupQuarantine) {
     throw new InvalidStorageKeyError("Cleanup quarantine deletion requires explicit authorization");
