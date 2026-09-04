@@ -30,6 +30,14 @@ const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_REQUEST_TIMEOUT_MS ?? 15_000
 if (!Number.isFinite(REQUEST_TIMEOUT_MS) || REQUEST_TIMEOUT_MS <= 0) {
   throw new Error("SMOKE_REQUEST_TIMEOUT_MS must be a positive number of milliseconds.");
 }
+const HEALTH_RETRY_ATTEMPTS = Number(process.env.SMOKE_HEALTH_RETRY_ATTEMPTS ?? 12);
+const HEALTH_RETRY_DELAY_MS = Number(process.env.SMOKE_HEALTH_RETRY_DELAY_MS ?? 10_000);
+if (!Number.isInteger(HEALTH_RETRY_ATTEMPTS) || HEALTH_RETRY_ATTEMPTS < 1 || HEALTH_RETRY_ATTEMPTS > 12) {
+  throw new Error("SMOKE_HEALTH_RETRY_ATTEMPTS must be an integer from 1 through 12.");
+}
+if (!Number.isFinite(HEALTH_RETRY_DELAY_MS) || HEALTH_RETRY_DELAY_MS < 0 || HEALTH_RETRY_DELAY_MS > 60_000) {
+  throw new Error("SMOKE_HEALTH_RETRY_DELAY_MS must be a number from 0 through 60000 milliseconds.");
+}
 const hasAdminCreds = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 // Release/production smoke sets this so a MISSING admin credential is a failure,
 // not a silent skip — the pipeline must not go green having exercised only the
