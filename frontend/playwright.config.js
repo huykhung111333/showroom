@@ -10,6 +10,9 @@ const frontendPort = env.E2E_FRONTEND_PORT ?? "4173";
 const backendPort = env.E2E_BACKEND_PORT ?? "4100";
 const frontendUrl = `http://localhost:${frontendPort}`;
 const backendUrl = `http://localhost:${backendPort}`;
+// setupE2EDatabase.js writes browser-test assets here. The backend must use
+// the same isolated root or seeded asset records resolve to missing files.
+const e2eStorageDirectory = path.resolve(__dirname, "../backend/.e2e-storage");
 
 // Derive the isolated E2E database URL from DATABASE_URL.
 // Falls back to reading backend/.env when DATABASE_URL is not in the shell environment.
@@ -95,6 +98,7 @@ export default defineConfig({
         PORT: backendPort,
         ...(E2E_DATABASE_URL ? { DATABASE_URL: E2E_DATABASE_URL } : {}),
         STORAGE_PROVIDER: "local",
+        TEST_LOCAL_STORAGE_DIRECTORY: e2eStorageDirectory,
         PUBLIC_STORAGE_BASE_URL: `${backendUrl}/storage`,
         // Used to build the verify-email/reset-password links the
         // EMAIL_PROVIDER=log adapter captures (ACC-002, ACC-003) — must
@@ -119,6 +123,7 @@ export default defineConfig({
       env: {
         ...env,
         VITE_API_BASE_URL: backendUrl,
+        VITE_E2E: "true",
       },
       url: frontendUrl,
       reuseExistingServer: false,
