@@ -220,6 +220,7 @@
   "quickView": {
     "ariaLabel": "3D preview for {{name}}",
     "close": "Close preview",
+    "openFullViewer": "Open full viewer",
     "loading": "Loading 3D preview...",
     "loadError": "Unable to load this 3D preview.",
     "nextKicker": "Keep exploring",
