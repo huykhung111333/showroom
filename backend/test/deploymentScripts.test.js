@@ -13,6 +13,10 @@ const ciWorkflow = await readFile(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
   "utf8",
 );
+const prismaSchema = await readFile(
+  new URL("../prisma/schema.prisma", import.meta.url),
+  "utf8",
+);
 const productionCompose = await readFile(
   new URL("../../compose.production.yaml", import.meta.url),
   "utf8",
@@ -98,6 +102,14 @@ test("the non-browser release gate installs Chromium for backend renderer tests"
   const verifyJob = ciWorkflow.match(/  verify:[\s\S]*?(?=\n  e2e:)/)?.[0] ?? "";
   assert.match(verifyJob, /npx playwright install --with-deps chromium/);
   assert.match(verifyJob, /working-directory: backend/);
+});
+
+test("the Prisma schema declares cleanup maintenance delegates used at runtime", () => {
+  assert.match(prismaSchema, /enum AssetCleanupOperationStatus\s*\{/);
+  assert.match(prismaSchema, /model AssetCleanupOperation\s*\{/);
+  assert.match(prismaSchema, /model AssetPresignLease\s*\{/);
+  assert.match(prismaSchema, /model AssetCleanupBarrier\s*\{/);
+  assert.match(prismaSchema, /model AssetRuntimeIdentity\s*\{/);
 });
 
 test("VPS production Compose keeps public traffic behind host Nginx", () => {
