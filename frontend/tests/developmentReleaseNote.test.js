@@ -19,7 +19,7 @@ test("development release note describes this demo release in Vietnamese only", 
 });
 
 test("E2E server configuration disables development notes and shares its fixture storage root", () => {
-  assert.match(playwrightConfigSource, /const e2eStorageDirectory = path\.resolve\(__dirname, "\.\.\/backend\/\.e2e-storage"\);/);
+  assert.match(playwrightConfigSource, /const e2eStorageDirectory = env\.TEST_LOCAL_STORAGE_DIRECTORY\?\.trim\(\)\s*\? path\.resolve\(env\.TEST_LOCAL_STORAGE_DIRECTORY\)\s*:\s*path\.resolve\(__dirname, "\.\.\/backend\/\.e2e-storage"\);/s);
   assert.match(playwrightConfigSource, /TEST_LOCAL_STORAGE_DIRECTORY: e2eStorageDirectory,/);
   assert.match(playwrightConfigSource, /VITE_E2E: "true",/);
 });

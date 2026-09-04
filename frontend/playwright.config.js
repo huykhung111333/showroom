@@ -12,7 +12,9 @@ const frontendUrl = `http://localhost:${frontendPort}`;
 const backendUrl = `http://localhost:${backendPort}`;
 // setupE2EDatabase.js writes browser-test assets here. The backend must use
 // the same isolated root or seeded asset records resolve to missing files.
-const e2eStorageDirectory = path.resolve(__dirname, "../backend/.e2e-storage");
+const e2eStorageDirectory = env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  ? path.resolve(env.TEST_LOCAL_STORAGE_DIRECTORY)
+  : path.resolve(__dirname, "../backend/.e2e-storage");
 
 // Derive the isolated E2E database URL from DATABASE_URL.
 // Falls back to reading backend/.env when DATABASE_URL is not in the shell environment.
