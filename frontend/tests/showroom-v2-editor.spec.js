@@ -19,8 +19,6 @@ test("spawn point authoring saves and reloads through the current editor UI", as
     await expect(spawnSection).toBeVisible();
 
     const xInput = spawnSection.getByLabel("X").first();
-    const saveButton = page.getByRole("button", { name: "Save", exact: true });
-    const saveResponse = waitForDraftSave(page, showroom.id);
     await xInput.fill("3");
     await xInput.press("Tab");
     // Autosave may legitimately win this race in a production build. The
@@ -566,7 +564,6 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
     await xInput.fill("7");
     await xInput.press("Tab");
     await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
-    const conflictDialog = page.getByRole("dialog", { name: "This showroom changed elsewhere" });
     // The editor's autosave is the real path that detects stale versions.
     await expect(conflictDialog).toBeVisible();
     await expect(conflictDialog.getByText(/Someone \(or another tab\) saved a newer version/)).toBeVisible();
