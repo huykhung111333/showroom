@@ -9,12 +9,14 @@ import {
 } from "../src/lib/assetCleanupApproval.js";
 
 const NOW = new Date("2026-08-04T04:00:00.000Z");
+const DEPLOYMENT_EPOCH = `sha256:${"d".repeat(64)}`;
 const RUNTIME_BINDINGS = Object.freeze({
   environment: "staging",
   databaseFingerprint: `sha256:${"a".repeat(64)}`,
   storageFingerprint: `sha256:${"b".repeat(64)}`,
   publicEndpointFingerprint: `sha256:${"c".repeat(64)}`,
   backendRevision: "backend-rev-1",
+  backendDeploymentEpoch: DEPLOYMENT_EPOCH,
   workerRevision: "worker-rev-1",
 });
 
@@ -93,6 +95,7 @@ function manifest() {
       referenceMatrixVersion: 1,
       databaseSchemaVersion: "20260804110000_add_asset_validation_runs",
       backendRevision: "backend-rev-1",
+      backendDeploymentEpoch: DEPLOYMENT_EPOCH,
       workerRevision: "worker-rev-1",
     },
     execution: { mode: "BATCH", maxCleanupUnits: 5 },
@@ -128,6 +131,7 @@ function runtime() {
     referenceMatrixVersion: 1,
     databaseSchemaVersion: "20260804110000_add_asset_validation_runs",
     backendRevision: "backend-rev-1",
+    backendDeploymentEpoch: DEPLOYMENT_EPOCH,
     workerRevision: "worker-rev-1",
     runtimeEnvironment: RUNTIME_BINDINGS.environment,
     databaseFingerprint: RUNTIME_BINDINGS.databaseFingerprint,
@@ -200,6 +204,10 @@ test("dry-run accepts only exact candidates whose live evidence still matches", 
   assert.deepEqual(result.eligible.assetIds, ["asset-1"]);
   assert.deepEqual(result.eligible.stagingKeys, ["uploads/asset-1/attempt-1/models/missing.glb"]);
   assert.deepEqual(result.eligible.finalKeys, []);
+  assert.match(result.candidateSetDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(result.approvedOperation.approvalValidUntil.toISOString(), "2026-08-04T04:03:00.000Z");
+  assert.equal(result.journalCandidates.length, 2);
+  assert.equal(new Set(result.journalCandidates.map((item) => item.cleanupUnitIdentity)).size, 1);
 });
 
 test("dry-run fails closed on digest, binding, reference, or object drift", () => {
