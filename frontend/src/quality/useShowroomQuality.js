@@ -7,6 +7,7 @@ import {
 
 export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
   high: Object.freeze({
+    antialias: true,
     postProcessingEnabled: true,
     ambientOcclusionEnabled: true,
     bloomEnabled: true,
@@ -14,6 +15,7 @@ export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
     composerSamples: 4,
   }),
   balanced: Object.freeze({
+    antialias: true,
     postProcessingEnabled: true,
     ambientOcclusionEnabled: false,
     bloomEnabled: true,
@@ -21,6 +23,10 @@ export const SHOWROOM_EFFECT_QUALITY = Object.freeze({
     composerSamples: 2,
   }),
   constrained: Object.freeze({
+    // Multisample antialiasing is disproportionately expensive on software
+    // renderers and low-end GPUs. The constrained tier already trades visual
+    // polish for responsiveness by disabling shadows and composer passes.
+    antialias: false,
     postProcessingEnabled: false,
     ambientOcclusionEnabled: false,
     bloomEnabled: false,
@@ -38,7 +44,12 @@ export function getShowroomQualityProfile(tier) {
   };
 }
 
-export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
+export function resolveShowroomQualityTier({ detectedTier, e2eTier, previewTier } = {}) {
+  // The isolated browser suite deliberately runs on a software WebGL backend.
+  // When its renderer identity is masked by the browser, capability detection
+  // cannot distinguish that backend from a fast GPU, so keep its quality cap
+  // explicit and confined to the E2E environment variable.
+  if (Object.hasOwn(SHOWROOM_EFFECT_QUALITY, e2eTier)) return e2eTier;
   if (Object.hasOwn(SHOWROOM_EFFECT_QUALITY, previewTier)) return previewTier;
   return Object.hasOwn(SHOWROOM_EFFECT_QUALITY, detectedTier) ? detectedTier : "balanced";
 }
@@ -57,6 +68,10 @@ export function resolveShowroomQualityTier({ detectedTier, previewTier } = {}) {
 export function useShowroomQuality({ previewTier = "auto" } = {}) {
   const capability = useMemo(() => detectProductCapability(), []);
   const detectedTier = useMemo(() => selectProductQualityTier({ capability }), [capability]);
-  const tier = resolveShowroomQualityTier({ detectedTier, previewTier });
+  const tier = resolveShowroomQualityTier({
+    detectedTier,
+    e2eTier: import.meta.env?.VITE_E2E_SHOWROOM_QUALITY_TIER,
+    previewTier,
+  });
   return useMemo(() => getShowroomQualityProfile(tier), [tier]);
 }

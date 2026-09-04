@@ -1609,7 +1609,7 @@ export function ShowroomEditorPage({
           <Canvas
             dpr={[1, quality.dpr]}
             frameloop="demand"
-            gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: lightingRuntime.exposure }}
+            gl={{ antialias: quality.antialias, alpha: false, preserveDrawingBuffer: true, toneMappingExposure: lightingRuntime.exposure }}
             shadows={lightingRuntime.shadowsEnabled && quality.shadowEnabled ? { type: SHADOW_MAP_TYPE } : false}
             camera={{ position: config.startCamera?.position ?? [5, 4, 7], fov: config.startCamera?.fov ?? 50 }}
             onPointerDown={handleCanvasPointerDown}

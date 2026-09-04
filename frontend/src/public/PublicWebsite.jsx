@@ -406,6 +406,7 @@ function FeatureCard({ description, icon: Icon, title, wide = false }) {
 
 function ProductsPage() {
   const { t } = useTranslation("public");
+  const location = useLocation();
   useDocumentMeta({
     title: t(`documentTitles.${PUBLIC_DOCUMENT_TITLE_KEYS.products}`),
     description: t("products.description"),
@@ -414,9 +415,27 @@ function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const catalogState = readCatalogState(searchParams);
   const catalog = useCatalogPages(fetchPublishedProducts, catalogState);
-  const productsState = { ...catalog, products: catalog.items };
   const previewProductId = searchParams.get("preview");
+  const catalogUrl = getCatalogUrlWithoutPreview(searchParams);
+  const historyPreviewProduct = getQuickViewHistoryProduct(location.state, previewProductId, catalogUrl);
+  const useHistoryPreviewProduct = Boolean(historyPreviewProduct) && (catalog.loading || catalog.error);
+  const productItems = useHistoryPreviewProduct ? [historyPreviewProduct] : catalog.items;
+  const productsState = {
+    ...catalog,
+    products: productItems,
+    total: useHistoryPreviewProduct ? Math.max(catalog.total, productItems.length) : catalog.total,
+    loading: catalog.loading && !useHistoryPreviewProduct,
+    // The card was returned by the public catalog immediately before this
+    // history entry was created. Keep that safe, known projection available
+    // while a background reload is interrupted; a direct/deep link still uses
+    // the normal error state because it has no catalog history to restore.
+    error: useHistoryPreviewProduct ? null : catalog.error,
+  };
   const previewProduct = productsState.products.find((product) => product.id === previewProductId) ?? null;
+  const previewProductName =
+    location.state?.quickView?.productId === previewProductId && typeof location.state.quickView.productName === "string"
+      ? location.state.quickView.productName
+      : null;
 
   function updateCatalog(changes, options) {
     setSearchParams((previous) => updateCatalogParams(previous, changes, options), { replace: true });
@@ -461,6 +480,7 @@ function ProductsPage() {
           onClose={handleClosePreview}
           product={previewProduct}
           productId={previewProductId}
+          productName={previewProductName}
         />
       )}
     </section>
@@ -760,7 +780,7 @@ function PublicProductViewerPage({ productId, previewToken }) {
   );
 }
 
-function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId }) {
+function ProductQuickViewModal({ catalogSearchParams, onClose, product, productId, productName: productNameHint }) {
   const { t } = useTranslation("public");
   const navigate = useNavigate();
   const dialogRef = useRef(null);
@@ -768,7 +788,7 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
   const previousFocusRef = useRef(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [state, setState] = useState({ product: null, loading: true, error: null });
-  const productName = state.product?.name ?? product?.name ?? productId;
+  const productName = state.product?.name ?? product?.name ?? productNameHint ?? productId;
   const catalogUrl = getCatalogUrlWithoutPreview(catalogSearchParams);
 
   useEffect(() => {
@@ -1022,11 +1042,22 @@ function ProductCard({ product, quickView = false, searchParams }) {
   const { t } = useTranslation("public");
   const detailTo = `/products/${encodeURIComponent(product.id)}`;
   const primaryTo = quickView ? getProductQuickViewUrl(product.id, searchParams) : detailTo;
+  const quickViewState = quickView
+    ? {
+      quickView: {
+        catalogUrl: getCatalogUrlWithoutPreview(searchParams),
+        product: createQuickViewHistoryProduct(product),
+        productId: product.id,
+        productName: product.name,
+      },
+    }
+    : undefined;
 
   return (
     <article className="public-products-card public-catalog-card">
       <Link
         className="public-products-card__link"
+        state={quickViewState}
         to={primaryTo}
       >
         <span className="public-products-card__media" aria-hidden="true">
@@ -1062,6 +1093,28 @@ function getCatalogUrlWithoutPreview(searchParams) {
   next.delete("preview");
   const query = next.toString();
   return `/products${query ? `?${query}` : ""}`;
+}
+
+function getQuickViewHistoryProduct(locationState, productId, catalogUrl) {
+  const quickView = locationState?.quickView;
+  const product = quickView?.product;
+  if (
+    !productId
+    || quickView?.productId !== productId
+    || quickView?.catalogUrl !== catalogUrl
+    || product?.id !== productId
+    || typeof product.name !== "string"
+  ) return null;
+  return product;
+}
+
+function createQuickViewHistoryProduct(product) {
+  return {
+    id: product.id,
+    name: product.name,
+    description: typeof product.description === "string" ? product.description : "",
+    thumbnailUrl: typeof product.thumbnailUrl === "string" ? product.thumbnailUrl : null,
+  };
 }
 
 function withModelRetryParam(productConfig, retryNonce) {

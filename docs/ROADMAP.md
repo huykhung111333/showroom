@@ -8,21 +8,18 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- During approved provider review, confirm Render has synchronized the
-  `R2_ACCOUNT_ID` variables and uses `/api/ready` for its single routing health
-  check. Prove the old signer has drained before presign-deployment attestation;
-  `RENDER_INSTANCE_ID` alone identifies only the current instance. Any move to
-  multiple instances first requires deployment-wide convergence evidence.
-  Configure the separate uptime monitor to call `/api/live`. Render executes a
-  pre-deploy command only on a paid eligible service: before relying on the
-  migration preflight, upgrade/provision that capability or run the exact gate
-  independently with recorded evidence.
+- For each VPS production release, run the migration preflight and Prisma
+  deployment as an explicit release step, then verify the deployed release tag,
+  `/api/health`, the public frontend and the Cloudflare Worker health endpoint.
+  The GitHub production-health workflow is a supplemental read-only check, not
+  a substitute for release evidence. Any move from the current single instance
+  requires deployment-wide signer/convergence evidence first.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER
   cookie/CSRF isolation before human rollout approval.
-- Confirm production domains, Render plan/settings, R2 CORS/lifecycle/token,
-  PostgreSQL retention/restore owner, Sentry destinations, uptime alerts,
+- Confirm production domain/VPS settings, R2 CORS/lifecycle/token, PostgreSQL
+  retention/restore owner, Sentry destinations, uptime alerts,
   incident ownership, traffic/SLOs, and supported device/browser matrix. The
   restore rehearsal must rotate the external `ASSET_DATABASE_GENERATION` and
   `AssetRuntimeIdentity.installationId`, reconcile copied active cleanup state
