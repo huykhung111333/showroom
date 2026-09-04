@@ -31,6 +31,7 @@ COPY backend/package.json backend/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 RUN npm prune --omit=dev && npm cache clean --force
 COPY --chown=app:app backend/src ./src
+COPY --chown=app:app backend/scripts ./scripts
 COPY --chown=app:app shared /shared
 
 USER app

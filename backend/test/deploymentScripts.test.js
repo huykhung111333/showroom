@@ -120,6 +120,11 @@ test("VPS images use production builds instead of development servers", () => {
   );
   assert.match(backendDockerfile, /CMD \["node", "src\/server\.js"\]/);
   assert.doesNotMatch(backendDockerfile, /npm run dev/);
+  assert.match(
+    backendDockerfile,
+    /COPY --chown=app:app backend\/scripts \.\/scripts/,
+    "the API image must include its controlled maintenance commands",
+  );
   assert.match(frontendDockerfile, /RUN npm run build/);
   assert.match(frontendDockerfile, /FROM nginx:/);
   assert.doesNotMatch(frontendDockerfile, /vite preview|npm run dev/);

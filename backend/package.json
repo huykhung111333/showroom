@@ -52,6 +52,7 @@
     "oauth-transactions:cleanup": "node scripts/cleanupGoogleOAuthTransactions.js --execute --confirm-delete",
     "upload-session:sweep:dry-run": "node scripts/sweepAssetUploadSessions.js",
     "upload-session:sweep": "node scripts/sweepAssetUploadSessions.js --execute --confirm-storage-cleanup",
+    "asset-cleanup:migration-preflight": "node scripts/checkAssetCleanupMigrationState.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "start": "node src/server.js",
