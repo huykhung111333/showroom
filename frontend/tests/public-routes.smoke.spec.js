@@ -23,7 +23,7 @@ test("landing and product list render published products", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Đừng chỉ xem. Hãy bước vào." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Một chuyến tham quan, theo nhịp của bạn." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Một cách tự nhiên hơn để cảm nhận sản phẩm." })).toBeVisible();
   await expect(page.locator(".public-landing-product-card")).toHaveCount(2);
   expect(moduleRequests.some((url) => url.includes("/src/ShowroomBootstrap.jsx"))).toBe(false);
   expect(moduleRequests.some((url) => url.includes("/src/admin/"))).toBe(false);
@@ -44,7 +44,7 @@ test("landing page shows both CTAs, a showrooms rail, and hero search", async ({
 
   await expect(page.getByRole("link", { name: "Xem từng sản phẩm" })).toHaveAttribute("href", "/products");
   await expect(page.getByRole("link", { name: "Khám phá các không gian" })).toHaveAttribute("href", "/showrooms");
-  await expect(page.getByRole("heading", { name: "Một chuyến tham quan, theo nhịp của bạn." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Một cách tự nhiên hơn để cảm nhận sản phẩm." })).toBeVisible();
 
   await page.getByLabel("Tìm trong các trải nghiệm").fill("chair");
   await page.getByRole("button", { name: "Tìm cảm hứng", exact: true }).click();

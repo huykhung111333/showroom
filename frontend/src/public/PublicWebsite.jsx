@@ -891,7 +891,7 @@ function ProductQuickViewModal({ catalogSearchParams, onClose, product, productI
               <Suspense fallback={<QuickViewStatus>{t("viewerGate.loadingProduct")}</QuickViewStatus>}>
                 <ProductViewerExperience
                   key={`${productId}-${retryNonce}`}
-                  mode="quick-view"
+                  mode="quick-view-full"
                   modelErrorActionLabel={t("products.retry")}
                   onModelErrorAction={retry}
                   sourceConfig={withModelRetryParam(state.product, retryNonce)}
