@@ -5,6 +5,7 @@ import { PROFILE_AVATAR_UPLOAD_TTL_MS } from "./profileAvatarUploadState.js";
 import { logger } from "./logger.js";
 import { StorageOperationError } from "./storageErrors.js";
 import { UPLOAD_CAPABILITY_GRACE_MS } from "./assetUploadSessionSweeper.js";
+import { withAssetPresignLease } from "./assetCleanupMaintenance.js";
 
 const CLEANUP_BATCH_LIMIT = 100;
 const STAGED_CLEANUP_AGE_MS = 24 * 60 * 60 * 1000;

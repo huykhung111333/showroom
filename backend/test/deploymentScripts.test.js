@@ -9,6 +9,10 @@ const renderBlueprint = await readFile(
   new URL("../../render.yaml", import.meta.url),
   "utf8",
 );
+const ciWorkflow = await readFile(
+  new URL("../../.github/workflows/ci.yml", import.meta.url),
+  "utf8",
+);
 const productionCompose = await readFile(
   new URL("../../compose.production.yaml", import.meta.url),
   "utf8",
@@ -88,6 +92,12 @@ test("Render API deployment gates migrations on the cleanup schema preflight", (
   );
   assert.match(apiService, /^\s+- key: ASSET_DATABASE_GENERATION\s+sync: false$/m);
   assert.match(apiService, /^\s+startCommand: npm run start$/m);
+});
+
+test("the non-browser release gate installs Chromium for backend renderer tests", () => {
+  const verifyJob = ciWorkflow.match(/  verify:[\s\S]*?(?=\n  e2e:)/)?.[0] ?? "";
+  assert.match(verifyJob, /npx playwright install --with-deps chromium/);
+  assert.match(verifyJob, /working-directory: backend/);
 });
 
 test("VPS production Compose keeps public traffic behind host Nginx", () => {

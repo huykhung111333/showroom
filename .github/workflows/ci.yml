@@ -78,6 +78,12 @@ jobs:
           done
         working-directory: workers/asset-proxy
 
+      # Backend preview-renderer tests launch Chromium directly; they are not
+      # covered by the isolated frontend E2E browser-install step below.
+      - name: Install Chromium for backend preview renderer tests
+        run: npx playwright install --with-deps chromium
+        working-directory: backend
+
       - name: Run non-browser R3 release gate
         run: npm run release:verify
         env:
