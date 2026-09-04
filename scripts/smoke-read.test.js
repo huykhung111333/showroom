@@ -40,3 +40,15 @@ test("staging read requires an origin with an explicit staging label", () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /explicit staging hostname label/);
 });
+
+test("health retry uses declared, bounded configuration instead of an undefined global", () => {
+  const result = run([], {
+    BACKEND_URL: "http://127.0.0.1:1",
+    SMOKE_REQUEST_TIMEOUT_MS: "1",
+    SMOKE_HEALTH_RETRY_ATTEMPTS: "1",
+    SMOKE_HEALTH_RETRY_DELAY_MS: "0",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.doesNotMatch(result.stderr, /HEALTH_RETRY_(ATTEMPTS|DELAY_MS) is not defined/);
+});
