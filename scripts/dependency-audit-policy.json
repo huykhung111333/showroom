@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "reviewedOn": "2026-09-03",
+  "reviewedOn": "2026-09-04",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
@@ -47,19 +47,6 @@
       "rationale": "npm audit classifies the peer dependency as production-reachable although it is used only by out-of-process generate, migrate, and Studio commands.",
       "mitigation": "Keep Prisma CLI out of server runtime, re-check on every Prisma upgrade, and remove when a patched compatible Prisma release is available.",
       "expiresOn": "2026-10-23"
-    },
-    {
-      "workspace": "frontend",
-      "package": "browserslist",
-      "advisoryIds": ["npm:1153171", "npm:1153172"],
-      "range": "<=4.28.6",
-      "severity": "high",
-      "auditScope": "development",
-      "disposition": "dev-only-reported",
-      "reachability": "Browserslist is used only by the local and CI frontend build toolchain; it is not included in the Vite production browser artifact or the API runtime.",
-      "owner": "huykhung111333 (release owner)",
-      "rationale": "The advisories require attacker-controlled browserslist query results or custom statistics, neither of which are accepted from users or loaded by the production application.",
-      "mitigation": "Keep build inputs and custom statistics repository-controlled, re-check on every frontend dependency upgrade, and remove this record after the transitive dependency is patched."
     }
   ]
 }
